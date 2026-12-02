@@ -79,14 +79,15 @@ ssh destination 'cd /path/to/rakazo && ./space-transfer verify <space-id> <space
 Before the real move, rehearse on real data without pausing anything: `export --rehearsal`
 skips the check for working runs and leaves the receipt out, so `delete-source` can never act
 on it, and `import` accepts such a bundle only with `--rehearsal`. Import it into a throwaway
-install with its own database, keys and bucket (or prefix), never the real destination. The
-imported Spaces arrive paused, since they hold live connections and computers. Both
-commands log how long each table and the stored files take.
+install with its own database, keys and bucket (or prefix), never the real destination. It needs
+no running API or worker, and should have no computer or integration credentials configured.
+The imported Spaces arrive paused and their computers detached, since they hold live
+connections and machines. Both commands log how long each table and step takes.
 
 ```sh
-time (ssh practice './space-transfer keys' \
-  | ssh source './space-transfer export <space-id> <space-id> --rehearsal' \
-  | ssh practice './space-transfer import --rehearsal')
+time (ssh practice 'cd /path/to/rakazo && ./space-transfer keys' \
+  | ssh source 'cd /path/to/rakazo && ./space-transfer export <space-id> <space-id> --rehearsal' \
+  | ssh practice 'cd /path/to/rakazo && ./space-transfer import --rehearsal')
 ```
 
 ## What moves and what changes

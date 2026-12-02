@@ -55,7 +55,7 @@ export async function exportSpaces(input: {
   rehearsal?: boolean;
   log?: (line: string) => void;
 }) {
-  const timer = new TableTimer(input.log);
+  const clock = new TransferClock(input.log);
   const writer = new BundleWriter(input.out);
   const client = await input.pool.connect();
   let selection: { scope: TransferScope; followUps: FollowUpCollector } & Awaited<
@@ -74,6 +74,7 @@ export async function exportSpaces(input: {
       new TransferFiles(input.dataDir),
       input.storage,
     );
+    clock.step("receipt and stored file list");
     await writer.header({
       schema: await schemaFingerprint(client),
       spaceIds: scope.spaceIds,
@@ -83,7 +84,7 @@ export async function exportSpaces(input: {
     });
     const followUps = new FollowUpCollector(scope);
     for await (const { table, plan, texts, rows } of selectRows(client, catalog, scope)) {
-      timer.rows(table.name, rows.length);
+      clock.rows(table.name, rows.length);
       const changes = Boolean(plan.secrets || plan.cleared || plan.rewrap);
       for (const [index, row] of rows.entries()) {
         input.signal.throwIfAborted();
@@ -92,7 +93,7 @@ export async function exportSpaces(input: {
         await writer.row(table.name, changes ? JSON.stringify(row) : texts[index]!);
       }
     }
-    timer.done();
+    clock.endRows();
     followUps.missingFiles(scanned.missing);
     followUps.keptOrganizations(kept);
     await followUps.leftBehind(client);
@@ -109,11 +110,12 @@ export async function exportSpaces(input: {
     input.signal.throwIfAborted();
     await writer.object(key, input.storage!.get(key));
   }
-  timer.files(selection.keys.length);
+  clock.step(`${selection.keys.length} stored files`);
   await writer.end({
     ...(input.rehearsal ? {} : { receipt: selection.receipt }),
     followUps: selection.followUps.result(),
   });
+  clock.total();
   return {
     scope: selection.scope,
     rows: writer.rows,
@@ -135,36 +137,45 @@ async function assertSeparateStorage(storage: ObjectStorage | undefined, marker?
       );
 }
 
-/** Logs how long each table and the stored files take, to plan the real move's downtime. */
-export class TableTimer {
-  private current: { table: string; rows: number; started: number } | null = null;
+/**
+ * Logs how long each table and step takes, each measured from where the previous one ended, so
+ * the times add up to the whole run: what the real move's downtime is planned from.
+ */
+export class TransferClock {
   private readonly started = performance.now();
+  private mark = this.started;
+  private table: { name: string; rows: number } | null = null;
 
   constructor(private readonly log?: (line: string) => void) {}
 
+  private lap(label: string) {
+    const now = performance.now();
+    this.log?.(`${label} in ${((now - this.mark) / 1000).toFixed(1)}s`);
+    this.mark = now;
+  }
+
   rows(table: string, count: number) {
-    if (this.current?.table !== table) {
-      this.done();
-      this.current = { table, rows: 0, started: performance.now() };
+    if (this.table?.name !== table) {
+      this.endRows();
+      this.table = { name: table, rows: 0 };
     }
-    this.current.rows += count;
+    this.table.rows += count;
   }
 
-  done() {
-    if (this.current)
-      this.log?.(
-        `${this.current.table}: ${this.current.rows} rows in ${seconds(this.current.started)}`,
-      );
-    this.current = null;
+  endRows() {
+    if (this.table) this.lap(`${this.table.name}: ${this.table.rows} rows`);
+    this.table = null;
   }
 
-  files(count: number) {
-    this.done();
-    this.log?.(`${count} stored files; ${seconds(this.started)} in all`);
+  step(label: string) {
+    this.endRows();
+    this.lap(label);
+  }
+
+  total() {
+    this.log?.(`done in ${((performance.now() - this.started) / 1000).toFixed(1)}s`);
   }
 }
-
-const seconds = (since: number) => `${((performance.now() - since) / 1000).toFixed(1)}s`;
 
 /** A long transfer waits on the network between queries and scans whole tables. */
 export async function holdOpen(client: PoolClient) {

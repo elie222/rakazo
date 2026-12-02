@@ -526,49 +526,73 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
     }
   });
 
-  it("rehearses on working Spaces without a receipt, and only into an install that says so", async () => {
-    const working = `UPDATE runs SET status = $1 WHERE "spaceId" = $2`;
-    await sourcePool.query(working, ["running", seeded.team]);
+  describe("a rehearsal", () => {
     let practice: Buffer;
-    try {
-      await expect(exportBundle()).rejects.toThrow("still working");
-      practice = await exportBundle(destinationKeys, true);
-    } finally {
-      await sourcePool.query(working, ["completed", seeded.team]);
-    }
-    const practiceEnd = JSON.parse(practice.toString("utf8").trimEnd().split("\n").at(-1)!);
-    expect(practiceEnd.receipt).toBeUndefined();
-    await expect(runImport(destinationKeys, true, practice)).rejects.toThrow("rehearsal");
-    expect((await runImport(destinationKeys, true, practice, true)).received).toEqual(
-      practiceEnd.rows,
-    );
-    // A practice copy holds live connections, so its Spaces land paused.
-    const name = `${destinationName}_practice`;
-    const admin = createPool(withDatabase(ownerUrl!, "postgres"));
-    await admin.query(`CREATE DATABASE "${name}" TEMPLATE "${template}"`);
-    const practicePool = createPool(withDatabase(ownerUrl!, name));
-    try {
-      await runAsSystem("practice import", () =>
-        importBundle({
-          pool: practicePool,
-          bundle: Readable.from([practice]),
-          seals: new DestinationSeals(destinationKeys),
-          storage: new MemoryStorage(),
-          dryRun: false,
-          rehearsal: true,
-          log: () => undefined,
-        }),
+    let practiceEnd: BundleEnd;
+    const working = `UPDATE runs SET status = $1 WHERE "spaceId" = $2`;
+
+    beforeAll(async () => {
+      await sourcePool.query(working, ["running", seeded.team]);
+      try {
+        practice = await exportBundle(destinationKeys, true);
+      } finally {
+        await sourcePool.query(working, ["completed", seeded.team]);
+      }
+      practiceEnd = JSON.parse(practice.toString("utf8").trimEnd().split("\n").at(-1)!);
+    });
+
+    it("is the only export allowed while runs are working", async () => {
+      await sourcePool.query(working, ["running", seeded.team]);
+      try {
+        await expect(exportBundle()).rejects.toThrow("still working");
+      } finally {
+        await sourcePool.query(working, ["completed", seeded.team]);
+      }
+    });
+
+    it("carries no receipt for delete-source", () => {
+      expect(practiceEnd.receipt).toBeUndefined();
+    });
+
+    it("imports only with --rehearsal, which takes nothing else", async () => {
+      await expect(runImport(destinationKeys, true, practice)).rejects.toThrow("rehearsal");
+      await expect(runImport(destinationKeys, true, bundle, true)).rejects.toThrow(
+        "takes only a bundle exported with --rehearsal",
       );
-      const { rows } = await practicePool.query(
-        `SELECT count(*)::int AS count FROM spaces WHERE id = ANY($1) AND "pausedAt" IS NOT NULL`,
-        [[seeded.team, seeded.defaultSpace]],
+      expect((await runImport(destinationKeys, true, practice, true)).received).toEqual(
+        practiceEnd.rows,
       );
-      expect(rows[0].count).toBe(2);
-    } finally {
-      await practicePool.end();
-      await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
-      await admin.end();
-    }
+    });
+
+    it("lands paused, with computers detached from their machines", async () => {
+      const name = `${destinationName}_practice`;
+      const admin = createPool(withDatabase(ownerUrl!, "postgres"));
+      await admin.query(`CREATE DATABASE "${name}" TEMPLATE "${template}"`);
+      const practicePool = createPool(withDatabase(ownerUrl!, name));
+      try {
+        await runAsSystem("practice import", () =>
+          importBundle({
+            pool: practicePool,
+            bundle: Readable.from([practice]),
+            seals: new DestinationSeals(destinationKeys),
+            storage: new MemoryStorage(),
+            dryRun: false,
+            rehearsal: true,
+            log: () => undefined,
+          }),
+        );
+        const { rows } = await practicePool.query(
+          `SELECT (SELECT count(*)::int FROM spaces WHERE id = ANY($1) AND "pausedAt" IS NULL) AS running,
+                  (SELECT count(*)::int FROM computers WHERE "spaceId" = ANY($1) AND "providerRef" IS NOT NULL) AS attached`,
+          [[seeded.team, seeded.defaultSpace]],
+        );
+        expect(rows[0]).toEqual({ running: 0, attached: 0 });
+      } finally {
+        await practicePool.end();
+        await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+        await admin.end();
+      }
+    });
   });
 
   it("refuses a bundle sealed for another install's keys", async () => {
