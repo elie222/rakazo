@@ -10,17 +10,23 @@ import { createRoot } from "react-dom/client";
 import { Alert } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import ComputersSettings from "../../app/(settings)/computers";
-import { listUserDevices, removeUserDevice } from "../account/user-devices";
+import { listUserDevices, removeUserDevice, renameUserDevice } from "../account/user-devices";
 import { queryClient } from "../query/query";
 
 const mocks = vi.hoisted(() => ({
   cloud: vi.fn(),
   setSize: vi.fn(),
   push: vi.fn(),
+  renamed: vi.fn<(value: string) => string>(),
+  /** Each device row's screen reader actions, by its accessibility label. */
+  rowActions: new Map<string, (actionName: string) => void>(),
 }));
 
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
-vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({ destructive: "#f00" }) }));
+vi.mock("../appearance/appearance", () => ({
+  mobileTokens: () => ({ destructive: "#f00" }),
+  resolveMobileAppearance: () => "light",
+}));
 vi.mock("../native/native", () => ({
   native: { groupedPage: "#fff", secondaryLabel: "#888" },
   useThemedStyles: (create: () => unknown) => create(),
@@ -44,6 +50,14 @@ vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("../account/user-devices", () => ({
   listUserDevices: vi.fn(),
   removeUserDevice: vi.fn(),
+  renameUserDevice: vi.fn(),
+}));
+// The text prompt answers at once with what the test chose.
+vi.mock("../../components/bots/profile-edit-dialog", () => ({
+  useTextEditDialog: () => ({
+    ask: (value: string, onCommit: (next: string) => void) => onCommit(mocks.renamed(value)),
+    dialog: null,
+  }),
 }));
 vi.mock("expo-router", () => ({
   useRouter: () => ({ push: mocks.push }),
@@ -53,13 +67,15 @@ vi.mock("expo-router", () => ({
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));
-// The native menu as one button per choice.
+// The native menu as one button per choice, named after the menu's title when it has one.
 vi.mock("@expo/ui/community/menu", () => ({
   MenuView: ({
+    title,
     actions,
     onPressAction,
     children,
   }: {
+    title?: string;
     actions: Array<{ id: string; title: string; state?: string }>;
     onPressAction: (event: { nativeEvent: { event: string } }) => void;
     children?: ReactNode;
@@ -71,6 +87,7 @@ vi.mock("@expo/ui/community/menu", () => ({
           key={action.id}
           type="button"
           aria-pressed={action.state === "on"}
+          aria-label={title ? `${title}: ${action.title}` : undefined}
           onClick={() => onPressAction({ nativeEvent: { event: action.id } })}
         >
           {`Choose ${action.title}`}
@@ -87,6 +104,7 @@ vi.mock("../../components/settings/settings-group", () => ({
     </section>
   ),
   SettingsRow: ({
+    onAccessibilityAction,
     title,
     value,
     detail,
@@ -100,18 +118,25 @@ vi.mock("../../components/settings/settings-group", () => ({
     accessibilityLabel?: string;
     disabled?: boolean;
     onPress?: () => void;
-  }) => (
-    <button
-      type="button"
-      aria-label={accessibilityLabel ?? title}
-      disabled={disabled}
-      onClick={onPress}
-    >
-      {title}
-      {value}
-      {detail}
-    </button>
-  ),
+    onAccessibilityAction?: (event: { nativeEvent: { actionName: string } }) => void;
+  }) => {
+    if (onAccessibilityAction)
+      mocks.rowActions.set(accessibilityLabel ?? title, (actionName) =>
+        onAccessibilityAction({ nativeEvent: { actionName } }),
+      );
+    return (
+      <button
+        type="button"
+        aria-label={accessibilityLabel ?? title}
+        disabled={disabled}
+        onClick={onPress}
+      >
+        {title}
+        {value}
+        {detail}
+      </button>
+    );
+  },
 }));
 vi.mock("../../components/native/native-action-button", () => ({
   NativeActionButton: ({ label, onPress }: { label: string; onPress: () => void }) => (
@@ -211,7 +236,7 @@ it("lists paired computers and removes one after confirmation", async () => {
   expect(container.textContent).toContain("LaptopConnected");
   expect(container.textContent).toContain("Desk PCOffline");
 
-  await act(async () => button("Remove Desk PC, Offline")?.click());
+  await act(async () => button("Desk PC: Remove")?.click());
   expect(Alert.alert).toHaveBeenCalledWith(
     "Remove Desk PC?",
     "This computer will stop running bots for your account",
@@ -229,12 +254,35 @@ it("lists paired computers and removes one after confirmation", async () => {
   expect(container.textContent).toContain("LaptopConnected");
 });
 
+it("renames a computer from its menu", async () => {
+  vi.mocked(listUserDevices)
+    .mockResolvedValueOnce([laptop, desk])
+    .mockResolvedValue([laptop, { ...desk, name: "Studio Mac" }]);
+  vi.mocked(renameUserDevice).mockResolvedValue();
+  mocks.renamed.mockReturnValue("Studio Mac");
+  await render();
+
+  await act(async () => button("Desk PC: Rename")?.click());
+  await settle();
+  expect(mocks.renamed).toHaveBeenCalledWith("Desk PC");
+  expect(renameUserDevice).toHaveBeenCalledWith("d2", "Studio Mac");
+  expect(container.textContent).toContain("Studio MacOffline");
+});
+
+it("offers a computer's menu choices to screen readers", async () => {
+  vi.mocked(listUserDevices).mockResolvedValue([desk]);
+  vi.mocked(removeUserDevice).mockResolvedValue();
+  await render();
+  await act(async () => mocks.rowActions.get("Desk PC, Offline")?.("remove"));
+  expect(vi.mocked(Alert.alert).mock.calls.at(-1)?.[0]).toBe("Remove Desk PC?");
+});
+
 it("hides a computer while its removal is pending and shows it again when it fails", async () => {
   const finishRemove = deferred();
   vi.mocked(listUserDevices).mockResolvedValue([laptop]);
   vi.mocked(removeUserDevice).mockReturnValue(finishRemove.promise);
   await render();
-  await act(async () => button("Remove Laptop, Connected")?.click());
+  await act(async () => button("Laptop: Remove")?.click());
   await act(async () =>
     lastAlertButtons()
       .find((b) => b.style === "destructive")
@@ -253,7 +301,7 @@ it("keeps a removed computer gone when the list read after it fails", async () =
     .mockRejectedValue(new Error("offline"));
   vi.mocked(removeUserDevice).mockResolvedValue();
   await render();
-  await act(async () => button("Remove Desk PC, Offline")?.click());
+  await act(async () => button("Desk PC: Remove")?.click());
   await act(async () =>
     lastAlertButtons()
       .find((b) => b.style === "destructive")

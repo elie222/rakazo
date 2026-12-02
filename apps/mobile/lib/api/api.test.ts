@@ -91,6 +91,26 @@ describe("mobile API requests", () => {
     }
   });
 
+  it("sends a rename's JSON content type beside the session headers", async () => {
+    mockSecureStore(new Map([["rakazo.session_token", "fixture-token"]]));
+    await loadApiBase();
+    const fetchMock = vi.fn(
+      async (_input: unknown, _init?: RequestInit) => new Response(null, { status: 204 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await fetchAuthenticatedAccountJson(
+      "/api/devices/d1",
+      { method: "PATCH", headers: { "content-type": "application/json" }, body: "{}" },
+      null,
+    );
+    expect(result).toMatchObject({ body: null });
+    expect(fetchMock.mock.calls[0]?.[1]?.headers).toMatchObject({
+      "content-type": "application/json",
+      origin: "rakazo://",
+      authorization: "Bearer fixture-token",
+    });
+  });
+
   it.each(["session", "server"])("ignores an account 401 after the %s changes", async (change) => {
     const store = new Map<string, string>([["rakazo.session_token", "old-token"]]);
     mockSecureStore(store);

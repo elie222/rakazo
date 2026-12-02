@@ -8,7 +8,7 @@ import {
   signup,
 } from "../helpers/helpers";
 
-test("settings identifies the computer bound to bots among two connected computers", async ({
+test("settings identifies the computer bound to bots among two connected computers and renames one", async ({
   page,
 }, testInfo) => {
   await signup(
@@ -46,8 +46,15 @@ test("settings identifies the computer bound to bots among two connected compute
     await expect(computers.getByText("Desk PC").locator("..")).toHaveText("Desk PCConnected");
     await computers.scrollIntoViewIfNeeded();
     await captureScreenshot(page, testInfo, "computer-binding-two-connected");
+    await computers.getByRole("button", { name: "Rename Desk PC" }).click();
+    await computers.getByRole("textbox", { name: "Name" }).fill("Studio Mac");
+    await captureScreenshot(page, testInfo, "computer-rename");
+    await computers.getByRole("button", { name: "Save" }).click();
+    await expect(computers.getByText("Studio Mac").locator("..")).toHaveText("Studio MacConnected");
     await computers.getByRole("button", { name: "Remove Laptop" }).click();
-    await expect(computers.getByText("Desk PC").locator("..")).toHaveText("Desk PCBound to bots");
+    await expect(computers.getByText("Studio Mac").locator("..")).toHaveText(
+      "Studio MacBound to bots",
+    );
     await captureScreenshot(page, testInfo, "computer-binding-after-removal");
   } finally {
     await prisma.$disconnect();

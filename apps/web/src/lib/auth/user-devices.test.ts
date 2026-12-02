@@ -1,6 +1,6 @@
 import { USER_DEVICE_PATH } from "@rakazo/contracts";
 import { afterEach, expect, it, vi } from "vitest";
-import { listUserDevices, removeUserDevice } from "./user-devices";
+import { listUserDevices, removeUserDevice, renameUserDevice } from "./user-devices";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -34,4 +34,20 @@ it("cancels the delete response and treats an absent computer as removed", async
     method: "DELETE",
     signal: expect.any(AbortSignal),
   });
+});
+
+it("sends a rename as JSON and fails when the computer is gone", async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(new Response(null, { status: 404 }));
+  vi.stubGlobal("fetch", fetchMock);
+  await expect(renameUserDevice("desk/pc", "Studio Mac")).resolves.toBeUndefined();
+  expect(fetchMock).toHaveBeenCalledWith(`${USER_DEVICE_PATH}/desk%2Fpc`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "Studio Mac" }),
+    signal: expect.any(AbortSignal),
+  });
+  await expect(renameUserDevice("desk/pc", "Studio Mac")).rejects.toThrow("Could not rename");
 });

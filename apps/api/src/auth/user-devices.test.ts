@@ -382,6 +382,46 @@ describe("device revoke", () => {
   });
 });
 
+describe("device rename", () => {
+  const rename = (
+    app: ReturnType<typeof setup>["app"],
+    deviceId: string,
+    user: string,
+    init: { name?: string; origin?: string } = {},
+  ) =>
+    app.request(`/api/devices/${deviceId}`, {
+      method: "PATCH",
+      headers: {
+        "content-type": "application/json",
+        "x-test-user": user,
+        ...(init.origin ? { origin: init.origin } : {}),
+      },
+      body: JSON.stringify({ name: init.name ?? "  Studio Mac " }),
+    });
+
+  it("lets only the owner rename an active device", async () => {
+    const { pair, app, rows } = setup();
+    const { deviceId } = await (await pair("user-1")).json();
+    expect((await rename(app, deviceId, "user-2")).status).toBe(404);
+    expect(rows[0]!.name).toBe("Laptop");
+    expect((await rename(app, deviceId, "user-1")).status).toBe(204);
+    expect(rows[0]!.name).toBe("Studio Mac");
+    rows[0]!.revokedAt = new Date();
+    expect((await rename(app, deviceId, "user-1", { name: "Old" })).status).toBe(404);
+    expect(rows[0]!.name).toBe("Studio Mac");
+  });
+
+  it("refuses a blank name and a foreign origin", async () => {
+    const { pair, app, rows } = setup();
+    const { deviceId } = await (await pair("user-1")).json();
+    expect((await rename(app, deviceId, "user-1", { name: "   " })).status).toBe(400);
+    expect((await rename(app, deviceId, "user-1", { origin: "https://evil.test" })).status).toBe(
+      403,
+    );
+    expect(rows[0]!.name).toBe("Laptop");
+  });
+});
+
 describe("device sessions", () => {
   it("revokes a device when the session that paired it ends, and says why", async () => {
     const { pair, attach, store, hub, rows, events } = setup();

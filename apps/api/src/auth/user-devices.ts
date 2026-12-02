@@ -8,6 +8,7 @@ import {
   USER_DEVICE_PATH,
   USER_DEVICE_SESSION_PATH,
   userDevicePairRequest,
+  userDeviceRenameRequest,
 } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { lockOwner, recordSecurityEvent, runAsSystem } from "@rakazo/db";
@@ -229,6 +230,27 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
     if (!device) return c.json({ error: "Unauthorized" }, 401);
     await revokeDevice(deps, device.id, device.userId, "device");
     return c.body(null, 204);
+  });
+
+  app.patch(`${USER_DEVICE_PATH}/:deviceId`, async (c) => {
+    // Same guard as pairing: a JSON content type forces a CORS preflight.
+    const origin = c.req.header("origin");
+    if (origin && !deps.trustedOrigin(origin)) return c.json({ error: "Forbidden" }, 403);
+    if (!c.req.header("content-type")?.startsWith("application/json"))
+      return c.json({ error: "Expected JSON" }, 415);
+    const session = await deps.session(c.req.raw);
+    if (!session) return c.json({ error: "Unauthorized" }, 401);
+    const body = await readBoundedBody(c.req.raw, 4096);
+    if (body === null) return c.json({ error: "Request too large" }, 413);
+    const input = userDeviceRenameRequest.safeParse(parseJson(body));
+    if (!input.success) return c.json({ error: "Invalid name" }, 400);
+    const { count } = await runAsSystem("rename a user device", () =>
+      prisma.userDevice.updateMany({
+        where: { id: c.req.param("deviceId"), userId: session.userId, revokedAt: null },
+        data: { name: input.data.name },
+      }),
+    );
+    return count ? c.body(null, 204) : c.json({ error: "Not found" }, 404);
   });
 
   app.delete(`${USER_DEVICE_PATH}/:deviceId`, async (c) => {

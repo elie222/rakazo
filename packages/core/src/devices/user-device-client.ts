@@ -3,7 +3,9 @@ import { USER_DEVICE_PATH, userDeviceListSchema } from "@rakazo/contracts";
 
 export type UserDeviceRequest = (
   path: string,
-  method: "GET" | "DELETE",
+  method: "GET" | "DELETE" | "PATCH",
+  /** Sent as JSON; only a PATCH has one. */
+  body?: unknown,
 ) => Promise<{
   ok: boolean;
   status: number;
@@ -31,4 +33,16 @@ export async function removeUserDeviceWith(
 ): Promise<void> {
   const response = await request(`${USER_DEVICE_PATH}/${encodeURIComponent(deviceId)}`, "DELETE");
   if (!response.ok && response.status !== 404) throw new Error(failureMessage);
+}
+
+export async function renameUserDeviceWith(
+  request: UserDeviceRequest,
+  deviceId: string,
+  name: string,
+  failureMessage: string,
+): Promise<void> {
+  const response = await request(`${USER_DEVICE_PATH}/${encodeURIComponent(deviceId)}`, "PATCH", {
+    name,
+  });
+  if (!response.ok) throw new Error(failureMessage);
 }

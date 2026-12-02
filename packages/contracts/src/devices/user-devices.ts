@@ -1,14 +1,19 @@
 import { z } from "zod";
 
-/** Owner-session revoke: DELETE `${USER_DEVICE_PATH}/:deviceId`. Device-token self revoke: DELETE `${USER_DEVICE_PATH}/self`. */
+/**
+ * Owner-session revoke: DELETE `${USER_DEVICE_PATH}/:deviceId`; rename: PATCH it with
+ * `userDeviceRenameRequest`. Device-token self revoke: DELETE `${USER_DEVICE_PATH}/self`.
+ */
 export const USER_DEVICE_PATH = "/api/devices";
 export const USER_DEVICE_PAIR_PATH = `${USER_DEVICE_PATH}/pair`;
 export const USER_DEVICE_CONNECT_PATH = `${USER_DEVICE_PATH}/connect`;
 /** POST with the device token and the sign-in cookie: ties a pairing that predates session tracking to that sign-in. */
 export const USER_DEVICE_SESSION_PATH = `${USER_DEVICE_PATH}/self/session`;
 
+export const USER_DEVICE_NAME_MAX_LENGTH = 128;
+
 export const userDevicePairRequest = z.object({
-  name: z.string().min(1).max(128),
+  name: z.string().min(1).max(USER_DEVICE_NAME_MAX_LENGTH),
   platform: z.enum(["darwin", "win32", "linux"]),
   /** A random request key reused when a pairing response is lost; never a bearer credential. */
   pairingKey: z
@@ -17,6 +22,10 @@ export const userDevicePairRequest = z.object({
     .optional(),
 });
 export type UserDevicePairRequest = z.infer<typeof userDevicePairRequest>;
+
+export const userDeviceRenameRequest = z.object({
+  name: z.string().trim().min(1).max(USER_DEVICE_NAME_MAX_LENGTH),
+});
 
 export interface UserDevicePairResponse {
   deviceId: string;

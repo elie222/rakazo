@@ -223,13 +223,13 @@ export function passwordChangeInFlight() {
 }
 export async function fetchAuthenticatedAccountJson<T>(
   path: string,
-  init: RequestInit,
+  init: Omit<RequestInit, "headers"> & { headers?: Record<string, string> },
   invalidJsonFallback: T,
 ): Promise<{ response: Response; body: T; invalidJson?: boolean }> {
   const context = await captureApiRequestContext(null);
   return withMobileResponse(
     `${context.apiBase}${path}`,
-    { ...init, headers: { origin: "rakazo://", ...context.headers } },
+    { ...init, headers: { ...init.headers, origin: "rakazo://", ...context.headers } },
     context.apiBase,
     async (response, signal) => {
       if (
@@ -241,7 +241,7 @@ export async function fetchAuthenticatedAccountJson<T>(
       ) {
         await rejectSession();
       }
-      if (!response.ok || init.method === "DELETE") {
+      if (!response.ok || (init.method && init.method !== "GET")) {
         cancelResponseBody(response);
         return { response, body: invalidJsonFallback };
       }
