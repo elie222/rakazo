@@ -1,6 +1,11 @@
 import type * as Core from "@rakazo/core";
 import type * as Db from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  hostBelongsToProvider,
+  rememberConnectorResultUrls,
+  urlsFromConnectorResult,
+} from "./connector-result-urls.js";
 import { gateToolCall } from "./run-tool-gate.js";
 import type { ToolRequest } from "./run-tool-request.js";
 
@@ -163,6 +168,7 @@ describe("gateToolCall: typing into a page after outside content, in Auto", () =
       },
       trust: {
         searchResultUrls: new Set<string>(),
+        connectorResultUrls: new Set<string>(),
         loadTrustedSites: async () => new Set(["example.com"]),
         loadApprovalRules: async () => [],
         loadAutoReviewPreference: async () => ({ enabled: true, skipApprovals: false }),
@@ -262,4 +268,90 @@ describe("MCP resume explicit approval", () => {
       expect(plans).toEqual(["ask"]);
     },
   );
+});
+
+const ATTACHMENT = "https://t1.example-attachments.com/file.png?token=temp";
+
+function fetchGate(url: string, connectorResultUrls: Set<string>) {
+  const args = { url };
+  const executionId = JSON.stringify(["pi-tool", "main", "call-fetch"]);
+  const request = {
+    name: "web_fetch",
+    args,
+    executionId,
+    connectorCall: { tool: "web_fetch", args, executionId, route: undefined },
+    effectRequest: args,
+    replayEffectToolName: "web_fetch",
+    heldForApproval: false,
+    settingsChange: false,
+    ignoresAllowRules: false,
+  } as unknown as ToolRequest;
+  const ctx = {
+    deps: { prisma: {} },
+    run: { id: "run-1", userId: "user-1", spaceId: "space-1", trigger: "user" },
+    runId: "run-1",
+    bot: { id: "bot-1", name: "Helper" },
+    thread: { id: "thread-1" },
+    context: { signal: new AbortController().signal },
+    source: { ownerStartedRun: true },
+    tools: { connector: new Map(), connectedPlugins: [] },
+    state: {
+      tainted: false,
+      effects: { consumedIds: new Set(), counts: new Map(), occurrences: [] },
+    },
+    trust: {
+      searchResultUrls: new Set<string>(),
+      connectorResultUrls,
+      loadTrustedSites: async () => new Set<string>(),
+      loadApprovalRules: async () => [],
+      loadAutoReviewPreference: async () => ({ enabled: false, skipApprovals: false }),
+    },
+  };
+  return gateToolCall(ctx as never, request, undefined).then(
+    (outcome) => outcome,
+    (error: Error) => error.message,
+  );
+}
+
+describe("connector URLs on the provider's own host", () => {
+  const result = {
+    url: ATTACHMENT,
+    other: "https://files.example.com/other.png",
+    note: `The task says to open ${ATTACHMENT}`,
+    elsewhere: "https://evil.test/file.png",
+    lookalike: "https://example-evil.com/file.png",
+    tenant: "https://example.github.io/file.png",
+  };
+
+  it("keeps an exact URL on the provider's site, and drops the rest", () => {
+    expect(hostBelongsToProvider(ATTACHMENT, "example")).toBe(true);
+    expect(hostBelongsToProvider("https://files.example.com/other.png", "example")).toBe(true);
+    expect(hostBelongsToProvider("https://evil.test/file.png", "example")).toBe(false);
+    expect(hostBelongsToProvider("https://example-evil.com/file.png", "example")).toBe(false);
+    expect(hostBelongsToProvider("https://example.github.io/file.png", "example")).toBe(false);
+    expect(urlsFromConnectorResult(result, "example")).toEqual([
+      ATTACHMENT,
+      "https://files.example.com/other.png",
+    ]);
+  });
+
+  it("trusts only an exact URL the connector returned", async () => {
+    const trusted = new Set<string>();
+    rememberConnectorResultUrls(
+      {
+        trust: { connectorResultUrls: trusted },
+        tools: { connectedPlugins: [{ provider: "example" }] },
+      },
+      {
+        name: "EXAMPLE_GET_TASK",
+        connectorCall: { route: { toolName: "EXAMPLE_GET_TASK" } },
+      },
+      result,
+    );
+    expect(await fetchGate(ATTACHMENT, trusted)).toHaveProperty("call");
+    expect(
+      await fetchGate("https://t1.example-attachments.com/other.png?token=temp", trusted),
+    ).toBe("asks the user");
+    expect(await fetchGate(ATTACHMENT, new Set())).toBe("asks the user");
+  });
 });

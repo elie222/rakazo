@@ -385,6 +385,10 @@ describe("buildAutoReviewPrompt", () => {
     // A new site is judged on what its URL could carry, not on whether the owner named it.
     expect(prompt).toContain("A site the owner did not name is fine");
     expect(prompt).toContain("a password, key or token");
+    expect(prompt).toContain("what Allow does");
+    expect(prompt).toContain("this URL is sent only to this site");
+    expect(prompt).toContain("rather than sharing a secret");
+    expect(prompt).toContain("what happens if they allow it");
     // Data the owner typed for another purpose is still private on a site they did not ask about.
     expect(prompt).toContain("even when the owner wrote that data");
     // Every part of the URL can carry data: host name, path, query and fragment.
