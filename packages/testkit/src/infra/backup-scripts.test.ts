@@ -962,6 +962,8 @@ describe("production backup deployment and archive behavior", () => {
       ["a.yml", "ops/b.yml"],
     ],
     ["OTHER_RAKAZO_COMPOSE_FILE=no.yml\nRAKAZO_COMPOSE_FILE=\n", ["docker-compose.images.yml"]],
+    ["RAKAZO_COMPOSE_FILE= # empty value before comment\n", ["docker-compose.images.yml"]],
+    ['RAKAZO_COMPOSE_FILE="a.yml:ops/\\"b\\".yml" # escaped quote\r\n', ["a.yml", 'ops/"b".yml']],
     ["exported=no\nexport RAKAZO_COMPOSE_FILE=a.yml:ops/b.yml\n", ["a.yml", "ops/b.yml"]],
   ])("reads the file list the updater uses from the deployment environment: %j", (env, files) => {
     const f = fixture();
