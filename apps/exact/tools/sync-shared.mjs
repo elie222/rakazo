@@ -16,9 +16,12 @@
 //   action-approval.js the approval rule labels, choices and effects of `@rakazo/core`, with action-approval.d.ts
 //   spending.js      how `@rakazo/core` reads and shows a spending limit's amount, with spending.d.ts
 //   search.js        how `@rakazo/core` keys, dedupes and previews Space search results, with search.d.ts
+//   bot-templates.js the apps a bot template works with, from `@rakazo/core`, with bot-templates.d.ts
+//   open-work-list.js which of a bot's open work its settings show, from `@rakazo/core`, with open-work-list.d.ts
 //   network-host.js  the server address validation from `@rakazo/contracts`
 //   groups.js        a group's member limits and default name from `@rakazo/contracts`
 //   bot-email.js     how `@rakazo/contracts` suggests and checks a bot's email address name
+//   bot-memory.js    which of a bot's memory notes `@rakazo/contracts` counts as empty or deletable
 //   contracts.d.ts    the types of `@rakazo/contracts` (types only: import them with `import type`)
 // Every declaration points into types.d.ts, where each source module is one ambient module.
 // Run it with `bun run shared` after a change under packages/contracts or packages/core.
@@ -37,6 +40,7 @@ const CODE = {
   "network-host": "contracts/src/clients/network-host",
   groups: "contracts/src/spaces/groups",
   "bot-email": "contracts/src/bots/bot-email",
+  "bot-memory": "contracts/src/bots/bot-memory",
   "live-thread": "core/src/threads/live-thread",
   "avatar-art": "core/src/avatars/avatar-art",
   "app-catalog": "core/src/integrations/app-catalog",
@@ -51,6 +55,8 @@ const CODE = {
   "action-approval": "core/src/runs/action-approval",
   spending: "core/src/billing/spending",
   search: "core/src/primitives/search",
+  "bot-templates": "core/src/bots/bot-templates",
+  "open-work-list": "core/src/bots/open-work-list",
 };
 const ENTRIES = { ...TYPES_ONLY, ...CODE };
 
