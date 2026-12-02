@@ -383,6 +383,7 @@ component ThreadPane
     jumpChat = chatKey
     send found = findMessage(kind, id, jump)
     jumped()
+  derive jumpError = jumpChat != chatKey ? "" : match found { case some(r) => r.error, case none => "" }
   action afterFound
     let rowId = match found { case some(r) => r.rowId, case none => "" }
     if rowId != "" and jumpChat == chatKey
@@ -573,6 +574,8 @@ component ThreadPane
         Refusal(message=reactError, testId="react-error")
       if fileError != "" and not pending(fetchedFile)
         Refusal(message=fileError, testId="file-error")
+      if jumpError != "" and not pending(found)
+        Refusal(message=jumpError, testId="jump-error")
       column align-items="center" padding=(floatingTitle ? "4px 20px 16px" : "6px 12px 8px") inert=holdingPrevious
         // One rounded field of glass over the chat, which a window outlines with a hairline.
         column width="100%" box-sizing="border-box" max-width="60rem" border-radius="radius.composer"
