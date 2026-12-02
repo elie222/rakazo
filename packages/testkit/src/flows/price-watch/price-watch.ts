@@ -197,8 +197,15 @@ export const priceWatch: Flow<World> = {
     );
     if (launched.code !== 0)
       throw new Error(`Trailpost did not launch: ${launched.stdout} ${launched.stderr}`.trim());
+    // Ready means answering with this run's token: an earlier run's site may still hold the port.
     const ready = await pollUntil(
-      async () => (await runCommand(computer, `curl -fsS ${URL}/ > /dev/null`)).code === 0,
+      async () =>
+        (
+          await runCommand(
+            computer,
+            `curl -fsS -H 'x-admin-token: ${adminToken}' ${URL}/__admin/state > /dev/null`,
+          )
+        ).code === 0,
       { intervalMs: 500, timeoutMs: 20_000, onTimeout: () => false },
     );
     if (!ready) {
