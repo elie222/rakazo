@@ -20,6 +20,8 @@ export type TranscriptEntry = {
   at: string;
 };
 
+export type FlowPage = { title: string; source: string };
+
 export type FlowEvidence<World> = {
   world: World;
   transcript: TranscriptEntry[];
@@ -33,6 +35,8 @@ export type FlowEvidence<World> = {
     nextRunAt: string | null;
   }>;
   toolNames: string[];
+  /** The bot's saved pages as they stand at the end, each at its current version. */
+  pages?: FlowPage[];
   /** Site or computer state the flow reads after each phase, keyed by phase name. */
   observations: Record<string, unknown>;
   endedBy: "user-done" | "turn-limit" | "deadline" | "spend-cap" | "takeover" | "error";

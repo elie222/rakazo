@@ -18,7 +18,14 @@ import type { EvalJudge, JudgeInput, Judgment } from "../evals/judge.js";
 import { createEvalJudge } from "../evals/judge.js";
 import { sessionCookieHeader } from "../index.js";
 import { asSystem } from "../system-db.js";
-import type { Criterion, Flow, FlowComputer, FlowEvidence, TranscriptEntry } from "./flow.js";
+import type {
+  Criterion,
+  Flow,
+  FlowComputer,
+  FlowEvidence,
+  FlowPage,
+  TranscriptEntry,
+} from "./flow.js";
 import { check } from "./flow.js";
 import type { PendingAsk, Situation, UserMove } from "./simulated-user.js";
 import { createSimulatedUser, screenStepLog } from "./simulated-user.js";
@@ -66,6 +73,7 @@ export type FlowResult = {
     botMessages: number;
   }>;
   routines: FlowEvidence<unknown>["routines"];
+  pages: FlowPage[];
   /** Distinct screen frames in time order, relative to the report directory. */
   frames: Array<{ at: string; file: string }>;
   toolCalls: number;
@@ -131,6 +139,7 @@ export async function runFlow<World>(
     runs: [],
     frames: [],
     routines: [],
+    pages: [],
     toolCalls: 0,
     toolCounts: {},
     durationMs: 0,
@@ -192,7 +201,9 @@ export async function runFlow<World>(
                   ? [`[screen] ${block.text}`]
                   : block.kind === "image" || block.kind === "file"
                     ? [`[sent ${block.kind}: ${block.name}]`]
-                    : [],
+                    : block.kind === "page"
+                      ? [`[saved page: ${block.title}]`]
+                      : [],
         )
         .join("\n")
         .trim();
@@ -520,11 +531,25 @@ export async function runFlow<World>(
       timezone: routine.timezone,
       nextRunAt: routine.nextRunAt?.toISOString() ?? null,
     }));
+    const pages = await prisma.page.findMany({
+      where: { botId },
+      orderBy: { updatedAt: "asc" },
+      select: { id: true, title: true, currentVersion: true },
+    });
+    const current = await prisma.pageVersion.findMany({
+      where: { OR: pages.map((page) => ({ pageId: page.id, version: page.currentVersion })) },
+      select: { pageId: true, source: true },
+    });
+    result.pages = pages.map((page) => ({
+      title: page.title,
+      source: current.find((version) => version.pageId === page.id)?.source ?? "",
+    }));
     const evidence: FlowEvidence<World> = {
       world,
       transcript,
       routines: result.routines,
       toolNames: Object.keys(result.toolCounts),
+      pages: result.pages,
       observations,
       endedBy,
     };
