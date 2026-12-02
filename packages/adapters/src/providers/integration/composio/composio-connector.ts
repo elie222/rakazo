@@ -40,6 +40,11 @@ import {
   staleAccountIds,
   withSharedAccessHint,
 } from "./composio-errors.js";
+import {
+  composioFileInputs,
+  returnsToolSchemas,
+  withComputerFileInputs,
+} from "./composio-file-inputs.js";
 import { asConnectorTools } from "./composio-tool-mapping.js";
 
 export type { PluginConnectionRow } from "./composio-connection-state.js";
@@ -75,7 +80,8 @@ export type ComposioSession = Pick<
 /** The Composio SDK surface the connector uses; offline tests inject a stateful fake. */
 export type ComposioClient = {
   create(userId: string, config: ToolRouterCreateSessionConfig): Promise<ComposioSession>;
-  tools?: Pick<Composio["tools"], "proxyExecute">;
+  tools?: Pick<Composio["tools"], "proxyExecute" | "getRawComposioToolBySlug">;
+  files?: Pick<Composio["files"], "upload">;
   sessions: { use(sessionId: string): Promise<ComposioSession> };
   connectedAccounts: Pick<Composio["connectedAccounts"], "list" | "waitForConnection" | "delete">;
   getClient(): {
@@ -602,6 +608,8 @@ export class ComposioConnector implements ComposioProvider {
     return asConnectorTools(tools);
   }
 
+  private readonly prepareFileInputs = composioFileInputs(() => this.sdk());
+
   private readonly accountTools = composioAccountTools(
     (context, app) => this.listAppTools(context, app),
     (context, connection) => this.sessionForExecute(composioOwner(context), [connection]),
@@ -618,6 +626,7 @@ export class ComposioConnector implements ComposioProvider {
         return undefined;
       }
     },
+    (tool, args, context) => this.prepareFileInputs(tool, args, context),
   );
 
   resolveCall(call: ConnectorCall, context: AdapterContext) {
@@ -690,6 +699,10 @@ export class ComposioConnector implements ComposioProvider {
         };
         return;
       }
+      // Every file uploads before any call runs, so a bad path fails the batch without side effects.
+      for (const item of planned) {
+        item.args = await this.prepareFileInputs(item.tool, item.args, context);
+      }
       for (const item of planned) {
         const result = await session.execute(
           item.tool,
@@ -721,7 +734,11 @@ export class ComposioConnector implements ComposioProvider {
       yield {
         type: "result",
         data: {
-          data: sanitizePayload(result.data),
+          data: sanitizePayload(
+            planned.every(({ tool }) => returnsToolSchemas(tool))
+              ? withComputerFileInputs(result.data)
+              : result.data,
+          ),
           logId,
           ...(logIds.length > 1 ? { logIds: logIds.slice(1).map((id) => ({ logId: id })) } : {}),
         },

@@ -329,8 +329,6 @@ function SubscriptionShot() {
         name="Ada"
         section="models"
         onSectionChange={() => undefined}
-        memoryConfig={null}
-        onMemoryConfigChange={() => undefined}
         timezone="UTC"
         onTimezoneChange={async () => undefined}
         labs={[]}

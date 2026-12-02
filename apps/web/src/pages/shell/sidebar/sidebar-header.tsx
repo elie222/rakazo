@@ -48,7 +48,8 @@ export function SidebarHeader({
   setCreateBotOpen: (open: boolean) => void;
 }) {
   const { t } = useLingui();
-  const hasWindowChrome = Boolean(desktopBridge());
+  const chromeKind = windowChromeKind(desktopBridge());
+  const hasWindowChrome = chromeKind !== "none";
   // The rail holds the window controls from md up; the phone drawer still needs them.
   const rail = useAppRail();
   const toggleLabel = mini ? t`Show bots` : t`Minimize bots`;
@@ -58,7 +59,7 @@ export function SidebarHeader({
   // float like the chat header's.
   const railTile = mini ? "size-12 rounded-xl text-muted-foreground" : "";
   // Beside the macOS traffic lights the toggle keeps the spot it has in the open sidebar.
-  const pinnedToggle = windowChromeKind(desktopBridge()) === "darwin" && !rail;
+  const pinnedToggle = chromeKind === "darwin" && !rail;
   const toggle = (
     <IconTooltip label={toggleLabel} side={labelSide}>
       <Button

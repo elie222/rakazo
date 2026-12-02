@@ -1,5 +1,5 @@
 import { randomInt } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -39,7 +39,7 @@ describeMessaging("messaging surface journeys", () => {
   const platform = createEmulatedSendbluePlatform(emulator);
   const messaging = new ChatSdkMessagingSurface([platform]);
   let delivery: MessagingDelivery;
-  const dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-messaging-"));
+  let dataDir = "";
   // Unique per run: identities, threads, and outbox rows persist in the dev
   // database. Random E.164 fixtures — a timestamp suffix repeats within
   // hours and collides with earlier runs.
@@ -103,6 +103,7 @@ describeMessaging("messaging surface journeys", () => {
   };
 
   beforeAll(async () => {
+    dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-messaging-"));
     const { createApp } = await import("@rakazo/api/app");
     const handles = await createApp({
       databaseUrl: process.env.DATABASE_URL!,
@@ -127,7 +128,11 @@ describeMessaging("messaging surface journeys", () => {
   });
 
   afterAll(async () => {
-    await stop?.();
+    try {
+      await stop?.();
+    } finally {
+      if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
   it("provisions on first text, runs the bot, and mirrors the reply back out", async () => {

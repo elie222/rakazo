@@ -149,6 +149,7 @@ describe("tickRoutineWatch", () => {
     const deps = {
       prisma: {
         routine: { updateMany },
+        space: { findFirst: vi.fn(async () => null) },
         connection: { findMany: vi.fn(async () => []) },
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },
         actionApprovalRule: { findMany: vi.fn(async () => []) },
@@ -751,6 +752,7 @@ describe("tool results", () => {
     async (_case, data, reported) => {
       const deps = {
         prisma: {
+          space: { findFirst: vi.fn(async () => null) },
           connection: { findMany: vi.fn(async () => []) },
           spaceSettingOverride: { findUnique: vi.fn(async () => null) },
           actionApprovalRule: { findMany: vi.fn(async () => []) },
@@ -1921,6 +1923,7 @@ describe("watch tool guard", () => {
     });
     const deps = {
       prisma: {
+        space: { findFirst: vi.fn(async () => null) },
         connection: { findMany: vi.fn(async () => []) },
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },
         actionApprovalRule: { findMany: vi.fn(async () => []) },
@@ -2056,6 +2059,7 @@ it("loads authorized connection context for discovery, creation validation and c
   });
   const deps = {
     prisma: {
+      space: { findFirst: vi.fn(async () => null) },
       connection: {
         findMany: vi.fn(async () => [
           connection,

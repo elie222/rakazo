@@ -37,7 +37,7 @@ type Member = Space["groups"][number]["members"][number];
 const OFFSET = { start: 0, center: 0.5, end: 1 } as const;
 
 /** A group's members as one avatar, placed as the other clients place them. */
-function groupFaces(members: readonly Member[]): Pick<Chat, "faces" | "more"> {
+export function groupFaces(members: readonly Member[]): Pick<Chat, "faces" | "more"> {
   const { scale, shown, more } = groupAvatarLayout(members);
   return {
     faces: shown.map(({ member, slot }) => ({

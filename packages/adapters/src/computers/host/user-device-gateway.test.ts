@@ -536,7 +536,7 @@ describe("user device gateway from another process", () => {
     await vi.waitFor(() => expect(socket.sent).toContainEqual({ type: "cancel", id }));
   });
 
-  it("is offline when the holding process is unreachable or no longer holds the socket", async () => {
+  it("reports a forwarding failure when the holding process is unreachable", async () => {
     const { hub, prisma } = setup();
     await hub.attach(device, new FakeSocket());
     const unreachable = new UserDevices({
@@ -548,16 +548,21 @@ describe("user device gateway from another process", () => {
     });
     const signal = new AbortController().signal;
     await expect(collect(unreachable.request("user-1", environment, signal))).rejects.toThrow(
-      USER_DEVICE_OFFLINE_MESSAGE,
+      "Rakazo could not reach your computer. Check the result before retrying.",
     );
+  });
+
+  it("is offline when the holding process no longer holds the socket", async () => {
+    const { hub, prisma } = setup();
+    await hub.attach(device, new FakeSocket());
     const moved = new UserDevices({
       prisma,
       forwardSecret: secret,
       fetch: (async () => new Response(null, { status: 409 })) as typeof fetch,
     });
-    await expect(collect(moved.request("user-1", environment, signal))).rejects.toThrow(
-      USER_DEVICE_OFFLINE_MESSAGE,
-    );
+    await expect(
+      collect(moved.request("user-1", environment, new AbortController().signal)),
+    ).rejects.toThrow(USER_DEVICE_OFFLINE_MESSAGE);
   });
 
   it("refuses a forwarded request for a connection this process does not hold", async () => {

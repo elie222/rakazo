@@ -1765,6 +1765,7 @@ describe("MCP connector session cache", () => {
           findMany: vi.fn().mockResolvedValue([ASSIGNMENT]),
           findFirst: vi.fn().mockResolvedValue(ASSIGNMENT),
         },
+        space: { findFirst: vi.fn().mockResolvedValue(null) },
         connection: { findMany: vi.fn().mockResolvedValue([]) },
         spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
         actionApprovalRule: { findMany: vi.fn().mockResolvedValue([]) },

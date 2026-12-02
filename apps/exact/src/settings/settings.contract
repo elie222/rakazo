@@ -5,8 +5,9 @@ use Account, SpaceSettings, Server, Pane from "./shapes.contract"
 use getScreenDetails, ScreenDetails from "@exact/window-management"
 use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsInput, SettingsButton, SettingsError from "../ui/settings.contract"
 use sheetSide from "../ui/sheet.contract"
+use ApprovalsPane from "./approvals.contract"
 
-fn panes(): Pane[] = [Pane(id="account", title="Account", symbol="symbol:person"), Pane(id="appearance", title="Appearance", symbol="symbol:moon"), Pane(id="space", title="Space", symbol="symbol:people"), Pane(id="server", title="Server", symbol="symbol:globe")]
+fn panes(): Pane[] = [Pane(id="account", title="Account", symbol="symbol:person"), Pane(id="appearance", title="Appearance", symbol="symbol:moon"), Pane(id="approvals", title="Approvals", symbol="symbol:lock"), Pane(id="space", title="Space", symbol="symbol:people"), Pane(id="server", title="Server", symbol="symbol:globe")]
 
 fn paneTitle(id: string): string = match first(panes().filter(p => p.id == id)) { case some(p) => p.title, case none => "Settings" }
 
@@ -133,6 +134,8 @@ component PaneBody
   view
     if pane == "appearance"
       AppearancePane(inset=inset, scheme=scheme, chooseScheme=chooseScheme)
+    else if pane == "approvals"
+      ApprovalsPane(inset=inset)
     else if pane == "space"
       SpacePane(inset=inset, spaceId=spaceId)
     else if pane == "server"

@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { artifactsRpc } from "./artifacts/artifacts-rpc.js";
 import {
   CreateBotInput,
   CreateGroupInput,
   CreateRoutineInput,
   canReactToThreadMessage,
+  Id,
   McpServerConfigInput,
   MessageBlock,
   MODEL_ROUTING_ID_MESSAGE,
@@ -21,6 +23,7 @@ import {
   UpdateGroupInput,
   usableModelId,
 } from "./index.js";
+import { integrationsRpc } from "./integrations/integrations-rpc.js";
 
 describe("contracts", () => {
   it("leaves bot management to the database default and preserves explicit choices", () => {
@@ -560,4 +563,33 @@ it("retains legacy unknown-field stripping for model connections", () => {
     provider: "test",
     apiKey: "fake-key",
   });
+});
+
+it("rejects NUL bytes in identifiers and exact lookup inputs", () => {
+  expect(Id.safeParse("bot\u00001").success).toBe(false);
+  expect(Id.safeParse("bot-1").success).toBe(true);
+
+  const removeSite = integrationsRpc.trustedLinkSites.remove["~orpc"].inputSchema!;
+  expect(removeSite.safeParse({ site: "example.com\u0000" }).success).toBe(false);
+  expect(removeSite.safeParse({ site: "example.com" }).success).toBe(true);
+
+  const createArtifact = artifactsRpc.artifacts.create["~orpc"].inputSchema!;
+  expect(
+    createArtifact.safeParse({
+      botId: "bot-1",
+      name: "notes.txt",
+      mimeType: "text/plain",
+      contentBase64: "YQ==",
+      clientNonce: "nonce\u00001",
+    }).success,
+  ).toBe(false);
+  expect(
+    createArtifact.safeParse({
+      botId: "bot-1",
+      name: "notes.txt",
+      mimeType: "text/plain",
+      contentBase64: "YQ==",
+      clientNonce: "nonce-1",
+    }).success,
+  ).toBe(true);
 });

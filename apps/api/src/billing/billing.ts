@@ -26,14 +26,7 @@ import {
   sandboxHoursLeft,
   sandboxKindCapabilities,
 } from "@rakazo/adapters";
-import type {
-  Actor,
-  BillingStatus,
-  ByokInterval,
-  ByokTier,
-  CloudComputers,
-  ComputerSize,
-} from "@rakazo/contracts";
+import type { Actor, BillingStatus, ByokInterval, ByokTier } from "@rakazo/contracts";
 import {
   BYOK_TIERS,
   byokTierPriceCents,
@@ -85,7 +78,8 @@ import {
 } from "./byok-terms.js";
 import type { UnderLease } from "./checkout-lease.js";
 import { withCheckoutLease } from "./checkout-lease.js";
-import { readCloudComputers, readComputerUsage, saveCloudComputerSize } from "./computer-usage.js";
+import type { ComputerSizes } from "./computer-usage.js";
+import { createComputerSizes, readComputerUsage } from "./computer-usage.js";
 import type { CreditCode } from "./credit-codes.js";
 import { createPartnerSales } from "./partner-sales.js";
 import { schedulePlanStartEmails } from "./plan-start-emails.js";
@@ -103,14 +97,11 @@ export const BILLING_RETURN_PATH = "/api/v1/billing/return";
 export type BillingClient = "mobile" | undefined;
 
 /** Product-side billing: access rules, checkout, and pull-based sync from the provider. */
-export interface BillingService {
+export interface BillingService extends ComputerSizes {
   readonly modelCreditsEnabled: boolean;
   readonly referralsEnabled: boolean;
   status(actor: Actor): Promise<BillingStatus>;
   computerUsage(actor: Actor): ReturnType<typeof readComputerUsage>;
-  /** Null where sizes cannot be chosen. */
-  cloudComputers(actor: Actor): Promise<CloudComputers | null>;
-  setComputerSize(actor: Actor, computerId: string, size: ComputerSize): Promise<void>;
   selectFunding(
     actor: Actor,
     funding: "byok" | "credits",
@@ -723,19 +714,13 @@ export function createBillingService(deps: {
       return readComputerUsage(prisma, deps.sandbox, organizationId, actor.spaceId);
     },
 
-    async cloudComputers(actor) {
-      if (!modelCredits || !supportsComputerSizing()) return null;
-      const { organizationId, isOwner } = await organization(actor);
-      return readCloudComputers(prisma, organizationId, actor.spaceId, isOwner);
-    },
-
-    async setComputerSize(actor, computerId, size) {
-      const { organizationId } = await managedOrganization(actor);
-      if (!modelCredits || !supportsComputerSizing())
-        throw new ClientError("NOT_FOUND", "Computer size settings are unavailable");
-      await saveCloudComputerSize(prisma, organizationId, actor.spaceId, computerId, size);
-      await publishOrganizationChange(prisma, deps.realtime, organizationId);
-    },
+    ...createComputerSizes({
+      prisma,
+      realtime: deps.realtime,
+      sizable: () => modelCredits && supportsComputerSizing() === true,
+      organization,
+      managedOrganization,
+    }),
 
     async status(actor) {
       if (modelCredits) {

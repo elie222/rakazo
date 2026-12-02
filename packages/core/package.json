@@ -25,6 +25,16 @@
       "development": "./src/avatars/avatar-art.ts",
       "default": "./src/avatars/avatar-art.ts"
     },
+    "./action-approval": {
+      "types": "./src/runs/action-approval.ts",
+      "development": "./src/runs/action-approval.ts",
+      "default": "./src/runs/action-approval.ts"
+    },
+    "./spending": {
+      "types": "./src/billing/spending.ts",
+      "development": "./src/billing/spending.ts",
+      "default": "./src/billing/spending.ts"
+    },
     "./bot-model": {
       "types": "./src/bots/bot-model.ts",
       "development": "./src/bots/bot-model.ts",

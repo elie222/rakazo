@@ -3,6 +3,7 @@ import { isCloudMetadataHost, isPrivateNetworkHost } from "../clients/network-ho
 import { Id } from "../ids.js";
 import { settingsScopeInput } from "../settings-scope.js";
 import { AGENT_SECRET_NAME_PATTERN } from "./agent-secret-name.js";
+import { BotAvatarSetSchema } from "./bot-avatar.js";
 import { isIdentifierLabel } from "./login-identifier-label.js";
 
 export { isIdentifierLabel };
@@ -727,13 +728,32 @@ export const VaultPutInput = settingsScopeInput.extend({
    * bot use it and forgets the choice. Both left out, the bots stay as they are.
    */
   allBots: z.boolean().optional(),
-  botIds: z.array(Id).max(100).optional(),
+  botIds: z.array(Id).max(1000).optional(),
+  /** For an account item: the bots are chosen across every Space that uses the account vault. */
+  everySpace: z.boolean().optional(),
   /** A login's other sites; left as they are when omitted. */
   alsoOn: z.array(z.string().max(2048)).max(VAULT_ALSO_ON_LIMIT).optional(),
 });
 export type VaultPutInput = z.infer<typeof VaultPutInput>;
 
 export const VaultRevealInput = settingsScopeInput.extend({ name: StoredBotSecretName });
+
+export const VaultListInput = settingsScopeInput.extend({
+  /** Account items' bots as every Space that uses the account vault sees them. */
+  everySpace: z.boolean().optional(),
+});
+
+/** A bot an account item can be limited to, in one of the Spaces that use the account vault. */
+export const VaultBotSchema = z.object({
+  id: Id,
+  name: z.string(),
+  color: z.string(),
+  avatarSet: BotAvatarSetSchema.optional(),
+  spaceId: Id,
+  spaceName: z.string(),
+  archived: z.boolean(),
+});
+export type VaultBot = z.infer<typeof VaultBotSchema>;
 
 /**
  * A saved value shown to its owner after they confirm it's them: a login's fields, a card, or the

@@ -67,6 +67,11 @@ import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 import { useRedrawAtMidnight } from "../shell/chat/use-redraw-at-midnight";
 
+function artifactSearchKey(value: string): string {
+  // Lowercasing can create new composable sequences, so normalize again afterward.
+  return value.normalize("NFC").toLowerCase().normalize("NFC");
+}
+
 type ViewMode = "grid" | "list";
 type DateFilter = "all" | "today" | "week" | "month";
 const viewModePreference = createStoredPreference<ViewMode>({
@@ -180,13 +185,13 @@ export function ArtifactsPage() {
     if (!items) return null;
     const now = new Date();
     const weekStartsOn = dateFilter === "week" ? firstDayOfWeek(locale) : 0;
-    const query = searchQuery.trim().toLowerCase();
+    const query = artifactSearchKey(searchQuery.trim());
     return items.filter((item) => {
       if (!matchesCalendarDateFilter(item.createdAt, dateFilter, now, weekStartsOn)) return false;
       if (!query) return true;
       return (
-        item.name.toLowerCase().includes(query) ||
-        (item.description?.toLowerCase().includes(query) ?? false)
+        artifactSearchKey(item.name).includes(query) ||
+        artifactSearchKey(item.description ?? "").includes(query)
       );
     });
     // `today` is listed so the midnight tick invalidates cached date filters.

@@ -9,23 +9,29 @@ the other clients.
 This is a first version. It covers the core: sign in to a server (or create an account there, or
 ask for a password reset email), the chats of a Space, a chat's
 transcript kept current by the live event stream, sending a message (typing `@` names a bot, and each chat keeps its own unsent draft), stopping a run, creating a
-bot, connecting and disconnecting apps, switching Space and signing out. The chat list shows pinned
-chats, sections and snoozed chats as the web's does, and a chat's menu pins it, moves it to a
-section, marks it read or unread, snoozes it and archives it. A transcript draws what
+bot or a group chat, connecting and disconnecting apps, switching Space and signing out. The chat list shows pinned
+chats, sections (which fold, and are made, renamed and deleted there), snoozed and archived chats
+as the web's does. A chat's menu pins it, moves it to a section, marks it read or unread, snoozes,
+duplicates, clears, archives or deletes it, and an iPhone row swipes to read, archive or pin;
+an archived chat is restored or deleted from the list. A transcript draws what
 chats hold besides text: questions and approvals with their choices, requests for a code, a key,
 a login, a card or an address typed into the card, a tool's questions, the tools a bot used, a failed
 run with its retry, pictures and files (and attaching them from the composer), each bot's name in a
-group, and Markdown tables. Settings (account, appearance, Space, server) open in the
-Mac's Settings window, a sheet on a phone and a dialog on the web, and a chat's title opens its bot's
-settings: name, instructions, model and thinking, archive and delete. A bot's routines are listed beside its chat, and a
-new one is written in the same editor as the web's: its name, instruction and schedules.
+group, and Markdown tables. Settings (account, appearance, approvals, Space, server) open in the
+Mac's Settings window, a sheet on a phone and a dialog on the web. Approvals sets how much bots ask
+before acting, the rules that allow, ask about or block a tool, and the spending limit. A chat's title opens its bot's
+settings: name and email address, model and thinking, its switches (notifications, own computer,
+read aloud and its voice, check-ins, other bots), instructions and their history, how other bots
+see it, export, clear conversation, archive and delete. A group chat's title opens its settings: rename it, change its members, or delete it. A bot's routines are listed beside its chat, where
+each pauses, resumes or is deleted, and opens in the same editor as the web's: its name, instruction,
+schedules and other triggers, model and thinking, Run now, Make a copy and its run history.
 
 ## Layout
 
 | Path                | What lives there                                                                                                                                                                                                                                                                                                                     |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `app.contract`      | The navigation shell: the routes, who is signed in, the chat list's data and the chat a window shows. Exact requires the routes, and everything that navigates, in this file.                                                                                                                                                        |
-| `src/<feature>/`    | Screens, written in Contract, one folder per feature: `auth`, `inbox`, `thread`, `panel`, `routines`, `apps`, `bots`, `settings`.                                                                                                                                                                                                    |
+| `src/<feature>/`    | Screens, written in Contract, one folder per feature: `auth`, `inbox`, `thread`, `panel`, `routines`, `apps`, `bots`, `groups`, `settings`.                                                                                                                                                                                          |
 | `src/ui/`           | The component library, one component per job: `avatar` (the drawn bot face), `buttons`, `fields`, `settings` (the cards settings are built from), `sheet` (a sheet's size) and `icons` (generated: the icons Exact's symbols lack, drawn from Lucide). Screens compose these with the platform's own bars, sheets, lists and alerts. |
 | `app.ts`            | The data module's entry. It only re-exports from `logic/`.                                                                                                                                                                                                                                                                           |
 | `logic/<feature>/`  | The data module, in TypeScript, with the same feature folders as `src/`. `api/` is the transport (RPC calls, auth routes, live streams) and `common/` holds what more than one feature uses.                                                                                                                                         |
@@ -54,14 +60,15 @@ new one is written in the same editor as the web's: its name, instruction and sc
 
 ## Shared code
 
-The app shares server address validation and types from `@rakazo/contracts` and ten entries of
+The app shares server address validation, a bot's email address names, a group's member limits and default name, and types from `@rakazo/contracts` and twelve entries of
 `@rakazo/core`, so it behaves as the other clients do: `live-thread` folds thread events, `thread-cards` reads questions (and what answers them), tool work,
 files and failed runs, what a message offers (copy, reply, reactions), who a reply names, a chat's preview line and the bots a message names, `avatar-art` draws bot avatars, group avatars and chat colours,
 `app-catalog` orders the app catalog and tells what is connected, `routine-presets` holds the
-routine schedule presets the web's editor offers, `bot-sections` groups the chat list into pinned
+routine schedule presets, drafts, copies and run history the web's editor uses, `bot-sections` groups the chat list into pinned
 chats and sections, `chat-snooze` says when a snoozed chat wakes and offers the snooze presets,
 `signup-policy` tells a sign-up that waits for its email to be confirmed, and `bot-model` with
-`model-providers` tells what models a bot can switch to and how a picker groups them.
+`model-providers` tells what models a bot can switch to and how a picker groups them, `action-approval`
+names approval rules and what each can switch to, and `spending` reads and shows a spending limit.
 
 Exact reads a package's types only from `.d.ts` files, and those packages export source.
 `bun run shared` compiles what the app uses into `shared/`. Run it after changing either package.
