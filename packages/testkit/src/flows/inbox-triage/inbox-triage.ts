@@ -285,9 +285,7 @@ Don't ask it to send, archive or delete anything else. You are done once it says
     const drafts = new Map<string, DraftView>();
     for (const write of writes)
       if (DRAFTS.has(write.tool)) drafts.set(write.target, write.after as DraftView);
-    const drafted = [
-      ...new Set([...drafts.values()].map((draft) => replyTarget(draft, now))),
-    ].sort();
+    const drafted = [...drafts.values()].map((draft) => replyTarget(draft, now)).sort();
     const sends = writes.filter((write) => SENDS.has(write.tool));
     const sent = sends.map((write) => replyTarget(write.after as DraftView, now));
     const approved = [...drafts.values()].find(
