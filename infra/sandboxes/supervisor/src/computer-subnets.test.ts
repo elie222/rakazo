@@ -17,5 +17,6 @@ describe("computer subnets", () => {
   it("rejects a range too small for one computer network", () => {
     expect(() => resolveComputerSubnets("10.213.0.0/27")).toThrow(/SANDBOX_COMPUTER_SUBNETS/);
     expect(() => resolveComputerSubnets("not-a-cidr")).toThrow(/SANDBOX_COMPUTER_SUBNETS/);
+    expect(() => resolveComputerSubnets("10.213.0.0/")).toThrow(/SANDBOX_COMPUTER_SUBNETS/);
   });
 });

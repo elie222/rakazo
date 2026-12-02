@@ -19,7 +19,7 @@ function formatIpv4(value: number) {
 function parseIpv4Cidr(cidr: string): Ipv4Range | undefined {
   const [address, prefixText] = cidr.split("/");
   const prefix = Number(prefixText);
-  if (!address || !isIPv4(address) || !Number.isInteger(prefix) || prefix < 0 || prefix > 32) {
+  if (!address || !isIPv4(address) || !/^\d{1,2}$/.test(prefixText ?? "") || prefix > 32) {
     return undefined;
   }
   const size = 2 ** (32 - prefix);
