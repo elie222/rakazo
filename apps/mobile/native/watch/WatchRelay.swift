@@ -176,11 +176,11 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       // Before the first unlock after a restart, the Keychain stays closed.
       throw WatchFailure.unlockPhone
     }
-    guard let selectedSpace else { return session }
     // The app announces its selection before the Keychain write completes.
+    let spaceId = selectedSpace.map { $0.isEmpty ? nil : $0 } ?? session.selectedSpaceId
     return RakazoSession(
-      apiBase: session.apiBase, token: session.token,
-      selectedSpaceId: selectedSpace.isEmpty ? nil : selectedSpace, headers: session.headers)
+      apiBase: session.apiBase, token: session.token, selectedSpaceId: spaceId,
+      headers: session.headers.merging(["x-rakazo-client-surface": "watch"]) { _, surface in surface })
   }
 
   private func verify(_ session: RakazoSession, revision: UUID) throws {

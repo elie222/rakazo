@@ -42,6 +42,7 @@ export function mountRpcRoute(
     const actor = session?.actor ?? null;
     const tooLarge = await limitRpcBody(c, actor !== null);
     if (tooLarge) return tooLarge;
+    enrichLogContext({ "rpc.procedure": c.req.path.slice("/rpc/".length) });
     if (actor) {
       enrichLogContext({ "user.id": actor.userId, "space.id": actor.spaceId });
     }
