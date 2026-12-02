@@ -135,15 +135,19 @@ function fakeFleet(input: {
     },
     user: { findUnique: vi.fn(async () => ({ timezone: input.timezone ?? null })) },
     spaceMember: { findMany: vi.fn(async () => []) },
-    $queryRaw: vi.fn(async (query: TemplateStringsArray | { strings?: readonly string[] }) => {
-      const sql =
-        "strings" in query
-          ? (query.strings ?? []).join("?")
-          : (query as readonly string[]).join("?");
-      if (sql.includes("AS ok")) return [{ ok: true }];
-      if (sql.includes("FOR SHARE")) return [{ timezone: input.timezone ?? null }];
-      return [];
-    }),
+    $queryRaw: vi.fn(
+      async (
+        query: TemplateStringsArray | { strings?: readonly string[] },
+      ): Promise<Array<Record<string, unknown>>> => {
+        const sql =
+          "strings" in query
+            ? (query.strings ?? []).join("?")
+            : (query as readonly string[]).join("?");
+        if (sql.includes("AS ok")) return [{ ok: true }];
+        if (sql.includes("FOR SHARE")) return [{ timezone: input.timezone ?? null }];
+        return [];
+      },
+    ),
     $transaction: vi.fn(),
     externalEffect: { findMany: vi.fn(async () => input.effects ?? []) },
     routine: {
@@ -172,6 +176,7 @@ function fakeFleet(input: {
       }),
     },
     chatGroup: {
+      findFirst: vi.fn(async () => ({ members: [] as Array<{ botId: string }> })),
       findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
         groups
           .map((group) => ({
@@ -815,9 +820,9 @@ describe("createFleetGroup replay", () => {
       ],
       groups: [{ id: "group-dup", name: "Dup", memberIds: ["bot-ops", "bot-writer"] }],
     });
-    prisma.chatGroup.findFirst = vi.fn(async () => ({
+    prisma.chatGroup.findFirst.mockResolvedValueOnce({
       members: [{ botId: "bot-ops" }, { botId: "bot-writer" }],
-    }));
+    });
     prisma.$queryRaw.mockImplementation(
       async (query: TemplateStringsArray | { strings?: readonly string[] }) => {
         const sql =

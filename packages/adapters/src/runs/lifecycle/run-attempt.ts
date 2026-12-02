@@ -441,26 +441,23 @@ async function cancelRunOfFormerMember(
   return cancelRunForLostAccess(deps, run);
 }
 
-/** A routine's queued run must not open a group its owner can no longer see. */
+/** A run must not open a group its sender can no longer see, whatever created it. */
 async function cancelRunOfRevokedGroup(
   deps: ExecutorDeps,
-  run: RunForAccessCheck & {
-    trigger: string;
-    routineId: string | null;
-    thread?: { groupId: string | null } | null;
-  },
+  run: RunForAccessCheck & { thread?: { groupId: string | null } | null },
 ): Promise<boolean> {
-  if (run.trigger !== "routine" || !run.routineId) return false;
   const groupId = run.thread?.groupId;
   if (!groupId) return false;
   if (await canSeeGroup(deps.prisma, { userId: run.userId, spaceId: run.spaceId }, groupId))
     return false;
-  return cancelRunForLostAccess(deps, run);
+  // A continuation would be another run in the same hidden group, so stop instead.
+  return cancelRunForLostAccess(deps, run, { continuation: false });
 }
 
 async function cancelRunForLostAccess(
   deps: ExecutorDeps,
   run: RunForAccessCheck,
+  options: { continuation?: boolean } = {},
 ): Promise<boolean> {
   const cancelled = await deps.prisma.$transaction(async (tx) => {
     const current = await tx.run.findUnique({
@@ -484,8 +481,10 @@ async function cancelRunForLostAccess(
       type: "run.cancelled",
       payload: {},
     });
-    // Remaining members' messages waited behind this run; give them their own.
-    const continuationId = await createPendingSteeringRun(tx, run);
+    // Remaining members' messages waited behind this run; give them their own, unless the
+    // whole group is now hidden and any continuation would have to be cancelled too.
+    const continuationId =
+      options.continuation === false ? null : await createPendingSteeringRun(tx, run);
     return { seq: event.seq, continuationId };
   });
   if (!cancelled) return true;

@@ -85,4 +85,66 @@ describe("a run whose sender has left the space", () => {
     expect(createPendingSteeringRun).toHaveBeenCalledWith(tx, expect.objectContaining(run));
     expect(enqueue).toHaveBeenCalledWith(expect.objectContaining({ payload: { runId: "run-2" } }));
   });
+
+  it("cancels any run whose sender can no longer see its group, without continuing it", async () => {
+    createPendingSteeringRun.mockClear();
+    const run = {
+      id: "run-3",
+      botId: "bot-1",
+      threadId: "group-thread-1",
+      thread: { groupId: "group-1" },
+      taskId: "task-3",
+      spaceId: "space-1",
+      userId: "removed-person",
+      status: "queued",
+      trigger: "messaging",
+      routineId: null,
+      leaseFence: 0,
+    };
+    const tx = {
+      run: {
+        findUnique: vi.fn(async () => run),
+        findMany: vi.fn(async () => [run]),
+        updateMany: vi.fn(async () => ({ count: 1 })),
+        updateManyAndReturn: vi.fn(async () => [{ id: run.id }]),
+      },
+      message: { findMany: vi.fn(async () => []) },
+      secret: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+      externalEffect: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+      attempt: { updateMany: vi.fn(async () => ({ count: 0 })) },
+      task: { updateMany: vi.fn(async () => ({ count: 1 })) },
+    };
+    const prisma = {
+      run: {
+        findUnique: vi.fn(async () => run),
+        updateMany: vi.fn(async () => ({ count: 1 })),
+      },
+      spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
+      chatGroup: { findFirst: vi.fn(async () => null) },
+      user: { findUnique: vi.fn(async () => null) },
+      $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
+    };
+    const runtimeRun = vi.fn();
+    const enqueue = vi.fn(async () => undefined);
+    const executor = createRunExecutor({
+      prisma,
+      runtime: { describe: () => ({ capabilities: { scripted: false } }), run: runtimeRun },
+      events: { notify: vi.fn(async () => undefined) },
+      jobs: { enqueue },
+      secrets: [],
+    } as unknown as Parameters<typeof createRunExecutor>[0]);
+
+    await executor.continueRun(run.id, "worker-1");
+
+    expect(prisma.run.updateMany).not.toHaveBeenCalled();
+    expect(runtimeRun).not.toHaveBeenCalled();
+    expect(tx.run.updateManyAndReturn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: { in: ["run-3"] } }),
+        data: expect.objectContaining({ status: "cancelled" }),
+      }),
+    );
+    expect(createPendingSteeringRun).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+  });
 });

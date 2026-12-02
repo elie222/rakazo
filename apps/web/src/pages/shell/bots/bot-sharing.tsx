@@ -14,6 +14,7 @@ import {
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { reportClientError } from "../../../lib/platform/monitoring";
 import { spaceQueries, spaceSeedKey, useQueryUserId, useSave } from "../../../lib/query/query";
 import { selectedSpaceId } from "../../../lib/query/rpc";
 import { useBoundSpaceId, useSpaceRpc } from "../../../lib/query/space-rpc";
@@ -40,6 +41,7 @@ export function BotSharingSection({
   const bound = useBoundSpaceId();
   const spaceId = bound === undefined ? selectedSpaceId() : bound;
   const [open, setOpen] = useState(false);
+  const [refreshError, setRefreshError] = useState<unknown>(null);
   const sharing = useQuery({
     queryKey: ["bot-sharing", spaceId, bot.id],
     queryFn: () => rpc.bots.sharing({ botId: bot.id }),
@@ -90,13 +92,27 @@ export function BotSharingSection({
           onClose={() => setOpen(false)}
           onSaved={() => {
             setOpen(false);
-            void Promise.resolve(onChanged?.()).catch(() => undefined);
+            setRefreshError(null);
+            void Promise.resolve()
+              .then(() => onChanged?.())
+              .catch((error: unknown) => {
+                reportClientError(error, "rpc.transport", { surface: "bot-sharing" });
+                setRefreshError(error);
+              });
           }}
         />
       ) : null}
       {sharing.error ? (
         <p className="mt-2 text-body-sm text-destructive">
           {errorText(sharing.error, t`Could not load who can use this bot`)}
+        </p>
+      ) : null}
+      {refreshError ? (
+        <p className="mt-2 text-body-sm text-destructive" data-testid="bot-sharing-refresh-error">
+          {errorText(
+            refreshError,
+            t`Sharing was saved, but this bot's settings could not refresh. Reopen the panel to see its computer.`,
+          )}
         </p>
       ) : null}
     </PanelSection>

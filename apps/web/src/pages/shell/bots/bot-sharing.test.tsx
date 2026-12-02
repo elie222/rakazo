@@ -10,13 +10,16 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { QueryUserProvider } from "../../../lib/query/query";
 import { BotSharingSection } from "./bot-sharing";
 
-const { rpc } = vi.hoisted(() => ({
+const { rpc, reportClientError } = vi.hoisted(() => ({
   rpc: {
     bootstrap: vi.fn(),
     bots: { sharing: vi.fn(), setSharing: vi.fn() },
     spaces: { members: { list: vi.fn() } },
   },
+  reportClientError: vi.fn(),
 }));
+
+vi.mock("../../../lib/platform/monitoring", () => ({ reportClientError }));
 
 vi.mock("@lingui/react/macro", () => ({
   useLingui: () => ({
@@ -190,6 +193,21 @@ it("refreshes the shell's bot after sharing", async () => {
   await chooseOwnerAndSave();
 
   expect(onChanged).toHaveBeenCalledOnce();
+});
+
+it("shows and reports a failed bot refresh after sharing", async () => {
+  const onChanged = vi.fn(async () => {
+    throw new Error("offline");
+  });
+  await render(bot, onChanged);
+  await chooseOwnerAndSave();
+
+  expect(reportClientError).toHaveBeenCalledWith(
+    expect.any(Error),
+    "rpc.transport",
+    expect.objectContaining({ surface: "bot-sharing" }),
+  );
+  expect(container?.querySelector('[data-testid="bot-sharing-refresh-error"]')).not.toBeNull();
 });
 
 it("moves a bot on the Team Computer to its own computer when it is shared with chosen people", async () => {
