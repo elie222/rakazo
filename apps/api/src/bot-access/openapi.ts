@@ -120,15 +120,7 @@ export const PUBLIC_API_OPENAPI = {
               "The task. `callback_secret` is returned once, when `callback_url` is set.",
             content: {
               "application/json": {
-                schema: {
-                  allOf: [
-                    ref("Task"),
-                    {
-                      type: "object",
-                      properties: { callback_secret: { type: "string" } },
-                    },
-                  ],
-                },
+                schema: ref("CreatedTask"),
               },
             },
           },
@@ -182,6 +174,10 @@ export const PUBLIC_API_OPENAPI = {
     },
     schemas: {
       Task: schema(PublicTaskSchema, "output"),
+      CreatedTask: schema(
+        PublicTaskSchema.extend({ callback_secret: z.string().optional() }),
+        "output",
+      ),
       CreateTaskInput: schema(CreateTaskInputSchema, "input"),
       TaskMessageInput: schema(TaskMessageInputSchema, "input"),
       ChatCompletionRequest: schema(ChatCompletionRequestSchema, "input"),
