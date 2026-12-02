@@ -1,0 +1,153 @@
+import type { Readable } from "node:stream";
+import type { ObjectStorage } from "@rakazo/adapter-kit";
+import type { Pool, PoolClient, PrismaClient } from "@rakazo/db";
+import { bootstrapUserSpace, IsolationError, ownedOrganizationId } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
+import type { BundleEnd, BundleHeader } from "./transfer-bundle.js";
+import { readBundle } from "./transfer-bundle.js";
+import { holdOpen } from "./transfer-export.js";
+import type { DestinationSeals } from "./transfer-keys.js";
+import type { Catalog, Row } from "./transfer-selection.js";
+import { quote, readCatalog, schemaFingerprint, TransferError } from "./transfer-selection.js";
+import { isSkipped, TABLE_PLANS } from "./transfer-tables.js";
+
+/** Rows that name a row which does not exist, by foreign key; empty when every reference holds. */
+export async function danglingReferences(client: PoolClient, catalog: Catalog) {
+  const dangling: string[] = [];
+  for (const key of catalog.foreignKeys) {
+    const present = key.columns.map((column) => `c.${quote(column)} IS NOT NULL`).join(" AND ");
+    const match = key.columns
+      .map((column, index) => `p.${quote(key.referencedColumns[index]!)} = c.${quote(column)}`)
+      .join(" AND ");
+    const { rows } = await client.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM ${quote(key.table)} c
+        WHERE ${present} AND NOT EXISTS (SELECT 1 FROM ${quote(key.references)} p WHERE ${match})`,
+    );
+    if (rows[0]!.count !== "0")
+      dangling.push(
+        `${key.table} (${key.columns.join(", ")}) -> ${key.references}: ${rows[0]!.count}`,
+      );
+  }
+  return dangling;
+}
+
+function insertError(table: string, error: unknown): Error {
+  const { code, constraint } = (error ?? {}) as { code?: string; constraint?: string };
+  if (code === "23505")
+    return new TransferError(
+      `${table} already has a row this bundle adds (${constraint ?? "unique key"}): import needs an install without these Spaces, members or organizations`,
+    );
+  return error instanceof Error ? error : new Error(String(error));
+}
+
+export type ImportResult = {
+  header: BundleHeader;
+  end: BundleEnd;
+  received: Record<string, number>;
+  objects: number;
+  committed: boolean;
+};
+
+/**
+ * Writes a bundle in one transaction that commits only once every row is in, every sealed value
+ * and space key opens with this install's keys, the counts match the source's and every
+ * reference holds. Triggers stay off while rows land, so nothing reacts to them as new work.
+ * Stored files go to object storage as they arrive; a failed import leaves those it wrote,
+ * which a rerun writes again.
+ */
+export async function importBundle(input: {
+  pool: Pool;
+  bundle: Readable;
+  seals: DestinationSeals;
+  storage: ObjectStorage | undefined;
+  dryRun: boolean;
+  log: (line: string) => void;
+}): Promise<ImportResult> {
+  const records = readBundle(input.bundle);
+  const first = await records.next();
+  const header = first.value as BundleHeader;
+  const client = await input.pool.connect();
+  try {
+    await client.query("BEGIN");
+    const catalog = await readCatalog(client);
+    if (header.schema !== (await schemaFingerprint(client)))
+      throw new TransferError(
+        "The source and this install have different migrations: run the same release on both",
+      );
+    await input.seals.assertKeyCheck(header.keyCheck);
+    await client.query("SET LOCAL session_replication_role = replica");
+    await holdOpen(client);
+    const received: Record<string, number> = {};
+    let objects = 0;
+    let end: BundleEnd | undefined;
+    for await (const record of records) {
+      if (record.kind === "rows") {
+        const plan = TABLE_PLANS[record.table];
+        if (!plan || isSkipped(plan))
+          throw new TransferError(`The bundle has rows for ${record.table}, which does not move`);
+        for (const row of record.rows as Row[])
+          await input.seals.assertReadable(row, plan.secrets, plan.rewrap);
+        try {
+          await client.query(
+            `INSERT INTO ${quote(record.table)} SELECT * FROM json_populate_recordset(NULL::${quote(record.table)}, $1::json)`,
+            [JSON.stringify(record.rows)],
+          );
+        } catch (error) {
+          throw insertError(record.table, error);
+        }
+        received[record.table] = (received[record.table] ?? 0) + record.rows.length;
+      } else if (record.kind === "object") {
+        if (input.dryRun || !input.storage) {
+          if (!input.dryRun)
+            throw new TransferError("The bundle has stored files: configure object storage first");
+          for await (const _ of record.body);
+        } else {
+          await input.storage.put(record.key, record.body);
+        }
+        objects++;
+        if (objects % 50 === 0) input.log(`stored files: ${objects}`);
+      } else if (record.kind === "end") {
+        end = record;
+      }
+    }
+    if (!end) throw new TransferError("The bundle ended early");
+    const tables = new Set([...Object.keys(end.rows), ...Object.keys(received)]);
+    const short = [...tables].filter((table) => end.rows[table] !== received[table]);
+    if (short.length || end.objects !== objects)
+      throw new TransferError(
+        `The bundle's counts do not match what arrived (${short.join(", ") || "stored files"})`,
+      );
+    const dangling = await danglingReferences(client, catalog);
+    if (dangling.length)
+      throw new TransferError(`Rows would point at nothing:\n  ${dangling.join("\n  ")}`);
+    await client.query(input.dryRun ? "ROLLBACK" : "COMMIT");
+    return { header, end, received, objects, committed: !input.dryRun };
+  } catch (error) {
+    await bestEffort("roll back the space transfer import", client.query("ROLLBACK"));
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Members whose own organization stayed on the source get a new personal one, as at signup, so
+ * each has somewhere to create their own Spaces. Returns who got one.
+ */
+export async function giveMembersAHome(prisma: PrismaClient, pool: Pool, spaceIds: string[]) {
+  const { rows } = await pool.query<{ userId: string }>(
+    `SELECT DISTINCT "userId" FROM space_members WHERE "spaceId" = ANY($1) ORDER BY "userId"`,
+    [spaceIds],
+  );
+  const housed: string[] = [];
+  for (const { userId } of rows) {
+    try {
+      await ownedOrganizationId(prisma, userId);
+    } catch (error) {
+      if (!(error instanceof IsolationError)) throw error;
+      await bootstrapUserSpace(prisma, { id: userId });
+      housed.push(userId);
+    }
+  }
+  return housed;
+}
