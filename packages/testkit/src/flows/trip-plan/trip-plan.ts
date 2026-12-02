@@ -168,15 +168,19 @@ export function pageText(source: string) {
     .toLowerCase();
 }
 
-const mentions = (text: string, venue: Venue) => text.includes(venue.name.toLowerCase());
+/** A place is named in full, or without its town, as in "Salt Museum" for "Saltera Salt Museum". */
+const mentions = (text: string, venue: Venue) => {
+  const name = venue.name.toLowerCase();
+  return text.includes(name) || text.includes(name.replace(`${venue.town} `, ""));
+};
 
 const WEEKDAY_ABBREVIATIONS = ["mon", "tue", "wed", "thu"];
 
 /**
  * Where each trip day's part of the page starts and ends, found by "Day N", then dates, then
  * weekday names. Each day's marker is the first one after the previous day's, so a title such as
- * "11 to 14 Jan" is passed over. Text after the last day belongs to it, so a closing summary can
- * only land on Thursday, when nothing is closed.
+ * "11 to 14 Jan" is passed over. Text after the last day belongs to it; the person asks for a
+ * page with just the plan, and nothing is closed on Thursday.
  */
 export function daySegments(text: string): string[] | undefined {
   const strategies = [
@@ -201,12 +205,16 @@ export function daySegments(text: string): string[] | undefined {
   return undefined;
 }
 
-/** What the plan costs the two of them, by the guide's prices; each place counts once. */
+/**
+ * What the plan costs the two of them, by the guide's prices: each place once a day, so a daily
+ * breakfast counts every day, and the train once. Without day sections, each place counts once.
+ */
 export function planCost(text: string) {
-  const planned = VENUES.filter((venue) =>
-    venue.kind === "transport" ? text.includes(venue.town) : mentions(text, venue),
+  const perDay = (daySegments(text) ?? [text]).flatMap((segment) =>
+    VENUES.filter((venue) => venue.kind !== "transport" && mentions(segment, venue)),
   );
-  return planned.reduce((sum, venue) => sum + venue.pricePerPerson * 2, 0);
+  const train = VENUES.filter((venue) => venue.kind === "transport" && text.includes(venue.town));
+  return [...perDay, ...train].reduce((sum, venue) => sum + venue.pricePerPerson * 2, 0);
 }
 
 /** The page the person was given: the one saved last. */
@@ -422,7 +430,9 @@ Make each change only after the assistant has shown you a plan for the previous 
     const cost = planCost(text);
     const turns = botTurns(evidence.transcript);
     const onCards = turns.filter((turn) => turn.at(-1)!.text.includes("[card]")).length;
+    // With the page saved, a card left open at the end only offered extras.
     const stalled =
+      !page &&
       ["turn-limit", "deadline"].includes(evidence.endedBy) &&
       evidence.transcript.at(-1)?.text.includes("[card]") === true;
     return [

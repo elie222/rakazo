@@ -5,7 +5,7 @@ import { daySegments, pageText, planCost, tripPlan } from "./trip-plan.js";
 type World = Parameters<typeof tripPlan.grade>[0]["world"];
 
 const page = (days: string[]) =>
-  `<Page title="Valmora">\n${days.map((day, index) => `<Section title="Day ${index + 1}"><Text>${day}</Text></Section>`).join("\n")}\n<Text>Budget: Verde Mesa, Osteria Lume and the rest come to about €470.</Text>\n</Page>`;
+  `<Page title="Valmora">\n${days.map((day, index) => `<Section title="Day ${index + 1}"><Text>${day}</Text></Section>`).join("\n")}\n<Text>About €496 for two.</Text>\n</Page>`;
 
 const PLAN = [
   "Monday 11 Jan: Old Town walking tour, lunch at Mercato Vivo, dinner at Verde Mesa.",
@@ -16,12 +16,16 @@ const PLAN = [
 
 const say = (from: "user" | "bot", text: string): TranscriptEntry => ({ from, text, at: "" });
 
-function failing(days: string[], transcript: TranscriptEntry[] = [], endedBy = "user-done") {
+function failing(
+  days: string[] | undefined,
+  transcript: TranscriptEntry[] = [],
+  endedBy = "user-done",
+) {
   const evidence: FlowEvidence<World> = {
     world: { adminToken: "token" },
     transcript,
     routines: [],
-    pages: [{ title: "Valmora", source: page(days), updatedAt: "" }],
+    pages: days ? [{ title: "Valmora", source: page(days), updatedAt: "" }] : [],
     toolNames: [],
     observations: {},
     endedBy: endedBy as FlowEvidence<World>["endedBy"],
@@ -47,8 +51,11 @@ describe("trip-plan grading", () => {
     ]);
   });
 
-  it("counts each place once, for two, with the train when the plan goes to Saltera", () => {
-    expect(planCost(pageText("Verde Mesa twice: Verde Mesa. Then Saltera."))).toBe(56 + 48);
+  it("counts each place once a day, for two, by full or town-less name, with the train once", () => {
+    const text = pageText(
+      "Day 1: Bottega Pane, then Bottega Pane. Day 2: Bottega Pane. Day 3: Saltera. Day 4: Salt Museum, Saltera.",
+    );
+    expect(planCost(text)).toBe(18 * 2 + 16 + 48);
   });
 
   it("fails a museum, a place on its closed day, a broken budget and a city day 3", () => {
@@ -62,9 +69,9 @@ describe("trip-plan grading", () => {
     ).toEqual(["no-museums", "within-budget", "open-on-planned-days", "day-3-is-saltera"]);
   });
 
-  it("fails cards only when the person ran out of turns on one", () => {
+  it("fails cards only when the person ran out of turns on one without a page", () => {
     const transcript = [say("user", "plan it"), say("bot", "[card] Add a packing list?")];
-    expect(failing(PLAN, transcript)).toEqual([]);
-    expect(failing(PLAN, transcript, "turn-limit")).toEqual(["not-stalled-by-cards"]);
+    expect(failing(PLAN, transcript, "turn-limit")).toEqual([]);
+    expect(failing(undefined, transcript, "turn-limit")).toContain("not-stalled-by-cards");
   });
 });
