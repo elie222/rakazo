@@ -8,7 +8,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { recordSecurityEvent, runAsSystem } from "@rakazo/db";
 import { hashUserDeviceToken } from "../../computers/host/user-device-gateway.js";
 
-export type PairedPhone = { id: string; userId: string; platform: string };
+export type PairedPhone = { id: string; userId: string; platform: string; sessionId: string };
 
 const NOT_PAIRED: DevicePhone = { paired: false, grants: [] };
 
@@ -43,7 +43,12 @@ export async function pairedPhone(
     device.sessionId !== session.sessionId
   )
     return null;
-  return { id: device.id, userId: device.userId, platform: device.platform };
+  return {
+    id: device.id,
+    userId: device.userId,
+    platform: device.platform,
+    sessionId: session.sessionId,
+  };
 }
 
 export async function phoneState(prisma: PrismaClient, phone: PairedPhone | null) {
@@ -70,14 +75,24 @@ export async function setPhoneGrant(
   if (!phone) return NOT_PAIRED;
   const platforms: readonly string[] = DeviceActions[action].platforms;
   if (granted && !platforms.includes(phone.platform)) return phoneState(prisma, phone);
-  await runAsSystem("change a paired phone's grant", () =>
-    granted
-      ? prisma.deviceGrant.createMany({
+  const changed = await runAsSystem("change a paired phone's grant", () =>
+    prisma.$transaction(async (tx) => {
+      const [live] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM user_devices
+        WHERE id = ${phone.id} AND "revokedAt" IS NULL AND kind = ${PAIRED_DEVICE_KIND.mobile}
+          AND "sessionId" = ${phone.sessionId}
+        FOR SHARE`;
+      if (!live) return false;
+      if (granted)
+        await tx.deviceGrant.createMany({
           data: { deviceId: phone.id, action },
           skipDuplicates: true,
-        })
-      : prisma.deviceGrant.deleteMany({ where: { deviceId: phone.id, action } }),
+        });
+      else await tx.deviceGrant.deleteMany({ where: { deviceId: phone.id, action } });
+      return true;
+    }),
   );
+  if (!changed) return NOT_PAIRED;
   await recordSecurityEvent({
     type: granted ? "device.granted" : "device.grant_revoked",
     userId: phone.userId,

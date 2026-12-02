@@ -63,15 +63,25 @@ class RakazoAppUsageModule : Module() {
     val end = now.toInstant().toEpochMilli()
 
     val totals = HashMap<String, Long>()
+    // An app's time runs while any of its activities is resumed, so one activity stopping after
+    // another of the same app resumed does not end it.
+    val resumed = HashMap<String, MutableSet<String>>()
     val openSince = HashMap<String, Long>()
     val events = manager.queryEvents(start, end)
     val event = UsageEvents.Event()
     while (events.hasNextEvent()) {
       events.getNextEvent(event)
       val pkg = event.packageName ?: continue
+      val activity = event.className ?: pkg
       when (event.eventType) {
-        UsageEvents.Event.ACTIVITY_RESUMED -> openSince.putIfAbsent(pkg, event.timeStamp)
+        UsageEvents.Event.ACTIVITY_RESUMED -> {
+          val open = resumed.getOrPut(pkg) { HashSet() }
+          if (open.isEmpty()) openSince[pkg] = event.timeStamp
+          open.add(activity)
+        }
         UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> {
+          val open = resumed[pkg] ?: continue
+          if (!open.remove(activity) || open.isNotEmpty()) continue
           val since = openSince.remove(pkg) ?: continue
           totals[pkg] = (totals[pkg] ?: 0L) + (event.timeStamp - since)
         }
@@ -83,7 +93,7 @@ class RakazoAppUsageModule : Module() {
     val rows =
       totals
         .filter { it.value > 0 && it.key != context.packageName }
-        .map { (pkg, ms) -> Triple(label(pm, pkg), pkg, ms.coerceAtMost(86_400_000L)) }
+        .map { (pkg, ms) -> Triple(label(pm, pkg), pkg, ms.coerceAtMost(end - start)) }
         .filter { (name, pkg) -> app == null || matches(app, name, pkg) }
         .sortedByDescending { it.third }
         .take(limit)

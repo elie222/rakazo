@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { hashUserDeviceToken } from "../../computers/host/user-device-gateway.js";
 import { InMemoryRealtimeFanout } from "../../notifications/realtime.js";
 import type { PairedPhone } from "../registry/paired-phones.js";
-import { pairedPhone } from "../registry/paired-phones.js";
+import { pairedPhone, setPhoneGrant } from "../registry/paired-phones.js";
 import {
   claimDeviceWork,
   expireDeviceInvocation,
@@ -89,7 +89,7 @@ describe.skipIf(!url)("paired phone invocations", () => {
         ...(granted ? { grants: { create: { action: APP_USAGE_TODAY } } } : {}),
       },
     });
-    return { id: device.id, userId: device.userId, platform: device.platform, token };
+    return { id: device.id, userId: device.userId, platform: device.platform, sessionId, token };
   }
 
   async function runWithEffect() {
@@ -219,6 +219,19 @@ describe.skipIf(!url)("paired phone invocations", () => {
     await system.deviceGrant.deleteMany({ where: { deviceId: later.id } });
     expect(await claimDeviceWork(db.prisma, later)).toEqual([]);
     expect(await submitDeviceResult(deps, later, recorded.id, USAGE)).toBe(false);
+    await expire(recorded.id);
+  });
+
+  it("refuses a phone revoked after it authenticated", async () => {
+    const mine = await phone();
+    const { effectId } = await invoke(mine.id);
+    const recorded = await invocation(effectId);
+    await system.userDevice.update({ where: { id: mine.id }, data: { revokedAt: new Date() } });
+    expect(await claimDeviceWork(db.prisma, mine)).toEqual([]);
+    expect(await setPhoneGrant(db.prisma, mine, APP_USAGE_TODAY, true)).toEqual({
+      paired: false,
+      grants: [],
+    });
     await expire(recorded.id);
   });
 

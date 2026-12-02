@@ -8,10 +8,11 @@ import {
   PAIRED_DEVICE_KIND,
 } from "@rakazo/contracts";
 import { deadlineSignal } from "@rakazo/core";
-import type { Prisma, PrismaClient, RunLease, ThreadEvents } from "@rakazo/db";
+import type { PrismaClient, RunLease, ThreadEvents } from "@rakazo/db";
 import {
   assertRunCanWriteHistory,
   JsonColumnMismatchError,
+  Prisma,
   readJsonColumn,
   reportJsonColumnOnce,
   runAsSystem,
@@ -201,6 +202,10 @@ export async function deviceInvocationDue(prisma: PrismaClient, invocationId: st
   return row && (row.phase === "queued" || row.phase === "claimed") ? row.deadline : null;
 }
 
+/** The phone is still paired under the sign-in that authenticated it, checked under a row lock. */
+const livePhone = (phone: PairedPhone) =>
+  Prisma.sql`d."revokedAt" IS NULL AND d.kind = ${PAIRED_DEVICE_KIND.mobile} AND d."sessionId" = ${phone.sessionId}`;
+
 type Queued = {
   id: string;
   action: string;
@@ -223,10 +228,13 @@ export async function claimDeviceWork(
         SELECT i.id, i.action, i."actionVersion", i.input, i.deadline
         FROM device_invocations i
         JOIN device_grants g ON g."deviceId" = i."deviceId" AND g.action = i.action
+        JOIN user_devices d ON d.id = i."deviceId"
         WHERE i."deviceId" = ${phone.id} AND i.phase = 'queued' AND i.deadline > ${new Date()}
+          AND ${livePhone(phone)}
         ORDER BY i.deadline
         LIMIT ${MAX_CLAIMED}
-        FOR UPDATE OF i SKIP LOCKED`;
+        FOR UPDATE OF i SKIP LOCKED
+        FOR SHARE OF d`;
       const work = rows.flatMap((row): DeviceWork[] => {
         const action = DeviceActionIds.safeParse(row.action);
         if (!action.success || DeviceActions[action.data].version !== row.actionVersion) return [];
@@ -280,8 +288,10 @@ export async function submitDeviceResult(
         SELECT i."effectId", i.action, i."actionVersion", i.phase
         FROM device_invocations i
         JOIN device_grants g ON g."deviceId" = i."deviceId" AND g.action = i.action
-        WHERE i.id = ${invocationId} AND i."deviceId" = ${phone.id}
-        FOR UPDATE OF i`;
+        JOIN user_devices d ON d.id = i."deviceId"
+        WHERE i.id = ${invocationId} AND i."deviceId" = ${phone.id} AND ${livePhone(phone)}
+        FOR UPDATE OF i
+        FOR SHARE OF d`;
       if (row?.phase !== "claimed") return false;
       const action = DeviceActionIds.safeParse(row.action);
       if (!action.success || DeviceActions[action.data].version !== row.actionVersion) return false;

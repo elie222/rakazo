@@ -12,25 +12,26 @@ import {
   subscribePhoneCredential,
 } from "./paired-phone";
 
+const UNAVAILABLE = { status: "unavailable" } as const;
+
 async function perform(work: DeviceWork): Promise<unknown> {
   const action = DeviceActions[APP_USAGE_TODAY];
-  if (work.action !== APP_USAGE_TODAY || work.actionVersion !== action.version)
-    return { status: "unavailable" };
+  if (work.action !== APP_USAGE_TODAY || work.actionVersion !== action.version) return UNAVAILABLE;
   const input = action.input.safeParse(work.input);
-  return input.success ? readTodayUsage(input.data.app) : { status: "unavailable" };
+  return input.success ? readTodayUsage(input.data.app) : UNAVAILABLE;
 }
 
 async function drain() {
   const paired = await loadPhoneCredential();
   if (!paired) return;
   const { work } = await rpc("devices/claim", { deviceToken: paired.token });
+  // Each item is answered on its own, so one failure leaves the rest to their own answers.
   for (const item of work) {
-    const result = await perform(item);
-    await rpc("devices/result", {
-      deviceToken: paired.token,
-      invocationId: item.invocationId,
-      result,
-    });
+    const result = (await bestEffort("perform paired phone work", perform(item))) ?? UNAVAILABLE;
+    await bestEffort(
+      "post paired phone result",
+      rpc("devices/result", { deviceToken: paired.token, invocationId: item.invocationId, result }),
+    );
   }
 }
 

@@ -57,6 +57,23 @@ it("answers each claimed invocation, and refuses a version it does not know", as
   ]);
 });
 
+it("answers the rest when reading usage or posting one result fails", async () => {
+  readTodayUsage.mockRejectedValueOnce(new Error("native failure")).mockResolvedValue({
+    status: "permission_required",
+  });
+  rpc
+    .mockResolvedValueOnce({ work: [work("inv-1"), work("inv-2"), work("inv-3")] })
+    .mockResolvedValueOnce({ accepted: true })
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue({ accepted: true });
+  await pullDeviceWork();
+  expect(rpc.mock.calls.slice(1).map(([, body]) => [body.invocationId, body.result])).toEqual([
+    ["inv-1", { status: "unavailable" }],
+    ["inv-2", { status: "permission_required" }],
+    ["inv-3", { status: "permission_required" }],
+  ]);
+});
+
 it("claims once more when a signal arrives during a pull", async () => {
   const firstClaim = deferred<{ work: never[] }>();
   rpc.mockReturnValueOnce(firstClaim.promise).mockResolvedValue({ work: [] });

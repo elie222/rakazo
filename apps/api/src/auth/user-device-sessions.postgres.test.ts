@@ -176,6 +176,18 @@ describe.skipIf(!databaseUrl)("paired computers end with the sign-in that paired
     });
   });
 
+  it("revokes a phone whose sign-in ended when the devices are listed", async () => {
+    const cookie = await (await newAccount()).signIn();
+    const mine = await pair(cookie);
+    const phone = await deviceFixture(mine.userId, "mobile", "ended-session");
+
+    const listed = await handles.app.request(USER_DEVICE_PATH, { headers: { cookie } });
+    expect(listed.status).toBe(200);
+    expect((await listed.json()).phones).toEqual([]);
+    expect(await deviceState(phone.id)).toMatchObject({ revokedAt: expect.any(Date) });
+    expect(await deviceState(mine.deviceId)).toMatchObject({ revokedAt: null });
+  });
+
   it("removes only the requested computer", async () => {
     const cookie = await (await newAccount()).signIn();
     const mine = await pair(cookie);

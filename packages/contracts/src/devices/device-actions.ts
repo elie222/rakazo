@@ -22,7 +22,12 @@ const AppUsageTodayResult = z.discriminatedUnion("status", [
         z.strictObject({
           name: z.string().max(200),
           packageName: z.string().min(1).max(255),
-          foregroundMs: z.number().int().min(0).max(86_400_000),
+          /** A day that falls back from daylight saving time lasts 25 hours. */
+          foregroundMs: z
+            .number()
+            .int()
+            .min(0)
+            .max(25 * 3_600_000),
         }),
       )
       .max(MAX_APP_USAGE_APPS),
