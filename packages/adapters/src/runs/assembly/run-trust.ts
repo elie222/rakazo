@@ -162,7 +162,7 @@ export function createRunTrustLoaders(
     const messages = await deps.prisma.message.findMany({
       where: { threadId: run.threadId, runId, role: "bot" },
       orderBy: { seq: "asc" },
-      select: { blocks: true },
+      select: { id: true, blocks: true },
     });
     return messages.flatMap((message) =>
       storedMessageBlocks(message).flatMap((block) =>
