@@ -6,7 +6,7 @@
 //   avatar-art.js     the still bot avatar, group avatar and chat colours of `@rakazo/core`, with avatar-art.d.ts
 //   app-catalog.js    the app catalog's ordering, state and naming of `@rakazo/core`, with app-catalog.d.ts
 //   thread-cards.js   how `@rakazo/core` reads questions, tool work, failed runs, message actions and replies, with thread-cards.d.ts
-//   routine-presets.js  the routine schedule presets of `@rakazo/core`, with routine-presets.d.ts
+//   routine-presets.js  the routine schedules, drafts and run history of `@rakazo/core`, with routine-presets.d.ts
 //   bot-model.js     a bot's model and thinking choices from `@rakazo/core`, with bot-model.d.ts
 //   model-providers.js how `@rakazo/core` groups model choices by provider, with model-providers.d.ts
 //   signup-policy.js  whether a sign-up of `@rakazo/core` waits for the person to confirm their email, with signup-policy.d.ts

@@ -9,6 +9,8 @@ import { archivedSources } from "./inbox/archived.ts";
 import { inboxSources } from "./inbox/inbox.ts";
 import { archivedOverlay, inboxOverlay, organizeSources } from "./inbox/organize.ts";
 import { panelSources } from "./panel/panel.ts";
+import { routineInboundSources } from "./routines/routine-inbound.ts";
+import { routineRunSources } from "./routines/routine-runs.ts";
 import { routineSources } from "./routines/routines.ts";
 import { settingsSources } from "./settings/settings.ts";
 import { draftSources } from "./thread/drafts.ts";
@@ -50,6 +52,8 @@ const sources: Sources = {
   ...draftSources,
   ...panelSources,
   ...routineSources,
+  ...routineInboundSources,
+  ...routineRunSources,
   ...appsSources,
   ...settingsSources,
   ...botSettingsSources,
