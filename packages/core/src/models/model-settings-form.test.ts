@@ -8,6 +8,7 @@ import {
   credentialModelSettings,
   modelCapabilitiesConfigurable,
   modelDefaultThinkingLevel,
+  modelPickerThinkingLevels,
   modelSettingsDefaults,
   modelSettingsEditable,
   modelSettingsFields,
@@ -428,5 +429,33 @@ describe("modelSettingsEditable", () => {
     expect(
       modelSettingsEditable(credential({ modelSettings: { a: { maxTokens: 10 } } }), {}, "a"),
     ).toBe(true);
+  });
+});
+
+describe("modelPickerThinkingLevels", () => {
+  const entry = {
+    defaultCapabilities: {
+      images: false,
+      reasoning: true,
+      thinkingLevels: ["low", "high"] as ("low" | "high")[],
+    },
+  };
+
+  it("lists Off first with the model's levels", () => {
+    expect(modelPickerThinkingLevels(credential(), entry, "live-model")).toEqual([
+      "off",
+      "low",
+      "high",
+    ]);
+  });
+
+  it("keeps the levels, and Off, when the model's own settings turn thinking off", () => {
+    const off = credential({ modelSettings: { "live-model": { reasoning: false } } });
+    expect(modelThinkingLevels(off, entry, "live-model")).toEqual(["off"]);
+    expect(modelPickerThinkingLevels(off, entry, "live-model")).toEqual(["off", "low", "high"]);
+  });
+
+  it("offers nothing for a model that cannot think", () => {
+    expect(modelPickerThinkingLevels(credential(), undefined, "live-model")).toEqual([]);
   });
 });
