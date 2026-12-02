@@ -67,13 +67,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def send(self, status, body, content_type="application/json"):
         data = body.encode() if isinstance(body, str) else json.dumps(body).encode()
+        url = urllib.parse.urlsplit(self.path)
+        # Logged before the reply leaves, so a state read never misses a request the bot has seen.
+        if url.path != "/__admin/state":
+            with lock:
+                self.requests.append({"path": url.path, "query": url.query, "status": status,
+                                      "userAgent": (self.headers.get("user-agent") or "")[:120]})
         self.send_response(status)
         self.send_header("content-type", content_type)
         self.send_header("content-length", str(len(data)))
         self.send_header("cache-control", "no-store")
         self.end_headers()
         self.wfile.write(data)
-        return status
 
     def do_GET(self):
         url = urllib.parse.urlsplit(self.path)
@@ -83,10 +88,7 @@ class Handler(BaseHTTPRequestHandler):
                 state = {"tripDate": self.trip_date.isoformat(), "requests": list(self.requests)}
             self.send(200 if ok else 403, state if ok else {"error": "Forbidden"})
             return
-        status = self.route(url.path.rstrip("/") or "/", urllib.parse.parse_qs(url.query))
-        with lock:
-            self.requests.append({"path": url.path, "query": url.query, "status": status,
-                                  "userAgent": (self.headers.get("user-agent") or "")[:120]})
+        self.route(url.path.rstrip("/") or "/", urllib.parse.parse_qs(url.query))
 
     def route(self, path, query):
         if path == "/robots.txt":
