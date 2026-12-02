@@ -1,11 +1,12 @@
 // One chat: its transcript, kept current by the server's event stream, over a composer.
 use Reply, Time, Chat, Page, BotModel from "../shapes.contract"
 use EmptyState from "exact:content"
-use Thread, Live, Kept, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker, Draft from "./shapes.contract"
+use Thread, Live, Kept, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker, Draft, Found from "./shapes.contract"
 use Avatar, ChatAvatar from "../ui/avatar.contract"
 use RoundAction, SmallButton, IconButton from "../ui/buttons.contract"
 use Message from "./message.contract"
 use ModelMenu from "../ui/model-menu.contract"
+use NextIcon, PreviousIcon from "../ui/icons.contract"
 
 // The chat as a route of its own, under the platform's navigation bar (a phone).
 component ThreadScreen
@@ -21,6 +22,9 @@ component ThreadScreen
     revision: number
     openBot: action
     openGroup: action
+    jump: string
+    jumpKey: number
+    jumped: action
   view
     column navigationKey=`${entry.id}` navigationScroll="transcript" position="absolute" inset=0
       display="flex" flex-direction="column" background-color="background" testId="thread"
@@ -33,7 +37,8 @@ component ThreadScreen
         else
           button press=openGroup aria-label="Group settings" testId="open-group-settings"
             ChatAvatar(chat=chat, size=30)
-      ThreadPane(kind=kind, id=id, chat=chat, floatingTitle=false, time=time, modelPicker=modelPicker, revision=revision, holdRead=false)
+      ThreadPane(kind=kind, id=id, chat=chat, floatingTitle=false, time=time, modelPicker=modelPicker, revision=revision, holdRead=false,
+        jump=jump, jumpKey=jumpKey, jumped=jumped)
 
 // The chat itself, wherever it is placed: a route on a phone, the middle pane of a window.
 component ThreadPane
@@ -50,6 +55,10 @@ component ThreadPane
     revision: number
     // Marked unread by hand while open: it stays unread until the chat is opened again.
     holdRead: bool
+    // A message to open the chat at, once per `jumpKey`; `jumped` says it was found or is gone.
+    jump: string
+    jumpKey: number
+    jumped: action
   resource page = exactPage() as shape Page
   state draft = ""
   state draftRevision = 0
@@ -316,6 +325,9 @@ component ThreadPane
     atTop = false
     anchorId = ""
     olderChat = ""
+    finding = false
+    findQuery = ""
+    marked = ""
   task landing when anchorId != "" key=firstId
     after(1, landed)
   action landed
@@ -359,6 +371,75 @@ component ThreadPane
   action retry
     if showingThread and thread.retryRunId != "" and not pending(retried)
       send retried = retryRun(kind, id, thread.retryRunId)
+  // A jump reads back as far as the message, then brings its row into view and marks it for a moment.
+  mutation found as shape Found refreshes thread then afterFound
+  state marked = ""
+  state markings = 0
+  // The chat the last jump was asked for in, so one that lands after the pane moved on marks nothing.
+  state jumpChat = ""
+  task jumping when jump != "" and showingThread key=jumpKey
+    after(1, findJump)
+  action findJump
+    jumpChat = chatKey
+    send found = findMessage(kind, id, jump)
+    jumped()
+  derive jumpError = jumpChat != chatKey ? "" : match found { case some(r) => r.error, case none => "" }
+  action afterFound
+    let rowId = match found { case some(r) => r.rowId, case none => "" }
+    if rowId != "" and jumpChat == chatKey
+      mark(rowId)
+  action mark(rowId: string)
+    marked = rowId
+    markings = markings + 1
+  task landMark when marked != "" and thread.rows.map(r => r.id).includes(marked) key=markings
+    after(1, showMark)
+  action showMark
+    scrollIntoView("transcript", marked, block="center")
+  task unmark when marked != "" and not finding key=markings
+    after(2500, clearMark)
+  action clearMark
+    marked = ""
+
+  // Find in chat, on a window: the rows whose words hold the query, stepped through oldest first.
+  state finding = false
+  state findQuery = ""
+  state findIndex = 0
+  derive findNeedle = findQuery.trim().toLowerCase()
+  derive findMatches = findNeedle == "" ? [] : shownRows.filter(r => r.kind != "day" and r.kind != "author" and r.kind != "working" and `${r.text} ${r.table.map(l => l.cells.join(" ")).join(" ")}`.toLowerCase().includes(findNeedle)).map(r => r.id)
+  derive findAt = findMatches.length == 0 ? 0 : (findIndex < findMatches.length ? findIndex : findMatches.length - 1)
+  action openFind
+    finding = true
+    focus("find-field")
+  action closeFind
+    finding = false
+    findQuery = ""
+    marked = ""
+  action editFind(v: string)
+    findQuery = v
+    findIndex = 0
+  task refind when finding key=findNeedle
+    change(showFound)
+  action showFound
+    showMatch(findAt)
+  action stepFind(by: number)
+    if findMatches.length > 0
+      let next = (findAt + by + findMatches.length) % findMatches.length
+      findIndex = next
+      showMatch(next)
+  action showMatch(at: number)
+    match findMatches.at(at)
+      case some(rowId)
+        mark(rowId)
+      case none
+        marked = ""
+  action findKey(k: string, e: KeyboardEvent)
+    if k == "Enter" and not e.isComposing
+      stepFind(e.shiftKey ? -1 : 1)
+      preventDefault()
+    else if k == "Escape" and not e.isComposing
+      closeFind()
+      preventDefault()
+
   action toggleSteps(rowId: string)
     openSteps = openSteps.includes(rowId) ? openSteps.filter(o => o != rowId) : openSteps.concat([rowId])
 
@@ -381,7 +462,7 @@ component ThreadPane
           Message(row=r, time=time, bubble=shownChat.bubble, open=openSteps.includes(r.id), busy=pending(answered),
             answer=answer, toggle=toggleSteps, hovered=(r.messageId != "" and (r.messageId == hoveredId or r.messageId == focusedId)),
             pointer=(page.platform != "ios"),
-            hoverMessage=hoverMessage, focusMessage=focusMessage, aimMessage=aimMessage, replyTo=replyTo, viewPicture=viewPicture,
+            marked=(r.id == marked), hoverMessage=hoverMessage, focusMessage=focusMessage, aimMessage=aimMessage, replyTo=replyTo, viewPicture=viewPicture,
             openFile=openFile, shares=shares, nativeSwitch=(page.platform == "ios"), filesBusy=pending(fetchedFile), fetchingFile=fetchingFile)
       // One menu for every message: a right click or long press on a bubble, or its More button.
       column id="message-menu" popover="auto" role="menu"
@@ -452,6 +533,30 @@ component ThreadPane
               row role="heading" aria-level=2 align-items="center" gap=7 padding="5px 14px 5px 7px"
                 ChatAvatar(chat=shownChat, size=24)
                 text shownChat.name font-weight=500 testId="thread-title"
+      if floatingTitle
+        row position="absolute" top=0 right=12 height="env(titlebar-area-height, 52px)" align-items="center" z-index=1
+          button press=openFind appearance="none" width="control.sm" height="control.sm" border-radius="radius.full"
+            display="flex" align-items="center" justify-content="center" background-color="transparent"
+            color="muted-foreground" aria-label="Find in chat" aria-keyshortcuts="Meta+F Control+F" testId="open-find"
+            :active
+              opacity = 0.6
+            image "symbol:search" font="-exact-subheadline"
+        if finding
+          row position="absolute" top="calc(env(titlebar-area-height, 52px) + 4px)" right=12 z-index=2 align-items="center"
+            gap=4 padding="4px 4px 4px 12px" border-radius="radius.full" backgroundMaterial="glass"
+            box-shadow="0 0 0 1px border" testId="find-bar"
+            image "symbol:search" font="-exact-footnote" color="muted-foreground" aria-hidden="true"
+            input id="find-field" type="text" value=findQuery input=editFind key=findKey placeholder="Find in chat"
+              aria-label="Find in chat" autofocus=true autocapitalize="none" autocorrect="off" spellcheck=false width="12rem"
+              border="none" outline="none" background-color="transparent" color="foreground" testId="find-field"
+            if findNeedle != ""
+              text (findMatches.length == 0 ? "No matches" : `${findAt + 1}/${findMatches.length}`) font="-exact-footnote"
+                font-variant-numeric="tabular-nums" color="muted-foreground" flex-shrink=0 margin="0 4px" testId="find-count"
+            FindStep(label="Previous match", press=stepFind(-1), testId="find-previous")
+              PreviousIcon(size=16, ink="foreground")
+            FindStep(label="Next match", press=stepFind(1), testId="find-next")
+              NextIcon(size=16, ink="foreground")
+            IconButton(symbol="symbol:close", label="Close", fill="transparent", press=closeFind, testId="find-close")
       if showingThread and thread.error != "" and not pending(retried)
         row align-items="center" justify-content="center" gap=10 padding="4px 16px"
           text thread.error color="destructive" font="-exact-footnote" text-align="center" min-width=0
@@ -469,6 +574,8 @@ component ThreadPane
         Refusal(message=reactError, testId="react-error")
       if fileError != "" and not pending(fetchedFile)
         Refusal(message=fileError, testId="file-error")
+      if jumpError != "" and not pending(found)
+        Refusal(message=jumpError, testId="jump-error")
       column align-items="center" padding=(floatingTitle ? "4px 20px 16px" : "6px 12px 8px") inert=holdingPrevious
         // One rounded field of glass over the chat, which a window outlines with a hairline.
         column width="100%" box-sizing="border-box" max-width="60rem" border-radius="radius.composer"
@@ -528,6 +635,21 @@ component ThreadPane
                 RoundAction(symbol="symbol:send", label="Send", tint=shownChat.bubble,
                   enabled=(composer.id != "" and (draft.trim() != "" or attachedPaths.length > 0) and not pending(sent)), press=post,
                   testId="send")
+
+// A step of the find bar to the previous or next match.
+component FindStep
+  props
+    label: string
+    press: action
+    testId: string
+  slot
+  view
+    button press=press appearance="none" width="control.sm" height="control.sm" border-radius="radius.full"
+      flex-shrink=0 display="flex" align-items="center" justify-content="center" background-color="transparent"
+      aria-label=label testId=testId
+      :active
+        opacity = 0.6
+      children
 
 // Why a write was refused, over the composer.
 component Refusal

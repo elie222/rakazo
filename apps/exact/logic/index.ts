@@ -8,6 +8,7 @@ import { groupSources } from "./groups/groups.ts";
 import { archivedSources } from "./inbox/archived.ts";
 import { inboxSources } from "./inbox/inbox.ts";
 import { archivedOverlay, inboxOverlay, organizeSources } from "./inbox/organize.ts";
+import { searchSources } from "./inbox/search.ts";
 import { panelSources } from "./panel/panel.ts";
 import { routineInboundSources } from "./routines/routine-inbound.ts";
 import { routineRunSources } from "./routines/routine-runs.ts";
@@ -46,6 +47,7 @@ const sources: Sources = {
   ...inboxSources,
   ...organizeSources,
   ...archivedSources,
+  ...searchSources,
   ...newBotSources,
   ...groupSources,
   ...threadSources,

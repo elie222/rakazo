@@ -19,6 +19,7 @@ import { sentDraft } from "./drafts.ts";
 import { messageMentions } from "./mentions.ts";
 import {
   blankRow,
+  messageRowId,
   missingPictures,
   replyTargetLabel,
   rowBlock,
@@ -33,6 +34,8 @@ let composers = 0;
 
 /** `Live.status` once the snapshot is read and the stream can open. */
 const READY_TO_OPEN = -1;
+
+const MAX_JUMP_PAGES = 20;
 
 /** Without it the transcript still reads; only a retry, which needs to be yours, is not offered. */
 async function readViewer(store: Store): Promise<void> {
@@ -99,6 +102,7 @@ export const threadSources: Pick<
   | "replyTarget"
   | "reactToMessage"
   | "loadOlder"
+  | "findMessage"
   | "markRead"
   | "stopRun"
   | "answerAsk"
@@ -231,6 +235,28 @@ export const threadSources: Pick<
       thread.snapshot = prependThreadHistoryPage(thread.snapshot, page);
       thread.seq += 1;
     }),
+
+  // A message further back than the pages read is reached by reading earlier pages, as far as a
+  // search can sensibly reach.
+  findMessage: async ([kind, id, messageId], store) => {
+    let rowId = "";
+    const answer = await reply(async () => {
+      const thread = openThread(kind, id);
+      await fresh(store, kind, id, thread);
+      const cleared = thread.cleared;
+      for (let pages = 0; ; pages += 1) {
+        rowId = messageRowId(thread, messageId, viewer());
+        const before = thread.snapshot?.olderCursor;
+        if (rowId || before == null || pages >= MAX_JUMP_PAGES) return;
+        const page = await rpc(store, "threads/messages", { ...threadTarget(kind, id), before });
+        // A chat cleared meanwhile no longer holds the message.
+        if (thread.cleared !== cleared) return;
+        thread.snapshot = prependThreadHistoryPage(thread.snapshot, page);
+        thread.seq += 1;
+      }
+    });
+    return { ...answer, rowId };
+  },
 
   // An emoji is a reply to the message, which every client shows as a count under it.
   reactToMessage: ([kind, id, messageId, reaction], store) =>
