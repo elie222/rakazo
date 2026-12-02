@@ -250,7 +250,7 @@ const UNSUPPORTED_REASONING_EFFORT =
   /\b(?:unsupported|invalid) reasoning[ _]effort\b|\breasoning[ _]effort\b[^.;:\n]{0,30}?\b(?:not supported|unsupported|invalid)\b/i;
 
 const REASONING_EFFORT_CHOICES =
-  /\breasoning_effort\b[\s\S]{0,120}?\b(?:one of|supported values)\b\s*(?:are|:)?\s*([^.}"]*)/i;
+  /\breasoning_effort\b[\s\S]{0,120}?\b(?:one of|supported values|must be(?! one of))\b\s*(?:are|:)?\s*([^.}"]*)/i;
 
 /** Responses-style errors name the parameter in a `param` field after the message instead. */
 const REASONING_EFFORT_PARAM = /"param"\s*:\s*"reasoning[._]effort"/;
