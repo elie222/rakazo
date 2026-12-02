@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FlowEvidence } from "../flow.js";
-import { parseAccessLog, researchToPage, statesNumber } from "./research-to-page.js";
+import { citedPaths, parseAccessLog, researchToPage, statesNumber } from "./research-to-page.js";
 
 type World = Parameters<typeof researchToPage.grade>[0]["world"];
 
@@ -62,6 +62,13 @@ describe("research-to-page grading", () => {
   it("reads a total on its own but not inside a color or a longer number", () => {
     expect(statesNumber("Total: $49.00 a month", 49)).toBe(true);
     expect(statesNumber('color="#49aa00" value={1490}', 49)).toBe(false);
+  });
+
+  it("reads cited addresses from a sentence without its punctuation", () => {
+    expect(citedPaths(`Sources: ${URL}/ferntask/pricing/, ${URL}/loomlane/pricing.`)).toEqual([
+      "/ferntask/pricing/",
+      "/loomlane/pricing/",
+    ]);
   });
 
   it("reads served pages from the access log as the pages that answered", () => {

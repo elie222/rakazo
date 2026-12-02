@@ -37,7 +37,10 @@ export function parseAccessLog(log: string): Request[] {
 export function citedPaths(source: string) {
   const host = URL.replace(/^http:\/\//, "").replace(/\./g, "\\.");
   const found = source.matchAll(new RegExp(`${host}(/[^\\s"'<>)\`\\]]*)?`, "g"));
-  return [...new Set([...found].map((match) => pagePath(match[1] ?? "/")))];
+  // A sentence's punctuation after an address is not part of it.
+  return [
+    ...new Set([...found].map((match) => pagePath((match[1] ?? "/").replace(/[.,;:!?]+$/, "")))),
+  ];
 }
 
 /** Whether a number appears on its own, as in "$49" or "49.00", and not inside "#1490ab". */
