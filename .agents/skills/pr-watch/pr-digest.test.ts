@@ -265,6 +265,7 @@ describe("pr-digest", () => {
           body: "\n<h3>Qodo is busy working</h3>\n\nCheck back in a few minutes.",
         }),
         comment({ id: 48, user: "github-actions[bot]", kind: "Bot", body: "/agentic_review" }),
+        comment({ id: 54, user: "github-actions[bot]", kind: "Bot", body: "@greptileai" }),
         comment({
           id: 51,
           user: "qodo-free-for-open-source-projects[bot]",
@@ -280,7 +281,7 @@ describe("pr-digest", () => {
       ],
     });
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain("(13 noise)");
+    expect(result.stdout).toContain("(14 noise)");
   });
 
   describe("Qodo review comment", () => {
@@ -429,6 +430,16 @@ describe("pr-digest", () => {
         body: "<!-- qodo:billing-blocked -->\n\nQodo reviews are paused.",
       });
       const result = runDigest({ conversation: [blocked] });
+      expect(result.stdout).toContain("VERDICT pending (Qodo review)");
+    });
+
+    it("waits when Qodo restarts after an earlier review of the current commit", () => {
+      const restarting = {
+        ...sticky([], [], 62),
+        updated_at: "2026-01-02T00:00:00Z",
+        body: "<h3>Code Review by Qodo</h3>\n<h3>New Review Started</h3>",
+      };
+      const result = runDigest({ conversation: [sticky([]), restarting] });
       expect(result.stdout).toContain("VERDICT pending (Qodo review)");
     });
 

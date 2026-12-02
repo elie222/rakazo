@@ -301,7 +301,7 @@ findings() {
         or (.user.login == "github-actions[bot]" and (.body |
           startswith("<!-- rakazo-playwright-screenshots -->")
             or startswith("<!-- rakazo-preview -->")
-            or . == "/agentic_review"))
+            or . == "/agentic_review" or . == "@greptileai"))
       );'
 
   # Compare complete URL tokens, never substrings or bare comment IDs.
@@ -319,17 +319,20 @@ findings() {
     def qodo_review:
       qodo_bot and (.body | ltrimstr("\n") |
         startswith("<h3>Code Review by Qodo</h3>") or startswith("No code issues found."));
+    def qodo_current: .body | split("<summary><strong>Previous reviews</strong>")[0];
+    def qodo_restarted: qodo_review and (qodo_current | contains("<h3>New Review Started</h3>"));
+    def qodo_in_progress:
+      qodo_restarted or (qodo_bot and (.body | ltrimstr("\n") |
+        startswith("<h3>Qodo is busy working</h3>") or startswith("<!-- qodo:")));
     def qodo_active:
-      qodo_review or (qodo_bot and (.body | ltrimstr("\n") |
-        startswith("<h3>PR Summary by Qodo</h3>") or startswith("<h3>Qodo is busy working</h3>")
-        or startswith("<!-- qodo:")));
+      qodo_review or qodo_in_progress or (qodo_bot and (.body | ltrimstr("\n") |
+        startswith("<h3>PR Summary by Qodo</h3>")));
     def decode:
       gsub("&#x27;|&#39;"; "'"'"'") | gsub("&quot;"; "\"") | gsub("&lt;"; "<")
       | gsub("&gt;"; ">") | gsub("&amp;"; "&");
     def printable: explode | map(select(. >= 32 and (. < 127 or . > 159))) | implode;
-    def qodo_current: .body | split("<summary><strong>Previous reviews</strong>")[0];
     def qodo_sha:
-      [qodo_current | select(contains("<h3>New Review Started</h3>") | not)
+      [select(qodo_restarted | not) | qodo_current
        | scan("<!-- https://github\\.com/[^ ]+/commit/([0-9a-f]{7,40}) -->") | .[0]] | first;
     def qodo_findings:
       [qodo_current | split("<summary>\\s+(?=\\d+\\.\\s)"; null) | .[1:][]
@@ -434,10 +437,11 @@ findings() {
             path: \"(review \(.state))\", line: 0, body: (.body | clean)}]" <<<"$reviews")
 
   read -r QODO_ACTIVE QODO_SHA < <(jq -r --arg head "$head" "$qodo_def
-    [.[] | select(qodo_review) | {sha: qodo_sha, at: .updated_at} | select(.sha != null)]
-      as \$reviews
-    | [any(.[]; qodo_active), (\$reviews | max_by([(.sha as \$sha |
-         (\$sha | startswith(\$head)) or (\$head | startswith(\$sha))), .at]).sha // \"\")]
+    ([.[] | select(qodo_review) | {sha: qodo_sha, at: .updated_at} | select(.sha != null)]
+      | max_by([(.sha as \$sha | (\$sha | startswith(\$head)) or (\$head | startswith(\$sha))), .at]))
+    as \$completed
+    | [any(.[]; qodo_active), (if any(.[]; qodo_in_progress and .updated_at > \$completed.at)
+         then \"\" else \$completed.sha // \"\" end)]
     | @tsv" <<<"$convo") || die "could not read Qodo status"
   OPEN=$(jq -s 'add' <<<"$open$convo_open$qodo_open$review_open")
   INLINE=$inline CONVO=$convo REVIEWS=$reviews NOISE_N=$noise_n QODO=$qodo

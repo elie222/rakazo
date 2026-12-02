@@ -177,6 +177,7 @@ new title is a new finding, and an edit that adds one wakes `--watch`. The
 Qodo has not produced a signal on that SHA yet. A Qodo summary, in-progress
 review, or blocked notice keeps the watch active. If the PR is routed to
 CodeRabbit or Greptile, the watch waits for that reviewer's result on the head.
+The handoff workflow requests Greptile review as soon as it applies the label.
 
 Review summaries block only while that reviewer has an active change request;
 a later approval or dismissal clears it. A general comment does not override
