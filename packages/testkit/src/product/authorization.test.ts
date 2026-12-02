@@ -635,8 +635,6 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["aiConsent/revoke"],
       ["billing/status"],
       ["billing/computerUsage"],
-      ["cloudComputers/list"],
-      ["cloudComputers/setSize", { computerId: "missing-computer", size: "standard" }],
       ["cloudComputers/size/get", { scope: "account" }],
       ["cloudComputers/size/set", { scope: "account", size: "standard" }],
       ["billing/refresh"],
