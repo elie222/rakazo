@@ -33,6 +33,9 @@ export type ComputerUpdate = z.infer<typeof ComputerUpdateSchema>;
 /** The error code of a restore refused because the computer is running. */
 export const COMPUTER_RUNNING_ERROR = "COMPUTER_RUNNING";
 
+/** The error code of an action refused because another run holds the computer. */
+export const COMPUTER_BUSY_ERROR = "COMPUTER_BUSY";
+
 /** An earlier saved copy of a computer's home that its owner can restore. */
 export const ComputerHomeVersionSchema = z.object({ id: Id, savedAt: IsoDate });
 export type ComputerHomeVersion = z.infer<typeof ComputerHomeVersionSchema>;
