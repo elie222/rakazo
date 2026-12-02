@@ -1,9 +1,23 @@
 import type { MemoryPromptBudget, MemoryPromptDocumentUse } from "@rakazo/contracts";
-import { BOT_MEMORY_MAX_BYTES, MEMORY_INDEX_PATH } from "@rakazo/contracts";
+import { MEMORY_INDEX_PATH } from "@rakazo/contracts";
 import { byteLength, escapePromptData, truncateUtf8 } from "@rakazo/core";
 
-/** How much durable memory a prompt carries before the rest is left out. */
-export const AGENT_MEMORY_MAX_BYTES = 32 * 1024;
+/**
+ * What a bot may write to its memory: `RAKAZO_BOT_MEMORY_MAX_KB` kilobytes when it is a positive
+ * integer, else 4 KB. People can still write more by hand.
+ */
+export function botMemoryMaxBytes(): number {
+  const kilobytes = Number(process.env.RAKAZO_BOT_MEMORY_MAX_KB?.trim() || 4);
+  return (Number.isSafeInteger(kilobytes) && kilobytes >= 1 ? kilobytes : 4) * 1024;
+}
+
+/**
+ * How much durable memory a prompt carries before the rest is left out: 32 KB, or four times what
+ * a bot may write when that is more, so a full memory still leaves room for shared memory.
+ */
+export function agentMemoryMaxBytes(): number {
+  return Math.max(32 * 1024, 4 * botMemoryMaxBytes());
+}
 
 export type MemoryPromptDocument = {
   scope: "bot" | "user";
@@ -22,8 +36,9 @@ const NEARLY_FULL_FREE_BYTES = 512;
 
 // The bot sees how full its memory is, so it tidies before a save is refused.
 function memoryUsage(used: number) {
-  const usage = `, ${used} of ${BOT_MEMORY_MAX_BYTES} bytes`;
-  return BOT_MEMORY_MAX_BYTES - used < NEARLY_FULL_FREE_BYTES
+  const limit = botMemoryMaxBytes();
+  const usage = `, ${used} of ${limit} bytes`;
+  return limit - used < NEARLY_FULL_FREE_BYTES
     ? `${usage}, nearly full: make room in the same remember call by removing what ended or is outdated, merging duplicates and rewriting dated histories as how things now stand, never by abbreviating`
     : usage;
 }
@@ -34,7 +49,7 @@ function memoryUsage(used: number) {
  */
 export function buildAgentMemoryPrompt(
   input: readonly MemoryPromptDocument[],
-  maxBytes = AGENT_MEMORY_MAX_BYTES,
+  maxBytes = agentMemoryMaxBytes(),
 ): { text?: string; plan: MemoryPromptBudget } {
   const plan: MemoryPromptBudget = {
     limitBytes: maxBytes,
