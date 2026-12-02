@@ -86,6 +86,8 @@ export async function listSpaceRuns(
     where: {
       spaceId: actor.spaceId,
       bot: { archivedAt: null },
+      // A hidden bot's own chat stays out of Activity too; its group chats are not hidden.
+      OR: [{ bot: { hidden: false } }, { thread: { groupId: { not: null } } }],
       trigger: { notIn: [...ACTIVITY_HIDDEN_TRIGGERS] },
       status: { in: statuses },
       ...(filter === "recent"
