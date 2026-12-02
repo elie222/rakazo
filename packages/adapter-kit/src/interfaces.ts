@@ -517,6 +517,11 @@ export interface JobQueueOrder {
 export interface JobWorkerHost {
   start(handlers: BackgroundJobHandlers): Promise<void>;
   stop(): Promise<void>;
+  /**
+   * When one of the host's job runners stopped taking jobs, while it has not come back. Unset
+   * while every runner takes jobs; a host with no runner that can stop leaves it out.
+   */
+  jobsDownSince?(): number | undefined;
 }
 
 export interface HomeExportOptions {
