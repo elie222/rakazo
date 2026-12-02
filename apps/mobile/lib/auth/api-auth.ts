@@ -23,6 +23,7 @@ import {
 } from "../api/api";
 import { clearSpace, revokeServerSession } from "../api/api-server";
 import { serverHeaders } from "../api/server-headers";
+import { forgetServerSession } from "../api/server-sessions";
 import {
   clearSessionToken,
   currentSessionGeneration,
@@ -321,6 +322,7 @@ export async function deleteAccount(password?: string, token?: string) {
   }
   await clearSessionToken();
   await clearSpace();
+  await forgetServerSession(currentApiBase());
 }
 export async function fetchAccountSecurity(): Promise<AccountSecurity> {
   const { response, body } = await fetchMobileJson<unknown>(

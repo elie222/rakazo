@@ -29,6 +29,7 @@ import { clearUnsentSends } from "../thread/send/thread-feedback";
 import type { EndpointResult } from "./endpoint";
 import { defaultApiBase, normalizeApiBase } from "./endpoint";
 import { fetchServer } from "./server-headers";
+import { forgetServerSession } from "./server-sessions";
 import {
   clearSessionToken,
   currentSessionGeneration,
@@ -655,6 +656,7 @@ async function rejectSession() {
   // The server ended the session; the user never asked to leave. Keep the unsent
   // queue, so the app can report those messages before a sign-in deletes them.
   await clearSessionToken({ keepUnsent: true });
+  await forgetServerSession(currentApiBase());
   for (const listener of sessionRejectedListeners) listener();
 }
 export type RpcOptions = {
