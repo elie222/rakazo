@@ -826,6 +826,7 @@ export async function selectRunTools(
   // The task keeps the event note from when the run fired, even if the routine changes later.
   const hasMcpEventInput =
     run.trigger === "routine" && task.prompt.includes(ROUTINE_MCP_EVENT_NOTE_START);
+  const replaysOutsideContent = historyReplaysOutsideContent(history);
   const initiallyTainted =
     run.trigger === BACKGROUND_HELPER_TRIGGER ||
     run.trigger === HELPER_RESULT_TRIGGER ||
@@ -833,7 +834,7 @@ export async function selectRunTools(
     hasMcpEventInput ||
     Boolean(turnCheckpoint) ||
     Boolean(checkpointLoadError) ||
-    historyReplaysOutsideContent(history);
+    replaysOutsideContent;
   // What Auto Review checks a call's targets against: a run someone else started carries their
   // words in its task, and replayed history the results earlier turns read.
   const initialOutsideText = [
@@ -872,6 +873,7 @@ export async function selectRunTools(
     trustLoaders,
     searchResultUrls,
     initiallyTainted,
+    replaysOutsideContent,
     initialOutsideText,
     tools,
     unavailableToolReasons,

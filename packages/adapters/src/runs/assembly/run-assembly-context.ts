@@ -96,10 +96,12 @@ export async function createRunContext(
     task,
     thread,
     conversationThread,
+    savedSkills,
   } = parts.records;
   const { connectedPlugins, context, memoryScope, runAbortController, semanticMemory } =
     parts.connected;
-  const { allowSilentEmptyRun, emptyResponseText, groupReplyOptional } = parts.turnContext;
+  const { allowSilentEmptyRun, emptyResponseText, groupReplyOptional, loadsSavedContext } =
+    parts.turnContext;
   const { scripted } = parts.model;
   const {
     computerKind,
@@ -131,6 +133,7 @@ export async function createRunContext(
     initiallyTainted,
     myChatsAllowed,
     initialOutsideText,
+    replaysOutsideContent,
     searchResultUrls,
     strategicBuiltins,
     tools,
@@ -211,6 +214,9 @@ export async function createRunContext(
       peerMessage,
       userComputerOwner: userComputerOwnerId,
       ownerComputerRoutine: parts.records.ownerComputerRoutine,
+      replaysOutsideContent,
+      loadsSavedContext:
+        loadsSavedContext || Boolean(thread.historyCompactionSummary) || savedSkills.length > 0,
     },
     computer: {
       stored: storedComputer,

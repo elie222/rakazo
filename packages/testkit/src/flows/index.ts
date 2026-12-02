@@ -1,5 +1,6 @@
 import { connectMcp } from "./connect-mcp.js";
 import type { Flow } from "./flow.js";
+import { photoLibrary } from "./photo-library.js";
 import { weeklyShopping } from "./weekly-shopping.js";
 
-export const FLOWS: Flow[] = [weeklyShopping, connectMcp];
+export const FLOWS: Flow[] = [weeklyShopping, connectMcp, photoLibrary];

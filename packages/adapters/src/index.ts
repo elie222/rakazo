@@ -77,6 +77,12 @@ export * from "./computers/screens/computer-support.js";
 export { teamWorkspaceInstruction } from "./computers/screens/computer-support.prompt.js";
 export * from "./computers/screens/computer-tools.js";
 export * from "./computers/sign-in/computer-sign-in.js";
+export * from "./credential-providers/credential-provider-store.js";
+export * from "./credential-providers/external-credentials.js";
+export * from "./credential-providers/external-login-use.js";
+export * from "./credential-providers/external-login-value.js";
+export * from "./credential-providers/provider-logins-sync.js";
+export * from "./credential-providers/strict-login-bot.js";
 export * from "./email/email-emulator.js";
 export * from "./email/email-provider.js";
 export * from "./email/inbound-email.js";
@@ -315,6 +321,7 @@ export * from "./secrets/secrets.js";
 export * from "./secrets/vault/page-share-secrets.js";
 export { listVaultItemUses } from "./secrets/vault/vault-activity.js";
 export {
+  isUnreadableVaultValue,
   migrateVaultValues,
   openSealedVaultValue,
   openVaultValue,

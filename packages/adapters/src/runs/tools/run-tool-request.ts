@@ -26,6 +26,7 @@ import {
   dropUnchangedOwnBotArgs,
 } from "../../bots/update-bot-patch.js";
 import { validCloudAgentArgs } from "../../cloud-agents/cloud-agent-tools.js";
+import { externalLoginUseRefusal } from "../../credential-providers/external-login-use.js";
 import { sanitizeConnectorError } from "../../integrations/connector-safety.js";
 import { paidRequestEffect, restorePaidRequest } from "../../payments/paid-request.js";
 import type { PurchaseApproval, UncheckedPress } from "../../payments/purchase-gate.js";
@@ -655,6 +656,8 @@ export async function prepareToolRequest(
       return {
         error: "Type a saved card and sign in with a saved login in separate browser_act calls.",
       };
+    const externalRefusal = await externalLoginUseRefusal(ctx, request, args);
+    if (externalRefusal) return externalRefusal;
     // A desktop press has no check on the page right before it, as a browser_act click does: one the user
     // approved goes ahead only while the page still shows what the card did.
     if (name === "computer_act" && approved) {
