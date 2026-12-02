@@ -95,12 +95,18 @@ export default function SignIn() {
     }, []),
   );
 
+  // A switch on the Server screen can bring back a session kept for the server chosen.
   useEffect(() => {
+    let active = true;
     void settledSessionToken().then((token) => {
+      if (!active) return;
       setHasSession(Boolean(token));
       setReady(true);
     });
-  }, []);
+    return () => {
+      active = false;
+    };
+  }, [apiBase]);
 
   useEffect(() => {
     let active = true;

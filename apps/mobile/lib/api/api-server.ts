@@ -578,7 +578,10 @@ async function enterServer(
       sendAsSession(
         { apiBase: previous, token: cleared.previousToken, headers: previousHeaders },
         "/rpc/notifications/unregisterPush",
-      ),
+      ).then((outcome) => {
+        if (outcome !== "delivered")
+          throw new Error("The server switched away from did not answer");
+      }),
     );
     endingPush.set(previous, ending);
     void ending.finally(() => {
