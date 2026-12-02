@@ -138,16 +138,6 @@ export function accountRoutes(ctx: RouterContext) {
     health: os.health.handler(async () => ({ ok: true as const, version: "0.1.0" })),
     me: authed.me.handler(async ({ context }): Promise<Me> => meDto(deps, context.actor)),
     cloudComputers: {
-      // compat-shim(after v0.16.0): see cloudComputers.list.
-      list: authed.cloudComputers.list.handler(
-        async ({ context }) => (await deps.billing?.cloudComputers(context.actor)) ?? null,
-      ),
-      // compat-shim(after v0.16.0): see cloudComputers.setSize.
-      setSize: authed.cloudComputers.setSize.handler(async ({ context, input }) => {
-        const billing = requireBilling(deps);
-        await billing.setComputerSize(context.actor, input.computerId, input.size);
-        return { ok: true as const };
-      }),
       size: {
         get: authed.cloudComputers.size.get.handler(
           async ({ context, input }) =>

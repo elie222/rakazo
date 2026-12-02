@@ -6,60 +6,56 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-## [0.17.1] - 2026-12-02
-
-This desktop release also includes the [v0.17.0 changes](https://github.com/elie222/rakazo/blob/v0.17.0/CHANGELOG.md#0170---2026-12-01). The v0.17.0 desktop installers were never published.
+## [0.18.0] - 2026-12-02
 
 ### Security
 
-- Only organization owners and admins can run health checks on shared MCP servers. Members can still check their own servers.
-- The Antigravity CLI runs bot turns in a dedicated profile, separate from the operator's everyday settings and credentials.
-- Updated Vite to fix a vulnerability in its development server (CVE-2026-140097).
+- Only organization owners and admins can run a connection check on the organization's MCP servers. Members can still check their own servers.
+- Updated Vite to 8.3.7, which fixes remote code execution when the development server is exposed to the network (CVE-2026-140097). Production builds were not affected.
 
 ### Added
 
-- The desktop tray shows unread chats and offers **Quick Ask** to open the chat composer.
-- The desktop app remembers recently used servers. Switch between them from the app menu and stay signed in to each one.
-- Mobile keeps each saved server's sign-in and selected Space when switching servers.
-- The web and desktop sidebar can switch organizations, and web, desktop and mobile show which organizations have unread chats.
-- Bots can upload files from their computers to connected apps that accept files.
-- Apple Watch can dictate a message in any bot chat. The **Talk to Bot** shortcut can start listening and can be assigned to the Apple Watch Ultra Action button.
-- GLM-5.4 is available for Z.AI and Zhipu coding plan connections.
-- The task API publishes an OpenAPI description without requiring sign-in.
-- Operators can pause or resume a Space and transfer Spaces with their members, history and bots between installs. A dry run can rehearse a transfer without pausing the source.
-- Self-hosters can use [exe.dev VMs as bot computers](docs/self-host-sandbox-providers.md).
-- Operators can configure publishing to submit Windows releases to winget and Linux releases to the Snap Store. Snap installs connect to an existing Rakazo server. The AppImage also supports **This computer**.
+- Switch organizations from the left rail on web and desktop, with a dot on any other organization that has an unread chat. On mobile, the organization menu and the inbox title show the same marks.
+- The desktop app lists the servers you used before in the app menu, so you can switch between them in one click. Each server keeps its own sign-in.
+- The desktop app has a tray icon that shows unread chats. Its Quick Ask item brings Rakazo forward and focuses the composer.
+- Rakazo for Windows can be installed with `winget install Rakazo.Rakazo`, and Rakazo for Linux is on the Snap Store.
+- On Apple Watch you can speak to a bot from any chat. A "Talk to Bot" shortcut opens a chosen bot and starts listening, and it can be assigned to the Action button on Apple Watch Ultra.
+- A bot can upload a file from its own computer to a connected app's file input, for example a report into a Drive folder.
+- Unread pinned chats on mobile show the same dot as inbox rows.
+- Self-hosted Rakazo can run bot computers on exe.dev VMs.
+- Newer models such as GLM-5.4 appear in the picker for Z.AI and Zhipu connections.
+- Operators can pause a Space with `admin.js space pause <space-id>`, check it with `space status`, and resume it with `space resume`. Members of a paused Space see "This space is paused".
+- A `space-transfer` operator CLI moves Spaces and their members between installs with their history, bots, routines, connections and computers. `--rehearsal` practices a transfer on real data without pausing the source.
+- The API describes itself at `/api/v1/openapi.json`.
 
 ### Changed
 
-- People joining an organization from an invitation land in that organization, with their unused personal organization hidden until needed.
-- Pinned mobile chats show an unread dot.
-- The Vault is called **Quản lý khoá** in Vietnamese.
-- Bots open a website's sign-in form before handing over the screen.
-- Skills, connections and organization and Space lists load faster.
+- Mobile keeps each server's sign-in on the device, so switching servers and back no longer signs you out.
+- When a website needs a sign-in, the bot opens the site's sign-in form and hands you the screen straight away.
+- Someone who signs up from a company invite no longer sees an empty personal organization next to it.
+- Pages that list skills, connections, Spaces and organizations load faster, as do run setup and starting a bot's computer.
 
 ### Fixed
 
-- The Windows desktop release can build the app renderer and publish alongside macOS and Linux.
-- On Mac, fullscreen stays available after reopening a window.
-- The desktop menu's Back, Forward and Settings commands work on Board and other pages outside a chat.
-- Vault and Artifacts search match accented names on web and mobile.
-- The web and desktop sidebar shows dates for chats from seven or more calendar days ago.
-- A person can wake a sleeping computer when a bot asks them to take over. If a computer is busy, the message names the bot using it.
-- Team bots wait while another bot saves their shared computer at the end of a turn.
-- Bots are told when a routine or webhook disables access to the user's computer, or when the computer permission was revoked.
-- Model endpoints that reject a reasoning effort can retry with a level the endpoint accepts.
-- Mail connectors preserve the readable email body when shortening a large result, cutting encoded copies and raw headers first.
-- Unavailable review links explain what to check with the sender.
-- The Compose Postgres upgrade script reads quoted and commented `.env` values correctly.
-- Production Compose deploys leave one-off commands, such as exports, running while the service restarts.
-- Saved computer workspaces omit the Go module cache, keeping backups smaller.
+- The Windows desktop app builds again. The v0.17.0 Windows build stopped because a dependency started package launchers from the wrong folder, so v0.17.0 never reached desktop users.
+- Reading a long email through a connector no longer cuts the body to a few characters.
+- Pressing Take control or Start on a computer another bot is using names that bot instead of saying the computer failed to start. When the computer fell asleep while waiting for you, Take control wakes it and hands you control.
+- A bot that needs a shared team computer while a teammate's end-of-turn save is running waits for the save instead of failing with "Computer is busy".
+- A review link you can't open says why it may be unavailable, instead of "Resource not found".
+- The Go module cache no longer fills a computer's saved home, which stops oversized workspace exports and worker out-of-memory crashes.
+- On Mac, full screen keeps working after Rakazo reopens a window, and Back, Forward and Settings shortcuts work on the Board and other pages outside the chat.
+- Vault and Artifacts search match accented names however the accents are encoded.
+- A sidebar chat from the same weekday last week shows its date instead of the weekday.
+- When a model server refuses the reasoning effort and lists accepted values, Rakazo retries with an accepted one.
+- The Antigravity CLI runs with its own profile again, so the operator's everyday settings are not loaded into a bot turn.
+- The production deploy script ignores one-off `docker compose run` containers, so it no longer stops an operator's long-running CLI command.
 
 ### Self-host upgrade notes
 
-- Existing Antigravity CLI users need to [sign in to the dedicated profile once](docs/self-host-models.md#antigravity-cli).
+- Antigravity CLI users: sign in to the new profile once with `agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login`, as the user that runs the Rakazo worker. The CLI must support `--gemini-dir` and `--process-per-session`.
+- `infra/compose/upgrade-postgres.sh` reads `POSTGRES_APP_PASSWORD` from `.env` with the same quoting and comment rules as Compose.
 
-## [0.17.0] - 2026-12-01 (desktop unpublished)
+## [0.17.0] - 2026-12-01
 
 ### Security
 
