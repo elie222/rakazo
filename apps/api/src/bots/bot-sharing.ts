@@ -4,9 +4,11 @@ import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   IsolationError,
+  JsonColumnMismatchError,
   Prisma,
   readJsonColumn,
   readMessageBlocks,
+  reportJsonColumnOnce,
   visibleBotsWhere,
 } from "@rakazo/db";
 
@@ -285,12 +287,22 @@ async function loadBotContent(
   }
   if (instructions?.instructionHistory) {
     try {
-      const versions = InstructionVersionSchema.array().parse(instructions.instructionHistory);
+      const versions = readJsonColumn(
+        InstructionVersionSchema.array(),
+        instructions.instructionHistory,
+        { table: "bots", column: "instructionHistory", id: botId },
+        "reject",
+      );
       for (const version of versions) {
         if (version.authorBotId && version.authorBotId !== botId)
           sourceIds.add(version.authorBotId);
       }
-    } catch {
+    } catch (error) {
+      if (!(error instanceof JsonColumnMismatchError)) throw error;
+      reportJsonColumnOnce(
+        "Bot instruction history cannot be read; sharing cannot widen this bot",
+        error.row,
+      );
       unreadable = true;
     }
   }
@@ -325,8 +337,13 @@ async function loadBotContent(
       if (history.steps.length !== stepCount) unreadable = true;
       if (history.steps.some((step) => stepReadsOtherChat(step, botId, message.threadId)))
         readOtherChats = true;
-    } catch {
+    } catch (error) {
+      if (!(error instanceof JsonColumnMismatchError)) throw error;
       // An unreadable kept history cannot prove the bot stayed in its own chat.
+      reportJsonColumnOnce(
+        "Kept tool history cannot be read; sharing cannot widen this bot",
+        error.row,
+      );
       unreadable = true;
     }
   }
