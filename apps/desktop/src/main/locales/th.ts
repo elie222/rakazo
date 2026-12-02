@@ -6,7 +6,6 @@ export const TH_MESSAGES: Record<string, string> = {
   "Change Rakazo Server…": "เปลี่ยนเซิร์ฟเวอร์ Rakazo…",
   "Switch Server": "สลับเซิร์ฟเวอร์",
   "Add Server…": "เพิ่มเซิร์ฟเวอร์…",
-  "This Computer": "คอมพิวเตอร์เครื่องนี้",
   "Hide {name}": "ซ่อน {name}",
   "Hide Others": "ซ่อนอื่น ๆ",
   "Show All": "แสดงทั้งหมด",

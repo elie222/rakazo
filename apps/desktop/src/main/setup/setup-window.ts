@@ -298,9 +298,11 @@ export function registerSetupIpc({
         return { ok: false, error: message };
       };
       try {
-        const servers = serversAfterSwitch(previousSetup, previousServers, openSetup);
-        await writeSetup(userDataDir, openSetup, servers);
-        desktop.savedServers = servers;
+        desktop.savedServers = await writeSetup(
+          userDataDir,
+          openSetup,
+          serversAfterSwitch(previousSetup, previousServers, openSetup),
+        );
         if (rendererWatch?.crashed()) return await rollBack();
         // Commit while the crash listener is still armed.
         commitPendingAppSwitch();

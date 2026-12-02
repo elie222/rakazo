@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   clearSetup,
+  readSavedSetup,
   readSetup,
   savedStartupTarget,
   setupFilePath,
@@ -31,6 +32,24 @@ describe("setup store", () => {
       mode: "existing",
       serverUrl: "https://rakazo.example.com",
     });
+  });
+
+  it("saves only the earlier servers that still let the file be read back", async () => {
+    // The largest headers a server accepts, with values that JSON escaping doubles.
+    const headers = Object.fromEntries(
+      Array.from({ length: 8 }, (_, index) => [`x-${"a".repeat(250)}${index}`, '"'.repeat(1024)]),
+    );
+    const servers = Array.from({ length: 5 }, (_, index) => ({
+      mode: "existing" as const,
+      serverUrl: `https://server-${index}.example.com`,
+      headers,
+    }));
+    const current = { mode: "existing" as const, serverUrl: "https://rakazo.example.com" };
+
+    const kept = await writeSetup(userData, current, servers);
+
+    expect(kept.length).toBeLessThan(servers.length);
+    await expect(readSavedSetup(userData)).resolves.toEqual({ setup: current, servers: kept });
   });
 
   it("clears saved setup so first-run runs again", async () => {

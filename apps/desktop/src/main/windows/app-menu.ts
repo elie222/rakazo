@@ -131,10 +131,6 @@ type MenuActions = {
   updaterEnvironment: Parameters<typeof updaterSupport>[0];
 };
 
-function serverMenuLabel(server: DesktopSetup): string {
-  return server.mode === "new" ? t("This Computer") : new URL(server.serverUrl).host;
-}
-
 /**
  * Change Server opens setup. With servers used before, it becomes a list to switch between them
  * at once, each signed in to its own session; setup stays one item below.
@@ -153,12 +149,12 @@ function changeServerMenuItem(
     label: t("Switch Server"),
     submenu: [
       ...(current === null ? [] : [current]).map((server) => ({
-        label: serverMenuLabel(server),
+        label: server.mode === "new" ? t("This computer") : new URL(server.serverUrl).host,
         type: "radio" as const,
         checked: true,
       })),
       ...saved.map((server) => ({
-        label: serverMenuLabel(server),
+        label: new URL(server.serverUrl).host,
         type: "radio" as const,
         checked: false,
         click: () =>

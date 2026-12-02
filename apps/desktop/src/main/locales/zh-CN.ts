@@ -6,7 +6,6 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "Change Rakazo Server…": "更换 Rakazo 服务器…",
   "Switch Server": "切换服务器",
   "Add Server…": "添加服务器…",
-  "This Computer": "这台电脑",
   "Hide {name}": "隐藏 {name}",
   "Hide Others": "隐藏其他",
   "Show All": "全部显示",

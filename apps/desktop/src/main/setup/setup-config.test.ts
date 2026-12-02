@@ -405,15 +405,14 @@ describe("saved servers", () => {
   });
 
   it("keeps the server left first, with its headers, and never lists the current one", () => {
-    const servers = serversAfterSwitch(team, [cloud, local], cloud);
-    expect(servers).toEqual([team, local]);
+    const servers = serversAfterSwitch(team, [cloud], cloud);
+    expect(servers).toEqual([team]);
     const raw = serializeSetup(cloud, servers);
     expect(parseStoredSetup(raw)).toEqual(cloud);
-    expect(parseStoredServers(raw)).toEqual([team, local]);
+    expect(parseStoredServers(raw)).toEqual([team]);
   });
 
-  it("lists this computer once, under the address it last opened on", () => {
-    const moved = { mode: "new" as const, serverUrl: "http://127.0.0.1:45174" };
-    expect(serversAfterSwitch(local, [team], moved)).toEqual([team]);
+  it("never lists this computer, which setup has to start", () => {
+    expect(serversAfterSwitch(local, [team], cloud)).toEqual([team]);
   });
 });

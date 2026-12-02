@@ -6,7 +6,6 @@ export const HI_MESSAGES: Record<string, string> = {
   "Change Rakazo Server…": "Rakazo सर्वर बदलें…",
   "Switch Server": "सर्वर बदलें",
   "Add Server…": "सर्वर जोड़ें…",
-  "This Computer": "यह कंप्यूटर",
   "Hide {name}": "{name} छिपाएँ",
   "Hide Others": "अन्य छिपाएँ",
   "Show All": "सभी दिखाएँ",

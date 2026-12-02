@@ -6,7 +6,6 @@ export const VI_MESSAGES: Record<string, string> = {
   "Change Rakazo Server…": "Đổi máy chủ Rakazo…",
   "Switch Server": "Chuyển máy chủ",
   "Add Server…": "Thêm máy chủ…",
-  "This Computer": "Máy tính này",
   "Hide {name}": "Ẩn {name}",
   "Hide Others": "Ẩn ứng dụng khác",
   "Show All": "Hiện tất cả",

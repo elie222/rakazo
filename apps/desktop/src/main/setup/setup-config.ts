@@ -128,19 +128,15 @@ export function parseStoredServers(raw: string): DesktopSetup[] {
   const current = parseSetupInput(value);
   const listed = (value as { servers?: unknown } | null)?.servers;
   if (current === null || !Array.isArray(listed)) return [];
-  const servers: DesktopSetup[] = [];
-  for (const entry of listed) {
-    const server = parseSetupInput(entry);
-    if (server === null || server.serverUrl === current.serverUrl) continue;
-    if (servers.some((saved) => saved.serverUrl === server.serverUrl)) continue;
-    servers.push(server);
-  }
-  return servers.slice(0, MAX_SAVED_SERVERS);
+  const servers = listed
+    .map(parseSetupInput)
+    .filter((server): server is DesktopSetup => server !== null);
+  return serversAfterSwitch(null, servers, current);
 }
 
 /**
- * The list after switching from `left` to `entered`: the server left goes first. This computer
- * runs one managed server, so entering it drops any address it was saved under before.
+ * The list after switching from `left` to `entered`: the server left goes first. This computer is
+ * never listed: returning to it may need its stack started, which only setup does.
  */
 export function serversAfterSwitch(
   left: DesktopSetup | null,
@@ -150,8 +146,8 @@ export function serversAfterSwitch(
   return [...(left === null ? [] : [left]), ...servers]
     .filter(
       (server, index, all) =>
+        server.mode === "existing" &&
         server.serverUrl !== entered.serverUrl &&
-        !(server.mode === "new" && entered.mode === "new") &&
         all.findIndex((other) => other.serverUrl === server.serverUrl) === index,
     )
     .slice(0, MAX_SAVED_SERVERS);

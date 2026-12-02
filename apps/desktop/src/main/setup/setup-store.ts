@@ -81,13 +81,21 @@ export async function readPrivateFile(file: string, maxBytes: number): Promise<s
   }
 }
 
+/** Saves the setup with as many of `servers` as fit in what a read accepts; returns those. */
 export async function writeSetup(
   userDataDir: string,
   setup: DesktopSetup,
   servers: readonly DesktopSetup[],
-): Promise<void> {
+): Promise<DesktopSetup[]> {
+  let kept = [...servers];
+  let contents = serializeSetup(setup, kept);
+  while (kept.length > 0 && Buffer.byteLength(contents) > MAX_SETUP_BYTES) {
+    kept = kept.slice(0, -1);
+    contents = serializeSetup(setup, kept);
+  }
   await mkdir(userDataDir, { recursive: true });
-  await writePrivateFile(setupFilePath(userDataDir), serializeSetup(setup, servers));
+  await writePrivateFile(setupFilePath(userDataDir), contents);
+  return kept;
 }
 
 /**

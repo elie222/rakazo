@@ -6,7 +6,6 @@ export const TR_MESSAGES: Record<string, string> = {
   "Change Rakazo Server…": "Rakazo Sunucusunu Değiştir…",
   "Switch Server": "Sunucu Değiştir",
   "Add Server…": "Sunucu Ekle…",
-  "This Computer": "Bu Bilgisayar",
   "Hide {name}": "{name} Uygulamasını Gizle",
   "Hide Others": "Diğerlerini Gizle",
   "Show All": "Tümünü Göster",

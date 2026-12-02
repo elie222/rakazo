@@ -6,7 +6,6 @@ export const HE_MESSAGES: Record<string, string> = {
   "Change Rakazo Server…": "החלפת שרת Rakazo…",
   "Switch Server": "החלפת שרת",
   "Add Server…": "הוספת שרת…",
-  "This Computer": "המחשב הזה",
   "Hide {name}": "הסתרת {name}",
   "Hide Others": "הסתרת אחרים",
   "Show All": "הצגת הכל",

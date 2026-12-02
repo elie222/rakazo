@@ -6,7 +6,6 @@ export const JA_MESSAGES: Record<string, string> = {
   "Change Rakazo Server…": "Rakazoサーバを変更…",
   "Switch Server": "サーバを切り替え",
   "Add Server…": "サーバを追加…",
-  "This Computer": "このコンピュータ",
   "Hide {name}": "{name}を非表示",
   "Hide Others": "ほかを非表示",
   "Show All": "すべてを表示",

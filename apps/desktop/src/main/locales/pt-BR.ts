@@ -6,7 +6,6 @@ export const PT_BR_MESSAGES: Record<string, string> = {
   "Change Rakazo Server…": "Trocar Servidor do Rakazo…",
   "Switch Server": "Alternar Servidor",
   "Add Server…": "Adicionar Servidor…",
-  "This Computer": "Este Computador",
   "Hide {name}": "Ocultar {name}",
   "Hide Others": "Ocultar Outros",
   "Show All": "Mostrar Tudo",
