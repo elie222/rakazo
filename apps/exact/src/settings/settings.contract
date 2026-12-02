@@ -153,7 +153,7 @@ component PaneBody
     else if pane == "spaces"
       SpacesPane(inset=inset, spaces=spaces)
     else if pane == "space"
-      SpacePane(inset=inset, spaceId=(subject == "" ? spaceId : subject), lone=(spaces.length == 1), moved=moved)
+      SpacePane(inset=inset, spaceId=(subject == "" ? spaceId : subject), shownSpaceId=spaceId, lone=(spaces.length == 1), moved=moved)
     else if pane == "organization"
       OrganizationPane(inset=inset, spaceId=spaceId, moved=moved)
     else if pane == "server"

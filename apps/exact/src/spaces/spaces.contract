@@ -44,6 +44,8 @@ component SpacePane
   props
     inset: number
     spaceId: string
+    // The Space the app shows, which leaving or deleting this one may move it out of.
+    shownSpaceId: string
     // The only Space follows the account, so its own settings show only once one was customized.
     lone: bool
     // The Space was left or deleted, with the Space this device moved to ("" when it stayed).
@@ -121,6 +123,8 @@ component SpacePane
         link = url
         copyText(url)
         status = "Invite link copied"
+  action reload
+    refresh space
   action shareLink
     share(url=link)
   action cancelInvites
@@ -140,12 +144,12 @@ component SpacePane
     showModal("leave-space")
   action leave
     begin()
-    send left = leaveSpace(spaceId)
+    send left = leaveSpace(spaceId, shownSpaceId)
   action askDelete
     showModal("delete-space")
   action drop
     begin()
-    send left = deleteSpace(spaceId)
+    send left = deleteSpace(spaceId, shownSpaceId)
   action afterGone
     let failure = match left { case some(r) => r.error, case none => "" }
     problem = failure
@@ -215,6 +219,12 @@ component SpacePane
             testId="space-status"
         if shownProblem != "" and not busy and not pending(renamed)
           SettingsError(message=shownProblem, testId="space-error")
+        if loaded and not space.overridesKnown
+          row gap=8 align-items="center" margin="0 16px"
+            text "Can’t load this Space’s settings." color="destructive" font="-exact-footnote" flex=1 role="alert"
+              testId="space-overrides-error"
+            SettingsButton(label="Retry", kind="secondary", enabled=(not pending(space)), press=reload,
+              testId="space-overrides-retry")
         if showOverrides
           SettingsSection(title="Settings for this Space")
             for o, i in overridable() key=o.id

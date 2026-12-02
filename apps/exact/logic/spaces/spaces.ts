@@ -21,19 +21,23 @@ async function invited(
   return { error, ...sent };
 }
 
-/** The server moves this person to another Space; this device follows when it was in the one gone. */
+/**
+ * The server moves this person to another Space. This device follows when it was showing the one
+ * gone, and answers where it landed, or "" when it stayed.
+ */
 export async function gone(
   store: Store,
-  spaceId: string,
+  shown: boolean,
   work: () => Promise<{ activeSpaceId: string }>,
 ): Promise<SpaceGone> {
-  let landed = "";
+  let moved = "";
   const { error } = await reply(async () => {
-    landed = (await work()).activeSpaceId;
-    const kept = store.get(KEPT.space);
-    if (!kept || kept === spaceId) store.set(KEPT.space, landed);
+    const landed = (await work()).activeSpaceId;
+    if (!shown) return;
+    store.set(KEPT.space, landed);
+    moved = landed;
   });
-  return { error, spaceId: landed };
+  return { error, spaceId: moved };
 }
 
 export const spaceSources: Pick<
@@ -157,11 +161,11 @@ export const spaceSources: Pick<
       await rpc(store, "spaces/members/remove", { spaceId, userId });
     }),
 
-  leaveSpace: ([spaceId], store) =>
-    gone(store, spaceId, () => rpc(store, "spaces/members/leave", { spaceId })),
+  leaveSpace: ([spaceId, shownSpaceId], store) =>
+    gone(store, spaceId === shownSpaceId, () => rpc(store, "spaces/members/leave", { spaceId })),
 
-  deleteSpace: ([spaceId], store) =>
-    gone(store, spaceId, () => rpc(store, "spaces/remove", { spaceId })),
+  deleteSpace: ([spaceId, shownSpaceId], store) =>
+    gone(store, spaceId === shownSpaceId, () => rpc(store, "spaces/remove", { spaceId })),
 
   // What the person already shares with every Space starts chosen, as the other clients offer it.
   createSpace: async ([name], store) => {

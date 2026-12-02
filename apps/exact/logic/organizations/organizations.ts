@@ -4,7 +4,7 @@ import {
   canManageOrganizationMembers,
 } from "@rakazo/core/organizations";
 import type { Result, Sources } from "../../app.contract.d.ts";
-import { KEPT, Refusal, reply, rpc } from "../api/client.ts";
+import { Refusal, reply, rpc } from "../api/client.ts";
 import { initial } from "../common/initial.ts";
 import { gone } from "../spaces/spaces.ts";
 
@@ -91,11 +91,9 @@ export const organizationSources: Pick<
       await rpc(store, "organizations/invitations/cancel", { organizationId, invitationId });
     }),
 
-  // The server moves this person out of the organization it deletes, wherever they were in it.
+  // The organization shown is the one of the Space shown, so deleting it always moves this device.
   deleteOrganization: ([organizationId], store) =>
-    gone(store, store.get(KEPT.space) ?? "", () =>
-      rpc(store, "organizations/remove", { organizationId }),
-    ),
+    gone(store, true, () => rpc(store, "organizations/remove", { organizationId })),
 
   createOrganization: async ([name], store) => {
     let spaceId = "";

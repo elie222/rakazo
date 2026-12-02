@@ -2208,26 +2208,30 @@ test "the only Space shows its own settings only once one is customized" on web,
   expect tree has "member-u1"
   expect tree missing "space-setting-models"
 
-test "deleting a Space names its bots, then returns to the Spaces list" on web, macos
-  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "canRename": true, "groups": [], "bots": []}, {"id": "s2", "name": "Work", "canRename": true, "canDelete": true, "botCount": 2, "groups": [], "bots": []}]}}
+test "deleting another Space names its bots, returns to the Spaces list and keeps the open chat" on web, macos
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "canRename": true, "groups": [], "bots": [{"id": "b1", "name": "Research", "preview": "The report is ready.", "unread": true, "status": "idle", "color": "#3EC5A8", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}]}, {"id": "s2", "name": "Work", "canRename": true, "canDelete": true, "botCount": 2, "groups": [], "bots": []}]}}
   answer fetch "https://rakazo.test/rpc/spaces/remove" with 200 {"json": {"ok": true, "activeSpaceId": "s1"}}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"
   tap "sign-in-submit"
   clock data
+  tap "chat-b1"
+  clock data
+  clock settle
   type "home" "/settings/space/s2"
   clock data
   clock settle
   expect text "settings-title" == "Work"
   tap "space-delete"
   clock settle
-  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "canRename": true, "groups": [], "bots": []}]}}
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "canRename": true, "groups": [], "bots": [{"id": "b1", "name": "Research", "preview": "The report is ready.", "unread": true, "status": "idle", "color": "#3EC5A8", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}]}]}}
   tap "space-delete-confirm"
   clock data
   clock settle
   expect text "settings-title" == "Spaces"
   expect tree missing "open-space-s2"
+  expect state picked == "b1"
 
 test "a new space is named from the create menu, given what it can use, and opened" on web, macos
   answer fetch "https://rakazo.test/rpc/spaces/create" with 200 {"json": {"id": "s3", "name": "Support"}}
@@ -2369,3 +2373,21 @@ test "on a phone, a Space's settings push over the list of Spaces"
   back
   clock settle
   expect text "settings-title" == "Spaces"
+
+test "a Space whose own settings fail to load says so and reads them again" on web, macos
+  answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 500 {"json": {"message": "Unavailable"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s1"
+  clock data
+  clock settle
+  expect tree has "space-overrides-error"
+  expect tree missing "space-setting-models"
+  answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": []}
+  tap "space-overrides-retry"
+  clock data
+  expect tree missing "space-overrides-error"
+  expect tree has "space-setting-models"
