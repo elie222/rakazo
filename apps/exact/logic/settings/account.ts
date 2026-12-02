@@ -155,6 +155,7 @@ export const accountSources: Pick<
 
   deleteAccount: ([password, code], store, storage) =>
     reply(async () => {
+      const token = store.get(KEPT.token);
       const security = await readSecurity(store);
       const proof = security.hasPassword
         ? { password }
@@ -168,6 +169,6 @@ export const accountSources: Pick<
           security.hasPassword ? "Enter your password." : "Enter the deletion code.",
         );
       await auth(store, "delete-user", { method: "POST", body: proof });
-      await forgetSession(store, storage);
+      if (store.get(KEPT.token) === token) await forgetSession(store, storage);
     }),
 };
