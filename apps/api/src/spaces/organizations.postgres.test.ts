@@ -190,6 +190,7 @@ describePostgres("organizations (PostgreSQL)", () => {
           canManage: true,
           role: "owner",
           memberCount: 1,
+          hasUnread: false,
         },
         {
           id: work.id,
@@ -199,6 +200,7 @@ describePostgres("organizations (PostgreSQL)", () => {
           canManage: true,
           role: "owner",
           memberCount: 1,
+          hasUnread: false,
         },
       ],
     });

@@ -6,7 +6,7 @@ import { computerUpdates } from "../computers/computer-updates";
 import { invalidateWatchChat } from "../notifications/watch-chat";
 import { useAppForeground } from "../platform/app-foreground";
 import { refreshRpcQueries } from "../query/query";
-import { refreshOrganizationReads } from "../spaces/organizations";
+import { refreshOrganizationReads, refreshOrganizationUnread } from "../spaces/organizations";
 import { subscribeSpaceSelection } from "./api";
 import { subscribeRosterSignals } from "./api-live";
 import { subscribeSessionGeneration } from "./session";
@@ -46,6 +46,7 @@ async function follow(signal: AbortSignal) {
           if (connection.signal.aborted) return;
           opened = true;
           refreshCapabilities();
+          void refreshOrganizationUnread();
           invalidateWatchChat("roster");
           // Each connection opens with a signal, so a reconnect catches up on what it missed.
           for (const listener of rosterListeners) listener();
