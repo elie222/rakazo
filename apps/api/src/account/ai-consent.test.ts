@@ -22,7 +22,7 @@ function setup() {
   const deps = {
     env: { agentRuntime: "scripted" },
     prisma: {
-      spaceMember: { findUnique: vi.fn(async () => null) },
+      spaceMember: { findUnique: vi.fn(async () => null), findMany: vi.fn(async () => []) },
       organizationModelConnection: { findFirst: vi.fn(async () => null) },
       userModelPreference: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
       spaceSettingOverride: { findUnique: vi.fn(async () => null) },

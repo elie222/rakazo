@@ -114,6 +114,7 @@ export function setupModelSettings(
     routine: { findMany: vi.fn(async () => []) },
     space: {
       findFirst: vi.fn(async () => ({ organization: { modelCredits: { mode: "credits" } } })),
+      findUnique: vi.fn(async () => null),
     },
     userModelRoleChoice,
     spaceModelRoleChoice,

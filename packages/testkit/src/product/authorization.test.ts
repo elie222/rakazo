@@ -55,9 +55,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
   const loadPushToken = async (userId: string) => (await pushTokens.list(userId))[0]?.token;
   let app: App;
   const stamp = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-authz-"));
+  let dataDir = "";
 
   beforeAll(async () => {
+    dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-authz-"));
     const { createApp } = await import("@rakazo/api/app");
     handles = await createApp({
       databaseUrl: process.env.DATABASE_URL!,
@@ -76,8 +77,11 @@ describeWithDatabase("API authorization and resource isolation", () => {
   });
 
   afterAll(async () => {
-    await handles?.stop();
-    rmSync(dataDir, { recursive: true, force: true });
+    try {
+      await handles?.stop();
+    } finally {
+      if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
   it("keeps another member's routine test run keys apart from a send's", async () => {
@@ -633,6 +637,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["billing/computerUsage"],
       ["cloudComputers/list"],
       ["cloudComputers/setSize", { computerId: "missing-computer", size: "standard" }],
+      ["cloudComputers/size/get", { scope: "account" }],
+      ["cloudComputers/size/set", { scope: "account", size: "standard" }],
       ["billing/refresh"],
       ["billing/selectFunding"],
       ["billing/purchaseCredits"],
@@ -731,6 +737,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["agentSecrets/put"],
       ["agentSecrets/remove"],
       ["vault/list"],
+      ["vault/bots"],
       ["vault/put"],
       ["vault/reveal"],
       ["vault/activity"],

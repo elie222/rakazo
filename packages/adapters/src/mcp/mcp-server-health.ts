@@ -1,7 +1,7 @@
 import type { OAuthDiscoveryState } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { McpServerHealth } from "@rakazo/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 
 const HEALTH_MESSAGE_MAX = 2000;
@@ -32,7 +32,7 @@ export function refusedRegistration(
   return endpoint !== undefined && new URL(endpoint).href === failed.href;
 }
 
-/** A health observation to persist on an MCP server row. `checkedAt` defaults to now. */
+/** A health observation to persist on an MCP server row. */
 export type McpServerHealthUpdate = {
   status: McpServerHealth["status"];
   message?: string | null;
@@ -40,11 +40,45 @@ export type McpServerHealthUpdate = {
 };
 
 /**
+ * Write the last launch/discovery outcome of an MCP server. Propagates database errors so callers
+ * inside an interactive transaction roll back cleanly rather than aborting a subsequent statement.
+ */
+export async function writeMcpServerHealth(
+  prisma: Pick<PrismaClient, "mcpServer">,
+  where: Prisma.McpServerWhereInput & { id: string },
+  update: McpServerHealthUpdate,
+  observedAt?: Date,
+): Promise<void> {
+  // updateMany so a server deleted mid-probe is a silent no-op. Only health columns are
+  // written: `revision` stays put (a bump evicts live sessions). `updatedAt` is touched by
+  // Prisma's @updatedAt, but nothing orders or version-checks on it (it is display-only).
+  await prisma.mcpServer.updateMany({
+    where: observedAt
+      ? {
+          AND: [
+            where,
+            { OR: [{ healthCheckedAt: null }, { healthCheckedAt: { lte: observedAt } }] },
+          ],
+        }
+      : where,
+    data: {
+      healthStatus: update.status,
+      healthMessage:
+        update.status === "ok" || !update.message
+          ? null
+          : update.message.slice(0, HEALTH_MESSAGE_MAX),
+      healthToolCount: update.toolCount ?? null,
+      healthCheckedAt: observedAt ?? new Date(),
+    },
+  });
+}
+
+/**
  * Persist the last launch/discovery outcome of an MCP server so the settings UI can show it.
  * Never throws: a health write must not turn a working tool call into a failure.
  */
 export async function recordMcpServerHealth(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, "mcpServer">,
   serverId: string,
   update: McpServerHealthUpdate,
   /** Only record it while the server still has this revision, so a result about old
@@ -52,21 +86,8 @@ export async function recordMcpServerHealth(
   revision?: number,
 ): Promise<void> {
   try {
-    // updateMany so a server deleted mid-probe is a silent no-op. Only health columns are
-    // written: `revision` stays put (a bump evicts live sessions). `updatedAt` is touched by
-    // Prisma's @updatedAt, but nothing orders or version-checks on it (it is display-only).
-    await prisma.mcpServer.updateMany({
-      where: { id: serverId, ...(revision === undefined ? {} : { revision }) },
-      data: {
-        healthStatus: update.status,
-        healthMessage:
-          update.status === "ok" || !update.message
-            ? null
-            : update.message.slice(0, HEALTH_MESSAGE_MAX),
-        healthToolCount: update.toolCount ?? null,
-        healthCheckedAt: new Date(),
-      },
-    });
+    const where = { id: serverId, ...(revision === undefined ? {} : { revision }) };
+    await writeMcpServerHealth(prisma, where, update);
   } catch (error) {
     getLogger().error("mcp server health write failed", error, { "mcp.server.id": serverId });
   }

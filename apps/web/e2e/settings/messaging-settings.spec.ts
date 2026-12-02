@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { captureScreenshot, completeOnboarding, signup } from "../helpers/helpers";
+import { captureScreenshot, completeOnboarding, rpc, signup } from "../helpers/helpers";
 
 test.afterEach(async ({ page }) => {
   // Polling can leave a route.fetch response in use when the assertions finish.
@@ -170,17 +170,15 @@ test("messaging settings show linked chat apps, channels, connections, and team 
   const userName = `Messenger ${stamp}`;
   await signup(page, `messaging-${stamp}@rakazo.test`, "password12", userName);
   await completeOnboarding(page);
-  await page.route("**/rpc/bots/list", async (route) => {
-    const response = await route.fetch();
-    const payload = await response.json();
-    // Keep the onboarding bot used by the team-conversation fixture.
-    payload.json.push({ ...payload.json[0], id: "bot-2", name: "Lead" });
-    await route.fulfill({
-      response,
-      contentType: "application/json",
-      body: JSON.stringify(payload),
-    });
+  // A second Space with its own bot: chat apps link to the bots of every Space.
+  const work = await rpc<{ id: string }>(page, "spaces/create", { name: "Work" });
+  const lead = await page.request.post("/rpc/bots/create", {
+    headers: { "x-rakazo-space-id": work.id },
+    data: {
+      json: { name: "Lead", title: "", description: "", instructions: "", notifyOnFinish: false },
+    },
   });
+  expect(lead.ok()).toBe(true);
 
   await page.getByRole("button", { name: new RegExp(userName) }).click();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -209,7 +207,7 @@ test("messaging settings show linked chat apps, channels, connections, and team 
   await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("menuitem", { name: "Change bot", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowRight");
-  await expect(page.getByRole("menuitem", { name: "Lead", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: /^Lead/ })).toBeVisible();
   await captureScreenshot(page, testInfo, "messaging-connected-menu");
   // The first Escape closes only the bot list, the second the menu.
   await page.keyboard.press("Escape");
@@ -217,9 +215,9 @@ test("messaging settings show linked chat apps, channels, connections, and team 
   await expect(page.getByRole("menuitem", { name: "Unlink", exact: true })).toHaveCount(0);
   // With several bots, Connect asks which one the chat app talks to.
   await messagingSettings.getByRole("button", { name: "Connect iMessage" }).click();
-  await expect(page.getByRole("menuitem", { name: "Lead", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: /^Lead/ })).toContainText("Work");
   await captureScreenshot(page, testInfo, "messaging-connect-bot-menu");
-  await page.getByRole("menuitem", { name: "Lead", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Lead/ }).click();
   await expect(page.getByTestId("messaging-link-code")).toContainText("ABCD-2345");
   await expect(page.getByTestId("messaging-link-code")).toContainText("+15550001111");
   await captureScreenshot(page, testInfo, "messaging-link-code");
@@ -250,7 +248,7 @@ test("messaging settings show linked chat apps, channels, connections, and team 
   await expect(messagingSettings.getByRole("button", { name: "허용" })).toHaveCount(2);
 
   await messagingSettings.getByRole("button", { name: /iMessage/ }).click();
-  await page.getByRole("menuitem", { name: "Lead", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Lead/ }).click();
   await expect(page.getByTestId("messaging-link-code")).toContainText("ABCD-2345");
   await expect(page.getByTestId("messaging-link-code")).toContainText("+15550001111");
   await captureScreenshot(page, testInfo, "messaging-settings-ko");

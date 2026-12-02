@@ -404,6 +404,50 @@ dbTests("own-key plan", () => {
     await expect(service.changeTier(actor, "pro")).rejects.toMatchObject({ code: "CONFLICT" });
   });
 
+  // On the Max plan the previous test ends on.
+  it("sizes computers by their Space, else their owner's account, once a choice covers them", async () => {
+    const sized = createBillingService({
+      prisma,
+      provider,
+      sandbox: { describe: () => ({ id: "boat" }) } as SandboxProvider,
+      webOrigin: "https://example.test",
+    });
+    const { id } = await prisma.computer.upsert({
+      where: { scopeKey: `byok-team-${stamp}` },
+      create: {
+        spaceId,
+        userId,
+        scope: "team",
+        scopeKey: `byok-team-${stamp}`,
+        homeKey: `byok-home-${stamp}`,
+        kind: "boat",
+        size: "large",
+      },
+      update: { size: "large" },
+      select: { id: true },
+    });
+    // A size chosen for this computer alone outlasts the new settings until one covers it.
+    expect(await planComputerSize(prisma, id)).toBe("large");
+    // The Space follows its members but shows the size its computer kept for itself.
+    await expect(sized.computerSizeSetting(actor, "space")).resolves.toEqual({
+      savedSize: null,
+      size: "large",
+      available: ["standard", "large", "xlarge"],
+      canManage: true,
+    });
+
+    await sized.saveComputerSizeSetting(actor, "account", "xlarge");
+    expect(await planComputerSize(prisma, id)).toBe("xlarge");
+    await sized.saveComputerSizeSetting(actor, "space", "standard");
+    expect(await planComputerSize(prisma, id)).toBe("standard");
+    await sized.saveComputerSizeSetting(actor, "space", null);
+    expect(await planComputerSize(prisma, id)).toBe("xlarge");
+    await expect(sized.computerSizeSetting(actor, "account")).resolves.toMatchObject({
+      savedSize: "xlarge",
+      size: "xlarge",
+    });
+  });
+
   it("moves to a smaller tier only once this month's computer use fits it", async () => {
     const customer = (await billingAccountForOrganization(prisma, organizationId))!.customerId;
     for (const subscription of provider.subscriptions) subscription.status = "canceled";

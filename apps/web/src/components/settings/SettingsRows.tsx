@@ -18,8 +18,7 @@ export function SettingsGroup({
   return (
     <section data-testid={testId}>
       {title || action ? (
-        // Inset by the group's border and row padding, so the title starts where row text does.
-        <div className="mx-px mb-2 flex items-center justify-end gap-3 px-4">
+        <div className="mb-2 flex items-center justify-end gap-3">
           {title ? (
             <h3 className="me-auto text-body font-medium text-foreground">{title}</h3>
           ) : null}
@@ -31,22 +30,32 @@ export function SettingsGroup({
   );
 }
 
-/** One setting: label then control, side by side when they fit, optional detail below. */
+/**
+ * One setting: its label and description in one column, the control beside them. The text wraps
+ * inside its column, so the control only moves below it on a narrow screen. Detail goes below.
+ */
 export function SettingsRow({
   label,
+  description,
   control,
   children,
 }: {
   label: ReactNode;
+  description?: ReactNode;
   control?: ReactNode;
   children?: ReactNode;
 }) {
   return (
-    <div className="px-4 py-3">
-      <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="min-w-0 text-body text-foreground">{label}</div>
+    <div data-slot="settings-row" className="px-4 py-3">
+      <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="min-w-0 flex-1 basis-32">
+          <div className="text-body text-foreground">{label}</div>
+          {description ? (
+            <div className="mt-0.5 text-body-sm text-muted-foreground">{description}</div>
+          ) : null}
+        </div>
         {control ? (
-          <div className="flex max-w-full min-w-0 items-center gap-2">{control}</div>
+          <div className="flex max-w-full shrink-0 items-center gap-2">{control}</div>
         ) : null}
       </div>
       {children}

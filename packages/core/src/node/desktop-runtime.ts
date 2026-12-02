@@ -42,6 +42,7 @@ export const COMPUTER_CACHE_ENV = {
   PIP_CACHE_DIR: "/tmp/rakazo-cache/pip",
   PLAYWRIGHT_BROWSERS_PATH: "/tmp/rakazo-cache/ms-playwright",
   UV_CACHE_DIR: "/tmp/rakazo-cache/uv",
+  GOMODCACHE: "/tmp/rakazo-cache/go-mod",
 };
 
 function gatewayHost(host = "127.0.0.1") {

@@ -101,6 +101,7 @@ function botSecretDeps(seed: Row[] = []) {
     }),
   };
   const prisma = {
+    space: { findUnique: vi.fn(async () => null) },
     bot: {
       findFirst: vi.fn(async (args: { where: Row }) => {
         const bot = bots.find((entry) => matches(entry, args.where));

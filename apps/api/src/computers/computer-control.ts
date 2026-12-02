@@ -36,6 +36,12 @@ type ControlDeps = Pick<RouterDeps, "prisma" | "events" | "jobs" | "sandbox">;
 const BOOT_LEASE_RETRY_MS = 250;
 const BOOT_LEASE_ATTEMPTS = 20;
 
+/** The lease a boot works under, and whether the boot took it and so lets it go afterwards. */
+interface BootLease {
+  lease: ComputerExecutionLease | null;
+  owned: boolean;
+}
+
 /**
  * A run lets go of its computer in its executor's finally, a moment after the run ends. A boot
  * sent as the run finishes waits that moment out instead of being refused as busy.
@@ -43,29 +49,43 @@ const BOOT_LEASE_ATTEMPTS = 20;
 export async function acquireBootLease(
   prisma: PrismaClient,
   input: { computerId: string; runId: string; botId: string },
-): Promise<ComputerExecutionLease | null> {
+): Promise<BootLease> {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return await acquireComputerExecutionLease(prisma, input);
+      return { lease: await acquireComputerExecutionLease(prisma, input), owned: true };
     } catch (error) {
       if (!(error instanceof ComputerBusyError) || attempt >= BOOT_LEASE_ATTEMPTS) throw error;
-      if (!(await leaseHeldByFinishedRun(prisma, input))) throw error;
+      const holder = await liveBotLeaseHolder(prisma, input);
+      // The bot's own run keeps this lease while it waits for someone to take control, so the
+      // person waking the computer to answer it boots under that lease and leaves it to the run.
+      if (holder?.status === "waiting_takeover") return { lease: holder.lease, owned: false };
+      if (!holder || (ACTIVE_RUN_STATUSES as readonly string[]).includes(holder.status))
+        throw error;
       await new Promise((resolve) => setTimeout(resolve, BOOT_LEASE_RETRY_MS));
     }
   }
 }
 
-async function leaseHeldByFinishedRun(
+async function liveBotLeaseHolder(
   prisma: PrismaClient,
   input: { computerId: string; botId: string },
-): Promise<boolean> {
+): Promise<{ lease: ComputerExecutionLease; status: string } | null> {
   const lease = await prisma.computerExecutionLease.findUnique({
     where: { computerId_botId: { computerId: input.computerId, botId: input.botId } },
-    select: { runId: true, expiresAt: true },
+    select: { runId: true, fence: true, expiresAt: true },
   });
-  if (!lease || lease.expiresAt.getTime() <= Date.now()) return false;
+  if (!lease || lease.expiresAt.getTime() <= Date.now()) return null;
   const run = await prisma.run.findUnique({ where: { id: lease.runId }, select: { status: true } });
-  return Boolean(run && !(ACTIVE_RUN_STATUSES as readonly string[]).includes(run.status));
+  if (!run) return null;
+  return {
+    lease: {
+      computerId: input.computerId,
+      botId: input.botId,
+      runId: lease.runId,
+      fence: lease.fence,
+    },
+    status: run.status,
+  };
 }
 
 export async function computerStatus(

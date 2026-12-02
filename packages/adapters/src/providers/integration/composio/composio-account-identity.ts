@@ -5,7 +5,7 @@ import { isStaleConnectedAccountError, sanitizeIntegrationError } from "./compos
 
 export function composioAccountIdentity(
   activeRefs: (context: AdapterContext, slug: string) => Promise<string[]>,
-  tools: () => Promise<ComposioClient["tools"]>,
+  tools: () => Promise<Pick<NonNullable<ComposioClient["tools"]>, "proxyExecute"> | undefined>,
 ) {
   return async (slug: string, context: AdapterContext) => {
     if (slug.trim().toLowerCase() !== "gmail") return async () => undefined;

@@ -75,6 +75,8 @@ export type VaultEditorInitial = {
   /** Left out by a server that can't limit an item to chosen bots. */
   access?: AgentAccess;
   botsNote?: string;
+  /** Bots are chosen from every Space that uses the account vault. */
+  everySpace?: boolean;
   alsoOn?: string[];
 };
 
@@ -723,6 +725,7 @@ function EditorForm({
           policy={policy}
           access={access}
           note={initial?.botsNote}
+          everySpace={initial?.everySpace}
           disabled={busy}
           onChange={setPolicy}
           onAccessChange={setAccess}

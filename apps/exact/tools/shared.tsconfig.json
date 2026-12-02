@@ -22,6 +22,9 @@
     "../../../packages/core/src/account/signup-policy.ts",
     "../../../packages/core/src/threads/chat-snooze.ts",
     "../../../packages/core/src/bots/bot-sections.ts",
+    "../../../packages/core/src/runs/action-approval.ts",
+    "../../../packages/core/src/billing/spending.ts",
+    "../../../packages/core/src/primitives/search.ts",
     "../../../packages/contracts/src/index.ts"
   ]
 }

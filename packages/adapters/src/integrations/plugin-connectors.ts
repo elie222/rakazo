@@ -228,6 +228,14 @@ export function pluginSourceHeaders(
 export const readPublicPluginText: PluginTextReader = async (url, maxBytes, signal) =>
   (await fetchSafeWebText(url, { maxBytes, signal, headers: pluginSourceHeaders(url) })).body;
 
+/** An unauthenticated caller may only preview repositories that GitHub serves anonymously. */
+export const fetchAnonymousGitHubRepo: PluginRepoFetcher = (ref, signal) =>
+  fetchGitHubRepo(
+    ref,
+    signal,
+    async (url, maxBytes, signal) => (await fetchSafeWebText(url, { maxBytes, signal })).body,
+  );
+
 export async function fetchGitHubRepo(
   ref: PluginSourceRef,
   signal?: AbortSignal,

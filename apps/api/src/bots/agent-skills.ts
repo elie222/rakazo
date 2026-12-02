@@ -28,6 +28,7 @@ import {
   Prisma,
   personalOrManagedOrganizationItemIn,
   personalOrOrganizationItemIn,
+  personalOrOrganizationItemListIn,
   readJsonColumn,
   requireManagedOrganizationId,
   runAsSystemInTransaction,
@@ -172,9 +173,9 @@ export function createAgentSkillsService(
     return row;
   }
 
-  function listAvailableRows(actor: Actor) {
+  async function listAvailableRows(actor: Actor) {
     return prisma.agentSkill.findMany({
-      where: personalOrOrganizationItemIn(actor),
+      where: await personalOrOrganizationItemListIn(prisma, actor),
       omit: { files: true },
       include: { availableIn: AVAILABILITY_SELECT },
       orderBy: [
