@@ -12,6 +12,7 @@ import type {
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
 import { batchActions, humanizeToolName, redactSecrets } from "@rakazo/core";
+import { getLogger } from "@rakazo/logging";
 import { MAX_APPROVAL_DETAIL_LENGTH } from "../../../approvals/approval-ask.js";
 import {
   isInternalTermination,
@@ -532,6 +533,9 @@ function toAgentTool(
           const startedAt = Date.now();
           let result: unknown;
           let failure: unknown;
+          // How large the result was before it was cut for the model, set only where a cut happens.
+          // Set when the result was cut; null when it was, but its full size could not be measured.
+          let fullBytes: number | null | undefined;
           try {
             result = await (async () => {
               if (tool.name === "request_takeover") {
@@ -601,20 +605,14 @@ function toAgentTool(
                     if (isToolPauseResult(result)) host.pausePending = true;
                     return result;
                   }
-                  return {
-                    content: [
-                      {
-                        type: "text",
-                        text: serializeToolResult(
-                          result,
-                          host.request.contextStrategy,
-                          tool.name,
-                          args,
-                        ),
-                      },
-                    ],
-                    details: result,
-                  };
+                  const text = serializeToolResult(
+                    result,
+                    host.request.contextStrategy,
+                    tool.name,
+                    args,
+                  );
+                  fullBytes = serializedCut(result, text);
+                  return { content: [{ type: "text", text }], details: result };
                 }
                 host.pausePending = true;
                 return {
@@ -658,25 +656,22 @@ function toAgentTool(
                 );
                 if (isAgentToolExecutionResult(result)) {
                   if (isToolPauseResult(result)) host.pausePending = true;
-                  return keepToolResultWhole(tool.name, args)
-                    ? result
-                    : boundAgentToolResult(result);
+                  if (keepToolResultWhole(tool.name, args)) return result;
+                  const bounded = boundAgentToolResult(result);
+                  fullBytes = clippedFrom(result, bounded);
+                  return bounded;
                 }
                 const lifted = liftMcpResultImages(result);
+                const text = serializeToolResult(
+                  lifted.result,
+                  host.request.contextStrategy,
+                  tool.name,
+                  args,
+                  host.request.verbatimMcpServers,
+                );
+                fullBytes = serializedCut(lifted.result, text);
                 return {
-                  content: [
-                    {
-                      type: "text",
-                      text: serializeToolResult(
-                        lifted.result,
-                        host.request.contextStrategy,
-                        tool.name,
-                        args,
-                        host.request.verbatimMcpServers,
-                      ),
-                    },
-                    ...lifted.images,
-                  ],
+                  content: [{ type: "text", text }, ...lifted.images],
                   details: lifted.result,
                 };
               }
@@ -691,7 +686,10 @@ function toAgentTool(
               };
             })();
             if (keepToolResultWhole(tool.name, args)) return result as AgentToolResult<unknown>;
-            return boundAgentToolResult(result as AgentToolResult<unknown>);
+            const bounded = boundAgentToolResult(result as AgentToolResult<unknown>);
+            // A cut the serializer made first measured the larger, original result.
+            if (fullBytes === undefined) fullBytes = clippedFrom(result, bounded);
+            return bounded;
           } catch (error) {
             failure = error;
             throw error;
@@ -713,9 +711,16 @@ function toAgentTool(
               name: tool.name,
               executionId,
               durationMs: Math.max(0, Date.now() - startedAt),
+              arguments: args,
               ...(result === undefined ? {} : { result }),
               ...(failure === undefined ? {} : { error: failure }),
               ...(host.pausePending ? { paused: true } : {}),
+              ...(fullBytes === undefined
+                ? {}
+                : {
+                    resultShortened: true,
+                    ...(fullBytes === null ? {} : { resultBytes: fullBytes }),
+                  }),
             };
             try {
               void Promise.resolve(host.request.onToolCompleted?.(completion)).catch(
@@ -754,6 +759,8 @@ function isAgentToolExecutionResult(result: unknown): result is AgentToolExecuti
   );
 }
 
+const serializedResultCache = new WeakMap<object, string>();
+
 export function serializeToolResult(
   result: unknown,
   strategy: AgentRunRequest["contextStrategy"],
@@ -763,6 +770,8 @@ export function serializeToolResult(
 ) {
   try {
     const text = JSON.stringify(result);
+    if (result !== null && typeof result === "object")
+      serializedResultCache.set(result as object, text);
     if (!text) return "ok";
     // skill-tools.ts already bounds skill content; the context budget selector may still shorten it.
     if (
@@ -777,6 +786,50 @@ export function serializeToolResult(
   } catch {
     return "ok";
   }
+}
+
+/**
+ * The size of the whole serialized result when the serializer cut it, so the text the model reads
+ * is shorter; undefined when nothing was cut. A verbatim or small result is the same text, and an
+ * empty one reads as "ok". A result that cannot be serialized at all reached the model as "ok", so
+ * it counts as cut with a size that is null: unknown, and logged, rather than dropped.
+ */
+function serializedCut(result: unknown, text: string): number | null | undefined {
+  try {
+    const cached =
+      result !== null && typeof result === "object"
+        ? serializedResultCache.get(result as object)
+        : undefined;
+    const full = cached ?? JSON.stringify(result);
+    return full !== undefined && Buffer.byteLength(full, "utf8") > Buffer.byteLength(text, "utf8")
+      ? Buffer.byteLength(full, "utf8")
+      : undefined;
+  } catch (error) {
+    // Only the kind of failure is logged: its message can quote the tool's own keys and values.
+    getLogger().warn("could not measure a tool result's size; recording it as shortened", {
+      "error.type": error instanceof Error ? error.name : typeof error,
+    });
+    return null;
+  }
+}
+
+/**
+ * The size of the original content's text when clipping dropped or shortened a part of it;
+ * undefined when nothing was cut. Kept parts are the same objects, so a missing or changed one is a
+ * cut. Details that only the page carries (browser elements, a paused call's arguments) are outside
+ * the content and never count.
+ */
+function clippedFrom(before: unknown, after: unknown): number | undefined {
+  const original = (before as { content?: unknown[] } | undefined)?.content;
+  const kept = (after as { content?: unknown[] } | undefined)?.content;
+  if (!Array.isArray(original) || !Array.isArray(kept)) return undefined;
+  const clipped =
+    kept.length !== original.length || kept.some((part, index) => part !== original[index]);
+  if (!clipped) return undefined;
+  return original.reduce<number>((bytes, part) => {
+    const text = (part as { type?: unknown; text?: unknown } | null)?.text;
+    return typeof text === "string" ? bytes + Buffer.byteLength(text, "utf8") : bytes;
+  }, 0);
 }
 
 function boundAgentToolResult<T>(result: AgentToolResult<T>): AgentToolResult<T> {

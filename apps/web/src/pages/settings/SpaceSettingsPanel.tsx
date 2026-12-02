@@ -4,6 +4,7 @@ import { Trash2 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
 import { SpaceMembersSettings } from "../../components/spaces/SpaceMembersSettings";
+import { ToolCallRecordsSetting } from "../../components/spaces/ToolCallRecordsSetting";
 import { useSave } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
@@ -110,6 +111,7 @@ export function SpaceSettingsPanel({
         </SettingsGroup>
       ) : null}
       <SpaceMembersSettings space={space} onLeft={onLeft} />
+      {space.canRename ? <ToolCallRecordsSetting /> : null}
       <SpaceSettingOverrides
         hideUntilCustomized={lone}
         onUpgrade={onUpgrade}

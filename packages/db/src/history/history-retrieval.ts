@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
-import type { HistoryReadInput, HistorySearchInput } from "@rakazo/contracts";
-import { HISTORY_ATTACHMENTS_PER_RESPONSE, HistoryQueriesSchema } from "@rakazo/contracts";
+import type { HistoryReadInput, HistorySearchInput, ToolCallRecord } from "@rakazo/contracts";
+import {
+  HISTORY_ATTACHMENTS_PER_RESPONSE,
+  HistoryQueriesSchema,
+  TOOL_CALL_HISTORY_TEXT_MAX_CHARS,
+  TOOL_CALL_RECORDS_IN_HISTORY,
+} from "@rakazo/contracts";
 import {
   attachmentComputerPath,
   originalLowercaseOffset,
@@ -16,6 +21,7 @@ import {
   INDEXED_MESSAGE,
   UNINDEXED_MESSAGE,
 } from "../encryption/content-encryption.js";
+import { runToolCallRecords } from "../runs/tool-call-records.js";
 import { routineReadableSql } from "../threads/messages.js";
 import {
   historyAttachmentBlocks,
@@ -34,6 +40,8 @@ export interface HistoryScope {
   channelId?: string;
   /** Executor-only grant: direct human app runs, never external or background runs. */
   allowMyChats?: boolean;
+  /** Who is reading: only their own runs can be explained, never another member's. */
+  toolDetailsUserId?: string;
   /** Run start: my_chats excludes later messages so offset pages stay stable. */
   searchAt?: Date;
   /** Server-captured history boundary. Search excludes the active request and later messages. */
@@ -80,6 +88,9 @@ const UNFINISHED_NOTE = "No match in the part searched so far; nextSearch contin
 const CAPPED_NOTE = "The search stopped early without a match; narrow it by date to continue.";
 function bounded<T extends { messages: ReturnType<typeof reference>[] }>(response: T): T {
   const refs = [...response.messages];
+  const runsWithCalls = ("runs" in response ? response.runs : []) as Array<{
+    toolCalls?: unknown[];
+  }>;
   if ("runs" in response) {
     const runs = response.runs as Array<{
       outcomes: ReturnType<typeof reference>[];
@@ -136,6 +147,13 @@ function bounded<T extends { messages: ReturnType<typeof reference>[] }>(respons
       longest.text = longest.text.slice(0, shortenedTextLength(longest.text));
       longest.truncated = true;
       longest.nextTextOffset = longest.textOffset + longest.text.length;
+      continue;
+    }
+    // A linked run's calls give way once no text is left to shorten, rather than failing the read.
+    const detailed = runsWithCalls.find((run) => run.toolCalls?.length);
+    if (detailed?.toolCalls) {
+      detailed.toolCalls.pop();
+      if (!detailed.toolCalls.length) delete detailed.toolCalls;
       continue;
     }
     if (!fullest?.attachments) throw new Error("History metadata exceeds response budget");
@@ -687,6 +705,7 @@ export async function readHistory(
     },
     select: {
       id: true,
+      userId: true,
       sourceMessageId: true,
       status: true,
       createdAt: true,
@@ -734,6 +753,13 @@ export async function readHistory(
   const outcomes = outcomeRows.slice(0, LINK_PAGE_SIZE);
   const artifacts = artifactRows.slice(0, LINK_PAGE_SIZE);
   const attachments = await messageAttachments(prisma, scope, rows);
+  // A linked run brings what its own calls were sent and returned, but only to its own reader:
+  // a shared page also holds runs other members started.
+  const linkedRun = runs.find((run) => run.id === input.linkedRunId);
+  const toolDetails =
+    input.linkedRunId && scope.toolDetailsUserId && linkedRun?.userId === scope.toolDetailsUserId
+      ? await toolCallDetails(prisma, scope, input.linkedRunId)
+      : undefined;
   return bounded({
     untrusted: true as const,
     nextRunId: runRows.length > LINK_PAGE_SIZE ? runs.at(-1)!.id : null,
@@ -746,10 +772,12 @@ export async function readHistory(
         row.id === anchor.id ? (input.attachmentOffset ?? 0) : 0,
       ),
     ),
-    runs: runs.map((run) => ({
+    // The starter's id only gates the calls above; it never leaves the read.
+    runs: runs.map(({ userId: _userId, ...run }) => ({
       ...run,
       outcomes: outcomes.filter((row) => row.runId === run.id).map((row) => reference(row)),
       artifacts: artifacts.filter((artifact) => artifact.runId === run.id),
+      ...(toolDetails && run.id === input.linkedRunId ? { toolCalls: toolDetails } : {}),
     })),
     snapshots: rows.map((row) => {
       const linkedRuns = runs.filter(
@@ -775,4 +803,32 @@ export async function readHistory(
     olderMessageId: rows[0]?.id ?? null,
     newerMessageId: rows.at(-1)?.id ?? null,
   });
+}
+
+/**
+ * One reachable run's kept tool call details, bounded to the few a history read carries and capped
+ * again so four calls cannot crowd out the conversation the page exists for.
+ */
+async function toolCallDetails(prisma: PrismaClient, scope: HistoryScope, runId: string) {
+  const calls = await runToolCallRecords(prisma, {
+    spaceId: scope.spaceId,
+    runId,
+    limit: TOOL_CALL_RECORDS_IN_HISTORY,
+    // The few slots go to the calls a bot is asked about, as in the owner's own view.
+    explainedOnly: true,
+  });
+  // The page's own budget decides what fits; these are the most four calls may add to it.
+  return calls.length > 0 ? calls.map(boundedToolCall) : undefined;
+}
+
+/** The little of each field a history page carries, so the calls take a small part of its 10 KB. */
+function boundedToolCall(call: ToolCallRecord): ToolCallRecord {
+  const cut = (text: string | undefined) =>
+    text === undefined ? undefined : text.slice(0, TOOL_CALL_HISTORY_TEXT_MAX_CHARS);
+  return {
+    ...call,
+    ...(call.arguments === undefined ? {} : { arguments: cut(call.arguments) }),
+    ...(call.error === undefined ? {} : { error: cut(call.error) }),
+    ...(call.resultHead === undefined ? {} : { resultHead: cut(call.resultHead) }),
+  };
 }

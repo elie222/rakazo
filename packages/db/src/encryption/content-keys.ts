@@ -163,7 +163,8 @@ export type SpaceSource =
   | "meeting_sessions"
   | "native_calendar_requests"
   | "page_reader_states"
-  | "tasks";
+  | "tasks"
+  | "tool_call_records";
 
 export interface SpaceKeyStore {
   forSpace(spaceId: string): Promise<SpaceKeyRecord[]>;
@@ -197,6 +198,7 @@ export const ROW_OWNER: Record<SpaceSource, string> = {
   native_calendar_requests: "userId",
   page_reader_states: "userId",
   tasks: "threadId",
+  tool_call_records: "threadId",
 };
 
 export interface Queryable {
@@ -223,6 +225,7 @@ const ROW_CONTEXT: Record<SpaceSource, string> = {
   bot_email_messages: `SELECT "spaceId", "botId" AS owner FROM bot_email_messages WHERE id = $1`,
   page_reader_states: `SELECT "spaceId", "userId" AS owner FROM page_reader_states WHERE id = $1`,
   tasks: `SELECT "spaceId", "threadId" AS owner FROM tasks WHERE id = $1`,
+  tool_call_records: `SELECT "spaceId", "threadId" AS owner FROM tool_call_records WHERE id = $1`,
 };
 
 /**

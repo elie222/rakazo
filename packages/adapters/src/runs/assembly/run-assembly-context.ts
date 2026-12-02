@@ -7,6 +7,7 @@ import {
   redactSecrets,
   renderBotDirectory,
 } from "@rakazo/core";
+import { spaceKeepsToolCallRecords } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { loadBotGroupDirectory } from "../../bots/group-handoff.js";
 import { parsePlaybook } from "../../bots/teaching-session.js";
@@ -181,6 +182,8 @@ export async function createRunContext(
     runId,
   };
 
+  // Read once here rather than per call: every call of this run keeps a trace, or none does.
+  const keepsToolCallRecords = await spaceKeepsToolCallRecords(deps.prisma, run.spaceId);
   const ctx: RunContext = {
     deps,
     providers: { web, mediaGeneration, media: parts.media, paidServices, browser, cloudAgent },
@@ -197,6 +200,7 @@ export async function createRunContext(
     runtimeAbortController: new AbortController(),
     fleetRun,
     secrets: runSecrets,
+    toolCallRecords: keepsToolCallRecords,
     source: {
       ownerStartedRun,
       meetingChat: parts.meetingChat,
@@ -205,6 +209,7 @@ export async function createRunContext(
       historySearchBeforeSeq,
       conversationThreadId: conversationThread.id,
       myChatsAllowed,
+      toolDetailsAllowed: ownerStartedRun && !nonOwnerChatRun,
       voiceCall,
       callEndRun,
       callClientNonce: callClientNonceForRun,

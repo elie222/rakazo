@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { spaceInvitationEmail } from "@rakazo/auth";
 import type { Actor, SpaceNavigation } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import type { createGroupRepos, createRepos, PrismaClient } from "@rakazo/db";
 import {
   acceptSpaceInvite,
@@ -26,7 +27,9 @@ import {
   runAsTenant,
   SPACE_DELETION_CLAIM_TIMEOUT_MS,
   SpaceNotFoundError,
+  setSpaceKeepsToolCallRecords,
   setSpaceSettingOverride,
+  spaceKeepsToolCallRecords,
   spaceSettingOverrides,
 } from "@rakazo/db";
 import { hasChatHistory } from "../account/first-bot.js";
@@ -60,6 +63,19 @@ async function asMemberOf<T>(
   return runAsTenant({ spaceId, userId: actor.userId }, fn);
 }
 
+/**
+ * Who decides what a Space keeps: its owners, by the same membership role every other owner check
+ * reads. This is a privacy setting for everyone in the Space, so the answer is the same for reading
+ * it back as for changing it.
+ */
+export async function managesToolCallRecords(prisma: PrismaClient, actor: Actor): Promise<boolean> {
+  const membership = await prisma.spaceMember.findUnique({
+    where: { spaceId_userId: { spaceId: actor.spaceId, userId: actor.userId } },
+    select: { role: true },
+  });
+  return membership !== null && isOwnerRole(membership.role);
+}
+
 export function spacesRoutes(ctx: RouterContext) {
   const { deps, repos, groupRepos, authed } = ctx;
   return {
@@ -82,6 +98,23 @@ export function spacesRoutes(ctx: RouterContext) {
         }
         return updated;
       }),
+      keepToolCallRecords: authed.spaceSettings.keepToolCallRecords.handler(async ({ context }) => {
+        if (!(await managesToolCallRecords(deps.prisma, context.actor))) {
+          throw new ClientError("FORBIDDEN", "Only a Space owner can view this.");
+        }
+        return {
+          keeps: await spaceKeepsToolCallRecords(deps.prisma, context.actor.spaceId),
+        };
+      }),
+      setKeepToolCallRecords: authed.spaceSettings.setKeepToolCallRecords.handler(
+        async ({ context, input }) => {
+          if (!(await managesToolCallRecords(deps.prisma, context.actor))) {
+            throw new ClientError("FORBIDDEN", "Only a Space owner can change this.");
+          }
+          await setSpaceKeepsToolCallRecords(deps.prisma, context.actor.spaceId, input.keeps);
+          return { keeps: input.keeps };
+        },
+      ),
     },
     spaces: {
       list: authed.spaces.list.handler(async ({ context }) =>

@@ -588,6 +588,110 @@ describe("local history retrieval", () => {
   });
 });
 
+describe("a linked run's tool call details", () => {
+  const record = (id: string, overrides: Record<string, unknown> = {}) => ({
+    executionId: id,
+    tool: "mail_execute",
+    durationMs: 90,
+    outcome: "failed",
+    arguments: '{"query":"in:inbox"}',
+    error: "401 Unauthorized",
+    resultBytes: null,
+    resultShortened: false,
+    resultHead: null,
+    ...overrides,
+  });
+  const linkedRun = (overrides: Record<string, unknown> = {}) => ({
+    id: "run-1",
+    userId: "user-1",
+    sourceMessageId: "message-4",
+    status: "completed",
+    createdAt: new Date("2026-01-01T00:00:00Z"),
+    completedAt: new Date("2026-01-01T00:01:00Z"),
+    ...overrides,
+  });
+  function detailsDb(runs: unknown[], calls: unknown[]) {
+    const { mock, prisma } = db();
+    const records = { findMany: vi.fn().mockResolvedValue(calls) };
+    (mock as Record<string, unknown>).toolCallRecord = records;
+    mock.$queryRaw
+      .mockResolvedValueOnce([row(4)])
+      .mockResolvedValueOnce([row(4)])
+      .mockResolvedValueOnce([]);
+    mock.run.findMany.mockResolvedValue(runs);
+    return { prisma, records };
+  }
+  const read = (prisma: PrismaClient, reader: string | undefined, linkedRunId = "run-1") =>
+    readHistory(
+      prisma,
+      { ...scope, ...(reader ? { toolDetailsUserId: reader } : {}) },
+      { messageId: "message-4", linkedRunId },
+    );
+
+  it("gives the run's starter the calls that need explaining, oldest first", async () => {
+    const { prisma, records } = detailsDb(
+      [linkedRun()],
+      // The read returns newest first and keeps only failed or shortened calls.
+      [record("second"), record("first")],
+    );
+    const response = await read(prisma, "user-1");
+    expect(response.runs).toHaveLength(1);
+    expect((response.runs[0] as { toolCalls?: Array<{ executionId: string }> }).toolCalls).toEqual([
+      expect.objectContaining({ executionId: "first", outcome: "failed" }),
+      expect.objectContaining({ executionId: "second", outcome: "failed" }),
+    ]);
+    const query = records.findMany.mock.calls[0]![0];
+    expect(query.where).toMatchObject({
+      spaceId: "space",
+      runId: "run-1",
+      OR: [{ outcome: "failed" }, { resultShortened: true }],
+    });
+    expect(query.take).toBe(4);
+  });
+
+  it("reads nothing of a run another member started", async () => {
+    const { prisma, records } = detailsDb([linkedRun({ userId: "user-2" })], [record("a")]);
+    const response = await read(prisma, "user-1");
+    expect(records.findMany).not.toHaveBeenCalled();
+    expect(response.runs.some((run) => "toolCalls" in run)).toBe(false);
+  });
+
+  it("reads nothing when no reader is named or the run is not on the page", async () => {
+    const unnamed = detailsDb([linkedRun()], [record("a")]);
+    expect((await read(unnamed.prisma, undefined)).runs.some((run) => "toolCalls" in run)).toBe(
+      false,
+    );
+    expect(unnamed.records.findMany).not.toHaveBeenCalled();
+    const elsewhere = detailsDb([linkedRun({ id: "run-other" })], [record("a")]);
+    expect(
+      (await read(elsewhere.prisma, "user-1", "run-not-on-page")).runs.some(
+        (run) => "toolCalls" in run,
+      ),
+    ).toBe(false);
+    expect(elsewhere.records.findMany).not.toHaveBeenCalled();
+  });
+
+  it("never returns the starter's id on any run of the page", async () => {
+    const { prisma } = detailsDb([linkedRun(), linkedRun({ id: "run-2", userId: "user-2" })], []);
+    const response = await read(prisma, "user-1");
+    expect(response.runs).toHaveLength(2);
+    expect(response.runs.every((run) => !("userId" in run))).toBe(true);
+    expect(JSON.stringify(response)).not.toContain("user-2");
+  });
+
+  it("keeps each call's text short and still answers when the page is crowded", async () => {
+    const long = "z".repeat(5_000);
+    const calls = ["d", "c", "b", "a"].map((id) =>
+      record(id, { arguments: long, error: long, resultHead: long, resultShortened: true }),
+    );
+    const { prisma } = detailsDb([linkedRun()], calls);
+    const response = await read(prisma, "user-1");
+    expect(Buffer.byteLength(JSON.stringify(response), "utf8")).toBeLessThanOrEqual(10_000);
+    const kept = (response.runs[0] as { toolCalls?: Array<{ error?: string }> }).toolCalls ?? [];
+    for (const call of kept) expect(call.error?.length ?? 0).toBeLessThanOrEqual(200);
+  });
+});
+
 describe("history search index", () => {
   const migrationsDir = fileURLToPath(new URL("../../prisma/migrations", import.meta.url));
   const migrations = readdirSync(migrationsDir, { withFileTypes: true })

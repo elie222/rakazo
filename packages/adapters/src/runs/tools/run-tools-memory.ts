@@ -15,6 +15,7 @@ import { RememberInputSchema } from "../../tools/builtin-conversation.tool-defin
 import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent } from "../assembly/run-context.js";
 import { argsError } from "../turn/tool-args.js";
+import { historyToolCalls } from "../turn/tool-call-record.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 
 /** Cross-chat history requires a surviving direct human request in this app thread. */
@@ -63,6 +64,8 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
     allowMyChats,
     searchAt: run.createdAt,
     ...(run.trigger === "routine" ? { ownerOnly: run.userId } : {}),
+    // Only the run's own starter may have its kept calls explained, and only where the source allows it.
+    ...(ctx.source.toolDetailsAllowed && run.userId ? { toolDetailsUserId: run.userId } : {}),
   };
   const given = withoutBlankFields(args);
   let response: Awaited<ReturnType<typeof searchHistory | typeof readHistory>>;
@@ -75,7 +78,19 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
     if (!parsed.success) return call.finish({ error: argsError(parsed.error) });
     response = await readHistory(deps.prisma, scope, parsed.data);
   }
-  const redacted = redactConnectorPayload(response, ctx.secrets);
+  const redacted = redactConnectorPayload(
+    "runs" in response && Array.isArray(response.runs)
+      ? {
+          ...response,
+          runs: response.runs.map((run) =>
+            "toolCalls" in run && Array.isArray(run.toolCalls)
+              ? { ...run, toolCalls: historyToolCalls(run.toolCalls, ctx.secrets) }
+              : run,
+          ),
+        }
+      : response,
+    ctx.secrets,
+  );
   // Redaction can expand short synthetic credentials; never let Pi clip the JSON.
   if (Buffer.byteLength(JSON.stringify(redacted), "utf8") > 11_000) {
     return call.finish({

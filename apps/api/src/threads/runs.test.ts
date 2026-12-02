@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { activityNotificationsEnabled, activityPreview } from "./runs.js";
+import { describe, expect, it, vi } from "vitest";
+import { activityNotificationsEnabled, activityPreview, ownerRunToolCalls } from "./runs.js";
 
 describe("run activity copy", () => {
   it.each([
@@ -78,12 +78,12 @@ describe("run activity copy", () => {
     const emoji = "\u{1f600}";
     const preview = (prompt: string) => activityPreview({ trigger: "user", prompt }).promptSnippet;
     expect(preview("a".repeat(118) + emoji)).toBe("a".repeat(118) + emoji);
-    expect(preview("a".repeat(118) + emoji + "x")).toBe("a".repeat(118) + "\u2026");
-    expect(preview("a".repeat(117) + emoji + "xx")).toBe("a".repeat(117) + emoji + "\u2026");
+    expect(preview(`${"a".repeat(118) + emoji}x`)).toBe(`${"a".repeat(118)}\u2026`);
+    expect(preview(`${"a".repeat(117) + emoji}xx`)).toBe(`${"a".repeat(117) + emoji}\u2026`);
   });
 
   it("keeps structured agent message text intact at the same boundary", () => {
-    const text = "a".repeat(118) + "\u{1f600}x";
+    const text = `${"a".repeat(118)}\u{1f600}x`;
     const preview = activityPreview({
       trigger: "bot_message",
       prompt: "internal",
@@ -100,7 +100,7 @@ describe("run activity copy", () => {
     expect(preview.agentMessage).toEqual({
       fromBotName: "Peer",
       kind: "request",
-      text: "a".repeat(118) + "\u2026",
+      text: `${"a".repeat(118)}\u2026`,
     });
   });
 
@@ -146,5 +146,36 @@ it("hides opaque sender names in Activity previews", () => {
   ).toEqual({
     promptSnippet: "Update from Another agent: Ready",
     agentMessage: { fromBotName: "", kind: "update", text: "Ready" },
+  });
+});
+
+describe("a run's kept tool calls", () => {
+  const actor = (userId: string) => ({ userId, spaceId: "space-1" });
+
+  function prismaFor(startsRun: boolean) {
+    const findCalls = vi.fn(async () => []);
+    const findRun = vi.fn(async () => (startsRun ? { id: "run-1" } : null));
+    return {
+      findCalls,
+      findRun,
+      prisma: { run: { findFirst: findRun }, toolCallRecord: { findMany: findCalls } },
+    };
+  }
+
+  it("reads them for the person whose run it is", async () => {
+    const { findCalls, findRun, prisma } = prismaFor(true);
+    await ownerRunToolCalls(prisma as never, actor("me") as never, "run-1");
+    expect(findRun).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "run-1", spaceId: "space-1", userId: "me" } }),
+    );
+    expect(findCalls).toHaveBeenCalled();
+  });
+
+  it("reads nothing for someone else's run", async () => {
+    const { findCalls, prisma } = prismaFor(false);
+    expect(
+      await ownerRunToolCalls(prisma as never, actor("someone-else") as never, "run-1"),
+    ).toEqual([]);
+    expect(findCalls).not.toHaveBeenCalled();
   });
 });
