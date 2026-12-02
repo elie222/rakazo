@@ -7,7 +7,13 @@ import { initial } from "../common/initial.ts";
 type InviteSent = Result<"inviteToSpace">;
 type SpaceGone = Result<"leaveSpace">;
 
-const SETTINGS: readonly SpaceSetting[] = ["models", "voice", "confirmations", "credentials"];
+const SETTING_LABELS: Record<SpaceSetting, string> = {
+  models: "Models",
+  voice: "Voice",
+  confirmations: "Approvals",
+  credentials: "Vault",
+};
+const SETTINGS = Object.keys(SETTING_LABELS) as SpaceSetting[];
 
 const itemKey = (item: Pick<AccountItem, "kind" | "id">) => `${item.kind}:${item.id}`;
 
@@ -68,6 +74,7 @@ export const spaceSources: Pick<
       addable: [],
       overrides: [],
       overridesKnown: false,
+      settings: SETTINGS.map((id) => ({ id, label: SETTING_LABELS[id] })),
     };
     if (!spaceId) return empty;
     const overrides = rpc(store, "spaceSettings/overrides", undefined, { space: spaceId }).then(

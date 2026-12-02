@@ -15,7 +15,7 @@ shape SpacePerson
   name: string
 
 // One Space's settings. `canManage` is its owner's: they invite and remove people.
-// `overrides` are the account settings it has its own copy of, read once `overridesKnown`.
+// `overrides` are the account settings it has its own copy of, read once `overridesKnown`, out of `settings`.
 shape SpaceDetail
   id: string
   name: string
@@ -28,6 +28,7 @@ shape SpaceDetail
   addable: SpacePerson[]
   overrides: string[]
   overridesKnown: bool
+  settings: SpaceSetting[]
 
 // Something of the person's own a new Space can use: a skill, a server, a plugin or a tool source.
 shape SpaceItem

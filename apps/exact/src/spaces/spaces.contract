@@ -2,14 +2,11 @@
 // the account settings it customizes, and leaving or deleting it).
 use Page, Reply, InviteSent, SpaceGone from "../shapes.contract"
 use SpaceRow from "../inbox/shapes.contract"
-use SpaceDetail, SpaceSetting from "./shapes.contract"
+use SpaceDetail from "./shapes.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsInput, SettingsButton, SettingsError from "../ui/settings.contract"
 use PersonRow, RowMenuButton from "../ui/person.contract"
 use TextField from "../ui/fields.contract"
 use Switch from "../ui/switch.contract"
-
-// The account settings a Space can keep its own copy of.
-fn overridable(): SpaceSetting[] = [SpaceSetting(id="models", label="Models"), SpaceSetting(id="voice", label="Voice"), SpaceSetting(id="confirmations", label="Approvals"), SpaceSetting(id="credentials", label="Vault")]
 
 fn memberBadges(owner: bool, guest: bool): string[] = (owner ? ["Owner"] : []).concat(guest ? ["External"] : [])
 
@@ -230,7 +227,7 @@ component SpacePane
               testId="space-overrides-retry")
         if showOverrides
           SettingsSection(title="Settings for this Space")
-            for o, i in overridable() key=o.id
+            for o, i in space.settings key=o.id
               column
                 if i > 0
                   box height=1 background-color="border"
