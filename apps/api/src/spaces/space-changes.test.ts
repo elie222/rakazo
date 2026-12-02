@@ -1,6 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import type { Actor } from "@rakazo/contracts";
-import { accountPreferencesChangesScope, pageChangesScope } from "@rakazo/db";
+import { accountPreferencesChangesScope, pageChangesScope, vaultChangesScope } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
@@ -48,9 +48,13 @@ describe("notifications.subscribe space change signals", () => {
   it.each([
     ["pages", pageChangesScope],
     ["preferences", accountPreferencesChangesScope],
+    ["vault", vaultChangesScope],
   ] as const)(
     "delivers opening %s signals only on the signed-in account's topic",
     async (kind, scopeForUser) => {
+      // Vault signals come only from credential providers, so only people with one follow them.
+      if (kind === "vault")
+        vi.stubEnv("RAKAZO_CREDENTIAL_PROVIDER_ORIGINS", "https://gateway.example.test");
       const controller = new AbortController();
       const followSpaceChanges = vi.fn(async function* (scope: string) {
         if (scope === actor.spaceId || scope === scopeForUser(actor.userId)) {
@@ -73,6 +77,7 @@ describe("notifications.subscribe space change signals", () => {
         );
       } finally {
         controller.abort();
+        vi.unstubAllEnvs();
       }
     },
   );
