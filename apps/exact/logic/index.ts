@@ -12,6 +12,9 @@ import { searchSources } from "./inbox/search.ts";
 import { memorySources } from "./knowledge/memory.ts";
 import { openWorkSources } from "./knowledge/open-work.ts";
 import { skillSources } from "./knowledge/skills.ts";
+import { connectionSources } from "./models/connection.ts";
+import { modelOptionsSources } from "./models/model-options.ts";
+import { modelsSources } from "./models/models.ts";
 import { organizationSources } from "./organizations/organizations.ts";
 import { panelSources } from "./panel/panel.ts";
 import { routineInboundSources } from "./routines/routine-inbound.ts";
@@ -74,6 +77,9 @@ const sources: Sources = {
   ...memorySources,
   ...openWorkSources,
   ...templateSources,
+  ...modelsSources,
+  ...connectionSources,
+  ...modelOptionsSources,
 };
 
 export const answer: Answer = (source, args, store, storage, native) =>

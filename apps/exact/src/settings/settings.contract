@@ -11,8 +11,11 @@ use sheetSide from "../ui/sheet.contract"
 use ApprovalsPane from "./approvals.contract"
 use SkillsPane from "../knowledge/skills.contract"
 use MemoryPane from "../knowledge/memory.contract"
+use ModelsPane from "../models/models.contract"
+use ConnectionRoute, ConnectionBody from "../models/connection.contract"
+use ModelOptionsRoute, OptionsBody from "../models/model-options.contract"
 
-fn panes(): Pane[] = [Pane(id="account", title="Account", symbol="symbol:person"), Pane(id="appearance", title="Appearance", symbol="symbol:moon"), Pane(id="approvals", title="Approvals", symbol="symbol:lock"), Pane(id="skills", title="Skills", symbol="symbol:book"), Pane(id="memory", title="Memory", symbol="symbol:bookmark"), Pane(id="spaces", title="Spaces", symbol="symbol:layers"), Pane(id="organization", title="Organization", symbol="symbol:people"), Pane(id="server", title="Server", symbol="symbol:globe")]
+fn panes(): Pane[] = [Pane(id="account", title="Account", symbol="symbol:person"), Pane(id="models", title="Models", symbol="symbol:sparkles"), Pane(id="appearance", title="Appearance", symbol="symbol:moon"), Pane(id="approvals", title="Approvals", symbol="symbol:lock"), Pane(id="skills", title="Skills", symbol="symbol:book"), Pane(id="memory", title="Memory", symbol="symbol:bookmark"), Pane(id="spaces", title="Spaces", symbol="symbol:layers"), Pane(id="organization", title="Organization", symbol="symbol:people"), Pane(id="server", title="Server", symbol="symbol:globe")]
 
 fn paneTitle(id: string): string = match first(panes().filter(p => p.id == id)) { case some(p) => p.title, case none => "Settings" }
 
@@ -22,10 +25,19 @@ fn spaceNamed(spaces: SpaceRow[], id: string): string = match first(spaces.filte
 fn sectionOf(pane: string): string = pane == "space" ? "spaces" : pane
 
 // One settings route. `pane` is "" for the list of sections; on a window that shows the first.
+// `sub` opens a screen under Models: "connection" (`subId` names it), "add" (`subId` names the
+// provider) or "model" (`subId` the connection, `subKey` the model).
 component SettingsScreen
   props
     entry: Entry
     pane: string
+    sub: string
+    subId: string
+    subKey: string
+    // Moves when a Models screen changed something, so the lists read again.
+    modelsRevision: number
+    modelsChanged: action
+    go: action
     // Sections beside the pane, where there is room for both.
     wide: bool
     // The Mac's Settings window: no Done, the window closes itself.
@@ -64,7 +76,8 @@ component SettingsScreen
               testId="settings-title"
           PaneBody(pane=shown, inset=32, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
             scheme=scheme, chooseScheme=chooseScheme, signOut=signOut, moved=moved, renamed=renamed,
-            revision=revision)
+            revision=revision, sub=sub, subId=subId, subKey=subKey, modelsRevision=modelsRevision,
+            modelsChanged=modelsChanged, go=go, native=(page.platform == "ios"))
     else if wide
       column navigationKey=`${entry.id}` navigationPresentation="modal" position="absolute" inset=0
         width="min(880px, 100vw - 64px)" height="min(600px, 100vh - 120px)" background-color="background"
@@ -79,7 +92,8 @@ component SettingsScreen
           column flex=1 min-width=0 min-height=0
             PaneBody(pane=shown, inset=32, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
               scheme=scheme, chooseScheme=chooseScheme, signOut=signOut, moved=moved, renamed=renamed,
-              revision=revision)
+              revision=revision, sub=sub, subId=subId, subKey=subKey, modelsRevision=modelsRevision,
+              modelsChanged=modelsChanged, go=go, native=(page.platform == "ios"))
     else if pane == ""
       column navigationKey=`${entry.id}` navigationPresentation="modal" navigationScroll="settings-list"
         position="absolute" inset=0 width=sheetWidth height=sheetHeight
@@ -103,6 +117,12 @@ component SettingsScreen
                     image p.symbol color="muted-foreground" aria-hidden="true"
                   text p.title flex=1
                   image "symbol:forward-chevron" color="faint-foreground" font="-exact-footnote" aria-hidden="true"
+    else if sub == "connection" or sub == "add"
+      ConnectionRoute(entry=entry, width=sheetWidth, height=sheetHeight,
+        providerKey=(sub == "add" ? subId : ""), credentialId=(sub == "connection" ? subId : ""),
+        native=(page.platform == "ios"), go=go, changed=modelsChanged, done=done)
+    else if sub == "model"
+      ModelOptionsRoute(entry=entry, width=sheetWidth, height=sheetHeight, credentialId=subId, modelRef=subKey, native=(page.platform == "ios"), changed=modelsChanged, done=done)
     else
       column navigationKey=`${entry.id}` position="absolute" inset=0 width=sheetWidth height=sheetHeight display="flex" flex-direction="column" background-color="background"
         testId="settings-pane"
@@ -110,7 +130,8 @@ component SettingsScreen
           text title role="heading" aria-level=2 testId="settings-title"
         PaneBody(pane=pane, inset=16, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
           scheme=scheme, chooseScheme=chooseScheme, signOut=signOut, moved=moved, renamed=renamed,
-          revision=revision)
+          revision=revision, sub="", subId="", subKey="", modelsRevision=modelsRevision,
+          modelsChanged=modelsChanged, go=go, native=(page.platform == "ios"))
 
 // The Settings window would open at the app window's size, so it is given its own, centred on the
 // display it opened on. The host drops a placement made while it is still placing the window.
@@ -159,8 +180,25 @@ component PaneBody
     moved: action
     renamed: action
     revision: number
+    sub: string
+    subId: string
+    subKey: string
+    modelsRevision: number
+    modelsChanged: action
+    go: action
+    native: bool
+  action toModels
+    go(path("settingsPane", "models"))
   view
-    if pane == "appearance"
+    if pane == "models" and (sub == "connection" or sub == "add")
+      ConnectionBody(routed=false, inset=inset, providerKey=(sub == "add" ? subId : ""), credentialId=(sub == "connection" ? subId : ""),
+        native=native, go=go, changed=modelsChanged, done=toModels)
+    else if pane == "models" and sub == "model"
+      OptionsBody(routed=false, inset=inset, credentialId=subId, modelRef=subKey, native=native, changed=modelsChanged,
+        done=toModels)
+    else if pane == "models"
+      ModelsPane(inset=inset, revision=modelsRevision, go=go)
+    else if pane == "appearance"
       AppearancePane(inset=inset, scheme=scheme, chooseScheme=chooseScheme)
     else if pane == "approvals"
       ApprovalsPane(inset=inset)

@@ -1,5 +1,6 @@
 // A bot's model and thinking, picked from the platform's menu: the models by connection when
 // `models` is true, then the thinking levels when `thinking` is true and the model offers them.
+// With no model connection yet, the models end with the way to connect one.
 use BotModel from "../shapes.contract"
 
 component ModelMenu
@@ -9,6 +10,8 @@ component ModelMenu
     menuId: string
     models: bool
     thinking: bool
+    // Where "Connect a model" opens settings: the Mac's Settings window, or this one.
+    settingsTarget: string
     enabled: bool
     pickModel: action
     pickThinking: action
@@ -29,6 +32,9 @@ component ModelMenu
             button role="menuitemradio" aria-checked=(choice.key == model.shownKey) press=pickModel(choice.key)
               popovertarget=menuId popovertargetaction="hide" testId=`model-${choice.key}`
               text choice.title
+      if models and model.nothingConnected
+        link href="/settings/models" target=settingsTarget role="menuitem" testId=`${menuId}-connect`
+          text "Connect a model"
       if thinking and model.levels.length > 0
         column role="group" aria-labelledby=`${menuId}-thinking`
           text "Thinking" id=`${menuId}-thinking`
