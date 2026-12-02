@@ -107,6 +107,19 @@ export function canPublishDurableProgress(reply: ReplyState) {
   );
 }
 
+/**
+ * A scheduled or delivered run has nobody watching its working line, so an update meant for the
+ * person is posted at once, within the run's cap.
+ */
+export function canPostUnwatchedUpdate(ctx: RunContext) {
+  const { trigger } = ctx.run;
+  return (
+    runAllowsSilentEmpty(trigger) &&
+    !isConversationalRun(trigger) &&
+    midTurnProgressBudgetAllows(progressSinceBudgetStart(ctx.state.reply), Infinity)
+  );
+}
+
 const BROWSER_AND_DESKTOP_TOOLS = new Set([
   ...IMAGE_RETURNING_COMPUTER_TOOLS,
   ...PAGE_BROWSER_TOOL_NAMES,
