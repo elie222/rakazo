@@ -173,7 +173,7 @@ component ConnectionBody
     if signingIn and code.trim() != "" and not pending(finished)
       send finished = finishModelSignIn(loginId, code.trim(), start.expires)
   action afterFinish
-    if signingIn
+    if signingIn and (match finished { case some(r) => r.loginId, case none => "" }) == loginId
       let saved = match finished { case some(r) => r.credentialId, case none => "" }
       if saved != ""
         loginId = ""

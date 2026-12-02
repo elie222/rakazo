@@ -110,11 +110,12 @@ shape Probe
   error: string
 
 // A save that may have made a connection: `credentialId` is the one saved. `ended` is a
-// sign-in the server stopped, which must start over.
+// sign-in the server stopped, which must start over; `loginId` the sign-in it answers, "" for a key.
 shape Connected
   error: string
   credentialId: string
   ended: bool
+  loginId: string
 
 // A subscription sign-in begun. `mode` is "auth-url" (paste the code the page shows) or
 // "device-code" (type `userCode` on the page); `url` is the page to open.

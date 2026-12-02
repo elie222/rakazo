@@ -340,6 +340,7 @@ export const modelsSources: Pick<
       let patch: Partial<ModelRoleSettings>;
       if (op === "primary") {
         if (key !== DEFAULT_KEY && !picked) throw new Refusal("This model is no longer offered.");
+        if (picked && view.primary && sameModelRoleChoice(view.primary, picked)) return;
         patch = {
           primary: picked,
           backups: picked

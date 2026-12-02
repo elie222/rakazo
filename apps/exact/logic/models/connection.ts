@@ -379,7 +379,7 @@ export const connectionSources: Pick<
         connectFailure(error, apiKey);
       }
     });
-    return { ...result, credentialId: saved, ended: false };
+    return { ...result, credentialId: saved, ended: false, loginId: "" };
   },
 
   beginModelSignIn: async ([key, credentialId], store) => {
@@ -445,7 +445,7 @@ export const connectionSources: Pick<
         if (signIns.get(loginId) === attempt) signIns.delete(loginId);
       }
     });
-    return { ...result, credentialId: saved, ended };
+    return { ...result, credentialId: saved, ended, loginId };
   },
 
   cancelModelSignIn: ([loginId], store) =>
