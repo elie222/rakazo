@@ -58,6 +58,24 @@ async function readCsv(storage: Storage, path: string): Promise<VaultCsv> {
   }
 }
 
+/** The plan against the Vault as it is after a failed import, which may have saved some rows first. */
+async function replanned(
+  store: Store,
+  csv: Extract<VaultCsv, { rows: unknown }>,
+  plan: ReturnType<typeof newVaultImportRows>,
+) {
+  try {
+    return newVaultImportRows(
+      csv.rows,
+      await rpc(store, "vault/list", { scope: SCOPE }),
+      csv.lines,
+    );
+  } catch (failure) {
+    rethrowBake(failure);
+    return plan;
+  }
+}
+
 /** The review of an export, planned against the Vault as it is now; with `result`, what it saved. */
 async function review(
   store: Store,
@@ -77,7 +95,7 @@ async function review(
     if (!send) throw failure;
     return { ...NONE, error: failure instanceof ApiError ? failure.message : "Could not import." };
   }
-  const plan = newVaultImportRows(csv.rows, saved, csv.lines);
+  let plan = newVaultImportRows(csv.rows, saved, csv.lines);
   let result: VaultImportResult | undefined;
   let error = "";
   if (send) {
@@ -92,6 +110,7 @@ async function review(
         failure instanceof ApiError && failure.code === "NOT_FOUND"
           ? "Update your server to import logins."
           : `${failure instanceof ApiError ? failure.message : "Could not import."}\nSome logins may have been saved. Importing the file again skips them.`;
+      plan = await replanned(store, csv, plan);
     }
   }
   const { shown, more } = vaultImportProblemList(vaultImportProblems(csv.problems, plan, result));

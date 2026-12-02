@@ -17,6 +17,7 @@ import {
   KIND_MANY,
   KIND_ONE,
   kindsPresent,
+  lastList,
   listed,
   OWN_VAULT_TEXT,
   POLICY_LABELS,
@@ -110,7 +111,7 @@ async function revealed(store: Store, name: string, work: () => Promise<VaultRev
     const value = await work();
     const kind = vaultKind(item.auth.type);
     return {
-      fields: itemFields(item, await ownVault(store), value),
+      fields: itemFields(item, lastList.ownVault, value),
       draft: kind === "login" || kind === "card" ? itemDraft(item, value) : blank,
       confirm: false,
       method: "",
@@ -153,13 +154,18 @@ export const vaultSources: Pick<
   | "removeVaultItem"
 > = {
   vault: async (_args, store) => {
+    const read = ++lastList.reads;
     const [items, own, emails] = await Promise.all([
       rpc(store, "vault/list", { scope: SCOPE }),
       ownVault(store),
       optional(rpc(store, "bots/emailAddresses", {})),
     ]);
-    listed.clear();
-    for (const item of items) listed.set(item.name, item);
+    // A read that finishes after a newer one, or after another sign-in, leaves the newer one's items.
+    if (read === lastList.reads) {
+      listed.clear();
+      for (const item of items) listed.set(item.name, item);
+      lastList.ownVault = own;
+    }
     const kinds = kindsPresent(items);
     const choosable = vaultBotsChoosable(items);
     return {
@@ -195,6 +201,7 @@ export const vaultSources: Pick<
         address,
       })),
       blanks: VAULT_KINDS.map((kind) => blankDraft(kind, choosable)),
+      newKinds: VAULT_KINDS.map((kind) => ({ key: kind, label: KIND_ONE[kind] })),
       contacts: items
         .filter((item) => item.auth?.type === "contact")
         .map((item) => ({ key: item.name, label: item.title })),

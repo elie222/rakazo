@@ -95,6 +95,8 @@ shape Vault
   ownVault: bool
   emails: BotEmail[]
   blanks: VaultDraft[]
+  // The New menu's kinds.
+  newKinds: LabeledChoice[]
   contacts: LabeledChoice[]
 
 // A reveal's outcome: the item's lines with their values, the editor's start for a login or card,

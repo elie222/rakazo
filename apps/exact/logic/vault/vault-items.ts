@@ -64,6 +64,9 @@ const MASK = "••••••••";
  */
 export const listed = new Map<string, BotSecretMetadata>();
 
+/** What the newest read also found: whether the Space keeps its own vault. `reads` orders the reads. */
+export const lastList = { ownVault: false, reads: 0 };
+
 export type Readable = BotSecretMetadata & { auth: NonNullable<BotSecretMetadata["auth"]> };
 
 /** An item that can be edited: its settings still read and its name still saves. */

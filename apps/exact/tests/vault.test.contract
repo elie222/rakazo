@@ -151,7 +151,7 @@ test "a new API key and a new variable are saved from the Vault, and a refused n
   expect text "vault-value-type" == "Header X-Api-Key"
   expect text "vault-value-bots" == "Chosen bots"
 
-test "editing a Vault login starts from its revealed fields, and a removed item leaves the list" on web, macos
+test "editing a Vault login starts from its revealed fields" on web, macos
   answer fetch "https://rakazo.test/rpc/vault/list" with 200 {"json": [{"name": "example", "origin": "https://example.test", "auth": {"type": "login"}, "title": "example.test", "note": "", "preview": {"username": "ada"}, "policy": "allow", "allBots": true, "botIds": [], "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}]}
   answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": ["credentials"]}
   answer fetch "https://rakazo.test/rpc/bots/emailAddresses" with 200 {"json": {"addresses": []}}
@@ -178,8 +178,24 @@ test "editing a Vault login starts from its revealed fields, and a removed item 
   expect text "vault-field-value-1" == "fake-password-1"
   expect text "vault-access-note" == "This Space keeps its own vault, so its bots can't use account items."
   expect tree missing "vault-bots"
-  tap "vault-editor-back"
+
+test "a removed Vault item leaves the list" on web, macos
+  answer fetch "https://rakazo.test/rpc/vault/list" with 200 {"json": [{"name": "example", "origin": "https://example.test", "auth": {"type": "login"}, "title": "example.test", "note": "", "preview": {"username": "ada"}, "policy": "allow", "allBots": true, "botIds": [], "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": []}
+  answer fetch "https://rakazo.test/rpc/bots/emailAddresses" with 200 {"json": {"addresses": []}}
+  answer fetch "https://rakazo.test/rpc/bots/list" with 200 {"json": [{"id": "b1", "name": "Research", "color": "#3EC5A8", "archivedAt": null}]}
+  answer fetch "https://rakazo.test/rpc/vault/activity" with 200 {"json": []}
+  answer fetch "https://rakazo.test/rpc/vault/reveal" with 200 {"json": {"fields": [{"label": "Username", "value": "ada", "hidden": false}, {"label": "Password", "value": "fake-password-1", "hidden": true}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/vault"
+  clock data
   clock settle
+  tap "vault-item-example"
+  clock data
   tap "vault-item-remove"
   clock settle
   answer fetch "https://rakazo.test/rpc/vault/remove" with 200 {"json": {"ok": true, "removed": true}}
