@@ -103,7 +103,7 @@ export function SpreadsheetViewer({
               size="icon"
               className="text-muted-foreground"
               aria-label={copied ? t`Copied` : t`Copy sheet as CSV`}
-              onClick={() => void copy(sheetCsv(sheet.rows))}
+              onClick={() => void copy(sheetCsv(sheet.rows, sheet.formulas))}
             >
               {copied ? <Check /> : <Copy />}
             </Button>

@@ -96,4 +96,23 @@ describe("sheet helpers", () => {
   it("quotes CSV values only when needed", () => {
     expect(sheetCsv([["a", 'b "c"', "d,e"]])).toBe('a,"b ""c""","d,e"');
   });
+
+  it("copies text that looks like a formula as text, and real formulas and numbers as they are", () => {
+    expect(
+      sheetCsv(
+        [['=HYPERLINK("x")', "@SUM(A1)", "\tcmd", "-5", "+1,234.5", "=A1+1"]],
+        new Set(["0:5"]),
+      ),
+    ).toBe('"\'=HYPERLINK(""x"")",\'@SUM(A1),\'\tcmd,-5,"+1,234.5",=A1+1');
+  });
+
+  it("marks a formula the file carries no result for, not one it does", async () => {
+    const book = new ExcelJS.Workbook();
+    const sheet = book.addWorksheet("Sums");
+    sheet.getCell("A1").value = { formula: "B1*2" } as ExcelJS.CellFormulaValue;
+    sheet.getCell("A2").value = { formula: "B2*2", result: 4 } as ExcelJS.CellFormulaValue;
+    const model = sheetModel(sheet);
+    if (model.status !== "ready") throw new Error("expected a ready sheet");
+    expect([...model.formulas]).toEqual(["0:0"]);
+  });
 });

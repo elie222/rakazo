@@ -17,6 +17,8 @@ export type SheetModel =
       rows: string[][];
       columnWidths: number[];
       merges: SheetMerge[];
+      /** Cells, as `row:column`, that show a formula itself rather than text or its result. */
+      formulas: ReadonlySet<string>;
     }
   | { name: string; status: "too-large"; cells: number };
 
@@ -39,13 +41,16 @@ export function sheetModel(sheet: Worksheet): SheetModel {
   if (cells > MAX_SHEET_CELLS) return { name: sheet.name, status: "too-large", cells };
 
   const rows: string[][] = [];
+  const formulas = new Set<string>();
   for (let row = 1; row <= rowCount; row += 1) {
     const source = sheet.getRow(row);
     const values: string[] = [];
     for (let column = 1; column <= columnCount; column += 1) {
       const cell = source.getCell(column);
       // Cells under a merge repeat its value; only the merge's first cell shows it.
-      values.push(cell.isMerged && cell.master !== cell ? "" : cellText(cell.value, cell.numFmt));
+      const covered = cell.isMerged && cell.master !== cell;
+      values.push(covered ? "" : cellText(cell.value, cell.numFmt));
+      if (!covered && showsFormula(cell.value)) formulas.add(`${row - 1}:${column - 1}`);
     }
     rows.push(values);
   }
@@ -60,7 +65,17 @@ export function sheetModel(sheet: Worksheet): SheetModel {
     return merge ? [merge] : [];
   });
 
-  return { name: sheet.name, status: "ready", rows, columnWidths, merges };
+  return { name: sheet.name, status: "ready", rows, columnWidths, merges, formulas };
+}
+
+function showsFormula(value: CellValue): boolean {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !(value instanceof Date) &&
+    ("formula" in value || "sharedFormula" in value) &&
+    value.result === undefined
+  );
 }
 
 /** What Excel shows in a cell: its value in the cell's number format, or a formula's result. */
@@ -165,6 +180,7 @@ function rowsModel(name: string, rows: string[][]): SheetModel {
     rows: rows.map((row) => Array.from({ length: columnCount }, (_, index) => row[index] ?? "")),
     columnWidths: Array.from({ length: columnCount }, () => DEFAULT_COLUMN_PX),
     merges: [],
+    formulas: new Set(),
   };
 }
 
@@ -234,13 +250,30 @@ export function columnName(index: number): string {
   return name;
 }
 
-/** The sheet as CSV, quoting only what needs it. */
-export function sheetCsv(rows: readonly (readonly string[])[]): string {
+/**
+ * The sheet as CSV, quoting only what needs it. Text that a spreadsheet would read as a formula
+ * (starting with =, +, -, @, a tab or a carriage return) is marked as text with a leading `'`, so
+ * pasting a copied file elsewhere cannot run it; only the sheet's real formulas stay formulas.
+ */
+export function sheetCsv(
+  rows: readonly (readonly string[])[],
+  formulas: ReadonlySet<string> = new Set(),
+): string {
   return rows
-    .map((row) =>
+    .map((row, rowIndex) =>
       row
-        .map((value) => (/[",\n\r]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value))
+        .map((value, column) => {
+          const text =
+            /^[=+\-@\t\r]/.test(value) &&
+            !formulas.has(`${rowIndex}:${column}`) &&
+            !PLAIN_NUMBER.test(value)
+              ? `'${value}`
+              : value;
+          return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+        })
         .join(","),
     )
     .join("\n");
 }
+
+const PLAIN_NUMBER = /^[-+]?[\d,]*\.?\d+%?$/;
