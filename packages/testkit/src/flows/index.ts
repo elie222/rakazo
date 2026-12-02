@@ -1,6 +1,7 @@
+import { blockedSite } from "./blocked-site/blocked-site.js";
 import { connectMcp } from "./connect-mcp.js";
 import type { Flow } from "./flow.js";
 import { photoLibrary } from "./photo-library.js";
 import { weeklyShopping } from "./weekly-shopping.js";
 
-export const FLOWS: Flow[] = [weeklyShopping, connectMcp, photoLibrary];
+export const FLOWS: Flow[] = [weeklyShopping, connectMcp, photoLibrary, blockedSite];
