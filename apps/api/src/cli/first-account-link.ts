@@ -11,7 +11,12 @@ if (!env.firstAccountSetup) {
 const { prisma, pool } = createDb(env.databaseUrl, { keyProvider: contentKeyProviderFromEnv() });
 try {
   const link = await issueFirstAccountLink(prisma, new URL(env.webOrigin).origin);
-  process.stdout.write(`${link.href}\n`);
+  if (link) {
+    process.stdout.write(`${link.href}\n`);
+  } else {
+    process.stderr.write("First-account setup is closed for this deployment.\n");
+    process.exitCode = 1;
+  }
 } finally {
   await prisma.$disconnect();
   await pool.end();

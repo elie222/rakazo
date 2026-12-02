@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { Db } from "@rakazo/db";
+import type { Db, Prisma } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 
 const verificationId = "rakazo:first-account";
@@ -9,20 +9,49 @@ function tokenDigest(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
+export function firstAccountAvailable(
+  db: Pick<Db, "deploymentSettings" | "user">,
+): Promise<boolean> {
+  return runAsSystem("check whether first-account setup is available", async () => {
+    const settings = await db.deploymentSettings.findUniqueOrThrow({
+      where: { id: "default" },
+      select: { firstAccountCreatedAt: true },
+    });
+    return !settings.firstAccountCreatedAt && !(await db.user.findFirst({ select: { id: true } }));
+  });
+}
+
+/** Serialize link issuance with the account-creation transaction, while allowing rotation during hashing. */
+export function withFirstAccountSetupTransaction<T>(
+  prisma: Db,
+  work: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> {
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "deployment_settings" WHERE "id" = 'default' FOR UPDATE`;
+      return work(tx);
+    },
+    { timeout: 15_000 },
+  );
+}
+
 export async function issueFirstAccountLink(prisma: Db, origin: string, now = Date.now()) {
-  const token = randomBytes(32).toString("base64url");
-  const value = tokenDigest(token);
-  const expiresAt = new Date(now + linkLifetimeMs);
-  await runAsSystem("issue a private first-account link", () =>
-    prisma.verification.upsert({
-      where: { id: verificationId },
-      create: { id: verificationId, identifier: verificationId, value, expiresAt },
-      update: { value, expiresAt },
+  return runAsSystem("issue a private first-account link", () =>
+    withFirstAccountSetupTransaction(prisma, async (tx) => {
+      if (!(await firstAccountAvailable(tx))) return null;
+      const token = randomBytes(32).toString("base64url");
+      const value = tokenDigest(token);
+      const expiresAt = new Date(now + linkLifetimeMs);
+      await tx.verification.upsert({
+        where: { id: verificationId },
+        create: { id: verificationId, identifier: verificationId, value, expiresAt },
+        update: { value, expiresAt },
+      });
+      const url = new URL("/sign-up", origin);
+      url.hash = `setup=${token}`;
+      return url;
     }),
   );
-  const url = new URL("/sign-up", origin);
-  url.hash = `setup=${token}`;
-  return url;
 }
 
 export function firstAccountTokenWhere(token: string) {

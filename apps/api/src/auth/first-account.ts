@@ -15,7 +15,11 @@ import {
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../env.js";
-import { firstAccountTokenWhere } from "./first-account-link.js";
+import {
+  firstAccountAvailable,
+  firstAccountTokenWhere,
+  withFirstAccountSetupTransaction,
+} from "./first-account-link.js";
 
 const firstAccountInput = z.object({
   email: z.string().trim().toLowerCase().max(254).email(),
@@ -23,28 +27,13 @@ const firstAccountInput = z.object({
   token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
 });
 
-async function setupAvailable(db: Pick<Db, "deploymentSettings" | "user">): Promise<boolean> {
-  const settings = await db.deploymentSettings.findUniqueOrThrow({
-    where: { id: "default" },
-    select: { firstAccountCreatedAt: true },
-  });
-  return !settings.firstAccountCreatedAt && !(await db.user.findFirst({ select: { id: true } }));
-}
-
-export function firstAccountAvailable(prisma: Db): Promise<boolean> {
-  return runAsSystem("check whether first-account setup is available", () =>
-    setupAvailable(prisma),
-  );
-}
-
 async function claimFirstAccount(
   prisma: Db,
   lease: HeldLease,
   { email, hash, token }: { email: string; hash: string; token: string },
 ) {
-  return prisma.$transaction(async (tx) => {
-    await assertLeaseHeld(tx, lease);
-    if (!(await setupAvailable(tx))) return { status: 409 } as const;
+  return withFirstAccountSetupTransaction(prisma, async (tx) => {
+    if (!(await firstAccountAvailable(tx))) return { status: 409 } as const;
     const consumed = await tx.verification.deleteMany({ where: firstAccountTokenWhere(token) });
     if (!consumed.count) return { status: 403 } as const;
 
@@ -66,6 +55,8 @@ async function claimFirstAccount(
       where: { id: "default" },
       data: { firstAccountCreatedAt: new Date() },
     });
+    // Fence the commit without holding a lock on the lease while workspace writes run.
+    await assertLeaseHeld(tx, lease);
     return { status: 204, userId: user.id } as const;
   });
 }
@@ -91,7 +82,7 @@ export function mountFirstAccount(
 
     return runAsSystem("create the first self-hosted account", async () => {
       const { token, email, password } = parsed.data;
-      if (!(await setupAvailable(prisma))) return c.body(null, 409);
+      if (!(await firstAccountAvailable(prisma))) return c.body(null, 409);
       const verification = await prisma.verification.findUnique({
         where: firstAccountTokenWhere(token),
         select: { id: true },

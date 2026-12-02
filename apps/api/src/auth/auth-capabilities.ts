@@ -7,7 +7,8 @@ import type { Hono } from "hono";
 import type { BillingService } from "../billing/billing.js";
 import type { AppEnv } from "../env.js";
 import { nativePasskeys } from "../http/app-association.js";
-import { firstAccountAvailable, mountFirstAccount } from "./first-account.js";
+import { mountFirstAccount } from "./first-account.js";
+import { firstAccountAvailable } from "./first-account-link.js";
 
 /** `GET /api/auth/capabilities`: the sign-in options this deployment offers. */
 export function mountAuthCapabilities(

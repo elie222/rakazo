@@ -72,6 +72,7 @@ describe.skipIf(!databaseUrl)("first-account setup", () => {
 
   async function issueToken(now?: number) {
     const link = await issueFirstAccountLink(handles.prisma, webOrigin, now);
+    if (!link) throw new Error("Expected first-account setup to be open");
     return new URLSearchParams(link.hash.slice(1)).get("setup")!;
   }
 
@@ -100,6 +101,25 @@ describe.skipIf(!databaseUrl)("first-account setup", () => {
     const current = await issueToken();
     expect((await claim(previous)).status).toBe(403);
     expect((await claim(current)).status).toBe(204);
+  });
+
+  it("does not issue a setup link for a completed deployment", async () => {
+    await runAsSystem("mark first-account setup complete for the fixture", () =>
+      handles.prisma.deploymentSettings.update({
+        where: { id: "default" },
+        data: { firstAccountCreatedAt: new Date() },
+      }),
+    );
+    expect(await issueFirstAccountLink(handles.prisma, webOrigin)).toBeNull();
+  });
+
+  it("does not issue a setup link when an account already exists", async () => {
+    await runAsSystem("add an account to the setup fixture", () =>
+      handles.prisma.user.create({
+        data: { id: "first-account-fixture", name: "Fixture", email: account.email },
+      }),
+    );
+    expect(await issueFirstAccountLink(handles.prisma, webOrigin)).toBeNull();
   });
 
   it("rejects reserved email addresses without consuming the link", async () => {
@@ -159,10 +179,11 @@ describe.skipIf(!databaseUrl)("first-account setup", () => {
   });
 
   it("keeps setup closed after deleting the first account", async () => {
-    expect((await claim(await issueToken())).status).toBe(204);
+    const token = await issueToken();
+    expect((await claim(token)).status).toBe(204);
     await runAsSystem("delete the first-account fixture", () =>
       handles.prisma.user.delete({ where: { email: account.email } }),
     );
-    expect((await claim(await issueToken())).status).toBe(409);
+    expect((await claim(token)).status).toBe(409);
   });
 });
