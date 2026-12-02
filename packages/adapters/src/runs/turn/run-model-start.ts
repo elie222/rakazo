@@ -101,10 +101,11 @@ export async function startRunModel(
     connectionId?: string;
     adminSettings?: SavedDeploymentModel | null;
   },
-  pinned: Awaited<ReturnType<typeof restoreComputerModels>>["main"] | undefined,
+  restored: Awaited<ReturnType<typeof restoreComputerModels>> | undefined,
   backups: ReturnType<typeof runModelBackups>,
   registerSecrets: (values: string[]) => void,
 ) {
+  const pinned = restored?.main;
   const modelAccessDenied = async () =>
     (await modelCreditBillingEnabled(deps)) && !(await memberHasModelAccess(deps.prisma, run));
   let start: Awaited<ReturnType<typeof backups.startOnBackup>>;
@@ -171,13 +172,26 @@ export async function startRunModel(
   } else if (await modelAccessDenied()) {
     return { failure: { message: MISSING_MODEL_RUN_ERROR, accountFailure: true } };
   }
-  if (start && selected.credential && selected.connectionId === selected.credential.id) {
-    const recipient = aiRecipient({
-      use: "model",
-      provider: start.provider,
-      baseUrl: start.resolved.baseUrl,
-    });
-    if (recipient && (await declinedAiRecipientKeys(deps.prisma, run)).has(recipient.key)) {
+  // A checkpoint keeps both identities, but not the former credential objects. Either model
+  // can receive this turn's data, including after a computer-mode transition.
+  const namedModels = restored
+    ? [restored.main, restored.computer].filter(
+        ({ connectionId }) =>
+          connectionId &&
+          !connectionId.startsWith(ORGANIZATION_MODEL_CONNECTION_PREFIX) &&
+          !creditOfferingFromConnectionId(connectionId),
+      )
+    : start && selected.credential && selected.connectionId === selected.credential.id
+      ? [{ provider: start.provider, baseUrl: start.resolved.baseUrl }]
+      : [];
+  if (namedModels.length) {
+    const declined = await declinedAiRecipientKeys(deps.prisma, run);
+    if (
+      namedModels.some(({ provider, baseUrl }) => {
+        const recipient = aiRecipient({ use: "model", provider, baseUrl });
+        return recipient && declined.has(recipient.key);
+      })
+    ) {
       return {
         failure: {
           message: "Review AI data sharing for this model and try again.",

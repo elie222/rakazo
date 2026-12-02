@@ -1,5 +1,10 @@
+import type { AgentRunModel } from "@rakazo/adapter-kit";
 import { expect, it, vi } from "vitest";
 import { aiRecipient } from "../../models/ai-consent.js";
+import {
+  computerSelection,
+  restoreComputerModels,
+} from "../../runtime/pi/tools/pi-runtime-computer-mode.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { runModelBackups, startRunModel } from "./run-model-start.js";
 
@@ -214,3 +219,71 @@ it("does not start a named connection whose actual recipient the run user declin
   );
   expect(readBackups).not.toHaveBeenCalled();
 });
+
+it.each(["main", "computer"] as const)(
+  "honors declines made while a named %s model was checkpointed",
+  async (role) => {
+    const main: AgentRunModel = {
+      provider: "openai-compatible",
+      id: "fixture-main",
+      connectionId: "named-main",
+      baseUrl: "https://main.example.test/v1",
+      apiKey: "fixture-main-key",
+      thinkingLevel: null,
+    };
+    const computer: AgentRunModel = {
+      provider: "openai-compatible",
+      id: "fixture-computer",
+      connectionId: "named-computer",
+      baseUrl: "https://computer.example.test/v1",
+      apiKey: "fixture-computer-key",
+      thinkingLevel: null,
+    };
+    const checkpoint = {
+      version: 1 as const,
+      mode: "computer" as const,
+      main: computerSelection(main),
+      computer: computerSelection(computer),
+    };
+    const restored = await restoreComputerModels(
+      {
+        resolveFallbackModel: async (_provider, id, connectionId) =>
+          [main, computer].find((model) => model.id === id && model.connectionId === connectionId)!,
+      },
+      checkpoint,
+    );
+    const recipient = aiRecipient({
+      provider: restored[role].provider,
+      use: "model",
+      baseUrl: restored[role].baseUrl,
+    })!;
+    const readDeclines = vi.fn<() => Promise<{ recipientKey: string }[]>>().mockResolvedValue([]);
+    const deps = {
+      prisma: { aiDataDecline: { findMany: readDeclines } },
+      billingEnabled: false,
+    } as unknown as ExecutorDeps;
+    const run = {
+      id: "paused-turn",
+      userId: "fixture-user",
+      spaceId: "fixture-space",
+      modelPinned: false,
+    };
+    const start = () =>
+      startRunModel(
+        deps,
+        run,
+        { ...restored.main, credential: null },
+        restored,
+        runModelBackups(deps, run, {}, false, vi.fn(), true),
+        vi.fn(),
+      );
+    await expect(start()).resolves.toMatchObject({ start: { id: main.id } });
+    readDeclines.mockResolvedValue([{ recipientKey: recipient.key }]);
+    await expect(start()).resolves.toEqual({
+      failure: {
+        message: "Review AI data sharing for this model and try again.",
+        accountFailure: false,
+      },
+    });
+  },
+);
