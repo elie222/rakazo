@@ -24,6 +24,7 @@ afterEach(async () => {
   if (root) await act(async () => root?.unmount());
   container.remove();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 it("keeps only a window of a long sheet's rows in the page", async () => {
@@ -56,4 +57,36 @@ it("spans a merged title across its columns", async () => {
   const firstRow = container.querySelector("tbody tr");
   expect(firstRow?.querySelectorAll("td")).toHaveLength(1);
   expect(firstRow?.querySelector("td")?.colSpan).toBe(3);
+});
+
+it("draws every row a tall view shows before it is scrolled", async () => {
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(2_000);
+  const rows = Array.from({ length: 500 }, (_, index) => [String(index)]);
+  await act(async () =>
+    root?.render(<SheetGrid rows={rows} columnWidths={[80]} merges={[]} label="Log" />),
+  );
+
+  const drawn = container.querySelectorAll("tbody tr:not([aria-hidden])");
+  expect(drawn.length).toBeGreaterThanOrEqual(Math.ceil(2_000 / 28));
+});
+
+it("draws a merge over two rows as one cell", async () => {
+  await act(async () =>
+    root?.render(
+      <SheetGrid
+        rows={[
+          ["Hà Nội", "", "1"],
+          ["", "", "2"],
+        ]}
+        columnWidths={[100, 100, 100]}
+        merges={[{ row: 0, column: 0, rows: 2, columns: 2 }]}
+        label="Tỉnh"
+      />,
+    ),
+  );
+
+  const [first, second] = container.querySelectorAll("tbody tr");
+  const merged = first?.querySelector("td");
+  expect([merged?.rowSpan, merged?.colSpan, merged?.textContent]).toEqual([2, 2, "Hà Nội"]);
+  expect(second?.querySelectorAll("td")).toHaveLength(1);
 });
