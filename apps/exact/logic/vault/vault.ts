@@ -1,4 +1,4 @@
-import type { VaultKind, VaultPolicy, VaultRevealed } from "@rakazo/contracts";
+import type { AccountSecurity, VaultKind, VaultPolicy, VaultRevealed } from "@rakazo/contracts";
 import { VaultPolicy as Policies } from "@rakazo/contracts/bot-secrets";
 import { VAULT_KINDS, vaultKind } from "@rakazo/contracts/vault-items";
 import {
@@ -39,9 +39,35 @@ async function optional<T>(read: Promise<T>): Promise<T | null> {
   }
 }
 
+/** Whether the Space keeps its own vault. Only a server from before Space overrides has no answer. */
 async function ownVault(store: Store): Promise<boolean> {
-  const overrides = await optional(rpc(store, "spaceSettings/overrides", {}));
-  return Boolean(overrides?.includes("credentials"));
+  try {
+    return (await rpc(store, "spaceSettings/overrides", {})).includes("credentials");
+  } catch (error) {
+    rethrowBake(error);
+    if (error instanceof ApiError && error.status === 404) return false;
+    throw error;
+  }
+}
+
+/**
+ * How the person confirms it's them: their password, or for an account without one a code
+ * emailed now. "" when only a fresh sign-in would do.
+ */
+async function confirmMethod(store: Store): Promise<"password" | "code" | ""> {
+  let security: AccountSecurity;
+  try {
+    security = (await auth<AccountSecurity>(store, "account-security", { method: "GET" })).body;
+  } catch (error) {
+    rethrowBake(error);
+    // A server from before passwordless accounts confirms with a password.
+    if (error instanceof ApiError && error.status === 404) return "password";
+    throw error;
+  }
+  if (security.hasPassword) return "password";
+  if (!security.emailDeletion) return "";
+  await auth(store, "request-identity-code", { method: "POST", body: {} });
+  return "code";
 }
 
 function letterOf(origin: string, title: string): string {
@@ -55,8 +81,24 @@ const NO_REVEAL = (draft: Reveal["draft"]): Reveal => ({
   fields: [],
   draft,
   confirm: false,
+  method: "",
   error: "",
 });
+
+/** The prompt to confirm first, with how; a failure to ask is said in its place. */
+async function confirmFirst(store: Store, blank: Reveal["draft"]): Promise<Reveal> {
+  try {
+    const method = await confirmMethod(store);
+    if (!method) return { ...NO_REVEAL(blank), error: "Sign in again, then show it." };
+    return { ...NO_REVEAL(blank), confirm: true, method };
+  } catch (error) {
+    rethrowBake(error);
+    return {
+      ...NO_REVEAL(blank),
+      error: error instanceof ApiError ? error.message : "Could not continue.",
+    };
+  }
+}
 
 /** A reveal's outcome: the item's lines with their values, or that the person must confirm first. */
 async function revealed(store: Store, name: string, work: () => Promise<VaultRevealed>) {
@@ -71,12 +113,13 @@ async function revealed(store: Store, name: string, work: () => Promise<VaultRev
       fields: itemFields(item, await ownVault(store), value),
       draft: kind === "login" || kind === "card" ? itemDraft(item, value) : blank,
       confirm: false,
+      method: "",
       error: "",
     };
   } catch (error) {
     rethrowBake(error);
     if (error instanceof ApiError && error.code === "IDENTITY_CONFIRMATION_REQUIRED")
-      return { ...NO_REVEAL(blank), confirm: true };
+      return confirmFirst(store, blank);
     const message = error instanceof ApiError ? error.message : "Could not show the item.";
     return { ...NO_REVEAL(blank), error: message };
   }
@@ -222,12 +265,21 @@ export const vaultSources: Pick<
   revealVaultItem: ([name], store) =>
     revealed(store, name, () => rpc(store, "vault/reveal", { scope: SCOPE, name })),
 
-  // Confirms it's the person with their password, then shows the item.
-  confirmVaultItem: ([name, password], store) =>
-    revealed(store, name, async () => {
-      await auth(store, "confirm-identity", { method: "POST", body: { password } });
-      return rpc(store, "vault/reveal", { scope: SCOPE, name });
-    }),
+  // Confirms it's the person with their password or emailed code, then shows the item.
+  // A refused entry keeps the prompt, with why, so the person can try again.
+  confirmVaultItem: async ([name, secret, method], store) => {
+    try {
+      await auth(store, "confirm-identity", {
+        method: "POST",
+        body: method === "code" ? { code: secret.trim() } : { password: secret },
+      });
+    } catch (error) {
+      rethrowBake(error);
+      const message = error instanceof ApiError ? error.message : "Could not continue.";
+      return { ...NO_REVEAL(blankDraft("login", false)), confirm: true, method, error: message };
+    }
+    return revealed(store, name, () => rpc(store, "vault/reveal", { scope: SCOPE, name }));
+  },
 
   saveVaultItem: async ([draft, choosable], store) => {
     let name = "";

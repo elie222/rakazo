@@ -1,6 +1,6 @@
 // Adds or edits a vault item of one kind: its kind's fields, its title and when to use it, and
 // which bots may use it. What is typed lives only in this view and goes when it closes.
-use LabeledChoice from "../shapes.contract"
+use LabeledChoice, Page from "../shapes.contract"
 use VaultDraft, ContactDraft, LoginField, VaultBots, VaultAccess, VaultSaved from "./shapes.contract"
 use SettingsPage, SettingsSection from "../ui/settings.contract"
 use FieldLabel, TextField from "../ui/fields.contract"
@@ -26,8 +26,11 @@ component VaultEditor
     backInline: bool
     back: action
     saved: action
+    // Says whether a save is under way, which the bar's Back waits for.
+    hold: action
   state local: VaultDraft = noDraft()
   state edited = false
+  resource page = exactPage() as shape Page
   resource bots = vaultBots(start.allBots ? [] : start.botIds) as shape VaultBots else empty()
   derive d = edited ? local : start
   resource access = vaultAccess(d.kind, d.policy, d.allBots, d.botIds, bots) as shape VaultAccess else empty()
@@ -109,8 +112,10 @@ component VaultEditor
     change(VaultDraft(d, botIds=(d.botIds.includes(id) ? d.botIds.filter(b => b != id) : d.botIds.concat([id]))))
   action save
     if not busy
+      hold(true)
       send saving = saveVaultItem(d, bots.choosable)
   action afterSave
+    hold(false)
     if saveError == ""
       local = noDraft()
       edited = false
@@ -145,7 +150,7 @@ component VaultEditor
                 kind=(f.hidden ? "password" : "text"), align="start", limit=4096, focus=false, disabled=busy,
                 edit=editFieldValue(f.id), submit=save, testId=`vault-field-value-${f.id}`)
               row gap=10 align-items="center"
-                Switch(checked=f.hidden, label="Hidden", enabled=(not busy), native=false, toggle=toggleFieldHidden(f.id),
+                Switch(checked=f.hidden, label="Hidden", enabled=(not busy), native=(page.platform == "ios"), toggle=toggleFieldHidden(f.id),
                   testId=`vault-field-hidden-${f.id}`)
                 text "Hidden" font="-exact-subheadline" color="muted-foreground"
           if d.fields.length < 8

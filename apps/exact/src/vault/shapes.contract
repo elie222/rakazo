@@ -103,6 +103,8 @@ shape VaultReveal
   fields: VaultField[]
   draft: VaultDraft
   confirm: bool
+  // How to confirm: "password", or "code" for one just emailed.
+  method: string
   error: string
 
 // The bots an item can be limited to, read for each edit.

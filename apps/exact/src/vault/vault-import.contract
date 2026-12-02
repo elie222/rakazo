@@ -11,14 +11,19 @@ component VaultImportReview
     backInline: bool
     back: action
     imported: action
+    // Says whether an import is under way, which the bar's Back waits for.
+    hold: action
   resource review = vaultImportReview(path) as shape VaultImport else empty()
   mutation sent as shape VaultImport then afterImport
-  derive shown = match sent { case some(r) => r, case none => review }
+  // An import that could not start keeps the review, with why.
+  derive shown = match sent { case some(r) => (r.counts.length == 0 and r.error != "" ? VaultImport(review, error=r.error) : r), case none => review }
   derive busy = pending(sent)
   action send
     if not busy and shown.rows > 0
+      hold(true)
       send sent = importVault(path)
   action afterImport
+    hold(false)
     imported()
   action leave
     if not busy

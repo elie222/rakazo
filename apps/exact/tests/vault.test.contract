@@ -23,6 +23,7 @@ answer fetch "https://rakazo.test/rpc/groups/listArchived" with 200 {"json": []}
 answer fetch "https://rakazo.test/rpc/health" with 200 {"json": {"ok": true, "version": "1.2.3"}}
 answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources."}}
 
+answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword": true, "freshOidcAuth": false, "ssoLinked": false, "emailDeletion": false}
 test "the Vault lists items by kind, shows a login's password once the person confirms it's them, and hides it again" on web, macos
   answer fetch "https://rakazo.test/rpc/vault/list" with 200 {"json": [{"name": "example", "origin": "https://example.test", "auth": {"type": "login"}, "title": "example.test", "note": "", "preview": {"username": "ada"}, "policy": "ask", "allBots": true, "botIds": [], "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}, {"name": "travel_card", "origin": "", "auth": {"type": "card"}, "title": "Travel card", "note": "", "preview": {"card": {"brand": "Visa", "last4": "4242", "expMonth": 4, "expYear": 2030}}, "policy": "allow", "allBots": true, "botIds": [], "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}]}
   answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": []}
@@ -52,6 +53,12 @@ test "the Vault lists items by kind, shows a login's password once the person co
   tap "vault-show-password"
   clock data
   expect tree has "vault-confirm"
+  answer fetch "https://rakazo.test/api/auth/confirm-identity" with 401 {"message": "Invalid password", "code": "INVALID_PASSWORD"}
+  type "vault-confirm-password" "wrong-password"
+  tap "vault-confirm-submit"
+  clock data
+  expect text "vault-item-error" == "Invalid password"
+  expect tree has "vault-confirm-password"
   answer fetch "https://rakazo.test/api/auth/confirm-identity" with 200 {"status": true}
   answer fetch "https://rakazo.test/rpc/vault/reveal" with 200 {"json": {"fields": [{"label": "Username", "value": "ada", "hidden": false}, {"label": "Password", "value": "fake-password-1", "hidden": true}]}}
   type "vault-confirm-password" "correct-password"
@@ -205,3 +212,32 @@ test "a CSV export is reviewed on this device, then imported into the Vault" on 
   clock data
   expect tree has "vault-import-added"
   expect tree has "vault-import-delete"
+
+test "an account without a password confirms it's them with a code from their email" on web, macos
+  answer fetch "https://rakazo.test/rpc/vault/list" with 200 {"json": [{"name": "example", "origin": "https://example.test", "auth": {"type": "login"}, "title": "example.test", "note": "", "preview": {"username": "ada"}, "policy": "ask", "allBots": true, "botIds": [], "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": []}
+  answer fetch "https://rakazo.test/rpc/bots/emailAddresses" with 200 {"json": {"addresses": []}}
+  answer fetch "https://rakazo.test/rpc/vault/activity" with 200 {"json": []}
+  answer fetch "https://rakazo.test/rpc/vault/reveal" with 403 {"json": {"message": "Confirm it's you", "code": "IDENTITY_CONFIRMATION_REQUIRED"}}
+  answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword": false, "freshOidcAuth": false, "ssoLinked": false, "emailDeletion": true}
+  answer fetch "https://rakazo.test/api/auth/request-identity-code" with 200 {"status": true}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/vault"
+  clock data
+  clock settle
+  tap "vault-item-example"
+  clock data
+  tap "vault-show-password"
+  clock data
+  expect tree has "vault-confirm-code"
+  expect tree missing "vault-confirm-password"
+  answer fetch "https://rakazo.test/api/auth/confirm-identity" with 200 {"status": true}
+  answer fetch "https://rakazo.test/rpc/vault/reveal" with 200 {"json": {"fields": [{"label": "Username", "value": "ada", "hidden": false}, {"label": "Password", "value": "fake-password-1", "hidden": true}]}}
+  type "vault-confirm-code" "123456"
+  tap "vault-confirm-submit"
+  clock data
+  expect text "vault-value-field-1" == "fake-password-1"

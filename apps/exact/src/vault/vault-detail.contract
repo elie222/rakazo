@@ -35,7 +35,8 @@ component VaultDetail
   mutation revealed as shape VaultReveal then afterReveal
   mutation removal as shape Reply then afterRemove
   resource uses = vaultActivity(item.name) as shape VaultUseRow[] else empty()
-  derive answer = match revealed { case some(r) => r, case none => VaultReveal(fields=[], draft=item.draft, confirm=false, error="") }
+  derive answer = match revealed { case some(r) => r, case none => VaultReveal(fields=[], draft=item.draft, confirm=false, method="", error="") }
+  derive code = answer.method == "code"
   derive showing = shown and answer.fields.length > 0
   derive rows = showing ? answer.fields : item.fields
   derive busy = pending(revealed) or pending(removal)
@@ -47,7 +48,7 @@ component VaultDetail
     send revealed = revealVaultItem(item.name)
   action confirm
     if password != "" and not pending(revealed)
-      send revealed = confirmVaultItem(item.name, password)
+      send revealed = confirmVaultItem(item.name, password, answer.method)
   action editPassword(value: string)
     password = value
   action cancelConfirm
@@ -129,9 +130,14 @@ component VaultDetail
             FieldLabel(label="Confirm it's you")
             row gap=8 align-items="center"
               column flex=1 min-width=0
-                TextField(value=password, label="Password", placeholder="Password", kind="password", align="start",
-                  limit=200, focus=true, disabled=pending(revealed), edit=editPassword, submit=confirm,
-                  testId="vault-confirm-password")
+                if code
+                  TextField(value=password, label="Code", placeholder="Code from your email", kind="text", align="start",
+                    limit=20, focus=true, disabled=pending(revealed), edit=editPassword, submit=confirm,
+                    testId="vault-confirm-code")
+                else
+                  TextField(value=password, label="Password", placeholder="Password", kind="password", align="start",
+                    limit=200, focus=true, disabled=pending(revealed), edit=editPassword, submit=confirm,
+                    testId="vault-confirm-password")
               SmallButton(label="Confirm", height=36, inset=12, font="-exact-subheadline", fill="transparent",
                 busy=(pending(revealed) or password == ""), press=confirm, testId="vault-confirm-submit")
               SmallButton(label="Cancel", height=36, inset=12, font="-exact-subheadline", fill="transparent",

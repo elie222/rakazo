@@ -31,8 +31,11 @@ component VaultPane
   state importPath = ""
   // An opened item's recent uses, shown in its place.
   state activity = false
+  // A save or import under way, which the bar's Back waits for.
+  state held = false
   resource vault = vault() as shape Vault else empty()
-  derive needle = query.trim().toLowerCase()
+  // The search box shows from eight items, so a search left from then stops filtering below it.
+  derive needle = vault.items.length >= 8 ? query.trim().toLowerCase() : ""
   derive kindShown = vault.kinds.filter(k => k.key == filter).length > 0 ? filter : "all"
   derive shown = vault.items.filter(i => (kindShown == "all" or i.kind == kindShown) and (needle == "" or i.search.includes(needle)))
   derive openedItem = match first(vault.items.filter(i => i.name == opened)) { case some(i) => i, case none => noItem() }
@@ -81,6 +84,8 @@ component VaultPane
     importPath = ""
   action afterImport
     refresh vault
+  action hold(on: bool)
+    held = on
   action step
     if editing
       stopEditing()
@@ -96,13 +101,13 @@ component VaultPane
     // exact-accept lower-screen-by-state
     if routed
       header display="flex" align-items="center" padding="8px 16px"
-        button id="back" press=step aria-label="Back" testId="vault-back"
+        button id="back" press=step disabled=held aria-label="Back" testId="vault-back"
           image "symbol:back"
         text "Vault" role="heading" aria-level=2 testId="settings-title"
     if editing
-      VaultEditor(start=start, contacts=vault.contacts, inset=inset, backInline=(not routed), back=stopEditing, saved=afterSave)
+      VaultEditor(start=start, contacts=vault.contacts, inset=inset, backInline=(not routed), back=stopEditing, saved=afterSave, hold=hold)
     else if importPath != ""
-      VaultImportReview(path=importPath, inset=inset, backInline=(not routed), back=closeImport, imported=afterImport)
+      VaultImportReview(path=importPath, inset=inset, backInline=(not routed), back=closeImport, imported=afterImport, hold=hold)
     else if opened != "" and openedItem.name != ""
       VaultDetail(item=openedItem, notice=notice, inset=inset, activity=activity, backInline=(not routed),
         openActivity=openActivity, back=closeItem, edit=startEdit, removed=afterRemove)

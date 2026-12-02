@@ -1,4 +1,4 @@
-import type { VaultCsv, VaultImportCount, VaultImportResult } from "@rakazo/contracts";
+import type { RpcOutput, VaultCsv, VaultImportCount, VaultImportResult } from "@rakazo/contracts";
 import {
   newVaultImportRows,
   parseVaultCsv,
@@ -67,11 +67,16 @@ async function review(
   if (!path) return NONE;
   const csv = await readCsv(storage, path);
   if ("error" in csv) return { ...NONE, error: FILE_PROBLEMS[csv.error] };
-  const plan = newVaultImportRows(
-    csv.rows,
-    await rpc(store, "vault/list", { scope: SCOPE }),
-    csv.lines,
-  );
+  let saved: RpcOutput<"vault/list">;
+  try {
+    saved = await rpc(store, "vault/list", { scope: SCOPE });
+  } catch (failure) {
+    rethrowBake(failure);
+    // A review shows the read's failure as its own; an import keeps the review and says why.
+    if (!send) throw failure;
+    return { ...NONE, error: failure instanceof ApiError ? failure.message : "Could not import." };
+  }
+  const plan = newVaultImportRows(csv.rows, saved, csv.lines);
   let result: VaultImportResult | undefined;
   let error = "";
   if (send) {
