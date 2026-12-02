@@ -84,6 +84,7 @@ function mapBot(
     color: string;
     avatarSet?: string;
     notifyOnFinish: boolean;
+    hidden: boolean;
     pinned: boolean;
     sectionId: string | null;
     archivedAt: Date | null;
@@ -127,6 +128,7 @@ function mapBot(
     color: bot.color,
     avatarSet: resolveBotAvatarSet(bot.avatarSet),
     notifyOnFinish: bot.notifyOnFinish,
+    hidden: bot.hidden,
     pinned: bot.pinned,
     sectionId: bot.sectionId,
     archivedAt: bot.archivedAt?.toISOString() ?? null,
@@ -202,6 +204,7 @@ export function createRepos(
         color: true,
         avatarSet: true,
         notifyOnFinish: true,
+        hidden: true,
         pinned: true,
         sectionId: true,
         updatedAt: true,
@@ -223,6 +226,7 @@ export function createRepos(
         color: bot.color,
         avatarSet: resolveBotAvatarSet(bot.avatarSet),
         notifyOnFinish: bot.notifyOnFinish,
+        hidden: bot.hidden,
         pinned: bot.pinned,
         sectionId: bot.sectionId,
         unread: unreadFor(bot.thread),
