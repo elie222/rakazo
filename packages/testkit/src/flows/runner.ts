@@ -12,8 +12,10 @@ import type {
   SandboxProvider,
 } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import { WORKING_RUN_STATUSES } from "@rakazo/core";
+import { RoutineWatchSchema, StoredRoutineWatchStateSchema } from "@rakazo/contracts";
+import { pollUntil, WORKING_RUN_STATUSES } from "@rakazo/core";
 import type { createDb } from "@rakazo/db";
+import { readJsonColumn } from "@rakazo/db";
 import type { EvalJudge, JudgeInput, Judgment } from "../evals/judge.js";
 import { createEvalJudge } from "../evals/judge.js";
 import { sessionCookieHeader } from "../index.js";
@@ -485,9 +487,11 @@ export async function runFlow<World>(
           wakesNotDue += 1;
           break;
         }
+        await flow.beforeWake?.(computer, world, wake);
         options.log(`waking routine "${routine.name}" (${wake})`);
         // Stand in for the calendar passing, not for the bot's work.
         const scheduledFor = new Date(Date.now() - 1_000);
+        const runsBefore = await prisma.run.count({ where: { botId, routineId: routine.id } });
         await prisma.routine.update({
           where: { id: routine.id },
           data: { nextRunAt: scheduledFor },
@@ -496,14 +500,41 @@ export async function runFlow<World>(
           name: "routine.wakeup",
           payload: { routineId: routine.id, scheduledFor: scheduledFor.toISOString() },
         });
-        const waitStart = Date.now();
-        while ((await prisma.run.count({ where: { botId, routineId: routine.id } })) < wake) {
-          if (Date.now() - waitStart > 60_000) throw new Error("Routine wake did not start a run");
-          await new Promise((resolve) => setTimeout(resolve, 1_000));
-        }
-        await converse(wake);
+        // A watch whose check saw no change moves its next check without starting a run.
+        const woke = await pollUntil(
+          async () => {
+            if ((await prisma.run.count({ where: { botId, routineId: routine.id } })) > runsBefore)
+              return { ran: true as const };
+            const current = await prisma.routine.findUnique({
+              where: { id: routine.id },
+              select: { nextRunAt: true, watchState: true },
+            });
+            if (current?.nextRunAt?.getTime() === scheduledFor.getTime()) return undefined;
+            return {
+              ran: false as const,
+              checked: current?.watchState
+                ? readJsonColumn(
+                    StoredRoutineWatchStateSchema,
+                    current.watchState,
+                    { table: "routines", column: "watchState", id: routine.id },
+                    "reject",
+                  )
+                : undefined,
+            };
+          },
+          { intervalMs: 1_000, timeoutMs: 60_000, waitingFor: "the routine wake to start a run" },
+        );
+        const ran = woke.ran;
+        const checked = woke.ran ? undefined : woke.checked;
+        if (ran) await converse(wake);
+        else
+          options.log(
+            `routine "${routine.name}" started no run (${checked ? `check ${checked.outcome}${checked.detail ? `: ${checked.detail}` : ""}` : "no check"})`,
+          );
         observations[`wake-${wake}`] = await flow.observe(computer, world);
-        wakesRan += 1;
+        // Only a check that worked and saw nothing new is a quiet wake; a failed one did not run.
+        if (ran || checked?.outcome === "unchanged" || checked?.outcome === "baseline")
+          wakesRan += 1;
       }
     } catch (error) {
       if (!(error instanceof FlowStop)) throw error;
@@ -542,6 +573,13 @@ export async function runFlow<World>(
       active: routine.active,
       timezone: routine.timezone,
       nextRunAt: routine.nextRunAt?.toISOString() ?? null,
+      createdAt: routine.createdAt.toISOString(),
+      watch: readJsonColumn(
+        RoutineWatchSchema.nullable(),
+        routine.watch,
+        { table: "routines", column: "watch", id: routine.id },
+        "reject",
+      ),
     }));
     const pages = await prisma.page.findMany({
       where: { botId },
