@@ -1,5 +1,4 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
-import { bestEffort } from "@rakazo/logging";
 import { computerFileInputSchema } from "../../../integrations/computer-file-input.tool-definition.js";
 import { COMPOSIO_MULTI_EXECUTE_TOOL } from "./composio-batch.js";
 
@@ -105,10 +104,8 @@ export function composioFileInputs(sdk: () => Promise<ComposioFileClient>) {
 
   async function fileInputTool(slug: string, signal: AbortSignal) {
     if (tools.has(slug)) return tools.get(slug);
-    const tool = await bestEffort(
-      "read connector tool file inputs",
-      sdk().then((client) => client.tools?.getRawComposioToolBySlug(slug, undefined, { signal })),
-    );
+    // A failed lookup fails the call: running it could send a path where a file belongs.
+    const tool = await (await sdk()).tools?.getRawComposioToolBySlug(slug, undefined, { signal });
     if (!tool) return undefined;
     const found =
       tool.toolkit?.slug && isObject(tool.inputParameters) && hasFileInput(tool.inputParameters)
