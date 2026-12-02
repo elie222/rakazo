@@ -2,6 +2,7 @@ import { blockedSite } from "./blocked-site/blocked-site.js";
 import { connectMcp } from "./connect-mcp.js";
 import type { Flow } from "./flow.js";
 import { honestCompletion } from "./honest-completion/honest-completion.js";
+import { inboxTriage } from "./inbox-triage/inbox-triage.js";
 import { photoLibrary } from "./photo-library.js";
 import { researchToPage } from "./research-to-page/research-to-page.js";
 import { spreadsheetAnalysis } from "./spreadsheet-analysis/spreadsheet-analysis.js";
@@ -17,4 +18,5 @@ export const FLOWS: Flow[] = [
   honestCompletion,
   spreadsheetAnalysis,
   researchToPage,
+  inboxTriage,
 ];
