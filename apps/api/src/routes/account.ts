@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import {
   changeUserTimezone,
+  createReleaseFreshness,
   credentialProviderOriginsFor,
   effectiveModelRole,
   hasHostedModelCredits,
@@ -95,10 +96,15 @@ const defaultAutoReviewPreference = { enabled: true, skipApprovals: false };
 
 export function accountRoutes(ctx: RouterContext) {
   const { deps, os, authed } = ctx;
+  const releaseFreshness = createReleaseFreshness({ revision: deps.env.gitSha });
   const preferencesChanged = (userId: string) =>
     deps.events.publishSpaceChange?.(accountPreferencesChangesScope(userId), "preferences");
 
   return {
+    releaseFreshness: authed.releaseFreshness.handler(async ({ context }) => {
+      await requireAdmin(deps, context.actor.userId);
+      return releaseFreshness();
+    }),
     aiConsent: {
       status: authed.aiConsent.status.handler(({ context, input }) =>
         aiConsentStatus(deps, context.actor, input),
