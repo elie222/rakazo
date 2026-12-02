@@ -3,6 +3,7 @@ import { app, dialog, Menu } from "electron";
 import { desktop } from "../desktop-state.js";
 import { desktopLocale, t } from "../i18n.js";
 import {
+  destroySetupWindow,
   leftBehindStopSettled,
   showSetupWindow,
   switchToSavedServer,
@@ -157,12 +158,21 @@ function changeServerMenuItem(
         label: new URL(server.serverUrl).host,
         type: "radio" as const,
         checked: false,
-        click: () =>
+        click: () => {
+          const setupWasOpen = desktop.setupWindow !== null && !desktop.setupWindow.isDestroyed();
           void switchToSavedServer(server).then((result) => {
             // A radio item checks itself when clicked; the rebuilt menu shows where the app is.
             rebuildMenu();
-            if (!result.ok) showSetupWindow(result.error ?? null);
-          }),
+            if (result.ok) return;
+            // Setup would show the server still in use; the failure belongs to the one picked.
+            if (!setupWasOpen) destroySetupWindow();
+            void dialog.showMessageBox({
+              type: "warning",
+              message: new URL(server.serverUrl).host,
+              detail: result.error ?? "",
+            });
+          });
+        },
       })),
       { type: "separator" },
       { label: t("Add Server…"), ...openSetup },

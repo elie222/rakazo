@@ -2,6 +2,7 @@ import { deferred, flush } from "@rakazo/core/test-async";
 import type { BrowserWindow, MenuItemConstructorOptions } from "electron";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { desktop } from "../desktop-state.js";
+import { destroySetupWindow } from "../setup/setup-window.js";
 import { applicationMenuInstaller, installUpdate } from "./app-menu.js";
 
 const mocks = vi.hoisted(() => ({
@@ -24,6 +25,7 @@ vi.mock("electron", () => ({
 vi.mock("../i18n.js", () => ({ t: (text: string) => text, desktopLocale: () => "en" }));
 vi.mock("../setup/setup-window.js", () => ({
   leftBehindStopSettled: mocks.leftBehindStopSettled,
+  destroySetupWindow: vi.fn(),
   showSetupWindow: vi.fn(),
   switchToSavedServer: mocks.switchToSavedServer,
 }));
@@ -87,6 +89,32 @@ describe("the server menu", () => {
     expect(mocks.switchToSavedServer).toHaveBeenCalledExactlyOnceWith(selfHosted);
     await vi.waitFor(() => expect(item("rakazo.example.test")?.checked).toBe(true));
     expect(item("cloud.example.test")?.checked).toBe(false);
+  });
+
+  it("reports a failed switch against the server picked, leaving the current one open", async () => {
+    desktop.localStack = { managedStackRunning: () => false } as typeof desktop.localStack;
+    desktop.currentSetup = cloud;
+    desktop.savedServers = [selfHosted];
+    mocks.switchToSavedServer.mockResolvedValue({
+      ok: false,
+      error: "Could not reach that address.",
+    });
+    mocks.showMessageBox.mockResolvedValue({ response: 0, checkboxChecked: false });
+    applicationMenuInstaller({
+      revokeLocalComputerAccess: async () => {},
+      updaterEnvironment: {} as never,
+    })();
+    item("rakazo.example.test")!.click!(undefined as never, undefined, {} as never);
+    await vi.waitFor(() =>
+      expect(mocks.showMessageBox).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: "rakazo.example.test",
+          detail: "Could not reach that address.",
+        }),
+      ),
+    );
+    expect(destroySetupWindow).toHaveBeenCalledOnce();
+    expect(item("cloud.example.test")?.checked).toBe(true);
   });
 });
 
