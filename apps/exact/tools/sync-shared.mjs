@@ -14,6 +14,7 @@
 //   bot-sections.js  how `@rakazo/core` groups a chat list into pinned chats and sections, with bot-sections.d.ts
 //   network-host.js  the server address validation from `@rakazo/contracts`
 //   groups.js        a group's member limits and default name from `@rakazo/contracts`
+//   bot-email.js     how `@rakazo/contracts` suggests and checks a bot's email address name
 //   contracts.d.ts    the types of `@rakazo/contracts` (types only: import them with `import type`)
 // Every declaration points into types.d.ts, where each source module is one ambient module.
 // Run it with `bun run shared` after a change under packages/contracts or packages/core.
@@ -31,6 +32,7 @@ const TYPES_ONLY = { contracts: "contracts/src/index" };
 const CODE = {
   "network-host": "contracts/src/clients/network-host",
   groups: "contracts/src/spaces/groups",
+  "bot-email": "contracts/src/bots/bot-email",
   "live-thread": "core/src/threads/live-thread",
   "avatar-art": "core/src/avatars/avatar-art",
   "app-catalog": "core/src/integrations/app-catalog",
@@ -60,8 +62,8 @@ for (const file of globSync("{contracts,core}/src/**/*.d.ts", { cwd: packages })
 /** The ambient module a specifier written in `from` names, or the specifier itself for an installed package. */
 function moduleId(from, specifier) {
   if (specifier === "@rakazo/contracts") return `${SCOPE}/${ENTRIES.contracts}`;
-  if (specifier === "@rakazo/contracts/network-host") return `${SCOPE}/${CODE["network-host"]}`;
-  if (specifier === "@rakazo/contracts/groups") return `${SCOPE}/${CODE.groups}`;
+  const contractsEntry = specifier.match(/^@rakazo\/contracts\/(.+)$/)?.[1];
+  if (contractsEntry && CODE[contractsEntry]) return `${SCOPE}/${CODE[contractsEntry]}`;
   if (!specifier.startsWith(".")) return specifier;
   return `${SCOPE}/${posix.join(posix.dirname(from), specifier).replace(/\.(js|ts)$/, "")}`;
 }

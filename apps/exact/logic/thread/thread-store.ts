@@ -51,6 +51,14 @@ export function rememberViewer(id: string): void {
   viewerId = id;
 }
 
+/** Drops what a chat holds here, so its transcript is read again from the server. */
+export function forgetThread(kind: string, id: string): void {
+  const thread = threads.get(`${kind}:${id}`);
+  if (!thread) return;
+  thread.snapshot = null;
+  thread.seq += 1;
+}
+
 export function forgetThreads(): void {
   threads.clear();
   viewerId = "";

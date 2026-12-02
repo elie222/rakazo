@@ -66,7 +66,7 @@ async function keepPicture(
       { timeout: TRANSFER_TIMEOUT_MS },
     );
     const path = `${PICTURES}/${artifactId}.${EXTENSION[artifact.mimeType] ?? "img"}`;
-    if (await writeToCache(storage, PICTURES, path, artifact.contentBase64, generation))
+    if (await writeToCache(storage, PICTURES, path, toBytes(artifact.contentBase64), generation))
       kept.set(artifactId, path);
   } catch (error) {
     rethrowBake(error);
@@ -82,13 +82,13 @@ async function writeToCache(
   storage: Storage,
   folder: string,
   path: string,
-  base64: string,
+  bytes: Uint8Array,
   generation: number,
 ): Promise<boolean> {
   if (generation !== cacheGeneration) return false;
   const write = (async () => {
     await storage.fs.mkdir(folder);
-    await storage.fs.atomicWriteFile(path, toBytes(base64));
+    await storage.fs.atomicWriteFile(path, bytes);
   })();
   writes.add(write);
   try {
@@ -172,7 +172,30 @@ export async function keepFile(
     { ...threadTarget(kind, id), artifactId },
     { timeout: TRANSFER_TIMEOUT_MS },
   );
-  return (await writeToCache(storage, folder, path, artifact.contentBase64, generation))
+  return (await writeToCache(storage, folder, path, toBytes(artifact.contentBase64), generation))
+    ? path
+    : "";
+}
+
+/**
+ * Keeps text made on this device, such as an export, as a file to save or share, and answers
+ * where it is, or "" when the session ended meanwhile.
+ */
+export async function keepMadeFile(
+  storage: Storage,
+  key: string,
+  name: string,
+  text: string,
+): Promise<string> {
+  const folder = `${FILES}/${key}`;
+  const path = `${folder}/${fileName(name)}`;
+  return (await writeToCache(
+    storage,
+    folder,
+    path,
+    new TextEncoder().encode(text),
+    cacheGeneration,
+  ))
     ? path
     : "";
 }

@@ -21,6 +21,7 @@ export const iconRoles = {
   email: { lucide: "mail", sf: "envelope", exact: "mail" },
   forward: { lucide: "chevron-right", sf: "chevron.right", exact: "forward-chevron" },
   git: { lucide: "git-branch", sf: "arrow.triangle.branch", exact: "link" },
+  history: { lucide: "history", sf: "clock.arrow.circlepath", exact: "history" },
   message: { lucide: "message-square", sf: "message", exact: "messages" },
   more: { lucide: "ellipsis", sf: "ellipsis", exact: "more" },
   people: { lucide: "users", sf: "person.2", exact: "people" },

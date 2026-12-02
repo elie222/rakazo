@@ -1936,3 +1936,143 @@ test "archived chats fold under Archived, and restore or delete from there"
   tap "delete-group-confirm"
   clock data
   expect tree missing "archived"
+test "a bot's switches save at once, and a setting changed from its default is offered to put back" on web, macos
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources.", "notifyOnFinish": true, "computerMode": "team", "autoSpeak": false, "voiceId": null, "dailyCheckIns": false, "fleetManagement": true}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  expect tree has "bot-notify"
+  expect tree has "bot-own-computer"
+  expect tree has "bot-check-ins"
+  expect tree missing "bot-read-aloud"
+  expect tree missing "bot-cross-space"
+  expect tree missing "bot-fleet"
+  answer fetch "https://rakazo.test/rpc/bots/setComputer" with 409 {"json": {"message": "This Space has no computers."}}
+  tap "bot-own-computer"
+  clock data
+  expect text "bot-switch-error" == "This Space has no computers."
+  answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources."}}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources.", "notifyOnFinish": true, "computerMode": "team", "autoSpeak": false, "voiceId": null, "dailyCheckIns": true, "fleetManagement": true}}
+  tap "bot-check-ins"
+  clock data
+  // Put back to its default, the row stays so the change can be undone.
+  expect tree has "bot-check-ins"
+  expect tree missing "bot-switch-error"
+
+test "an earlier version of a bot's instructions can be restored" on web, macos
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources.", "instructionHistory": [{"id": "v1", "instructions": "Be brief.", "reason": "Edited in settings", "createdAt": "2026-01-01T08:00:00.000Z"}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  tap "bot-history"
+  clock settle
+  expect tree has "history-v1"
+  answer fetch "https://rakazo.test/rpc/bots/restoreInstructions" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Be brief."}}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Be brief.", "instructionHistory": [{"id": "v2", "instructions": "Cite sources.", "reason": "Restored", "createdAt": "2026-01-01T09:00:00.000Z"}]}}
+  tap "history-restore-v1"
+  clock data
+  clock settle
+  expect text "bot-instructions" == "Be brief."
+  // An unsaved edit hides the history, so a restore never drops it.
+  type "bot-instructions" "Be thorough."
+  expect tree missing "bot-history"
+
+test "a bot claims an email address, and a name the server would refuse is caught first" on web, macos
+  answer fetch "https://rakazo.test/rpc/bots/emailAddress" with 200 {"json": {"domain": "mail.rakazo.test", "address": null}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  expect tree missing "bot-email-name"
+  tap "bot-get-email"
+  expect text "bot-email-name" == "research"
+  type "bot-email-name" "a"
+  tap "bot-email-claim"
+  clock data
+  expect text "bot-email-error" == "Use 2 to 64 characters"
+  answer fetch "https://rakazo.test/rpc/bots/claimEmailAddress" with 200 {"json": {"address": "research@mail.rakazo.test"}}
+  answer fetch "https://rakazo.test/rpc/bots/emailAddress" with 200 {"json": {"domain": "mail.rakazo.test", "address": "research@mail.rakazo.test"}}
+  type "bot-email-name" "research"
+  tap "bot-email-claim"
+  clock data
+  expect text "bot-email" == "research@mail.rakazo.test"
+  expect tree has "bot-email-copy"
+
+test "how other bots see a bot saves with its settings" on web, macos
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources.", "description": ""}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  expect disabled "bot-save"
+  type "bot-description" "Finds and cites sources."
+  expect enabled "bot-save"
+  answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources."}}
+  tap "bot-save"
+  clock data
+  clock settle
+  expect tree missing "bot-settings"
+
+test "clearing a bot's conversation empties its open transcript" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect tree has "message-m2"
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  tap "bot-clear"
+  clock settle
+  answer fetch "https://rakazo.test/rpc/threads/clear" with 200 {"json": {"ok": true}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": null, "messages": []}}
+  tap "bot-clear-confirm"
+  clock data
+  clock settle
+  expect tree missing "bot-settings"
+  expect tree missing "message-m2"
+
+test "an export the server refuses says why" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  answer fetch "https://rakazo.test/rpc/export/bot" with 500 {"json": {"message": "Export is unavailable."}}
+  tap "bot-export"
+  clock data
+  expect text "bot-menu-error" == "Export is unavailable."
