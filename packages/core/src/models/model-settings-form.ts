@@ -241,6 +241,26 @@ export function modelThinkingLevels(
 }
 
 /**
+ * The efforts a per-bot or per-routine picker offers, "off" first. A model whose own settings
+ * turn thinking off still offers the catalog's levels, so the picker stays visible and a bot
+ * can be pointed at a level above or at Off. Empty when the model cannot think at all.
+ */
+export function modelPickerThinkingLevels(
+  credential: (SettingsCredential & Pick<ModelCredential, "apiProtocol">) | undefined,
+  entry: Pick<ModelCatalogEntry, "thinkingLevels" | "defaultCapabilities"> | undefined,
+  modelId: string | null | undefined,
+): ThinkingLevel[] {
+  const on = modelThinkingLevels(credential, entry, modelId).filter((level) => level !== "off");
+  const catalog = (
+    entry?.defaultCapabilities?.thinkingLevels ??
+    entry?.thinkingLevels ??
+    []
+  ).filter((level) => level !== "off");
+  const levels = on.length ? on : catalog;
+  return levels.length ? ["off", ...levels] : [];
+}
+
+/**
  * The levels a model's settings may pick for it to think at, "off" first: the ones a listed model
  * borrows from the catalog, else the ones its live entry offers, else its endpoint's.
  */
