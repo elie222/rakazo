@@ -521,6 +521,8 @@ export function ModelSettingsOverlay({
           <ProviderPage
             title={connected ? selectedConnectionName : connectionName(pageCredential)}
             connection={connectionPanel}
+            credential={connected ? pageCredential : undefined}
+            catalog={catalog}
             footer={connectionFooter}
             models={providerModels(pageCredential)}
             onBack={() => setPage(null)}

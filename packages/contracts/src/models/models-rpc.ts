@@ -14,6 +14,7 @@ import {
   MediaModelsViewSchema,
 } from "./media-models.js";
 import {
+  HiddenModelsSaveSchema,
   ModelApiProtocolSchema,
   ModelCatalogEntrySchema,
   ModelConnectInputSchema,
@@ -182,6 +183,7 @@ export const modelsRpc = {
       .input(z.object({ credentialId: Id, label: ModelConnectionLabelSchema }))
       .output(z.object({ ok: z.literal(true) })),
     saveModelSettings: oc.input(ModelSettingsSaveSchema).output(z.object({ ok: z.literal(true) })),
+    saveHiddenModels: oc.input(HiddenModelsSaveSchema).output(z.object({ ok: z.literal(true) })),
     /** What disconnecting this connection takes with it, for the question that asks first. */
     disconnectPreview: oc
       .input(z.object({ provider: z.string().trim().min(1), credentialId: Id }))

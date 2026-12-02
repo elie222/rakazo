@@ -466,6 +466,65 @@ test("a rejected subscription sign-in asks to sign in again", async ({ page }, t
   await question.getByRole("button", { name: "Cancel" }).click();
 });
 
+test("a connection's page chooses which of its models the pickers offer", async ({
+  page,
+}, testInfo) => {
+  const stamp = Date.now();
+  await signup(page, `hidden-models-${stamp}@rakazo.test`, "password12", "Hidden Models");
+  await completeOnboarding(page);
+  let hiddenModelIds: string[] = [];
+  await page.route("**/rpc/models/credentials", (route) =>
+    route.fulfill({
+      json: {
+        json: [
+          {
+            id: "cred-api-key",
+            provider: "anthropic",
+            label: "Anthropic",
+            hasKey: true,
+            isDefault: true,
+            authKind: "api_key",
+            hiddenModelIds,
+          },
+        ],
+      },
+    }),
+  );
+  await page.route("**/rpc/models/list", (route) =>
+    route.fulfill({
+      json: {
+        json: [
+          { provider: "anthropic", id: "fixture-current", label: "Fixture Current", billing: "" },
+          { provider: "anthropic", id: "fixture-retired", label: "Fixture Retired", billing: "" },
+        ],
+      },
+    }),
+  );
+  const saved = new Promise<unknown>((resolve) =>
+    page.route("**/rpc/models/saveHiddenModels", (route) => {
+      const input = route.request().postDataJSON().json;
+      hiddenModelIds = input.hiddenModelIds;
+      resolve(input);
+      return route.fulfill({ json: { json: { ok: true } } });
+    }),
+  );
+
+  await openUserSettings(page, "models");
+  await page.getByTestId("model-provider-cred-api-key").getByRole("button").click();
+  const connection = page.getByTestId("model-provider-page");
+  await connection.getByRole("button", { name: "Enabled models", exact: true }).click();
+  const retired = connection.getByRole("checkbox", { name: "Fixture Retired" });
+  await expect(retired).toBeChecked();
+  await retired.click();
+  await expect(saved).resolves.toEqual({
+    credentialId: "cred-api-key",
+    hiddenModelIds: ["fixture-retired"],
+  });
+  await expect(retired).not.toBeChecked();
+  await expect(connection.getByRole("checkbox", { name: "Fixture Current" })).toBeChecked();
+  await captureScreenshot(page, testInfo, "connection-hidden-models");
+});
+
 test("a refused private model server names the setting that allows it", async ({
   page,
 }, testInfo) => {

@@ -406,6 +406,7 @@ export function modelCredentialDto(
       ...(parsed.kind === "api_key" && parsed.region ? { region: parsed.region } : {}),
       ...(parsed.kind === "api_key" && parsed.zeroDataRetention ? { zeroDataRetention: true } : {}),
       ...(parsed.models ? { modelSettings: parsed.models } : {}),
+      ...(parsed.hiddenModelIds ? { hiddenModelIds: parsed.hiddenModelIds } : {}),
     };
   }
   const compatibleCredential = {

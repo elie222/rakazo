@@ -327,6 +327,20 @@ describe("connected backup model choices", () => {
     ]);
   });
 
+  it("leaves a connection's hidden models out of its own options only", () => {
+    const work: ModelCredential = { ...credentials[0]!, id: "cred-anthropic-work", label: "Work" };
+    const hiding = { ...credentials[0]!, hiddenModelIds: ["claude-haiku"] };
+    expect(
+      connectedBackupOptions(catalog, [hiding, work])
+        .filter((option) => option.provider === "anthropic")
+        .map((option) => [option.credentialId, option.modelId]),
+    ).toEqual([
+      ["cred-anthropic", "claude-sonnet"],
+      ["cred-anthropic-work", "claude-sonnet"],
+      ["cred-anthropic-work", "claude-haiku"],
+    ]);
+  });
+
   it("offers deployment-managed models only while the provider has no connection", () => {
     const managed: ModelCatalogEntry = { ...catalog[2]!, managed: true };
     expect(connectedBackupOptions([managed], [])).toEqual([
