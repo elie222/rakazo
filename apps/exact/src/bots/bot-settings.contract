@@ -6,6 +6,8 @@ use SettingsPage, SettingsSection, SettingsRow, SettingsInput, SettingsButton, S
 use IconButton from "../ui/buttons.contract"
 use sheetSide from "../ui/sheet.contract"
 use ModelMenu from "../ui/model-menu.contract"
+use OpenWorkSection from "../knowledge/open-work.contract"
+use BotMemory from "../knowledge/memory.contract"
 
 fn versionTime(at: number, offset: number): string = `${formatDate(at, offset, "medium")} ${formatTime(at, offset, "short")}`
 
@@ -262,6 +264,8 @@ component BotSettings
             textarea value=description input=editDescription rows=3 maxlength=4000 aria-label="How other bots see it"
               placeholder="What this bot is for" padding="10px 14px" box-sizing="border-box" border="1px solid input"
               border-radius="radius.card" background-color="dialog" color="foreground" testId="bot-description"
+          OpenWorkSection(botId=botId)
+          BotMemory(botId=botId, revision=revision)
           SettingsSection(title="")
             link href=path("botRoutines", botId) display="flex" align-items="center" gap=12 min-height="row.default"
               padding="8px 16px" color="foreground" text-decoration="none" testId="bot-routines"

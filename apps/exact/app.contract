@@ -3,6 +3,7 @@ use Page, Viewport, Session, Reply, Time, Chat, BotAvatar from "./src/shapes.con
 use SignInOptions, SignInReply, SessionCheck from "./src/auth/shapes.contract"
 use Inbox, Signals, ArchivedChats from "./src/inbox/shapes.contract"
 use Created from "./src/bots/shapes.contract"
+use TemplateCreated from "./src/templates/shapes.contract"
 use SignIn from "./src/auth/sign-in.contract"
 use ChatList, Sidebar from "./src/inbox/chat-list.contract"
 use ThreadScreen, ThreadPane from "./src/thread/thread.contract"
@@ -14,16 +15,25 @@ use BotSettings from "./src/bots/bot-settings.contract"
 use NewBot from "./src/bots/new-bot.contract"
 use NewGroup, GroupSettings from "./src/groups/group-form.contract"
 use AppsScreen from "./src/apps/apps.contract"
+use NewSpace from "./src/spaces/new-space.contract"
+use NewOrganization from "./src/organizations/new-organization.contract"
+use TemplatesScreen from "./src/templates/templates.contract"
+use NoteScreen from "./src/knowledge/memory.contract"
 
 routes nav
   inbox "/"
     chat "/chat/:kind/:id"
     newBot "/new"
     newGroup "/new-group"
+    templates "/templates"
     settings "/settings"
     apps "/apps"
     settingsPane "/settings/:pane"
+    spaceSettings "/settings/space/:id"
+    newSpace "/new-space"
+    newOrganization "/new-organization"
     botSettings "/bot/:id"
+    botNote "/bot/:id/note/:note"
     groupSettings "/group/:id"
     botRoutines "/bot/:id/routines"
     newRoutine "/bot/:id/routines/new"
@@ -150,7 +160,7 @@ component App
   state query = ""
   state attempt = 0
   resource signals = inboxSignals(session.signedIn, attempt) as shape Signals else empty()
-  resource inbox = inbox(session.signedIn) with signals.seq as shape Inbox else empty()
+  resource inbox = inbox(session.signedIn) with signals.seq + signals.organizations as shape Inbox else empty()
   resource archivedList = archivedChats(session.signedIn, inbox.spaceId) with signals.seq as shape ArchivedChats else empty()
   mutation spaceChosen as shape Reply refreshes inbox then afterChooseSpace
   mutation created as shape Created refreshes inbox then afterCreate
@@ -309,9 +319,9 @@ component App
     if time.epochAtZero + performanceNow() >= inbox.nextWake
       refresh inbox
   // A window swaps the settings section shown; a phone pushes it over the list of sections.
-  derive inSettings = top(nav).name == "settings" or top(nav).name == "settingsPane"
+  derive inSettings = top(nav).name == "settings" or top(nav).name == "settingsPane" or top(nav).name == "spaceSettings"
   action follow(url: string)
-    nav = (top(nav).name == "chat" and url.startsWith("/chat/")) or (settingsWide and inSettings and url.startsWith("/settings")) ? replace(nav, url) : go(nav, url)
+    nav = url == "/new-space" or url == "/new-organization" ? push(nav, url) : (top(nav).name == "chat" and url.startsWith("/chat/")) or (settingsWide and inSettings and url.startsWith("/settings")) ? replace(nav, url) : go(nav, url)
   action goBack
     nav = back(nav)
   state newBotOpenings = 0
@@ -362,6 +372,38 @@ component App
       picked = createdId
       send kept = keepChat(inbox.spaceId, createdId)
       nav = nativeBar ? replace(nav, path("chat", "bot", createdId)) : back(nav)
+  // A bot made from a template opens as a new bot does; one the template made before opens as it is.
+  mutation templateCreated as shape TemplateCreated refreshes inbox then afterTemplate
+  state templatesChanged = 0
+  // The template the last create was for, so its refusal shows only on it.
+  state templateTried = ""
+  derive templateError = match templateCreated { case some(r) => r.error, case none => "" }
+  action openTemplates
+    templateTried = ""
+    nav = replace(nav, "/templates")
+  action makeFromTemplate(id: string, version: number, name: string)
+    if not pending(templateCreated)
+      templateTried = id
+      send templateCreated = createFromTemplate(id, version, name)
+  action afterTemplate
+    let made = match templateCreated { case some(r) => r, case none => TemplateCreated(error="", id="", stale=false) }
+    if made.stale
+      templatesChanged = templatesChanged + 1
+    if made.id != "" and top(nav).name == "templates"
+      openTemplateBot(made.id)
+  action openTemplateBot(id: string)
+    picked = id
+    send kept = keepChat(inbox.spaceId, id)
+    nav = nativeBar ? replace(nav, path("chat", "bot", id)) : back(nav)
+  // A bot deleted since the templates loaded re-reads them, so its template offers Create bot again.
+  action openListedBot(id: string)
+    if chatOf(inbox.chats, id).name != ""
+      openTemplateBot(id)
+    else
+      templatesChanged = templatesChanged + 1
+  action noteDone
+    botsChanged = botsChanged + 1
+    nav = back(nav)
   action createGroup(name: string, botIds: string[], botNames: string[])
     if not pending(groupCreated)
       send groupCreated = createGroup(name, botIds, botNames)
@@ -372,6 +414,22 @@ component App
       nav = nativeBar ? replace(nav, path("chat", "group", createdGroupId)) : back(nav)
   action chooseSpace(id: string)
     send spaceChosen = chooseSpace(id)
+  action openNewSpace
+    nav = push(nav, "/new-space")
+  // A new Space or organization is ready: the app moves into it and the sheet closes.
+  action spaceMade(id: string)
+    picked = ""
+    send spaceChosen = chooseSpace(id)
+    nav = back(nav)
+  // A Space or organization was left or deleted. `id` is the Space this device moved to, "" when it stayed.
+  action spaceMoved(id: string)
+    if id != ""
+      picked = ""
+      routineBot = ""
+      again()
+    refresh inbox
+    if top(nav).name == "spaceSettings"
+      nav = settingsWide ? replace(nav, "/settings/spaces") : back(nav)
   action afterChooseSpace
     routineBot = ""
     again()
@@ -395,6 +453,7 @@ component App
               ChatList(entry=e, inbox=inbox, searching=searching,
                 loading=pending(inbox), failed=failed(inbox), query=query, time=time, search=search,
                 toggleSearch=toggleSearch, endSearch=endSearch, reload=reload, openNew=openNew, openNewGroup=openNewGroup,
+                openNewSpace=openNewSpace,
                 chooseSpace=chooseSpace, pick=pick, appsRevision=signals.integrations + appsChanged,
                 openApps=openApps, pin=pinChosen, markUnread=unreadChosen, snooze=snoozeChosen, move=moveChosen,
                 archive=archiveChosen, archived=archivedList.chats, collapsed=collapsedSections,
@@ -414,7 +473,8 @@ component App
                 Sidebar(inbox=inbox, selected=picked, searching=searching, loading=pending(inbox),
                   failed=failed(inbox), query=query, time=time,
                   account=(session.name == "" ? session.email : session.name), search=search, toggleSearch=toggleSearch,
-                  reload=reload, openNew=openNew, openNewGroup=openNewGroup, chooseSpace=chooseSpace, pick=pick,
+                  reload=reload, openNew=openNew, openNewGroup=openNewGroup, openNewSpace=openNewSpace,
+                  chooseSpace=chooseSpace, pick=pick,
                   appsRevision=signals.integrations + appsChanged, openApps=openApps, pin=pinChosen,
                   markUnread=unreadChosen, snooze=snoozeChosen, move=moveChosen, archive=archiveChosen, archived=archivedList.chats, collapsed=collapsedSections,
                   toggleSection=toggleSection, createSection=sectionCreated, renameSection=sectionRenamed,
@@ -455,19 +515,28 @@ component App
             jumped=jumpDone)
         if e.name == "newBot" and session.signedIn
           NewBot(entry=e, busy=pending(created), error=createError, sized=(not nativeBar),
-            opening=newBotOpenings, create=create, back=goBack)
+            opening=newBotOpenings, create=create, openTemplates=openTemplates, back=goBack)
+        if e.name == "templates" and session.signedIn
+          TemplatesScreen(entry=e, signedIn=session.signedIn, revision=templatesChanged, busy=pending(templateCreated),
+            error=templateError, errorFor=templateTried, create=makeFromTemplate, openBot=openListedBot, back=goBack)
         if e.name == "newGroup" and session.signedIn
           NewGroup(entry=e, busy=pending(groupCreated), error=groupCreateError, sized=(not nativeBar),
             opening=newGroupOpenings, create=createGroup, back=goBack)
-        if e.name == "settings" and session.signedIn
-          SettingsScreen(entry=e, pane="", wide=settingsWide, windowed=settingsWindow, session=session,
-            spaceId=inbox.spaceId, scheme=scheme, chooseScheme=chooseScheme, done=goBack, signOut=signOut)
-        if e.name == "settingsPane" and session.signedIn
-          SettingsScreen(entry=e, pane=e.params.pane, wide=settingsWide, windowed=settingsWindow, session=session,
-            spaceId=inbox.spaceId, scheme=scheme, chooseScheme=chooseScheme, done=goBack, signOut=signOut)
+        if (e.name == "settings" or e.name == "settingsPane" or e.name == "spaceSettings") and session.signedIn
+          SettingsScreen(entry=e, pane=(e.name == "settingsPane" ? e.params.pane : e.name == "spaceSettings" ? "space" : ""),
+            wide=settingsWide, windowed=settingsWindow, session=session, spaceId=inbox.spaceId, spaces=inbox.spaces,
+            subject=(e.name == "spaceSettings" ? e.params.id : ""), scheme=scheme, chooseScheme=chooseScheme,
+            done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload,
+            revision=signals.seq + signals.organizations)
+        if e.name == "newSpace" and session.signedIn
+          NewSpace(entry=e, sized=(not nativeBar), done=spaceMade, back=goBack)
+        if e.name == "newOrganization" and session.signedIn
+          NewOrganization(entry=e, sized=(not nativeBar), done=spaceMade, back=goBack)
         if e.name == "botSettings" and session.signedIn
           BotSettings(entry=e, botId=e.params.id, time=time, revision=botsChanged, done=goBack, changed=botDidChange,
             removed=chatRemoved)
+        if e.name == "botNote" and session.signedIn
+          NoteScreen(entry=e, botId=e.params.id, noteId=e.params.note, back=goBack, done=noteDone)
         if e.name == "groupSettings" and session.signedIn
           GroupSettings(entry=e, groupId=e.params.id, done=goBack, changed=groupDidChange, removed=chatRemoved)
         if e.name == "botRoutines" and session.signedIn

@@ -34,6 +34,12 @@ import { useSpaceQueries } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorCode, errorText } from "../../lib/query/user-error";
 import { useIdentityConfirmation } from "../account/ConfirmIdentityDialog";
+import { CredentialProvidersSection } from "../credential-providers/CredentialProvidersSection";
+import {
+  ProviderLoginMenuItems,
+  ProviderLoginSource,
+  useProviderLoginPages,
+} from "../credential-providers/ProviderLogins";
 import { BotEmailAddresses } from "./BotEmailAddresses";
 import { useVaultKindLabels, useVaultSubtitle, VaultTile } from "./kinds";
 import { VaultImportPage } from "./VaultImport";
@@ -82,6 +88,7 @@ export function VaultSettings({
   const [search, setSearch] = useState("");
   const [opened, setOpened] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
+  const [providerNew, setProviderNew] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
@@ -276,6 +283,19 @@ export function VaultSettings({
         )),
   );
   const openedItem = items?.find((item) => item.name === opened);
+  // Provider logins open, and are added, on their own pages in the list's place
+  const providerPage = useProviderLoginPages({
+    scope,
+    opened: openedItem,
+    adding: providerNew,
+    busy,
+    error: detailError,
+    onClose: closeItem,
+    onRemove: remove,
+    onAdded: () => setProviderNew(null),
+    onSaved: refresh,
+  });
+  if (providerPage) return <section data-testid="vault">{providerPage}</section>;
 
   const editingInitial = editing?.initial && { ...editing.initial, everySpace };
   // An item or form takes the list's place in this panel instead of opening a dialog over Settings.
@@ -373,6 +393,7 @@ export function VaultSettings({
                   <VaultTile kind={kind} title="" className="size-5 rounded-none bg-transparent" />
                   {one[kind]}
                 </DropdownMenuItem>
+                {kind === "login" ? <ProviderLoginMenuItems onPick={setProviderNew} /> : null}
               </Fragment>
             ))}
             <DropdownMenuSeparator />
@@ -481,6 +502,7 @@ export function VaultSettings({
                         </Trans>
                       </span>
                     )}
+                    <ProviderLoginSource scope={scope} name={item.name} />
                   </span>
                   <ChevronRight className="size-4 shrink-0 text-faint-foreground rtl:rotate-180" />
                 </button>
@@ -498,6 +520,7 @@ export function VaultSettings({
           {error}
         </p>
       ) : null}
+      <CredentialProvidersSection scope={scope} />
       {scope === "account" ? <BotEmailAddresses /> : null}
       {identityDialog}
     </section>

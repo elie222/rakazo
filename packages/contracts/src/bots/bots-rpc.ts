@@ -48,6 +48,7 @@ import {
   CreateBotFromTemplateInput,
   CreateBotFromTemplateOutput,
 } from "./bot-template.js";
+import { credentialProvidersContract } from "./external-credentials.js";
 import {
   CreateScratchpadItemInput,
   ScratchpadItemSchema,
@@ -231,6 +232,7 @@ export const botsRpc = {
       .input(settingsScopeInput.extend({ name: StoredBotSecretName }))
       .output(z.object({ ok: z.literal(true), removed: z.boolean() })),
   },
+  credentialProviders: credentialProvidersContract,
   /** The vault this Space uses, for apps that predate it. The bot only checks access. */
   botSecrets: {
     list: oc.input(z.object({ botId: Id })).output(z.array(BotSecretMetadata)),

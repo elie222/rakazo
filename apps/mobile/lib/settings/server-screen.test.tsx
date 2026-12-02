@@ -127,7 +127,11 @@ vi.mock("../../components/native/sheet-header", () => ({
   }),
 }));
 vi.mock("../api/api", () => ({ currentApiBase: () => server.base }));
-vi.mock("../api/api-server", () => ({ resetApiBase: api.reset, saveApiBase: api.save }));
+vi.mock("../api/api-server", () => ({
+  forgetSavedServer: saved.remove,
+  resetApiBase: api.reset,
+  saveApiBase: api.save,
+}));
 vi.mock("../api/endpoint", async () => {
   const endpoint = await vi.importActual<typeof Endpoint>("../api/endpoint");
   return {
@@ -142,10 +146,7 @@ vi.mock("../native/native", () => ({
   useMobileTokens: () => ({}),
   useResolvedAppearance: () => "light",
 }));
-vi.mock("../api/saved-servers", () => ({
-  removeSavedServer: saved.remove,
-  savedServers: () => saved.list,
-}));
+vi.mock("../api/saved-servers", () => ({ savedServers: () => saved.list }));
 vi.mock("../api/server-headers", () => ({ serverHeaders: () => server.headers }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../api/user-error", () => ({ errorText: (_: unknown, fallback: string) => fallback }));

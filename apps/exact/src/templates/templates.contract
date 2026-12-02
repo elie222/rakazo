@@ -1,0 +1,111 @@
+// Ready-made bots: the list, and one template's sample, what it adds and the apps it works with.
+// Creating one opens its chat; its routines stay paused until they are turned on.
+use Page, Viewport from "../shapes.contract"
+use Template from "./shapes.contract"
+use SettingsSection, SettingsButton, NavRow from "../ui/settings.contract"
+use PrimaryButton from "../ui/buttons.contract"
+use AppIcon from "../apps/app-icon.contract"
+use sheetSide from "../ui/sheet.contract"
+
+fn templateOf(templates: Template[], id: string): Template = match first(templates.filter(t => t.id == id)) { case some(t) => t, case none => Template(id="", version=0, name="", summary="", sample="", botId="", parts=[], apps=[]) }
+
+component TemplatesScreen
+  props
+    entry: Entry
+    signedIn: bool
+    // Moves when a create found a template changed, so the list reads again.
+    revision: number
+    busy: bool
+    error: string
+    // The template `error` is about.
+    errorFor: string
+    // Makes a bot from the template: its id, version and name.
+    create: action
+    // Opens the bot an earlier create made.
+    openBot: action
+    back: action
+  state picked = ""
+  state expanded = ""
+  resource page = exactPage() as shape Page
+  resource viewport = exactViewport() as shape Viewport
+  resource templates = botTemplates(signedIn) with revision as shape Template[] else empty()
+  derive shown = templateOf(templates, picked)
+  action pick(id: string)
+    picked = id
+    expanded = ""
+  action unpick
+    picked = ""
+  action toggle(key: string)
+    expanded = expanded == key ? "" : key
+  action go
+    if shown.botId != ""
+      openBot(shown.botId)
+    else if not busy
+      create(shown.id, shown.version, shown.name)
+  action reload
+    refresh templates
+  view
+    column navigationKey=`${entry.id}` navigationPresentation="modal" navigationScroll="templates-body"
+      position="absolute" inset=0 width=sheetSide(page.platform, viewport.width, 560)
+      height=sheetSide(page.platform, viewport.width, 640) background-color="background" testId="templates-screen"
+      header display="flex" align-items="center" gap=8 padding="8px 16px"
+        if shown.id != ""
+          button press=unpick aria-label="Templates" testId="template-back"
+            image "symbol:back"
+        text (shown.id == "" ? "Templates" : shown.name) role="heading" flex=1 min-width=0 line-clamp=1
+          testId="templates-title"
+        button id="back" press=back testId="templates-done"
+          text "Done"
+      scroll id="templates-body" flex=1 min-height=0
+        column padding="16px 20px 32px" gap=20 box-sizing="border-box"
+          if failed(templates) and templates.length == 0
+            row justify-content="center" align-items="center" gap=12 padding="24px 0"
+              text "Can’t load templates." color="muted-foreground" testId="templates-error"
+              SettingsButton(label="Try again", kind="secondary", enabled=true, press=reload, testId="templates-retry")
+          else if pending(templates) and templates.length == 0
+            row justify-content="center" padding="24px 0"
+              progress aria-label="Loading"
+          else if shown.id == ""
+            SettingsSection(title="")
+              for t, i in templates key=t.id
+                NavRow(title=t.name, detail=t.summary, first=(i == 0), press=pick(t.id), testId=`template-${t.id}`)
+          else
+            text shown.summary color="muted-foreground" testId="template-summary"
+            PrimaryButton(label=(shown.botId != "" ? "Open" : busy ? "Creating…" : "Create bot"),
+              enabled=(shown.botId != "" or not busy), press=go, testId="template-create")
+            if error != "" and errorFor == shown.id and not busy
+              text error role="alert" color="destructive" font="-exact-subheadline" testId="template-error"
+            text shown.sample markup="markdown" white-space="pre-wrap" overflow-wrap="break-word" padding="12px 16px"
+              border="1px solid border" border-radius="radius.card" background-color="dialog" color="foreground"
+              testId="template-sample"
+            SettingsSection(title="Adds")
+              for p, i in shown.parts key=p.key
+                column
+                  if i > 0
+                    box height=1 background-color="border"
+                  button press=toggle(p.key) appearance="none" display="flex" align-items="center" gap=12
+                    min-height="row.default" padding="8px 16px" box-sizing="border-box" background-color="transparent"
+                    color="foreground" aria-expanded=(expanded == p.key) testId=`template-part-${p.key}`
+                    :hover
+                      background-color = "accent"
+                    column flex=1 min-width=0 gap=2 align-items="flex-start"
+                      text p.title line-clamp=1 text-align="start"
+                      text p.detail font="-exact-footnote" color="muted-foreground" text-align="start"
+                    image (expanded == p.key ? "symbol:chooser" : "symbol:forward-chevron") color="faint-foreground"
+                      font="-exact-footnote" aria-hidden="true"
+                  if expanded == p.key
+                    text p.body markup="markdown" white-space="pre-wrap" overflow-wrap="break-word"
+                      font="-exact-subheadline" color="muted-foreground" margin="0 16px 14px"
+                      testId=`template-body-${p.key}`
+            if shown.apps.length > 0
+              SettingsSection(title="Works with")
+                for a, i in shown.apps key=a.key
+                  column
+                    if i > 0
+                      box height=1 background-color="border"
+                    row min-height="row.default" padding="8px 16px" gap=12 align-items="center" box-sizing="border-box"
+                      testId=`template-app-${a.key}`
+                      AppIcon(logo=a.logo, initial=a.initial, size=28)
+                      text a.name flex=1 min-width=0 line-clamp=1
+                      if a.connected
+                        image "symbol:checkmark" color="success" aria-label="Connected"

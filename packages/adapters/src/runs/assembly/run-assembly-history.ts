@@ -304,6 +304,9 @@ export async function loadTurnContext(
     ticketContext,
     semanticMemoryEnabled,
     recalledMemory,
+    loadsSavedContext: Boolean(
+      memoryContext || scratchpadContext || ticketContext || recalledMemory,
+    ),
   };
 }
 

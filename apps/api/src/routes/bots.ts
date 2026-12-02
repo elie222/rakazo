@@ -15,6 +15,7 @@ import {
   newVaultItemName,
   normalizeSecretDestination,
   pageUrlOrigin,
+  refreshProviderLogins,
   relabelVaultItem,
   revealBotSecret,
   SpaceVaultNotInUseError,
@@ -62,7 +63,7 @@ import {
   settingsTarget,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { managedAppCatalog } from "../account/onboarding.js";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
 import type { AgentImportServices } from "../bots/agent-import.js";
@@ -854,11 +855,16 @@ export function botsRoutes(ctx: RouterContext) {
     },
     vault: {
       list: authed.vault.list.handler(async ({ context, input }) => {
-        const rows = await listVaultItems(
-          deps.prisma,
-          deps.secrets,
-          vaultScope(context.actor, input?.scope, input?.everySpace),
+        const scope = vaultScope(context.actor, input?.scope, input?.everySpace);
+        // The providers' items are mirrored as logins before the vault is shown.
+        await bestEffort(
+          "refresh provider logins",
+          refreshProviderLogins(
+            { prisma: deps.prisma, secretStore: deps.secrets, events: deps.events },
+            scope,
+          ),
         );
+        const rows = await listVaultItems(deps.prisma, deps.secrets, scope);
         return rows.map(botSecretMetadataDto);
       }),
       bots: authed.vault.bots.handler(async ({ context }) => {

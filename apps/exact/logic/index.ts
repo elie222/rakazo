@@ -9,12 +9,18 @@ import { archivedSources } from "./inbox/archived.ts";
 import { inboxSources } from "./inbox/inbox.ts";
 import { archivedOverlay, inboxOverlay, organizeSources } from "./inbox/organize.ts";
 import { searchSources } from "./inbox/search.ts";
+import { memorySources } from "./knowledge/memory.ts";
+import { openWorkSources } from "./knowledge/open-work.ts";
+import { skillSources } from "./knowledge/skills.ts";
+import { organizationSources } from "./organizations/organizations.ts";
 import { panelSources } from "./panel/panel.ts";
 import { routineInboundSources } from "./routines/routine-inbound.ts";
 import { routineRunSources } from "./routines/routine-runs.ts";
 import { routineSources } from "./routines/routines.ts";
 import { approvalSources } from "./settings/approvals.ts";
 import { settingsSources } from "./settings/settings.ts";
+import { spaceSources } from "./spaces/spaces.ts";
+import { templateSources } from "./templates/templates.ts";
 import { draftSources } from "./thread/drafts.ts";
 import { mentionSources } from "./thread/mentions.ts";
 import { threadOverlay, threadSources } from "./thread/thread.ts";
@@ -59,9 +65,15 @@ const sources: Sources = {
   ...routineRunSources,
   ...appsSources,
   ...settingsSources,
+  ...spaceSources,
+  ...organizationSources,
   ...approvalSources,
   ...botSettingsSources,
   ...botModelSources,
+  ...skillSources,
+  ...memorySources,
+  ...openWorkSources,
+  ...templateSources,
 };
 
 export const answer: Answer = (source, args, store, storage, native) =>

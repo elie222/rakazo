@@ -55,7 +55,7 @@ import { showsServerTitle } from "../lib/api/server-menu";
 import {
   currentReadySessionGeneration,
   currentSessionGeneration,
-  loadSessionToken,
+  settledSessionToken,
   subscribeSessionGeneration,
 } from "../lib/api/session";
 import { errorText } from "../lib/api/user-error";
@@ -260,7 +260,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
   }, []);
 
   useEffect(() => {
-    void Promise.all([loadSessionToken(), hasSignedInBefore()]).then(([token, before]) => {
+    void Promise.all([settledSessionToken(), hasSignedInBefore()]).then(([token, before]) => {
       // Sessions saved before this mark existed are recorded on their first open.
       if (token) void rememberSignedIn();
       setHasSession(Boolean(token));

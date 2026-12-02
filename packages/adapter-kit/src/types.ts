@@ -335,6 +335,8 @@ export interface SandboxKindCapabilities {
   sizedUsage?: boolean;
   /** On the desktop app's own server, the person may give bots the host machine instead. */
   offersHostComputer?: boolean;
+  /** Deleting a computer's home is shown to leave nothing behind, so a strict login bot may use it. */
+  homeDeletionLeavesNothing?: boolean;
 }
 
 export interface SandboxCapabilities {

@@ -23,6 +23,7 @@ component ChatList
     reload: action
     openNew: action
     openNewGroup: action
+    openNewSpace: action
     chooseSpace: action
     pick: action
     appsRevision: number
@@ -70,7 +71,7 @@ component ChatList
           duplicate=duplicate, clear=clear, remove=remove, restore=restore, openHit=openHit)
       AppsEntry(signedIn=true, spaceId=inbox.spaceId, revision=appsRevision, compact=true, open=openApps)
       SpaceMenu(inbox=inbox, chooseSpace=chooseSpace)
-      CreateMenu(openNew=openNew, openNewGroup=openNewGroup)
+      CreateMenu(openNew=openNew, openNewGroup=openNewGroup, openNewSpace=openNewSpace)
 
 // The list as the first pane of a window. It runs to the top, beside the window's controls.
 component Sidebar
@@ -89,6 +90,7 @@ component Sidebar
     reload: action
     openNew: action
     openNewGroup: action
+    openNewSpace: action
     chooseSpace: action
     pick: action
     appsRevision: number
@@ -149,7 +151,7 @@ component Sidebar
           column flex=1 min-width=0 pointer-events="auto"
             AppsEntry(signedIn=true, spaceId=inbox.spaceId, revision=appsRevision, compact=false, open=openApps)
       SpaceMenu(inbox=inbox, chooseSpace=chooseSpace)
-      CreateMenu(openNew=openNew, openNewGroup=openNewGroup)
+      CreateMenu(openNew=openNew, openNewGroup=openNewGroup, openNewSpace=openNewSpace)
 
 component SearchField
   props
@@ -164,12 +166,15 @@ component CreateMenu
   props
     openNew: action
     openNewGroup: action
+    openNewSpace: action
   view
     column id="create-menu" popover="auto" role="menu" aria-label="New"
       button press=openNew popovertarget="create-menu" popovertargetaction="hide" testId="new-bot"
         text "New bot"
       button press=openNewGroup popovertarget="create-menu" popovertargetaction="hide" testId="new-group"
         text "New group chat"
+      button press=openNewSpace popovertarget="create-menu" popovertargetaction="hide" testId="new-space-menu"
+        text "New space"
 
 component SpaceMenu
   props

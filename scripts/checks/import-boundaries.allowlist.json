@@ -8,6 +8,8 @@
     "apps/api/src/auth/request-auth-queries.postgres.test.ts -> ../../../../packages/testkit/src/index.js",
     "apps/api/src/auth/user-device-pair-limit.postgres.test.ts -> ../../../../packages/testkit/src/index.js",
     "apps/api/src/auth/user-device-sessions.postgres.test.ts -> ../../../../packages/testkit/src/index.js",
+    "apps/api/src/bots/credential-providers.postgres.test.ts -> ../../../../packages/testkit/src/index.js",
+    "apps/api/src/bots/credential-providers.test.ts -> ../../../../packages/adapters/src/credential-providers/external-login-use.test-support.js",
     "apps/api/src/cli/secret-migration.test.ts -> ../../../../packages/adapters/src/secrets/secret-store-fake.js",
     "apps/api/src/computers/computer-provider-config.test.ts -> ../../../../packages/adapters/src/providers/computer/fake/fake-computer-settings.test-support.js",
     "apps/api/src/computers/home-retention.postgres.test.ts -> ../../../../packages/adapters/src/storage/object-storage.test-support.js",

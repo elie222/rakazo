@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import type { Row } from "./transfer-selection.js";
 import { parseRow, TransferError } from "./transfer-selection.js";
@@ -117,12 +116,27 @@ export type BundleRecord =
  * record; it fails before its last bytes when they do not match what the source sent.
  */
 export async function* readBundle(input: Readable): AsyncGenerator<BundleRecord> {
-  const reader = createInterface({ input, crlfDelay: Number.POSITIVE_INFINITY });
-  try {
-    yield* readRecords(reader[Symbol.asyncIterator]());
-  } finally {
-    reader.close();
+  yield* readRecords(splitLines(input)[Symbol.asyncIterator]());
+}
+
+/**
+ * The input's lines, ended by "\n" only. It takes one chunk at a time, so while a stored file
+ * uploads the input waits; readline would queue up to a thousand 1 MB chunk lines meanwhile.
+ */
+async function* splitLines(input: Readable): AsyncGenerator<string> {
+  let parts: Buffer[] = [];
+  for await (const chunk of input) {
+    const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string);
+    let start = 0;
+    for (let end = data.indexOf(10); end !== -1; end = data.indexOf(10, start)) {
+      parts.push(data.subarray(start, end));
+      yield Buffer.concat(parts).toString("utf8");
+      parts = [];
+      start = end + 1;
+    }
+    if (start < data.length) parts.push(data.subarray(start));
   }
+  if (parts.length) yield Buffer.concat(parts).toString("utf8");
 }
 
 async function* readRecords(lines: AsyncIterator<string>): AsyncGenerator<BundleRecord> {
