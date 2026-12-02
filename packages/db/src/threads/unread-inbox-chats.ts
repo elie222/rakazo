@@ -32,7 +32,9 @@ export function countUnreadInboxChats(
         AND t."externalConversationId" IS NULL
         AND (
           EXISTS (SELECT 1 FROM bots b WHERE b.id = t."botId"
-            AND b."spaceId" = t."spaceId" AND b."archivedAt" IS NULL)
+            AND b."spaceId" = t."spaceId" AND b."archivedAt" IS NULL
+            -- A hidden bot is left out of the inbox, so its unread chat doesn't count.
+            AND NOT b.hidden)
           OR EXISTS (SELECT 1 FROM chat_groups g WHERE g.id = t."groupId"
             AND g."spaceId" = t."spaceId" AND g."archivedAt" IS NULL
             AND (SELECT count(*) FROM chat_group_members gm JOIN bots b ON b.id = gm."botId"
