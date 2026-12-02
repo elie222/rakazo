@@ -506,6 +506,91 @@ describePostgres("bot sharing (PostgreSQL)", () => {
     ).rejects.toMatchObject({ kind: "CONFLICT" });
   });
 
+  it("refuses to widen a bot that updated another bot's ticket", async () => {
+    const editor = await runAsTenant(creator, () =>
+      createRepos(prisma).createBot(actorFor(creator), {
+        name: "Ticket editor",
+        description: "",
+        instructions: "",
+        notifyOnFinish: true,
+        computerMode: "dedicated",
+      }),
+    );
+    await setBotSharing(prisma, actorFor(creator), {
+      botId: editor.id,
+      mode: "selected",
+      memberIds: [chosen.userId],
+    });
+    await asSystem(prisma).message.create({
+      data: {
+        id: `bot-sharing-ticket-update-${suffix}`,
+        threadId: editor.threadId,
+        seq: 1,
+        role: "bot",
+        blocks: [{ kind: "text", text: "I updated the ticket." }],
+        toolHistory: JSON.stringify({
+          steps: [
+            {
+              tool: "ticket_update",
+              calls: [{ arguments: JSON.stringify({ id: "another-bot-ticket" }) }],
+            },
+          ],
+        }),
+        createdAt: new Date(),
+      },
+    });
+    await expect(
+      runAsTenant(creator, () =>
+        setBotSharing(prisma, actorFor(creator), {
+          botId: editor.id,
+          mode: "space",
+          memberIds: [],
+        }),
+      ),
+    ).rejects.toMatchObject({ kind: "CONFLICT" });
+  });
+
+  it("refuses to widen a bot whose tool calls were not kept", async () => {
+    const reader = await runAsTenant(creator, () =>
+      createRepos(prisma).createBot(actorFor(creator), {
+        name: "Unkept reader",
+        description: "",
+        instructions: "",
+        notifyOnFinish: true,
+        computerMode: "dedicated",
+      }),
+    );
+    await setBotSharing(prisma, actorFor(creator), {
+      botId: reader.id,
+      mode: "selected",
+      memberIds: [chosen.userId],
+    });
+    await asSystem(prisma).message.create({
+      data: {
+        id: `bot-sharing-unkept-${suffix}`,
+        threadId: reader.threadId,
+        seq: 1,
+        role: "bot",
+        blocks: [
+          {
+            kind: "steps",
+            steps: [{ label: "Read history", count: 1, outcomes: { succeeded: 1 } }],
+          },
+        ],
+        createdAt: new Date(),
+      },
+    });
+    await expect(
+      runAsTenant(creator, () =>
+        setBotSharing(prisma, actorFor(creator), {
+          botId: reader.id,
+          mode: "space",
+          memberIds: [],
+        }),
+      ),
+    ).rejects.toMatchObject({ kind: "CONFLICT" });
+  });
+
   it("shows a group holding a selected bot only to people who see all of its bots", async () => {
     const groupId = `bot-sharing-group-${suffix}`;
     await asSystem(prisma).chatGroup.create({

@@ -140,6 +140,7 @@ const CROSS_CHAT_READ_TOOLS = new Set([
   "read_history",
   "board_tickets",
   "ticket_get",
+  "ticket_update",
 ]);
 
 type ContentRange = { since?: Date; until?: Date };
@@ -164,7 +165,8 @@ function callArguments(raw: string | undefined): Record<string, unknown> | null 
 
 /** Whether a kept tool step could have read another chat, or a ticket filed on another bot. */
 function stepReadsOtherChat(step: unknown, botId: string): boolean {
-  if (!step || typeof step !== "object") return false;
+  // A step whose calls were not all kept cannot prove it stayed in this chat.
+  if (!step || typeof step !== "object") return true;
   const { tool, calls } = step as { tool?: unknown; calls?: unknown };
   if (typeof tool !== "string" || !CROSS_CHAT_READ_TOOLS.has(tool)) return false;
   // Without kept arguments, the call cannot prove it stayed in this chat.
@@ -185,7 +187,7 @@ function stepReadsOtherChat(step: unknown, botId: string): boolean {
       if (args.ownerBotId !== botId) return true;
       continue;
     }
-    // ticket_get can name any ticket this bot may read, including another bot's.
+    // ticket_get and ticket_update can name any ticket this bot may read, including another bot's.
     return true;
   }
   return false;
@@ -250,6 +252,7 @@ async function loadBotContent(
           : {}),
         OR: [
           { blocks: { array_contains: [{ kind: "bot_message_received" }] } },
+          { blocks: { array_contains: [{ kind: "steps" }] } },
           { toolHistory: { not: null } },
         ],
       },
@@ -265,7 +268,9 @@ async function loadBotContent(
   for (const message of messages) {
     const { blocks, intact } = readMessageBlocks(message);
     if (!intact) unreadable = true;
+    let stepCount = 0;
     for (const block of blocks) {
+      if (block.kind === "steps") stepCount += block.steps.length;
       if (block.kind !== "bot_message_received") continue;
       const parsed = MessageBlock.safeParse(block);
       if (!parsed.success || parsed.data.kind !== "bot_message_received") {
@@ -273,6 +278,12 @@ async function loadBotContent(
         continue;
       }
       if (parsed.data.fromBotId !== botId) sourceIds.add(parsed.data.fromBotId);
+    }
+    // A reply with steps but no kept calls, or with a history that lost some, cannot prove that
+    // none of those calls read another chat.
+    if (stepCount > 0 && !message.toolHistory) {
+      unreadable = true;
+      continue;
     }
     if (!message.toolHistory) continue;
     try {
@@ -282,6 +293,7 @@ async function loadBotContent(
         { table: "messages", column: "toolHistory", id: message.id },
         "reject",
       );
+      if (history.steps.length !== stepCount) unreadable = true;
       if (history.steps.some((step) => stepReadsOtherChat(step, botId))) readOtherChats = true;
     } catch {
       // An unreadable kept history cannot prove the bot stayed in its own chat.

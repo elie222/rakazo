@@ -468,7 +468,6 @@ export function createGroupRepos(prisma: PrismaClient) {
     ): Promise<{ group: Group; cancelledRunIds: string[]; computers: RunTeardownTarget[] }> {
       const updated = await prisma.$transaction(async (tx) => {
         await lockSpaceGroup(tx, actor, input.groupId, { viewerUserId: actor.userId });
-        const members = input.botIds ? await assertSpaceBots(tx, actor, input.botIds) : undefined;
         const current = await tx.chatGroup.findFirst({
           where: {
             id: input.groupId,
@@ -482,6 +481,15 @@ export function createGroupRepos(prisma: PrismaClient) {
         });
         if (!current?.thread) throw new IsolationError();
         await tx.$queryRaw`SELECT id FROM threads WHERE id = ${current.thread.id} FOR UPDATE`;
+        // Lock removed bots too: membersWidenGroup reads their sharing, and a concurrent narrowing
+        // must not commit between that read and deleting their membership.
+        const heldBotIds = [
+          ...new Set([...current.members.map((m) => m.botId), ...(input.botIds ?? [])]),
+        ].sort();
+        await tx.$queryRaw(
+          Prisma.sql`SELECT id FROM "bots" WHERE id IN (${Prisma.join(heldBotIds)}) ORDER BY id FOR NO KEY UPDATE`,
+        );
+        const members = input.botIds ? await assertSpaceBots(tx, actor, input.botIds) : undefined;
         if (input.expectedBotIds) {
           const expected = new Set(input.expectedBotIds);
           const active = current.members.filter((member) => member.bot.archivedAt === null);

@@ -45,13 +45,20 @@ function fixture(activeIds: string[]) {
     },
     chatGroupMember: { deleteMany: remove, createMany: create },
     message: { findMany: vi.fn(async () => []) },
+    run: { findMany: vi.fn(async () => []) },
     bot: { findMany: vi.fn().mockResolvedValue(owned) },
   };
   const prisma = {
     bot: { findMany: vi.fn().mockResolvedValue(owned) },
     $transaction: async (run: (client: typeof tx) => unknown) => run(tx),
   };
-  return { repos: createGroupRepos(prisma as unknown as PrismaClient), write, remove, create };
+  return {
+    repos: createGroupRepos(prisma as unknown as PrismaClient),
+    lock,
+    write,
+    remove,
+    create,
+  };
 }
 
 describe("membership replacement precondition", () => {
@@ -79,6 +86,17 @@ describe("membership replacement precondition", () => {
       }),
     ).rejects.toThrow("Group members changed");
     expect(f.remove).not.toHaveBeenCalled();
+  });
+
+  it("locks a removed bot before checking whether its removal widens the group", async () => {
+    const f = fixture(["a", "b", "other"]);
+    await f.repos.updateGroup(actor, {
+      groupId: "group-1",
+      botIds: ["a", "b", "c"],
+      expectedBotIds: ["a", "b", "other"],
+    });
+    const locked = f.lock.mock.calls.map((call) => JSON.stringify(call)).join("\n");
+    expect(locked).toContain("other");
   });
 
   it("accepts an unchanged set regardless of the client's member order", async () => {
