@@ -65,6 +65,7 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
   "request_takeover",
   "run_subagent",
   "schedule_list",
+  "subagent_status",
   "scratchpad_list",
   "search_history",
   "skill_read",

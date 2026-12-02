@@ -248,9 +248,9 @@ function modelTurnRequest(
           : disabledBuiltinTools,
       offeredFleetTools: offeredFleetTools(strategicBuiltins),
       followUpsOffered: followUpsOffered(strategicBuiltins, ownerStartedRun, run.trigger),
-      backgroundHelpersAllowed: backgroundHelpersAllowed({
-        trigger: run.trigger,
-      }),
+      backgroundHelpersAllowed:
+        backgroundHelpersAllowed({ trigger: run.trigger }) &&
+        (run.trigger === "routine" ? "routine" : true),
       userComputer,
     })
       .filter((instruction): instruction is string => Boolean(instruction))

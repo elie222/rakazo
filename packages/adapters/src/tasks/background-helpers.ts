@@ -4,6 +4,7 @@ import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
   HELPER_RESULT_TRIGGER,
+  helperCardState,
   isApprovalAskBlock,
   isConversationalRun,
   STOPPED_HELPER_RESULT,
@@ -35,6 +36,7 @@ import {
 } from "../runtime/pi/tools/pi-runtime-subagent.js";
 import {
   backgroundHelperLimitNote,
+  duplicateAssignmentNote,
   HELPER_MODEL_DECLINED,
   helperPrompt,
   resultPrompt,
@@ -51,9 +53,87 @@ type HelperDeps = Pick<ExecutorDeps, "prisma"> & {
 };
 type HelperBlock = Extract<MessageBlock, { kind: "subagent" }>;
 
-/** Delegation has one behavior in every conversation, without recursive result chains. */
+/**
+ * Delegation has one behavior in every conversation, without recursive result chains. A routine
+ * run may delegate too, so a schedule can keep long work moving with nobody in the chat; its
+ * helpers run as the routine's owner under the same approval rules, and later runs of the routine
+ * follow them with subagent_status instead of a result turn.
+ */
 export function backgroundHelpersAllowed(turn: { trigger: string }): boolean {
-  return turn.trigger !== HELPER_RESULT_TRIGGER && isConversationalRun(turn.trigger);
+  return (
+    turn.trigger === "routine" ||
+    (turn.trigger !== HELPER_RESULT_TRIGGER && isConversationalRun(turn.trigger))
+  );
+}
+
+const ASSIGNMENT_KEY_MAX = 120;
+const ASSIGNMENT_NONCE = "background-helper:assignment:";
+
+/**
+ * Every attempt at one assignment in one chat shares this nonce prefix and the attempt number ends
+ * it. The key is encoded, so "a" never matches the attempts of "a:b".
+ */
+function assignmentNoncePrefix(threadId: string, key: string): string {
+  return `${ASSIGNMENT_NONCE}${threadId}:${encodeURIComponent(key)}:`;
+}
+
+/** The assignment key and attempt a helper was started with, if it had a key. */
+function assignmentOf(clientNonce: string | null, threadId: string) {
+  const prefix = `${ASSIGNMENT_NONCE}${threadId}:`;
+  if (!clientNonce?.startsWith(prefix)) return undefined;
+  const rest = clientNonce.slice(prefix.length);
+  const split = rest.lastIndexOf(":");
+  try {
+    return {
+      key: decodeURIComponent(rest.slice(0, split)),
+      attempt: Number(rest.slice(split + 1)),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+/** What a later run can tell about a helper: queued, working, waiting on a person, or ended. */
+export type HelperState =
+  | "accepted"
+  | "running"
+  | "resuming"
+  | "unknown"
+  | "waiting_on_user"
+  | "finished"
+  | "failed"
+  | "stopped";
+
+/**
+ * accepted: queued and never started. running: a worker holds a live lease. resuming: it started,
+ * was handed back, and is queued to continue. unknown: its worker stopped renewing the lease, so
+ * whether it is still working cannot be told until recovery claims it again.
+ */
+export function helperState(
+  run: {
+    status: string;
+    startedAt: Date | null;
+    leaseExpiresAt: Date | null;
+  },
+  card: { status: string; result?: string } | undefined,
+  now: Date,
+): HelperState {
+  switch (run.status) {
+    case "queued":
+      return run.startedAt ? "resuming" : "accepted";
+    case "leased":
+    case "running":
+      return run.leaseExpiresAt && run.leaseExpiresAt > now ? "running" : "unknown";
+    case "waiting_input":
+    case "waiting_takeover":
+      return "waiting_on_user";
+    case "completed":
+      return "finished";
+    case "cancelled":
+      return "stopped";
+    default:
+      return card && helperCardState(card).stopped ? "stopped" : "failed";
+  }
 }
 
 /** A catalog provider id, including the stored Azure alias. Display labels are not ids. */
@@ -106,10 +186,15 @@ export async function startBackgroundHelper(
     modelId: string;
     executionId: string;
     effectKey: string;
+    /** A stable assignment id: only after its latest helper failed does another one start. */
+    key?: string;
   },
 ) {
   const { deps, run, runId, bot, thread } = ctx;
-  if (!backgroundHelpersAllowed(run)) {
+  // A routine has only the tools it was offered: a routine on its owner's computer gets none of these.
+  const offered =
+    run.trigger !== "routine" || ctx.tools.builtins.some((tool) => tool.name === "run_subagent");
+  if (!backgroundHelpersAllowed(run) || !offered) {
     return {
       error: SUBAGENT_DELEGATION_UNAVAILABLE,
     };
@@ -126,8 +211,15 @@ export async function startBackgroundHelper(
     modelProvider = resolved.provider;
     modelId = resolved.model;
   }
-  const clientNonce = `background-helper:${input.effectKey}`;
-  const started = { ok: true as const, name: input.name, note: startedNote(input.name) };
+  const key = input.key?.trim().slice(0, ASSIGNMENT_KEY_MAX) || undefined;
+  const keyPrefix = key ? assignmentNoncePrefix(thread.id, key) : undefined;
+  const started = (id: string) => ({
+    ok: true as const,
+    id,
+    name: input.name,
+    ...(key ? { key } : {}),
+    note: startedNote(input.name),
+  });
   const card: HelperBlock = {
     kind: "subagent",
     agentId: input.executionId,
@@ -143,10 +235,31 @@ export async function startBackgroundHelper(
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${thread.id} FOR UPDATE`;
     // The cap belongs to the bot, including starts in different conversations.
     await tx.$queryRaw`SELECT id FROM bots WHERE id = ${bot.id} FOR UPDATE`;
-    if (
-      await tx.run.findFirst({ where: { spaceId: run.spaceId, clientNonce }, select: { id: true } })
-    )
-      return null;
+    let clientNonce = `background-helper:${input.effectKey}`;
+    const replayed = await tx.run.findFirst({
+      where: { spaceId: run.spaceId, clientNonce },
+      select: { id: true },
+    });
+    if (replayed) return { kind: "replayed" as const, id: replayed.id };
+    if (keyPrefix) {
+      // Every start in this chat holds its lock, so two runs cannot both find no earlier attempt.
+      const earlier = await tx.run.findMany({
+        where: {
+          spaceId: run.spaceId,
+          botId: bot.id,
+          trigger: BACKGROUND_HELPER_TRIGGER,
+          clientNonce: { startsWith: keyPrefix },
+        },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, status: true, startedAt: true, leaseExpiresAt: true },
+      });
+      const latest = earlier[0];
+      // Only a failed attempt is started again. A stopped one stays stopped: a person stopped it,
+      // and a schedule must not undo that. Anything else is this assignment, still out or done.
+      if (latest && latest.status !== "failed")
+        return { kind: "duplicate" as const, helper: latest };
+      clientNonce = `${keyPrefix}${earlier.length + 1}`;
+    }
     const running = await tx.run.count({
       where: {
         botId: bot.id,
@@ -235,17 +348,28 @@ export async function startBackgroundHelper(
         payload: { messageId: input.id, role: "user", blocks: attachments },
       });
     }
-    return { eventSeq: event.seq, helperRunId: helperRun.id };
+    return { kind: "started" as const, eventSeq: event.seq, helperRunId: helperRun.id };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if (committed === "full") {
     return {
       error: backgroundHelperLimitNote(MAX_PARALLEL_SUBAGENTS),
     };
   }
-  if (!committed) return started;
+  if (committed.kind === "replayed") return started(committed.id);
+  if (committed.kind === "duplicate") {
+    const state = helperState(committed.helper, undefined, new Date());
+    return {
+      ok: true as const,
+      id: committed.helper.id,
+      key,
+      state,
+      duplicate: true,
+      note: duplicateAssignmentNote(key ?? "", state),
+    };
+  }
   await deps.events.notify(thread.id, committed.eventSeq);
   await wakeRun(deps.jobs, committed.helperRunId);
-  return started;
+  return started(committed.helperRunId);
 }
 
 /**
@@ -371,6 +495,19 @@ export async function returnHelperOutcome(
       }),
     ]);
     if (!member || !bot) return { threadId: card.threadId, eventSeq: event.seq };
+    // A routine's helpers report to its later runs, which read them with subagent_status. A
+    // result turn here would race those runs to the same follow-up work.
+    const helperRow = await tx.run.findFirst({
+      where: { id: run.id },
+      select: { delegatedFromRunId: true },
+    });
+    const origin = helperRow?.delegatedFromRunId
+      ? await tx.run.findFirst({
+          where: { id: helperRow.delegatedFromRunId },
+          select: { trigger: true },
+        })
+      : null;
+    if (origin?.trigger === "routine") return { threadId: card.threadId, eventSeq: event.seq };
     const task = await tx.task.create({
       data: {
         spaceId: run.spaceId,
@@ -428,4 +565,77 @@ export async function returnHelperOutcome(
   if (!committed) return;
   await deps.events.notify(committed.threadId, committed.eventSeq);
   if (committed.wakeRunId && deps.jobs) await wakeRun(deps.jobs, committed.wakeRunId);
+}
+
+const STATUS_LIST_LIMIT = 20;
+const LISTED_RESULT_LIMIT = 600;
+
+/**
+ * This bot's helpers started from this chat, newest first: what each one is doing now and, once it
+ * ended, its result. Narrowed by id or key, it returns that helper's attempts with the full result.
+ */
+export async function listBackgroundHelpers(
+  ctx: Pick<RunContext, "deps" | "run" | "bot" | "thread">,
+  input: { id?: string; key?: string },
+) {
+  const { deps, run, bot, thread } = ctx;
+  const key = input.key?.trim().slice(0, ASSIGNMENT_KEY_MAX) || undefined;
+  const id = input.id?.trim() || undefined;
+  const helpers = await deps.prisma.run.findMany({
+    where: {
+      spaceId: run.spaceId,
+      botId: bot.id,
+      userId: run.userId,
+      trigger: BACKGROUND_HELPER_TRIGGER,
+      sourceMessage: { threadId: thread.id },
+      ...(id ? { id } : {}),
+      ...(key ? { clientNonce: { startsWith: assignmentNoncePrefix(thread.id, key) } } : {}),
+    },
+    orderBy: { createdAt: "desc" },
+    take: STATUS_LIST_LIMIT,
+    select: {
+      id: true,
+      status: true,
+      clientNonce: true,
+      createdAt: true,
+      startedAt: true,
+      completedAt: true,
+      leaseExpiresAt: true,
+      sourceMessage: { select: { id: true, blocks: true } },
+      _count: { select: { attempts: true } },
+    },
+  });
+  const now = new Date();
+  const narrowed = Boolean(id || key);
+  return {
+    ok: true as const,
+    subagents: helpers.map((helper) => {
+      const card = helper.sourceMessage
+        ? storedMessageBlocks(helper.sourceMessage).find(
+            (block): block is HelperBlock => block.kind === "subagent",
+          )
+        : undefined;
+      const state = helperState(helper, card, now);
+      const ended = state === "finished" || state === "failed";
+      const result = ended && card?.result ? card.result : undefined;
+      const assignment = assignmentOf(helper.clientNonce, thread.id);
+      return {
+        id: helper.id,
+        name: card?.name ?? "helper",
+        ...(assignment ? { key: assignment.key, assignmentAttempt: assignment.attempt } : {}),
+        state,
+        acceptedAt: helper.createdAt.toISOString(),
+        ...(helper.startedAt ? { startedAt: helper.startedAt.toISOString() } : {}),
+        ...(helper.completedAt ? { endedAt: helper.completedAt.toISOString() } : {}),
+        // More than one: a worker stopped and this helper was picked up again.
+        workerAttempts: helper._count.attempts,
+        ...(ended && !result ? { result: "not returned yet" } : {}),
+        ...(result
+          ? {
+              result: narrowed ? result : helperResultText(result, undefined, LISTED_RESULT_LIMIT),
+            }
+          : {}),
+      };
+    }),
+  };
 }

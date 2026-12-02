@@ -46,6 +46,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "search_history",
   "request_takeover",
   "run_subagent",
+  "subagent_status",
   "task_catalog",
   "recall_memory",
   "reflect_memory",
@@ -113,6 +114,7 @@ const BACKGROUND_DROPPED_TOOL_NAMES: ReadonlySet<string> = new Set([
 /** Delegation stays one level deep; account settings and direct replies remain the parent's. */
 export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "run_subagent",
+  "subagent_status",
   "spawn_bot",
   "message_user",
   "call_user",

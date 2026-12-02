@@ -20,7 +20,7 @@ import {
   resolveBotWorkspacePath,
 } from "../../computers/screens/computer-support.js";
 import { messageBot, unresolvedBotError } from "../../messaging/bot-messages.js";
-import { startBackgroundHelper } from "../../tasks/background-helpers.js";
+import { listBackgroundHelpers, startBackgroundHelper } from "../../tasks/background-helpers.js";
 import type { RunContext } from "../assembly/run-context.js";
 import {
   canPostLongTaskHeadsUp,
@@ -274,6 +274,16 @@ export const messagingTools: ToolHandlers = {
         modelId: String(args.model_id ?? "").trim(),
         executionId: call.executionId,
         effectKey: call.effectKey,
+        key: String(args.key ?? "").trim(),
+      }),
+    );
+  },
+  async subagent_status(ctx, call) {
+    const { args } = call;
+    return call.finish(
+      await listBackgroundHelpers(ctx, {
+        id: String(args.id ?? "").trim(),
+        key: String(args.key ?? "").trim(),
       }),
     );
   },

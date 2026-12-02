@@ -33,6 +33,10 @@ export function startedNote(name: string) {
   return `Subagent "${name}" started. Its result returns later. End your turn when nothing else needs doing; wait for the results before giving a final answer, without blocking new conversation.`;
 }
 
+export function duplicateAssignmentNote(key: string, state: string): string {
+  return `A subagent already has assignment "${key}" (${state}); no second one started. Check it with subagent_status. Only a failed assignment starts again; a stopped one was stopped by a person.`;
+}
+
 export const SUBAGENT_DELEGATION_UNAVAILABLE =
   "This run cannot delegate further. Complete the work yourself.";
 

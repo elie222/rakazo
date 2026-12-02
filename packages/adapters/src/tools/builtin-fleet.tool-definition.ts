@@ -133,9 +133,27 @@ export const fleetTools: ConnectorTool[] = [
           type: "string",
           description: "Model id or provider/id. Set together with model_provider.",
         },
+        key: {
+          type: "string",
+          description:
+            "Optional stable assignment id. Only after its latest subagent failed does another start.",
+        },
       },
       required: ["name", "task"],
     },
+  },
+  {
+    name: "subagent_status",
+    description:
+      "List the subagents you started in this chat, newest first: accepted (queued, not started), running, resuming, unknown (its worker stopped responding; it is picked up again), waiting_on_user, finished, failed or stopped, with the result once it ended. Pass id or key for one assignment and its full result.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Subagent id from run_subagent." },
+        key: { type: "string", description: "Assignment key given to run_subagent." },
+      },
+    },
+    readOnly: true,
   },
   {
     name: "create_space",
