@@ -95,7 +95,11 @@ export const PUBLIC_API_OPENAPI = {
         summary: "Send the last user message to a bot and return its reply",
         description:
           "`model` is a bot's id or exact name. Streams server-sent chunks when `stream` is true. The `x-rakazo-task-id` header names the task the turn runs as.",
-        requestBody: { required: true, content: json("ChatCompletionRequest") },
+        requestBody: {
+          required: true,
+          description: "The last message must be a `user` message with text: it is the one sent.",
+          content: json("ChatCompletionRequest"),
+        },
         responses: {
           "200": {
             description: "The bot's reply",
