@@ -187,7 +187,12 @@ async function inheritedBotSharing(
   tx: Prisma.TransactionClient,
   spaceId: string,
   botId: string,
-): Promise<{ access: "space" | "selected"; memberUserIds: string[] }> {
+): Promise<{
+  access: "space" | "selected";
+  memberUserIds: string[];
+  instructionsAuthorBotId: string;
+  instructionHistory: Prisma.InputJsonValue;
+}> {
   const locked = await tx.$queryRaw<Array<{ id: string }>>`
     SELECT id FROM bots WHERE id = ${botId} AND "spaceId" = ${spaceId} FOR SHARE`;
   if (!locked.length) throw new IsolationError();
@@ -197,13 +202,22 @@ async function inheritedBotSharing(
       access: true,
       userId: true,
       members: { select: { userId: true } },
+      // A copy carries the source's instructions, so widening it needs the source's creator.
+      instructionHistory: true,
     },
   });
-  if (parent.access !== "selected") return { access: "space", memberUserIds: [] };
+  const copied = {
+    // The immediate source stays a source even when another bot wrote its instructions; the
+    // copied history keeps that author as a source too.
+    instructionsAuthorBotId: botId,
+    instructionHistory: parent.instructionHistory as Prisma.InputJsonValue,
+  };
+  if (parent.access !== "selected") return { access: "space", memberUserIds: [], ...copied };
   // The source's creator sees it even without a member row, so the copy lists them too.
   return {
     access: "selected",
     memberUserIds: [...new Set([parent.userId, ...parent.members.map((member) => member.userId)])],
+    ...copied,
   };
 }
 
@@ -623,6 +637,8 @@ export function createRepos(
               name: displayName(input.name, ""),
               description: input.description,
               instructions: input.instructions,
+              instructionsAuthorBotId: inherited?.instructionsAuthorBotId,
+              instructionHistory: inherited?.instructionHistory,
               notifyOnFinish: input.notifyOnFinish,
               dailyCheckIns: input.dailyCheckIns,
               fleetManagement: input.fleetManagement,

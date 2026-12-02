@@ -397,6 +397,42 @@ describePostgres("bot sharing (PostgreSQL)", () => {
     ).rejects.toMatchObject({ kind: "CONFLICT" });
   });
 
+  it("refuses to widen a copy past the bot it copied", async () => {
+    const source = await runAsTenant(creator, () =>
+      createRepos(prisma).createBot(actorFor(creator), {
+        name: "Copied instructions",
+        description: "",
+        instructions: "Keep the source's private playbook.",
+        notifyOnFinish: true,
+        computerMode: "dedicated",
+      }),
+    );
+    await setBotSharing(prisma, actorFor(creator), {
+      botId: source.id,
+      mode: "selected",
+      memberIds: [chosen.userId],
+    });
+    const copy = await runAsTenant(chosen, () =>
+      createRepos(prisma).createBot(actorFor(chosen), {
+        name: "Copy of the playbook",
+        description: "",
+        instructions: source.instructions,
+        notifyOnFinish: true,
+        computerMode: "dedicated",
+        inheritSharingFrom: source.id,
+      }),
+    );
+    await expect(
+      runAsTenant(chosen, () =>
+        setBotSharing(prisma, actorFor(chosen), {
+          botId: copy.id,
+          mode: "space",
+          memberIds: [],
+        }),
+      ),
+    ).rejects.toMatchObject({ kind: "CONFLICT" });
+  });
+
   it("refuses to widen a spawned bot past the parent prompt's creator", async () => {
     const parent = await runAsTenant(other, () =>
       createRepos(prisma).createBot(actorFor(other), {
