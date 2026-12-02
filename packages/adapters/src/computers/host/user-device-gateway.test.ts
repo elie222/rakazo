@@ -9,6 +9,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
+import { routeSourceAddress } from "../../devices/transport/desktop-forwarding.js";
 import type { HostComputerRequest } from "./host-computer-protocol.js";
 import type { UserDeviceSocket } from "./user-device-gateway.js";
 import {
@@ -238,10 +239,40 @@ describe("device tokens", () => {
     expect(validUserDeviceForwardSecret(secret, secret)).toBe(false);
   });
 
-  it("advertises a bound host as is and a wildcard host by its network address", () => {
-    expect(userDeviceInternalAddress("127.0.0.1", 3100)).toBe("http://127.0.0.1:3100");
-    expect(userDeviceInternalAddress("::1", 3100)).toBe("http://[::1]:3100");
-    expect(userDeviceInternalAddress("0.0.0.0", 3100)).toMatch(/^http:\/\/.+:3100$/);
+  it("advertises a bound host as is and a wildcard host by its network address", async () => {
+    const databaseUrl = "postgres://rakazo@127.0.0.1:5432/rakazo";
+    await expect(
+      userDeviceInternalAddress({ apiHost: "127.0.0.1", port: 3100, databaseUrl }),
+    ).resolves.toBe("http://127.0.0.1:3100");
+    await expect(
+      userDeviceInternalAddress({ apiHost: "::1", port: 3100, databaseUrl }),
+    ).resolves.toBe("http://[::1]:3100");
+    await expect(
+      userDeviceInternalAddress({ apiHost: "0.0.0.0", port: 3100, databaseUrl }),
+    ).resolves.toMatch(/^http:\/\/.+:3100$/);
+  });
+
+  it("advertises a wildcard host on the network it reaches the database through", async () => {
+    const nic = (address: string) => ({
+      address,
+      netmask: "255.255.0.0",
+      family: "IPv4" as const,
+      mac: "02:42:ac:00:00:01",
+      internal: false,
+      cidr: `${address}/16`,
+    });
+    const address = await userDeviceInternalAddress(
+      { apiHost: "0.0.0.0", port: 3100, databaseUrl: "postgres://rakazo@postgres:5432/rakazo" },
+      {
+        interfaces: () => ({ eth0: [nic("172.20.0.2")], eth1: [nic("172.18.0.3")] }),
+        sourceAddress: async (host) => (host === "postgres" ? "172.18.0.3" : undefined),
+      },
+    );
+    expect(address).toBe("http://172.18.0.3:3100");
+  });
+
+  it("finds the local address routed to a host", async () => {
+    await expect(routeSourceAddress("127.0.0.1")).resolves.toBe("127.0.0.1");
   });
 });
 
