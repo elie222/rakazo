@@ -36,6 +36,8 @@ export type SkippedTable = {
   /** Rows of the moving Spaces or members left behind, counted for the report. */
   count?: string;
   leaves?: string;
+  /** Created only on some installs, so a database without it is fine. */
+  optional?: true;
 };
 
 export type TablePlan = CopiedTable | SkippedTable;
@@ -327,6 +329,8 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   integration_provider_configs: { skip: INSTALL },
   plugin_submissions: { skip: INSTALL },
   _prisma_migrations: { skip: INSTALL },
+  // Made by the migration runner only once it holds back a deferred migration.
+  _deferred_migrations: { skip: INSTALL, optional: true },
 };
 
 /** Tables that moving rows point at; their rows are read last, with `$4` the ids pointed at. */

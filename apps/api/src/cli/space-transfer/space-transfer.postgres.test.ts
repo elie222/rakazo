@@ -181,6 +181,10 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
     sourcePool = createPool(ownerUrl!);
     destinationPool = createPool(destinationOwnerUrl);
     destination = createDb(destinationRuntimeUrl, { keyProvider: destinationProvider });
+    // Like prod: a source that once held back a deferred migration, and a destination that never did.
+    await sourcePool.query(
+      'CREATE TABLE IF NOT EXISTS "_deferred_migrations" (name TEXT PRIMARY KEY, seen_at TIMESTAMPTZ NOT NULL DEFAULT now())',
+    );
     await seed(asSystem(legacy.prisma), asSystem(managed.prisma));
     bundle = await exportBundle();
     end = JSON.parse(bundle.toString("utf8").trimEnd().split("\n").at(-1)!) as BundleEnd;

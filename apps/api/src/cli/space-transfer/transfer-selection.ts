@@ -108,7 +108,9 @@ export async function readCatalog(client: PoolClient): Promise<Catalog> {
     throw new TransferError(
       `No transfer plan for ${unplanned.join(", ")}: add each to apps/api/src/cli/space-transfer/transfer-tables.ts`,
     );
-  const missing = Object.keys(TABLE_PLANS).filter((name) => !tables.has(name));
+  const missing = Object.entries(TABLE_PLANS)
+    .filter(([name, plan]) => !tables.has(name) && !(isSkipped(plan) && plan.optional))
+    .map(([name]) => name);
   if (missing.length)
     throw new TransferError(`Planned tables missing from the database: ${missing.join(", ")}`);
   for (const [name, table] of tables)
