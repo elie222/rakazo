@@ -5,6 +5,7 @@ import {
   isVoiceAccountErrorCode,
   MCP_OAUTH_CLIENT_REQUIRED,
   NO_PASSKEY,
+  NO_TRUSTED_PASSKEY,
   PAYMENT_PASSKEY_REQUIRED,
 } from "@rakazo/contracts";
 import type { CredentialField } from "@rakazo/core";
@@ -39,6 +40,8 @@ export function errorText(error: unknown, fallback = t`Something went wrong. Try
   if (errorCode(error) === PAYMENT_PASSKEY_REQUIRED)
     return t`Confirm this payment with your passkey.`;
   if (errorCode(error) === NO_PASSKEY) return t`Add a passkey to your account first.`;
+  if (errorCode(error) === NO_TRUSTED_PASSKEY)
+    return t`Use a passkey you had when you turned this on.`;
   return (
     voiceAccountErrorText(error) ??
     userErrorMessage(error, { fallback, offline: t`Could not reach the server` })

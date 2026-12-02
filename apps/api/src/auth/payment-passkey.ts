@@ -1,5 +1,6 @@
 import type { Auth } from "@rakazo/auth";
 import type { PasskeyAssertion } from "@rakazo/contracts";
+import { NO_PASSKEY, NO_TRUSTED_PASSKEY } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { paymentPasskeySince } from "@rakazo/db";
@@ -25,17 +26,23 @@ async function trustedSince(
   return paymentPasskeySince(prisma, userId);
 }
 
-/** A passkey request for `purpose`, or null when the user has no passkey that may answer it. */
+/** A passkey request for `purpose`. Refused when the user has no passkey that may answer it. */
 export async function paymentPasskeyRequest(
   deps: { prisma: Pick<PrismaClient, "user">; auth: Pick<Auth, "paymentPasskeyOptions"> },
   userId: string,
   purpose: PaymentPasskeyPurpose,
 ) {
-  return deps.auth.paymentPasskeyOptions(
-    userId,
-    purposeKey(purpose),
-    await trustedSince(deps.prisma, userId, purpose),
-  );
+  const since = await trustedSince(deps.prisma, userId, purpose);
+  const options = await deps.auth.paymentPasskeyOptions(userId, purposeKey(purpose), since);
+  if (options) return options;
+  // Adding a passkey cannot help once the setting is on: only the ones it was turned on with count.
+  if (since)
+    throw new ClientError(
+      "BAD_REQUEST",
+      "Use a passkey you had when you turned this on.",
+      NO_TRUSTED_PASSKEY,
+    );
+  throw new ClientError("BAD_REQUEST", "Add a passkey first.", NO_PASSKEY);
 }
 
 /** Refuses unless the assertion is a passkey that may answer, for a request made for `purpose`. */

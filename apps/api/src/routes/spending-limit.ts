@@ -1,4 +1,3 @@
-import { NO_PASSKEY } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { recentPayments, savePaymentPasskey, saveSpendingLimit, spendingStatus } from "@rakazo/db";
 import { paymentPasskeyRequest, requirePaymentPasskey } from "../auth/payment-passkey.js";
@@ -31,9 +30,7 @@ export function spendingLimitRoutes(ctx: RouterContext) {
           });
           if (!pending) throw new ClientError("NOT_FOUND", "This card is no longer waiting.");
         }
-        const options = await paymentPasskeyRequest(deps, userId, input);
-        if (!options) throw new ClientError("BAD_REQUEST", "Add a passkey first.", NO_PASSKEY);
-        return options;
+        return paymentPasskeyRequest(deps, userId, input);
       }),
       set: authed.paymentPasskey.set.handler(async ({ context, input }) => {
         const { userId } = context.actor;

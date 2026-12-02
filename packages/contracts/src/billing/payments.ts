@@ -172,6 +172,8 @@ export const PURCHASE_CHECKED_TOOLS: ReadonlySet<string> = new Set(["browser_act
 export const PAYMENT_PASSKEY_REQUIRED = "PAYMENT_PASSKEY_REQUIRED";
 /** What a passkey request is refused with while the account has no passkey. */
 export const NO_PASSKEY = "NO_PASSKEY";
+/** What it is refused with when every passkey the account has was added after turning it on. */
+export const NO_TRUSTED_PASSKEY = "NO_TRUSTED_PASSKEY";
 
 /** A request for one of the user's passkeys, as WebAuthn and the native passkey APIs take it. */
 export const PasskeyRequestOptionsSchema = z.object({

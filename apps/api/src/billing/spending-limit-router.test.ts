@@ -213,6 +213,11 @@ describe("paymentPasskey routes", () => {
       challenge: "challenge-setting:off",
     });
     expect(auth.paymentPasskeyOptions).toHaveBeenLastCalledWith("user-1", "setting:off", since);
+    // Every passkey is newer than the setting: adding another would not help.
+    auth.paymentPasskeyOptions.mockResolvedValueOnce(null as never);
+    expect((await call("paymentPasskey/options", { on: false })).body.json).toMatchObject({
+      code: "NO_TRUSTED_PASSKEY",
+    });
     auth.paymentPasskeyOptions.mockResolvedValueOnce(null as never);
     expect((await call("paymentPasskey/options", { on: true })).body.json).toMatchObject({
       code: "NO_PASSKEY",
