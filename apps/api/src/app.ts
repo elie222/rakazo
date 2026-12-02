@@ -451,7 +451,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     meetingCalendar,
   };
   const userDeviceSecret = userDeviceForwardSecret(env.encryptionKey);
-  const address = env.userDeviceForwardOrigin ?? userDeviceInternalAddress(env.apiHost, env.port);
+  const address = await userDeviceInternalAddress(env);
   const userDeviceHub = env.userDevicesEnabled ? new UserDeviceHub({ prisma, address }) : undefined;
   const userDevices = userDeviceHub
     ? new UserDevices({ prisma, forwardSecret: userDeviceSecret, hub: userDeviceHub })
