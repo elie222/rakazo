@@ -490,6 +490,7 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
         homeStorageId: storageId,
         homeStorageKey: "sealed-home-key",
         homeStorageRevision: "2",
+        screenUrl: "https://screen.example.test/vm-1",
       },
     });
     seeded.homeKeys = [`homes/${storageId}/1`, `homes/${storageId}/2`];
@@ -583,7 +584,7 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
         );
         const { rows } = await practicePool.query(
           `SELECT (SELECT count(*)::int FROM spaces WHERE id = ANY($1) AND "pausedAt" IS NULL) AS running,
-                  (SELECT count(*)::int FROM computers WHERE "spaceId" = ANY($1) AND "providerRef" IS NOT NULL) AS attached`,
+                  (SELECT count(*)::int FROM computers WHERE "spaceId" = ANY($1) AND ("providerRef" IS NOT NULL OR "screenUrl" IS NOT NULL)) AS attached`,
           [[seeded.team, seeded.defaultSpace]],
         );
         expect(rows[0]).toEqual({ running: 0, attached: 0 });

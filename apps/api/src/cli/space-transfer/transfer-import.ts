@@ -140,7 +140,8 @@ export async function importBundle(input: {
       await client.query(
         `UPDATE computers SET "providerRef" = NULL, state = 'stopped', "controlHolder" = 'none',
            "controlLeaseId" = NULL, "controlLeaseExpiresAt" = NULL, "controlBotId" = NULL,
-           "controlUserId" = NULL
+           "controlUserId" = NULL, "screenUrl" = NULL, "runningSince" = NULL,
+           "runningSize" = NULL, "runningSizeSince" = NULL
          WHERE "spaceId" = ANY($1)`,
         [landed],
       );
