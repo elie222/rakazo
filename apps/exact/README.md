@@ -9,7 +9,11 @@ the other clients.
 This is a first version. It covers the core: sign in to a server (or create an account there, or
 ask for a password reset email), the chats of a Space, a chat's
 transcript kept current by the live event stream, sending a message (typing `@` names a bot, and each chat keeps its own unsent draft), stopping a run, creating a
-bot or a group chat, connecting and disconnecting apps, switching Space and signing out. The chat list shows pinned
+bot or a group chat, connecting and disconnecting apps, switching Space and signing out. Settings
+list every Space and make a new private one (also from the add menu); a Space's own settings rename
+it, invite people by email or link, add and remove members, leave it, choose which account settings
+it customizes, and delete it. The Organization section renames the organization, invites people,
+makes them admins or members, removes them, cancels invitations, deletes it, and makes a new one. The chat list shows pinned
 chats, sections (which fold, and are made, renamed and deleted there), snoozed and archived chats
 as the web's does. A chat's menu pins it, moves it to a section, marks it read or unread, snoozes,
 duplicates, clears, archives or deletes it, and an iPhone row swipes to read, archive or pin;
@@ -30,7 +34,7 @@ schedules and other triggers, model and thinking, Run now, Make a copy and its r
 | Path                | What lives there                                                                                                                                                                                                                                                                                                                     |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `app.contract`      | The navigation shell: the routes, who is signed in, the chat list's data and the chat a window shows. Exact requires the routes, and everything that navigates, in this file.                                                                                                                                                        |
-| `src/<feature>/`    | Screens, written in Contract, one folder per feature: `auth`, `inbox`, `thread`, `panel`, `routines`, `apps`, `bots`, `groups`, `settings`.                                                                                                                                                                                          |
+| `src/<feature>/`    | Screens, written in Contract, one folder per feature: `auth`, `inbox`, `thread`, `panel`, `routines`, `apps`, `bots`, `groups`, `spaces`, `organizations`, `settings`.                                                                                                                                                               |
 | `src/ui/`           | The component library, one component per job: `avatar` (the drawn bot face), `buttons`, `fields`, `settings` (the cards settings are built from), `sheet` (a sheet's size) and `icons` (generated: the icons Exact's symbols lack, drawn from Lucide). Screens compose these with the platform's own bars, sheets, lists and alerts. |
 | `app.ts`            | The data module's entry. It only re-exports from `logic/`.                                                                                                                                                                                                                                                                           |
 | `logic/<feature>/`  | The data module, in TypeScript, with the same feature folders as `src/`. `api/` is the transport (RPC calls, auth routes, live streams) and `common/` holds what more than one feature uses.                                                                                                                                         |
@@ -59,14 +63,16 @@ schedules and other triggers, model and thinking, Run now, Make a copy and its r
 
 ## Shared code
 
-The app shares server address validation, a bot's email address names, a group's member limits and default name, and types from `@rakazo/contracts` and ten entries of
+The app shares server address validation, a bot's email address names, a group's member limits and default name, and types from `@rakazo/contracts` and eleven entries of
 `@rakazo/core`, so it behaves as the other clients do: `live-thread` folds thread events, `thread-cards` reads questions (and what answers them), tool work,
 files and failed runs, what a message offers (copy, reply, reactions), who a reply names, a chat's preview line and the bots a message names, `avatar-art` draws bot avatars, group avatars and chat colours,
 `app-catalog` orders the app catalog and tells what is connected, `routine-presets` holds the
 routine schedule presets, drafts, copies and run history the web's editor uses, `bot-sections` groups the chat list into pinned
 chats and sections, `chat-snooze` says when a snoozed chat wakes and offers the snooze presets,
 `signup-policy` tells a sign-up that waits for its email to be confirmed, and `bot-model` with
-`model-providers` tells what models a bot can switch to and how a picker groups them.
+`model-providers` tells what models a bot can switch to and how a picker groups them, and
+`organizations` says who may manage or delete an organization and who an address typed into a
+Space's invite belongs to.
 
 Exact reads a package's types only from `.d.ts` files, and those packages export source.
 `bun run shared` compiles what the app uses into `shared/`. Run it after changing either package.
