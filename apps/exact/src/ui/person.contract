@@ -34,9 +34,10 @@ component RowMenuButton
     menu: string
     label: string
     press: action
+    enabled: bool
     testId: string
   view
-    button press=press popovertarget=menu appearance="none" width="control.sm" height="control.sm"
+    button press=press popovertarget=menu disabled=(not enabled) appearance="none" width="control.sm" height="control.sm"
       border-radius="radius.full" flex-shrink=0 display="flex" align-items="center" justify-content="center"
       background-color="transparent" color="muted-foreground" aria-label=label testId=testId
       :hover

@@ -71,7 +71,7 @@ component SpacePane
   derive loaded = space.id == spaceId
   derive name = editing ? draft : space.name
   derive changedName = editing and draft.trim() != "" and draft.trim() != space.name
-  derive busy = pending(changed) or pending(invited) or pending(left)
+  derive busy = pending(renamed) or pending(changed) or pending(invited) or pending(left)
   derive deleteTitle = space.botCount == 1 ? `Delete ${space.name} and its 1 bot?` : space.botCount > 1 ? `Delete ${space.name} and its ${space.botCount} bots?` : `Delete ${space.name}?`
   derive showOverrides = space.overridesKnown and (not lone or space.overrides.length > 0)
   derive shownProblem = failed(space) ? "Can’t load this Space." : problem
@@ -201,7 +201,7 @@ component SpacePane
                 first=(i == 0), testId=`member-${m.id}`)
                 if space.canManage and not m.owner
                   RowMenuButton(menu="space-member-menu", label=`Actions for ${m.name}`, press=aim(m.id, m.name),
-                    testId=`member-menu-${m.id}`)
+                    enabled=(not busy), testId=`member-menu-${m.id}`)
         if emailing
           row gap=8 align-items="center"
             column flex=1 min-width=0

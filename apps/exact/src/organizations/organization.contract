@@ -38,7 +38,7 @@ component OrganizationPane
   derive loaded = organization.read
   derive name = editing ? draft : organization.name
   derive changedName = editing and draft.trim() != "" and draft.trim() != organization.name
-  derive busy = pending(changed) or pending(invited) or pending(deleted)
+  derive busy = pending(renamed) or pending(changed) or pending(invited) or pending(deleted)
   derive member = memberNamed(organization.members, aimed)
   derive invitation = invitationNamed(organization.invitations, aimedInvitation)
   derive shownProblem = failed(organization) ? "Can’t load this organization." : problem
@@ -136,12 +136,12 @@ component OrganizationPane
               testId=`org-member-${m.id}`)
               if m.manageable
                 RowMenuButton(menu="org-member-menu", label=`Actions for ${m.name}`, press=aim(m.id),
-                  testId=`org-member-menu-${m.id}`)
+                  enabled=(not busy), testId=`org-member-menu-${m.id}`)
           for v, i in organization.invitations key=v.id
             PersonRow(name=v.email, email=v.email, initial=v.email.slice(0, 1).toUpperCase(), badges=["Invited"],
               first=(i == 0 and organization.members.length == 0), testId=`org-invitation-${v.id}`)
               RowMenuButton(menu="org-invitation-menu", label=`Actions for ${v.email}`, press=aimInvitation(v.id),
-                testId=`org-invitation-menu-${v.id}`)
+                enabled=(not busy), testId=`org-invitation-menu-${v.id}`)
       if status != ""
         text status role="status" color="muted-foreground" font="-exact-footnote" margin="-12px 16px 0"
           testId="organization-status"

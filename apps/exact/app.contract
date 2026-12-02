@@ -155,7 +155,7 @@ component App
   state query = ""
   state attempt = 0
   resource signals = inboxSignals(session.signedIn, attempt) as shape Signals else empty()
-  resource inbox = inbox(session.signedIn) with signals.seq as shape Inbox else empty()
+  resource inbox = inbox(session.signedIn) with signals.seq + signals.organizations as shape Inbox else empty()
   resource archivedList = archivedChats(session.signedIn, inbox.spaceId) with signals.seq as shape ArchivedChats else empty()
   mutation spaceChosen as shape Reply refreshes inbox then afterChooseSpace
   mutation created as shape Created refreshes inbox then afterCreate
