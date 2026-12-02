@@ -21,12 +21,8 @@ import {
   normalizeWorkspacePath,
   resolveBotWorkspacePath,
 } from "../../computers/screens/computer-support.js";
-import {
-  AUDIENCE_REFUSAL,
-  chatSpeakers,
-  messageBot,
-  unresolvedBotError,
-} from "../../messaging/bot-messages.js";
+import { AUDIENCE_REFUSAL, messageBot, unresolvedBotError } from "../../messaging/bot-messages.js";
+import { chatSpeakers } from "../../messaging/chat-speakers.js";
 import { startBackgroundHelper } from "../../tasks/background-helpers.js";
 import type { RunContext } from "../assembly/run-context.js";
 import {

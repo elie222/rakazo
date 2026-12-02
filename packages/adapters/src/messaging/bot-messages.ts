@@ -104,8 +104,6 @@ export function unresolvedBotError(
 export const AUDIENCE_REFUSAL =
   "that bot isn't shared with the same people as this chat, so you can't message it or send it files";
 
-export { chatSpeakers } from "./chat-speakers.js";
-
 export async function messageBot(
   deps: Pick<ExecutorDeps, "prisma" | "events" | "jobs" | "runLease">,
   run: {

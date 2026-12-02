@@ -116,6 +116,78 @@ export async function assertBotSharingChange(
 const SHARING_WIDEN_REFUSAL =
   "Widening this bot would show work from a bot its creator has not opened to these people. Ask that bot's creator or a Space owner to widen it too.";
 
+const SHARING_HISTORY_REFUSAL =
+  "This bot has read another chat or ticket, so widening it could show their private work. Keep it with the same people or start a new bot.";
+
+/** Tools whose kept calls may have put another chat's or bot's work in this one. */
+const CROSS_CHAT_READ_TOOLS = new Set([
+  "search_history",
+  "read_history",
+  "board_tickets",
+  "ticket_get",
+]);
+
+function callArguments(raw: string | undefined): Record<string, unknown> | null {
+  if (!raw) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a kept tool step could have read another chat, or a ticket filed on another bot. */
+function stepReadsOtherChat(step: unknown, botId: string): boolean {
+  if (!step || typeof step !== "object") return false;
+  const { tool, calls } = step as { tool?: unknown; calls?: unknown };
+  if (typeof tool !== "string" || !CROSS_CHAT_READ_TOOLS.has(tool)) return false;
+  // Without kept arguments, the call cannot prove it stayed in this chat.
+  if (!Array.isArray(calls) || calls.length === 0) return true;
+  for (const call of calls) {
+    if (!call || typeof call !== "object") return true;
+    const args = callArguments((call as { arguments?: string }).arguments);
+    if (!args) return true;
+    if (tool === "search_history") {
+      if (args.scope === "my_chats") return true;
+      continue;
+    }
+    if (tool === "read_history") {
+      if (typeof args.threadId === "string" && args.threadId.trim()) return true;
+      continue;
+    }
+    if (tool === "board_tickets") {
+      if (args.ownerBotId !== botId) return true;
+      continue;
+    }
+    // ticket_get can name any ticket this bot may read, including another bot's.
+    return true;
+  }
+  return false;
+}
+
+async function hasReadOtherChats(tx: Prisma.TransactionClient, botId: string): Promise<boolean> {
+  const messages = await tx.message.findMany({
+    where: { thread: { botId }, toolHistory: { not: null } },
+    select: { toolHistory: true },
+  });
+  for (const message of messages) {
+    if (!message.toolHistory) continue;
+    let parsed: { steps?: unknown };
+    try {
+      parsed = JSON.parse(message.toolHistory) as { steps?: unknown };
+    } catch {
+      // An unreadable kept history cannot prove the bot stayed in its own chat.
+      return true;
+    }
+    if (!Array.isArray(parsed.steps)) continue;
+    if (parsed.steps.some((step) => stepReadsOtherChat(step, botId))) return true;
+  }
+  return false;
+}
+
 /** Bot-to-bot messages, files and tickets already filed on this bot. */
 async function contributingBotIds(tx: Prisma.TransactionClient, botId: string): Promise<string[]> {
   const rows = await tx.$queryRaw<Array<{ botId: string | null }>>(Prisma.sql`
@@ -131,6 +203,12 @@ async function contributingBotIds(tx: Prisma.TransactionClient, botId: string): 
     FROM artifacts a
     JOIN runs r ON r.id = a."runId"
     WHERE a."botId" = ${botId} AND r."botId" <> ${botId}
+    UNION
+    SELECT DISTINCT r."botId" AS "botId"
+    FROM messages m
+    JOIN threads t ON t.id = m."threadId"
+    JOIN runs r ON r.id = m."runId"
+    WHERE t."botId" = ${botId} AND r."botId" <> ${botId}
     UNION
     SELECT DISTINCT c."authorBotId" AS "botId"
     FROM ticket_comments c
@@ -159,6 +237,11 @@ async function assertWideningKeepsBotContent(
   actor: Actor,
   actorIsOwner: boolean,
 ) {
+  // History and ticket reads are not bot-to-bot messages, so their source bot is not on the row.
+  // A read of another chat cannot be narrowed later, so this bot must stay with the same people.
+  if (await hasReadOtherChats(tx, bot.id)) {
+    throw new ClientError("CONFLICT", SHARING_HISTORY_REFUSAL);
+  }
   const sourceIds = (await contributingBotIds(tx, bot.id)).sort();
   for (const sourceId of sourceIds)
     await tx.$queryRaw`SELECT id FROM bots WHERE id = ${sourceId} FOR NO KEY UPDATE`;

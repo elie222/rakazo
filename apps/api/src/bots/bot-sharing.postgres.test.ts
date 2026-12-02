@@ -390,6 +390,122 @@ describePostgres("bot sharing (PostgreSQL)", () => {
     ).rejects.toMatchObject({ kind: "CONFLICT" });
   });
 
+  it("refuses to widen a spawned bot past the parent prompt's creator", async () => {
+    const parent = await runAsTenant(other, () =>
+      createRepos(prisma).createBot(actorFor(other), {
+        name: "Prompt writer",
+        description: "",
+        instructions: "",
+        notifyOnFinish: true,
+        computerMode: "dedicated",
+      }),
+    );
+    const child = await runAsTenant(creator, () =>
+      createRepos(prisma).createBot(actorFor(creator), {
+        name: "Spawned reader",
+        description: "",
+        instructions: "",
+        notifyOnFinish: true,
+        computerMode: "dedicated",
+      }),
+    );
+    for (const [person, id] of [
+      [other, parent.id],
+      [creator, child.id],
+    ] as const) {
+      await setBotSharing(prisma, actorFor(person), {
+        botId: id,
+        mode: "selected",
+        memberIds: [chosen.userId],
+      });
+    }
+    const task = await asSystem(prisma).task.create({
+      data: {
+        spaceId,
+        botId: parent.id,
+        threadId: parent.threadId,
+        userId: other.userId,
+        prompt: "Spawn the child",
+        status: "completed",
+      },
+    });
+    const spawnRun = await asSystem(prisma).run.create({
+      data: {
+        spaceId,
+        botId: parent.id,
+        threadId: child.threadId,
+        taskId: task.id,
+        userId: other.userId,
+        status: "completed",
+        trigger: "user",
+      },
+    });
+    await asSystem(prisma).message.create({
+      data: {
+        id: `bot-sharing-spawn-prompt-${suffix}`,
+        threadId: child.threadId,
+        seq: 1,
+        role: "user",
+        runId: spawnRun.id,
+        blocks: [{ kind: "text", text: "The parent's private prompt" }],
+        createdAt: new Date(),
+      },
+    });
+    await expect(
+      runAsTenant(creator, () =>
+        setBotSharing(prisma, actorFor(creator), {
+          botId: child.id,
+          mode: "space",
+          memberIds: [],
+        }),
+      ),
+    ).rejects.toMatchObject({ kind: "CONFLICT" });
+  });
+
+  it("refuses to widen a bot that read another chat", async () => {
+    const reader = await runAsTenant(creator, () =>
+      createRepos(prisma).createBot(actorFor(creator), {
+        name: "History reader",
+        description: "",
+        instructions: "",
+        notifyOnFinish: true,
+        computerMode: "dedicated",
+      }),
+    );
+    await setBotSharing(prisma, actorFor(creator), {
+      botId: reader.id,
+      mode: "selected",
+      memberIds: [chosen.userId],
+    });
+    await asSystem(prisma).message.create({
+      data: {
+        id: `bot-sharing-history-read-${suffix}`,
+        threadId: reader.threadId,
+        seq: 1,
+        role: "bot",
+        blocks: [{ kind: "text", text: "I read the other chat." }],
+        toolHistory: JSON.stringify({
+          steps: [
+            {
+              tool: "search_history",
+              calls: [{ arguments: JSON.stringify({ scope: "my_chats", query: "private" }) }],
+            },
+          ],
+        }),
+        createdAt: new Date(),
+      },
+    });
+    await expect(
+      runAsTenant(creator, () =>
+        setBotSharing(prisma, actorFor(creator), {
+          botId: reader.id,
+          mode: "space",
+          memberIds: [],
+        }),
+      ),
+    ).rejects.toMatchObject({ kind: "CONFLICT" });
+  });
+
   it("shows a group holding a selected bot only to people who see all of its bots", async () => {
     const groupId = `bot-sharing-group-${suffix}`;
     await asSystem(prisma).chatGroup.create({
