@@ -5,8 +5,9 @@ import { botModelSources } from "./bots/bot-model.ts";
 import { botSettingsSources } from "./bots/bot-settings.ts";
 import { newBotSources } from "./bots/new-bot.ts";
 import { groupSources } from "./groups/groups.ts";
+import { archivedSources } from "./inbox/archived.ts";
 import { inboxSources } from "./inbox/inbox.ts";
-import { inboxOverlay, organizeSources } from "./inbox/organize.ts";
+import { archivedOverlay, inboxOverlay, organizeSources } from "./inbox/organize.ts";
 import { panelSources } from "./panel/panel.ts";
 import { routineSources } from "./routines/routines.ts";
 import { settingsSources } from "./settings/settings.ts";
@@ -41,6 +42,7 @@ const sources: Sources = {
   ...sessionSources,
   ...inboxSources,
   ...organizeSources,
+  ...archivedSources,
   ...newBotSources,
   ...groupSources,
   ...threadSources,
@@ -58,4 +60,6 @@ export const answer: Answer = (source, args, store, storage, native) =>
   sources[source](args, store, storage, native);
 
 export const overlay: Overlay = (source, args, answer, writes) =>
-  threadOverlay(source, args, answer, writes) ?? inboxOverlay(source, args, answer, writes);
+  threadOverlay(source, args, answer, writes) ??
+  inboxOverlay(source, args, answer, writes) ??
+  archivedOverlay(source, args, answer, writes);

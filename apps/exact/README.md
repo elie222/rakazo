@@ -10,8 +10,10 @@ This is a first version. It covers the core: sign in to a server (or create an a
 ask for a password reset email), the chats of a Space, a chat's
 transcript kept current by the live event stream, sending a message (typing `@` names a bot, and each chat keeps its own unsent draft), stopping a run, creating a
 bot or a group chat, connecting and disconnecting apps, switching Space and signing out. The chat list shows pinned
-chats, sections and snoozed chats as the web's does, and a chat's menu pins it, moves it to a
-section, marks it read or unread, snoozes it and archives it. A transcript draws what
+chats, sections (which fold, and are made, renamed and deleted there), snoozed and archived chats
+as the web's does. A chat's menu pins it, moves it to a section, marks it read or unread, snoozes,
+duplicates, clears, archives or deletes it, and an iPhone row swipes to read, archive or pin;
+an archived chat is restored or deleted from the list. A transcript draws what
 chats hold besides text: questions and approvals with their choices, requests for a code, a key,
 a login, a card or an address typed into the card, a tool's questions, the tools a bot used, a failed
 run with its retry, pictures and files (and attaching them from the composer), each bot's name in a

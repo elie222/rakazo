@@ -10,10 +10,11 @@ shape ChatSection
   name: string
 
 // A run of the list under one heading ("" for none). Pinned chats are `tiles`; the snoozed ones
-// are the last group, keyed "snoozed".
+// are the last group, keyed "snoozed". `sectionId` is the section the heading names, "" for none.
 shape ChatGroup
   key: string
   title: string
+  sectionId: string
   tiles: bool
   chats: Chat[]
 
@@ -39,3 +40,12 @@ shape Signals
   computerUpdates: number
   integrations: number
   routines: number
+
+// The Space's archived bots, then its archived groups.
+shape ArchivedChats
+  chats: Chat[]
+
+// What else deleting a bot takes with it, "" for nothing. `ready` once the server has said.
+shape Removal
+  ready: bool
+  warning: string
