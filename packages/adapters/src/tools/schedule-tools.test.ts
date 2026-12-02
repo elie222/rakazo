@@ -2185,6 +2185,7 @@ describe("schedule tools with events", () => {
       key.plaintext = plaintext;
       return { id: "secret-1", ciphertext: "sealed" };
     });
+    const del = vi.fn(async () => undefined);
     const notices: unknown[] = [];
     const stored = { webhookSecretId: null as string | null };
     const tx = {
@@ -2226,9 +2227,9 @@ describe("schedule tools with events", () => {
       },
       events: { append: vi.fn(), notify: vi.fn() },
       jobs: { enqueue },
-      secretStore: { put },
+      secretStore: { put, delete: del },
     } as unknown as Parameters<typeof createScheduleFromTool>[0];
-    return { deps, create, enqueue, put, key, notices };
+    return { deps, create, enqueue, put, del, key, notices };
   }
 
   it("refuses an end on a routine events start, before making its webhook key", async () => {
@@ -2308,6 +2309,26 @@ describe("schedule tools with events", () => {
       on: { chat: "Slack" },
       chatNote: ROUTINE_CHAT_TRIGGER_NOTE,
     });
+  });
+
+  it("drops the staged webhook key when the audience guard refuses the routine", async () => {
+    const { deps, create, put, del } = eventDeps();
+    await expect(
+      createScheduleFromTool(deps, {
+        ...owner,
+        ...scheduleCreateFields({
+          name: "Deploys",
+          prompt: "Summarize the deploy",
+          on: { webhook: true },
+        }),
+        guard: async () => {
+          throw new Error("Group members changed. Refresh and try again.");
+        },
+      }),
+    ).rejects.toThrow("Group members changed");
+    expect(create).not.toHaveBeenCalled();
+    expect(put).toHaveBeenCalledOnce();
+    expect(del).toHaveBeenCalledWith("sealed", expect.objectContaining({ recordId: "secret-1" }));
   });
 
   it("makes no key for a routine that cannot be saved", async () => {

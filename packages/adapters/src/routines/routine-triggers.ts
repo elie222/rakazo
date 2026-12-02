@@ -3,7 +3,7 @@ import type { AdapterContext, SecretStore } from "@rakazo/adapter-kit";
 import type { RoutineEmailSenders } from "@rakazo/contracts";
 import { RoutineEmailSendersSchema } from "@rakazo/contracts";
 import { messagingProviderName, messagingProviderNamed } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import { persistPreparedSecret } from "../secrets/secret-persistence.js";
 
 export const EMAIL_NOT_RECEIVED = "This server doesn't receive email.";
@@ -194,6 +194,75 @@ export async function resolveRoutineEvents(
 
 const WEBHOOK_KEY_KIND = "webhook";
 
+/** A webhook key written to the store, before any row attaches it. */
+export type StagedBotWebhookKey = {
+  plaintext: string;
+  stored: { id: string; ciphertext: string };
+  /** Attach the key to its bot and remove a replaced one, inside the caller's transaction. */
+  attach(tx: Prisma.TransactionClient): Promise<boolean>;
+};
+
+/**
+ * Write a new webhook key without attaching it. The caller attaches it in the transaction that
+ * saves the routine, so a refused routine leaves no key behind. `replace` rotates an existing
+ * key; without it, a bot that already has one keeps it and nothing is staged.
+ */
+export async function stageBotWebhookKey(
+  deps: { prisma: PrismaClient; secretStore: Pick<SecretStore, "put"> },
+  bot: { id: string; spaceId: string; userId: string },
+  context: AdapterContext,
+  options: { replace: boolean },
+): Promise<StagedBotWebhookKey | null> {
+  if (!options.replace) {
+    const current = await deps.prisma.bot.findUnique({
+      where: { id: bot.id },
+      select: { webhookSecretId: true },
+    });
+    if (current?.webhookSecretId) return null;
+  }
+  const plaintext = randomBytes(32).toString("base64url");
+  const stored = await deps.secretStore.put(plaintext, context);
+  return {
+    plaintext,
+    stored,
+    attach: (tx) => attachBotWebhookKey(tx, bot, stored, options),
+  };
+}
+
+async function attachBotWebhookKey(
+  tx: Prisma.TransactionClient,
+  bot: { id: string; spaceId: string; userId: string },
+  stored: { id: string; ciphertext: string },
+  options: { replace: boolean },
+): Promise<boolean> {
+  const [locked] = await tx.$queryRaw<Array<{ webhookSecretId: string | null }>>`
+      SELECT "webhookSecretId" FROM "bots" WHERE id = ${bot.id} FOR UPDATE`;
+  if (!locked) return false;
+  const previousSecretId = locked.webhookSecretId;
+  if (previousSecretId && !options.replace) return false;
+  await tx.secret.create({
+    data: {
+      id: stored.id,
+      userId: bot.userId,
+      spaceId: bot.spaceId,
+      kind: WEBHOOK_KEY_KIND,
+      ciphertext: stored.ciphertext,
+    },
+  });
+  await tx.bot.update({ where: { id: bot.id }, data: { webhookSecretId: stored.id } });
+  if (previousSecretId) {
+    await tx.secret.deleteMany({
+      where: {
+        id: previousSecretId,
+        spaceId: bot.spaceId,
+        userId: bot.userId,
+        kind: WEBHOOK_KEY_KIND,
+      },
+    });
+  }
+  return true;
+}
+
 /**
  * Store a new webhook key for the bot and return it. The key signs both its webhook and its Git
  * deliveries. `replace` rotates an existing key; without it, a bot that already has one keeps it
@@ -206,45 +275,11 @@ export async function storeBotWebhookKey(
   context: AdapterContext,
   options: { replace: boolean },
 ): Promise<string | null> {
-  if (!options.replace) {
-    const current = await deps.prisma.bot.findUnique({
-      where: { id: bot.id },
-      select: { webhookSecretId: true },
-    });
-    if (current?.webhookSecretId) return null;
-  }
-  const plaintext = randomBytes(32).toString("base64url");
-  const stored = await deps.secretStore.put(plaintext, context);
+  const staged = await stageBotWebhookKey(deps, bot, context, options);
+  if (!staged) return null;
   // A key another request saved first, or a bot gone meanwhile, leaves this one unheld: drop it.
-  const saved = await persistPreparedSecret(deps.prisma, deps.secretStore, stored, () =>
-    deps.prisma.$transaction(async (tx) => {
-      const [locked] = await tx.$queryRaw<Array<{ webhookSecretId: string | null }>>`
-      SELECT "webhookSecretId" FROM "bots" WHERE id = ${bot.id} FOR UPDATE`;
-      if (!locked) return false;
-      const previousSecretId = locked.webhookSecretId;
-      if (previousSecretId && !options.replace) return false;
-      await tx.secret.create({
-        data: {
-          id: stored.id,
-          userId: bot.userId,
-          spaceId: bot.spaceId,
-          kind: WEBHOOK_KEY_KIND,
-          ciphertext: stored.ciphertext,
-        },
-      });
-      await tx.bot.update({ where: { id: bot.id }, data: { webhookSecretId: stored.id } });
-      if (previousSecretId) {
-        await tx.secret.deleteMany({
-          where: {
-            id: previousSecretId,
-            spaceId: bot.spaceId,
-            userId: bot.userId,
-            kind: WEBHOOK_KEY_KIND,
-          },
-        });
-      }
-      return true;
-    }),
+  const saved = await persistPreparedSecret(deps.prisma, deps.secretStore, staged.stored, () =>
+    deps.prisma.$transaction((tx) => staged.attach(tx)),
   );
-  return saved ? plaintext : null;
+  return saved ? staged.plaintext : null;
 }

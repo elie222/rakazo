@@ -21,7 +21,7 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { Prisma, runAsSystemInTransaction } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import {
   newRoutineEnd,
   routineEndError,
@@ -32,12 +32,13 @@ import {
 } from "../routines/routine-end.js";
 import { failurePausedRunErrors } from "../routines/routine-failure-pause.js";
 import { postRoutineNotice, routineEditChange, routineEdited } from "../routines/routine-notice.js";
-import type { RoutineEvents } from "../routines/routine-triggers.js";
+import type { RoutineEvents, StagedBotWebhookKey } from "../routines/routine-triggers.js";
 import {
   hasRoutineEvents,
   NO_ROUTINE_EVENTS,
   resolveRoutineEvents,
   routineEventsView,
+  stageBotWebhookKey,
   storeBotWebhookKey,
   toolEventsFromArg,
 } from "../routines/routine-triggers.js";
@@ -310,6 +311,54 @@ function webhookKeyStore(
   return { store: deps.secretStore };
 }
 
+/** A webhook key written to the store but not yet attached to its bot. */
+type PreparedWebhookKey = {
+  staged: StagedBotWebhookKey | null;
+  store: NonNullable<ScheduleToolDeps["secretStore"]> | null;
+};
+
+/** Write the bot's webhook key now, but attach it in the transaction that saves its routine. */
+async function prepareWebhookKey(
+  deps: Pick<ScheduleToolDeps, "prisma" | "secretStore">,
+  input: { spaceId: string; botId: string; userId: string },
+  events: RoutineEvents,
+): Promise<PreparedWebhookKey | { error: string }> {
+  const key = webhookKeyStore(deps, events);
+  if ("error" in key) return key;
+  if (!key.store) return { staged: null, store: null };
+  const staged = await stageBotWebhookKey(
+    { prisma: deps.prisma, secretStore: key.store },
+    { id: input.botId, spaceId: input.spaceId, userId: input.userId },
+    webhookKeyContext(input),
+    { replace: false },
+  );
+  return { staged, store: key.store };
+}
+
+/** Drop a key whose routine was refused or whose transaction rolled back; it was never held. */
+async function discardStagedWebhookKey(key: PreparedWebhookKey): Promise<void> {
+  if (!key.staged || !key.store) return;
+  const { stored } = key.staged;
+  await bestEffort(
+    "delete an unsaved webhook key",
+    key.store.delete(stored.ciphertext, {
+      recordId: stored.id,
+      signal: new AbortController().signal,
+    }),
+  );
+}
+
+function webhookKeyContext(input: { spaceId: string; botId: string; userId: string }) {
+  return {
+    operationId: "schedule.webhookKey",
+    traceId: "schedule.webhookKey",
+    spaceId: input.spaceId,
+    userId: input.userId,
+    botId: input.botId,
+    signal: new AbortController().signal,
+  };
+}
+
 /** Make the bot's webhook key if a webhook or Git event needs one and it has none yet. */
 async function ensureWebhookKey(
   deps: Pick<ScheduleToolDeps, "prisma" | "secretStore">,
@@ -323,14 +372,7 @@ async function ensureWebhookKey(
   await storeBotWebhookKey(
     { prisma: deps.prisma, secretStore: key.store },
     { id: input.botId, spaceId: input.spaceId, userId: input.userId },
-    {
-      operationId: "schedule.webhookKey",
-      traceId: "schedule.webhookKey",
-      spaceId: input.spaceId,
-      userId: input.userId,
-      botId: input.botId,
-      signal: new AbortController().signal,
-    },
+    webhookKeyContext(input),
     { replace: false },
   );
   return undefined;
@@ -639,12 +681,12 @@ export async function createScheduleFromTool(
     });
     if ("error" in end) return end;
   }
-  const keyError = await ensureWebhookKey(
+  const preparedKey = await prepareWebhookKey(
     deps,
     { spaceId: input.spaceId, botId: routineBotId, userId: input.userId },
     events,
   );
-  if (keyError) return { error: keyError };
+  if ("error" in preparedKey) return { error: preparedKey.error };
   // A named zone needs no coordination with a zone change. The account's zone is read
   // under a share lock in the same transaction as the insert, so the two cannot cross.
   let wakeAt: Date | undefined;
@@ -685,19 +727,33 @@ export async function createScheduleFromTool(
       },
     });
   };
-  const row = input.guard
-    ? await deps.prisma.$transaction(async (tx) => {
-        await input.guard!(tx);
-        const timezone = input.timezone ?? (await sharedAccountZone(tx, input.userId));
-        return insertRoutine(tx, timezone);
-      })
-    : input.timezone !== undefined
-      ? await insertRoutine(deps.prisma, input.timezone)
-      : await deps.prisma.$transaction(async (tx) => {
-          const timezone = await sharedAccountZone(tx, input.userId);
-          return insertRoutine(tx, timezone);
-        });
-  if ("error" in row) return { error: row.error };
+  // The key is attached in the same transaction as the routine, so a refused routine cannot
+  // leave a key on the bot.
+  let attached = false;
+  let committed = false;
+  let row: Awaited<ReturnType<typeof insertRoutine>>;
+  try {
+    row =
+      input.guard || preparedKey.staged || input.timezone === undefined
+        ? await deps.prisma.$transaction(async (tx) => {
+            if (input.guard) await input.guard(tx);
+            const timezone = input.timezone ?? (await sharedAccountZone(tx, input.userId));
+            const created = await insertRoutine(tx, timezone);
+            if ("error" in created) return created;
+            if (preparedKey.staged) attached = await preparedKey.staged.attach(tx);
+            return created;
+          })
+        : await insertRoutine(deps.prisma, input.timezone);
+    committed = true;
+  } catch (error) {
+    await discardStagedWebhookKey(preparedKey);
+    throw error;
+  }
+  if ("error" in row) {
+    await discardStagedWebhookKey(preparedKey);
+    return { error: row.error };
+  }
+  if (!committed || !attached) await discardStagedWebhookKey(preparedKey);
 
   try {
     if (wakeAt) await deps.jobs.enqueue(routineWakeupJob(row.id, wakeAt));
@@ -887,8 +943,8 @@ async function createWatchFromTool(
     });
     if ("error" in end) return end;
   }
-  const keyError = await ensureWebhookKey(deps, input, input.events);
-  if (keyError) return { error: keyError };
+  const preparedKey = await prepareWebhookKey(deps, input, input.events);
+  if ("error" in preparedKey) return { error: preparedKey.error };
   // As with a timed routine, a defaulted zone is read under a share lock in the same
   // transaction as the insert, so a zone change cannot cross the creation.
   const insertWatch = (client: Pick<Prisma.TransactionClient, "routine">, timezone: string) => {
@@ -919,19 +975,29 @@ async function createWatchFromTool(
       },
     });
   };
-  const row = input.guard
-    ? await deps.prisma.$transaction(async (tx) => {
-        await input.guard!(tx);
-        const timezone = input.timezone ?? (await sharedAccountZone(tx, input.userId));
-        return insertWatch(tx, timezone);
-      })
-    : input.timezone !== undefined
-      ? await insertWatch(deps.prisma, input.timezone)
-      : await deps.prisma.$transaction(async (tx) => {
-          const timezone = await sharedAccountZone(tx, input.userId);
-          return insertWatch(tx, timezone);
-        });
-  if ("error" in row) return { error: row.error };
+  let attached = false;
+  let row: Awaited<ReturnType<typeof insertWatch>>;
+  try {
+    row =
+      input.guard || preparedKey.staged || input.timezone === undefined
+        ? await deps.prisma.$transaction(async (tx) => {
+            if (input.guard) await input.guard(tx);
+            const timezone = input.timezone ?? (await sharedAccountZone(tx, input.userId));
+            const created = await insertWatch(tx, timezone);
+            if ("error" in created) return created;
+            if (preparedKey.staged) attached = await preparedKey.staged.attach(tx);
+            return created;
+          })
+        : await insertWatch(deps.prisma, input.timezone);
+  } catch (error) {
+    await discardStagedWebhookKey(preparedKey);
+    throw error;
+  }
+  if ("error" in row) {
+    await discardStagedWebhookKey(preparedKey);
+    return { error: row.error };
+  }
+  if (!attached) await discardStagedWebhookKey(preparedKey);
   try {
     await deps.jobs.enqueue(routineWakeupJob(row.id, nextRunAt));
   } catch {
