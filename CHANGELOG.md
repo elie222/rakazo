@@ -31,6 +31,7 @@ This desktop release also includes the [v0.17.0 changes](https://github.com/elie
 
 - People joining an organization from an invitation land in that organization, with their unused personal organization hidden until needed.
 - Pinned mobile chats show an unread dot.
+- The Vault is called **Quản lý khoá** in Vietnamese.
 - Bots open a website's sign-in form before handing over the screen.
 - Skills, connections and organization and Space lists load faster.
 
