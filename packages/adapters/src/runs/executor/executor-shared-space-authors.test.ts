@@ -1,7 +1,7 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX } from "@rakazo/core";
-import { personalOrOrganizationItemIn } from "@rakazo/db";
+import { personalOrManagedOrganizationItemIn } from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import { toHistory } from "../../runtime/pi/pi-runtime-history.js";
@@ -96,7 +96,10 @@ async function runInSpace(space: Space, options: RunOptions = {}) {
   const prisma = {
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
     $queryRaw: vi.fn(async () => []),
-    space: { findUnique: vi.fn(async () => null) },
+    space: {
+      findUnique: vi.fn(async () => null),
+      findFirst: vi.fn(async () => ({ organizationId: "org-1" })),
+    },
     user: { findUnique: vi.fn(async () => null), findMany: users },
     spaceMember: {
       findUnique: vi.fn(async () => ({ id: "member-1" })),
@@ -146,7 +149,9 @@ async function runInSpace(space: Space, options: RunOptions = {}) {
         historyCompactionSummary: null,
         historyCompactedUpToSeq: null,
         nextMessageSeq: 5,
-        ...(space === "legacy" ? {} : { space: { _count: { memberships: space.members } } }),
+        ...(space === "legacy"
+          ? {}
+          : { space: { memberships: Array.from({ length: space.members }, (_, id) => ({ id })) } }),
       })),
     },
     steeringMessage: {
@@ -303,7 +308,10 @@ describe("skills in a shared space", () => {
 
     expect(agentSkillQuery).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: personalOrOrganizationItemIn({ userId: "user-b", spaceId: "space-1" }),
+        where: personalOrManagedOrganizationItemIn(
+          { userId: "user-b", spaceId: "space-1" },
+          "org-1",
+        ),
       }),
     );
   });

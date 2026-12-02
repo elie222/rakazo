@@ -91,7 +91,6 @@ export async function listMemberOrganizations(
         name: true,
         spaces: { where: { isDefault: true }, select: { id: true }, take: 1 },
         members: { where: { userId: actor.userId }, select: { role: true }, take: 1 },
-        _count: { select: { members: { where: { role: { not: GUEST_ROLE } } } } },
       },
     }),
     prisma.spaceMember.findMany({
@@ -105,6 +104,15 @@ export async function listMemberOrganizations(
       },
     }),
   ]);
+  const memberCounts = await prisma.member.groupBy({
+    by: ["organizationId"],
+    where: {
+      organizationId: { in: organizations.map((organization) => organization.id) },
+      role: { not: GUEST_ROLE },
+    },
+    _count: { _all: true },
+  });
+  const memberCount = new Map(memberCounts.map((row) => [row.organizationId, row._count._all]));
   return {
     activeOrganizationId,
     organizations: organizations.map((organization) => {
@@ -122,7 +130,7 @@ export async function listMemberOrganizations(
           defaultSpaceId,
         canManage: role === "owner",
         role,
-        memberCount: organization._count.members,
+        memberCount: memberCount.get(organization.id) ?? 0,
         // Spaces shared with them as a guest show beside the active organization's, as in the
         // sidebar.
         spaceIds: memberships
