@@ -32,12 +32,20 @@ export interface AdapterContext {
   /** Asks the person who owns the run a tool server's question and waits for the answer. Absent
    * when the run has nobody to ask; the question is then declined. */
   askPerson?: ToolAsk;
+  /** Reads a file from the bot's computer for a tool's file input. Absent outside a run. */
+  readComputerFile?: (path: string) => Promise<ComputerFile>;
   /** Organization identity for a managed connector authorization. */
   organizationId?: string;
   /** Connected external accounts available to this run, including their owning connector. */
   connectedConnections?: ConnectedConnector[];
   /** @deprecated Prefer connectedConnections so providers with the same app slug cannot collide. */
   connectedProviders?: string[];
+}
+
+export interface ComputerFile {
+  name: string;
+  mimeType: string;
+  content: Uint8Array;
 }
 
 export type ToolAsk = (question: ToolQuestion, signal: AbortSignal) => Promise<ToolQuestionAnswer>;
@@ -327,6 +335,8 @@ export interface SandboxKindCapabilities {
   sizedUsage?: boolean;
   /** On the desktop app's own server, the person may give bots the host machine instead. */
   offersHostComputer?: boolean;
+  /** Deleting a computer's home is shown to leave nothing behind, so a strict login bot may use it. */
+  homeDeletionLeavesNothing?: boolean;
 }
 
 export interface SandboxCapabilities {

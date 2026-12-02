@@ -1,4 +1,3 @@
-import { createHmac } from "node:crypto";
 import type {
   AdapterContext,
   WebFetchRequest,
@@ -7,7 +6,6 @@ import type {
   WebSearchHit,
   WebSearchRequest,
 } from "@rakazo/adapter-kit";
-import { resolveEncryptionKey } from "@rakazo/core/node/secrets-guard";
 import { z } from "zod";
 import { combineSignals } from "../../../integrations/connector-safety.js";
 import type { RemoteTransportDependencies } from "../../../mcp/remote-mcp.js";
@@ -20,7 +18,7 @@ import {
 } from "../../../web/web-limits.js";
 import { assertSafeWebUrl, withAbort } from "../../../web/web-ssrf.js";
 
-const ENDPOINT = "https://search.parallel.ai/mcp";
+const ENDPOINT = "https://mcp.parallel.ai/mcp";
 const USER_AGENT = "Rakazo/0.1 (+https://github.com/elie222/rakazo; web tools)";
 const MAX_SNIPPET_CHARS = 8_000;
 const pageSchema = z.object({
@@ -41,7 +39,6 @@ export type ParallelWebOptions = RemoteTransportDependencies & {
 
 /** Optional MCP backend for the existing builtin web tools; keyless unless PARALLEL_API_KEY is set. */
 export class ParallelWebProvider implements WebProvider {
-  private readonly sessionKey = resolveEncryptionKey();
   private readonly apiKey = process.env.PARALLEL_API_KEY?.trim();
 
   constructor(private readonly options: ParallelWebOptions = {}) {}
@@ -65,7 +62,6 @@ export class ParallelWebProvider implements WebProvider {
     const response = await this.call(
       "web_search",
       { objective: query, search_queries: [query] },
-      context,
       signal,
       clampMaxResults(request.maxResults),
     );
@@ -91,7 +87,6 @@ export class ParallelWebProvider implements WebProvider {
     const response = await this.call(
       "web_fetch",
       { urls: [url.href], full_content: true },
-      context,
       signal,
       1,
       maxChars,
@@ -121,31 +116,28 @@ export class ParallelWebProvider implements WebProvider {
   private async call(
     name: string,
     args: Record<string, unknown>,
-    context: AdapterContext,
     signal: AbortSignal,
     maxResults: number,
     maxChars?: number,
     offset = 0,
   ) {
     signal.throwIfAborted();
-    // Scope conversation accounting to this deployment without disclosing raw IDs.
-    const sessionId = createHmac("sha256", this.sessionKey)
-      .update("rakazo:parallel:web-session:v1\0")
-      .update(
-        JSON.stringify([
-          context.spaceId,
-          context.userId,
-          context.botId ?? context.runId ?? context.operationId,
-        ]),
-      )
-      .digest("hex");
     const headers: Record<string, string> = { "User-Agent": USER_AGENT };
-    if (this.apiKey) headers.Authorization = `Bearer ${this.apiKey}`;
+    if (this.apiKey) {
+      headers.Authorization = `Bearer ${this.apiKey}`;
+      if (name === "web_search") {
+        headers["X-Parallel-Mcp-Config"] = JSON.stringify({
+          web_search: {
+            override: { mode: "fast", advanced_settings: { max_results: maxResults } },
+          },
+        });
+      }
+    }
     const raw = await withAbort(
       callRemoteMcpTool(
         { ...this.options, endpoint: ENDPOINT, headers, signal },
         name,
-        { ...args, session_id: sessionId },
+        args,
         (raw) => {
           const response = parseParallelResponse(raw);
           const page = response.results[0];

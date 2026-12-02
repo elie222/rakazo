@@ -1,0 +1,217 @@
+// Memory notes: the ones every bot in the Space shares, a bot's own, and one note's editor.
+use Page, Viewport, Reply from "../shapes.contract"
+use NoteRow, Note, NoteSaved from "./shapes.contract"
+use SettingsPage, SettingsSection, SettingsButton, SettingsError, NavRow, ActionRow from "../ui/settings.contract"
+use IconButton from "../ui/buttons.contract"
+use sheetSide from "../ui/sheet.contract"
+
+// The Space's shared notes, in settings. A note opens in place.
+component MemoryPane
+  props
+    inset: number
+    spaceId: string
+  state open = ""
+  // The Space the note was opened in: another Space closes it.
+  state openedIn = ""
+  state revision = 0
+  resource notes = memoryNotes(spaceId != "", spaceId, "") with revision as shape NoteRow[] else empty()
+  action openNote(id: string)
+    open = id
+    openedIn = spaceId
+  action closed
+    open = ""
+  action changed
+    revision = revision + 1
+    open = ""
+  action reload
+    refresh notes
+  view
+    if open != "" and openedIn == spaceId
+      SettingsPage(inset=inset, testId="memory-note")
+        NoteEditor(spaceId=spaceId, botId="", noteId=open, back=closed, done=changed)
+    else
+      SettingsPage(inset=inset, testId="memory-pane")
+        if failed(notes)
+          row justify-content="center" align-items="center" gap=12 padding="24px 0"
+            text "Can’t load memory." color="muted-foreground" testId="memory-error"
+            SettingsButton(label="Try again", kind="secondary", enabled=true, press=reload, testId="memory-retry")
+        else if pending(notes) and notes.length == 0
+          row justify-content="center" padding="24px 0"
+            progress aria-label="Loading"
+        else if notes.length == 0
+          text "Nothing remembered yet" color="muted-foreground" text-align="center" padding="24px 0"
+            testId="memory-empty"
+        else
+          SettingsSection(title="")
+            for n, i in notes key=n.id
+              NavRow(title=n.path, detail="", first=(i == 0), press=openNote(n.id), testId=`memory-${n.id}`)
+
+// A bot's own notes in its settings, once it has learned something. Each opens as a sheet.
+component BotMemory
+  props
+    botId: string
+    // Moves when a note was saved or deleted here.
+    revision: number
+  state all = false
+  resource notes = memoryNotes(true, "", botId) with revision as shape NoteRow[] else empty()
+  derive shown = all ? notes : notes.slice(0, 5)
+  action showAll
+    all = true
+  view
+    if notes.length > 0
+      SettingsSection(title="Memory")
+        for n, i in shown key=n.id
+          column
+            if i > 0
+              box height=1 background-color="border"
+            link href=path("botNote", botId, n.id) display="flex" align-items="center" gap=12 min-height="row.default"
+              padding="8px 16px" color="foreground" text-decoration="none" testId=`bot-memory-${n.id}`
+              text n.path flex=1 min-width=0 line-clamp=1
+              image "symbol:forward-chevron" color="faint-foreground" font="-exact-footnote" aria-hidden="true"
+        if shown.length < notes.length
+          ActionRow(label="Show more", destructive=false, busy=false, first=false, press=showAll,
+            testId="bot-memory-more")
+
+// A bot's note as a sheet over its settings.
+component NoteScreen
+  props
+    entry: Entry
+    botId: string
+    noteId: string
+    back: action
+    // The note was saved or deleted.
+    done: action
+  resource page = exactPage() as shape Page
+  resource viewport = exactViewport() as shape Viewport
+  view
+    column navigationKey=`${entry.id}` navigationPresentation="modal" navigationScroll="note-screen"
+      position="absolute" inset=0 width=sheetSide(page.platform, viewport.width, 560)
+      height=sheetSide(page.platform, viewport.width, 640) background-color="background" testId="note-screen"
+      SettingsPage(inset=20, testId="note-screen")
+        NoteEditor(spaceId="", botId=botId, noteId=noteId, back=back, done=done)
+
+// One note. A save that finds it changed since it was read asks whether to keep this edit or the latest.
+component NoteEditor
+  props
+    // "" for the Space the app is in.
+    spaceId: string
+    // "" for a note the Space's bots share.
+    botId: string
+    noteId: string
+    back: action
+    done: action
+  state draft = ""
+  state edited = false
+  // The latest version, once a save found the note changed and it was taken.
+  state latest = ""
+  state latestRevision = 0
+  state taken = false
+  // What a refused save offered, until one is picked.
+  state offered = ""
+  state offeredRevision = 0
+  state gone = false
+  resource note = memoryNote(spaceId, botId, noteId) as shape Note else empty()
+  mutation saved as shape NoteSaved then afterSave
+  mutation removed as shape Reply then afterRemove
+  derive known = taken ? latest : note.content
+  derive revision = taken ? latestRevision : note.revision
+  derive content = edited ? draft : known
+  derive missing = gone or (note.read and not note.found)
+  derive busy = pending(saved) or pending(removed)
+  derive dirty = edited and draft != known
+  derive writable = note.found and not missing and not busy
+  derive saveError = match saved { case some(r) => r.error, case none => "" }
+  derive removeError = match removed { case some(r) => r.error, case none => "" }
+  action edit(v: string)
+    draft = v
+    edited = true
+  action save
+    if dirty and writable
+      send saved = saveNote(spaceId, botId, noteId, draft, revision)
+  action afterSave
+    let r = match saved { case some(s) => s, case none => NoteSaved(error="x", outcome="", content="", revision=0) }
+    if r.error == ""
+      if r.outcome == "saved"
+        done()
+      else if r.outcome == "gone"
+        gone = true
+      else
+        offered = r.content
+        offeredRevision = r.revision
+        showModal("note-changed")
+  action useLatest
+    taken = true
+    latest = offered
+    latestRevision = offeredRevision
+    edited = false
+  action saveMine
+    taken = true
+    latest = offered
+    latestRevision = offeredRevision
+    send saved = saveNote(spaceId, botId, noteId, draft, offeredRevision)
+  action leave
+    if dirty and not missing
+      showModal("discard-note")
+    else
+      back()
+  action askDelete
+    showModal("delete-note")
+  action remove
+    if not busy
+      send removed = removeNote(spaceId, noteId)
+  action afterRemove
+    if removeError == ""
+      done()
+  action reload
+    refresh note
+  view
+    column gap=16
+      row align-items="center" gap=8
+        IconButton(symbol="symbol:close", label="Close", fill="transparent", press=leave, testId="note-back")
+        text note.path font-weight=600 flex=1 min-width=0 line-clamp=1 testId="note-title"
+      if failed(note) and not note.read
+        row justify-content="center" align-items="center" gap=12 padding="24px 0"
+          text "Can’t load memory." color="muted-foreground" testId="note-error"
+          SettingsButton(label="Try again", kind="secondary", enabled=true, press=reload, testId="note-retry")
+      else if not note.read
+        row justify-content="center" padding="24px 0"
+          progress aria-label="Loading"
+      else
+        if note.found
+          textarea value=content input=edit rows=16 aria-label=note.path readonly=missing disabled=busy padding="10px 14px"
+            box-sizing="border-box" border="1px solid input" border-radius="radius.card" background-color="dialog"
+            color="foreground" testId="note-content"
+        if missing
+          text "This note no longer exists" color="muted-foreground" testId="note-gone"
+        if saveError != "" and not busy
+          SettingsError(message=saveError, testId="note-save-error")
+        if removeError != "" and not busy
+          SettingsError(message=removeError, testId="note-remove-error")
+        if not missing
+          row gap=8 align-items="center"
+            if note.deletable
+              SettingsButton(label=(pending(removed) ? "Deleting…" : "Delete"), kind="destructive", enabled=(not busy),
+                press=askDelete, testId="note-delete")
+            box flex=1
+            SettingsButton(label=(pending(saved) ? "Saving…" : "Save"), kind="primary", enabled=(dirty and writable),
+              press=save, testId="note-save")
+    dialog id="note-changed" role="alertdialog" aria-label="This note changed"
+      text "A bot or another device saved it while you were editing."
+      button press=saveMine destructive=true commandfor="note-changed" command="close" testId="note-save-mine"
+        text "Save mine"
+      button press=useLatest commandfor="note-changed" command="close" testId="note-use-latest"
+        text "Use latest"
+      button commandfor="note-changed" command="close"
+        text "Cancel"
+    dialog id="discard-note" role="alertdialog" aria-label="Discard changes?"
+      text "Your edit to this note is not saved."
+      button press=back destructive=true commandfor="discard-note" command="close" testId="note-discard"
+        text "Discard"
+      button commandfor="discard-note" command="close"
+        text "Cancel"
+    dialog id="delete-note" role="alertdialog" aria-label=`Delete ${note.path}?`
+      text "Bots will no longer remember it."
+      button press=remove destructive=true commandfor="delete-note" command="close" testId="note-delete-confirm"
+        text "Delete"
+      button commandfor="delete-note" command="close"
+        text "Cancel"

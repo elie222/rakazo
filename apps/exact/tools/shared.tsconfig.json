@@ -19,9 +19,21 @@
     "../../../packages/core/src/routines/routine-presets.ts",
     "../../../packages/core/src/bots/bot-model.ts",
     "../../../packages/core/src/models/model-providers.ts",
+    "../../../packages/core/src/models/model-connection-form.ts",
+    "../../../packages/core/src/models/model-settings-form.ts",
+    "../../../packages/core/src/models/model-role-settings.ts",
+    "../../../packages/core/src/models/model-probe.ts",
+    "../../../packages/core/src/models/model-oauth.ts",
+    "../../../packages/core/src/models/model-connection-error.ts",
     "../../../packages/core/src/account/signup-policy.ts",
     "../../../packages/core/src/threads/chat-snooze.ts",
     "../../../packages/core/src/bots/bot-sections.ts",
+    "../../../packages/core/src/account/organizations.ts",
+    "../../../packages/core/src/runs/action-approval.ts",
+    "../../../packages/core/src/billing/spending.ts",
+    "../../../packages/core/src/primitives/search.ts",
+    "../../../packages/core/src/bots/bot-templates.ts",
+    "../../../packages/core/src/bots/open-work-list.ts",
     "../../../packages/contracts/src/index.ts"
   ]
 }

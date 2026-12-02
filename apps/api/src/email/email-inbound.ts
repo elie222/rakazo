@@ -12,6 +12,7 @@ import {
   createThreadMessageInTransaction,
   isUniqueViolation,
   SpaceDeletionInProgressError,
+  spacePaused,
   storedEmailAttachments,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -83,12 +84,14 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
           userId: true,
           archivedAt: true,
           thread: { select: { id: true } },
+          space: { select: { pausedAt: true } },
         },
       },
     },
   });
   const bot = claimed?.bot;
   if (!bot || bot.archivedAt || !bot.thread) return ignored("no such bot");
+  if (bot.space.pausedAt) return ignored("space paused");
   dropped.botId = bot.id;
   // A routine takes the owner's address as given: it starts only that owner's own bot, and servers
   // without email verify no one. Mail that starts the bot with no routine needs it confirmed.
@@ -179,6 +182,8 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
   // daily cap stops only a flood of mail that starts nothing, never the owner's own.
   // A signed message replayed or BCC'd to the bot is real mail, but not mail for this bot: its
   // codes and links could be someone else's, so it is saved as unverified.
+  // Reading the mail takes a while; a pause that landed meanwhile still drops it.
+  if (await spacePaused(deps.prisma, bot.spaceId)) return ignored("space paused");
   const saved = await saveToInbox(deps, bot, email, email.from, {
     capped: !starts,
     verified: email.authenticated && addressed,

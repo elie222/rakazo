@@ -41,6 +41,11 @@ export type FlowOptions = {
   log: (line: string) => void;
   /** Where screen frames are written; the report links them from the timeline. */
   framesDir: string;
+  /**
+   * A session keeps one account across runs. Its bots share that account's Team Computer, so
+   * later runs reuse the machine the first one started, and no run destroys it.
+   */
+  sessionAccount?: string;
 };
 
 export type FlowResult = {
@@ -185,7 +190,9 @@ export async function runFlow<World>(
                 ? [cardText(mcpApprovalAsk(block))]
                 : block.kind === "computer"
                   ? [`[screen] ${block.text}`]
-                  : [],
+                  : block.kind === "image" || block.kind === "file"
+                    ? [`[sent ${block.kind}: ${block.name}]`]
+                    : [],
         )
         .join("\n")
         .trim();
@@ -240,17 +247,21 @@ export async function runFlow<World>(
   };
 
   try {
-    const signup = await handles.app.request("/api/auth/sign-up/email", {
-      method: "POST",
-      headers: { "content-type": "application/json", origin: "http://127.0.0.1:5173" },
-      body: JSON.stringify({
-        email: `flow-${randomUUID()}@example.test`,
-        password: "synthetic-flow-password-12",
-        name: "Sam Rivera",
-      }),
-    });
-    if (!signup.ok) throw new Error(`Signup failed (${signup.status})`);
-    cookie = sessionCookieHeader(signup);
+    const account = {
+      email: options.sessionAccount ?? `flow-${randomUUID()}@example.test`,
+      password: "synthetic-flow-password-12",
+    };
+    const auth = (action: string, body: object) =>
+      handles.app.request(`/api/auth/${action}/email`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "http://127.0.0.1:5173" },
+        body: JSON.stringify(body),
+      });
+    let signedIn = await auth("sign-up", { ...account, name: "Sam Rivera" });
+    // A session's later runs find the account its first run made.
+    if (!signedIn.ok && options.sessionAccount) signedIn = await auth("sign-in", account);
+    if (!signedIn.ok) throw new Error(`Signup failed (${signedIn.status})`);
+    cookie = sessionCookieHeader(signedIn);
     await rpc("preferences/adoptTimezone", { timezone: flow.timezone });
     // A fresh bot exactly as a new user would create it: no test instructions.
     const bot = await rpc<{ id: string }>("bots/create", { name: "Errands" });
@@ -558,7 +569,7 @@ export async function runFlow<World>(
     result.durationMs = Date.now() - started;
     result.botCostUsd = botId ? await botCost().catch(() => 0) : 0;
     result.harnessCostUsd = harnessCostKnown ? harnessCostUsd : null;
-    if (computer)
+    if (computer && !options.sessionAccount)
       await handles.sandbox
         .destroy(computer.computer, { ...computer.context, signal: new AbortController().signal })
         .catch((error: unknown) => options.log(`computer cleanup failed: ${String(error)}`));
@@ -708,4 +719,37 @@ function describeMove(move: UserMove) {
   if (move.kind === "key") return `pressed ${move.key}`;
   if (move.kind === "release") return "gave the screen back";
   return `[done] ${move.reason}`;
+}
+
+/** Destroys the computers a session's account left running, and no one else's. */
+export async function endFlowSession(
+  handles: Pick<FlowApp, "prisma" | "sandbox">,
+  sandboxKind: ComputerRef["kind"],
+  sessionAccount: string,
+  log: (line: string) => void,
+) {
+  const prisma = asSystem(handles.prisma);
+  const owner = await prisma.user.findUnique({ where: { email: sessionAccount } });
+  const computers = owner
+    ? await prisma.computer.findMany({ where: { userId: owner.id, providerRef: { not: null } } })
+    : [];
+  for (const stored of computers) {
+    await handles.sandbox.destroy(
+      {
+        id: stored.providerRef!,
+        providerRef: stored.providerRef!,
+        botId: stored.homeKey,
+        kind: sandboxKind,
+      },
+      {
+        operationId: "flow-session-end",
+        traceId: "flow-session-end",
+        spaceId: stored.spaceId,
+        userId: stored.userId,
+        signal: new AbortController().signal,
+      },
+    );
+    log(`destroyed computer ${stored.id}`);
+  }
+  if (!computers.length) log("no computer to destroy");
 }

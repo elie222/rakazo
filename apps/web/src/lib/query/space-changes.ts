@@ -25,6 +25,8 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["approvalRules", "effective"],
     ["autoReview", "get"],
     ["spaceSettings", "overrides"],
+    ["models", "credentials"],
+    ["models", "list"],
   ],
   runs: [
     ["runs", "list"],
@@ -39,6 +41,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["meetings", "transcript"],
   ],
   artifacts: [["artifacts", "listSpace"]],
+  vault: [["vault", "list"]],
   pages: [
     ["pages", "get"],
     ["pages", "list"],
@@ -57,8 +60,10 @@ export const isReadChangeKind = (kind: string): kind is ReadChangeKind =>
 export function spaceChanged(kind: ReadChangeKind, client = queryClient): Promise<void> {
   const procedures = READS[kind].map((procedure) => procedure.join("."));
   const filters: QueryFilters = {
-    predicate: ({ queryKey: [path] }) => {
+    predicate: ({ queryKey: [path, , segment] }) => {
       if (!Array.isArray(path)) return false;
+      // The credential provider reads, kept under their own key in the space's.
+      if (kind === "vault" && segment === "credential-providers") return true;
       if (kind === "deploymentModel") return path[2] === "me" || path[2] === "models";
       if (
         kind === "preferences" &&

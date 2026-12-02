@@ -21,10 +21,45 @@
       "development": "./src/clients/client-build.ts",
       "default": "./src/clients/client-build.ts"
     },
+    "./bot-email": {
+      "types": "./src/bots/bot-email.ts",
+      "development": "./src/bots/bot-email.ts",
+      "default": "./src/bots/bot-email.ts"
+    },
+    "./bot-memory": {
+      "types": "./src/bots/bot-memory.ts",
+      "development": "./src/bots/bot-memory.ts",
+      "default": "./src/bots/bot-memory.ts"
+    },
     "./network-host": {
       "types": "./src/clients/network-host.ts",
       "development": "./src/clients/network-host.ts",
       "default": "./src/clients/network-host.ts"
+    },
+    "./groups": {
+      "types": "./src/spaces/groups.ts",
+      "development": "./src/spaces/groups.ts",
+      "default": "./src/spaces/groups.ts"
+    },
+    "./model-backups": {
+      "types": "./src/models/model-backups.ts",
+      "development": "./src/models/model-backups.ts",
+      "default": "./src/models/model-backups.ts"
+    },
+    "./openai-compatible-ui": {
+      "types": "./src/models/openai-compatible-ui.ts",
+      "development": "./src/models/openai-compatible-ui.ts",
+      "default": "./src/models/openai-compatible-ui.ts"
+    },
+    "./model-connections": {
+      "types": "./src/models/model-connections.ts",
+      "development": "./src/models/model-connections.ts",
+      "default": "./src/models/model-connections.ts"
+    },
+    "./model-provider": {
+      "types": "./src/models/model-provider.ts",
+      "development": "./src/models/model-provider.ts",
+      "default": "./src/models/model-provider.ts"
     },
     "./user-devices": {
       "types": "./src/devices/user-devices.ts",

@@ -668,7 +668,11 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       }
       if (result.exitCode !== 0 || result.timedOut) {
         const failure = new Error(`could not archive Boat workspace (${commandStatus(result)})`);
-        const reason = result.timedOut ? "timed_out" : diskFailure(result.stderr);
+        const reason = result.timedOut
+          ? "timed_out"
+          : result.exitCode === BOAT_LISTING_UNREADABLE
+            ? "unreadable"
+            : diskFailure(result.stderr);
         throw reason ? new WorkspaceSaveFailedError(reason, { cause: failure }) : failure;
       }
       const response = await this.signedDownload(

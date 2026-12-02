@@ -132,6 +132,7 @@ import type { AppEnv } from "./env.js";
 import { loadEnv, withEnvOverrides } from "./env.js";
 import { mountAppAssociation } from "./http/app-association.js";
 import type { AppLifecycle } from "./http/app-lifecycle.js";
+import { clientSurfaceLogging } from "./http/client-build.js";
 import {
   clientIpMiddleware,
   createClientIpResolver,
@@ -450,7 +451,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     meetingCalendar,
   };
   const userDeviceSecret = userDeviceForwardSecret(env.encryptionKey);
-  const address = env.userDeviceForwardOrigin ?? userDeviceInternalAddress(env.apiHost, env.port);
+  const address = await userDeviceInternalAddress(env);
   const userDeviceHub = env.userDevicesEnabled ? new UserDeviceHub({ prisma, address }) : undefined;
   const userDevices = userDeviceHub
     ? new UserDevices({ prisma, forwardSecret: userDeviceSecret, hub: userDeviceHub })
@@ -745,6 +746,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const inFlight = trackInFlightRequests();
   app.use("*", inFlight.middleware);
   app.use("*", requestLogging(logger));
+  app.use("*", clientSurfaceLogging());
   app.use("*", clientIpMiddleware(clientIp, env.clientIpHeader));
   app.use(
     "*",

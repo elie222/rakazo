@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { searchHitPreview, searchHitRowPreview } from "./search-list.js";
+import { searchHitPreview, searchHitRowPreview } from "./search.js";
 
 describe("searchHitPreview", () => {
   it("strips markdown to a plain line", () => {

@@ -6,6 +6,7 @@
   "infra/sandboxes/supervisor/src/index.test.ts",
   "infra/sandboxes/supervisor/src/page-browser-helper.test.ts",
   "packages/adapters/src/computers/computer-idle.test.ts",
+  "packages/adapters/src/credential-providers/example-gateway.test.ts",
   "packages/adapters/src/mcp/mcp-package-installer.test.ts",
   "packages/adapters/src/providers/computer/createos/createos-sandbox.test.ts",
   "packages/adapters/src/providers/computer/local-vm/apple-container-sandbox.test.ts",

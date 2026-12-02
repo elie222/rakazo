@@ -42,6 +42,7 @@ import {
   reportJsonColumnOnce,
   runAsSystem,
   SpaceDeletionInProgressError,
+  spacePaused,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
@@ -266,12 +267,29 @@ export class MessagingDelivery {
     const unique = new Map(lanes.map((lane) => [laneKey(lane), lane]));
     await Promise.all(
       [...unique.values()].map((lane) =>
-        runAsSystem("send recorded chat messages", () => this.drainLane(lane)).then(
+        runAsSystem("send recorded chat messages", async () => {
+          // A paused Space's messages wait; their backup jobs send them once it resumes.
+          if (!(await this.lanePaused(lane))) await this.drainLane(lane);
+        }).then(
           () => this.outage.succeeded(),
           (error) => this.reportFailure("messaging outbound send error", error),
         ),
       ),
     );
+  }
+
+  private async lanePaused(lane: OutboundLane): Promise<boolean> {
+    const owner =
+      lane.identityId === null
+        ? await this.deps.prisma.thread.findUnique({
+            where: { id: lane.threadId },
+            select: { spaceId: true },
+          })
+        : await this.deps.prisma.messagingIdentity.findUnique({
+            where: { id: lane.identityId },
+            select: { spaceId: true },
+          });
+    return Boolean(owner && (await spacePaused(this.deps.prisma, owner.spaceId)));
   }
 
   /** Logs a failure of the direct path, or counts it in the outage when the database is down. */

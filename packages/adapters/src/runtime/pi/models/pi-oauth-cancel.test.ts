@@ -1,9 +1,14 @@
 import { expect, it, vi } from "vitest";
 import { PiOAuthLogins } from "./pi-oauth.js";
 
-it.each([false, true])(
-  "cancels manual-code sign-in after provider cleanup (shared signal: %s)",
-  async (shareSessionSignal) => {
+it.each([
+  { action: "cancelled", shareSessionSignal: false },
+  { action: "cancelled", shareSessionSignal: true },
+  { action: "left", shareSessionSignal: false },
+  { action: "left", shareSessionSignal: true },
+] as const)(
+  "ends manual-code sign-in after provider cleanup ($action, shared signal: $shareSessionSignal)",
+  async ({ action, shareSessionSignal }) => {
     const providerCleanup = vi.fn();
     const promptRejected = vi.fn();
     const persist = vi.fn(async () => "saved");
@@ -26,7 +31,8 @@ it.each([false, true])(
     const actor = { userId: "owner", spaceId: "space" };
     const started = await logins.begin({ ...actor, provider: "anthropic", persist });
 
-    await logins.cancel(started.loginId, actor);
+    // Unlike device-code approval, a manual-code prompt cannot finish after the app leaves.
+    await logins.cancel(started.loginId, actor, action);
     await vi.waitFor(() => {
       expect(promptRejected).toHaveBeenCalledExactlyOnceWith(new Error("Sign-in cancelled."));
     });

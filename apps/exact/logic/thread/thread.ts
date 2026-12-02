@@ -19,6 +19,7 @@ import { sentDraft } from "./drafts.ts";
 import { messageMentions } from "./mentions.ts";
 import {
   blankRow,
+  messageRowId,
   missingPictures,
   replyTargetLabel,
   rowBlock,
@@ -33,6 +34,8 @@ let composers = 0;
 
 /** `Live.status` once the snapshot is read and the stream can open. */
 const READY_TO_OPEN = -1;
+
+const MAX_JUMP_PAGES = 20;
 
 /** Without it the transcript still reads; only a retry, which needs to be yours, is not offered. */
 async function readViewer(store: Store): Promise<void> {
@@ -50,27 +53,38 @@ async function readSnapshot(
   id: string,
   thread: OpenThread,
 ): Promise<void> {
+  const cleared = thread.cleared;
   const [next] = await Promise.all([
     rpc(store, "threads/get", threadTarget(kind, id)),
     readViewer(store),
   ]);
+  if (thread.cleared !== cleared) return;
   // Pages the reader already loaded stay; a snapshot older than what the events built is dropped.
   thread.snapshot = mergeThreadSnapshot(thread.snapshot, next, true);
   thread.stale = false;
   thread.seq += 1;
 }
 
-const snapshotReads = new Map<OpenThread, Promise<void>>();
+const snapshotReads = new Map<OpenThread, { cleared: number; read: Promise<void> }>();
 
-/** Share the snapshot read between the transcript, stream, and picture loader. */
+/**
+ * Share the snapshot read between the transcript, stream, and picture loader. A read that started
+ * before the chat was cleared is not shared: a new one asks for what the chat holds now.
+ */
 async function fresh(store: Store, kind: string, id: string, thread: OpenThread): Promise<void> {
   if (thread.snapshot && !thread.stale) return;
   let pending = snapshotReads.get(thread);
-  if (!pending) {
-    pending = readSnapshot(store, kind, id, thread).finally(() => snapshotReads.delete(thread));
-    snapshotReads.set(thread, pending);
+  if (!pending || pending.cleared !== thread.cleared) {
+    const started = {
+      cleared: thread.cleared,
+      read: readSnapshot(store, kind, id, thread).finally(() => {
+        if (snapshotReads.get(thread) === started) snapshotReads.delete(thread);
+      }),
+    };
+    pending = started;
+    snapshotReads.set(thread, started);
   }
-  await pending;
+  await pending.read;
 }
 
 const live = (thread: OpenThread) => ({
@@ -88,6 +102,7 @@ export const threadSources: Pick<
   | "replyTarget"
   | "reactToMessage"
   | "loadOlder"
+  | "findMessage"
   | "markRead"
   | "stopRun"
   | "answerAsk"
@@ -220,6 +235,28 @@ export const threadSources: Pick<
       thread.snapshot = prependThreadHistoryPage(thread.snapshot, page);
       thread.seq += 1;
     }),
+
+  // A message further back than the pages read is reached by reading earlier pages, as far as a
+  // search can sensibly reach.
+  findMessage: async ([kind, id, messageId], store) => {
+    let rowId = "";
+    const answer = await reply(async () => {
+      const thread = openThread(kind, id);
+      await fresh(store, kind, id, thread);
+      const cleared = thread.cleared;
+      for (let pages = 0; ; pages += 1) {
+        rowId = messageRowId(thread, messageId, viewer());
+        const before = thread.snapshot?.olderCursor;
+        if (rowId || before == null || pages >= MAX_JUMP_PAGES) return;
+        const page = await rpc(store, "threads/messages", { ...threadTarget(kind, id), before });
+        // A chat cleared meanwhile no longer holds the message.
+        if (thread.cleared !== cleared) return;
+        thread.snapshot = prependThreadHistoryPage(thread.snapshot, page);
+        thread.seq += 1;
+      }
+    });
+    return { ...answer, rowId };
+  },
 
   // An emoji is a reply to the message, which every client shows as a count under it.
   reactToMessage: ([kind, id, messageId, reaction], store) =>

@@ -33,6 +33,9 @@ export type ComputerUpdate = z.infer<typeof ComputerUpdateSchema>;
 /** The error code of a restore refused because the computer is running. */
 export const COMPUTER_RUNNING_ERROR = "COMPUTER_RUNNING";
 
+/** The error code of an action refused because another run holds the computer. */
+export const COMPUTER_BUSY_ERROR = "COMPUTER_BUSY";
+
 /** An earlier saved copy of a computer's home that its owner can restore. */
 export const ComputerHomeVersionSchema = z.object({ id: Id, savedAt: IsoDate });
 export type ComputerHomeVersion = z.infer<typeof ComputerHomeVersionSchema>;
@@ -139,28 +142,6 @@ export function applySavedComputerSize(
   const shown = size === null || setting.available.includes(size) ? size : setting.size;
   return { ...setting, savedSize: size, size: shown };
 }
-
-/**
- * The Space's cloud computers whose size can be chosen. `available` is what the plan allows;
- * the larger sizes still show so an owner can see where an upgrade leads.
- */
-export const CloudComputersSchema = z.object({
-  computers: z.array(
-    z.object({
-      id: Id,
-      scope: ComputerModeSchema,
-      botName: z.string().nullable(),
-      /** The size it starts at: the saved size, or the largest the plan allows below it. */
-      size: ComputerSizeSchema,
-      /** The size its owner chose, which `size` returns to if the plan grows again. */
-      savedSize: ComputerSizeSchema,
-    }),
-  ),
-  available: z.array(ComputerSizeSchema),
-  /** Size changes what the organization's hours buy, so only who manages billing makes them. */
-  canManage: z.boolean(),
-});
-export type CloudComputers = z.infer<typeof CloudComputersSchema>;
 
 /**
  * What picking `size` for a cloud computer does: an upgrade prompt when the plan excludes it,

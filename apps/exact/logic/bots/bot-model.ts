@@ -4,7 +4,7 @@ import { groupModelChoices, modelOptionKey } from "@rakazo/core/model-providers"
 import type { Sources } from "../../app.contract.d.ts";
 import { reply, rpc } from "../api/client.ts";
 
-const THINKING_LABELS: Record<ThinkingLevel, string> = {
+export const THINKING_LABELS: Record<ThinkingLevel, string> = {
   off: "Off",
   minimal: "Minimal",
   low: "Low",
@@ -54,6 +54,7 @@ export const botModelSources: Pick<Sources, "botModel" | "saveBotModel" | "saveB
       defaultThinking: state.defaultThinkingLevel,
       savedThinking: bot.thinkingLevel ?? "",
       levels: state.thinkingLevels.map((level) => ({ key: level, title: THINKING_LABELS[level] })),
+      nothingConnected: state.nothingConnected,
     };
   },
 

@@ -97,6 +97,7 @@ describe("IncusSandboxProvider", () => {
       .map(([key]) => key);
     expect(environment.sort()).toEqual(
       [
+        "environment.GOMODCACHE",
         "environment.PIP_CACHE_DIR",
         "environment.PLAYWRIGHT_BROWSERS_PATH",
         "environment.UV_CACHE_DIR",
