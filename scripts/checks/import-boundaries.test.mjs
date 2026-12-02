@@ -222,12 +222,37 @@ function describeWorkspace(dir, manifest) {
   };
 }
 
+/**
+ * The globs `pnpm-workspace.yaml` lists. A comment or a blank line inside the list is ordinary
+ * YAML and must not end it: reading only the run of lines up to the first one would silently
+ * leave every later workspace out of this check.
+ */
+function workspaceGlobs(yaml) {
+  const lines = yaml.split("\n");
+  const start = lines.findIndex((line) => /^packages:\s*(#.*)?$/.test(line));
+  if (start === -1) throw new Error("pnpm-workspace.yaml has no packages list");
+  const globs = [];
+  for (const line of lines.slice(start + 1)) {
+    if (/^\s*(?:#.*)?$/.test(line)) continue;
+    const item = /^\s*-\s*(.*)$/.exec(line);
+    if (!item) break;
+    const rest = item[1];
+    // A quoted value ends at its closing quote. A bare value keeps every character, including a
+    // "#", because a comment only starts at a "#" that follows whitespace.
+    const quoted = /^"([^"]*)"|^'([^']*)'/.exec(rest);
+    const value = quoted ? (quoted[1] ?? quoted[2]) : rest.split(/\s+#/)[0].trim();
+    if (!value) break;
+    globs.push(value);
+  }
+  if (globs.length === 0) throw new Error("pnpm-workspace.yaml lists no packages");
+  return globs;
+}
+
 /** The packages pnpm-workspace.yaml lists, among the tracked files. */
 function loadWorkspaces(files) {
   const yaml = readFileSync(path.join(root, "pnpm-workspace.yaml"), "utf8");
-  const [, list] = /^packages:\n((?:[ \t]+-.*\n)+)/m.exec(yaml);
-  const manifests = [...list.matchAll(/-\s*["']?([^"'\s]+)/g)].map(
-    ([, glob]) => new RegExp(`^${glob.replaceAll("*", "[^/]+")}/package\\.json$`),
+  const manifests = workspaceGlobs(yaml).map(
+    (glob) => new RegExp(`^${glob.replaceAll("*", "[^/]+")}/package\\.json$`),
   );
   return files
     .filter((file) => manifests.some((manifest) => manifest.test(file)))
@@ -551,4 +576,34 @@ test("flags a static import of a package that server code loads with import()", 
   assert.deepEqual(findEagerImports(sources).map(entry), [
     "packages/adapters/src/eager.ts -> @vendor/sdk",
   ]);
+});
+
+test("reads the workspace list past a comment or a blank line", () => {
+  const yaml = [
+    "packages:",
+    '  - "apps/*" # the app packages',
+    "  # shared code",
+    "",
+    '  - "packages/*"',
+    "  - infra/updater # one infra package",
+    "  - apps/od#d",
+    "",
+    "engineStrict: true",
+  ].join("\n");
+  assert.deepEqual(workspaceGlobs(yaml), ["apps/*", "packages/*", "infra/updater", "apps/od#d"]);
+  // A list that says nothing would leave every workspace unchecked, so it fails instead.
+  assert.throws(() => workspaceGlobs("packages:\n"), /lists no packages/);
+  assert.throws(() => workspaceGlobs("engineStrict: true\n"), /no packages list/);
+});
+
+test("finds every workspace package the repository lists", () => {
+  const yaml = readFileSync(path.join(root, "pnpm-workspace.yaml"), "utf8");
+  const globs = workspaceGlobs(yaml);
+  // The repository's own list, read the way the check reads it, keeps packages and infra.
+  assert.ok(globs.includes("packages/*"), "packages are in the workspace list");
+  assert.ok(
+    globs.some((glob) => glob.startsWith("infra/")),
+    "infra packages are too",
+  );
+  assert.ok(globs.includes("apps/*"), "apps are too");
 });
