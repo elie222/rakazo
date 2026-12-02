@@ -27,11 +27,13 @@ export const iconRoles = {
   /** No Exact symbol draws a building, so Exact shows its people. */
   organization: { lucide: "building-2", sf: "building.2", exact: "people" },
   more: { lucide: "ellipsis", sf: "ellipsis", exact: "more" },
+  next: { lucide: "chevron-down", sf: "chevron.down" },
   people: { lucide: "users", sf: "person.2", exact: "people" },
   person: { lucide: "circle-user", sf: "person.crop.circle", exact: "person" },
   photo: { lucide: "image", sf: "photo", exact: "photo" },
   /** No SF Symbol draws this plug, so every client draws Lucide's. */
   plug: { lucide: "plug" },
+  previous: { lucide: "chevron-up", sf: "chevron.up" },
   react: { lucide: "smile", sf: "face.smiling", exact: "emoji" },
   remove: { lucide: "trash-2", sf: "trash", exact: "delete" },
   reply: { lucide: "reply", sf: "arrowshape.turn.up.left", exact: "reply" },

@@ -597,6 +597,73 @@ describe("computer provisioning", () => {
     }
   });
 
+  it("waits out a teammate's save that writes to the computer while it holds it", async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-suspend-save-writes-"));
+    const sandbox = new FakeSandboxProvider();
+    const ref = await sandbox.provision({ botId: "bot-1", homePath: dataDir }, context);
+    const claimedAt = new Date();
+    const row = {
+      id: "computer-1",
+      spaceId: "workspace-1",
+      userId: "user-1",
+      homeKey: "bot-1",
+      providerRef: ref.providerRef as string | null,
+      kind: "fake",
+      scope: "team",
+      state: "suspending",
+      screenGeneration: 3,
+      maintenanceId: null,
+      controlLeaseId: null,
+      runningSince: new Date(),
+      updatedAt: claimedAt,
+    };
+    let reads = 0;
+    const updateMany = vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+      Object.assign(row, data);
+      return { count: 1 };
+    });
+    const prisma = transactional({
+      computer: {
+        findUniqueOrThrow: vi.fn(async () => {
+          reads += 1;
+          // The save records its revision, then gives the computer back well after a boot wait.
+          if (reads === 2) row.updatedAt = new Date(claimedAt.getTime() + 1_000);
+          if (reads === 60) Object.assign(row, { state: "running", updatedAt: new Date() });
+          return { ...row };
+        }),
+        updateMany,
+      },
+      computerRun: {
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        createMany: vi.fn().mockResolvedValue({ count: 0 }),
+      },
+    });
+    const provision = vi.spyOn(sandbox, "provision");
+    const setTimeoutReal = globalThis.setTimeout;
+    vi.stubGlobal("setTimeout", ((fn: (...args: never[]) => void, _ms?: number, ...args: never[]) =>
+      setTimeoutReal(fn, 0, ...args)) as unknown as typeof setTimeout);
+
+    try {
+      await provisionComputer(
+        {
+          prisma,
+          sandbox,
+          home: new LocalAgentHomeStore(dataDir),
+          jobs: jobQueue(),
+          events: {} as ThreadEvents,
+          dataDir,
+        },
+        "computer-1",
+        context,
+      );
+      expect(provision).not.toHaveBeenCalled();
+      expect(updateMany.mock.calls[0]?.[0]).toMatchObject({ where: { state: "running" } });
+    } finally {
+      vi.unstubAllGlobals();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
   it("rejects booting discovered only after waiting on suspending", async () => {
     const updateMany = vi.fn();
     const rowSuspending = {

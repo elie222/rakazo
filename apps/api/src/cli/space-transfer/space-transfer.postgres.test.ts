@@ -124,7 +124,7 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
   let bundle: Buffer;
   let end: BundleEnd;
 
-  const exportBundle = async (keys = destinationKeys) => {
+  const exportBundle = async (keys = destinationKeys, rehearsal = false) => {
     const parts: Buffer[] = [];
     const out = new Writable({
       write(chunk, _encoding, done) {
@@ -145,18 +145,20 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
         dataDir: "/nonexistent",
         out,
         signal,
+        rehearsal,
       }),
     );
     return Buffer.concat(parts);
   };
-  const runImport = (keys: DestinationKeys, dryRun = false) =>
+  const runImport = (keys: DestinationKeys, dryRun = false, from = bundle, rehearsal = false) =>
     runAsSystem("test import", () =>
       importBundle({
         pool: destinationPool,
-        bundle: Readable.from([bundle]),
+        bundle: Readable.from([from]),
         seals: new DestinationSeals(keys),
         storage: destinationStorage,
         dryRun,
+        rehearsal,
         log: () => undefined,
       }),
     );
@@ -179,6 +181,10 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
     sourcePool = createPool(ownerUrl!);
     destinationPool = createPool(destinationOwnerUrl);
     destination = createDb(destinationRuntimeUrl, { keyProvider: destinationProvider });
+    // Like prod: a source that once held back a deferred migration, and a destination that never did.
+    await sourcePool.query(
+      'CREATE TABLE IF NOT EXISTS "_deferred_migrations" (name TEXT PRIMARY KEY, seen_at TIMESTAMPTZ NOT NULL DEFAULT now())',
+    );
     await seed(asSystem(legacy.prisma), asSystem(managed.prisma));
     bundle = await exportBundle();
     end = JSON.parse(bundle.toString("utf8").trimEnd().split("\n").at(-1)!) as BundleEnd;
@@ -488,6 +494,7 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
         homeStorageId: storageId,
         homeStorageKey: "sealed-home-key",
         homeStorageRevision: "2",
+        screenUrl: "https://screen.example.test/vm-1",
       },
     });
     seeded.homeKeys = [`homes/${storageId}/1`, `homes/${storageId}/2`];
@@ -522,6 +529,75 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
     } finally {
       await sourceStorage.delete([storageMarker]);
     }
+  });
+
+  describe("a rehearsal", () => {
+    let practice: Buffer;
+    let practiceEnd: BundleEnd;
+    const working = `UPDATE runs SET status = $1 WHERE "spaceId" = $2`;
+
+    beforeAll(async () => {
+      await sourcePool.query(working, ["running", seeded.team]);
+      try {
+        practice = await exportBundle(destinationKeys, true);
+      } finally {
+        await sourcePool.query(working, ["completed", seeded.team]);
+      }
+      practiceEnd = JSON.parse(practice.toString("utf8").trimEnd().split("\n").at(-1)!);
+    });
+
+    it("is the only export allowed while runs are working", async () => {
+      await sourcePool.query(working, ["running", seeded.team]);
+      try {
+        await expect(exportBundle()).rejects.toThrow("still working");
+      } finally {
+        await sourcePool.query(working, ["completed", seeded.team]);
+      }
+    });
+
+    it("carries no receipt for delete-source", () => {
+      expect(practiceEnd.receipt).toBeUndefined();
+    });
+
+    it("imports only with --rehearsal, which takes nothing else", async () => {
+      await expect(runImport(destinationKeys, true, practice)).rejects.toThrow("rehearsal");
+      await expect(runImport(destinationKeys, true, bundle, true)).rejects.toThrow(
+        "takes only a bundle exported with --rehearsal",
+      );
+      expect((await runImport(destinationKeys, true, practice, true)).received).toEqual(
+        practiceEnd.rows,
+      );
+    });
+
+    it("lands paused, with computers detached from their machines", async () => {
+      const name = `${destinationName}_practice`;
+      const admin = createPool(withDatabase(ownerUrl!, "postgres"));
+      await admin.query(`CREATE DATABASE "${name}" TEMPLATE "${template}"`);
+      const practicePool = createPool(withDatabase(ownerUrl!, name));
+      try {
+        await runAsSystem("practice import", () =>
+          importBundle({
+            pool: practicePool,
+            bundle: Readable.from([practice]),
+            seals: new DestinationSeals(destinationKeys),
+            storage: new MemoryStorage(),
+            dryRun: false,
+            rehearsal: true,
+            log: () => undefined,
+          }),
+        );
+        const { rows } = await practicePool.query(
+          `SELECT (SELECT count(*)::int FROM spaces WHERE id = ANY($1) AND "pausedAt" IS NULL) AS running,
+                  (SELECT count(*)::int FROM computers WHERE "spaceId" = ANY($1) AND ("providerRef" IS NOT NULL OR "screenUrl" IS NOT NULL)) AS attached`,
+          [[seeded.team, seeded.defaultSpace]],
+        );
+        expect(rows[0]).toEqual({ running: 0, attached: 0 });
+      } finally {
+        await practicePool.end();
+        await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+        await admin.end();
+      }
+    });
   });
 
   it("refuses a bundle sealed for another install's keys", async () => {
@@ -689,14 +765,14 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
         secretId: seeded.secretId,
       },
     });
-    await expect(remove(end.receipt, false)).rejects.toThrow("connections (secretId)");
+    await expect(remove(end.receipt!, false)).rejects.toThrow("connections (secretId)");
     await source.connection.delete({ where: { id: kept.id } });
-    const preview = await remove(end.receipt, false);
+    const preview = await remove(end.receipt!, false);
     expect(preview.deleted).toBe(false);
     expect(preview.counts).toMatchObject({ space_invites: 1 });
     expect(await source.space.count({ where: { id: seeded.team } })).toBe(1);
 
-    await remove(end.receipt, true);
+    await remove(end.receipt!, true);
     expect(
       await source.space.count({ where: { id: { in: [seeded.team, seeded.defaultSpace] } } }),
     ).toBe(0);

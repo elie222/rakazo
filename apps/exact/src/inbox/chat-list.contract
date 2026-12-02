@@ -1,7 +1,7 @@
 // The chats of one Space, newest activity first. A row opens its chat.
 use EmptyState from "exact:content"
 use Chat, Time, Page, BotAvatar from "../shapes.contract"
-use Inbox, Removal from "./shapes.contract"
+use Inbox, Removal, SearchHit, SearchHits from "./shapes.contract"
 use ChatAvatar from "../ui/avatar.contract"
 use IconButton from "../ui/buttons.contract"
 use SearchBox from "../ui/fields.contract"
@@ -43,6 +43,7 @@ component ChatList
     clear: action
     remove: action
     restore: action
+    openHit: action
   // The Mac opens settings in a window of their own; elsewhere the link navigates in place.
   resource page = exactPage() as shape Page
   view
@@ -67,7 +68,7 @@ component ChatList
         pick=pick, reload=reload, openNew=openNew, pin=pin, markUnread=markUnread, snooze=snooze, move=move,
         archive=archive, archived=archived, collapsed=collapsed, toggleSection=toggleSection,
           createSection=createSection, renameSection=renameSection, deleteSection=deleteSection,
-          duplicate=duplicate, clear=clear, remove=remove, restore=restore)
+          duplicate=duplicate, clear=clear, remove=remove, restore=restore, openHit=openHit)
       AppsEntry(signedIn=true, spaceId=inbox.spaceId, revision=appsRevision, compact=true, open=openApps)
       SpaceMenu(inbox=inbox, chooseSpace=chooseSpace)
       CreateMenu(openNew=openNew, openNewGroup=openNewGroup, openNewSpace=openNewSpace)
@@ -109,6 +110,7 @@ component Sidebar
     clear: action
     remove: action
     restore: action
+    openHit: action
   resource page = exactPage() as shape Page
   view
     column width="20rem" flex-shrink=0 min-height=0 background-color="sidebar" border-right="1px solid sidebar-border"
@@ -132,7 +134,7 @@ component Sidebar
           routed=false, pick=pick, reload=reload, openNew=openNew, pin=pin, markUnread=markUnread, snooze=snooze,
           move=move, archive=archive, archived=archived, collapsed=collapsed, toggleSection=toggleSection,
             createSection=createSection, renameSection=renameSection, deleteSection=deleteSection,
-            duplicate=duplicate, clear=clear, remove=remove, restore=restore)
+            duplicate=duplicate, clear=clear, remove=remove, restore=restore, openHit=openHit)
         // The account and the apps float over the list's end, which fades out beneath them.
         row position="absolute" left=0 right=0 bottom=0 align-items="center" padding="28px 0 12px 12px"
           pointer-events="none"
@@ -217,10 +219,28 @@ component ChatRows
     clear: action
     remove: action
     restore: action
+    openHit: action
   resource page = exactPage() as shape Page
   derive needle = query.trim().toLowerCase()
   derive shown = inbox.chats.filter(c => needle == "" or c.name.toLowerCase().includes(needle))
   derive swipes = routed and page.platform == "ios"
+  // The Space's search reaches past names to messages, files, links and routines once typing pauses.
+  derive typed = query.trim()
+  state asked = ""
+  state searchAttempt = 0
+  task askLater when typed != asked key=typed
+    after(200, askNow)
+  action askNow
+    asked = typed
+  action retrySearch
+    searchAttempt = searchAttempt + 1
+  resource found = spaceSearch(inbox.spaceId, asked, searchAttempt) as shape SearchHits else empty()
+  derive answered = found.query == typed and not pending(found)
+  derive shownIds = shown.map(c => c.id)
+  // A chat its name already lists is not listed again.
+  derive hits = answered ? found.hits.filter(h => h.kind != "conversation" or not shownIds.includes(h.chatId)) : []
+  derive searchError = answered ? found.error : ""
+  derive searchBusy = needle != "" and not answered
   // The row under the pointer, in a window.
   state pointed = ""
   state snoozedOpen = false
@@ -291,8 +311,8 @@ component ChatRows
         EmptyState(symbol="symbol:sparkles", title="No bots yet", message="Create a bot to start a chat.")
           button press=openNew testId="empty-new-bot"
             text "New bot"
-      else if needle != "" and shown.length == 0 and not loading
-        EmptyState(symbol="symbol:search", title=`No results for “${query.trim()}”`, message="Try another name.")
+      else if needle != "" and shown.length == 0 and hits.length == 0 and not searchBusy and searchError == "" and not loading
+        EmptyState(symbol="symbol:search", title=`No results for “${typed}”`, message="Try other words.")
       else
         list id="chats" appearance="none" flex=1 min-height=0 padding=(routed ? "4px 8px" : "2px 10px 64px") testId="chats"
           if needle == ""
@@ -332,6 +352,16 @@ component ChatRows
             for c in shown key=c.id
               ChatEntry(chat=c, time=time, selected=selected, pointed=pointed, routed=routed, snoozed=false,
                 swipes=swipes, pick=pick, point=point, aim=aim, pin=pin, markUnread=markUnread, archive=archive)
+            for h, i in hits key=h.key
+              SearchResult(hit=h, index=i, open=openHit)
+            if searchBusy
+              row justify-content="center" padding="12px 0" testId="search-busy"
+                progress aria-label="Searching"
+            else if searchError != ""
+              column align-items="center" gap=8 padding="12px 8px" testId="search-error"
+                text searchError color="destructive" font="-exact-footnote" text-align="center"
+                button press=retrySearch testId="search-retry"
+                  text "Try again"
       ChatMenu(inbox=inbox, chat=aimedChat, pin=pin, markUnread=markUnread, snooze=snooze,
         duplicate=duplicate, askClear=askClear, archive=archive, askDelete=askDelete)
       MoveMenu(inbox=inbox, chat=aimedChat, move=move, askNew=askNewSection, askRename=askRenameSection)
@@ -451,9 +481,7 @@ component ChatMenu
         testId="organize-pin"
         text (chat.pinned ? "Unpin" : "Pin")
       button popovertarget="move-menu" testId="organize-move"
-        row justify-content="space-between" gap=16 padding="0 10px"
-          text "Move to"
-          text "›" aria-hidden=true
+        text "Move to"
       button press=markUnread(chat.kind, chat.id, not chat.unread) popovertarget="chat-menu"
         popovertargetaction="hide" testId="organize-read"
         text (chat.unread ? "Mark as Read" : "Mark as Unread")
@@ -463,9 +491,7 @@ component ChatMenu
           text "Unsnooze"
       else
         button popovertarget="snooze-menu" testId="organize-snooze"
-          row justify-content="space-between" gap=16 padding="0 10px"
-            text "Snooze"
-            text "›" aria-hidden=true
+          text "Snooze"
       hr
       button press=duplicate(chat.kind, chat.id) popovertarget="chat-menu" popovertargetaction="hide"
         testId="organize-duplicate"
@@ -573,6 +599,26 @@ component ChatEntry
         color="foreground" contextmenu=aim(chat.id) contextPopover="chat-menu" testId=`chat-${chat.id}`
         background-color=(chat.id == selected ? "sidebar-accent" : chat.id == pointed ? "accent" : "transparent")
         ChatRow(chat=chat, time=time, size=40, snoozed=snoozed)
+
+// A search result beyond the chats named: what it is, where it is, and the words that matched.
+component SearchResult
+  props
+    hit: SearchHit
+    index: number
+    open: action
+  view
+    button press=open(hit.chatKind, hit.chatId, hit.messageId, hit.routineId) appearance="none" display="flex"
+      flex-direction="column" gap=3 width="100%" box-sizing="border-box" margin="0 0 2px" padding="8px 10px"
+      border-radius="radius.row" text-align="start" background-color="transparent" color="foreground"
+      testId=`hit-${index}`
+      :hover
+        background-color = "accent"
+      row gap=8 align-items="baseline"
+        text hit.title flex=1 min-width=0 line-clamp=1 font-weight=500 testId=`hit-title-${index}`
+        text hit.label font="-exact-footnote" color="faint-foreground" flex-shrink=0
+      if hit.preview != ""
+        text hit.preview white-space="nowrap" overflow="hidden" text-overflow="ellipsis" font="-exact-subheadline"
+          color="muted-foreground"
 
 // An archived chat: its face and name, and Restore. Its menu restores or deletes it.
 component ArchivedEntry

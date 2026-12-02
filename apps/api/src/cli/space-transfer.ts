@@ -37,8 +37,11 @@ import { formatCounts, verifyTransfer } from "./space-transfer/transfer-verify.j
 
 const USAGE = `Usage: space-transfer <command>
   keys                         On the destination: print the keys export seals for
-  export <space-id>...         On the source: read those keys on stdin, write the bundle to stdout
-  import [--dry-run]           On the destination: read a bundle on stdin, then verify
+  export <space-id>... [--rehearsal]
+                               On the source: read those keys on stdin, write the bundle to stdout;
+                               a rehearsal skips the pause check and has no receipt
+  import [--dry-run] [--rehearsal]
+                               On the destination: read a bundle on stdin, then verify
   verify <space-id>...         On the destination: open a sample with this install's keys
   delete-source <space-id>... --receipt <digest> [--confirm]
                                On the source: delete what moved; without --confirm, preview
@@ -49,8 +52,9 @@ const USAGE = `Usage: space-transfer <command>
 
 type Command =
   | { command: "keys" }
-  | { command: "import"; dryRun: boolean }
-  | { command: "export" | "verify"; ids: string[] }
+  | { command: "import"; dryRun: boolean; rehearsal: boolean }
+  | { command: "export"; ids: string[]; rehearsal: boolean }
+  | { command: "verify"; ids: string[] }
   | { command: "delete-source"; ids: string[]; receipt: string; confirm: boolean };
 
 function parseCommand(): Command | undefined {
@@ -59,14 +63,18 @@ function parseCommand(): Command | undefined {
       allowPositionals: true,
       options: {
         "dry-run": { type: "boolean" },
+        rehearsal: { type: "boolean" },
         confirm: { type: "boolean" },
         receipt: { type: "string" },
       },
     });
     const [command, ...ids] = positionals;
     if (command === "keys" && !ids.length) return { command };
-    if (command === "import" && !ids.length) return { command, dryRun: values["dry-run"] === true };
-    if ((command === "export" || command === "verify") && ids.length) return { command, ids };
+    const rehearsal = values.rehearsal === true;
+    if (command === "import" && !ids.length)
+      return { command, dryRun: values["dry-run"] === true, rehearsal };
+    if (command === "export" && ids.length) return { command, ids, rehearsal };
+    if (command === "verify" && ids.length) return { command, ids };
     if (command === "delete-source" && ids.length && values.receipt)
       return { command, ids, receipt: values.receipt, confirm: values.confirm === true };
   } catch {
@@ -120,10 +128,24 @@ async function main() {
   });
   const storage = createObjectStorage(process.env);
   try {
+    await assertOwnerLogin(pool);
     await runAsSystem("move Spaces between installs", () => run(pool, urls.url, storage));
   } finally {
     await bestEffort("close the transfer database pool", pool.end());
   }
+}
+
+/** The app's own login sees only what row-level security lets it, which would move too little. */
+async function assertOwnerLogin(pool: ReturnType<typeof createPool>) {
+  const { rows } = await pool.query<{ owner: boolean }>(
+    `SELECT r.rolsuper OR r.rolbypassrls OR c.relowner = r.oid AS owner
+       FROM pg_class c JOIN pg_roles r ON r.rolname = current_user
+      WHERE c.oid = 'public.spaces'::regclass`,
+  );
+  if (!rows[0]?.owner)
+    throw new TransferError(
+      "space-transfer needs the database owner's login: set DATABASE_MIGRATION_URL to it",
+    );
 }
 
 async function run(
@@ -153,6 +175,8 @@ async function run(
         dataDir,
         out: process.stdout,
         signal: controller.signal,
+        rehearsal: command.rehearsal,
+        log,
       });
       log(
         `exported ${Object.values(result.rows).reduce((sum, count) => sum + count, 0)} rows and ${result.objects} stored files from ${result.scope.spaceIds.length} Spaces`,
@@ -209,6 +233,7 @@ async function run(
       seals: new DestinationSeals(destinationKeysFromEnv(process.env)),
       storage,
       dryRun: command.dryRun,
+      rehearsal: command.rehearsal,
       log,
     });
     if (!result.committed) {
@@ -218,7 +243,11 @@ async function run(
       return;
     }
     // Printed before anything else can fail: once committed, no later run can produce it again.
-    process.stdout.write(`Receipt for delete-source, once verify passes: ${result.end.receipt}\n`);
+    process.stdout.write(
+      result.end.receipt
+        ? `Receipt for delete-source, once verify passes: ${result.end.receipt}\n`
+        : "Rehearsal: there is no receipt for delete-source.\n",
+    );
     const homeless = await giveMembersAHome(db.prisma, pool, result.header.spaceIds);
     const report = await verify(result.header.spaceIds);
     for (const table of Object.keys({ ...report.rows, ...result.end.rows }))

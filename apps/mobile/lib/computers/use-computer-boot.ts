@@ -1,4 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
+import { COMPUTER_BUSY_ERROR } from "@rakazo/contracts";
+import { errorCode } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { rpc } from "../api/api";
 import { computerBootErrorDetail, errorText } from "../api/user-error";
@@ -105,6 +108,20 @@ export function useComputerBoot(botId: string | undefined) {
       return true;
     } catch (err) {
       if (!action.isActive()) return false;
+      if (starting && errorCode(err) === COMPUTER_BUSY_ERROR) {
+        // Another run holds it: the fresh status names the bot instead of a failed start.
+        const status = await bestEffort(
+          "read busy computer status",
+          action.refresh().then((read) => read ?? null),
+        );
+        if (!action.isActive()) return false;
+        // A newer read superseded this one and owns what the screen shows.
+        if (status === null) return false;
+        if (status?.busyBotName) {
+          setError(null);
+          return false;
+        }
+      }
       setError(
         starting
           ? computerBootErrorDetail(err)

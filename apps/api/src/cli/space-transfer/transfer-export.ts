@@ -51,7 +51,11 @@ export async function exportSpaces(input: {
   dataDir: string;
   out: Writable;
   signal: AbortSignal;
+  /** Skips the pause check and leaves the receipt out, so `delete-source` can never use it. */
+  rehearsal?: boolean;
+  log?: (line: string) => void;
 }) {
+  const clock = new TransferClock(input.log);
   const writer = new BundleWriter(input.out);
   const client = await input.pool.connect();
   let selection: { scope: TransferScope; followUps: FollowUpCollector } & Awaited<
@@ -62,7 +66,7 @@ export async function exportSpaces(input: {
     await holdOpen(client);
     const catalog = await readCatalog(client);
     const scope = await resolveScope(client, input.spaceIds);
-    await assertNoWorkInFlight(client, scope);
+    if (!input.rehearsal) await assertNoWorkInFlight(client, scope);
     await assertSeparateStorage(input.storage, input.seals.destination.storageMarker);
     const { leaving, kept } = await organizationsLeaving(client, catalog, scope);
     const scanned = await receiptDigest(
@@ -70,14 +74,19 @@ export async function exportSpaces(input: {
       new TransferFiles(input.dataDir),
       input.storage,
     );
+    clock.step("receipt and stored file list");
     await writer.header({
       schema: await schemaFingerprint(client),
       spaceIds: scope.spaceIds,
       keyCheck: await input.seals.destination.keyCheck(input.signal),
       createdAt: new Date().toISOString(),
+      ...(input.rehearsal ? { rehearsal: true as const } : {}),
     });
     const followUps = new FollowUpCollector(scope);
     for await (const { table, plan, texts, rows } of selectRows(client, catalog, scope)) {
+      // A table's last batch is written before the next table's clock starts.
+      if (clock.table !== table.name) await writer.flush();
+      clock.rows(table.name, rows.length);
       const changes = Boolean(plan.secrets || plan.cleared || plan.rewrap);
       for (const [index, row] of rows.entries()) {
         input.signal.throwIfAborted();
@@ -86,6 +95,8 @@ export async function exportSpaces(input: {
         await writer.row(table.name, changes ? JSON.stringify(row) : texts[index]!);
       }
     }
+    await writer.flush();
+    clock.endRows();
     followUps.missingFiles(scanned.missing);
     followUps.keptOrganizations(kept);
     await followUps.leftBehind(client);
@@ -102,7 +113,12 @@ export async function exportSpaces(input: {
     input.signal.throwIfAborted();
     await writer.object(key, input.storage!.get(key));
   }
-  await writer.end({ receipt: selection.receipt, followUps: selection.followUps.result() });
+  clock.step(`${selection.keys.length} stored files`);
+  await writer.end({
+    ...(input.rehearsal ? {} : { receipt: selection.receipt }),
+    followUps: selection.followUps.result(),
+  });
+  clock.total();
   return {
     scope: selection.scope,
     rows: writer.rows,
@@ -122,6 +138,50 @@ async function assertSeparateStorage(storage: ObjectStorage | undefined, marker?
       throw new TransferError(
         "The source and destination share object storage: give the destination its own bucket or prefix",
       );
+}
+
+/**
+ * Logs how long each table and step takes, each measured from where the previous one ended, so
+ * the times add up to the whole run: what the real move's downtime is planned from.
+ */
+export class TransferClock {
+  private readonly started = performance.now();
+  private mark = this.started;
+  private current: { name: string; rows: number } | null = null;
+
+  get table() {
+    return this.current?.name;
+  }
+
+  constructor(private readonly log?: (line: string) => void) {}
+
+  private lap(label: string) {
+    const now = performance.now();
+    this.log?.(`${label} in ${((now - this.mark) / 1000).toFixed(1)}s`);
+    this.mark = now;
+  }
+
+  rows(table: string, count: number) {
+    if (this.current?.name !== table) {
+      this.endRows();
+      this.current = { name: table, rows: 0 };
+    }
+    this.current.rows += count;
+  }
+
+  endRows() {
+    if (this.current) this.lap(`${this.current.name}: ${this.current.rows} rows`);
+    this.current = null;
+  }
+
+  step(label: string) {
+    this.endRows();
+    this.lap(label);
+  }
+
+  total() {
+    this.log?.(`done in ${((performance.now() - this.started) / 1000).toFixed(1)}s`);
+  }
 }
 
 /** A long transfer waits on the network between queries and scans whole tables. */

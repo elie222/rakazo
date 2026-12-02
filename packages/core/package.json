@@ -50,6 +50,11 @@
       "development": "./src/bots/bot-sections.ts",
       "default": "./src/bots/bot-sections.ts"
     },
+    "./search": {
+      "types": "./src/primitives/search.ts",
+      "development": "./src/primitives/search.ts",
+      "default": "./src/primitives/search.ts"
+    },
     "./chat-snooze": {
       "types": "./src/threads/chat-snooze.ts",
       "development": "./src/threads/chat-snooze.ts",

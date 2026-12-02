@@ -4,6 +4,8 @@ export const JA_MESSAGES: Record<string, string> = {
   "Computer Access…": "コンピュータへのアクセス…",
   "Revoke Local Computer Access": "ローカルコンピュータへのアクセスを取り消す",
   "Change Rakazo Server…": "Rakazoサーバを変更…",
+  "Switch Server": "サーバを切り替え",
+  "Add Server…": "サーバを追加…",
   "Hide {name}": "{name}を非表示",
   "Hide Others": "ほかを非表示",
   "Show All": "すべてを表示",

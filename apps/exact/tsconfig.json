@@ -10,6 +10,7 @@
       "@rakazo/core/avatar-art": ["./shared/avatar-art"],
       "@rakazo/core/bot-model": ["./shared/bot-model"],
       "@rakazo/core/bot-sections": ["./shared/bot-sections"],
+      "@rakazo/core/search": ["./shared/search"],
       "@rakazo/core/chat-snooze": ["./shared/chat-snooze"],
       "@rakazo/core/live-thread": ["./shared/live-thread"],
       "@rakazo/core/model-providers": ["./shared/model-providers"],

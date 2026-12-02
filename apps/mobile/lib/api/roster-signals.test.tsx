@@ -20,7 +20,10 @@ const watch = vi.hoisted(() => ({ invalidateWatchChat: vi.fn() }));
 vi.mock("../notifications/watch-chat", () => watch);
 const computerUpdates = vi.hoisted(() => ({ signalled: vi.fn() }));
 vi.mock("../computers/computer-updates", () => ({ computerUpdates }));
-const organizations = vi.hoisted(() => ({ refreshOrganizationReads: vi.fn() }));
+const organizations = vi.hoisted(() => ({
+  refreshOrganizationReads: vi.fn(),
+  refreshOrganizationUnread: vi.fn(),
+}));
 vi.mock("../spaces/organizations", () => organizations);
 const spaceSelection = vi.hoisted(() => new Set<() => void>());
 vi.mock("./api", () => ({

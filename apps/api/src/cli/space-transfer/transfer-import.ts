@@ -5,7 +5,7 @@ import { bootstrapUserSpace, IsolationError, ownedOrganizationId } from "@rakazo
 import { bestEffort } from "@rakazo/logging";
 import type { BundleEnd, BundleHeader } from "./transfer-bundle.js";
 import { readBundle } from "./transfer-bundle.js";
-import { holdOpen } from "./transfer-export.js";
+import { holdOpen, TransferClock } from "./transfer-export.js";
 import type { DestinationSeals } from "./transfer-keys.js";
 import type { Catalog, Row } from "./transfer-selection.js";
 import { quote, readCatalog, schemaFingerprint, TransferError } from "./transfer-selection.js";
@@ -61,11 +61,20 @@ export async function importBundle(input: {
   seals: DestinationSeals;
   storage: ObjectStorage | undefined;
   dryRun: boolean;
+  /** Accepts a rehearsal bundle; only for an install that exists to practice on. */
+  rehearsal?: boolean;
   log: (line: string) => void;
 }): Promise<ImportResult> {
   const records = readBundle(input.bundle);
   const first = await records.next();
   const header = first.value as BundleHeader;
+  if (header.rehearsal && !input.rehearsal)
+    throw new TransferError(
+      "This bundle is a rehearsal: import it only into a throwaway install, with --rehearsal",
+    );
+  if (!header.rehearsal && input.rehearsal)
+    throw new TransferError("--rehearsal takes only a bundle exported with --rehearsal");
+  const clock = new TransferClock(input.log);
   const client = await input.pool.connect();
   try {
     await client.query("BEGIN");
@@ -78,6 +87,7 @@ export async function importBundle(input: {
     await client.query("SET LOCAL session_replication_role = replica");
     await holdOpen(client);
     const received: Record<string, number> = {};
+    const landed: string[] = [];
     let objects = 0;
     let end: BundleEnd | undefined;
     for await (const record of records) {
@@ -96,7 +106,11 @@ export async function importBundle(input: {
           throw insertError(record.table, error);
         }
         received[record.table] = (received[record.table] ?? 0) + record.rows.length;
+        if (record.table === "spaces")
+          for (const row of record.rows as Row[]) landed.push(String(row.id));
+        clock.rows(record.table, record.rows.length);
       } else if (record.kind === "object") {
+        clock.endRows();
         if (input.dryRun || !input.storage) {
           if (!input.dryRun)
             throw new TransferError("The bundle has stored files: configure object storage first");
@@ -111,16 +125,33 @@ export async function importBundle(input: {
       }
     }
     if (!end) throw new TransferError("The bundle ended early");
+    clock.step(`${objects} stored files`);
+    if (!end.receipt !== Boolean(header.rehearsal))
+      throw new TransferError("The bundle's receipt does not match whether it is a rehearsal");
     const tables = new Set([...Object.keys(end.rows), ...Object.keys(received)]);
     const short = [...tables].filter((table) => end.rows[table] !== received[table]);
     if (short.length || end.objects !== objects)
       throw new TransferError(
         `The bundle's counts do not match what arrived (${short.join(", ") || "stored files"})`,
       );
+    // A practice copy holds real connections and computers: it must never act on them.
+    if (header.rehearsal) {
+      await client.query(`UPDATE spaces SET "pausedAt" = now() WHERE id = ANY($1)`, [landed]);
+      await client.query(
+        `UPDATE computers SET "providerRef" = NULL, state = 'stopped', "controlHolder" = 'none',
+           "controlLeaseId" = NULL, "controlLeaseExpiresAt" = NULL, "controlBotId" = NULL,
+           "controlUserId" = NULL, "screenUrl" = NULL, "runningSince" = NULL,
+           "runningSize" = NULL, "runningSizeSince" = NULL
+         WHERE "spaceId" = ANY($1)`,
+        [landed],
+      );
+    }
     const dangling = await danglingReferences(client, catalog);
+    clock.step("references checked");
     if (dangling.length)
       throw new TransferError(`Rows would point at nothing:\n  ${dangling.join("\n  ")}`);
     await client.query(input.dryRun ? "ROLLBACK" : "COMMIT");
+    clock.total();
     return { header, end, received, objects, committed: !input.dryRun };
   } catch (error) {
     await bestEffort("roll back the space transfer import", client.query("ROLLBACK"));

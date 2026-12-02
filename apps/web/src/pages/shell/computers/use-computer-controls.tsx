@@ -1,10 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { Bot, ComputerReleaseReason, Me, Run, ThreadSnapshot } from "@rakazo/contracts";
-import { isComputerAllowanceUsed } from "@rakazo/contracts";
+import { COMPUTER_BUSY_ERROR, isComputerAllowanceUsed } from "@rakazo/contracts";
 import {
   COMPUTER_CONTROL_HEARTBEAT_MS,
   COMPUTER_HEARTBEAT_MS,
+  errorCode,
   isRetryableError,
   newClientId,
 } from "@rakazo/core";
@@ -116,6 +117,7 @@ export function useComputerControls({
     setScreenLoadError(null);
   }, [computerBot?.id, screenUrl]);
   const computerBootEpoch = useRef(0);
+  const [refusedBootBotId, setRefusedBootBotId] = useState<string | null>(null);
   const controlRequests = useRef(new Set<string>());
 
   async function bootComputer({
@@ -142,6 +144,8 @@ export function useComputerControls({
     if (needsBoot) setBootingBotId(targetBotId);
     setComputerError(null);
     setComputerErrorFromScreen(false);
+    setRefusedBootBotId(null);
+    let starting = needsBoot;
     try {
       if (needsBoot) {
         const status = await bootComputerOnce(bootsInFlight.current, targetBotId, () =>
@@ -154,6 +158,7 @@ export function useComputerControls({
         }
         if (!takeControl) setBootingBotId(null);
       }
+      starting = false;
       if (takeControl) {
         expectOwnControlEvent(targetBotId, "computer.takeover.granted");
         const { leaseId } = await rpc.computer
@@ -170,6 +175,15 @@ export function useComputerControls({
         : refreshComputerFor(targetBotId));
     } catch (error) {
       if (!stillThisBoot() || !stillThisBot()) return;
+      if (starting && errorCode(error) === COMPUTER_BUSY_ERROR) {
+        // Another run holds it: the fresh status names the bot instead of a failed boot.
+        await bestEffort("read busy computer status", refreshComputerFor(targetBotId, false));
+        if (!stillThisBoot() || !stillThisBot()) return;
+        if (computerRef.current?.busyBotName) {
+          setRefusedBootBotId(targetBotId);
+          throw error;
+        }
+      }
       setComputerError(
         errorText(error, takeControl ? t`Could not take control` : t`Computer failed to boot`),
       );
@@ -257,6 +271,7 @@ export function useComputerControls({
     if (!computer?.busyBotName) {
       setComputerError(null);
       setComputerErrorFromScreen(false);
+      setRefusedBootBotId(null);
     }
   }, [computer?.busyBotName]);
 
@@ -471,6 +486,8 @@ export function useComputerControls({
             : null));
   // Retrying cannot help once the hours are spent; only a plan change can.
   const allowanceUsed = computer?.state !== "running" && isComputerAllowanceUsed(computerFailure);
+  const busyBotName =
+    !running && refusedBootBotId === computer?.botId ? computer?.busyBotName : null;
   const computerScreenError = computerFailure ? (
     <div role="alert" className="flex flex-col items-center gap-3 px-6 text-center text-body">
       {screenFailure ? (
@@ -524,6 +541,10 @@ export function useComputerControls({
         />
       ) : null}
     </div>
+  ) : busyBotName ? (
+    <p role="status" className="px-6 text-center text-body text-muted-foreground">
+      {t`${busyBotName} is using it`}
+    </p>
   ) : null;
   // Booting shows inline with the screen's own Close; leaving it lets the boot finish.
   const computerBooting =
