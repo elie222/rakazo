@@ -234,6 +234,23 @@ export async function runFlow<World>(
     await withinSpend();
   };
 
+  const interjected = new Set<string>();
+  /** Sends the flow's message for the person while the bot works, as the composer would. */
+  const interject = async (wake?: number) => {
+    if (!flow.interjection || !computer || world === undefined) return;
+    const text = await flow.interjection(computer, world);
+    if (!text || interjected.has(text)) return;
+    interjected.add(text);
+    await rpc("threads/send", { botId, text });
+    transcript.push({
+      from: "user",
+      text,
+      at: new Date().toISOString(),
+      ...(wake ? { wake } : {}),
+    });
+    options.log(`user, while the bot works: ${text}`);
+  };
+
   /** Waits until the bot stops working: idle, waiting on a card, or asking for the screen. */
   const settle = async (wake?: number): Promise<Settled> => {
     for (;;) {
@@ -245,7 +262,11 @@ export async function runFlow<World>(
         },
         select: { id: true, status: true },
       });
-      if (!runs.some((run) => (WORKING_RUN_STATUSES as readonly string[]).includes(run.status))) {
+      const working = runs.some((run) =>
+        (WORKING_RUN_STATUSES as readonly string[]).includes(run.status),
+      );
+      if (working) await interject(wake);
+      else {
         if (runs.some((run) => run.status === "waiting_takeover")) {
           await readThread(wake);
           return { kind: "takeover" };
@@ -403,7 +424,7 @@ export async function runFlow<World>(
       throw new FlowStop("takeover");
     };
 
-    const converse = async (wake?: number) => {
+    const converse = async (wake?: number, newConversation = false) => {
       let state = await settle(wake);
       for (let turn = 0; ; turn += 1) {
         if (turn >= options.maxUserTurns) throw new FlowStop("turn-limit");
@@ -415,7 +436,9 @@ export async function runFlow<World>(
         const card = state.kind === "idle" ? undefined : state.ask;
         const move: UserMove = await user(
           transcript,
-          card ? { kind: "card", ask: card } : { kind: "chat" },
+          card
+            ? { kind: "card", ask: card }
+            : { kind: "chat", ...(newConversation && turn === 0 ? { newConversation } : {}) },
           abort.signal,
         );
         options.log(`user: ${describeMove(move)}`);
@@ -471,6 +494,17 @@ export async function runFlow<World>(
     try {
       await converse();
       observations.conversation = await flow.observe(computer, world);
+      for (let conversation = 2; conversation <= (flow.conversations ?? 1); conversation += 1) {
+        await rpc("threads/clear", { botId });
+        transcript.push({
+          from: "user",
+          text: "[cleared the chat to start a new conversation]",
+          at: new Date().toISOString(),
+        });
+        options.log(`cleared the chat for conversation ${conversation}`);
+        await converse(undefined, true);
+        observations[`conversation-${conversation}`] = await flow.observe(computer, world);
+      }
       for (let wake = 1; wake <= (flow.routineWakes ?? 0); wake += 1) {
         const routine = await prisma.routine.findFirst({
           where: { botId, active: true },

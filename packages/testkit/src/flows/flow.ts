@@ -67,6 +67,16 @@ export type Flow<World = unknown> = {
   connections?(world: World): Array<{ name: string; endpoint: string; token: string }>;
   /** Facts that change while the flow runs, such as a code texted to the person's phone. */
   liveFacts?(computer: FlowComputer, world: World): Promise<string | undefined>;
+  /**
+   * Conversations the person holds. Each one after the first starts by clearing the chat, as a
+   * person does to start fresh; what the bot keeps across that is up to the product.
+   */
+  conversations?: number;
+  /**
+   * A message the person sends while the bot is still working, such as "stop" once the site
+   * shows it started. Checked while the bot works; each distinct message is sent once.
+   */
+  interjection?(computer: FlowComputer, world: World): Promise<string | undefined>;
   /** Routine wakes to force after the conversation, standing in for real time passing. */
   routineWakes?: number;
   /** Changes the world before a forced wake, such as a price that moved since the last run. */
