@@ -1,4 +1,4 @@
-import { lstatSync, mkdtempSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -31,11 +31,9 @@ describe("antigravityAgent", () => {
     });
   });
 
-  it("starts the CLI with a home of its own that links only the operator's sign-in", async () => {
+  it("starts the CLI with a separate profile and HTTP MCP support", async () => {
     operatorHome = mkdtempSync(join(tmpdir(), "rakazo-antigravity-test-"));
-    // The CLI's home lives in the temp folder; this test gets one of its own.
-    vi.stubEnv("TMPDIR", operatorHome);
-    vi.stubEnv("HOME", operatorHome);
+    vi.stubEnv(process.platform === "win32" ? "USERPROFILE" : "HOME", operatorHome);
     const env = { PATH: "/usr/bin", HOME: operatorHome };
 
     const launch = await antigravityAgent.launch({
@@ -44,21 +42,12 @@ describe("antigravityAgent", () => {
       toolServer: "rakazo",
       env,
     });
-    // A sign-in the CLI wrote over a link is replaced by the link again on the next turn.
-    const own = join(launch.env.GEMINI_HOME!, "antigravity-acp");
-    rmSync(join(own, "acp_token.json"));
-    writeFileSync(join(own, "acp_token.json"), "{}");
-    await antigravityAgent.launch({ files: operatorHome, instructions: "", toolServer: "", env });
-
-    expect(launch.args).toEqual(["acp"]);
-    const home = launch.env.GEMINI_HOME!;
-    expect(home.startsWith(operatorHome)).toBe(true);
-    expect(home).not.toBe(join(operatorHome, ".gemini"));
-    for (const name of ["acp_token.json", "acp_business_token.json", "settings.json"]) {
-      const link = join(home, "antigravity-acp", name);
-      expect(lstatSync(link).isSymbolicLink()).toBe(true);
-      expect(readlinkSync(link).endsWith(join(".gemini", "antigravity-acp", name))).toBe(true);
-    }
+    const profile = join(operatorHome, ".rakazo-antigravity");
+    expect(launch).toEqual({
+      args: ["acp", "--gemini-dir", profile, "--process-per-session"],
+      env,
+    });
+    expect(readdirSync(profile)).toEqual([]);
   });
 
   it("is a deployment model the operator configures with the CLI's own sign-in", () => {
