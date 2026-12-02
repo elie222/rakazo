@@ -789,6 +789,55 @@ describePostgres("bot sharing (PostgreSQL)", () => {
     ).rejects.toMatchObject({ kind: "CONFLICT" });
   });
 
+  it("cancels a removed person's queued run on a selected bot", async () => {
+    const runner = await runAsTenant(creator, () =>
+      createRepos(prisma).createBot(actorFor(creator), {
+        name: "Queued runner",
+        description: "",
+        instructions: "",
+        notifyOnFinish: true,
+        computerMode: "dedicated",
+      }),
+    );
+    await setBotSharing(prisma, actorFor(creator), {
+      botId: runner.id,
+      mode: "selected",
+      memberIds: [chosen.userId],
+    });
+    const system = asSystem(prisma);
+    const task = await system.task.create({
+      data: {
+        spaceId,
+        botId: runner.id,
+        threadId: runner.threadId,
+        userId: chosen.userId,
+        prompt: "Read the private bot",
+        status: "queued",
+      },
+    });
+    const run = await system.run.create({
+      data: {
+        spaceId,
+        botId: runner.id,
+        threadId: runner.threadId,
+        taskId: task.id,
+        userId: chosen.userId,
+        status: "queued",
+        trigger: "user",
+      },
+    });
+
+    await setBotSharing(prisma, actorFor(creator), {
+      botId: runner.id,
+      mode: "selected",
+      memberIds: [],
+    });
+
+    await expect(system.run.findUnique({ where: { id: run.id } })).resolves.toMatchObject({
+      status: "cancelled",
+    });
+  });
+
   it("shows a group holding a selected bot only to people who see all of its bots", async () => {
     const groupId = `bot-sharing-group-${suffix}`;
     await asSystem(prisma).chatGroup.create({

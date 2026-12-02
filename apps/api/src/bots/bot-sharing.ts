@@ -1,8 +1,9 @@
 import type { Actor, BotShareMode, BotSharing, SetBotSharingInput } from "@rakazo/contracts";
 import { InstructionVersionSchema, MessageBlock, ToolHistorySchema } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ACTIVE_RUN_STATUSES, ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  cancelRunsInTransaction,
   IsolationError,
   JsonColumnMismatchError,
   Prisma,
@@ -518,12 +519,23 @@ export async function setBotSharing(
     // A routine belongs to the person who made it. Someone who can no longer see the bot, or a
     // group this change hides from them, must not keep waking work on a schedule.
     const allowed = new Set([current.userId, ...memberIds, ...ownerIds]);
+    const removedFrom = {
+      userId: { notIn: [...allowed] },
+      OR: [{ botId: bot.id }, { thread: { group: { members: { some: { botId: bot.id } } } } }],
+    };
     await tx.routine.updateMany({
-      where: {
-        userId: { notIn: [...allowed] },
-        OR: [{ botId: bot.id }, { thread: { group: { members: { some: { botId: bot.id } } } } }],
-      },
+      where: removedFrom,
       data: { active: false, nextRunAt: null, resumeOnRestore: false },
+    });
+    // A queued run would start in the bot's chat as someone who can no longer see it. Their
+    // steering messages would start one later, so both go in the same sharing transaction.
+    const removedRuns = await tx.run.findMany({
+      where: { ...removedFrom, status: { in: [...ACTIVE_RUN_STATUSES] } },
+      select: { id: true, taskId: true, userId: true, spaceId: true },
+    });
+    if (removedRuns.length) await cancelRunsInTransaction(tx, removedRuns, new Date());
+    await tx.steeringMessage.deleteMany({
+      where: { userId: { notIn: [...allowed] }, botId: bot.id },
     });
     await tx.botMember.deleteMany({
       where: { botId: current.id, userId: { notIn: memberIds } },
