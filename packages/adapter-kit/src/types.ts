@@ -362,9 +362,23 @@ export interface ConnectorTool {
 export interface OutgoingDraftDescriptor {
   kind: "email" | "message";
   source: string;
-  keys: { to: string; body: string; subject?: string };
+  keys: { to: string; body: string; subject?: string; bcc?: string };
   defaults?: Record<string, string | boolean>;
   recipientAlias?: string;
+  /** Body field used when `keys.body` is absent, such as an HTML body. */
+  bodyAlias?: string;
+  /** Arguments that may be present without leaving this card. They are not edited. */
+  passthrough?: readonly string[];
+  /** Argument that holds the email fields, when a send wraps them. */
+  envelope?: string;
+  /** How a missing BCC is written back. */
+  bccList?: "strings" | "people";
+  /** The send's confirmation is bound to the exact message, so an edit must confirm again. */
+  refreshConfirmation?: boolean;
+  /** A reply may omit the subject and recipients the thread already has. */
+  reply?: boolean;
+  /** Argument names for the message being answered. Shown read-only when present. */
+  replyContext?: { subject?: string; from?: string; id?: string };
 }
 
 /**
@@ -402,6 +416,8 @@ export interface ConnectorCall {
   withApp?: boolean;
   /** Include selected schemas in an internal catalog search. */
   withCatalogSchemas?: boolean;
+  /** The owner edited this send on the card, so a bound confirmation can be refreshed. */
+  cardEdited?: boolean;
 }
 
 /**

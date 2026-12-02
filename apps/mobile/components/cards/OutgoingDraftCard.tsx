@@ -3,6 +3,7 @@ import type { MessageBlock } from "@rakazo/contracts";
 import {
   OutgoingDraftValues,
   outgoingDraftAnswer,
+  outgoingDraftBccRow,
   outgoingDraftPresentation,
 } from "@rakazo/contracts";
 import { typeScale } from "@rakazo/ui-tokens";
@@ -46,6 +47,7 @@ export function OutgoingDraftCard({
     !answer.pending && !answer.error ? answer.input?.answer : undefined,
   );
   const open = status === "pending";
+  const bcc = outgoingDraftBccRow(draft.keys, shown, open);
   const toLabel = t`To`;
   const caption = [typeScale.caption, { color: tokens.mutedForeground }];
   const body = [typeScale.body, { color: tokens.foreground }];
@@ -71,6 +73,7 @@ export function OutgoingDraftCard({
             {block.detail}
           </Text>
         ) : null}
+        {draft.context ? <Text style={caption}>{t`In reply to ${draft.context}`}</Text> : null}
         {shown.kind === "email" ? (
           open && values.kind === "email" ? (
             <TextInput
@@ -104,6 +107,28 @@ export function OutgoingDraftCard({
             <Text style={[styles.recipientValue, ...body]}>{shown.to}</Text>
           )}
         </View>
+        {bcc.show ? (
+          <View style={[styles.recipient, { borderBottomColor: tokens.border }]}>
+            <Text style={caption}>{t`BCC`}</Text>
+            {open && values.kind === "email" ? (
+              <TextInput
+                accessibilityLabel={t`BCC`}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                multiline
+                placeholder={t`BCC`}
+                placeholderTextColor={tokens.mutedForeground}
+                value={values.bcc ?? ""}
+                onChangeText={(bcc) => setValues({ ...values, bcc })}
+                style={[styles.input, styles.recipientValue, ...body]}
+                editable={editable}
+              />
+            ) : (
+              <Text style={[styles.recipientValue, ...body]}>{bcc.text}</Text>
+            )}
+          </View>
+        ) : null}
         {open ? (
           <TextInput
             accessibilityLabel={t`Message`}

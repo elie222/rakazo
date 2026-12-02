@@ -48,7 +48,14 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
     // Background work posts no cards, so it does not fetch the app either.
     const withApp = Boolean(deps.artifacts) && !isBackgroundRunTrigger(run.trigger);
     for await (const event of deps.connector.execute(
-      { ...connectorCall, tool: name, args, executionId: effectKey, withApp },
+      {
+        ...connectorCall,
+        tool: name,
+        args,
+        executionId: effectKey,
+        withApp,
+        cardEdited: call.cardEdited,
+      },
       { ...context, askPerson: toolAskFor(ctx) },
     )) {
       if (event.type === "app") {

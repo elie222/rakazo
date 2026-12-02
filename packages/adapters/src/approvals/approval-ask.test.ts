@@ -120,6 +120,210 @@ describe("buildApprovalAskBlock", () => {
         options,
       ),
     ).not.toHaveProperty("outgoingDraft");
+    expect(
+      buildApprovalAskBlock(
+        "effect",
+        "send_email",
+        { ...args, recipient_email: args.to },
+        [],
+        options,
+      ),
+    ).not.toHaveProperty("outgoingDraft");
+  });
+
+  it("keeps the email card when BCC, HTML, From, or another action is included", () => {
+    const outgoingDraft = {
+      kind: "email" as const,
+      source: "Gmail",
+      keys: { to: "recipient_email", subject: "subject", body: "body", bcc: "bcc" },
+      defaults: { user_id: "me" },
+      passthrough: ["is_html", "from_email"],
+      bccList: "strings" as const,
+      recipientAlias: "to",
+    };
+    const send = {
+      tool_slug: "GMAIL_SEND_EMAIL",
+      arguments: {
+        recipient_email: "sam@example.test",
+        subject: "Review",
+        body: "<p>Hello</p>",
+        bcc: ["copy@example.test"],
+        is_html: true,
+        from_email: "matt@example.test",
+        user_id: "me",
+      },
+    };
+    const block = buildApprovalAskBlock(
+      "effect",
+      "COMPOSIO_MULTI_EXECUTE_TOOL",
+      { tools: [{ tool_slug: "GMAIL_FETCH_EMAILS", arguments: { query: "in:inbox" } }, send] },
+      [],
+      {
+        allowOutgoingDraft: true,
+        batch: {
+          items: "tools",
+          action: "tool_slug",
+          arguments: "arguments",
+          outgoingDrafts: { GMAIL_SEND_EMAIL: outgoingDraft },
+        },
+      },
+    );
+    expect(block).toMatchObject({
+      outgoingDraft: {
+        bccList: "strings",
+        values: {
+          kind: "email",
+          to: "sam@example.test",
+          bcc: "copy@example.test",
+          subject: "Review",
+          body: "<p>Hello</p>",
+        },
+      },
+    });
+    if (block.kind !== "ask") throw new Error("expected ask block");
+    expect(block.detail).toContain("matt@example.test");
+    expect(block.detail).toContain("in:inbox");
+    const withFile = buildApprovalAskBlock(
+      "effect",
+      "send_email",
+      { ...send.arguments, attachment: "file.pdf" },
+      [],
+      { allowOutgoingDraft: true, outgoingDraft },
+    );
+    expect(withFile).toMatchObject({
+      outgoingDraft: { values: { to: "sam@example.test", body: "<p>Hello</p>" } },
+    });
+    if (withFile.kind !== "ask") throw new Error("expected ask block");
+    expect(withFile.detail).toContain("file.pdf");
+  });
+
+  it("opens a Gmail reply card with the quoted sender and subject", () => {
+    const block = buildApprovalAskBlock(
+      "effect",
+      "GMAIL_REPLY_TO_THREAD",
+      {
+        thread_id: "thread-1",
+        message_body: "Thanks",
+        quoted_from: "Sam",
+        quoted_subject: "Invoice",
+      },
+      [],
+      {
+        allowOutgoingDraft: true,
+        outgoingDraft: {
+          kind: "email",
+          source: "Gmail",
+          keys: { to: "recipient_email", subject: "subject", body: "message_body", bcc: "bcc" },
+          reply: true,
+          replyContext: { from: "quoted_from", subject: "quoted_subject", id: "thread_id" },
+        },
+      },
+    );
+    expect(block).toMatchObject({
+      outgoingDraft: {
+        context: "Sam, Invoice",
+        values: { kind: "email", to: "", subject: "", body: "Thanks", reply: true },
+      },
+    });
+  });
+
+  it("opens an Outlook reply card without a subject or recipient", () => {
+    const block = buildApprovalAskBlock(
+      "effect",
+      "OUTLOOK_REPLY_EMAIL",
+      { message_id: "msg-1", message: "Thanks" },
+      [],
+      {
+        allowOutgoingDraft: true,
+        outgoingDraft: {
+          kind: "email",
+          source: "Outlook",
+          keys: { to: "to_email", subject: "subject", body: "message", bcc: "bcc_emails" },
+          reply: true,
+          replyContext: { id: "message_id" },
+        },
+      },
+    );
+    expect(block).toMatchObject({
+      outgoingDraft: {
+        context: "msg-1",
+        values: { kind: "email", to: "", subject: "", body: "Thanks", reply: true },
+      },
+    });
+  });
+
+  it("opens the card for an Outlook send", () => {
+    const block = buildApprovalAskBlock(
+      "effect",
+      "OUTLOOK_SEND_EMAIL",
+      {
+        to_email: "sam@example.test",
+        subject: "Invoice",
+        body: "Approved",
+        bcc_emails: ["copy@example.test"],
+      },
+      [],
+      {
+        allowOutgoingDraft: true,
+        outgoingDraft: {
+          kind: "email",
+          source: "Outlook",
+          keys: { to: "to_email", subject: "subject", body: "body", bcc: "bcc_emails" },
+          bccList: "strings",
+        },
+      },
+    );
+    expect(block).toMatchObject({
+      outgoingDraft: {
+        source: "Outlook",
+        values: { to: "sam@example.test", bcc: "copy@example.test", subject: "Invoice" },
+      },
+    });
+  });
+
+  it("opens the same card for a nested Nylas send", () => {
+    const block = buildApprovalAskBlock(
+      "effect",
+      "send_message",
+      {
+        grant_id: "grant-1",
+        confirmation_hash: "hash-1",
+        message_request: {
+          to: [{ email: "sam@example.test", name: "Sam" }],
+          subject: "Hello",
+          body: "Hi Sam",
+          cc: [{ email: "cc@example.test" }],
+        },
+      },
+      [],
+      {
+        allowOutgoingDraft: true,
+        outgoingDraft: {
+          kind: "email",
+          source: "Email",
+          keys: { to: "to", subject: "subject", body: "body", bcc: "bcc" },
+          envelope: "message_request",
+          passthrough: ["confirmation_hash", "grant_id", "cc"],
+          bccList: "people",
+        },
+      },
+    );
+    expect(block).toMatchObject({
+      outgoingDraft: {
+        envelope: "message_request",
+        toList: "people",
+        bccList: "people",
+        values: {
+          kind: "email",
+          to: "sam@example.test",
+          bcc: "",
+          subject: "Hello",
+          body: "Hi Sam",
+        },
+      },
+    });
+    if (block.kind !== "ask") throw new Error("expected ask block");
+    expect(block.detail).toContain("cc@example.test");
   });
 
   it("offers no Always allow on an approval that asks every time", () => {

@@ -62,6 +62,13 @@ describe("editOutgoingDraft", () => {
     expect(
       editOutgoingDraft({ id: "effect", request: { tools: [item, item] } }, batchDraft, answer),
     ).toBeUndefined();
+    const other = { action: "label", arguments: { id: "thread-1" } };
+    expect(
+      editOutgoingDraft({ id: "effect", request: { tools: [other, item] } }, batchDraft, answer),
+    ).toEqual({
+      values,
+      request: { tools: [other, { ...item, arguments: edited }] },
+    });
     expect(
       editOutgoingDraft(
         { id: "effect", request: { tools: [{ ...item, action: "another" }] } },
@@ -98,6 +105,118 @@ describe("editOutgoingDraft", () => {
       channel: "#general",
       text: message.body,
     });
+  });
+
+  it("writes an edited BCC back in the shape the connector uses", () => {
+    const people = {
+      ...draft,
+      keys: { ...draft.keys, bcc: "bcc" },
+      bccList: "people" as const,
+      values: { ...draft.values, bcc: "hidden@example.test" },
+    };
+    const request = {
+      ...args,
+      bcc: [{ email: "hidden@example.test", name: "Hidden" }],
+    };
+    const next = { ...values, bcc: "copy@example.test" };
+    expect(
+      editOutgoingDraft({ id: "effect", request }, people, outgoingDraftAnswer(next))?.request,
+    ).toEqual({
+      recipient: next.to,
+      subject: next.subject,
+      body: next.body,
+      bcc: [{ email: "copy@example.test" }],
+    });
+    expect(
+      editOutgoingDraft(
+        { id: "effect", request },
+        people,
+        outgoingDraftAnswer({ ...next, bcc: "" }),
+      )?.request,
+    ).toEqual({ recipient: next.to, subject: next.subject, body: next.body });
+  });
+
+  it("edits the email inside a Nylas send and keeps the confirmation hash", () => {
+    const message = {
+      to: [{ email: draft.values.to }],
+      subject: draft.values.subject,
+      body: draft.values.body,
+    };
+    const card = {
+      ...draft,
+      keys: { to: "to", subject: "subject", body: "body", bcc: "bcc" },
+      envelope: "message_request",
+      toList: "people" as const,
+      bccList: "people" as const,
+      values: { ...draft.values, bcc: "" },
+    };
+    const request = { grant_id: "grant-1", confirmation_hash: "hash-1", message_request: message };
+    expect(
+      editOutgoingDraft({ id: "effect", request }, card, outgoingDraftAnswer(values))?.request,
+    ).toEqual({
+      grant_id: "grant-1",
+      confirmation_hash: "hash-1",
+      message_request: {
+        to: [{ email: values.to }],
+        subject: values.subject,
+        body: values.body,
+      },
+    });
+  });
+
+  it("keeps a recipient name when that address was not edited", () => {
+    const person = { email: draft.values.to, name: "Sam" };
+    const card = {
+      ...draft,
+      keys: { to: "to", subject: "subject", body: "body" },
+      toList: "people" as const,
+    };
+    const request = { to: [person], subject: draft.values.subject, body: draft.values.body };
+    const next = { ...draft.values, body: "Edited text" };
+    expect(
+      editOutgoingDraft({ id: "effect", request }, card, outgoingDraftAnswer(next))?.request,
+    ).toEqual({ ...request, body: next.body });
+  });
+
+  it("marks a wrapped send when the owner edits a confirmation-bound draft", () => {
+    const card = { ...draft, refreshConfirmation: true };
+    const request = [CATALOG_APPROVAL_TOOL, "mcp_execute_tool", { arguments: args }];
+    expect(
+      editOutgoingDraft({ id: "effect", request }, card, outgoingDraftAnswer(values))?.request,
+    ).toEqual([CATALOG_APPROVAL_TOOL, "mcp_execute_tool", { arguments: edited, cardEdited: true }]);
+    expect(
+      editOutgoingDraft({ id: "effect", request }, card, outgoingDraftAnswer(draft.values))
+        ?.request,
+    ).toEqual(request);
+  });
+
+  it("leaves an omitted reply subject out until the owner writes one", () => {
+    const card = {
+      ...draft,
+      keys: { to: "to", subject: "subject", body: "body" },
+      values: { kind: "email" as const, to: "", subject: "", body: "Thanks", reply: true as const },
+    };
+    const request = { body: "Thanks" };
+    expect(
+      editOutgoingDraft({ id: "effect", request }, card, outgoingDraftAnswer(card.values))?.request,
+    ).toEqual(request);
+    expect(
+      editOutgoingDraft(
+        { id: "effect", request },
+        card,
+        outgoingDraftAnswer({ ...card.values, subject: "Hello" }),
+      )?.request,
+    ).toEqual({ ...request, subject: "Hello" });
+  });
+
+  it("rejects an address line with an empty entry", () => {
+    expect(
+      editOutgoingDraft(
+        { id: "effect", request: args },
+        draft,
+        outgoingDraftAnswer({ ...values, to: "a@example.com,,b@example.com" }),
+      ),
+    ).toBeUndefined();
   });
 
   it("rejects an unreviewed request, invalid destination or extra arguments", () => {

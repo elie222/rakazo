@@ -36,6 +36,7 @@ import { createCheckedProxyDispatcher } from "../network/proxy-dispatcher.js";
 import { dispatcherFetch, fetchPairedWithDispatcher } from "../network/undici-fetch.js";
 import { composioMcpToolFields } from "../providers/integration/composio/composio-batch.js";
 import { credentialDigest } from "../secrets/credential-digest.js";
+import { mailOutgoingDraft, prepareMailSend } from "./mail-draft.js";
 import { mcpToolAppResourceUri, mcpToolVisibleToModel } from "./mcp-app.js";
 import type { McpCallAsker } from "./mcp-elicitation.js";
 import {
@@ -99,6 +100,8 @@ export interface RemoteMcpOptions extends RemoteTransportDependencies, RemoteUrl
   elicitation?: boolean;
   /** Who a call's questions go to; without an `ask` they are declined. */
   asker?: McpCallAsker;
+  /** The owner edited this send on the card, so a provider may refresh a bound confirmation. */
+  cardEdited?: boolean;
 }
 
 /** A reusable Streamable HTTP session failed below the protocol: the guarded
@@ -141,10 +144,12 @@ export function mcpToolFields(
   tool: Tool,
   endpoint?: string | null,
 ): Pick<ConnectorTool, "inputSchema" | "readOnly" | "batch" | "outgoingDraft"> {
+  const composio = composioMcpToolFields(tool.name, endpoint);
   return {
     inputSchema: tool.inputSchema as Record<string, unknown>,
     readOnly: tool.annotations?.readOnlyHint,
-    ...composioMcpToolFields(tool.name, endpoint),
+    ...composio,
+    outgoingDraft: composio.outgoingDraft ?? mailOutgoingDraft(tool.name, endpoint),
   };
 }
 
@@ -211,8 +216,26 @@ export async function callRemoteMcpTool(
   const long = options.longToolCalls === true;
   return withScopedMcpClient(
     options,
-    (client, signal, router) =>
-      callMcpTool(client, signal, router, options.asker, toolName, args, long, projectResult),
+    async (client, signal, router) => {
+      const argsToSend = await prepareMailSend(
+        (name, confirmArgs) =>
+          callMcpTool(client, signal, router, options.asker, name, confirmArgs, long),
+        options.endpoint,
+        toolName,
+        args,
+        options.cardEdited === true,
+      );
+      return callMcpTool(
+        client,
+        signal,
+        router,
+        options.asker,
+        toolName,
+        argsToSend,
+        long,
+        projectResult,
+      );
+    },
     // A long call keeps its own clock, which leaves out the time a person spends answering.
     long ? null : MCP_TIMEOUT_MS,
   );

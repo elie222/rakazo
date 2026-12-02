@@ -3,6 +3,7 @@ import type { MessageBlock, ThreadMessage } from "@rakazo/contracts";
 import {
   OutgoingDraftValues,
   outgoingDraftAnswer,
+  outgoingDraftBccRow,
   outgoingDraftPresentation,
 } from "@rakazo/contracts";
 import { Button, Input, Textarea } from "@rakazo/ui-web";
@@ -45,6 +46,7 @@ export function OutgoingDraftCard({
     !answer.pending && !answer.error ? answer.input : undefined,
   );
   const open = status === "pending";
+  const bcc = outgoingDraftBccRow(draft.keys, shown, open);
   const toLabel = t`To`;
   const Icon = isEmail ? Mail : MessageSquare;
   const inlineField = "rounded-sm border-transparent px-0 py-0 shadow-none dark:bg-transparent";
@@ -65,6 +67,11 @@ export function OutgoingDraftCard({
           </p>
         ) : null}
         <fieldset disabled={answer.pending} className="mt-4 min-w-0">
+          {draft.context ? (
+            <p className="mb-1 break-words text-body-sm text-muted-foreground">
+              {t`In reply to ${draft.context}`}
+            </p>
+          ) : null}
           {shown.kind === "email" ? (
             open && values.kind === "email" ? (
               <Input
@@ -101,6 +108,35 @@ export function OutgoingDraftCard({
               <p className="min-w-0 break-all text-body">{shown.to}</p>
             )}
           </div>
+          {bcc.show ? (
+            <div className="flex min-w-0 items-baseline gap-3 border-b border-border py-2">
+              {open ? (
+                <label
+                  htmlFor={`${id}-bcc`}
+                  className="shrink-0 text-body-sm text-muted-foreground"
+                >
+                  {t`BCC`}
+                </label>
+              ) : (
+                <span className="shrink-0 text-body-sm text-muted-foreground">{t`BCC`}</span>
+              )}
+              {open && values.kind === "email" ? (
+                <Textarea
+                  id={`${id}-bcc`}
+                  rows={1}
+                  inputMode="email"
+                  spellCheck={false}
+                  autoCapitalize="none"
+                  placeholder={t`BCC`}
+                  className={`${inlineField} min-h-0 resize-none break-all`}
+                  value={values.bcc ?? ""}
+                  onChange={(event) => setValues({ ...values, bcc: event.target.value })}
+                />
+              ) : (
+                <p className="min-w-0 break-all text-body">{bcc.text}</p>
+              )}
+            </div>
+          ) : null}
           <div className="py-4">
             {open ? (
               <Textarea

@@ -1,5 +1,10 @@
 import type { ConnectorCall, ConnectorTool } from "@rakazo/adapter-kit";
-import { BOT_INSTRUCTIONS_MAX_LENGTH, BotSecretAuth, OneTimeCodeTarget } from "@rakazo/contracts";
+import {
+  approvalWasEdited,
+  BOT_INSTRUCTIONS_MAX_LENGTH,
+  BotSecretAuth,
+  OneTimeCodeTarget,
+} from "@rakazo/contracts";
 import { approvalCardExpires, redactSecrets } from "@rakazo/core";
 import { runLoginKind } from "@rakazo/db";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
@@ -103,6 +108,8 @@ export interface ToolRequest {
   cardUse: VaultCardUse | undefined;
   /** This browser_act call signs in with a saved login that asks first, approved like a card. */
   loginUse: VaultLoginUse | undefined;
+  /** The owner edited the approved send, so a bound confirmation has to be refreshed. */
+  cardEdited?: boolean;
 }
 
 type ToolError = { error: string };
@@ -216,6 +223,7 @@ export async function resolveToolRequest(
   // hit the already-approved effect instead of creating a second approval card.
   const nextApprovedTool = approvedReplays.nextToolName();
   let approvedEffectKey: string | undefined;
+  let cardEdited = false;
   const nextApprovedRequest = approvedReplays.nextRequest();
   const liveRoute =
     connectorCall.route?.resourceId &&
@@ -253,6 +261,7 @@ export async function resolveToolRequest(
     sameBoundResource || sameCatalogTarget,
   );
   if (nextApprovedTool && (nextApprovedTool === name || sameBoundResource || sameCatalogTarget)) {
+    cardEdited = approvalWasEdited(nextApprovedRequest);
     const pathError = approvalReplayPathError(
       name,
       catalogRemapped,
@@ -329,6 +338,7 @@ export async function resolveToolRequest(
     purchase: undefined,
     cardUse: undefined,
     loginUse: undefined,
+    cardEdited,
   };
 }
 

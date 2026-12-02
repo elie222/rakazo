@@ -1,8 +1,10 @@
 import type { ConnectorTool, ToolBatch } from "@rakazo/adapter-kit";
 import type { AskReceipt, MessageBlock, RoutineUpdateApproval } from "@rakazo/contracts";
 import {
+  addressListShape,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   draftBatchEntry,
+  emailLine,
   OutgoingDraft,
   TEAM_CHAT_RULES_MAX_LENGTH,
 } from "@rakazo/contracts";
@@ -86,13 +88,15 @@ export function buildApprovalAskBlock(
     : undefined;
   if (draft) {
     const reviewReason = options?.reviewReason?.trim();
+    const aside = hiddenDraftDetail(draft, args, secrets);
+    const detail = [reviewReason, aside].filter((part) => part && part.length > 0).join("\n");
     return {
       kind: "ask",
       approvalEffectId: effectId,
       text: draft.source,
       outgoingDraft: draft,
-      detail: reviewReason
-        ? truncate(redactSecrets(reviewReason, secrets), MAX_APPROVAL_DETAIL_LENGTH)
+      detail: detail
+        ? truncate(redactSecrets(detail, secrets), MAX_APPROVAL_DETAIL_LENGTH)
         : undefined,
       status: "pending",
       actions: [
@@ -564,32 +568,164 @@ function previewOutgoingDraft(
   args: Record<string, unknown>,
   secrets: string[],
 ) {
-  const { kind, source, defaults = {}, recipientAlias } = descriptor;
-  const keys =
-    recipientAlias && !Object.hasOwn(args, descriptor.keys.to)
-      ? { ...descriptor.keys, to: recipientAlias }
-      : descriptor.keys;
-  const editable = new Set(Object.values(keys));
-  // Attachments, extra recipients, formatting and other options stay on the full approval card.
+  const { envelope, passthrough = [] } = descriptor;
+  const allowed = new Set(passthrough);
+  if (envelope) {
+    const inner = args[envelope];
+    if (!inner || typeof inner !== "object" || Array.isArray(inner)) return undefined;
+    if (
+      descriptor.kind !== "email" &&
+      Object.keys(args).some((key) => key !== envelope && !allowed.has(key))
+    )
+      return undefined;
+    const draft = previewDraftFields(descriptor, inner as Record<string, unknown>, secrets);
+    return draft && OutgoingDraft.safeParse({ ...draft, envelope }).data;
+  }
+  return previewDraftFields(descriptor, args, secrets);
+}
+
+/** Arguments the card does not edit, plus every other action in the same call. */
+function hiddenDraftDetail(
+  draft: OutgoingDraft,
+  args: Record<string, unknown>,
+  secrets: string[],
+): string | undefined {
+  const lines: string[] = [];
+  const later: string[] = [];
+  let emailArgs = args;
+  const batch = draft.batch;
+  if (batch) {
+    const entry = draftBatchEntry(args, batch);
+    if (entry) {
+      emailArgs = entry.args;
+      const items = args[batch.items];
+      if (Array.isArray(items)) {
+        for (let index = 0; index < items.length; index += 1) {
+          if (index === entry.index) continue;
+          const item = items[index];
+          if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+          const record = item as Record<string, unknown>;
+          const action = record[batch.action];
+          const nested = record[batch.arguments];
+          const nestedArgs =
+            nested && typeof nested === "object" && !Array.isArray(nested)
+              ? (nested as Record<string, unknown>)
+              : {};
+          const { first, last } = argumentLines(nestedArgs, secrets);
+          const name = readableToolName(typeof action === "string" ? action : "Action");
+          lines.push(name, ...first);
+          later.push(...last.map((line) => `${name} ${line}`));
+        }
+      }
+    }
+  }
+  const reviewed = draft.envelope ? emailArgs[draft.envelope] : emailArgs;
+  const shown = new Set(
+    [draft.keys.to, draft.keys.body, draft.keys.subject, draft.keys.bcc].filter(
+      (key): key is string => typeof key === "string",
+    ),
+  );
+  if (reviewed && typeof reviewed === "object" && !Array.isArray(reviewed)) {
+    const hidden = Object.fromEntries(
+      Object.entries(reviewed as Record<string, unknown>).filter(([key]) => !shown.has(key)),
+    );
+    const { first, last } = argumentLines(hidden, secrets);
+    lines.push(...first);
+    later.push(...last);
+  }
+  const text = [...lines, ...later].filter((line) => line.length > 0).join("\n");
+  return text.length > 0 ? text : undefined;
+}
+
+function previewDraftFields(
+  descriptor: NonNullable<ConnectorTool["outgoingDraft"]>,
+  args: Record<string, unknown>,
+  secrets: string[],
+) {
+  const { kind, source, defaults = {}, recipientAlias, bodyAlias, passthrough = [] } = descriptor;
+  const keys = { ...descriptor.keys };
+  // Both a field and its alias would leave the one the card does not edit stale after Send.
   if (
+    kind === "email" &&
+    ((recipientAlias &&
+      Object.hasOwn(args, keys.to) &&
+      Object.hasOwn(args, recipientAlias) &&
+      keys.to !== recipientAlias) ||
+      (bodyAlias &&
+        Object.hasOwn(args, keys.body) &&
+        Object.hasOwn(args, bodyAlias) &&
+        keys.body !== bodyAlias))
+  )
+    return undefined;
+  if (recipientAlias && !Object.hasOwn(args, keys.to)) keys.to = recipientAlias;
+  if (bodyAlias && !Object.hasOwn(args, keys.body) && Object.hasOwn(args, bodyAlias))
+    keys.body = bodyAlias;
+  const editable = new Set(Object.values(keys));
+  const allowed = new Set(passthrough);
+  // An email still opens this card. Arguments it cannot edit are listed on the card.
+  // A chat message stays strict: anything the card cannot show uses the full approval card.
+  if (
+    kind !== "email" &&
     Object.entries(args).some(
       ([key, value]) =>
-        !editable.has(key) && (!Object.hasOwn(defaults, key) || value !== defaults[key]),
+        !editable.has(key) &&
+        !allowed.has(key) &&
+        (!Object.hasOwn(defaults, key) || value !== defaults[key]),
     )
   )
     return undefined;
+  const replying =
+    descriptor.reply === true ||
+    Boolean(descriptor.replyContext?.id && Object.hasOwn(args, descriptor.replyContext.id));
+  const context = replyContextLine(descriptor.replyContext, args);
+  const to = Object.hasOwn(args, keys.to) ? emailLine(args[keys.to]) : "";
+  const bccKey = keys.bcc;
+  const bcc = bccKey && Object.hasOwn(args, bccKey) ? emailLine(args[bccKey]) : "";
+  if (to === undefined || bcc === undefined) return undefined;
+  const subject = keys.subject
+    ? typeof args[keys.subject] === "string"
+      ? args[keys.subject]
+      : replying
+        ? ""
+        : undefined
+    : undefined;
   const values = {
     kind,
-    to: args[keys.to],
+    to,
+    ...(bccKey ? { bcc } : {}),
     body: kind === "email" && !Object.hasOwn(args, keys.body) ? "" : args[keys.body],
-    ...(keys.subject ? { subject: args[keys.subject] } : {}),
+    ...(typeof subject === "string" ? { subject } : {}),
+    ...(replying && kind === "email" ? { reply: true as const } : {}),
   };
   // A redacted preview must never stand in for the exact message the person reviews.
   if (
+    (context && context !== redactSecrets(context, secrets)) ||
     Object.values(values).some(
       (value) => typeof value === "string" && value !== redactSecrets(value, secrets),
     )
   )
     return undefined;
-  return OutgoingDraft.safeParse({ source, keys, values }).data;
+  const toList = addressListShape(args[keys.to]);
+  const bccList = bccKey ? (addressListShape(args[bccKey]) ?? descriptor.bccList) : undefined;
+  return OutgoingDraft.safeParse({
+    source,
+    keys,
+    values,
+    ...(toList && toList !== "text" ? { toList } : {}),
+    ...(bccList && bccList !== "text" ? { bccList } : {}),
+    ...(descriptor.refreshConfirmation ? { refreshConfirmation: true } : {}),
+    ...(context ? { context } : {}),
+  }).data;
+}
+
+function replyContextLine(
+  context: { subject?: string; from?: string; id?: string } | undefined,
+  args: Record<string, unknown>,
+): string | undefined {
+  if (!context) return undefined;
+  const text = (key: string | undefined) =>
+    key && typeof args[key] === "string" ? args[key].trim() : "";
+  const quoted = [text(context.from), text(context.subject)].filter(Boolean).join(", ");
+  const line = quoted || text(context.id);
+  return line ? line.slice(0, 998) : undefined;
 }
