@@ -97,5 +97,7 @@ export function useSidebarView({
       .map((chat) => ({ kind: "group" as const, chat })),
   ]);
 
-  return { collapsed, setCollapsed, setCollapsedPref, mini, sidebarGroups, snoozed };
+  const hidden = sidebarSpaces.flatMap((space) => space.bots.filter((bot) => bot.hidden));
+
+  return { collapsed, setCollapsed, setCollapsedPref, mini, sidebarGroups, snoozed, hidden };
 }
