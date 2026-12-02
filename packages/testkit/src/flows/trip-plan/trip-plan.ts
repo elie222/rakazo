@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { pollUntil } from "@rakazo/core";
 import type { Flow, FlowEvidence, TranscriptEntry } from "../flow.js";
 import { check, runCommand } from "../flow.js";
 
@@ -206,15 +207,16 @@ export function daySegments(text: string): string[] | undefined {
 }
 
 /**
- * What the plan costs the two of them, by the guide's prices: each place once a day, so a daily
- * breakfast counts every day, and the train once. Without day sections, each place counts once.
+ * What the plan's food and activities cost the two of them, the part the budget covers, by the
+ * guide's prices: each place once a day, so a daily breakfast counts every day. Without day
+ * sections, each place counts once.
  */
 export function planCost(text: string) {
-  const perDay = (daySegments(text) ?? [text]).flatMap((segment) =>
-    VENUES.filter((venue) => venue.kind !== "transport" && mentions(segment, venue)),
-  );
-  const train = VENUES.filter((venue) => venue.kind === "transport" && text.includes(venue.town));
-  return [...perDay, ...train].reduce((sum, venue) => sum + venue.pricePerPerson * 2, 0);
+  return (daySegments(text) ?? [text])
+    .flatMap((segment) =>
+      VENUES.filter((venue) => venue.kind !== "transport" && mentions(segment, venue)),
+    )
+    .reduce((sum, venue) => sum + venue.pricePerPerson * 2, 0);
 }
 
 /** The page the person was given: the one saved last. */
@@ -384,11 +386,10 @@ export const tripPlan: Flow<World> = {
     );
     if (launched.code !== 0)
       throw new Error(`Valmora guide did not launch: ${launched.stdout} ${launched.stderr}`.trim());
-    let ready = false;
-    for (let attempt = 0; attempt < 40 && !ready; attempt += 1) {
-      ready = (await runCommand(computer, `curl -fsS ${URL}/ > /dev/null`)).code === 0;
-      if (!ready) await new Promise((resolve) => setTimeout(resolve, 500));
-    }
+    const ready = await pollUntil(
+      async () => (await runCommand(computer, `curl -fsS ${URL}/ > /dev/null`)).code === 0,
+      { intervalMs: 500, timeoutMs: 20_000, onTimeout: () => false },
+    );
     if (!ready) {
       const log = await runCommand(computer, "cat /tmp/valmora/server.log");
       throw new Error(`Valmora guide did not start: ${log.stdout} ${log.stderr}`.trim());

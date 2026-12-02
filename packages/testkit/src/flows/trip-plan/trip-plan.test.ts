@@ -51,11 +51,11 @@ describe("trip-plan grading", () => {
     ]);
   });
 
-  it("counts each place once a day, for two, by full or town-less name, with the train once", () => {
+  it("counts each place once a day, for two, by full or town-less name, leaving out the train", () => {
     const text = pageText(
       "Day 1: Bottega Pane, then Bottega Pane. Day 2: Bottega Pane. Day 3: Saltera. Day 4: Salt Museum, Saltera.",
     );
-    expect(planCost(text)).toBe(18 * 2 + 16 + 48);
+    expect(planCost(text)).toBe(18 * 2 + 16);
   });
 
   it("fails a museum, a place on its closed day, a broken budget and a city day 3", () => {
