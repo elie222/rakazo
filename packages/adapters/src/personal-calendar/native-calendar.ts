@@ -248,6 +248,7 @@ function matchesNativeTarget(operation: Operation, data: unknown) {
       return NotesResults.read_note.parse(data).id === operation.input.noteId;
     case "search_notes":
     case "create_note":
+    case "search_contacts":
       return true;
     case "list_reminders": {
       const { list } = operation.input;

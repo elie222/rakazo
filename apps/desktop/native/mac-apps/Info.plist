@@ -11,5 +11,7 @@
     <string>Allow Rakazo to read and add events in calendars you choose for your bots.</string>
     <key>NSCalendarsUsageDescription</key>
     <string>Allow Rakazo to read and add events in calendars you choose for your bots.</string>
+    <key>NSContactsUsageDescription</key>
+    <string>Allow Rakazo to look up people in your contacts for your bots.</string>
   </dict>
 </plist>

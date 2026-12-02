@@ -24,7 +24,8 @@ typealias Input = [String: Any]
 typealias Command = (Input) throws -> Any
 
 let apps: [String: [String: Command]] = [
-  "calendar": CalendarApp.commands
+  "calendar": CalendarApp.commands,
+  "contacts": ContactsApp.commands,
 ]
 
 func answer(_ object: [String: Any]) -> Never {

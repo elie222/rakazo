@@ -255,4 +255,5 @@ export const TR_MESSAGES: Record<string, string> = {
   "Search notes?": "Notlarda aransın mı?",
   "Read note?": "Not okunsun mu?",
   "Add note?": "Not eklensin mi?",
+  "Search contacts?": "Kişilerde aranılsın mı?",
 };

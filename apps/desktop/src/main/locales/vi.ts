@@ -253,4 +253,5 @@ export const VI_MESSAGES: Record<string, string> = {
   "Search notes?": "Tìm trong ghi chú?",
   "Read note?": "Đọc ghi chú?",
   "Add note?": "Thêm ghi chú?",
+  "Search contacts?": "Tìm trong danh bạ?",
 };

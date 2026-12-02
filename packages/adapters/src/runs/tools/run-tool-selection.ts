@@ -44,6 +44,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "list_calendar_events",
   "list_reminders",
   "search_notes",
+  "search_contacts",
   "read_note",
   "search_history",
   "request_takeover",

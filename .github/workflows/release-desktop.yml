@@ -283,14 +283,16 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.device.audio-input" "$entitlements")" = true
           rm -f "$entitlements"
           "$speech" xx < /dev/null | grep -Fq '"language-not-supported"'
-          # The Mac apps helper reads Calendar through EventKit, which needs the calendars entitlement.
+          # The Mac apps helper reads Calendar and Contacts, which each need their entitlement.
           mac_apps="$app/Contents/Resources/mac-apps/rakazo-mac-apps"
           lipo "$mac_apps" -verify_arch x86_64 arm64
           entitlements="$(mktemp)"
           codesign -d --entitlements :- "$mac_apps" > "$entitlements" 2>/dev/null
           test "$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.personal-information.calendars" "$entitlements")" = true
+          test "$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.personal-information.addressbook" "$entitlements")" = true
           rm -f "$entitlements"
           "$mac_apps" calendar unknown < /dev/null | grep -Fq '"unsupported"'
+          "$mac_apps" contacts unknown < /dev/null | grep -Fq '"unsupported"'
           # Notes is scripted through Apple events, which the hardened runtime refuses without this.
           entitlements="$(mktemp)"
           codesign -d --entitlements :- "$app" > "$entitlements" 2>/dev/null

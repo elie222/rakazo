@@ -263,4 +263,5 @@ export const NL_MESSAGES: Record<string, string> = {
   "Search notes?": "Notities doorzoeken?",
   "Read note?": "Notitie lezen?",
   "Add note?": "Notitie toevoegen?",
+  "Search contacts?": "Contacten doorzoeken?",
 };

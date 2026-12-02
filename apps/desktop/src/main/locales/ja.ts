@@ -262,4 +262,5 @@ export const JA_MESSAGES: Record<string, string> = {
   "Search notes?": "メモを検索しますか？",
   "Read note?": "メモを読み取りますか？",
   "Add note?": "メモを追加しますか？",
+  "Search contacts?": "連絡先を検索しますか？",
 };
