@@ -28,6 +28,7 @@ describe("computer home links", () => {
       "docs",
       "docs=mnt/docs",
       "docs=/mnt/a,docs=/mnt/b",
+      "docs=/mnt/a\nb",
     ])
       expect(() => resolveComputerHomeLinks(value)).toThrow(/SANDBOX_COMPUTER_HOME_LINKS/);
   });
@@ -69,7 +70,8 @@ describe("computer home links", () => {
           encoding: "utf8",
           env: {
             PATH: process.env.PATH,
-            RAKAZO_COMPUTER_HOME_LINKS: "Team docs=/mnt/team-docs,Kept=/mnt/kept,Moved=/mnt/new",
+            RAKAZO_COMPUTER_HOME_LINKS:
+              "Team docs=/mnt/team-docs,Kept=/mnt/kept,Moved=/mnt/new,-dash=/mnt/dash",
           },
           timeout: 5_000,
         });
@@ -77,6 +79,7 @@ describe("computer home links", () => {
         expect(readlinkSync(path.join(home, "Team docs"))).toBe("/mnt/team-docs");
         expect(lstatSync(path.join(home, "Kept")).isDirectory()).toBe(true);
         expect(readlinkSync(path.join(home, "Moved"))).toBe("/mnt/new");
+        expect(readlinkSync(path.join(home, "-dash"))).toBe("/mnt/dash");
       } finally {
         rmSync(home, { recursive: true, force: true });
       }

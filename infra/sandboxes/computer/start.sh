@@ -19,7 +19,7 @@ cd "$AGENT_HOME"
 IFS=',' read -r -a home_links <<<"${RAKAZO_COMPUTER_HOME_LINKS:-}"
 for home_link in "${home_links[@]}"; do
   if [[ -L "${home_link%%=*}" || ! -e "${home_link%%=*}" ]]; then
-    ln -sfn "${home_link#*=}" "${home_link%%=*}" || echo "failed to link ~/${home_link%%=*}" >&2
+    ln -sfn -- "${home_link#*=}" "${home_link%%=*}" || echo "failed to link ~/${home_link%%=*}" >&2
   fi
 done
 

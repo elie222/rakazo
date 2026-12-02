@@ -27,6 +27,8 @@ export function resolveComputerHomeLinks(
       if (!name || name === "." || name === ".." || name.includes("/"))
         throw fail("name must be a single file name");
       if (!path.posix.isAbsolute(target)) throw fail("target must be an absolute path");
+      // start.sh reads the list as one line.
+      if (/[\n\r]/.test(entry)) throw fail("entries cannot span lines");
       if (names.has(name)) throw fail(`duplicate name "${name}"`);
       names.add(name);
       return `${name}=${target}`;
