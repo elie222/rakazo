@@ -862,7 +862,11 @@ async function waitForComputerReady(
   return prisma.computer.findUniqueOrThrow({ where: { id: computerId } });
 }
 
-/** The row once a live suspend has finished or turned back, or null when its claim is abandoned first. */
+/**
+ * The row once a live suspend has finished or turned back, or null when its claim is abandoned
+ * first. Writes that leave the claim in place, such as recording a save's revision or renewing
+ * control, also move updatedAt, so only a state change ends the wait.
+ */
 async function waitForSuspendToSettle(
   prisma: PrismaClient,
   suspending: { id: string; updatedAt: Date },
@@ -871,10 +875,7 @@ async function waitForSuspendToSettle(
   return pollUntil(
     async () => {
       const current = await prisma.computer.findUniqueOrThrow({ where: { id: suspending.id } });
-      const settled =
-        current.state !== "suspending" ||
-        current.updatedAt.getTime() !== suspending.updatedAt.getTime();
-      return settled ? current : undefined;
+      return current.state === "suspending" ? undefined : current;
     },
     {
       intervalMs: SUSPEND_WAIT_MS,
