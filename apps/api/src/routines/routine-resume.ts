@@ -3,7 +3,7 @@ import { routineWakeupJob } from "@rakazo/adapter-kit";
 import { firstWatchCheck, routineGroupThreadId } from "@rakazo/adapters";
 import { isOneShotRoutineCrons, nextCronDateAcross } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { canSeeGroup } from "@rakazo/db";
+import { canSeeBot, canSeeGroup } from "@rakazo/db";
 
 interface ResumeDeps {
   prisma: PrismaClient;
@@ -33,61 +33,51 @@ export async function resumeRoutinesAfterRestore(
   };
   const routines = await deps.prisma.routine.findMany({
     where: marked,
-    select: {
-      id: true,
-      spaceId: true,
-      threadId: true,
-      bot: { select: { id: true, access: true, userId: true } },
-    },
+    select: { id: true, spaceId: true, botId: true },
   });
-  for (const { id, spaceId, threadId, bot } of routines) {
-    if (bot?.access === "selected") {
-      const [granted, owner] = await Promise.all([
-        deps.prisma.botMember.findFirst({
-          where: { botId: bot.id, userId },
-          select: { id: true },
-        }),
-        deps.prisma.spaceMember.findFirst({
-          where: { spaceId, userId, role: { contains: "owner" } },
-          select: { id: true },
-        }),
-      ]);
-      if (userId !== bot.userId && !granted && !owner) {
-        await deps.prisma.routine.update({
-          where: { id },
-          data: { resumeOnRestore: false },
-        });
-        continue;
-      }
-    }
-    const groupThreadId = bot?.id
-      ? await routineGroupThreadId(deps.prisma, { threadId, spaceId }, bot.id)
-      : null;
-    if (groupThreadId) {
-      const target = await deps.prisma.thread.findUnique({
-        where: { id: groupThreadId },
-        select: { groupId: true },
-      });
-      if (
-        target?.groupId &&
-        !(await canSeeGroup(deps.prisma, { userId, spaceId }, target.groupId))
-      ) {
-        await deps.prisma.routine.update({
-          where: { id },
-          data: { active: false, nextRunAt: null, resumeOnRestore: false },
-        });
-        continue;
-      }
-    }
-    // Under the row lock, so the schedule is computed from the routine as it stands, and with
-    // its wakeup in the same transaction, so a routine is never on without one.
+  for (const { id, spaceId, botId } of routines) {
+    // Lock the bot before the routine, the order setBotSharing takes them, so a sharing change
+    // and a restore cannot each hold one and wait for the other.
     await deps.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM bots WHERE id = ${botId} FOR NO KEY UPDATE`;
       await tx.$queryRaw`SELECT id FROM routines WHERE id = ${id} FOR UPDATE`;
       const routine = await tx.routine.findFirst({
         where: { ...marked, id },
-        select: { active: true, crons: true, timezone: true, watch: true },
+        select: {
+          active: true,
+          crons: true,
+          timezone: true,
+          watch: true,
+          threadId: true,
+        },
       });
       if (!routine) return;
+      const actor = { userId, spaceId };
+      if (!(await canSeeBot(tx, actor, botId))) {
+        await tx.routine.update({
+          where: { id },
+          data: { active: false, nextRunAt: null, resumeOnRestore: false },
+        });
+        return;
+      }
+      const groupThreadId = await routineGroupThreadId(
+        tx,
+        { threadId: routine.threadId, spaceId },
+        botId,
+      );
+      if (groupThreadId) {
+        const target = await tx.thread.findUnique({
+          where: { id: groupThreadId },
+          select: { groupId: true },
+        });
+        if (target?.groupId && !(await canSeeGroup(tx, actor, target.groupId))) {
+          await tx.routine.update({
+            where: { id },
+            data: { active: false, nextRunAt: null, resumeOnRestore: false },
+          });
+          return;
+        }
+      }
       if (routine.active || isOneShotRoutineCrons(routine.crons)) {
         await tx.routine.update({ where: { id }, data: { resumeOnRestore: false } });
         return;

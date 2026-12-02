@@ -41,7 +41,12 @@ import {
 import { readStateFor, snoozedUntilFor, unreadFor } from "../threads/thread-reads.js";
 import { chooseBotAvatar } from "./bot-avatar-choice.js";
 import { botThreadPreviews } from "./bot-previews.js";
-import { botVisibleWhere, visibleBotsWhere, visibleSectionTarget } from "./bot-visibility.js";
+import {
+  botVisibleWhere,
+  groupVisibleWhere,
+  visibleBotsWhere,
+  visibleSectionTarget,
+} from "./bot-visibility.js";
 
 function isBotCreateConflict(error: unknown, clientId?: string): boolean {
   if (!isUniqueViolation(error)) return false;
@@ -227,10 +232,24 @@ export function createRepos(
 ) {
   async function listBotSectionsForSpaces(
     spaceIds: string[],
+    userId?: string,
   ): Promise<Array<BotSection & { spaceId: string }>> {
     if (spaceIds.length === 0) return [];
     const sections = await prisma.botSection.findMany({
-      where: { spaceId: { in: spaceIds } },
+      where: {
+        spaceId: { in: spaceIds },
+        // A section's name can describe what its bots do, so only show one holding a chat this
+        // person can see, or one they made themselves.
+        ...(userId
+          ? {
+              OR: [
+                { userId },
+                { bots: { some: botVisibleWhere(userId) } },
+                { groups: { some: groupVisibleWhere(userId) } },
+              ],
+            }
+          : {}),
+      },
       orderBy: [{ position: "asc" }, { createdAt: "asc" }],
     });
     return sections.map((section) => ({
@@ -363,7 +382,7 @@ export function createRepos(
 
   return {
     async listBotSections(actor: Actor): Promise<BotSection[]> {
-      return listBotSectionsForSpaces([actor.spaceId]);
+      return listBotSectionsForSpaces([actor.spaceId], actor.userId);
     },
 
     listBotSectionsForSpaces,

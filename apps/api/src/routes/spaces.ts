@@ -415,7 +415,7 @@ async function memberSpaceNavigation(
       visibleToUserId: actor.userId,
     }),
     groupRepos.listSpaceGroupsForSpaces(inactiveSpaceIds, actor.userId),
-    repos.listBotSectionsForSpaces(spaceIds),
+    repos.listBotSectionsForSpaces(spaceIds, actor.userId),
     createExternalConversationRepos(deps.prisma).listForSpaces(spaceIds, actor.userId),
     // Active-only navigation lists miss archived content in other spaces; count any
     // bot/group in the actor's spaces (including another member's) so a shared

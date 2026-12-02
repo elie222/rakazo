@@ -14,6 +14,7 @@ type Row = {
   active: boolean;
   nextRunAt: Date | null;
   resumeOnRestore: boolean;
+  threadId: string | null;
 };
 
 function routine(id: string, patch: Partial<Row> = {}): Row {
@@ -28,6 +29,7 @@ function routine(id: string, patch: Partial<Row> = {}): Row {
     active: false,
     nextRunAt: null,
     resumeOnRestore: true,
+    threadId: null,
     ...patch,
   };
 }
@@ -49,6 +51,18 @@ function fixture(rows: Row[], archivedBots: string[] = []) {
   const lock = vi.fn(async () => []);
   const tx = {
     $queryRaw: lock,
+    bot: { findFirst: vi.fn(async () => ({ id: "bot-1" })) },
+    thread: {
+      findFirst: vi.fn(
+        async ({ where }: { where: { id: string } }): Promise<{ id: string } | null> =>
+          rows.some((row) => row.threadId === where.id) ? { id: where.id } : null,
+      ),
+      findUnique: vi.fn(
+        async ({ where }: { where: { id: string } }): Promise<{ groupId: string } | null> =>
+          rows.some((row) => row.threadId === where.id) ? { groupId: "group-1" } : null,
+      ),
+    },
+    chatGroup: { findFirst: vi.fn(async () => ({ id: "group-1" })) },
     routine: {
       findFirst: vi.fn(
         async ({ where }: { where: Where }) => rows.find((row) => matches(row, where)) ?? null,
@@ -96,7 +110,8 @@ describe("resumeRoutinesAfterRestore", () => {
       nextRunAt: new Date("2026-03-01T09:00:00.000Z"),
       resumeOnRestore: false,
     });
-    expect(lock).toHaveBeenCalledOnce();
+    // One lock on the bot, then one on the routine.
+    expect(lock).toHaveBeenCalledTimes(2);
     expect(enqueueIn).toHaveBeenCalledExactlyOnceWith(tx, expect.anything());
     expect(publishSpaceChange).toHaveBeenCalledExactlyOnceWith("space-1", "routines");
   });
@@ -171,6 +186,28 @@ describe("resumeRoutinesAfterRestore", () => {
     await resumeRoutinesAfterRestore(deps, "user-1", ["bot-1"]);
 
     expect(once).toMatchObject({ active: false, nextRunAt: null, resumeOnRestore: false });
+    expect(enqueueIn).not.toHaveBeenCalled();
+  });
+
+  it("keeps a routine off when the restored bot is no longer visible", async () => {
+    const daily = routine("daily");
+    const { deps, tx, enqueueIn } = fixture([daily]);
+    tx.bot.findFirst.mockResolvedValueOnce(null as never);
+
+    await resumeRoutinesAfterRestore(deps, "user-1", ["bot-1"]);
+
+    expect(daily).toMatchObject({ active: false, nextRunAt: null, resumeOnRestore: false });
+    expect(enqueueIn).not.toHaveBeenCalled();
+  });
+
+  it("keeps a group routine off when the group is no longer visible", async () => {
+    const grouped = routine("grouped", { threadId: "group-thread" });
+    const { deps, tx, enqueueIn } = fixture([grouped]);
+    tx.chatGroup.findFirst.mockResolvedValueOnce(null as never);
+
+    await resumeRoutinesAfterRestore(deps, "user-1", ["bot-1"]);
+
+    expect(grouped).toMatchObject({ active: false, nextRunAt: null, resumeOnRestore: false });
     expect(enqueueIn).not.toHaveBeenCalled();
   });
 
