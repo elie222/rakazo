@@ -55,6 +55,11 @@ export type Flow<World = unknown> = {
   persona(world: World): string;
   /** The person's IANA timezone, adopted on first sign-in as the web app does. */
   timezone: string;
+  /**
+   * Remote MCP servers the person has already added for this bot in settings, before the
+   * conversation starts, as they would connect an account such as their mailbox.
+   */
+  connections?(world: World): Array<{ name: string; endpoint: string; token: string }>;
   /** Facts that change while the flow runs, such as a code texted to the person's phone. */
   liveFacts?(computer: FlowComputer, world: World): Promise<string | undefined>;
   /** Routine wakes to force after the conversation, standing in for real time passing. */

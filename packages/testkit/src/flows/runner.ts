@@ -329,6 +329,17 @@ export async function runFlow<World>(
     }, FRAME_INTERVAL_MS);
     options.log(`computer ready (${options.sandboxKind}), setting up ${flow.id}`);
     world = await flow.setup(computer);
+    for (const [index, server] of (flow.connections?.(world) ?? []).entries())
+      await rpc("mcp/servers/createForBots", {
+        config: {
+          slug: `flow-${index + 1}`,
+          name: server.name,
+          transport: "streamable_http",
+          endpoint: server.endpoint,
+          secret: server.token,
+        },
+        botIds: [botId],
+      });
 
     const user = createSimulatedUser(
       handles.runtime,
