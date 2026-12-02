@@ -50,6 +50,11 @@
       "development": "./src/routines/routine-presets.ts",
       "default": "./src/routines/routine-presets.ts"
     },
+    "./organizations": {
+      "types": "./src/account/organizations.ts",
+      "development": "./src/account/organizations.ts",
+      "default": "./src/account/organizations.ts"
+    },
     "./signup-policy": {
       "types": "./src/account/signup-policy.ts",
       "development": "./src/account/signup-policy.ts",
