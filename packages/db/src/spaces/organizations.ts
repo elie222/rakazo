@@ -7,6 +7,7 @@ import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
+import { organizationsWithUnread } from "../threads/unread-inbox-chats.js";
 import { organizationRole } from "./organization-members.js";
 import {
   claimSpaceForDeletion,
@@ -81,7 +82,7 @@ export async function listMemberOrganizations(
   prisma: PrismaClient,
   actor: Pick<Actor, "userId" | "spaceId">,
 ): Promise<OrganizationList> {
-  const [activeOrganizationId, organizations, memberships] = await Promise.all([
+  const [activeOrganizationId, organizations, memberships, unread] = await Promise.all([
     homeOrganizationId(prisma, actor),
     prisma.organization.findMany({
       where: { members: { some: { userId: actor.userId, role: { not: GUEST_ROLE } } }, ...LIVE },
@@ -103,6 +104,7 @@ export async function listMemberOrganizations(
         member: { select: { role: true } },
       },
     }),
+    organizationsWithUnread(prisma, actor.userId),
   ]);
   const memberCounts = await prisma.member.groupBy({
     by: ["organizationId"],
@@ -131,6 +133,7 @@ export async function listMemberOrganizations(
         canManage: role === "owner",
         role,
         memberCount: memberCount.get(organization.id) ?? 0,
+        hasUnread: unread.has(organization.id),
         // Spaces shared with them as a guest show beside the active organization's, as in the
         // sidebar.
         spaceIds: memberships
