@@ -17,11 +17,9 @@ function formatIpv4(value: number) {
 }
 
 function parseIpv4Cidr(cidr: string): Ipv4Range | undefined {
-  const [address, prefixText] = cidr.split("/");
+  const [, address = "", prefixText = ""] = /^([^/]+)\/(\d{1,2})$/.exec(cidr) ?? [];
   const prefix = Number(prefixText);
-  if (!address || !isIPv4(address) || !/^\d{1,2}$/.test(prefixText ?? "") || prefix > 32) {
-    return undefined;
-  }
+  if (!isIPv4(address) || prefix > 32) return undefined;
   const size = 2 ** (32 - prefix);
   const start = Math.floor(parseIpv4(address) / size) * size;
   return { start, end: start + size - 1 };
@@ -40,13 +38,16 @@ export function resolveComputerSubnets(value = process.env.SANDBOX_COMPUTER_SUBN
 
 /** The first /26 in the range that no existing network's subnet overlaps. */
 export function freeComputerSubnet(range: Ipv4Range, usedSubnets: string[]) {
-  const used = usedSubnets.flatMap((cidr) => parseIpv4Cidr(cidr) ?? []);
+  const used = usedSubnets
+    .flatMap((cidr) => parseIpv4Cidr(cidr) ?? [])
+    .sort((a, b) => a.start - b.start);
   const size = 2 ** (32 - COMPUTER_SUBNET_PREFIX);
-  for (let start = range.start; start + size - 1 <= range.end; start += size) {
-    const end = start + size - 1;
-    if (!used.some((taken) => taken.start <= end && start <= taken.end)) {
-      return `${formatIpv4(start)}/${COMPUTER_SUBNET_PREFIX}`;
-    }
+  let start = range.start;
+  for (const taken of used) {
+    if (start + size - 1 < taken.start) break;
+    if (taken.end >= start) start = (Math.floor(taken.end / size) + 1) * size;
   }
-  return undefined;
+  return start + size - 1 <= range.end
+    ? `${formatIpv4(start)}/${COMPUTER_SUBNET_PREFIX}`
+    : undefined;
 }
