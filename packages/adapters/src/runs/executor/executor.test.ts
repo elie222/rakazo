@@ -1375,6 +1375,7 @@ function pinnedRoutineRunPrisma(modelId: string, trigger = "routine") {
     scratchpadItem: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
     $queryRaw: vi.fn(async () => []),
     space: { findUnique: vi.fn(async () => null) },
+    chatGroup: { findFirst: vi.fn(async () => ({ id: "group-1" })) },
     routine: { findUnique: vi.fn(async () => null) },
   };
 }
@@ -2307,6 +2308,7 @@ describe("createRunExecutor", () => {
         callback({
           $queryRaw: vi.fn(async () => []),
           space: { findUnique: vi.fn(async () => null) },
+          chatGroup: { findFirst: vi.fn(async () => ({ id: "group-1" })) },
           routine: {
             updateMany,
             findUnique: vi.fn(async () => ({
@@ -2387,6 +2389,7 @@ describe("createRunExecutor", () => {
         callback({
           $queryRaw: vi.fn(async () => []),
           space: { findUnique: vi.fn(async () => null) },
+          chatGroup: { findFirst: vi.fn(async () => ({ id: "group-1" })) },
           routine: {
             updateMany,
             findUnique: vi.fn(async () => ({
@@ -2474,6 +2477,7 @@ describe("createRunExecutor", () => {
           callback({
             $queryRaw: vi.fn(async () => []),
             space: { findUnique: vi.fn(async () => null) },
+            chatGroup: { findFirst: vi.fn(async () => ({ id: "group-1" })) },
             routine: {
               updateMany: vi.fn(async () => ({ count: 1 })),
               // The claimed row carries the prompt alongside the model.
@@ -2630,6 +2634,7 @@ describe("createRunExecutor", () => {
         callback({
           $queryRaw: vi.fn(async () => []),
           space: { findUnique: vi.fn(async () => null) },
+          chatGroup: { findFirst: vi.fn(async () => ({ id: "group-1" })) },
           routine: {
             updateMany: vi.fn(async () => ({ count: 1 })),
             findUnique: vi.fn(async () => ({
@@ -2710,6 +2715,7 @@ describe("createRunExecutor", () => {
         callback({
           $queryRaw: vi.fn(async () => []),
           space: { findUnique: vi.fn(async () => null) },
+          chatGroup: { findFirst: vi.fn(async () => ({ id: "group-1" })) },
           routine: {
             updateMany: vi.fn(async () => ({ count: 1 })),
             findUnique: vi.fn(async () => ({
@@ -2808,6 +2814,7 @@ description: Prepare standup notes
         callback({
           $queryRaw: vi.fn(async () => []),
           space: { findUnique: vi.fn(async () => null) },
+          chatGroup: { findFirst: vi.fn(async () => ({ id: "group-1" })) },
           routine: {
             updateMany: claim,
             findUnique: vi.fn(async () => ({
@@ -2881,6 +2888,7 @@ description: Prepare standup notes
         callback({
           $queryRaw: vi.fn(async () => []),
           space: { findUnique: vi.fn(async () => null) },
+          chatGroup: { findFirst: vi.fn(async () => ({ id: "group-1" })) },
           routine: {
             updateMany,
             findUnique: vi.fn(async () => ({
@@ -2950,6 +2958,7 @@ description: Prepare standup notes
           return callback({
             $queryRaw: vi.fn(async () => []),
             space: { findUnique: vi.fn(async () => null) },
+            chatGroup: { findFirst: vi.fn(async () => ({ id: "group-1" })) },
             routine: {
               updateMany: claimUpdateMany,
               findUnique: vi.fn(async () => ({
@@ -2966,6 +2975,7 @@ description: Prepare standup notes
         return callback({
           $queryRaw: vi.fn(async () => []),
           space: { findUnique: vi.fn(async () => null) },
+          chatGroup: { findFirst: vi.fn(async () => ({ id: "group-1" })) },
           routine: { updateMany: restoreUpdateMany },
           task: { deleteMany: deleteTaskMany },
           run: { deleteMany: deleteRunMany },
@@ -2991,6 +3001,7 @@ description: Prepare standup notes
       $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
       $queryRaw: vi.fn(async () => []),
       space: { findUnique: vi.fn(async () => null) },
+      chatGroup: { findFirst: vi.fn(async () => ({ id: "group-1" })) },
       user: { findUnique: vi.fn(async () => null) },
       spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
       run: {
@@ -3049,6 +3060,7 @@ description: Prepare standup notes
       $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
       $queryRaw: vi.fn(async () => []),
       space: { findUnique: vi.fn(async () => null) },
+      chatGroup: { findFirst: vi.fn(async () => ({ id: "group-1" })) },
       user: { findUnique: vi.fn(async () => null) },
       spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
       run: {
@@ -3106,6 +3118,7 @@ description: Prepare standup notes
           $queryRaw: vi.fn(async () => []),
           user: { findUnique: findUser },
           space: { findUnique: vi.fn(async () => null) },
+          chatGroup: { findFirst: vi.fn(async () => ({ id: "group-1" })) },
           run: { updateMany },
         }),
       ),
@@ -3135,6 +3148,7 @@ description: Prepare standup notes
       $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
       $queryRaw: vi.fn(async () => []),
       space: { findUnique: vi.fn(async () => null) },
+      chatGroup: { findFirst: vi.fn(async () => ({ id: "group-1" })) },
       user: { findUnique: vi.fn(async () => null) },
       spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
       run: {
@@ -3237,6 +3251,7 @@ description: Prepare standup notes
       $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
       $queryRaw: vi.fn(async () => []),
       space: { findUnique: vi.fn(async () => null) },
+      chatGroup: { findFirst: vi.fn(async () => ({ id: "group-1" })) },
       user: { findUnique: vi.fn(async () => null) },
       spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
       run: {
@@ -3299,6 +3314,7 @@ description: Prepare standup notes
       $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
       $queryRaw: vi.fn(async () => []),
       space: { findUnique: vi.fn(async () => null) },
+      chatGroup: { findFirst: vi.fn(async () => ({ id: "group-1" })) },
       user: { findUnique: vi.fn(async () => null) },
       spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
       run: {
@@ -3384,6 +3400,7 @@ description: Prepare standup notes
         $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
         $queryRaw: vi.fn(async () => []),
         space: { findUnique: vi.fn(async () => null) },
+        chatGroup: { findFirst: vi.fn(async () => ({ id: "group-1" })) },
         user: { findUnique: vi.fn(async () => null) },
         spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
         run: {
@@ -3508,6 +3525,7 @@ description: Prepare standup notes
       $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
       $queryRaw: vi.fn(async () => []),
       space: { findUnique: vi.fn(async () => null) },
+      chatGroup: { findFirst: vi.fn(async () => ({ id: "group-1" })) },
       routine: { findUnique: vi.fn(async () => null) },
       user: { findUnique: vi.fn(async () => null) },
       spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },

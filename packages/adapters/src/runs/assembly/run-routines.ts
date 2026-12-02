@@ -219,17 +219,19 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
   }
   if (!bot?.thread) return;
   const targetThreadId = await routineGroupThreadId(deps.prisma, routine, bot.id);
+  let targetGroupId: string | null = null;
   if (targetThreadId) {
     const target = await deps.prisma.thread.findUnique({
       where: { id: targetThreadId },
       select: { groupId: true },
     });
+    targetGroupId = target?.groupId ?? null;
     if (
-      target?.groupId &&
+      targetGroupId &&
       !(await canSeeGroup(
         deps.prisma,
         { userId: routine.userId, spaceId: routine.spaceId },
-        target.groupId,
+        targetGroupId,
       ))
     ) {
       // Another bot in the group became limited to people who do not include this owner.
@@ -269,6 +271,17 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
   });
   const claimed = await deps.prisma.$transaction(async (tx) => {
     if (!(await spaceTakesWork(tx, routine.spaceId))) return null;
+    if (
+      targetGroupId &&
+      !(await canSeeGroup(tx, { userId: routine.userId, spaceId: routine.spaceId }, targetGroupId))
+    ) {
+      // The group changed between the check above and the claim; queue nothing for it.
+      await tx.routine.updateMany({
+        where: { id: routine.id, active: true },
+        data: { active: false, nextRunAt: null, resumeOnRestore: false },
+      });
+      return null;
+    }
     // The owner is part of the claim: a routine taken over mid-check runs as no one stale.
     const updated = await tx.routine.updateMany({
       where: {

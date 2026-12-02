@@ -6,6 +6,7 @@ import {
   appendEventInTransaction,
   cancelDeactivatedAccountRuns,
   cancelRunsInTransaction,
+  canSeeGroup,
   createPendingSteeringRun,
   databaseOutage,
   RunHistoryWriteError,
@@ -63,7 +64,10 @@ export async function findContinuableRun(
   if (deps.stoppingSignal?.aborted || deps.shutdownSignal?.aborted) return;
   const run = await deps.prisma.run.findUnique({
     where: { id: runId },
-    include: { routine: { select: { name: true, inChat: true } } },
+    include: {
+      routine: { select: { name: true, inChat: true } },
+      thread: { select: { groupId: true } },
+    },
   });
   if (!run) return;
   // Logs and security events raised by this run's tools name its account and space.
@@ -89,6 +93,7 @@ export async function findContinuableRun(
     if (await cancelDeactivatedAccountRuns(deps.prisma, deps.events, run.userId, runId)) return;
   }
   if (await cancelRunOfFormerMember(deps, run)) return;
+  if (await cancelRunOfRevokedGroup(deps, run)) return;
   return run;
 }
 
@@ -412,25 +417,51 @@ export async function releaseRunHold(hold: RunHold, endRunConnectorState: (runId
   );
 }
 
+type RunForAccessCheck = {
+  id: string;
+  spaceId: string;
+  userId: string;
+  threadId: string;
+  botId: string;
+};
+
 /**
  * A run acts with its sender's accounts, so it must not start or resume once they have left
  * the Space. Leaving cancels their runs; this closes the gap for anything that slipped past.
  */
 async function cancelRunOfFormerMember(
   deps: ExecutorDeps,
-  run: {
-    id: string;
-    spaceId: string;
-    userId: string;
-    threadId: string;
-    botId: string;
-  },
+  run: RunForAccessCheck,
 ): Promise<boolean> {
   const member = await deps.prisma.spaceMember.findUnique({
     where: { spaceId_userId: { spaceId: run.spaceId, userId: run.userId } },
     select: { id: true },
   });
   if (member) return false;
+  return cancelRunForLostAccess(deps, run);
+}
+
+/** A routine's queued run must not open a group its owner can no longer see. */
+async function cancelRunOfRevokedGroup(
+  deps: ExecutorDeps,
+  run: RunForAccessCheck & {
+    trigger: string;
+    routineId: string | null;
+    thread?: { groupId: string | null } | null;
+  },
+): Promise<boolean> {
+  if (run.trigger !== "routine" || !run.routineId) return false;
+  const groupId = run.thread?.groupId;
+  if (!groupId) return false;
+  if (await canSeeGroup(deps.prisma, { userId: run.userId, spaceId: run.spaceId }, groupId))
+    return false;
+  return cancelRunForLostAccess(deps, run);
+}
+
+async function cancelRunForLostAccess(
+  deps: ExecutorDeps,
+  run: RunForAccessCheck,
+): Promise<boolean> {
   const cancelled = await deps.prisma.$transaction(async (tx) => {
     const current = await tx.run.findUnique({
       where: { id: run.id },
