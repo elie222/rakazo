@@ -500,14 +500,10 @@ test("a connection's page chooses which of its models the pickers offer", async 
       },
     }),
   );
-  const saved = new Promise<unknown>((resolve) =>
-    page.route("**/rpc/models/saveHiddenModels", (route) => {
-      const input = route.request().postDataJSON().json;
-      hiddenModelIds = input.hiddenModelIds;
-      resolve(input);
-      return route.fulfill({ json: { json: { ok: true } } });
-    }),
-  );
+  await page.route("**/rpc/models/saveHiddenModels", (route) => {
+    hiddenModelIds = route.request().postDataJSON().json.hiddenModelIds;
+    return route.fulfill({ json: { json: { ok: true } } });
+  });
 
   await openUserSettings(page, "models");
   await page.getByTestId("model-provider-cred-api-key").getByRole("button").click();
@@ -515,8 +511,9 @@ test("a connection's page chooses which of its models the pickers offer", async 
   await connection.getByRole("button", { name: "Enabled models", exact: true }).click();
   const retired = connection.getByRole("checkbox", { name: "Fixture Retired" });
   await expect(retired).toBeChecked();
+  const saved = page.waitForRequest("**/rpc/models/saveHiddenModels");
   await retired.click();
-  await expect(saved).resolves.toEqual({
+  expect((await saved).postDataJSON().json).toEqual({
     credentialId: "cred-api-key",
     hiddenModelIds: ["fixture-retired"],
   });

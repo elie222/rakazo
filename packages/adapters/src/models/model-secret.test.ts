@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { buildModelConnectPlaintext } from "./model-connect.js";
 import { keptModelSettings, parseModelSecret, serializeModelSecret } from "./model-secret.js";
 
 describe("hidden models on a connection", () => {
@@ -8,6 +9,22 @@ describe("hidden models on a connection", () => {
     const saved = serializeModelSecret({ ...secret, hiddenModelIds: ["old-model"] });
     expect(parseModelSecret(saved)).toMatchObject({ hiddenModelIds: ["old-model"] });
     expect(serializeModelSecret({ ...secret, hiddenModelIds: [] })).toBe("fake-key");
+  });
+
+  it("keeps hidden models when the connection's key is replaced", () => {
+    const saved = serializeModelSecret({
+      kind: "api_key",
+      key: "fake-key-one",
+      hiddenModelIds: ["old-model"],
+    });
+    const replaced = buildModelConnectPlaintext(
+      { provider: "anthropic", modelId: "fixture-model", apiKey: "fake-key-two" },
+      saved,
+    );
+    expect(parseModelSecret(replaced)).toMatchObject({
+      key: "fake-key-two",
+      hiddenModelIds: ["old-model"],
+    });
   });
 
   it("keeps a sign-in's hidden models when its tokens are replaced", () => {

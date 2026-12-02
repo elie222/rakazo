@@ -7,6 +7,7 @@ import { Checkbox, Disclosure, Label, ListSearchInput, SectionHeading } from "@r
 import type { ReactNode } from "react";
 import { SettingsPageHeader } from "../../components/settings/SettingsPageHeader";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
+import { errorText } from "../../lib/query/user-error";
 import { SettingsListRow } from "./providers-section";
 
 type ProviderModel = ConnectionModel;
@@ -154,6 +155,11 @@ function PickerModelsField({
             <Trans>No matching models</Trans>
           </p>
         )}
+        {save.error ? (
+          <p role="alert" className="text-body text-destructive">
+            {errorText(save.error)}
+          </p>
+        ) : null}
       </div>
     </Disclosure>
   );
