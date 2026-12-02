@@ -124,7 +124,11 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
   let bundle: Buffer;
   let end: BundleEnd;
 
-  const exportBundle = async (keys = destinationKeys, rehearsal = false) => {
+  const exportBundle = async (
+    keys = destinationKeys,
+    rehearsal = false,
+    storage: ObjectStorage = sourceStorage,
+  ) => {
     const parts: Buffer[] = [];
     const out = new Writable({
       write(chunk, _encoding, done) {
@@ -141,7 +145,7 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
           new DestinationSeals(keys),
           signal,
         ),
-        storage: sourceStorage,
+        storage,
         dataDir: "/nonexistent",
         out,
         signal,
@@ -553,6 +557,33 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
       } finally {
         await sourcePool.query(working, ["completed", seeded.team]);
       }
+    });
+
+    it("skips a stored file deleted after it was listed, and names it", async () => {
+      const gone = seeded.homeKeys[0]!;
+      let reading = false;
+      // A working computer replaces this home version once the export has listed it.
+      const live: ObjectStorage = {
+        put: (key, body) => sourceStorage.put(key, body),
+        delete: (keys) => sourceStorage.delete(keys),
+        async *list(prefix) {
+          for await (const object of sourceStorage.list(prefix))
+            if (!reading || object.key !== gone) yield object;
+        },
+        get(key) {
+          reading = true;
+          return sourceStorage.get(key === gone ? `${gone}-replaced` : key);
+        },
+      };
+      const skipped = await exportBundle(destinationKeys, true, live);
+      const skippedEnd: BundleEnd = JSON.parse(
+        skipped.toString("utf8").trimEnd().split("\n").at(-1)!,
+      );
+      expect(skippedEnd.objects).toBe(practiceEnd.objects - 1);
+      expect(Object.values(skippedEnd.followUps).flat()).toContain(gone);
+      // Outside a rehearsal the Spaces are paused, so a file missing at this point stops the export.
+      reading = false;
+      await expect(exportBundle(destinationKeys, false, live)).rejects.toThrow();
     });
 
     it("carries no receipt for delete-source", () => {
