@@ -229,7 +229,7 @@ export async function claimDeviceWork(
         FROM device_invocations i
         JOIN device_grants g ON g."deviceId" = i."deviceId" AND g.action = i.action
         JOIN user_devices d ON d.id = i."deviceId"
-        WHERE i."deviceId" = ${phone.id} AND i.phase = 'queued' AND i.deadline > ${new Date()}
+        WHERE i."deviceId" = ${phone.id} AND i.phase = 'queued' AND i.deadline > now()
           AND ${livePhone(phone)}
         ORDER BY i.deadline
         LIMIT ${MAX_CLAIMED}
@@ -289,7 +289,8 @@ export async function submitDeviceResult(
         FROM device_invocations i
         JOIN device_grants g ON g."deviceId" = i."deviceId" AND g.action = i.action
         JOIN user_devices d ON d.id = i."deviceId"
-        WHERE i.id = ${invocationId} AND i."deviceId" = ${phone.id} AND ${livePhone(phone)}
+        WHERE i.id = ${invocationId} AND i."deviceId" = ${phone.id} AND i.deadline > now()
+          AND ${livePhone(phone)}
         FOR UPDATE OF i
         FOR SHARE OF d`;
       if (row?.phase !== "claimed") return false;

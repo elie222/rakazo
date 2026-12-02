@@ -15,6 +15,8 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 
+private const val LOOKBACK_DAYS = 3L
+
 class RakazoAppUsageModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("RakazoAppUsage")
@@ -67,7 +69,8 @@ class RakazoAppUsageModule : Module() {
     // another of the same app resumed does not end it.
     val resumed = HashMap<String, MutableSet<String>>()
     val openSince = HashMap<String, Long>()
-    val events = manager.queryEvents(start, end)
+    // Read from before midnight so an app already open at midnight is known to be open then.
+    val events = manager.queryEvents(midnight.minusDays(LOOKBACK_DAYS).toInstant().toEpochMilli(), end)
     val event = UsageEvents.Event()
     while (events.hasNextEvent()) {
       events.getNextEvent(event)
@@ -83,11 +86,11 @@ class RakazoAppUsageModule : Module() {
           val open = resumed[pkg] ?: continue
           if (!open.remove(activity) || open.isNotEmpty()) continue
           val since = openSince.remove(pkg) ?: continue
-          totals[pkg] = (totals[pkg] ?: 0L) + (event.timeStamp - since)
+          add(totals, pkg, since, event.timeStamp, start)
         }
       }
     }
-    for ((pkg, since) in openSince) totals[pkg] = (totals[pkg] ?: 0L) + (end - since)
+    for ((pkg, since) in openSince) add(totals, pkg, since, end, start)
 
     val pm = context.packageManager
     val rows =
@@ -107,6 +110,12 @@ class RakazoAppUsageModule : Module() {
       "timeZone" to zone.id,
       "apps" to rows,
     )
+  }
+
+  /** Only the part of an interval after midnight counts toward today. */
+  private fun add(totals: HashMap<String, Long>, pkg: String, from: Long, to: Long, midnight: Long) {
+    val counted = to - maxOf(from, midnight)
+    if (counted > 0) totals[pkg] = (totals[pkg] ?: 0L) + counted
   }
 
   private fun label(pm: PackageManager, pkg: String): String =

@@ -222,6 +222,19 @@ describe.skipIf(!url)("paired phone invocations", () => {
     await expire(recorded.id);
   });
 
+  it("refuses an answer that arrives after the deadline", async () => {
+    const mine = await phone();
+    const { effectId } = await invoke(mine.id);
+    const recorded = await invocation(effectId);
+    await claimDeviceWork(db.prisma, mine);
+    await system.deviceInvocation.update({
+      where: { id: recorded.id },
+      data: { deadline: new Date(Date.now() - 1_000) },
+    });
+    expect(await submitDeviceResult(deps, mine, recorded.id, USAGE)).toBe(false);
+    expect(await expire(recorded.id)).toEqual(NO_ANSWER);
+  });
+
   it("refuses a phone revoked after it authenticated", async () => {
     const mine = await phone();
     const { effectId } = await invoke(mine.id);
