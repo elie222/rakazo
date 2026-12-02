@@ -17,7 +17,7 @@ import {
   SandboxUnresponsiveError,
 } from "@rakazo/adapter-kit";
 import type { ComputerSize, ComputerUpdate } from "@rakazo/contracts";
-import { COMPUTER_RECOVERY_REQUIRED_ERROR } from "@rakazo/contracts";
+import { COMPUTER_BUSY_ERROR, COMPUTER_RECOVERY_REQUIRED_ERROR } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   abortableDelay,
@@ -171,7 +171,7 @@ async function hasLiveForeignRunLease(
 
 export class ComputerBusyError extends ClientError {
   constructor(message = "Computer is busy") {
-    super("CONFLICT", message);
+    super("CONFLICT", message, COMPUTER_BUSY_ERROR);
     this.name = "ComputerBusyError";
   }
 }
