@@ -551,7 +551,7 @@ export async function externalLoginUseRefusal(
   return refusal && refuse(refusal.result, refusal.error);
 }
 
-// One provider request per browser_act call: its steps for one login share the answer.
+// One provider request per login and site in a browser_act call: its steps there share the answer.
 const perCall = new WeakMap<ToolCall, Map<string, Promise<ProviderFillAnswer>>>();
 
 /**
@@ -562,7 +562,8 @@ export function providerFillFor(ctx: RunContext, call: ToolCall): ProviderFill {
   return ({ name, origin, sites, reference }) => {
     const memo = perCall.get(call) ?? new Map<string, Promise<ProviderFillAnswer>>();
     perCall.set(call, memo);
-    let pending = memo.get(name);
+    const key = `${name}\n${origin}`;
+    let pending = memo.get(key);
     if (!pending) {
       pending = loadProviderLogin({ ctx, call, sites }, origin, reference).catch(
         (error: unknown) => {
@@ -572,7 +573,7 @@ export function providerFillFor(ctx: RunContext, call: ToolCall): ProviderFill {
           return { error: PROVIDER_FILL_FAILED };
         },
       );
-      memo.set(name, pending);
+      memo.set(key, pending);
     }
     return pending;
   };

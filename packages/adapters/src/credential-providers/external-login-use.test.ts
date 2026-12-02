@@ -965,6 +965,22 @@ describe("the fill", () => {
     });
   });
 
+  it("asks the provider again for each site a call fills the same login on", async () => {
+    const other = "https://login.bank.example.test";
+    const w = await world({ alsoOn: [other] });
+    const login = await findProviderLogin(w.store, w.scope, "bank");
+    const fill = providerFillFor(
+      w.ctx as never,
+      { args: {}, executionId: "call-1", claimedEffect: false } as never,
+    );
+    const ask = (origin: string) =>
+      fill({ name: "bank", origin, sites: [SITE, other], reference: login!.reference });
+    await ask(SITE);
+    await ask(SITE);
+    await ask(other);
+    expect(w.provider.control.fills).toBe(2);
+  });
+
   it.each<ProviderBehavior>([
     "refused",
     "unavailable",

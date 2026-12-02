@@ -6,6 +6,7 @@ import {
   parseExternalLoginReference,
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
+import { getLogger } from "@rakazo/logging";
 import { NO_AUTHENTICATOR_KEY, PROVIDER_FILL_FAILED } from "./external-login.prompt.js";
 
 /**
@@ -170,7 +171,10 @@ export async function providerLoginListing(
       // As a saved login with a key shows it: fill_code with secret types its code.
       ...(reference?.code && { authenticatorCode: true as const }),
     };
-  } catch {
+  } catch (error) {
+    getLogger().warn("provider login could not be read for its listing", {
+      errorName: error instanceof Error ? error.name : typeof error,
+    });
     return {};
   }
 }
