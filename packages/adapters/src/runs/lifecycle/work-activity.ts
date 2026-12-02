@@ -272,10 +272,18 @@ export class WorkActivities {
       );
       return;
     }
-    // A signed-out phone is started no more cards.
+    // A signed-out phone is started no more cards. Its cards end now, as the session may live on
+    // when the phone only switched to another server.
     await runAsSystem("stop starting live status cards for a session", () =>
       this.prisma.workActivityStartToken.deleteMany({ where: { userId, sessionId } }),
     );
+    const cards = await runAsSystem("load a session's live status cards", () =>
+      this.prisma.workActivityToken.findMany({
+        where: { userId, sessionId },
+        select: { tokenDigest: true, userId: true, ciphertext: true },
+      }),
+    );
+    await this.endCards(cards);
     this.userChanged(userId);
   }
 
