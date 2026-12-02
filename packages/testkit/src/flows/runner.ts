@@ -485,9 +485,11 @@ export async function runFlow<World>(
           wakesNotDue += 1;
           break;
         }
+        await flow.beforeWake?.(computer, world, wake);
         options.log(`waking routine "${routine.name}" (${wake})`);
         // Stand in for the calendar passing, not for the bot's work.
         const scheduledFor = new Date(Date.now() - 1_000);
+        const runsBefore = await prisma.run.count({ where: { botId, routineId: routine.id } });
         await prisma.routine.update({
           where: { id: routine.id },
           data: { nextRunAt: scheduledFor },
@@ -497,11 +499,21 @@ export async function runFlow<World>(
           payload: { routineId: routine.id, scheduledFor: scheduledFor.toISOString() },
         });
         const waitStart = Date.now();
-        while ((await prisma.run.count({ where: { botId, routineId: routine.id } })) < wake) {
+        let ran = false;
+        for (;;) {
+          ran = (await prisma.run.count({ where: { botId, routineId: routine.id } })) > runsBefore;
+          if (ran) break;
+          // A watch whose check saw no change moves its next check without starting a run.
+          const current = await prisma.routine.findUnique({
+            where: { id: routine.id },
+            select: { nextRunAt: true },
+          });
+          if (current?.nextRunAt?.getTime() !== scheduledFor.getTime()) break;
           if (Date.now() - waitStart > 60_000) throw new Error("Routine wake did not start a run");
           await new Promise((resolve) => setTimeout(resolve, 1_000));
         }
-        await converse(wake);
+        if (ran) await converse(wake);
+        else options.log(`routine "${routine.name}" checked and saw no change`);
         observations[`wake-${wake}`] = await flow.observe(computer, world);
         wakesRan += 1;
       }
@@ -542,6 +554,7 @@ export async function runFlow<World>(
       active: routine.active,
       timezone: routine.timezone,
       nextRunAt: routine.nextRunAt?.toISOString() ?? null,
+      createdAt: routine.createdAt.toISOString(),
     }));
     const pages = await prisma.page.findMany({
       where: { botId },

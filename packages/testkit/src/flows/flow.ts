@@ -33,6 +33,8 @@ export type FlowEvidence<World> = {
     timezone: string;
     /** When the routine next runs, as stored; a start date the bot chose lives here. */
     nextRunAt: string | null;
+    /** A routine cancelled and created again shows only as a later creation time. */
+    createdAt: string;
   }>;
   toolNames: string[];
   /** The bot's saved pages as they stand at the end, each at its current version. */
@@ -64,6 +66,8 @@ export type Flow<World = unknown> = {
   liveFacts?(computer: FlowComputer, world: World): Promise<string | undefined>;
   /** Routine wakes to force after the conversation, standing in for real time passing. */
   routineWakes?: number;
+  /** Changes the world before a forced wake, such as a price that moved since the last run. */
+  beforeWake?(computer: FlowComputer, world: World, wake: number): Promise<void>;
   /**
    * Only force a wake when the routine is due this soon. The bot's clock does not move, so a
    * routine the bot scheduled further out is left alone rather than run early.
