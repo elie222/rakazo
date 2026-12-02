@@ -289,13 +289,13 @@ export async function signOut() {
   // must not keep this device signed in for the delivery's request timeout.
   const sessionCleared = await clearSessionToken();
   const spaceCleared = await clearSpace();
-  // A switch that rolled back can leave a copy kept for this server, which launch would sign in with.
-  const keptCleared = await revokeServerSession(apiBase, revocation.headers);
-  if (!sessionCleared || !spaceCleared || !keptCleared)
-    throw new Error(t`Could not clear the local session`);
+  if (!sessionCleared || !spaceCleared) throw new Error(t`Could not clear the local session`);
   // Delivery waits on the same silent server, so it cannot hold the visible sign-out either.
   // The persisted record covers an attempt that dies with the process.
   if (revocation.token) void deliverSignOutRecord(revocation, persisted);
+  // A switch that rolled back can leave a copy kept for this server, which launch would sign in with.
+  if (!(await revokeServerSession(apiBase, revocation.headers)))
+    throw new Error(t`Could not clear the local session`);
 }
 export async function deleteAccount(password?: string, token?: string) {
   // No push unregistration: deleting the user removes the registrations on the server,

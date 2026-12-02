@@ -568,7 +568,9 @@ describe("account preferences", () => {
   it.each([false, true])("checks work-card support before a token exists (%s)", async (enabled) => {
     const { deps, actor } = preferencesDeps("robot");
     const register = vi.fn().mockResolvedValue(false);
-    deps.workActivities = enabled ? { register, registerStarts: vi.fn() } : undefined;
+    deps.workActivities = enabled
+      ? { register, registerStarts: vi.fn(), endSession: vi.fn() }
+      : undefined;
     const phone = createRouterClient(createRouter(deps), {
       context: { actor, sessionId: "session-phone" } as never,
     });
@@ -656,10 +658,12 @@ describe("account preferences", () => {
       }),
     };
     deps.workActivities = {
+      register: vi.fn(),
+      registerStarts: vi.fn(),
       endSession: vi.fn(async (userId: string, sessionId: string) => {
         calls.push(`endWorkActivities ${userId} ${sessionId}`);
       }),
-    } as never;
+    };
     // A tablet of the same account holds the registration; the phone's session signs out.
     const phone = createRouterClient(createRouter(deps), {
       context: { actor, sessionId: "session-phone" } as never,

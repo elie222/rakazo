@@ -314,12 +314,13 @@ async function clearCredentialsForEndpointChange(
   const spaceGeneration = currentSpaceSelectionGeneration();
   const previousSpace = await snapshotSpace();
   if (!previousSpace.ok) return failed();
-  if (previousToken.value) {
-    parked = await parkSession(previous, previousHeaders, {
-      token: previousToken.value,
-      spaceId: previousSpace.value,
-      organizationSpaces: await loadOrganizationSpaces(),
-    });
+  const kept: ServerSession = {
+    token: previousToken.value,
+    spaceId: previousSpace.value,
+    organizationSpaces: await loadOrganizationSpaces(),
+  };
+  if (kept.token) {
+    parked = await parkSession(previous, previousHeaders, kept);
     // Without the kept copy the session would be lost, so the switch cannot proceed.
     if (!parked) {
       return {
@@ -332,6 +333,13 @@ async function clearCredentialsForEndpointChange(
     ? await saveSpaceRollback(previousSpace.value)
     : await clearStoredValue(SPACE_ROLLBACK_KEY);
   if (!rollbackReady) return failed();
+  // A Space picked since the read is the one to return to.
+  let keptSelection = spaceGeneration;
+  while (parked && currentSpaceSelectionGeneration() !== keptSelection) {
+    keptSelection = currentSpaceSelectionGeneration();
+    kept.spaceId = rawSelectedSpaceId();
+    if (!(await saveServerSession(previous, kept))) return failed();
+  }
   // Checked in the same tick as the clear: a session saved after the read has no record.
   if (generation !== currentSessionGeneration()) {
     // An earlier failed switch may have left the rollback as the selection's only stored copy.
