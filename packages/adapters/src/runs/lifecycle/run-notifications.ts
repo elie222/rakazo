@@ -111,7 +111,11 @@ export async function notifyRun(
     run.spaceId,
     { groupId: notice.groupId, botId: run.botId },
     recipients,
-  );
+  ).catch((error) => {
+    if (options.retryOnFailure) throw error;
+    getLogger().error("notification audience", error);
+    return [];
+  });
   if (!audience.length) return;
   await deliverChatNotice(deps, {
     spaceId: run.spaceId,
@@ -165,7 +169,10 @@ export async function notifyMemberMessage(
     input.spaceId,
     { groupId: thread.groupId, botId },
     recipients,
-  );
+  ).catch((error) => {
+    getLogger().error("member message audience", error);
+    return [];
+  });
   if (!recipients.length) return;
   const chatName = thread.group?.name ?? thread.bot?.name ?? "";
   const authorName = displayName(author?.name ?? "", "Someone");

@@ -44,10 +44,10 @@ export function BotSharingSection({ bot }: { bot: Bot }) {
     <Trans>Loading…</Trans>
   ) : current.mode === "space" ? (
     <Trans>Everyone in this Space</Trans>
-  ) : current.memberIds.length === 0 ? (
+  ) : current.memberCount === 0 ? (
     <Trans>Only its creator and the Space's owners</Trans>
   ) : (
-    <Plural value={current.memberIds.length} one="# chosen person" other="# chosen people" />
+    <Plural value={current.memberCount} one="# chosen person" other="# chosen people" />
   );
 
   return (

@@ -53,9 +53,27 @@ import {
   watchWithInterval,
 } from "../routines/routine-watch.js";
 import { localDateTime } from "../runs/assembly/current-time.prompt.js";
+import type { ResolvedSchedule } from "./schedule-args.js";
+import {
+  compactScheduleInput,
+  isScheduleValueProvided,
+  SCHEDULE_TIMING_FIELDS,
+  scheduleTimingArgs,
+} from "./schedule-args.js";
 import type { ScheduleUnit } from "./schedule-intervals.js";
 import { intervalRangeError } from "./schedule-intervals.js";
 import { describeRoutineTiming, routineChanges } from "./schedule-update-view.js";
+
+export type { ResolvedSchedule } from "./schedule-args.js";
+export {
+  compactScheduleInput,
+  filterBuiltinToolsForRun,
+  filterBuiltinToolsForThread,
+  isScheduleValueProvided,
+  ROUTINE_RUN_HIDDEN_TOOLS,
+  SCHEDULE_TIMING_FIELDS,
+  scheduleTimingArgs,
+} from "./schedule-args.js";
 
 export { isOneShotRoutineCron, ONCE_ROUTINE_CRON };
 
@@ -67,73 +85,6 @@ export const SCHEDULE_TOOL_NAMES = new Set([
 ]);
 
 /** Routine runs may create, list, or cancel routines, but may not update them. */
-export const ROUTINE_RUN_HIDDEN_TOOLS: ReadonlySet<string> = new Set(["schedule_update"]);
-
-export function filterBuiltinToolsForRun<T extends { name: string }>(
-  tools: T[],
-  runTrigger: string,
-): T[] {
-  return runTrigger === "routine"
-    ? tools.filter((tool) => !ROUTINE_RUN_HIDDEN_TOOLS.has(tool.name))
-    : tools;
-}
-
-/** Keep cross-bot messaging thread-specific while exposing schedules in DMs and groups. */
-export function filterBuiltinToolsForThread<T extends { name: string }>(
-  tools: T[],
-  groupId: string | null | undefined,
-): T[] {
-  return tools.filter(
-    (tool) =>
-      // In a group the room is the shared surface: hand the stage to a member
-      // rather than starting a private thread off to one side.
-      !groupId || tool.name !== "message_bot",
-  );
-}
-
-export type ResolvedSchedule =
-  | { ok: true; cron: string; nextRunAt: Date; oneShot: boolean }
-  | { ok: false; error: string };
-
-/**
- * Providers sometimes serialize omitted optional tool fields as null or an empty
- * string. Treat those values as absent, while preserving numeric zero so the
- * normal validation can reject an invalid zero interval/delay with a useful
- * error instead of reporting two schedule modes at once.
- */
-export function isScheduleValueProvided(value: unknown): boolean {
-  if (value === undefined || value === null) return false;
-  return typeof value !== "string" || value.trim().length > 0;
-}
-
-/** The timing fields every schedule tool takes; only schedule_create also takes `watch`. */
-export const SCHEDULE_TIMING_FIELDS = [
-  "cron",
-  "every",
-  "unit",
-  "runAt",
-  "delayMinutes",
-  "delaySeconds",
-] as const;
-
-/** A schedule tool call's timing arguments and `startAt`, before blanks are dropped. */
-export function scheduleTimingArgs(args: Record<string, unknown>) {
-  return {
-    cron: args.cron,
-    every: args.every,
-    unit: args.unit,
-    runAt: args.runAt,
-    delayMinutes: args.delayMinutes,
-    delaySeconds: args.delaySeconds,
-    startAt: args.startAt,
-  };
-}
-
-export function compactScheduleInput(input: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(
-    Object.entries(input).filter(([, value]) => isScheduleValueProvided(value)),
-  );
-}
 
 export function resolveScheduleTiming(
   input: {
@@ -630,6 +581,10 @@ export async function createScheduleFromTool(
     on?: unknown;
     endAt?: string;
     endTimezone?: string;
+    /** The bot creating this routine for another bot, when a bot does. */
+    createdByBotId?: string;
+    /** Recheck sharing under bot locks before the insert. */
+    guard?: (tx: Prisma.TransactionClient) => Promise<void>;
   },
 ) {
   const routineBotId = input.target?.botId ?? input.botId;
@@ -718,6 +673,7 @@ export async function createScheduleFromTool(
         threadId: routineThreadId,
         name,
         prompt,
+        createdByBotId: input.createdByBotId ?? null,
         crons: eventsOnly ? [] : [resolved.cron],
         timezone,
         notify: true,
@@ -729,8 +685,13 @@ export async function createScheduleFromTool(
       },
     });
   };
-  const row =
-    input.timezone !== undefined
+  const row = input.guard
+    ? await deps.prisma.$transaction(async (tx) => {
+        await input.guard!(tx);
+        const timezone = input.timezone ?? (await sharedAccountZone(tx, input.userId));
+        return insertRoutine(tx, timezone);
+      })
+    : input.timezone !== undefined
       ? await insertRoutine(deps.prisma, input.timezone)
       : await deps.prisma.$transaction(async (tx) => {
           const timezone = await sharedAccountZone(tx, input.userId);
@@ -898,6 +859,8 @@ async function createWatchFromTool(
     schedule: Record<string, unknown>;
     events: RoutineEvents;
     endAt?: string;
+    createdByBotId?: string;
+    guard?: (tx: Prisma.TransactionClient) => Promise<void>;
   },
 ) {
   const parsed = scheduleWatch(input.schedule);
@@ -944,6 +907,7 @@ async function createWatchFromTool(
         threadId: input.threadId,
         name: input.name,
         prompt: input.prompt,
+        createdByBotId: input.createdByBotId ?? null,
         crons: [],
         timezone,
         notify: true,
@@ -955,8 +919,13 @@ async function createWatchFromTool(
       },
     });
   };
-  const row =
-    input.timezone !== undefined
+  const row = input.guard
+    ? await deps.prisma.$transaction(async (tx) => {
+        await input.guard!(tx);
+        const timezone = input.timezone ?? (await sharedAccountZone(tx, input.userId));
+        return insertWatch(tx, timezone);
+      })
+    : input.timezone !== undefined
       ? await insertWatch(deps.prisma, input.timezone)
       : await deps.prisma.$transaction(async (tx) => {
           const timezone = await sharedAccountZone(tx, input.userId);

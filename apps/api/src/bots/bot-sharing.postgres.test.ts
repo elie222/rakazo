@@ -170,12 +170,18 @@ describePostgres("bot sharing (PostgreSQL)", () => {
     const sharing = await runAsTenant(creator, () =>
       getBotSharing(prisma, actorFor(creator), botId),
     );
-    expect(sharing).toMatchObject({ mode: "space", memberIds: [], canManage: true });
+    expect(sharing).toMatchObject({
+      mode: "space",
+      memberIds: [],
+      memberCount: 0,
+      canManage: true,
+    });
     expect(sharing.alwaysIds).toEqual(expect.arrayContaining([creator.userId, owner.userId]));
     const asChosen = await runAsTenant(chosen, () =>
       getBotSharing(prisma, actorFor(chosen), botId),
     );
     expect(asChosen.canManage).toBe(false);
+    expect(asChosen.memberIds).toEqual([]);
   });
 
   it("lets its creator share it with chosen people only", async () => {
@@ -189,6 +195,7 @@ describePostgres("bot sharing (PostgreSQL)", () => {
     expect(sharing).toMatchObject({
       mode: "selected",
       memberIds: [chosen.userId],
+      memberCount: 1,
       canManage: true,
     });
     const bots = await runAsTenant(other, () => createRepos(prisma).listBots(actorFor(other)));

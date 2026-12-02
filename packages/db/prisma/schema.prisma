@@ -1302,6 +1302,8 @@ model Bot {
   description       String            @default("")
   instructions      String            @default("")
   instructionHistory Json @default("[]")
+  /// The bot that wrote the current instructions, if a bot did; widening checks it as a source.
+  instructionsAuthorBotId String?
   color             String
   avatarSet         String            @default("organic")
   avatarSetPinned   Boolean           @default(false)
@@ -1915,6 +1917,8 @@ model Routine {
   thread         Thread?   @relation(fields: [threadId], references: [id], onDelete: SetNull)
   name           String
   prompt         String
+  /// The bot that created this routine for another bot, if a bot did; widening checks it.
+  createdByBotId String?
   crons          String[]
   timezone       String    @default("UTC")
   active         Boolean   @default(false)

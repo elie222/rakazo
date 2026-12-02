@@ -29,6 +29,8 @@ export const InstructionVersionSchema = z.object({
   instructions: z.string(),
   reason: z.string(),
   createdAt: z.string(),
+  /** The bot that wrote these instructions, if a bot did. */
+  authorBotId: Id.optional(),
 });
 
 export const BotSchema = z.object({
@@ -109,8 +111,10 @@ export type BotShareMode = z.infer<typeof BotShareModeSchema>;
 
 export const BotSharingSchema = z.object({
   mode: BotShareModeSchema,
-  /** The people listed on a selected bot. Their order is the Space's member order. */
+  /** The people listed on a selected bot, only for someone who can change its sharing. */
   memberIds: z.array(Id),
+  /** How many people are chosen; readable without naming them. */
+  memberCount: z.number().int().nonnegative(),
   /** The bot's creator and the Space's owners: they always see it, whoever it is shared with. */
   alwaysIds: z.array(Id),
   /** Only the bot's creator and the Space's owners can change this. */

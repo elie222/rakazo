@@ -37,6 +37,10 @@ export async function commitBotUpdate(
     expectedUserAvatarSet?: { userId: string; botAvatarSet: string };
     instructionRestore?: { versionId: string; undo?: boolean };
     reason?: string;
+    /** The bot writing new instructions, when a bot does. */
+    instructionsAuthorBotId?: string;
+    /** Recheck sharing under bot locks before the write. */
+    guard?: (tx: Prisma.TransactionClient) => Promise<void>;
   },
   appendEvent: AppendEvent = appendEventInTransaction,
 ): Promise<{ id: string; name: string; description: string } | null> {
@@ -60,6 +64,7 @@ export async function commitBotUpdate(
 
   const { instructions, ...data } = options.data;
   const committed = await options.prisma.$transaction(async (tx) => {
+    if (options.guard) await options.guard(tx);
     // The owner's share lock comes first: a timezone save holds the user row while it
     // moves routines, and a routine wake inserts a task whose foreign key waits for the
     // thread, so thread → user closes a cycle user → routines → thread around this write.
@@ -76,6 +81,7 @@ export async function commitBotUpdate(
         instructions,
         reason: options.instructionRestore ? "Restore" : (options.reason ?? "Manual edit"),
         expectedInstructions: options.expectedInstructions,
+        authorBotId: options.instructionsAuthorBotId,
         ...options.instructionRestore,
       });
     }

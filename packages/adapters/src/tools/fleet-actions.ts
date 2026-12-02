@@ -261,9 +261,14 @@ export async function organizeBot(
       const target = await resolveBot(deps.prisma, run, args);
       if ("error" in target) return { error: target.error };
       if (!target.thread) return { error: NOT_FOUND };
+      const guard = botAudienceGuard(run, target.id);
       // A named section is always the user's own: found or created by name in their scope.
       if (section) {
-        await createRepos(deps.prisma).createBotSection(actor, { botId: target.id, name: section });
+        await createRepos(deps.prisma).createBotSection(actor, {
+          botId: target.id,
+          name: section,
+          guard,
+        });
       }
       await commitBotUpdate({
         prisma: deps.prisma,
@@ -272,6 +277,7 @@ export async function organizeBot(
         threadId: target.thread.id,
         botId: target.id,
         emitBotUpdated: true,
+        guard,
         data: {
           ...(pinned !== undefined ? { pinned } : {}),
           ...(section === null ? { sectionId: null } : {}),
@@ -286,13 +292,22 @@ export async function organizeBot(
     ) {
       return { error: NOT_FOUND };
     }
+    const guard = groupAudienceGuard(
+      run,
+      target.members.map((member) => member.botId),
+    );
     if (section) {
-      await createRepos(deps.prisma).createBotSection(actor, { groupId: target.id, name: section });
+      await createRepos(deps.prisma).createBotSection(actor, {
+        groupId: target.id,
+        name: section,
+        guard,
+      });
     }
     const updated = await createGroupRepos(deps.prisma).updateGroup(actor, {
       groupId: target.id,
       pinned,
       ...(section === null ? { sectionId: null } : {}),
+      guard,
     });
     await appendGroupEvent(deps, run, "group.updated", updated.group);
     return { ok: true };
@@ -304,6 +319,9 @@ export async function organizeBot(
 const GROUP_AUDIENCE_CHANGED =
   "The group's sharing changed while this change waited for approval. Ask again.";
 
+const CHILD_AUDIENCE_CHANGED =
+  "That bot's sharing changed while this change waited for approval. Ask again.";
+
 /** Recheck the approved members against the current chat while the group and bots are locked. */
 function groupAudienceGuard(run: FleetRun, botIds: string[]) {
   return async (tx: Prisma.TransactionClient) => {
@@ -313,6 +331,22 @@ function groupAudienceGuard(run: FleetRun, botIds: string[]) {
       await tx.$queryRaw`SELECT id FROM "bots" WHERE id = ${botId} FOR NO KEY UPDATE`;
     if (!(await sameAudience(tx, audience, audience[0]!)))
       throw new IsolationError(GROUP_AUDIENCE_CHANGED);
+  };
+}
+
+/** Recheck the child against the current chat while the child and speakers are locked. */
+function botAudienceGuard(run: FleetRun, targetBotId: string) {
+  return async (tx: Prisma.TransactionClient) => {
+    const speakers = await chatSpeakers(tx, run.botId, run.threadId);
+    const audience = [...new Set([...speakers, targetBotId])].sort();
+    for (const botId of audience)
+      await tx.$queryRaw`SELECT id FROM "bots" WHERE id = ${botId} FOR NO KEY UPDATE`;
+    const currentSpeakers = await chatSpeakers(tx, run.botId, run.threadId);
+    const currentAudience = [...new Set([...currentSpeakers, targetBotId])].sort();
+    for (const botId of currentAudience)
+      await tx.$queryRaw`SELECT id FROM "bots" WHERE id = ${botId} FOR NO KEY UPDATE`;
+    if (!(await sameAudience(tx, currentAudience, targetBotId)))
+      throw new IsolationError(CHILD_AUDIENCE_CHANGED);
   };
 }
 
@@ -460,8 +494,11 @@ export async function setChildInstructions(
       data: { instructions },
       expectedInstructions: current.instructions,
       reason: `Updated by ${singleLine(caller?.name ?? "a bot")}`,
+      instructionsAuthorBotId: run.botId,
+      guard: botAudienceGuard(run, child.id),
     });
   } catch (error) {
+    if (error instanceof IsolationError) return { error: error.message };
     if (error instanceof InstructionConflictError) return { error: CHILD_CHANGED };
     throw error;
   }
@@ -525,8 +562,10 @@ export async function setChildBotModel(
         modelId: validated.model,
         thinkingLevel: validated.thinkingLevel,
       },
+      guard: botAudienceGuard(run, child.id),
     });
   } catch (error) {
+    if (error instanceof IsolationError) return { error: error.message };
     if (isRecordNotFound(error))
       return { error: "That bot's model changed since you approved; ask again." };
     throw error;
@@ -592,6 +631,7 @@ export async function createChildRoutine(
       threadId: child.thread.id,
       name,
       prompt,
+      createdByBotId: run.botId,
       timezone: replayTimezone,
       crons: { equals: cron ? [cron] : [] },
       active: true,
@@ -631,20 +671,27 @@ export async function createChildRoutine(
       ...target,
     };
   }
-  const created = await createScheduleFromTool(deps, {
-    spaceId: run.spaceId,
-    botId: run.botId,
-    userId: run.userId,
-    threadId: run.threadId,
-    target: { botId: child.id, threadId: child.thread.id },
-    name,
-    prompt,
-    ...(pinnedTimezone === undefined ? {} : { timezone: pinnedTimezone }),
-    schedule,
-    ...(on ? { on } : {}),
-    ...(endAt ? { endAt, endTimezone: timezone } : {}),
-  });
-  return "error" in created ? created : { ...created, ...target };
+  try {
+    const created = await createScheduleFromTool(deps, {
+      spaceId: run.spaceId,
+      botId: run.botId,
+      userId: run.userId,
+      threadId: run.threadId,
+      target: { botId: child.id, threadId: child.thread.id },
+      name,
+      prompt,
+      ...(pinnedTimezone === undefined ? {} : { timezone: pinnedTimezone }),
+      schedule,
+      ...(on ? { on } : {}),
+      ...(endAt ? { endAt, endTimezone: timezone } : {}),
+      createdByBotId: run.botId,
+      guard: botAudienceGuard(run, child.id),
+    });
+    return "error" in created ? created : { ...created, ...target };
+  } catch (error) {
+    if (error instanceof IsolationError) return { error: error.message };
+    throw error;
+  }
 }
 
 export function actorOf(run: FleetRun): Actor {

@@ -2,7 +2,7 @@ import type { AdapterContext } from "@rakazo/adapter-kit";
 import { canonicalPiProviderId, isAttachmentImageMimeType } from "@rakazo/contracts";
 import { CARD_TITLE_ESCAPED_CHARACTERS, redactSecrets } from "@rakazo/core";
 import { storedMessageBlocks } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { attachedImageArtifactIds, resolveUpdateBotAvatar } from "../bots/bot-avatar.js";
 import { parseUpdateBotPatch } from "../bots/update-bot-patch.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
@@ -122,11 +122,12 @@ export async function updateOwnBotFromTool(
         select: { mimeType: true, storageKey: true },
       });
       if (!row || !isAttachmentImageMimeType(row.mimeType)) return null;
-      try {
-        return await deps.artifacts.get(row.storageKey, context);
-      } catch {
-        return null;
-      }
+      return (
+        (await bestEffort(
+          "read a bot avatar artifact",
+          deps.artifacts.get(row.storageKey, context),
+        )) ?? null
+      );
     },
   });
   if ("error" in avatar && avatar.error !== "missing") {

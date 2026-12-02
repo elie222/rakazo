@@ -5,11 +5,13 @@ function fixture() {
   const bot = {
     id: "bot-1",
     instructions: "Draft only",
+    instructionsAuthorBotId: null as string | null,
     instructionHistory: [] as Array<{
       id: string;
       instructions: string;
       reason: string;
       createdAt: string;
+      authorBotId?: string;
     }>,
   };
   const tx = {
@@ -61,6 +63,28 @@ describe("instruction history", () => {
       }),
     ).rejects.toThrow("unavailable");
   });
+  it("keeps the bot that wrote each version's instructions for widening checks", async () => {
+    const { bot, tx } = fixture();
+    await writeBotInstructions(tx as never, {
+      botId: bot.id,
+      instructions: "Written by the scout",
+      reason: "Child edit",
+      authorBotId: "bot-scout",
+    });
+    expect(bot.instructionsAuthorBotId).toBe("bot-scout");
+    await writeBotInstructions(tx as never, {
+      botId: bot.id,
+      instructions: "Written by the planner",
+      reason: "Child edit",
+      authorBotId: "bot-planner",
+    });
+    expect(bot.instructionHistory[0]).toMatchObject({
+      instructions: "Written by the scout",
+      authorBotId: "bot-scout",
+    });
+    expect(bot.instructionsAuthorBotId).toBe("bot-planner");
+  });
+
   it("rejects stale manual edits and requires a baseline for historical restores", async () => {
     const { bot, tx } = fixture();
     await writeBotInstructions(tx as never, {

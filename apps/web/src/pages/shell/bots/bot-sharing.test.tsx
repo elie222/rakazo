@@ -108,12 +108,14 @@ beforeEach(() => {
   rpc.bots.sharing.mockResolvedValue({
     mode: "space",
     memberIds: [],
+    memberCount: 0,
     alwaysIds: [],
     canManage: true,
   });
   rpc.bots.setSharing.mockResolvedValue({
     mode: "selected",
     memberIds: [owner.userId],
+    memberCount: 1,
     alwaysIds: [],
     canManage: true,
   });

@@ -65,6 +65,26 @@ function client(saved: Record<string, unknown> = routine) {
           ]),
         },
         userModelPreference: { findMany: vi.fn(async () => []) },
+        $queryRaw: vi.fn(async () => [{ id: "bot-1" }]),
+        $transaction: vi.fn(async (run: (tx: unknown) => unknown) =>
+          run({
+            bot: {
+              findFirst: vi.fn(async () => ({
+                id: "bot-1",
+                thread: { id: "bot-thread" },
+                computer: null,
+              })),
+            },
+            routine: {
+              findFirst: vi.fn(async () => saved),
+              create: write,
+              update: write,
+              delete: vi.fn(async () => saved),
+              count: vi.fn(async () => 0),
+            },
+            $queryRaw: vi.fn(async () => [{ id: "bot-1" }]),
+          }),
+        ),
       },
       env: { sandboxProvider: "fake" },
       events: { append: vi.fn(async () => undefined) },

@@ -20,6 +20,8 @@ export async function writeBotInstructions(
     versionId?: string;
     expectedInstructions?: string;
     undo?: boolean;
+    /** The bot writing these instructions, when a bot does. */
+    authorBotId?: string;
   },
 ) {
   await tx.$queryRaw`SELECT id FROM bots WHERE id = ${input.botId} FOR UPDATE`;
@@ -37,9 +39,10 @@ export async function writeBotInstructions(
     throw new InstructionConflictError(
       "Instructions changed; review the current instructions first.",
     );
-  const instructions = input.versionId
-    ? history.find((version) => version.id === input.versionId)?.instructions
-    : input.instructions;
+  const restored = input.versionId
+    ? history.find((version) => version.id === input.versionId)
+    : undefined;
+  const instructions = input.versionId ? restored?.instructions : input.instructions;
   if (instructions === undefined || instructions.length > BOT_INSTRUCTIONS_MAX_LENGTH) {
     throw new InstructionConflictError("Instruction version is unavailable or too large.");
   }
@@ -49,11 +52,14 @@ export async function writeBotInstructions(
     instructions: bot.instructions,
     reason: input.reason,
     createdAt: new Date().toISOString(),
+    ...(bot.instructionsAuthorBotId ? { authorBotId: bot.instructionsAuthorBotId } : {}),
   };
+  const authorBotId = restored?.authorBotId ?? input.authorBotId ?? null;
   await tx.bot.update({
     where: { id: bot.id },
     data: {
       instructions,
+      instructionsAuthorBotId: authorBotId,
       instructionHistory: [version, ...history].slice(0, 20),
     },
   });

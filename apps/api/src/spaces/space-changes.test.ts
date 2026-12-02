@@ -142,6 +142,19 @@ describe("space change procedures", () => {
           },
           // The routine's bot is shared with the whole Space.
           bot: { findFirst: vi.fn(async () => ({ id: "bot-1", thread: null, computer: null })) },
+          $queryRaw: vi.fn(async () => [{ id: "bot-1" }]),
+          $transaction: vi.fn(async (run: (tx: unknown) => unknown) =>
+            run({
+              routine: {
+                findFirst: vi.fn(async () => ({ id: "routine-1", botId: "bot-1" })),
+                delete: vi.fn(async () => ({})),
+              },
+              bot: {
+                findFirst: vi.fn(async () => ({ id: "bot-1", thread: null, computer: null })),
+              },
+              $queryRaw: vi.fn(async () => [{ id: "bot-1" }]),
+            }),
+          ),
         },
         jobs: { cancel: vi.fn(async () => {}) },
         events: { publishSpaceChange },

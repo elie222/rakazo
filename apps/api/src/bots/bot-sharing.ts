@@ -1,5 +1,5 @@
 import type { Actor, BotShareMode, BotSharing, SetBotSharingInput } from "@rakazo/contracts";
-import { MessageBlock, ToolHistorySchema } from "@rakazo/contracts";
+import { InstructionVersionSchema, MessageBlock, ToolHistorySchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -65,7 +65,8 @@ async function sharingOf(
   ]);
   return {
     mode: bot.access === SELECTED ? SELECTED : "space",
-    memberIds: members.map((member) => member.userId),
+    memberIds: canManage ? members.map((member) => member.userId) : [],
+    memberCount: members.length,
     alwaysIds: [...new Set([bot.userId, ...owners.map((owner) => owner.userId)])],
     canManage,
   };
@@ -149,7 +150,7 @@ type BotContent = {
   readOtherChats: boolean;
   unreadable: boolean;
 };
-type ContentReader = Pick<Prisma.TransactionClient, "$queryRaw" | "message">;
+type ContentReader = Pick<Prisma.TransactionClient, "$queryRaw" | "message" | "bot">;
 
 function callArguments(raw: string | undefined): Record<string, unknown> | null {
   if (!raw) return {};
@@ -213,7 +214,9 @@ async function loadBotContent(
   const commentUntil = range.until ? Prisma.sql`AND c."createdAt" < ${range.until}` : Prisma.empty;
   const ticketSince = range.since ? Prisma.sql`AND t."createdAt" >= ${range.since}` : Prisma.empty;
   const ticketUntil = range.until ? Prisma.sql`AND t."createdAt" < ${range.until}` : Prisma.empty;
-  const [rows, messages] = await Promise.all([
+  const routineSince = range.since ? Prisma.sql`AND r."createdAt" >= ${range.since}` : Prisma.empty;
+  const routineUntil = range.until ? Prisma.sql`AND r."createdAt" < ${range.until}` : Prisma.empty;
+  const [rows, messages, instructions] = await Promise.all([
     reader.$queryRaw<Array<{ botId: string | null }>>(Prisma.sql`
       SELECT DISTINCT r."botId" AS "botId"
       FROM artifacts a
@@ -240,6 +243,11 @@ async function loadBotContent(
       WHERE t."assigneeBotId" = ${botId}
         AND COALESCE(t."createdByBotId", t."createdByBotIdSnapshot") IS NOT NULL
       ${ticketSince} ${ticketUntil}
+      UNION
+      SELECT DISTINCT r."createdByBotId" AS "botId"
+      FROM routines r
+      WHERE r."botId" = ${botId} AND r."createdByBotId" IS NOT NULL
+      ${routineSince} ${routineUntil}
       LIMIT ${MAX_CONTENT_ROWS + 1}
     `),
     reader.message.findMany({
@@ -262,12 +270,30 @@ async function loadBotContent(
       select: { id: true, threadId: true, blocks: true, toolHistory: true },
       take: MAX_CONTENT_ROWS + 1,
     }),
+    reader.bot.findUnique({
+      where: { id: botId },
+      select: { instructionsAuthorBotId: true, instructionHistory: true },
+    }),
   ]);
   const sourceIds = new Set(
     rows.map((row) => row.botId).filter((id): id is string => Boolean(id) && id !== botId),
   );
   let readOtherChats = false;
   let unreadable = rows.length > MAX_CONTENT_ROWS || messages.length > MAX_CONTENT_ROWS;
+  if (instructions?.instructionsAuthorBotId && instructions.instructionsAuthorBotId !== botId) {
+    sourceIds.add(instructions.instructionsAuthorBotId);
+  }
+  if (instructions?.instructionHistory) {
+    try {
+      const versions = InstructionVersionSchema.array().parse(instructions.instructionHistory);
+      for (const version of versions) {
+        if (version.authorBotId && version.authorBotId !== botId)
+          sourceIds.add(version.authorBotId);
+      }
+    } catch {
+      unreadable = true;
+    }
+  }
   for (const message of messages) {
     const { blocks, intact } = readMessageBlocks(message);
     if (!intact) unreadable = true;

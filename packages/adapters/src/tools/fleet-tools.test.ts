@@ -134,6 +134,15 @@ function fakeFleet(input: {
     },
     user: { findUnique: vi.fn(async () => ({ timezone: input.timezone ?? null })) },
     spaceMember: { findMany: vi.fn(async () => []) },
+    $queryRaw: vi.fn(async (query: TemplateStringsArray | { strings?: readonly string[] }) => {
+      const sql =
+        "strings" in query
+          ? (query.strings ?? []).join("?")
+          : (query as readonly string[]).join("?");
+      if (sql.includes("AS ok")) return [{ ok: true }];
+      if (sql.includes("FOR SHARE")) return [{ timezone: input.timezone ?? null }];
+      return [];
+    }),
     $transaction: vi.fn(),
     externalEffect: { findMany: vi.fn(async () => input.effects ?? []) },
     routine: {
@@ -193,6 +202,9 @@ function fakeFleet(input: {
     userModelCredential: { findMany: vi.fn(async () => []) },
     secret: { findMany: vi.fn(async () => []) },
   };
+  prisma.$transaction.mockImplementation(async (work: (client: typeof prisma) => unknown) =>
+    work(prisma),
+  );
   const deps: FleetPrepareDeps = {
     prisma: prisma as unknown as PrismaClient,
     modelChange: {
@@ -1603,6 +1615,25 @@ describe("setChildInstructions", () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it("writes nothing when the child's sharing changed under the lock", async () => {
+    const { prisma } = fakeFleet({
+      bots: [{ id: "bot-self", name: "Designer" }, child],
+    });
+    prisma.$queryRaw.mockImplementation(
+      async (query: TemplateStringsArray | { strings?: readonly string[] }) => {
+        const sql =
+          "strings" in query
+            ? (query.strings ?? []).join("?")
+            : (query as readonly string[]).join("?");
+        return sql.includes("AS ok") ? [{ ok: false }] : [];
+      },
+    );
+    expect(await setChildInstructions(writeDeps(prisma), run, canonical)).toEqual({
+      error: "That bot's sharing changed while this change waited for approval. Ask again.",
+    });
+    expect(prisma.bot.update).not.toHaveBeenCalled();
+  });
+
   it("checks ownership again at execution", async () => {
     const { prisma } = fakeFleet({
       bots: [
@@ -1671,7 +1702,14 @@ describe("setChildBotModel", () => {
   it("requires all three original model values in the atomic write", async () => {
     const { deps, prisma } = fakeFleet(fleet);
     const tx = {
-      $queryRaw: vi.fn(),
+      $queryRaw: vi.fn(async (query: TemplateStringsArray | { strings?: readonly string[] }) => {
+        const sql =
+          "strings" in query
+            ? (query.strings ?? []).join("?")
+            : (query as readonly string[]).join("?");
+        return sql.includes("AS ok") ? [{ ok: true }] : [];
+      }),
+      thread: { findUnique: vi.fn(async () => ({ groupId: null })) },
       bot: { update: vi.fn().mockRejectedValue({ code: "P2025" }) },
     };
     prisma.$transaction.mockImplementation(async (write) => write(tx));
@@ -1819,8 +1857,15 @@ describe("createChildRoutine", () => {
     prisma.$transaction.mockImplementation(async (work: (client: unknown) => Promise<unknown>) =>
       work(prisma),
     );
-    (prisma as { $queryRaw?: unknown }).$queryRaw = vi.fn(async (strings: TemplateStringsArray) =>
-      strings.join("?").includes("FOR SHARE") ? [{ timezone: "Europe/London" }] : [],
+    (prisma as { $queryRaw?: unknown }).$queryRaw = vi.fn(
+      async (query: TemplateStringsArray | { strings?: readonly string[] }) => {
+        const sql =
+          "strings" in query
+            ? (query.strings ?? []).join("?")
+            : (query as readonly string[]).join("?");
+        if (sql.includes("AS ok")) return [{ ok: true }];
+        return sql.includes("FOR SHARE") ? [{ timezone: "Europe/London" }] : [];
+      },
     );
     const sameAs = (row: Record<string, unknown>, where: Record<string, unknown>) =>
       Object.entries(where).every(([key, value]) =>
@@ -1855,8 +1900,15 @@ describe("createChildRoutine", () => {
     prisma.$transaction.mockImplementation(async (work: (client: unknown) => Promise<unknown>) =>
       work(prisma),
     );
-    (prisma as { $queryRaw?: unknown }).$queryRaw = vi.fn(async (strings: TemplateStringsArray) =>
-      strings.join("?").includes("FOR SHARE") ? [{ timezone: "Europe/London" }] : [],
+    (prisma as { $queryRaw?: unknown }).$queryRaw = vi.fn(
+      async (query: TemplateStringsArray | { strings?: readonly string[] }) => {
+        const sql =
+          "strings" in query
+            ? (query.strings ?? []).join("?")
+            : (query as readonly string[]).join("?");
+        if (sql.includes("AS ok")) return [{ ok: true }];
+        return sql.includes("FOR SHARE") ? [{ timezone: "Europe/London" }] : [];
+      },
     );
     const sameAs = (row: Record<string, unknown>, where: Record<string, unknown>) =>
       Object.entries(where).every(([key, value]) =>
@@ -1918,8 +1970,15 @@ describe("createChildRoutine", () => {
     prisma.$transaction.mockImplementation(async (work: (client: unknown) => Promise<unknown>) =>
       work(prisma),
     );
-    (prisma as { $queryRaw?: unknown }).$queryRaw = vi.fn(async (strings: TemplateStringsArray) =>
-      strings.join("?").includes("FOR SHARE") ? [{ timezone: "Europe/London" }] : [],
+    (prisma as { $queryRaw?: unknown }).$queryRaw = vi.fn(
+      async (query: TemplateStringsArray | { strings?: readonly string[] }) => {
+        const sql =
+          "strings" in query
+            ? (query.strings ?? []).join("?")
+            : (query as readonly string[]).join("?");
+        if (sql.includes("AS ok")) return [{ ok: true }];
+        return sql.includes("FOR SHARE") ? [{ timezone: "Europe/London" }] : [];
+      },
     );
     const londonEnd = new Date("2026-10-24T22:59:59.999Z");
     const result = await createChildRoutine(writeDeps(prisma), run, {
@@ -1942,8 +2001,15 @@ describe("createChildRoutine", () => {
     prisma.$transaction.mockImplementation(async (work: (client: unknown) => Promise<unknown>) =>
       work(prisma),
     );
-    (prisma as { $queryRaw?: unknown }).$queryRaw = vi.fn(async (strings: TemplateStringsArray) =>
-      strings.join("?").includes("FOR SHARE") ? [{ timezone: "Europe/London" }] : [],
+    (prisma as { $queryRaw?: unknown }).$queryRaw = vi.fn(
+      async (query: TemplateStringsArray | { strings?: readonly string[] }) => {
+        const sql =
+          "strings" in query
+            ? (query.strings ?? []).join("?")
+            : (query as readonly string[]).join("?");
+        if (sql.includes("AS ok")) return [{ ok: true }];
+        return sql.includes("FOR SHARE") ? [{ timezone: "Europe/London" }] : [];
+      },
     );
     await createChildRoutine(writeDeps(prisma), run, {
       ...canonical,

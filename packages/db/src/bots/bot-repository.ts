@@ -356,12 +356,18 @@ export function createRepos(
 
     async createBotSection(
       actor: Actor,
-      input: { botId?: string; groupId?: string; name: string },
+      input: {
+        botId?: string;
+        groupId?: string;
+        name: string;
+        guard?: (tx: Prisma.TransactionClient) => Promise<void>;
+      },
     ) {
       const { name } = input;
       return prisma.$transaction(async (tx) => {
         const target = await visibleSectionTarget(tx, actor, input);
         if (!target) throw new IsolationError();
+        if (input.guard) await input.guard(tx);
 
         // Sections belong to the space: a name another member already used is the same section.
         await lockSpaceForContentCreation(tx, actor);
