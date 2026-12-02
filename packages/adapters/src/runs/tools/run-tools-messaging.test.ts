@@ -152,6 +152,26 @@ describe("sending files to another bot", () => {
     expect(remove).toHaveBeenCalledWith("stored-zip", expect.anything());
   });
 
+  it("removes fresh copies when the bot message was already delivered", async () => {
+    const { ctx } = context("computer-dedicated");
+    const { remove, artifact } = withArtifacts(ctx);
+    mocks.messageBot.mockResolvedValueOnce({
+      ok: true,
+      botId: "bot-servo",
+      name: "Servo",
+      delivered: "deploy this",
+      note: "Already sent",
+      replayed: true,
+    } as never);
+    await expect(
+      messagingTools.message_bot!(ctx, callWith("message_bot", { files: ["site.zip"] })),
+    ).resolves.toMatchObject({ ok: true, botId: "bot-servo" });
+    expect(artifact.deleteMany).toHaveBeenCalledWith({
+      where: { spaceId: "space-1", id: { in: ["artifact-zip"] } },
+    });
+    expect(remove).toHaveBeenCalledWith("stored-zip", expect.anything());
+  });
+
   it("removes saved copies when a group handoff is refused", async () => {
     const { ctx } = context("computer-dedicated");
     const { remove, artifact } = withArtifacts(ctx);
@@ -161,6 +181,19 @@ describe("sending files to another bot", () => {
     await expect(
       messagingTools.handoff_to_bot!(ctx, callWith("handoff_to_bot", { files: ["site.zip"] })),
     ).resolves.toMatchObject({ error: "group is no longer available" });
+    expect(artifact.deleteMany).toHaveBeenCalledWith({
+      where: { spaceId: "space-1", id: { in: ["artifact-zip"] } },
+    });
+    expect(remove).toHaveBeenCalledWith("stored-zip", expect.anything());
+  });
+
+  it("removes fresh copies when a group handoff was already recorded", async () => {
+    const { ctx } = context("computer-dedicated");
+    const { remove, artifact } = withArtifacts(ctx);
+    mocks.handoffToGroupBot.mockResolvedValueOnce({ ok: true, replayed: true } as never);
+    await expect(
+      messagingTools.handoff_to_bot!(ctx, callWith("handoff_to_bot", { files: ["site.zip"] })),
+    ).resolves.toMatchObject({ ok: true });
     expect(artifact.deleteMany).toHaveBeenCalledWith({
       where: { spaceId: "space-1", id: { in: ["artifact-zip"] } },
     });
@@ -458,6 +491,28 @@ describe("posting into a group from outside it", () => {
         files: [expect.objectContaining({ artifactId: "artifact-zip" })],
       }),
     );
+  });
+
+  it("removes fresh copies when the group post was already made", async () => {
+    const { ctx } = context("computer-team");
+    const { remove, artifact } = withArtifacts(ctx);
+    mocks.postToGroup.mockResolvedValueOnce({
+      ok: true,
+      group: "Launch",
+      messageId: "message-1",
+      note: "Already posted",
+      replayed: true,
+    } as never);
+    await expect(
+      messagingTools.post_to_group!(
+        ctx,
+        callWith("post_to_group", { group_name: "Launch", files: ["site.zip"] }),
+      ),
+    ).resolves.toMatchObject({ ok: true, messageId: "message-1" });
+    expect(artifact.deleteMany).toHaveBeenCalledWith({
+      where: { spaceId: "space-1", id: { in: ["artifact-zip"] } },
+    });
+    expect(remove).toHaveBeenCalledWith("stored-zip", expect.anything());
   });
 
   it("refuses a wider group before copying files", async () => {

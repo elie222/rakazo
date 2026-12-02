@@ -30,6 +30,7 @@ import {
   IsolationError,
   isRecordNotFound,
   SpaceDeletionInProgressError,
+  sameAudience,
   sameAudienceWhere,
   storedMessageBlocks,
 } from "@rakazo/db";
@@ -755,6 +756,21 @@ export async function organizeBot(
   }
 }
 
+const GROUP_AUDIENCE_CHANGED =
+  "The group's sharing changed while this change waited for approval. Ask again.";
+
+/** Recheck the approved members against the current chat while the group and bots are locked. */
+function groupAudienceGuard(run: FleetRun, botIds: string[]) {
+  return async (tx: Prisma.TransactionClient) => {
+    const speakers = await chatSpeakers(tx, run.botId, run.threadId);
+    const audience = [...new Set([...speakers, ...botIds])].sort();
+    for (const botId of audience)
+      await tx.$queryRaw`SELECT id FROM "bots" WHERE id = ${botId} FOR NO KEY UPDATE`;
+    if (!(await sameAudience(tx, audience, audience[0]!)))
+      throw new IsolationError(GROUP_AUDIENCE_CHANGED);
+  };
+}
+
 /** Create the approved group, or return the active one with the same name and members. */
 export async function createFleetGroup(
   deps: FleetDeps,
@@ -799,7 +815,12 @@ export async function createFleetGroup(
   }
   let group: Group;
   try {
-    group = await createGroupRepos(deps.prisma).createGroup(actorOf(run), { name, botIds });
+    group = await createGroupRepos(deps.prisma).createGroup(actorOf(run), {
+      name,
+      botIds,
+      sourceThreadId: run.threadId,
+      guard: groupAudienceGuard(run, botIds),
+    });
   } catch (error) {
     return repoRefusal(error);
   }
@@ -830,7 +851,15 @@ export async function updateFleetGroup(
   if (!parsed.success) return { error: issueMessage(parsed.error) };
   let updated: Awaited<ReturnType<ReturnType<typeof createGroupRepos>["updateGroup"]>>;
   try {
-    updated = await createGroupRepos(deps.prisma).updateGroup(actorOf(run), parsed.data);
+    updated = await createGroupRepos(deps.prisma).updateGroup(actorOf(run), {
+      ...parsed.data,
+      ...(parsed.data.botIds
+        ? {
+            sourceThreadId: run.threadId,
+            guard: groupAudienceGuard(run, parsed.data.botIds),
+          }
+        : {}),
+    });
   } catch (error) {
     return repoRefusal(error);
   }

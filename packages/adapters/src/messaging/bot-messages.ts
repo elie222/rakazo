@@ -382,9 +382,17 @@ export async function messageBot(
   if ("replayed" in committed) return replayed();
   if (!committed.ok) return committed;
 
-  await deps.events.notify(targetThreadId, committed.targetEventSeq);
-  await deps.events.notify(run.threadId, committed.senderEventSeq);
-  await wakeRun(deps.jobs, committed.runId);
+  // The messages are committed. A lost notification or wake must not make the caller discard files
+  // that the committed message already shows.
+  await bestEffort(
+    "notify a bot message",
+    deps.events.notify(targetThreadId, committed.targetEventSeq),
+  );
+  await bestEffort(
+    "notify a bot message sender",
+    deps.events.notify(run.threadId, committed.senderEventSeq),
+  );
+  await bestEffort("wake the bot-message run", wakeRun(deps.jobs, committed.runId));
   return {
     ok: true as const,
     botId: target.id,

@@ -225,6 +225,18 @@ describe("messaging another bot", () => {
     expect(harness.enqueue).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps a committed delivery when a notification fails", async () => {
+    const harness = deps();
+    harness.notify.mockRejectedValueOnce(new Error("notify unavailable"));
+    const sent = await messageBot(harness.deps, run, sender, {
+      bot_id: "bot-target",
+      message: "chart the q3 numbers",
+    });
+
+    expect(sent).toMatchObject({ ok: true });
+    expect(harness.enqueue).toHaveBeenCalledOnce();
+  });
+
   it("puts sent files on the recipient's message, and only the text in the sender's echo", async () => {
     const harness = deps();
     const file = {

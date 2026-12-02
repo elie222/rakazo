@@ -408,6 +408,8 @@ export const messagingTools: ToolHandlers = {
       await discardSavedFiles(ctx, stored.files);
       return call.finish({ error: sent.error });
     }
+    // A replay found the earlier message: this attempt's fresh copies are not shown anywhere.
+    if ("replayed" in sent && sent.replayed) await discardSavedFiles(ctx, stored.files);
     return call.finish({
       ok: true,
       botId: sent.botId,
@@ -495,6 +497,7 @@ export const messagingTools: ToolHandlers = {
       throw error;
     }
     if ("error" in result) await discardSavedFiles(ctx, stored.files);
+    if ("replayed" in result && result.replayed) await discardSavedFiles(ctx, stored.files);
     if ("ok" in result && result.ok && thread.groupId) ctx.state.handedOff = true;
     return call.finish(result);
   },
@@ -537,6 +540,7 @@ export const messagingTools: ToolHandlers = {
       await discardSavedFiles(ctx, files);
       return call.finish({ error: `${result.error}. Nothing was posted.` });
     }
+    if ("replayed" in result && result.replayed) await discardSavedFiles(ctx, files);
     return call.finish(result);
   },
 };

@@ -12,6 +12,7 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
 } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
 import { chatSpeakers } from "../messaging/chat-speakers.js";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
@@ -99,19 +100,24 @@ export async function postToGroup(
     /** Saved attachments shown with the post. */
     files?: Array<Extract<MessageBlock, { kind: "image" | "file" }>>;
   },
-): Promise<{ error: string } | { ok: true; group: string; messageId: string; note: string }> {
+): Promise<
+  { error: string } | { ok: true; group: string; messageId: string; note: string; replayed?: true }
+> {
   const text = input.message.trim();
   if (!text) return { error: "message is required" };
   if (text.length > BOT_MESSAGE_MAX_LENGTH) return { error: BOT_MESSAGE_TOO_LONG };
   const clientNonce = input.deliveryKey ? `group-post:${input.deliveryKey}` : undefined;
-  const posted = (messageId: string) => ({
+  const posted = (messageId: string, replayed = false) => ({
     ok: true as const,
     group: group.name,
     messageId,
     note: `Posted in ${group.name}. It started no member.`,
+    ...(replayed ? { replayed: true as const } : {}),
   });
 
-  let committed: { error: string } | { messageId: string; threadId: string; eventSeq?: number };
+  let committed:
+    | { error: string }
+    | { messageId: string; threadId: string; eventSeq?: number; replayed?: true };
   try {
     committed = await deps.prisma.$transaction(async (tx) => {
       const source = await tx.thread.findUnique({
@@ -159,7 +165,7 @@ export async function postToGroup(
           where: { threadId_clientNonce: { threadId, clientNonce } },
           select: { id: true },
         });
-        if (existing) return { messageId: existing.id, threadId };
+        if (existing) return { messageId: existing.id, threadId, replayed: true };
       }
       // A superseded or ended attempt posts nothing.
       await assertRunCanWriteHistory(tx, run.id, { lease: runLeaseFor(deps, run.id) });
@@ -188,13 +194,18 @@ export async function postToGroup(
         where: { clientNonce, thread: { groupId: group.id } },
         select: { id: true },
       });
-      if (winner) return posted(winner.id);
+      if (winner) return posted(winner.id, true);
     }
     throw error;
   }
   if ("error" in committed) return committed;
   if (committed.eventSeq !== undefined) {
-    await deps.events.notify(committed.threadId, committed.eventSeq);
+    // The post is committed. A lost notification must not make the caller discard its files.
+    try {
+      await deps.events.notify(committed.threadId, committed.eventSeq);
+    } catch (error) {
+      getLogger().warn("group post notify failed", { error });
+    }
   }
-  return posted(committed.messageId);
+  return posted(committed.messageId, committed.replayed === true);
 }

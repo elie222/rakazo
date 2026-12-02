@@ -29,6 +29,8 @@ import {
 import { readStateFor, snoozedUntilFor, unreadFor } from "../threads/thread-reads.js";
 import { lockSpaceForContentCreation } from "./spaces.js";
 
+type GroupWriteGuard = (tx: Prisma.TransactionClient) => Promise<void>;
+
 type GroupRecord = {
   id: string;
   spaceId: string;
@@ -419,13 +421,31 @@ export function createGroupRepos(prisma: PrismaClient) {
       return { ...group, members: presentMembers(group.members) };
     },
 
-    async createGroup(actor: Actor, input: { name: string; botIds: string[] }): Promise<Group> {
+    async createGroup(
+      actor: Actor,
+      input: {
+        name: string;
+        botIds: string[];
+        /** The chat whose audience the new group must match, if this is a fleet approval. */
+        sourceThreadId?: string;
+        /** Runs under the group and bot locks, before anything is written. */
+        guard?: GroupWriteGuard;
+      },
+    ): Promise<Group> {
       const created = await prisma.$transaction(async (tx) => {
         await lockSpaceForContentCreation(tx, {
           spaceId: actor.spaceId,
           userId: actor.userId,
         });
+        if (input.sourceThreadId) {
+          const source = await tx.thread.findUnique({
+            where: { id: input.sourceThreadId },
+            select: { groupId: true },
+          });
+          if (source?.groupId) await lockSpaceGroup(tx, actor, source.groupId);
+        }
         const members = await assertSpaceBots(tx, actor, input.botIds);
+        if (input.guard) await input.guard(tx);
         const group = await tx.chatGroup.create({
           data: {
             spaceId: actor.spaceId,
@@ -464,10 +484,30 @@ export function createGroupRepos(prisma: PrismaClient) {
         expectedBotIds?: string[];
         pinned?: boolean;
         sectionId?: string | null;
+        /** The chat whose audience the new members must match, if this is a fleet approval. */
+        sourceThreadId?: string;
+        /** Runs under the group and bot locks, before anything is written. */
+        guard?: GroupWriteGuard;
       },
     ): Promise<{ group: Group; cancelledRunIds: string[]; computers: RunTeardownTarget[] }> {
       const updated = await prisma.$transaction(async (tx) => {
-        await lockSpaceGroup(tx, actor, input.groupId, { viewerUserId: actor.userId });
+        const source = input.sourceThreadId
+          ? await tx.thread.findUnique({
+              where: { id: input.sourceThreadId },
+              select: { groupId: true },
+            })
+          : undefined;
+        // Lock every group involved in id order, so two crossing edits cannot deadlock.
+        for (const groupId of [input.groupId, source?.groupId]
+          .filter((id): id is string => Boolean(id))
+          .sort()) {
+          await lockSpaceGroup(
+            tx,
+            actor,
+            groupId,
+            groupId === input.groupId ? { viewerUserId: actor.userId } : {},
+          );
+        }
         const current = await tx.chatGroup.findFirst({
           where: {
             id: input.groupId,
@@ -490,6 +530,7 @@ export function createGroupRepos(prisma: PrismaClient) {
           Prisma.sql`SELECT id FROM "bots" WHERE id IN (${Prisma.join(heldBotIds)}) ORDER BY id FOR NO KEY UPDATE`,
         );
         const members = input.botIds ? await assertSpaceBots(tx, actor, input.botIds) : undefined;
+        if (input.guard) await input.guard(tx);
         if (input.expectedBotIds) {
           const expected = new Set(input.expectedBotIds);
           const active = current.members.filter((member) => member.bot.archivedAt === null);

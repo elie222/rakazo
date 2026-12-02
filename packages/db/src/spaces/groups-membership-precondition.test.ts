@@ -46,6 +46,7 @@ function fixture(activeIds: string[]) {
     chatGroupMember: { deleteMany: remove, createMany: create },
     message: { findMany: vi.fn(async () => []) },
     run: { findMany: vi.fn(async () => []) },
+    thread: { findUnique: vi.fn(async () => ({ groupId: "group-source" })) },
     bot: { findMany: vi.fn().mockResolvedValue(owned) },
   };
   const prisma = {
@@ -86,6 +87,37 @@ describe("membership replacement precondition", () => {
       }),
     ).rejects.toThrow("Group members changed");
     expect(f.remove).not.toHaveBeenCalled();
+  });
+
+  it("runs the audience guard before replacing members", async () => {
+    const f = fixture(["a", "b"]);
+    const guard = vi.fn(async () => undefined);
+    const result = await f.repos.updateGroup(actor, {
+      groupId: "group-1",
+      botIds: ["a", "b", "c"],
+      sourceThreadId: "thread-source",
+      guard,
+    });
+    expect(guard).toHaveBeenCalledOnce();
+    expect(f.lock.mock.invocationCallOrder[0]!).toBeLessThan(guard.mock.invocationCallOrder[0]!);
+    expect(result.group.members.map((member) => member.botId)).toEqual(["a", "b", "c"]);
+  });
+
+  it("writes nothing when the audience guard refuses", async () => {
+    const f = fixture(["a", "b"]);
+    await expect(
+      f.repos.updateGroup(actor, {
+        groupId: "group-1",
+        botIds: ["a", "b", "c"],
+        sourceThreadId: "thread-source",
+        guard: vi.fn(async () => {
+          throw new Error("audience changed");
+        }),
+      }),
+    ).rejects.toThrow("audience changed");
+    expect(f.remove).not.toHaveBeenCalled();
+    expect(f.create).not.toHaveBeenCalled();
+    expect(f.write).not.toHaveBeenCalled();
   });
 
   it("locks a removed bot before checking whether its removal widens the group", async () => {
