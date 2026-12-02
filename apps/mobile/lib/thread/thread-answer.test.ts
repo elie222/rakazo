@@ -1,4 +1,4 @@
-import type { LoginFieldInput } from "@rakazo/contracts";
+import type { LoginFieldInput, PasskeyAssertion } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { hapticSuccess } from "../native/haptics";
@@ -10,7 +10,8 @@ beforeEach(() => vi.clearAllMocks());
 
 function setup(refresh: () => Promise<void>, overrides: Partial<ThreadAnswerContext> = {}) {
   const rpc = vi.fn(async (_proc: string, _body: Record<string, unknown>) => undefined as unknown);
-  const spies = { rpc, refresh: vi.fn(refresh), markRead: vi.fn() };
+  const paymentPasskey = vi.fn(async (_approvalId: string) => null as PasskeyAssertion | null);
+  const spies = { rpc, paymentPasskey, refresh: vi.fn(refresh), markRead: vi.fn() };
   const context: ThreadAnswerContext = {
     botId: "bot-1",
     groupId: undefined,
@@ -23,7 +24,7 @@ function setup(refresh: () => Promise<void>, overrides: Partial<ThreadAnswerCont
   return {
     ...spies,
     answerMessage: (
-      message: { id: string; runId?: string },
+      message: Parameters<typeof answerThreadMessage>[1],
       answer: string,
       fields?: readonly LoginFieldInput[],
       dismiss?: boolean,
@@ -107,6 +108,37 @@ describe("mobile ask answers", () => {
       expect(h.refresh).toHaveBeenCalledTimes(1);
     },
   );
+
+  it("confirms a payment card with a passkey when the server asks for one", async () => {
+    const h = setup(async () => undefined);
+    const card = {
+      ...message,
+      blocks: [
+        {
+          kind: "ask" as const,
+          text: "Pay on shop.example.test?",
+          approvalEffectId: "effect-1",
+          status: "pending" as const,
+        },
+      ],
+    };
+    const assertion = { id: "cred-1" } as PasskeyAssertion;
+    const refusal = Object.assign(new Error("Confirm"), { code: "PAYMENT_PASSKEY_REQUIRED" });
+    h.rpc.mockRejectedValueOnce(refusal).mockRejectedValueOnce(refusal);
+
+    // Closing the passkey sheet leaves the card waiting, with the server's reason.
+    await expect(h.answerMessage(card, "allow")).rejects.toBe(refusal);
+    h.paymentPasskey.mockResolvedValueOnce(assertion);
+    await h.answerMessage(card, "allow");
+    expect(h.paymentPasskey).toHaveBeenLastCalledWith("effect-1");
+    expect(h.rpc).toHaveBeenLastCalledWith("threads/answer", {
+      botId: "bot-1",
+      runId: "run-1",
+      messageId: "message-1",
+      answer: "allow",
+      passkey: { approvalId: "effect-1", assertion },
+    });
+  });
 
   it("still fails when the server doesn't accept the answer", async () => {
     const h = setup(async () => undefined);

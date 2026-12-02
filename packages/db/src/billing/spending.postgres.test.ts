@@ -92,6 +92,7 @@ describePostgres("spending limit (PostgreSQL)", () => {
       limit: { amount: 10_000, currency: "usd", period: "month" },
       spent: 6_000,
       shown: true,
+      passkey: false,
     });
   });
 
@@ -164,6 +165,7 @@ describePostgres("spending limit (PostgreSQL)", () => {
       limit: null,
       spent: 0,
       shown: true,
+      passkey: false,
     });
     await as(() =>
       saveSpendingLimit(prisma, actor.userId, { amount: 1_000, currency: "usd", period: "week" }),

@@ -61,8 +61,9 @@ In **Auto** and **Ask**, these always show a card, and **Always allow** doesn't 
 - A payment, and a saved login or card the bot fills in.
 - The first use of your own computer in a space, and of each app on it.
 
-**Never ask** runs all of them. The one exception is accepting another owner's bot connection, which
-it refuses when someone else started the run or outside content entered it.
+**Never ask** runs all of them. The exceptions are a payment while **Confirm payments with a passkey**
+is on, which still asks, and accepting another owner's bot connection, which it refuses when someone
+else started the run or outside content entered it.
 
 ## Spending limit
 
@@ -90,6 +91,23 @@ A page in another dollar or pound currency is counted as if it were in US dollar
 is more than it costs for nearly all of them; a Cayman Islands dollar is worth a little more than a US
 dollar, so a price in it counts a little less. A saved card pays whatever the shop charges, so the limit relies on
 the total the page shows; only a wallet's single-use card holds the shop to the approved amount.
+
+## Confirm payments with a passkey
+
+Once a bot can pay, **Settings → Approvals** also offers **Confirm payments with a passkey**, if you've
+added a passkey to your account. With it on, allowing a payment card (a checkout's pay button, or a
+saved card the bot types in) also asks for your passkey or security key, in every mode. The server
+checks the passkey for that one card, and each check works once, so it can't approve another payment.
+
+- Only the passkeys you had when you turned it on count. A passkey added later, even from your own
+  signed-in session, can't approve a payment or turn the setting off. To use a new device, turn the
+  setting off with an older passkey and on again.
+- Turning it on or off asks for your passkey too.
+- A chat app, a watch or a voice call can't ask for a passkey, so approve the payment in the web,
+  desktop or mobile app.
+- A wallet purchase is approved in the wallet itself, so this setting doesn't change it.
+- If you lose every passkey that counts, payment cards can't be allowed and the setting can't be
+  turned off. You can still deny cards and pay yourself.
 
 ## Per space
 

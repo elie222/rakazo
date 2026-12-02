@@ -47,6 +47,7 @@ import { appendEventInTransaction, transientRunEventsWhere } from "./events.js";
 import { changeMessageBlocks, readMessageBlocks } from "./message-blocks.js";
 import { createThreadMessageInTransaction, loadMessageAuthor } from "./messages.js";
 import { editOutgoingDraft } from "./outgoing-draft.js";
+import { PaymentPasskeyRequiredError, paymentNeedsPasskey } from "./payment-approval.js";
 import { createPendingSteeringRun, releaseUnreadHandovers } from "./thread-steering.js";
 
 export const STRATEGIC_INITIATIVE_NONCE_PREFIX = "strategic-initiative";
@@ -144,6 +145,8 @@ export interface AnswerRunInput {
   dismiss?: boolean;
   /** Ends an approval card nobody answered in time, as a deny the run is told expired. */
   expired?: boolean;
+  /** The approval card a passkey was verified for, by the caller, just before this answer. */
+  passkeyApprovalId?: string;
 }
 
 /** What a call whose approval card expired unanswered returns to the bot. */
@@ -344,6 +347,12 @@ async function commitAnswerRunInput(
       },
     });
     if (!approvalEffect) return null;
+    if (
+      approvalAnswer !== "deny" &&
+      input.passkeyApprovalId !== approvalEffect.id &&
+      (await paymentNeedsPasskey(tx, run.userId, approvalEffect))
+    )
+      throw new PaymentPasskeyRequiredError();
     if (pendingAsk.outgoingDraft && approvalAnswer === "allow") {
       editedDraft = editOutgoingDraft(approvalEffect, pendingAsk.outgoingDraft, input.answer);
       if (!editedDraft) return null;
@@ -621,6 +630,7 @@ export async function answerRunInput(
         effectKind: committed.approval.effectKind,
         effectId: committed.approval.effectId,
         runId: input.runId,
+        ...(input.passkeyApprovalId ? { passkey: true } : {}),
       },
     });
   }

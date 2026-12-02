@@ -189,15 +189,47 @@ export async function spendingStatus(
   userId: string,
   now = new Date(),
 ): Promise<SpendingStatus> {
-  const stored = await loadSpendingLimit(prisma, userId);
+  const [stored, user] = await Promise.all([
+    loadSpendingLimit(prisma, userId),
+    prisma.user.findUnique({ where: { id: userId }, select: { paymentPasskeySince: true } }),
+  ]);
   const limit = stored
     ? { amount: stored.amount, currency: stored.currency, period: stored.period }
     : null;
+  const passkey = Boolean(user?.paymentPasskeySince);
   return {
     limit,
     spent: stored ? await spentIn(prisma, userId, stored, now) : 0,
-    shown: Boolean(stored) || (await canPay(prisma, userId)),
+    shown: Boolean(stored) || passkey || (await canPay(prisma, userId)),
+    passkey,
   };
+}
+
+/**
+ * Whether allowing a payment card needs one of the user's passkeys. The caller checks one. Turning
+ * it on again while on keeps when it started, so a passkey added since never starts to count.
+ */
+export async function savePaymentPasskey(
+  prisma: Pick<PrismaClient, "user">,
+  userId: string,
+  on: boolean,
+): Promise<void> {
+  await prisma.user.updateMany({
+    where: on ? { id: userId, paymentPasskeySince: null } : { id: userId },
+    data: { paymentPasskeySince: on ? new Date() : null },
+  });
+}
+
+/** When the user turned on confirming payments with a passkey, or null while it is off. */
+export async function paymentPasskeySince(
+  prisma: Pick<PrismaClient, "user">,
+  userId: string,
+): Promise<Date | null> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { paymentPasskeySince: true },
+  });
+  return user?.paymentPasskeySince ?? null;
 }
 
 // The limit matters once a bot has a way to pay, a saved card or a connected wallet, or has paid.

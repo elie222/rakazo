@@ -161,7 +161,9 @@ describe("answers the server can't save", () => {
 });
 
 describe("secret request dismissal", () => {
-  function setup(answered: boolean) {
+  const passkeySince = new Date("2026-02-01T00:00:00Z");
+
+  function setup(answered: boolean, verifiedPurpose = "") {
     const answerRunInput = vi.fn().mockResolvedValue(answered);
     const enqueue = vi.fn().mockResolvedValue(undefined);
     const prisma = {
@@ -172,9 +174,14 @@ describe("secret request dismissal", () => {
           computer: null,
         }),
       },
+      user: { findUnique: vi.fn().mockResolvedValue({ paymentPasskeySince: passkeySince }) },
     } as unknown as PrismaClient;
+    const verifyPaymentPasskey = vi.fn(
+      async (_userId: string, purpose: string) => purpose === verifiedPurpose,
+    );
     const deps = {
       prisma,
+      auth: { verifyPaymentPasskey },
       events: { answerRunInput },
       jobs: { enqueue },
       env: {
@@ -205,8 +212,41 @@ describe("secret request dismissal", () => {
         }),
         { prefix: "/rpc", context: { actor } },
       );
-    return { answerRunInput, enqueue, send };
+    return { answerRunInput, enqueue, send, verifyPaymentPasskey };
   }
+
+  const assertion = {
+    id: "cred-1",
+    rawId: "cred-1",
+    type: "public-key",
+    response: { clientDataJSON: "e30", authenticatorData: "", signature: "" },
+    clientExtensionResults: {},
+  };
+
+  it("passes on the card a passkey was checked for, and refuses one that was not", async () => {
+    const h = setup(true, "approval:effect-1");
+    const refused = await h.send({
+      answer: "allow",
+      passkey: { approvalId: "effect-2", assertion },
+    });
+    expect(refused.status).toBe(403);
+    expect(h.answerRunInput).not.toHaveBeenCalled();
+
+    const response = await h.send({
+      answer: "allow",
+      passkey: { approvalId: "effect-1", assertion },
+    });
+    expect(response.status).toBe(200);
+    expect(h.verifyPaymentPasskey).toHaveBeenLastCalledWith(
+      "user-1",
+      "approval:effect-1",
+      passkeySince,
+      assertion,
+    );
+    expect(h.answerRunInput).toHaveBeenCalledWith(
+      expect.objectContaining({ answer: "allow", passkeyApprovalId: "effect-1" }),
+    );
+  });
 
   it("passes a dismissal on as the signed-in user and wakes the run", async () => {
     const h = setup(true);

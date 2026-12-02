@@ -98,6 +98,8 @@ model User {
   /// Allows replies to authenticated incoming senders; never arbitrary outbound recipients.
   botEmailRepliesEnabled      Boolean                      @default(false)
   botEmailAllowedRecipients   String[]                     @default([])
+  /// While set, approving a payment card needs one of this user's passkeys added by then.
+  paymentPasskeySince         DateTime?
   sessions                    Session[]
   accounts                    Account[]
   scimSubject                 ScimSubject?

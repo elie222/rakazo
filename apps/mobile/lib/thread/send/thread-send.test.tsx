@@ -42,6 +42,7 @@ vi.mock("../../api/session", () => ({
 }));
 vi.mock("../../pages/page-runtime", () => ({ loadPageRuntime: async () => "" }));
 vi.mock("../../notifications/work-activity", () => ({ startWorkActivity: vi.fn() }));
+vi.mock("../../auth/passkey", () => ({ paymentPasskeyAssertion: vi.fn() }));
 
 const { useThreadSend } = await import("./thread-send");
 const { deliverSend } = feedbackModule;

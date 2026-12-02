@@ -9,11 +9,13 @@ import type {
   ThreadSnapshot,
 } from "@rakazo/contracts";
 import {
+  answerWithPaymentPasskey,
   attachmentMaxBytes,
   attachmentMaxCount,
   attachmentSizeLabel,
   isAttachmentImageMimeType,
   messageTextFits,
+  pendingApprovalId,
   THREAD_MESSAGE_TEXT_MAX_LENGTH,
 } from "@rakazo/contracts";
 import type { ComposerMention } from "@rakazo/core";
@@ -29,6 +31,7 @@ import {
 } from "@rakazo/core";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { paymentPasskeyAssertion } from "../../../lib/auth/passkeys";
 import { readSeenRunErrorIds, rememberSeenRunErrorId } from "../../../lib/chat/run-error-storage";
 import { setComposerUnsavedWork } from "../../../lib/composer/composer-draft";
 import { scheduleFocusPrompt } from "../../../lib/composer/focus-prompt";
@@ -292,15 +295,21 @@ export function useComposerActions({
       const groupId = activeGroupId.current;
       if (!botId && !groupId) return;
       clearReadBoundary();
-      await rpc.threads.answer({
-        ...(groupId ? { groupId } : { botId: botId! }),
-        runId: message.runId ?? "",
-        messageId: message.id,
-        answer: text,
-        ...(fields ? { fields } : {}),
-        ...(remember === false ? { remember } : {}),
-        ...(dismiss ? { dismiss: true as const } : {}),
-      });
+      await answerWithPaymentPasskey(
+        (passkey) =>
+          rpc.threads.answer({
+            ...(groupId ? { groupId } : { botId: botId! }),
+            runId: message.runId ?? "",
+            messageId: message.id,
+            answer: text,
+            ...(fields ? { fields } : {}),
+            ...(remember === false ? { remember } : {}),
+            ...(dismiss ? { dismiss: true as const } : {}),
+            ...(passkey ? { passkey } : {}),
+          }),
+        pendingApprovalId(message.blocks),
+        (approvalId) => paymentPasskeyAssertion(rpc.paymentPasskey.options, { approvalId }),
+      );
       // The answer is saved; live events can reconcile a failed refresh.
       try {
         if (groupId && activeGroupId.current === groupId) {

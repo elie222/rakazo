@@ -1,6 +1,8 @@
 import { t } from "@lingui/core/macro";
+import type { PasskeyAssertion, PasskeyRequestOptions, RpcInput } from "@rakazo/contracts";
 import { hostMatchesPasskeyRpId } from "@rakazo/core";
-import { WebAuthnAbortService } from "@simplewebauthn/browser";
+import type { PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/browser";
+import { startAuthentication, WebAuthnAbortService } from "@simplewebauthn/browser";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { RakazoDesktop } from "../platform/desktop";
 import { desktopBridge } from "../platform/desktop";
@@ -130,4 +132,23 @@ export function passkeyErrorText(error: unknown, fallback: string): string | nul
   // Other browser WebAuthn errors carry implementation detail.
   if (typeof code === "string" && code.startsWith("ERROR_")) return fallback;
   return authErrorText(error, fallback);
+}
+
+/**
+ * One of the account's passkeys answering the server's request for `input`: allowing one payment
+ * card, or turning confirmation on or off. Null when the person closed the prompt.
+ */
+export async function paymentPasskeyAssertion(
+  options: (input: RpcInput<"paymentPasskey/options">) => Promise<PasskeyRequestOptions>,
+  input: RpcInput<"paymentPasskey/options">,
+): Promise<PasskeyAssertion | null> {
+  const optionsJSON = (await options(input)) as PublicKeyCredentialRequestOptionsJSON;
+  try {
+    // The same WebAuthn JSON; the server checks every field.
+    return (await startAuthentication({ optionsJSON })) as PasskeyAssertion;
+  } catch (error) {
+    const text = passkeyErrorText(error, t`Could not use your passkey`);
+    if (text === null) return null;
+    throw new Error(text);
+  }
 }

@@ -388,11 +388,21 @@ export async function gateToolCall(
             ),
           )
         : false));
+  // A user who confirms payments with a passkey is asked for every payment, even in Never ask.
+  const passkeyPayment =
+    mode === "never" &&
+    Boolean(purchase || cardUse) &&
+    (
+      await deps.prisma.user.findUnique({
+        where: { id: run.userId },
+        select: { paymentPasskeySince: true },
+      })
+    )?.paymentPasskeySince != null;
   const plan = USER_COMPUTER_TOOLS.has(name)
     ? await userComputerGate(ctx, approvalResolved.decision === "deny", name, args, mode)
     : planActionGate({
         resolved: approvalResolved,
-        mode,
+        mode: passkeyPayment ? "ask" : mode,
         mandatory: mandatoryInAnyRun,
         steerable:
           guardedInNeverAsk && mode === "never"

@@ -18,6 +18,7 @@ import { currentApiBase, rpc, selectedSpaceId } from "../../api/api";
 import type { MobileBot, MobileMessage, MobileSnapshot } from "../../api/mobile-types";
 import { currentSessionGeneration, loadSessionToken } from "../../api/session";
 import { errorText } from "../../api/user-error";
+import { paymentPasskeyAssertion } from "../../auth/passkey";
 import { findSwitchTarget } from "../../calls/bot-switch";
 import { subscribeComposerOffer } from "../../composer/composer-offer";
 import { dateLocaleForUi } from "../../i18n/i18n";
@@ -308,6 +309,8 @@ export function useThreadSend({
           groupId,
           readOnly,
           rpc,
+          paymentPasskey: (approvalId) =>
+            paymentPasskeyAssertion(() => rpc("paymentPasskey/options", { approvalId })),
           isCurrentTarget,
           isFocused: () => navigation.isFocused(),
           refresh,

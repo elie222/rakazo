@@ -24,6 +24,7 @@ import {
   sendUserMessage,
 } from "./events.js";
 import { partialReplyClientNonce, RunHistoryWriteError } from "./messages.js";
+import { PaymentPasskeyRequiredError } from "./payment-approval.js";
 import type { AnswerRunInput } from "./thread-ask.js";
 import {
   AnswerTooLongError,
@@ -2618,6 +2619,95 @@ describe("answerRunInput approvals", () => {
         blocks: [expect.objectContaining({ status: "answered", answer: "deny", expired: true })],
       },
     });
+  });
+
+  function paymentCard(paymentPasskey: boolean) {
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
+      message: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "message-1",
+          blocks: [
+            {
+              kind: "ask",
+              approvalEffectId: "effect-1",
+              text: "Pay on shop.example.test?",
+              status: "pending",
+              actions: [
+                { id: "allow", label: "Allow once" },
+                { id: "deny", label: "Deny" },
+              ],
+            },
+          ],
+        }),
+        update: vi.fn().mockResolvedValue({ id: "message-1" }),
+      },
+      run: {
+        findFirst: vi.fn().mockResolvedValue({ botId: "bot-1", userId: "user-1" }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findUnique: vi.fn().mockResolvedValue({ status: "queued" }),
+      },
+      user: {
+        findUnique: vi
+          .fn()
+          .mockResolvedValue({ paymentPasskeySince: paymentPasskey ? new Date() : null }),
+      },
+      task: { update: vi.fn(), updateMany: vi.fn() },
+      externalEffect: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "effect-1",
+          kind: "browser_act",
+          status: "intended",
+          request: { actions: [], purchaseApproval: { steps: [0], site: "shop.example.test" } },
+        }),
+        update: vi.fn().mockResolvedValue({ id: "effect-1" }),
+      },
+      thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 10 }) },
+      event: {
+        create: vi.fn(async ({ data }: { data: { seq: number; type: string } }) => ({
+          ...event(data.seq),
+          type: data.type,
+        })),
+      },
+    };
+    const prisma = {
+      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    } as unknown as PrismaClient;
+    const answer = (value: string, passkeyApprovalId?: string) =>
+      answerRunInput(prisma, {
+        spaceId: "workspace-1",
+        threadId: "thread-1",
+        runId: "run-1",
+        messageId: "message-1",
+        answeredByUserId: "user-1",
+        answer: value,
+        passkeyApprovalId,
+      });
+    return { tx, answer };
+  }
+
+  it("allows a payment only with a passkey checked for that card, once the user asks for one", async () => {
+    const { tx, answer } = paymentCard(true);
+    await expect(answer("allow")).rejects.toBeInstanceOf(PaymentPasskeyRequiredError);
+    await expect(answer("allow", "effect-other")).rejects.toBeInstanceOf(
+      PaymentPasskeyRequiredError,
+    );
+    expect(tx.externalEffect.update).not.toHaveBeenCalled();
+    await expect(answer("allow", "effect-1")).resolves.toBe(true);
+    expect(tx.externalEffect.update).toHaveBeenCalledWith({
+      where: { id: "effect-1" },
+      data: { status: "approved" },
+    });
+  });
+
+  it("denies a payment, and allows one for a user without the setting, with no passkey", async () => {
+    const denied = paymentCard(true);
+    await expect(denied.answer("deny")).resolves.toBe(true);
+    expect(denied.tx.externalEffect.update).toHaveBeenCalledWith({
+      where: { id: "effect-1" },
+      data: { status: "denied" },
+    });
+    await expect(paymentCard(false).answer("allow")).resolves.toBe(true);
   });
 
   it("never lets an expiry approve the action", async () => {

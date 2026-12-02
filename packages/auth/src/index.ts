@@ -5,6 +5,7 @@ import type {
   ProductAnalytics,
   TransactionalEmailProvider,
 } from "@rakazo/adapter-kit";
+import type { PasskeyAssertion } from "@rakazo/contracts";
 import { LAST_SIGN_IN_COOKIE, PartnerClickId, SignupAttribution } from "@rakazo/contracts";
 import {
   displayName,
@@ -27,6 +28,7 @@ import {
   SpaceDeletionInProgressError,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
 import type { BetterAuthOptions, BetterAuthPlugin } from "better-auth";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
@@ -60,6 +62,7 @@ import type { mcpOAuthPlugins } from "./mcp-oauth.js";
 import type { OidcConfig } from "./oidc.js";
 import { isCurrentOidcAccount, oidcDiscovery } from "./oidc.js";
 import { passkeyRelyingParty } from "./passkey.js";
+import { paymentPasskeyOptions, verifyPaymentPasskey } from "./payment-passkey.js";
 import type { AppleProviderConfig, GoogleProviderConfig, SocialAuthConfig } from "./social.js";
 import {
   appleUserInfo,
@@ -1029,6 +1032,32 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
       issueAccountExportToken((await auth.$context).internalAdapter, userId),
     consumeAccountExportToken: async (token: string) =>
       consumeAccountExportToken((await auth.$context).internalAdapter, token),
+    /** Null when the deployment offers no passkeys or the user has none. */
+    paymentPasskeyOptions: async (userId: string, purpose: string, trustedSince: Date | null) =>
+      relyingParty
+        ? paymentPasskeyOptions(
+            { prisma, adapter: (await auth.$context).internalAdapter, relyingParty },
+            userId,
+            purpose,
+            trustedSince,
+          )
+        : null,
+    verifyPaymentPasskey: async (
+      userId: string,
+      purpose: string,
+      trustedSince: Date | null,
+      assertion: PasskeyAssertion,
+    ) =>
+      relyingParty
+        ? verifyPaymentPasskey(
+            { prisma, adapter: (await auth.$context).internalAdapter, relyingParty },
+            userId,
+            purpose,
+            trustedSince,
+            // The contract's shape of the same WebAuthn JSON; the library checks every field.
+            assertion as AuthenticationResponseJSON,
+          )
+        : false,
     ...apiKeyMethods(auth.api),
     disposeOidcDiscovery: () => {
       discovery?.dispose();

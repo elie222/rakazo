@@ -110,3 +110,54 @@ test("adds a passkey after signup and signs in with it", async ({ page }, testIn
   await page.waitForURL(/\/app/);
   await expect(account).toBeVisible();
 });
+
+test("turns on confirming payments with the account's passkey", async ({ page }, testInfo) => {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("WebAuthn.enable");
+  const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
+    options: {
+      protocol: "ctap2",
+      transport: "internal",
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+  await signup(page, `payment-passkey-${Date.now()}@example.test`, "password12", "Payer");
+  await completeOnboarding(page);
+  await page.waitForURL(/\/app\/[^/]+$/);
+  const offer = page.getByTestId("passkey-offer");
+  await offer.getByRole("button", { name: "Add passkey" }).click();
+  await expect
+    .poll(
+      async () =>
+        (await cdp.send("WebAuthn.getCredentials", { authenticatorId })).credentials.length,
+    )
+    .toBe(1);
+
+  // A saved card is a way to pay, which shows the payment settings.
+  const settings = await openUserSettings(page);
+  await settings.getByTestId("settings-nav-vault").click();
+  await settings.getByTestId("vault").getByTestId("vault-new").click();
+  await page.getByTestId("vault-new-card").click();
+  const editor = page.getByTestId("vault-editor");
+  await editor.getByLabel("Card number", { exact: true }).fill("4242424242424242");
+  await editor.getByLabel("Expiry", { exact: true }).fill("0830");
+  await editor.getByLabel("Security code", { exact: true }).fill("123");
+  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(editor).toHaveCount(0);
+
+  await settings.getByTestId("settings-nav-confirmations").click();
+  const confirm = settings
+    .getByTestId("spending-limit")
+    .getByRole("switch", { name: "Confirm payments with a passkey" });
+  await expect(confirm).not.toBeChecked();
+  await confirm.click();
+  await expect(confirm).toBeChecked();
+  await captureScreenshot(page, testInfo, "payment-passkey-on");
+
+  // Turning it off asks for the passkey too.
+  await confirm.click();
+  await expect(confirm).not.toBeChecked();
+});
