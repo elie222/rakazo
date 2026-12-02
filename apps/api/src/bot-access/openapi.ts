@@ -101,7 +101,7 @@ export const PUBLIC_API_OPENAPI = {
             description: "The bot's reply",
             headers: { "x-rakazo-task-id": { schema: { type: "string" } } },
             content: {
-              "application/json": { schema: { type: "object" } },
+              "application/json": { schema: ref("ChatCompletion") },
               "text/event-stream": { schema: { type: "string" } },
             },
           },
@@ -204,6 +204,39 @@ export const PUBLIC_API_OPENAPI = {
           },
         },
         required: ["object", "data"],
+      },
+      ChatCompletion: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          object: { const: "chat.completion" },
+          created: { type: "integer" },
+          model: { type: "string" },
+          choices: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                index: { type: "integer" },
+                message: {
+                  type: "object",
+                  properties: {
+                    role: { const: "assistant" },
+                    content: { type: "string" },
+                    refusal: { type: "null" },
+                  },
+                  required: ["role", "content"],
+                },
+                finish_reason: {
+                  enum: ["stop", "length"],
+                  description: "`length` when the bot was still working as the wait ran out",
+                },
+              },
+              required: ["index", "message", "finish_reason"],
+            },
+          },
+        },
+        required: ["id", "object", "created", "model", "choices"],
       },
       TaskError: TaskErrorSchema,
       OpenAiError: OpenAiErrorSchema,
