@@ -4,7 +4,7 @@ import {
   canManageOrganizationMembers,
 } from "@rakazo/core/organizations";
 import type { Result, Sources } from "../../app.contract.d.ts";
-import { invited, Refusal, reply, rpc } from "../api/client.ts";
+import { invited, reply, rpc } from "../api/client.ts";
 import { initial } from "../common/initial.ts";
 import { gone } from "../spaces/spaces.ts";
 
@@ -77,7 +77,7 @@ export const organizationSources: Pick<
   setOrganizationRole: ([organizationId, userId, role], store) =>
     reply(async () => {
       if (role !== "admin" && role !== "member")
-        throw new Refusal("Something went wrong. Try again.");
+        throw new Error(`Unknown organization role: ${role}`);
       await rpc(store, "organizations/members/setRole", { organizationId, userId, role });
     }),
 

@@ -113,7 +113,7 @@ export const spaceSources: Pick<
   setSpaceOverride: ([spaceId, setting, enabled], store) =>
     reply(async () => {
       const known = SETTINGS.find((candidate) => candidate === setting);
-      if (!known) throw new Refusal("Something went wrong. Try again.");
+      if (!known) throw new Error(`Unknown Space setting: ${setting}`);
       await rpc(
         store,
         "spaceSettings/setOverride",
