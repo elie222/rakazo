@@ -1008,9 +1008,8 @@ test "the appearance chosen is kept across launches" on web, macos
   reload
   expect state scheme == "dark"
 
-test "the Account section changes the password, removes a trusted site and deletes the account" on web, macos
+test "the Account section checks the new password and changes it" on web, macos
   answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword": true, "passwordChangeEnabled": true, "freshOidcAuth": false, "ssoLinked": false, "emailDeletion": false, "sso": null}
-  answer fetch "https://rakazo.test/rpc/trustedLinkSites/list" with 200 {"json": ["docs.example"]}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"
@@ -1031,11 +1030,33 @@ test "the Account section changes the password, removes a trusted site and delet
   tap "password-save"
   clock data
   expect tree missing "password-current"
+
+test "the Account section removes a trusted site" on web, macos
+  answer fetch "https://rakazo.test/rpc/trustedLinkSites/list" with 200 {"json": ["docs.example"]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock data
+  clock settle
   answer fetch "https://rakazo.test/rpc/trustedLinkSites/remove" with 200 {"json": {"ok": true}}
   answer fetch "https://rakazo.test/rpc/trustedLinkSites/list" with 200 {"json": []}
   tap "trusted-remove-docs.example"
   clock data
   expect tree missing "trusted-docs.example"
+
+test "the Account section deletes a password account once the password is right" on web, macos
+  answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword": true, "passwordChangeEnabled": true, "freshOidcAuth": false, "ssoLinked": false, "emailDeletion": false, "sso": null}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock data
+  clock settle
   tap "delete-account"
   expect disabled "delete-account-confirm"
   answer fetch "https://rakazo.test/api/auth/delete-user" with 400 {"message": "Invalid password"}

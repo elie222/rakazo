@@ -100,7 +100,7 @@ shape Preferences
   locale: string
   locales: Choice[]
   timezone: string
-  // The saved zone is not the device's, even as an alias of it.
+  // Nothing is saved, or the saved zone is not the device's, even as an alias of it.
   deviceZoneDiffers: bool
   zones: Choice[]
   chatSaved: bool
@@ -130,5 +130,8 @@ shape AiLink
 
 shape AiSharing
   loaded: bool
+  // The terms the allow dialog showed, so consent is recorded for them.
+  scope: string
+  version: string
   groups: AiGroup[]
   links: AiLink[]

@@ -115,7 +115,7 @@ function preferencesOf(me: Me, deviceZone: string): Preferences {
     locale: me.locale ?? "en",
     locales: Object.entries(APP_LOCALE_LABELS).map(([key, label]) => ({ key, label })),
     timezone,
-    deviceZoneDiffers: timezone !== "" && deviceZone !== "" && !sameTimeZone(timezone, deviceZone),
+    deviceZoneDiffers: deviceZone !== "" && !(timezone && sameTimeZone(timezone, deviceZone)),
     zones: zoneChoices(timezone, deviceZone),
     chatSaved: chat !== undefined,
     modelPicker: chat?.composerModelPicker === true,
@@ -197,6 +197,8 @@ export const generalSources: Pick<
       links.set("Rakazo", { name: "Rakazo", url: webAddress(status.privacyUrl) ?? RAKAZO_PRIVACY });
       return {
         loaded: true,
+        scope: status.scope,
+        version: status.version,
         groups: AI_USES.map(({ use, title, footer }) => ({
           use,
           title,
@@ -215,19 +217,13 @@ export const generalSources: Pick<
       };
     } catch (error) {
       rethrowBake(error);
-      return { loaded: false, groups: [], links: [] };
+      return { loaded: false, scope: "", version: "", groups: [], links: [] };
     }
   },
 
-  allowAi: ([key], store) =>
+  allowAi: ([key, scope, version], store) =>
     reply(async () => {
-      // Allowed against the recipients the server lists now, as it checks.
-      const status = await rpc(store, "aiConsent/status", {});
-      await rpc(store, "aiConsent/allow", {
-        scope: status.scope,
-        version: status.version,
-        keys: [key],
-      });
+      await rpc(store, "aiConsent/allow", { scope, version, keys: [key] });
     }),
 
   revokeAi: ([key], store) =>

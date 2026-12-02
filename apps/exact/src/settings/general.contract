@@ -160,7 +160,7 @@ component AiSharingPane
         send changed = revokeAi(r.key)
   action allow
     if not busy
-      send changed = allowAi(asking.key)
+      send changed = allowAi(asking.key, sharing.scope, sharing.version)
   action askWithdraw
     showModal("ai-withdraw")
   action withdraw
