@@ -409,7 +409,7 @@ export async function forgetConnectionLogins(
     select: { ...vaultRow, name: true, origin: true, auth: true },
   });
   let removed = false;
-  for (const login of await providerLogins(deps, rows))
+  for (const login of await providerLogins(deps, rows, { skipUnreadable: true }))
     if (login.reference.connection === connectionId && login.reference.auto)
       removed = (await forgetMirroredLogin(deps.prisma, scope, login)) || removed;
   if (removed) await vaultChanged(deps, scope.userId);
@@ -469,6 +469,7 @@ async function providerLogins(
     origin: string;
     auth: unknown;
   }>,
+  { skipUnreadable = false } = {},
 ): Promise<ProviderLoginRow[]> {
   const logins = rows.filter((row) => (row.auth as { type?: unknown } | null)?.type === "login");
   const read = await mapConcurrent(logins, VAULT_UNLOCK_CONCURRENCY, async (row) => {
@@ -476,7 +477,9 @@ async function providerLogins(
     try {
       plaintext = await openVaultValue(deps.prisma, deps.secretStore, row);
     } catch (error) {
-      // Left as it is: a login that can't be read now is neither updated nor replaced.
+      // The mirror stops and tries again on the next read: it would take this login's item for one
+      // without a login and add a second.
+      if (!skipUnreadable) throw error;
       getLogger().warn("vault item could not be read for the provider mirror", {
         itemId: row.id,
         error,

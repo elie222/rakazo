@@ -176,6 +176,27 @@ describe("provider logins mirrored from the provider's items", () => {
     expect(db.vaultRows()).toEqual(saved);
   });
 
+  it("add no second login for an item while its login can't be read, and try again later", async () => {
+    const { db, deps } = setup();
+    const items = [item(ITEM, "Bank", [SITE])];
+    const id = await listed(deps, items);
+    await mirrorProviderLogins(deps, scope);
+    const vaultId = db.vaultRows()[0]!.id;
+    const load = deps.secretStore.load.bind(deps.secretStore);
+    const unreadable = vi
+      .spyOn(deps.secretStore, "load")
+      .mockImplementation(async (ciphertext, recordId) => {
+        if (recordId === vaultId) throw new Error("secret store unavailable");
+        return load(ciphertext, recordId);
+      });
+    await relist(deps, id, [...items, item(OTHER, "Shop", ["https://shop.example.test"])]);
+    await expect(mirrorProviderLogins(deps, scope)).rejects.toThrow("secret store unavailable");
+    expect(db.vaultRows().map((row) => row.name)).toEqual(["bank"]);
+    unreadable.mockRestore();
+    await mirrorProviderLogins(deps, scope);
+    expect(db.vaultRows().map((row) => row.name)).toEqual(["bank", "shop"]);
+  });
+
   it("read no login of a vault already in step with every list", async () => {
     const { db, deps } = setup();
     await listed(deps, [item(ITEM, "Bank", [SITE])]);
