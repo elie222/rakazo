@@ -243,4 +243,11 @@ export const HE_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "לאפשר ל-{name} להציג התראות?",
   "{name} was removed.": "{name} הוסר.",
   "Move to Trash": "העבר לפח",
+  "Read calendar events?": "לקרוא אירועים מהיומן?",
+  "Add calendar event?": "להוסיף אירוע ליומן?",
+  Add: "הוספה",
+  "All day": "כל היום",
+  "Repeats every {interval} day(s)": "חוזר כל {interval} ימים",
+  "Repeats every {interval} week(s)": "חוזר כל {interval} שבועות",
+  "{count} occurrences": "{count} מופעים",
 };

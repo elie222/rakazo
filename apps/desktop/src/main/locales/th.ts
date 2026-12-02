@@ -235,4 +235,11 @@ export const TH_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "อนุญาตให้ {name} แสดงการแจ้งเตือนหรือไม่",
   "{name} was removed.": "{name} ถูกลบแล้ว",
   "Move to Trash": "ย้ายไปที่ถังขยะ",
+  "Read calendar events?": "อ่านกิจกรรมในปฏิทินไหม",
+  "Add calendar event?": "เพิ่มกิจกรรมในปฏิทินไหม",
+  Add: "เพิ่ม",
+  "All day": "ทั้งวัน",
+  "Repeats every {interval} day(s)": "ทำซ้ำทุก {interval} วัน",
+  "Repeats every {interval} week(s)": "ทำซ้ำทุก {interval} สัปดาห์",
+  "{count} occurrences": "{count} ครั้ง",
 };

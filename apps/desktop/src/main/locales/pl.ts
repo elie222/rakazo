@@ -263,4 +263,11 @@ export const PL_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "Pozwolić {name} wyświetlać powiadomienia?",
   "{name} was removed.": "{name} zostało usunięte.",
   "Move to Trash": "Przenieś do kosza",
+  "Read calendar events?": "Odczytać wydarzenia z kalendarza?",
+  "Add calendar event?": "Dodać wydarzenie do kalendarza?",
+  Add: "Dodaj",
+  "All day": "Cały dzień",
+  "Repeats every {interval} day(s)": "Powtarza się co {interval} dn.",
+  "Repeats every {interval} week(s)": "Powtarza się co {interval} tydz.",
+  "{count} occurrences": "Liczba wystąpień: {count}",
 };
