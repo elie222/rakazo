@@ -169,6 +169,23 @@ dbTests("model connection email", () => {
     expect(await balance(id)).toBe(0n);
   });
 
+  it("drops the job once a model is connected for the whole organization", async () => {
+    const { id, job } = await subscriber("organization-connected");
+    await prisma.organizationModelConnection.create({
+      data: {
+        organizationId: id,
+        provider: "example-provider",
+        modelId: "example-model",
+        label: "Shared",
+        secretId: `${id}-secret`,
+        ciphertext: "fake-ciphertext",
+      },
+    });
+    await send(job);
+    expect(sentTo(id)).toHaveLength(0);
+    expect(await balance(id)).toBe(0n);
+  });
+
   it.each(["canceled", "unpaid"] as const)("drops the job when the plan is %s", async (status) => {
     const { id, customer, job } = await subscriber(`ended-${status}`);
     provider.setStatus(customer, status);

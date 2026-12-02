@@ -32,8 +32,9 @@ const STILL_WANTED: Record<
 };
 
 /**
- * A paid or trialing own-key plan whose owner has connected no model. Hosted credits need no
- * connection, so an organization funded by them is left alone.
+ * A paid or trialing own-key plan with no model connected, by its owner or for the whole
+ * organization. Hosted credits need no connection, so an organization funded by them is left
+ * alone.
  */
 async function needsModelConnection(prisma: PrismaClient, target: Target): Promise<boolean> {
   const [organization, connection] = await Promise.all([
@@ -42,6 +43,7 @@ async function needsModelConnection(prisma: PrismaClient, target: Target): Promi
       select: {
         billing: { select: { status: true, creditAmountCents: true } },
         modelCredits: { select: { mode: true, balanceMicros: true } },
+        modelConnections: { select: { id: true }, take: 1 },
       },
     }),
     prisma.userModelCredential.findFirst({
@@ -49,7 +51,8 @@ async function needsModelConnection(prisma: PrismaClient, target: Target): Promi
       select: { id: true },
     }),
   ]);
-  if (!organization?.billing || connection) return false;
+  if (!organization?.billing || connection || organization.modelConnections.length > 0)
+    return false;
   if (!hasBillingAccess(organization.billing.status) || organization.billing.creditAmountCents)
     return false;
   const credits = organization.modelCredits;
