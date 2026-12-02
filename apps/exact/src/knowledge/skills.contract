@@ -88,7 +88,7 @@ component SkillEditor
   view
     SettingsPage(inset=inset, testId="skill-editor")
       row align-items="center" gap=8
-        IconButton(symbol="symbol:back", label="Back", fill="transparent", press=back, testId="skill-back")
+        IconButton(symbol="symbol:close", label="Close", fill="transparent", press=back, testId="skill-back")
         text (skillId == "" ? "New skill" : skill.name) font-weight=600 flex=1 min-width=0 line-clamp=1
           testId="skill-title"
         if skill.organization

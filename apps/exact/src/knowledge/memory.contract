@@ -161,7 +161,7 @@ component NoteEditor
   view
     column gap=16
       row align-items="center" gap=8
-        IconButton(symbol="symbol:back", label="Back", fill="transparent", press=leave, testId="note-back")
+        IconButton(symbol="symbol:close", label="Close", fill="transparent", press=leave, testId="note-back")
         text note.path font-weight=600 flex=1 min-width=0 line-clamp=1 testId="note-title"
       if failed(note) and not note.read
         row justify-content="center" align-items="center" gap=12 padding="24px 0"
