@@ -1000,7 +1000,7 @@ msgstr "샌드박스는 보안을 강화하기 위해 컴퓨터에 대한 액세
 
 #: apps/mobile/app/paywall.tsx
 msgid "A subscription is required to use Rakazo."
-msgstr ""
+msgstr "Rakazo를 사용하려면 구독이 필요합니다."
 
 #: apps/mobile/lib/bots/bot-template-copy.ts
 #: apps/web/src/components/bot-templates/bot-template-copy.ts
@@ -1464,7 +1464,7 @@ msgstr "모든 스페이스"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "All Spaces"
-msgstr ""
+msgstr "모든 스페이스"
 
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "All statuses"
@@ -1791,7 +1791,7 @@ msgstr "모양: {label}"
 #: apps/mobile/components/computers/computer-size-row.tsx
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 msgid "Applies on next start."
-msgstr ""
+msgstr "다음 시작 시 적용됩니다."
 
 #: apps/mobile/components/cards/AskActions.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -1823,7 +1823,7 @@ msgstr "승인"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Approve claim"
-msgstr ""
+msgstr "소유권 요청 승인"
 
 #: packages/i18n/src/routine-approval.ts
 msgid "Approve once"
@@ -2235,7 +2235,7 @@ msgstr "봇 작업"
 
 #: apps/web/src/pages/auth/AdminDefaultsPage.tsx
 msgid "Bot computers"
-msgstr ""
+msgstr "봇 컴퓨터"
 
 #: packages/i18n/src/page-review.ts
 msgid "Bot couldn't draft a revision"
@@ -2314,7 +2314,7 @@ msgstr "가져온 각 로그인 정보는 '봇' 설정을 바꾸기 전까지 �
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Bots in every Space without their own provider stop using it."
-msgstr ""
+msgstr "자체 서비스가 없는 모든 스페이스의 봇이 더 이상 사용하지 않습니다."
 
 #: apps/web/src/components/spaces/SharedSpaceRules.tsx
 msgid "Bots use the accounts of whoever messages them"
@@ -3043,7 +3043,7 @@ msgstr "클라우드 에이전트"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Cloud computer"
-msgstr ""
+msgstr "클라우드 컴퓨터"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/thread/ask-block.tsx
@@ -3198,7 +3198,7 @@ msgstr "컴퓨터 키보드"
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 msgid "Computer size"
-msgstr ""
+msgstr "컴퓨터 크기"
 
 #: apps/mobile/app/(settings)/models.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
@@ -5268,7 +5268,7 @@ msgstr "OpenClaw 기본값"
 
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 msgid "Default model"
-msgstr ""
+msgstr "기본 모델"
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Default scope"
@@ -5662,11 +5662,11 @@ msgstr "자체 호스팅 연결 해제"
 
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 msgid "Disconnect this Space's memory provider?"
-msgstr ""
+msgstr "이 스페이스의 기억 서비스 연결을 해제할까요?"
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Disconnect your memory provider?"
-msgstr ""
+msgstr "기억 서비스 연결을 해제할까요?"
 
 #: apps/web/src/pages/model-settings/use-model-settings.ts
 msgid "Disconnected {disconnectName}."
@@ -6062,7 +6062,7 @@ msgstr "{n}시간마다 {minute}분"
 
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Every bot in a space reads its notes and keeps them up to date."
-msgstr ""
+msgstr "스페이스의 모든 봇이 노트를 읽고 최신 상태로 유지합니다."
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/lib/routines/cron.ts
@@ -9232,19 +9232,19 @@ msgstr "페이지 작업"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Page claim approved"
-msgstr ""
+msgstr "페이지 소유권 요청 승인됨"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Page claim awaiting email confirmation"
-msgstr ""
+msgstr "페이지 소유권 요청 이메일 확인 대기 중"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Page claim awaiting review"
-msgstr ""
+msgstr "페이지 소유권 요청 검토 대기 중"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Page claim rejected"
-msgstr ""
+msgstr "페이지 소유권 요청 거부됨"
 
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Page link"
@@ -10048,7 +10048,7 @@ msgstr "{0} 거부"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Reject claim"
-msgstr ""
+msgstr "소유권 요청 거부"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Rejected"
@@ -10613,7 +10613,7 @@ msgstr "페이지 검토"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Reviewer notes"
-msgstr ""
+msgstr "검토자 메모"
 
 #: apps/mobile/lib/bots/bot-template-copy.ts
 #: apps/web/src/components/bot-templates/bot-template-copy.ts
@@ -10758,7 +10758,7 @@ msgstr "실행"
 #. placeholder {0}: descriptor.displayName
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Runs on your {0} account."
-msgstr ""
+msgstr "내 {0} 계정에서 실행됩니다."
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Runs when this bot receives a verified message from this provider."
@@ -10790,7 +10790,7 @@ msgstr "계정과 동일"
 #: apps/mobile/components/computers/computer-size-row.tsx
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 msgid "Same as yours"
-msgstr ""
+msgstr "내 설정과 동일"
 
 #: apps/web/src/pages/shell/host-computer-prompt.tsx
 msgid "Sandbox"
@@ -11254,7 +11254,7 @@ msgstr "서버"
 #: apps/web/src/pages/auth/AdminDefaultsPage.tsx
 #: apps/web/src/pages/auth/AdminPage.tsx
 msgid "Server defaults"
-msgstr ""
+msgstr "서버 기본값"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 msgid "Server integrations"
@@ -11426,7 +11426,7 @@ msgstr "공유 로그인"
 
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Shared notes"
-msgstr ""
+msgstr "공유 노트"
 
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
@@ -11586,7 +11586,7 @@ msgstr "Rakazo 로그인"
 
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 msgid "Sign in to the desktop app on a computer to let your bots use it."
-msgstr ""
+msgstr "봇이 컴퓨터를 사용할 수 있게 하려면 해당 컴퓨터의 데스크톱 앱에 로그인하세요."
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Sign in with demo account"
@@ -11668,7 +11668,7 @@ msgstr "로그인한 사이트는 이 스페이스의 모든 사람에게 로그
 
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 msgid "Size"
-msgstr ""
+msgstr "크기"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 msgid "sk-…"

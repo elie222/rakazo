@@ -1000,7 +1000,7 @@ msgstr "Korumalı alan, ek güvenlik için bilgisayarına erişimi sınırlar. {
 
 #: apps/mobile/app/paywall.tsx
 msgid "A subscription is required to use Rakazo."
-msgstr ""
+msgstr "Rakazo'yu kullanmak için abonelik gerekir."
 
 #: apps/mobile/lib/bots/bot-template-copy.ts
 #: apps/web/src/components/bot-templates/bot-template-copy.ts
@@ -1464,7 +1464,7 @@ msgstr "Tüm alanlar"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "All Spaces"
-msgstr ""
+msgstr "Tüm Alanlar"
 
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "All statuses"
@@ -1791,7 +1791,7 @@ msgstr "Görünüm: {label}"
 #: apps/mobile/components/computers/computer-size-row.tsx
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 msgid "Applies on next start."
-msgstr ""
+msgstr "Bir sonraki başlatmada uygulanır."
 
 #: apps/mobile/components/cards/AskActions.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -1823,7 +1823,7 @@ msgstr "Onayla"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Approve claim"
-msgstr ""
+msgstr "Talebi onayla"
 
 #: packages/i18n/src/routine-approval.ts
 msgid "Approve once"
@@ -2235,7 +2235,7 @@ msgstr "Bot işlemleri"
 
 #: apps/web/src/pages/auth/AdminDefaultsPage.tsx
 msgid "Bot computers"
-msgstr ""
+msgstr "Bot bilgisayarları"
 
 #: packages/i18n/src/page-review.ts
 msgid "Bot couldn't draft a revision"
@@ -2314,7 +2314,7 @@ msgstr "Botlar, içe aktarılan her girişi sen Botlar ayarını değiştirene k
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Bots in every Space without their own provider stop using it."
-msgstr ""
+msgstr "Kendi sağlayıcısı olmayan tüm Alanlardaki botlar onu kullanmayı bırakır."
 
 #: apps/web/src/components/spaces/SharedSpaceRules.tsx
 msgid "Bots use the accounts of whoever messages them"
@@ -3043,7 +3043,7 @@ msgstr "Bulut agent'ı"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Cloud computer"
-msgstr ""
+msgstr "Bulut bilgisayar"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/thread/ask-block.tsx
@@ -3198,7 +3198,7 @@ msgstr "Bilgisayar klavyesi"
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 msgid "Computer size"
-msgstr ""
+msgstr "Bilgisayar boyutu"
 
 #: apps/mobile/app/(settings)/models.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
@@ -5268,7 +5268,7 @@ msgstr "OpenClaw varsayılanı"
 
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 msgid "Default model"
-msgstr ""
+msgstr "Varsayılan model"
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Default scope"
@@ -5662,11 +5662,11 @@ msgstr "Self-hosted bağlantısını kes"
 
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 msgid "Disconnect this Space's memory provider?"
-msgstr ""
+msgstr "Bu Alanın hafıza sağlayıcısının bağlantısı kesilsin mi?"
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Disconnect your memory provider?"
-msgstr ""
+msgstr "Hafıza sağlayıcının bağlantısı kesilsin mi?"
 
 #: apps/web/src/pages/model-settings/use-model-settings.ts
 msgid "Disconnected {disconnectName}."
@@ -6062,7 +6062,7 @@ msgstr "Her {n} saatte bir :{minute}"
 
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Every bot in a space reads its notes and keeps them up to date."
-msgstr ""
+msgstr "Bir alandaki her bot, alanın notlarını okur ve güncel tutar."
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/lib/routines/cron.ts
@@ -9232,19 +9232,19 @@ msgstr "Sayfa işlemleri"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Page claim approved"
-msgstr ""
+msgstr "Sayfa talebi onaylandı"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Page claim awaiting email confirmation"
-msgstr ""
+msgstr "Sayfa talebi e-posta onayı bekliyor"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Page claim awaiting review"
-msgstr ""
+msgstr "Sayfa talebi inceleme bekliyor"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Page claim rejected"
-msgstr ""
+msgstr "Sayfa talebi reddedildi"
 
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Page link"
@@ -10048,7 +10048,7 @@ msgstr "{0} reddet"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Reject claim"
-msgstr ""
+msgstr "Talebi reddet"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Rejected"
@@ -10613,7 +10613,7 @@ msgstr "Sayfayı incele"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Reviewer notes"
-msgstr ""
+msgstr "İnceleyici notları"
 
 #: apps/mobile/lib/bots/bot-template-copy.ts
 #: apps/web/src/components/bot-templates/bot-template-copy.ts
@@ -10758,7 +10758,7 @@ msgstr "Çalıştırmalar"
 #. placeholder {0}: descriptor.displayName
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Runs on your {0} account."
-msgstr ""
+msgstr "{0} hesabında çalışır."
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Runs when this bot receives a verified message from this provider."
@@ -10790,7 +10790,7 @@ msgstr "Hesabınla aynı"
 #: apps/mobile/components/computers/computer-size-row.tsx
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 msgid "Same as yours"
-msgstr ""
+msgstr "Seninkiyle aynı"
 
 #: apps/web/src/pages/shell/host-computer-prompt.tsx
 msgid "Sandbox"
@@ -11254,7 +11254,7 @@ msgstr "Sunucu"
 #: apps/web/src/pages/auth/AdminDefaultsPage.tsx
 #: apps/web/src/pages/auth/AdminPage.tsx
 msgid "Server defaults"
-msgstr ""
+msgstr "Sunucu varsayılanları"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 msgid "Server integrations"
@@ -11426,7 +11426,7 @@ msgstr "Paylaşılan girişler"
 
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Shared notes"
-msgstr ""
+msgstr "Ortak notlar"
 
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
@@ -11586,7 +11586,7 @@ msgstr "Rakazo'da oturum aç"
 
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 msgid "Sign in to the desktop app on a computer to let your bots use it."
-msgstr ""
+msgstr "Botlarının kullanabilmesi için bir bilgisayardaki masaüstü uygulamasında oturum aç."
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Sign in with demo account"
@@ -11668,7 +11668,7 @@ msgstr "Oturum açtığın sitelerde bu alandaki herkes için oturum açık kal�
 
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 msgid "Size"
-msgstr ""
+msgstr "Boyut"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 msgid "sk-…"

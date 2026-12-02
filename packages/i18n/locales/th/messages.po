@@ -994,7 +994,7 @@ msgstr "แซนด์บ็อกซ์จำกัดการเข้าถ
 
 #: apps/mobile/app/paywall.tsx
 msgid "A subscription is required to use Rakazo."
-msgstr ""
+msgstr "ต้องสมัครใช้งานเพื่อใช้ Rakazo"
 
 #: apps/mobile/lib/bots/bot-template-copy.ts
 #: apps/web/src/components/bot-templates/bot-template-copy.ts
@@ -1458,7 +1458,7 @@ msgstr "สเปซทั้งหมด"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "All Spaces"
-msgstr ""
+msgstr "สเปซทั้งหมด"
 
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "All statuses"
@@ -1785,7 +1785,7 @@ msgstr "รูปลักษณ์: {label}"
 #: apps/mobile/components/computers/computer-size-row.tsx
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 msgid "Applies on next start."
-msgstr ""
+msgstr "มีผลเมื่อเริ่มครั้งถัดไป"
 
 #: apps/mobile/components/cards/AskActions.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -1817,7 +1817,7 @@ msgstr "อนุมัติ"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Approve claim"
-msgstr ""
+msgstr "อนุมัติการอ้างสิทธิ์"
 
 #: packages/i18n/src/routine-approval.ts
 msgid "Approve once"
@@ -2229,7 +2229,7 @@ msgstr "การทำงานของบอท"
 
 #: apps/web/src/pages/auth/AdminDefaultsPage.tsx
 msgid "Bot computers"
-msgstr ""
+msgstr "คอมพิวเตอร์ของบอท"
 
 #: packages/i18n/src/page-review.ts
 msgid "Bot couldn't draft a revision"
@@ -2308,7 +2308,7 @@ msgstr "บอทใช้ข้อมูลเข้าสู่ระบบท
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Bots in every Space without their own provider stop using it."
-msgstr ""
+msgstr "บอทในทุกสเปซที่ไม่มีผู้ให้บริการของตัวเองจะหยุดใช้ผู้ให้บริการนี้"
 
 #: apps/web/src/components/spaces/SharedSpaceRules.tsx
 msgid "Bots use the accounts of whoever messages them"
@@ -3037,7 +3037,7 @@ msgstr "เอเจนต์คลาวด์"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Cloud computer"
-msgstr ""
+msgstr "คอมพิวเตอร์คลาวด์"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/thread/ask-block.tsx
@@ -3192,7 +3192,7 @@ msgstr "คีย์บอร์ดคอมพิวเตอร์"
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 msgid "Computer size"
-msgstr ""
+msgstr "ขนาดคอมพิวเตอร์"
 
 #: apps/mobile/app/(settings)/models.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
@@ -5262,7 +5262,7 @@ msgstr "ค่าเริ่มต้นจาก OpenClaw"
 
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 msgid "Default model"
-msgstr ""
+msgstr "โมเดลเริ่มต้น"
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Default scope"
@@ -5656,11 +5656,11 @@ msgstr "ตัดการเชื่อมต่อ Self-hosted"
 
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 msgid "Disconnect this Space's memory provider?"
-msgstr ""
+msgstr "ตัดการเชื่อมต่อผู้ให้บริการความจำของสเปซนี้ไหม?"
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Disconnect your memory provider?"
-msgstr ""
+msgstr "ตัดการเชื่อมต่อผู้ให้บริการความจำของคุณไหม?"
 
 #: apps/web/src/pages/model-settings/use-model-settings.ts
 msgid "Disconnected {disconnectName}."
@@ -6056,7 +6056,7 @@ msgstr "ทุก {n} ชั่วโมง เวลา :{minute}"
 
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Every bot in a space reads its notes and keeps them up to date."
-msgstr ""
+msgstr "บอททุกตัวในสเปซจะอ่านโน้ตของสเปซและอัปเดตให้เป็นปัจจุบันอยู่เสมอ"
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/lib/routines/cron.ts
@@ -9226,19 +9226,19 @@ msgstr "การทำงานของเพจ"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Page claim approved"
-msgstr ""
+msgstr "อนุมัติการอ้างสิทธิ์เพจแล้ว"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Page claim awaiting email confirmation"
-msgstr ""
+msgstr "การอ้างสิทธิ์เพจรอการยืนยันทางอีเมล"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Page claim awaiting review"
-msgstr ""
+msgstr "การอ้างสิทธิ์เพจรอการตรวจสอบ"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Page claim rejected"
-msgstr ""
+msgstr "ปฏิเสธการอ้างสิทธิ์เพจแล้ว"
 
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Page link"
@@ -10042,7 +10042,7 @@ msgstr "ปฏิเสธ {0}"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Reject claim"
-msgstr ""
+msgstr "ปฏิเสธการอ้างสิทธิ์"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Rejected"
@@ -10607,7 +10607,7 @@ msgstr "รีวิวเพจ"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Reviewer notes"
-msgstr ""
+msgstr "บันทึกของผู้ตรวจสอบ"
 
 #: apps/mobile/lib/bots/bot-template-copy.ts
 #: apps/web/src/components/bot-templates/bot-template-copy.ts
@@ -10752,7 +10752,7 @@ msgstr "การรัน"
 #. placeholder {0}: descriptor.displayName
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Runs on your {0} account."
-msgstr ""
+msgstr "ทำงานบนบัญชี {0} ของคุณ"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Runs when this bot receives a verified message from this provider."
@@ -10784,7 +10784,7 @@ msgstr "เหมือนกับบัญชีของคุณ"
 #: apps/mobile/components/computers/computer-size-row.tsx
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 msgid "Same as yours"
-msgstr ""
+msgstr "เหมือนของคุณ"
 
 #: apps/web/src/pages/shell/host-computer-prompt.tsx
 msgid "Sandbox"
@@ -11248,7 +11248,7 @@ msgstr "เซิร์ฟเวอร์"
 #: apps/web/src/pages/auth/AdminDefaultsPage.tsx
 #: apps/web/src/pages/auth/AdminPage.tsx
 msgid "Server defaults"
-msgstr ""
+msgstr "ค่าเริ่มต้นของเซิร์ฟเวอร์"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 msgid "Server integrations"
@@ -11420,7 +11420,7 @@ msgstr "ล็อกอินที่แชร์"
 
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Shared notes"
-msgstr ""
+msgstr "โน้ตที่แชร์"
 
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
@@ -11580,7 +11580,7 @@ msgstr "เข้าสู่ระบบ Rakazo"
 
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 msgid "Sign in to the desktop app on a computer to let your bots use it."
-msgstr ""
+msgstr "เข้าสู่ระบบแอปเดสก์ท็อปบนคอมพิวเตอร์เพื่อให้บอทของคุณใช้งานได้"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Sign in with demo account"
@@ -11662,7 +11662,7 @@ msgstr "เว็บไซต์ที่เข้าสู่ระบบจะ
 
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 msgid "Size"
-msgstr ""
+msgstr "ขนาด"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 msgid "sk-…"

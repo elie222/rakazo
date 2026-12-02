@@ -1000,7 +1000,7 @@ msgstr "Piaskownica ogranicza dostęp do komputera, zwiększając bezpieczeństw
 
 #: apps/mobile/app/paywall.tsx
 msgid "A subscription is required to use Rakazo."
-msgstr ""
+msgstr "Do korzystania z Rakazo wymagana jest subskrypcja."
 
 #: apps/mobile/lib/bots/bot-template-copy.ts
 #: apps/web/src/components/bot-templates/bot-template-copy.ts
@@ -1464,7 +1464,7 @@ msgstr "Wszystkie przestrzenie"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "All Spaces"
-msgstr ""
+msgstr "Wszystkie przestrzenie"
 
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "All statuses"
@@ -1791,7 +1791,7 @@ msgstr "Wygląd: {label}"
 #: apps/mobile/components/computers/computer-size-row.tsx
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 msgid "Applies on next start."
-msgstr ""
+msgstr "Zacznie obowiązywać przy następnym uruchomieniu."
 
 #: apps/mobile/components/cards/AskActions.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -1823,7 +1823,7 @@ msgstr "Zatwierdź"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Approve claim"
-msgstr ""
+msgstr "Zatwierdź zgłoszenie"
 
 #: packages/i18n/src/routine-approval.ts
 msgid "Approve once"
@@ -2235,7 +2235,7 @@ msgstr "Działania bota"
 
 #: apps/web/src/pages/auth/AdminDefaultsPage.tsx
 msgid "Bot computers"
-msgstr ""
+msgstr "Komputery botów"
 
 #: packages/i18n/src/page-review.ts
 msgid "Bot couldn't draft a revision"
@@ -2314,7 +2314,7 @@ msgstr "Boty mogą korzystać z każdego zaimportowanego loginu, dopóki nie zmi
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Bots in every Space without their own provider stop using it."
-msgstr ""
+msgstr "Boty we wszystkich przestrzeniach bez własnego dostawcy przestaną z niego korzystać."
 
 #: apps/web/src/components/spaces/SharedSpaceRules.tsx
 msgid "Bots use the accounts of whoever messages them"
@@ -3043,7 +3043,7 @@ msgstr "Agent w chmurze"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Cloud computer"
-msgstr ""
+msgstr "Komputer w chmurze"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/thread/ask-block.tsx
@@ -3198,7 +3198,7 @@ msgstr "Klawiatura komputera"
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 msgid "Computer size"
-msgstr ""
+msgstr "Rozmiar komputera"
 
 #: apps/mobile/app/(settings)/models.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
@@ -5268,7 +5268,7 @@ msgstr "Domyślne z OpenClaw"
 
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 msgid "Default model"
-msgstr ""
+msgstr "Domyślny model"
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Default scope"
@@ -5662,11 +5662,11 @@ msgstr "Rozłącz własny serwer"
 
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 msgid "Disconnect this Space's memory provider?"
-msgstr ""
+msgstr "Rozłączyć dostawcę pamięci tej przestrzeni?"
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Disconnect your memory provider?"
-msgstr ""
+msgstr "Rozłączyć Twojego dostawcę pamięci?"
 
 #: apps/web/src/pages/model-settings/use-model-settings.ts
 msgid "Disconnected {disconnectName}."
@@ -6062,7 +6062,7 @@ msgstr "Co {n} godz. o :{minute}"
 
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Every bot in a space reads its notes and keeps them up to date."
-msgstr ""
+msgstr "Każdy bot w przestrzeni czyta jej notatki i dba o ich aktualność."
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/lib/routines/cron.ts
@@ -9232,19 +9232,19 @@ msgstr "Działania strony"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Page claim approved"
-msgstr ""
+msgstr "Zgłoszenie strony zatwierdzone"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Page claim awaiting email confirmation"
-msgstr ""
+msgstr "Zgłoszenie strony czeka na potwierdzenie e-mailem"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Page claim awaiting review"
-msgstr ""
+msgstr "Zgłoszenie strony czeka na weryfikację"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Page claim rejected"
-msgstr ""
+msgstr "Zgłoszenie strony odrzucone"
 
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Page link"
@@ -10048,7 +10048,7 @@ msgstr "Odrzuć {0}"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Reject claim"
-msgstr ""
+msgstr "Odrzuć zgłoszenie"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Rejected"
@@ -10613,7 +10613,7 @@ msgstr "Przejrzyj stronę"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Reviewer notes"
-msgstr ""
+msgstr "Uwagi recenzenta"
 
 #: apps/mobile/lib/bots/bot-template-copy.ts
 #: apps/web/src/components/bot-templates/bot-template-copy.ts
@@ -10758,7 +10758,7 @@ msgstr "Uruchomienia"
 #. placeholder {0}: descriptor.displayName
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Runs on your {0} account."
-msgstr ""
+msgstr "Działa na Twoim koncie {0}."
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Runs when this bot receives a verified message from this provider."
@@ -10790,7 +10790,7 @@ msgstr "Tak samo jak na koncie"
 #: apps/mobile/components/computers/computer-size-row.tsx
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 msgid "Same as yours"
-msgstr ""
+msgstr "Taki sam jak Twój"
 
 #: apps/web/src/pages/shell/host-computer-prompt.tsx
 msgid "Sandbox"
@@ -11254,7 +11254,7 @@ msgstr "Serwer"
 #: apps/web/src/pages/auth/AdminDefaultsPage.tsx
 #: apps/web/src/pages/auth/AdminPage.tsx
 msgid "Server defaults"
-msgstr ""
+msgstr "Domyślne ustawienia serwera"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 msgid "Server integrations"
@@ -11426,7 +11426,7 @@ msgstr "Udostępnione loginy"
 
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Shared notes"
-msgstr ""
+msgstr "Wspólne notatki"
 
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
@@ -11586,7 +11586,7 @@ msgstr "Zaloguj się do Rakazo"
 
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 msgid "Sign in to the desktop app on a computer to let your bots use it."
-msgstr ""
+msgstr "Zaloguj się w aplikacji komputerowej na komputerze, aby Twoje boty mogły z niego korzystać."
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Sign in with demo account"
@@ -11668,7 +11668,7 @@ msgstr "Strony, na których się zalogujesz, pozostaną zalogowane dla wszystkic
 
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 msgid "Size"
-msgstr ""
+msgstr "Rozmiar"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 msgid "sk-…"
