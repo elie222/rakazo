@@ -9,6 +9,7 @@ import {
   readBoundedJsonResponse,
 } from "@rakazo/core";
 import { z } from "zod";
+import { meetingRecordingNotice } from "../../../meetings/meeting-branding.js";
 
 const id = z.string().uuid();
 const date = z.iso.datetime({ offset: true }).transform((value) => new Date(value));
@@ -63,19 +64,21 @@ const MAX_DOWNLOAD_BYTES = 8 * 1024 * 1024;
 
 export function buildRecallBotConfig(input: MeetingJoinRequest) {
   const liveVoice = Boolean(input.mediaUrl && input.liveVoice);
-  const recordingNotice = "Rakazo is capturing audio to create a meeting transcript.";
-  const liveNotice =
-    " It also processes speech in real time with AI services and may reply aloud when addressed by name.";
+  const notice = meetingRecordingNotice(liveVoice);
   return {
     meeting_url: input.meetingUrl,
     bot_name: input.botName.slice(0, 100),
     metadata: { meetingSessionId: input.sessionId },
-    chat: {
-      on_bot_join: {
-        send_to: "everyone",
-        message: liveVoice ? recordingNotice + liveNotice : recordingNotice,
-      },
-    },
+    ...(notice
+      ? {
+          chat: {
+            on_bot_join: {
+              send_to: "everyone",
+              message: notice,
+            },
+          },
+        }
+      : {}),
     ...(input.mediaUrl
       ? {
           variant: { [input.platform]: "web_4_core" },

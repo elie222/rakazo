@@ -11,6 +11,7 @@ import {
   TRANSCRIPT_ID,
   webhookSecret,
 } from "../providers/meeting/recall/recall-meeting-emulator.test-support.js";
+import { meetingBotName, meetingRecordingNotice } from "./meeting-branding.js";
 import { parseMeetingUrl } from "./meeting-link.js";
 import { configuredMeetingMedia } from "./meeting-media-grant.js";
 import { configuredMeetingSpaces } from "./meeting-provider.js";
@@ -342,4 +343,30 @@ it.each([
   if (voice)
     expect(body).toMatchObject({ recording_config: { include_bot_in_recording: { audio: true } } });
   else expect(body).not.toHaveProperty("recording_config.include_bot_in_recording");
+});
+
+it("formats meeting bot names and recording notices from environment overrides", () => {
+  expect(meetingBotName("Assistant", {})).toBe("Assistant · Rakazo");
+  expect(meetingBotName("Assistant", { MEETING_BOT_NAME_SUFFIX: "" })).toBe("Assistant");
+  expect(meetingBotName("Assistant", { MEETING_BOT_NAME_SUFFIX: "Acme" })).toBe("Assistant · Acme");
+  expect(meetingBotName("Assistant", { MEETING_BOT_NAME_SUFFIX: " (Bot)" })).toBe(
+    "Assistant (Bot)",
+  );
+  const longName = "A".repeat(95);
+  const custom = meetingBotName(longName, { MEETING_BOT_NAME_SUFFIX: " · Acme Corp" });
+  expect(custom.length).toBe(100);
+  expect(custom.endsWith(" · Acme Corp")).toBe(true);
+
+  expect(meetingRecordingNotice(false, {})).toBe(
+    "Rakazo is capturing audio to create a meeting transcript.",
+  );
+  expect(
+    meetingRecordingNotice(false, { MEETING_RECORDING_NOTICE: "Acme is recording this call." }),
+  ).toBe("Acme is recording this call.");
+  expect(
+    meetingRecordingNotice(true, { MEETING_RECORDING_NOTICE: "Acme is recording this call." }),
+  ).toBe(
+    "Acme is recording this call. It also processes speech in real time with AI services and may reply aloud when addressed by name.",
+  );
+  expect(meetingRecordingNotice(false, { MEETING_RECORDING_NOTICE: "" })).toBe("");
 });
