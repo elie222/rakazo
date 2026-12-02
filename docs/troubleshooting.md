@@ -122,31 +122,6 @@ docker compose --env-file .env -f docker-compose.images.yml logs --since 24h wor
 - For a local or OpenAI-compatible server with a fixed token quota, set
   `RAKAZO_LOCAL_TOKENS_PER_MINUTE` so Rakazo paces calls under it. See [models](./self-host-models.md).
 
-## Computers fail to start: no address space for a network
-
-**What you see:** a bot's computer does not start, with “Docker has no address space left for
-another computer network”. Older versions show “all predefined address pools have been fully
-subnetted”.
-
-Each bot's computer gets its own Docker network so computers cannot reach each other, and a stopped
-computer gives its network back. Docker's default address pools hold about 31 networks for the
-whole host, so a host already running other Compose projects can run out. Count them with
-`docker network ls -q | wc -l`.
-
-1. Remove networks nothing uses: `docker network prune`. This removes every unused network on the
-   host, not only Rakazo's.
-2. To make room for more, give Docker smaller subnets in `/etc/docker/daemon.json`, then restart
-   Docker:
-
-   ```json
-   {
-     "default-address-pools": [{ "base": "10.200.0.0/16", "size": 24 }]
-   }
-   ```
-
-   This allows 256 networks. Pick a range your LAN and VPN do not use. Existing networks keep their
-   subnets; new ones use the pool.
-
 ## What to send when asking for help
 
 Include:

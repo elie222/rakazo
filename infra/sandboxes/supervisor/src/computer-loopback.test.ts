@@ -7,7 +7,6 @@ import { deferred } from "@rakazo/core/test-async";
 import type { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  ADDRESS_POOL_EXHAUSTED_MESSAGE,
   COMPUTER_IMAGE,
   computerBridgeNameFor,
   computerNetworkNameFor,
@@ -547,14 +546,30 @@ describe("provisioning network rollback", () => {
     };
     mocks.docker.listContainers.mockResolvedValue([{ Id: existing.id }]);
     mocks.docker.getContainer.mockReturnValue(existing);
-    mocks.docker.createNetwork.mockRejectedValue(
-      new Error("all predefined address pools have been fully subnetted"),
-    );
+    mocks.docker.createNetwork.mockRejectedValue(new Error("address pools exhausted"));
     const response = await provision();
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: ADDRESS_POOL_EXHAUSTED_MESSAGE });
+    expect(await response.json()).toEqual({ error: "address pools exhausted" });
     expect(existing.remove).not.toHaveBeenCalled();
     expect(mocks.docker.createContainer).not.toHaveBeenCalled();
+  });
+
+  it("picks the computer network's subnet itself once Docker's pools run out", async () => {
+    fixture();
+    mocks.docker.listNetworks.mockResolvedValue([
+      { IPAM: { Config: [{ Subnet: "10.213.0.0/26" }, { Subnet: "fd00::/64" }] } },
+      { IPAM: { Config: [{ Subnet: "10.213.0.64/26" }] } },
+    ]);
+    mocks.docker.createNetwork
+      .mockRejectedValueOnce(new Error("all predefined address pools have been fully subnetted"))
+      .mockRejectedValueOnce(new Error("invalid pool request: Pool overlaps with other one"))
+      .mockResolvedValueOnce({});
+    const response = await provision();
+    expect(response.status).toBe(200);
+    const subnets = mocks.docker.createNetwork.mock.calls.map(
+      ([options]) => options.IPAM?.Config?.[0]?.Subnet,
+    );
+    expect(subnets).toEqual([undefined, "10.213.0.128/26", "10.213.0.128/26"]);
   });
 
   it("starts the computer on an IPv4-only network when the daemon cannot do IPv6", async () => {
