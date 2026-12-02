@@ -607,13 +607,13 @@ export function mcpRoutes(ctx: RouterContext) {
         ),
         test: authed.mcp.servers.test.handler(async ({ context, input }) => {
           const { actor } = context;
-          const initialViewer = await mcpViewer(deps.prisma, actor);
-          // A check writes the server's shared health, so it is for whoever can change the server.
-          const initialScope = {
+          const scopeFor = (organizationId: string | null) => ({
             id: input.id,
-            ...personalOrManagedOrganizationItemIn(actor, initialViewer.managedOrganizationId),
-          };
-          const server = await deps.prisma.mcpServer.findFirst({ where: initialScope });
+            ...personalOrManagedOrganizationItemIn(actor, organizationId),
+          });
+          const server = await deps.prisma.mcpServer.findFirst({
+            where: scopeFor(await managedOrganizationId(deps.prisma, actor)),
+          });
           if (!server) throw new IsolationError();
           const oauth = await mcpOAuth.summaryFor(server, actor);
           let healthUpdate: McpServerHealthUpdate;
@@ -627,54 +627,32 @@ export function mcpRoutes(ctx: RouterContext) {
           } else {
             healthUpdate = await probeMcpServer(server, actor, { recordHealth: false });
           }
-          // Re-check management access before persisting health or returning the row, because an
-          // organization admin may have been demoted while the probe ran. Write with the throwing
-          // helper inside the transaction so a DB error rolls back cleanly instead of aborting the
-          // subsequent read, then fall back to a fresh authorized read.
-          const readFresh = async () => {
-            const currentViewer = await mcpViewer(deps.prisma, actor);
-            const currentScope = {
-              id: input.id,
-              ...personalOrManagedOrganizationItemIn(actor, currentViewer.managedOrganizationId),
-            };
-            const row = await deps.prisma.mcpServer.findFirst({ where: currentScope });
-            if (!row) throw new IsolationError();
-            return { fresh: row, viewer: currentViewer };
-          };
-          let result: Awaited<ReturnType<typeof readFresh>>;
-          try {
-            result = await deps.prisma.$transaction(async (tx) => {
-              const managedOrganization = server.organizationId
+          // Management access may have changed during the probe. Hold it through the write.
+          const finish = (update?: McpServerHealthUpdate) =>
+            deps.prisma.$transaction(async (tx) => {
+              const organizationId = server.organizationId
                 ? await lockManagedOrganization(tx, actor)
-                : await managedOrganizationId(tx, actor);
-              const currentViewer = {
-                spaceId: actor.spaceId,
-                managedOrganizationId: managedOrganization,
-              };
-              const currentScope = {
-                id: input.id,
-                ...personalOrManagedOrganizationItemIn(actor, currentViewer.managedOrganizationId),
-              };
-              const authorized = await tx.mcpServer.findFirst({
-                where: currentScope,
-                select: { id: true, revision: true },
-              });
-              if (!authorized) throw new IsolationError();
-              if (authorized.revision === server.revision) {
-                await writeMcpServerHealth(tx, server.id, healthUpdate, server.revision);
+                : null;
+              const scope = scopeFor(organizationId);
+              if (update) {
+                await writeMcpServerHealth(tx, { ...scope, revision: server.revision }, update);
               }
-              const row = await tx.mcpServer.findFirst({ where: currentScope });
+              const row = await tx.mcpServer.findFirst({ where: scope });
               if (!row) throw new IsolationError();
-              return { fresh: row, viewer: currentViewer };
+              return mcpServerDto(row, oauth, {
+                spaceId: actor.spaceId,
+                managedOrganizationId: organizationId,
+              });
             });
+          try {
+            return await finish(healthUpdate);
           } catch (error) {
             if (error instanceof IsolationError) throw error;
             getLogger().error("mcp server health write failed", error, {
               "mcp.server.id": server.id,
             });
-            result = await readFresh();
+            return finish();
           }
-          return mcpServerDto(result.fresh, oauth, result.viewer);
         }),
         agents: authed.mcp.servers.agents.handler(async ({ context, input }) => {
           const owner = { spaceId: context.actor.spaceId, userId: context.actor.userId };
