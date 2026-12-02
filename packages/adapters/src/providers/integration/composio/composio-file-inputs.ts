@@ -24,6 +24,7 @@ export type ComposioFileClient = {
 };
 
 const FILE_INPUT = "file_uploadable";
+const SCHEMA_RESULT_TOOLS = new Set(["COMPOSIO_SEARCH_TOOLS", "COMPOSIO_GET_TOOL_SCHEMAS"]);
 const SCHEMA_VARIANTS = ["anyOf", "oneOf", "allOf"] as const;
 const SCHEMA_CACHE_LIMIT = 500;
 
@@ -36,6 +37,20 @@ function hasFileInput(schema: unknown): boolean {
   if (!isObject(schema)) return false;
   if (schema[FILE_INPUT] === true) return true;
   return Object.values(schema).some(hasFileInput);
+}
+
+/** The session's own tools, which search for and run app tools, have no file inputs. */
+export function isComposioSessionTool(tool: string): boolean {
+  return tool.startsWith("COMPOSIO_");
+}
+
+/** Session tools whose results carry app tool schemas for the model to read. */
+export function returnsToolSchemas(tool: string): boolean {
+  return SCHEMA_RESULT_TOOLS.has(tool);
+}
+
+function isTextSchema(schema: unknown): boolean {
+  return isObject(schema) && schema.type === "string" && !hasFileInput(schema);
 }
 
 /** Shows each file input in a tool schema as a path on the bot's computer. */
@@ -59,6 +74,8 @@ async function withUploadedFiles(
   for (const key of SCHEMA_VARIANTS) {
     const variants = schema[key];
     if (!Array.isArray(variants)) continue;
+    // A string a plain text alternative also accepts stays text.
+    if (key !== "allOf" && typeof next === "string" && variants.some(isTextSchema)) continue;
     for (const variant of variants) {
       if (hasFileInput(variant)) next = await withUploadedFiles(variant, next, upload);
     }
@@ -104,7 +121,7 @@ export function composioFileInputs(sdk: () => Promise<ComposioFileClient>) {
 
   async function prepareTool(slug: string, args: Schema, context: AdapterContext) {
     const read = context.readComputerFile;
-    if (!read || slug.startsWith("COMPOSIO_")) return args;
+    if (!read || isComposioSessionTool(slug)) return args;
     const tool = await fileInputTool(slug, context.signal);
     if (!tool) return args;
     const { files } = await sdk();

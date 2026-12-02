@@ -293,10 +293,11 @@ const CONNECTOR_FILE_MAX_BYTES = 50 * 1024 * 1024;
 export function connectorFileReader(ctx: RunContext, call: ToolCall) {
   return async (filePath: string): Promise<ComputerFile> => {
     const { deps, bot, context } = ctx;
+    const computer = await ctx.computer.get("tool", call.name);
     let content: Uint8Array;
     try {
       content = await deps.sandbox.readFile(
-        await ctx.computer.get("tool", call.name),
+        computer,
         resolveBotWorkspacePath(ctx.computer.mode, bot.id, filePath),
         context,
         { maxBytes: CONNECTOR_FILE_MAX_BYTES },

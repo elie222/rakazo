@@ -40,7 +40,11 @@ import {
   staleAccountIds,
   withSharedAccessHint,
 } from "./composio-errors.js";
-import { composioFileInputs, withComputerFileInputs } from "./composio-file-inputs.js";
+import {
+  composioFileInputs,
+  returnsToolSchemas,
+  withComputerFileInputs,
+} from "./composio-file-inputs.js";
 import { asConnectorTools } from "./composio-tool-mapping.js";
 
 export type { PluginConnectionRow } from "./composio-connection-state.js";
@@ -695,10 +699,14 @@ export class ComposioConnector implements ComposioProvider {
         };
         return;
       }
+      // Every file uploads before any call runs, so a bad path fails the batch without side effects.
+      for (const item of planned) {
+        item.args = await this.prepareFileInputs(item.tool, item.args, context);
+      }
       for (const item of planned) {
         const result = await session.execute(
           item.tool,
-          await this.prepareFileInputs(item.tool, item.args, context),
+          item.args,
           item.account && item.pinCount > 1 ? { account: item.account } : undefined,
         );
         // A failed or hook-blocked call can come back with an empty error.
@@ -726,7 +734,11 @@ export class ComposioConnector implements ComposioProvider {
       yield {
         type: "result",
         data: {
-          data: sanitizePayload(withComputerFileInputs(result.data)),
+          data: sanitizePayload(
+            planned.every(({ tool }) => returnsToolSchemas(tool))
+              ? withComputerFileInputs(result.data)
+              : result.data,
+          ),
           logId,
           ...(logIds.length > 1 ? { logIds: logIds.slice(1).map((id) => ({ logId: id })) } : {}),
         },

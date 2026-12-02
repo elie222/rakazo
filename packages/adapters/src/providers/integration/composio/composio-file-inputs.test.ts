@@ -10,7 +10,7 @@ const fileInput = {
   properties: { name: { type: "string" }, mimetype: { type: "string" }, s3key: { type: "string" } },
 };
 
-const uploadTool = {
+const uploadTool: { toolkit: { slug: string }; inputParameters: Record<string, unknown> } = {
   toolkit: { slug: "drive" },
   inputParameters: {
     type: "object",
@@ -87,6 +87,23 @@ describe("composio file inputs", () => {
     const prepared = await prepare("DRIVE_UPLOAD", { file: held }, context(vi.fn()));
 
     expect(prepared).toEqual({ file: held });
+    expect(sdk.files.upload).not.toHaveBeenCalled();
+  });
+
+  it("leaves a string as text when a plain text alternative accepts it", async () => {
+    const sdk = client();
+    sdk.tools.getRawComposioToolBySlug.mockResolvedValue({
+      toolkit: { slug: "drive" },
+      inputParameters: {
+        type: "object",
+        properties: { content: { anyOf: [{ type: "string" }, fileInput] } },
+      },
+    });
+    const prepare = composioFileInputs(async () => sdk);
+
+    const prepared = await prepare("DRIVE_WRITE", { content: "notes.txt" }, context(vi.fn()));
+
+    expect(prepared).toEqual({ content: "notes.txt" });
     expect(sdk.files.upload).not.toHaveBeenCalled();
   });
 
