@@ -1034,4 +1034,30 @@ postgres("history retrieval (PostgreSQL)", () => {
       }),
     ).toEqual(missing);
   });
+
+  it("stops a direct read when the run's viewer loses the bot", async () => {
+    await pool.query(`
+      INSERT INTO bots (id, "spaceId", "userId", "archivedAt", access)
+      VALUES ('viewer-bot', 'synthetic-space', 'another-user', NULL, 'selected');
+      INSERT INTO threads (id, "spaceId", "userId", "botId")
+      VALUES ('viewer-thread', 'synthetic-space', 'another-user', 'viewer-bot');
+      INSERT INTO messages (id, "threadId", seq, role, "createdAt", blocks)
+      VALUES ('viewer-message', 'viewer-thread', 1, 'user', now(),
+        '[{"kind":"text","text":"private note"}]'::jsonb);
+    `);
+    const privateScope = { ...scope, threadId: "viewer-thread", botId: "viewer-bot" };
+    expect(
+      (await readHistory(prisma, privateScope, { messageId: "viewer-message" })).messages,
+    ).toEqual([]);
+    await pool.query(
+      `INSERT INTO bot_members ("botId", "userId") VALUES ('viewer-bot', 'synthetic-user')`,
+    );
+    expect(
+      (await readHistory(prisma, privateScope, { messageId: "viewer-message" })).messages,
+    ).toHaveLength(1);
+    await pool.query(`DELETE FROM bot_members WHERE "botId" = 'viewer-bot'`);
+    expect(
+      (await readHistory(prisma, privateScope, { messageId: "viewer-message" })).messages,
+    ).toEqual([]);
+  });
 });

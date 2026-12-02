@@ -1,7 +1,14 @@
 import type { Actor, BotShareMode, BotSharing, SetBotSharingInput } from "@rakazo/contracts";
+import { MessageBlock, ToolHistorySchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { IsolationError, Prisma, visibleBotsWhere } from "@rakazo/db";
+import {
+  IsolationError,
+  Prisma,
+  readJsonColumn,
+  readMessageBlocks,
+  visibleBotsWhere,
+} from "@rakazo/db";
 
 const SELECTED: BotShareMode = "selected";
 
@@ -119,6 +126,14 @@ const SHARING_WIDEN_REFUSAL =
 const SHARING_HISTORY_REFUSAL =
   "This bot has read another chat or ticket, so widening it could show their private work. Keep it with the same people or start a new bot.";
 
+const SHARING_UNCHECKED_REFUSAL =
+  "This bot's history is too large or unreadable to check, so it cannot be opened to more people. Keep it with the same people or start a new bot.";
+
+/** Cap a widening check; refusing is safer than scanning an unbounded chat while sharing changes. */
+const MAX_CONTENT_ROWS = 1_000;
+/** A delivery can commit just as the pre-lock scan reads, so recheck a short overlap under the lock. */
+const CONTENT_RECHECK_OVERLAP_MS = 5 * 60_000;
+
 /** Tools whose kept calls may have put another chat's or bot's work in this one. */
 const CROSS_CHAT_READ_TOOLS = new Set([
   "search_history",
@@ -126,6 +141,14 @@ const CROSS_CHAT_READ_TOOLS = new Set([
   "board_tickets",
   "ticket_get",
 ]);
+
+type ContentRange = { since?: Date; until?: Date };
+type BotContent = {
+  sourceIds: string[];
+  readOtherChats: boolean;
+  unreadable: boolean;
+};
+type ContentReader = Pick<Prisma.TransactionClient, "$queryRaw" | "message">;
 
 function callArguments(raw: string | undefined): Record<string, unknown> | null {
   if (!raw) return {};
@@ -168,62 +191,112 @@ function stepReadsOtherChat(step: unknown, botId: string): boolean {
   return false;
 }
 
-async function hasReadOtherChats(tx: Prisma.TransactionClient, botId: string): Promise<boolean> {
-  const messages = await tx.message.findMany({
-    where: { thread: { botId }, toolHistory: { not: null } },
-    select: { toolHistory: true },
-  });
+/**
+ * What this bot holds from other chats: bot messages (read through the client, because sealed
+ * blocks keep only `kind`), work filed by other bots' runs, and tickets.
+ */
+async function loadBotContent(
+  reader: ContentReader,
+  botId: string,
+  range: ContentRange = {},
+): Promise<BotContent> {
+  const messageSince = range.since ? Prisma.sql`AND m."createdAt" >= ${range.since}` : Prisma.empty;
+  const messageUntil = range.until ? Prisma.sql`AND m."createdAt" < ${range.until}` : Prisma.empty;
+  const artifactSince = range.since
+    ? Prisma.sql`AND a."createdAt" >= ${range.since}`
+    : Prisma.empty;
+  const artifactUntil = range.until ? Prisma.sql`AND a."createdAt" < ${range.until}` : Prisma.empty;
+  const commentSince = range.since ? Prisma.sql`AND c."createdAt" >= ${range.since}` : Prisma.empty;
+  const commentUntil = range.until ? Prisma.sql`AND c."createdAt" < ${range.until}` : Prisma.empty;
+  const ticketSince = range.since ? Prisma.sql`AND t."createdAt" >= ${range.since}` : Prisma.empty;
+  const ticketUntil = range.until ? Prisma.sql`AND t."createdAt" < ${range.until}` : Prisma.empty;
+  const [rows, messages] = await Promise.all([
+    reader.$queryRaw<Array<{ botId: string | null }>>(Prisma.sql`
+      SELECT DISTINCT r."botId" AS "botId"
+      FROM artifacts a
+      JOIN runs r ON r.id = a."runId"
+      WHERE a."botId" = ${botId} AND r."botId" <> ${botId}
+      ${artifactSince} ${artifactUntil}
+      UNION
+      SELECT DISTINCT r."botId" AS "botId"
+      FROM messages m
+      JOIN threads t ON t.id = m."threadId"
+      JOIN runs r ON r.id = m."runId"
+      WHERE t."botId" = ${botId} AND r."botId" <> ${botId}
+      ${messageSince} ${messageUntil}
+      UNION
+      SELECT DISTINCT c."authorBotId" AS "botId"
+      FROM ticket_comments c
+      JOIN tickets t ON t.id = c."ticketId"
+      WHERE t."assigneeBotId" = ${botId} AND c."authorBotId" IS NOT NULL
+      ${commentSince} ${commentUntil}
+      UNION
+      SELECT DISTINCT t."createdByBotId" AS "botId"
+      FROM tickets t
+      WHERE t."assigneeBotId" = ${botId} AND t."createdByBotId" IS NOT NULL
+      ${ticketSince} ${ticketUntil}
+      LIMIT ${MAX_CONTENT_ROWS + 1}
+    `),
+    reader.message.findMany({
+      where: {
+        thread: { botId },
+        ...(range.since || range.until
+          ? {
+              createdAt: {
+                ...(range.since ? { gte: range.since } : {}),
+                ...(range.until ? { lt: range.until } : {}),
+              },
+            }
+          : {}),
+        OR: [
+          { blocks: { array_contains: [{ kind: "bot_message_received" }] } },
+          { toolHistory: { not: null } },
+        ],
+      },
+      select: { id: true, blocks: true, toolHistory: true },
+      take: MAX_CONTENT_ROWS + 1,
+    }),
+  ]);
+  const sourceIds = new Set(
+    rows.map((row) => row.botId).filter((id): id is string => Boolean(id) && id !== botId),
+  );
+  let readOtherChats = false;
+  let unreadable = rows.length > MAX_CONTENT_ROWS || messages.length > MAX_CONTENT_ROWS;
   for (const message of messages) {
+    const { blocks, intact } = readMessageBlocks(message);
+    if (!intact) unreadable = true;
+    for (const block of blocks) {
+      if (block.kind !== "bot_message_received") continue;
+      const parsed = MessageBlock.safeParse(block);
+      if (!parsed.success || parsed.data.kind !== "bot_message_received") {
+        unreadable = true;
+        continue;
+      }
+      if (parsed.data.fromBotId !== botId) sourceIds.add(parsed.data.fromBotId);
+    }
     if (!message.toolHistory) continue;
-    let parsed: { steps?: unknown };
     try {
-      parsed = JSON.parse(message.toolHistory) as { steps?: unknown };
+      const history = readJsonColumn(
+        ToolHistorySchema,
+        message.toolHistory,
+        { table: "messages", column: "toolHistory", id: message.id },
+        "reject",
+      );
+      if (history.steps.some((step) => stepReadsOtherChat(step, botId))) readOtherChats = true;
     } catch {
       // An unreadable kept history cannot prove the bot stayed in its own chat.
-      return true;
+      unreadable = true;
     }
-    if (!Array.isArray(parsed.steps)) continue;
-    if (parsed.steps.some((step) => stepReadsOtherChat(step, botId))) return true;
   }
-  return false;
+  return { sourceIds: [...sourceIds], readOtherChats, unreadable };
 }
 
-/** Bot-to-bot messages, files and tickets already filed on this bot. */
-async function contributingBotIds(tx: Prisma.TransactionClient, botId: string): Promise<string[]> {
-  const rows = await tx.$queryRaw<Array<{ botId: string | null }>>(Prisma.sql`
-    SELECT DISTINCT elem->>'fromBotId' AS "botId"
-    FROM messages m
-    JOIN threads t ON t.id = m."threadId"
-    CROSS JOIN LATERAL jsonb_array_elements(m.blocks) elem
-    WHERE t."botId" = ${botId}
-      AND elem ? 'fromBotId'
-      AND elem->>'fromBotId' IS NOT NULL
-    UNION
-    SELECT DISTINCT r."botId" AS "botId"
-    FROM artifacts a
-    JOIN runs r ON r.id = a."runId"
-    WHERE a."botId" = ${botId} AND r."botId" <> ${botId}
-    UNION
-    SELECT DISTINCT r."botId" AS "botId"
-    FROM messages m
-    JOIN threads t ON t.id = m."threadId"
-    JOIN runs r ON r.id = m."runId"
-    WHERE t."botId" = ${botId} AND r."botId" <> ${botId}
-    UNION
-    SELECT DISTINCT c."authorBotId" AS "botId"
-    FROM ticket_comments c
-    JOIN tickets t ON t.id = c."ticketId"
-    WHERE t."assigneeBotId" = ${botId} AND c."authorBotId" IS NOT NULL
-    UNION
-    SELECT DISTINCT t."createdByBotId" AS "botId"
-    FROM tickets t
-    WHERE t."assigneeBotId" = ${botId} AND t."createdByBotId" IS NOT NULL
-  `);
-  return [
-    ...new Set(
-      rows.map((row) => row.botId).filter((id): id is string => Boolean(id) && id !== botId),
-    ),
-  ];
+function combineContent(first: BotContent | undefined, second: BotContent | undefined): BotContent {
+  return {
+    sourceIds: [...new Set([...(first?.sourceIds ?? []), ...(second?.sourceIds ?? [])])],
+    readOtherChats: Boolean(first?.readOtherChats || second?.readOtherChats),
+    unreadable: Boolean(first?.unreadable || second?.unreadable),
+  };
 }
 
 /**
@@ -236,13 +309,20 @@ async function assertWideningKeepsBotContent(
   bot: SharingBot,
   actor: Actor,
   actorIsOwner: boolean,
+  checked?: BotContent,
+  checkedAt?: Date,
 ) {
+  const recent = checkedAt
+    ? await loadBotContent(tx, bot.id, {
+        since: new Date(checkedAt.getTime() - CONTENT_RECHECK_OVERLAP_MS),
+      })
+    : undefined;
+  const content = checked ? combineContent(checked, recent) : await loadBotContent(tx, bot.id);
+  if (content.unreadable) throw new ClientError("CONFLICT", SHARING_UNCHECKED_REFUSAL);
   // History and ticket reads are not bot-to-bot messages, so their source bot is not on the row.
   // A read of another chat cannot be narrowed later, so this bot must stay with the same people.
-  if (await hasReadOtherChats(tx, bot.id)) {
-    throw new ClientError("CONFLICT", SHARING_HISTORY_REFUSAL);
-  }
-  const sourceIds = (await contributingBotIds(tx, bot.id)).sort();
+  if (content.readOtherChats) throw new ClientError("CONFLICT", SHARING_HISTORY_REFUSAL);
+  const sourceIds = content.sourceIds.sort();
   for (const sourceId of sourceIds)
     await tx.$queryRaw`SELECT id FROM bots WHERE id = ${sourceId} FOR NO KEY UPDATE`;
   if (!sourceIds.length) return;
@@ -286,6 +366,22 @@ export async function setBotSharing(
     );
   }
   const memberIds = [...new Set(input.memberIds)];
+  const initialMembers =
+    input.mode === SELECTED
+      ? await prisma.botMember.findMany({
+          where: { botId: bot.id },
+          select: { userId: true },
+        })
+      : [];
+  const likelyWidening =
+    input.mode === "space"
+      ? bot.access !== "space"
+      : bot.access === SELECTED &&
+        memberIds.some((userId) => !initialMembers.some((member) => member.userId === userId));
+  const checkedAt = new Date();
+  // Read the bot's content before taking its row lock, so delivery and ticket handoffs do not wait
+  // behind a long history. The transaction rechecks only the short overlap after this scan.
+  const checkedContent = likelyWidening ? await loadBotContent(prisma, bot.id) : undefined;
 
   await prisma.$transaction(async (tx) => {
     // Serialise with bot-to-bot delivery and ticket handoffs, which hold this row while they check
@@ -340,7 +436,15 @@ export async function setBotSharing(
         ? current.access !== "space"
         : current.access === "selected" &&
           memberIds.some((userId) => !currentMembers.some((member) => member.userId === userId));
-    if (widening) await assertWideningKeepsBotContent(tx, current, actor, actorIsOwner);
+    if (widening)
+      await assertWideningKeepsBotContent(
+        tx,
+        current,
+        actor,
+        actorIsOwner,
+        checkedContent,
+        checkedAt,
+      );
 
     await tx.bot.update({
       where: { id: current.id },

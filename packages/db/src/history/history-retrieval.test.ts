@@ -238,7 +238,7 @@ describe("local history retrieval", () => {
     expect(mock.run.findMany).not.toHaveBeenCalled();
     expect(mock.artifact.findMany).not.toHaveBeenCalled();
     expect(sql(mock).sql).toContain('t."spaceId" =');
-    expect(sql(mock).sql).not.toContain('"userId" =');
+    expect(sql(mock).sql).toContain('b."userId" =');
     expect(sql(mock).sql).toContain('t."botId" =');
   });
   it("reuses originals without inference and invalidates snapshots when content changes", async () => {
