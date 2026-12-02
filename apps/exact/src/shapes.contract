@@ -92,3 +92,16 @@ shape BotModel
   defaultThinking: string
   savedThinking: string
   levels: Choice[]
+
+// An invite sent or a link made. `url` is the link to share, "" when none was made; `emailed`
+// says the server sent it to the address given.
+shape InviteSent
+  error: string
+  url: string
+  emailed: bool
+
+// Leaving or deleting a Space or an organization. `spaceId` is the Space the server moved this
+// person to.
+shape SpaceGone
+  error: string
+  spaceId: string

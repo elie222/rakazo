@@ -12,7 +12,7 @@
 //   signup-policy.js  whether a sign-up of `@rakazo/core` waits for the person to confirm their email, with signup-policy.d.ts
 //   chat-snooze.js   when a snoozed chat wakes and the snooze presets of `@rakazo/core`, with chat-snooze.d.ts
 //   bot-sections.js  how `@rakazo/core` groups a chat list into pinned chats and sections, with bot-sections.d.ts
-//   organizations.js who may share with an organization, from `@rakazo/core`
+//   organizations.js who may manage an organization, and who an address typed into a Space's invite is, from `@rakazo/core`
 //   action-approval.js the approval rule labels, choices and effects of `@rakazo/core`, with action-approval.d.ts
 //   spending.js      how `@rakazo/core` reads and shows a spending limit's amount, with spending.d.ts
 //   search.js        how `@rakazo/core` keys, dedupes and previews Space search results, with search.d.ts

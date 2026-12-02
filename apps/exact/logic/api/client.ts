@@ -73,6 +73,17 @@ export async function reply(work: () => Promise<void>): Promise<Reply> {
   }
 }
 
+/** Sends an invite, answering with its link (and whether it was emailed) or why it failed. */
+export async function invited(
+  work: () => Promise<{ url: string; emailed: boolean }>,
+): Promise<Reply & { url: string; emailed: boolean }> {
+  let sent = { url: "", emailed: false };
+  const { error } = await reply(async () => {
+    sent = await work();
+  });
+  return { error, ...sent };
+}
+
 type RequestOptions = {
   base?: string;
   token?: string | null;

@@ -65,7 +65,7 @@ component SkillEditor
   derive loaded = skill.content != ""
   derive content = edited ? draft : skill.content
   derive busy = pending(wrote) or pending(removed)
-  derive canSave = loaded and not skill.readOnly and content.trim() != "" and content != skill.content and not busy
+  derive canSave = loaded and not skill.readOnly and content.trim() != "" and (skillId == "" or content != skill.content) and not busy
   derive saveError = match wrote { case some(r) => r.error, case none => "" }
   derive removeError = match removed { case some(r) => r.error, case none => "" }
   derive dirty = edited and draft != skill.content

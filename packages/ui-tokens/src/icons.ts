@@ -26,6 +26,8 @@ export const iconRoles = {
   history: { lucide: "history", sf: "clock.arrow.circlepath", exact: "history" },
   memory: { lucide: "brain", sf: "brain", exact: "bookmark" },
   message: { lucide: "message-square", sf: "message", exact: "messages" },
+  /** No Exact symbol draws a building, so Exact shows its people. */
+  organization: { lucide: "building-2", sf: "building.2", exact: "people" },
   more: { lucide: "ellipsis", sf: "ellipsis", exact: "more" },
   next: { lucide: "chevron-down", sf: "chevron.down" },
   people: { lucide: "users", sf: "person.2", exact: "people" },
@@ -44,6 +46,7 @@ export const iconRoles = {
   send: { lucide: "arrow-up", sf: "arrow.up", exact: "send" },
   server: { lucide: "globe", sf: "globe", exact: "globe" },
   share: { lucide: "share", sf: "square.and.arrow.up", exact: "share" },
+  spaces: { lucide: "layers", sf: "square.3.layers.3d", exact: "layers" },
   skill: { lucide: "scroll-text", sf: "scroll", exact: "book" },
   sparkles: { lucide: "sparkles", sf: "sparkles", exact: "sparkles" },
   stop: { lucide: "square", sf: "stop.fill", exact: "stop" },
