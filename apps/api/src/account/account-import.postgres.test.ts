@@ -292,6 +292,7 @@ function sourceRecords(): AccountExportRecord[] {
       priority: null,
       assigneeBotId: "src-bot-child",
       createdByBotId: null,
+      createdByBotIdSnapshot: "src-deleted-bot",
       createdByExporter: true,
       createdAt: at,
       updatedAt: at,
@@ -302,6 +303,7 @@ function sourceRecords(): AccountExportRecord[] {
       id: "src-comment",
       ticketId: "src-ticket",
       authorBotId: null,
+      authorBotIdSnapshot: "src-deleted-author",
       authoredByExporter: true,
       body: "On it",
       createdAt: at,
@@ -575,8 +577,13 @@ describePostgres("account import (PostgreSQL)", () => {
     expect(board.tickets[0]).toMatchObject({
       assigneeBotId: child.id,
       createdByUserId: userId,
+      createdByBotIdSnapshot: "src-deleted-bot",
     });
-    expect(board.tickets[0]!.comments[0]).toMatchObject({ authorUserId: userId, body: "On it" });
+    expect(board.tickets[0]!.comments[0]).toMatchObject({
+      authorUserId: userId,
+      authorBotIdSnapshot: "src-deleted-author",
+      body: "On it",
+    });
   });
 
   it("imports the same archive twice as two independent copies", async () => {

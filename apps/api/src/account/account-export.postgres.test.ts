@@ -312,6 +312,16 @@ describePostgres("account export (PostgreSQL)", () => {
       });
       for (const spaceId of [ownedSpace, sharedSpace]) {
         const board = await prisma.board.create({ data: { spaceId, name: `Board ${spaceId}` } });
+        const goneBot = `gone-${suffix}-${spaceId}`;
+        await prisma.botDeletion.create({
+          data: {
+            id: goneBot,
+            spaceId,
+            name: "Gone",
+            deletedByUserId: exporter,
+            memoriesPreserved: true,
+          },
+        });
         const ticket = await prisma.ticket.create({
           data: {
             boardId: board.id,
@@ -319,11 +329,18 @@ describePostgres("account export (PostgreSQL)", () => {
             number: 1,
             title: `Ticket in ${spaceId}`,
             assigneeBotId: spaceId === ownedSpace ? `mine-${suffix}` : `theirs-${suffix}`,
+            createdByBotIdSnapshot: goneBot,
             createdByUserId: spaceId === ownedSpace ? exporter : other,
           },
         });
         await prisma.ticketComment.create({
-          data: { ticketId: ticket.id, spaceId, authorUserId: exporter, body: "Looks good" },
+          data: {
+            ticketId: ticket.id,
+            spaceId,
+            authorBotIdSnapshot: goneBot,
+            authorUserId: exporter,
+            body: "Looks good",
+          },
         });
       }
     }),
@@ -438,6 +455,7 @@ describePostgres("account export (PostgreSQL)", () => {
     expect(owns("artifact").map((artifact) => artifact.version)).toEqual([1, 2]);
     expect(owns("ticket")[0]).toMatchObject({
       assigneeBotId: `mine-${suffix}`,
+      createdByBotIdSnapshot: `gone-${suffix}-${ownedSpace}`,
       createdByExporter: true,
     });
     for (const artifact of owns("artifact"))

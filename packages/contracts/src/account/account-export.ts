@@ -246,6 +246,8 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     /** Null when the bot is someone else's, so it is not in the export. */
     assigneeBotId: Id.nullable(),
     createdByBotId: Id.nullable(),
+    /** Kept after its bot is deleted; a restore must still know where the ticket came from. */
+    createdByBotIdSnapshot: Id.nullable().optional(),
     createdByExporter: z.boolean(),
     createdAt: IsoDate,
     updatedAt: IsoDate,
@@ -256,6 +258,8 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     id: Id,
     ticketId: Id,
     authorBotId: Id.nullable(),
+    /** Kept after its bot is deleted; a restore must still know who wrote the comment. */
+    authorBotIdSnapshot: Id.nullable().optional(),
     authoredByExporter: z.boolean(),
     body: z.string(),
     createdAt: IsoDate,

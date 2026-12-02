@@ -542,6 +542,15 @@ async function* spaceRecords(
     };
 
   if (!owner) return;
+  const deletedBotIds = new Set(
+    (await prisma.botDeletion.findMany({ where: { spaceId }, select: { id: true } })).map(
+      (bot) => bot.id,
+    ),
+  );
+  // A deleted bot is no longer a row, but its id in a snapshot still names the source whose
+  // creator must agree before the ticket's new owner is widened.
+  const knownBot = (id: string | null) =>
+    id && (botIds.has(id) || deletedBotIds.has(id)) ? id : null;
   const board = await prisma.board.findUnique({ where: { spaceId } });
   if (!board) return;
   yield { type: "board", id: board.id, name: board.name, ticketPrefix: board.ticketPrefix };
@@ -562,6 +571,7 @@ async function* spaceRecords(
         priority: ticket.priority,
         assigneeBotId: ownBot(ticket.assigneeBotId),
         createdByBotId: ownBot(ticket.createdByBotId),
+        createdByBotIdSnapshot: knownBot(ticket.createdByBotIdSnapshot),
         createdByExporter: ticket.createdByUserId === userId,
         createdAt: iso(ticket.createdAt),
         updatedAt: iso(ticket.updatedAt),
@@ -590,6 +600,7 @@ async function* spaceRecords(
             id: comment.id,
             ticketId: ticket.id,
             authorBotId: ownBot(comment.authorBotId),
+            authorBotIdSnapshot: knownBot(comment.authorBotIdSnapshot),
             authoredByExporter: comment.authorUserId === userId,
             body: comment.body,
             createdAt: iso(comment.createdAt),

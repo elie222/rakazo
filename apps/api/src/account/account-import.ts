@@ -362,6 +362,11 @@ class SpaceImport {
     return id === null ? null : (this.ids.get(id) ?? null);
   }
 
+  /** Provenance may name a bot deleted before export, so keep it when it cannot be remapped. */
+  snapshot(id: string | null): string | null {
+    return id === null ? null : (this.ids.get(id) ?? id);
+  }
+
   context(botId?: string): AdapterContext {
     return {
       operationId: "account-import",
@@ -865,7 +870,9 @@ class AccountImporter implements ArchiveSink {
             priority: record.priority,
             assigneeBotId: space.optional(record.assigneeBotId),
             createdByBotId: space.optional(record.createdByBotId),
-            createdByBotIdSnapshot: space.optional(record.createdByBotId),
+            createdByBotIdSnapshot: space.snapshot(
+              record.createdByBotIdSnapshot ?? record.createdByBotId,
+            ),
             createdByUserId: record.createdByExporter ? userId : null,
             createdAt: new Date(record.createdAt),
             updatedAt: new Date(record.updatedAt),
@@ -882,7 +889,7 @@ class AccountImporter implements ArchiveSink {
             ticketId,
             spaceId,
             authorBotId: space.optional(record.authorBotId),
-            authorBotIdSnapshot: space.optional(record.authorBotId),
+            authorBotIdSnapshot: space.snapshot(record.authorBotIdSnapshot ?? record.authorBotId),
             authorUserId: record.authoredByExporter ? userId : null,
             body: record.body,
             createdAt: new Date(record.createdAt),
