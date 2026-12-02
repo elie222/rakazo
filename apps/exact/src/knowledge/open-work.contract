@@ -34,7 +34,7 @@ component OpenWorkSection
   action showAll
     all = true
   view
-    if work.items.length > 0 or adding
+    if work.items.length > 0 or work.more or adding
       column gap=8 testId="bot-open-work"
         row align-items="center" gap=8 margin="0 16px" min-height="control.sm"
           text "Open work" font-size="1rem" font-weight=500 flex=1
