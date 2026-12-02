@@ -243,11 +243,14 @@ export const threadSources: Pick<
     const answer = await reply(async () => {
       const thread = openThread(kind, id);
       await fresh(store, kind, id, thread);
+      const cleared = thread.cleared;
       for (let pages = 0; ; pages += 1) {
         rowId = messageRowId(thread, messageId, viewer());
         const before = thread.snapshot?.olderCursor;
         if (rowId || before == null || pages >= MAX_JUMP_PAGES) return;
         const page = await rpc(store, "threads/messages", { ...threadTarget(kind, id), before });
+        // A chat cleared meanwhile no longer holds the message.
+        if (thread.cleared !== cleared) return;
         thread.snapshot = prependThreadHistoryPage(thread.snapshot, page);
         thread.seq += 1;
       }
