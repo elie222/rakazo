@@ -140,6 +140,11 @@
       "development": "./src/primitives/async.test-support.ts",
       "default": "./src/primitives/async.test-support.ts"
     },
+    "./node/bot-memory-limit": {
+      "types": "./src/node/bot-memory-limit.ts",
+      "development": "./src/node/bot-memory-limit.ts",
+      "default": "./src/node/bot-memory-limit.ts"
+    },
     "./node/load-root-env": {
       "types": "./src/node/load-root-env.ts",
       "development": "./src/node/load-root-env.ts",

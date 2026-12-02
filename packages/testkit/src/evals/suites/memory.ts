@@ -1,4 +1,4 @@
-import { botMemoryMaxBytes } from "@rakazo/adapters";
+import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
 import type { Criterion, EvalCase, Evidence } from "../cases.js";
 import type { JudgeInput } from "../judge.js";
 

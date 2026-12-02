@@ -1,4 +1,4 @@
-import { botMemoryMaxBytes } from "@rakazo/adapters";
+import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
 import { describe, expect, it } from "vitest";
 import type { Evidence } from "../cases.js";
 import { EMPTY_SETTINGS } from "../cases.js";

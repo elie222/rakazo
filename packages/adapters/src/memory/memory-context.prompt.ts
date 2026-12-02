@@ -1,15 +1,7 @@
 import type { MemoryPromptBudget, MemoryPromptDocumentUse } from "@rakazo/contracts";
 import { MEMORY_INDEX_PATH } from "@rakazo/contracts";
 import { byteLength, escapePromptData, truncateUtf8 } from "@rakazo/core";
-
-/**
- * What a bot may write to its memory: `RAKAZO_BOT_MEMORY_MAX_KB` kilobytes when it is a positive
- * integer, else 4 KB. People can still write more by hand.
- */
-export function botMemoryMaxBytes(): number {
-  const kilobytes = Number(process.env.RAKAZO_BOT_MEMORY_MAX_KB?.trim() || 4);
-  return (Number.isSafeInteger(kilobytes) && kilobytes >= 1 ? kilobytes : 4) * 1024;
-}
+import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
 
 /**
  * How much durable memory a prompt carries before the rest is left out: 32 KB, or four times what

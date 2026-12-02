@@ -10,8 +10,8 @@ import {
   SecretAskPurpose,
   SecretHttpRequest,
 } from "@rakazo/contracts";
+import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
 import { z } from "zod";
-import { botMemoryMaxBytes } from "../memory/memory-context.prompt.js";
 import { messageUserMaxLength } from "../runs/lifecycle/user-progress.js";
 import { allowPrivateHttpSecretOrigins } from "../secrets/bot-secrets.js";
 

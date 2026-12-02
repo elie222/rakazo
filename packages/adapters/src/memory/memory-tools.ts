@@ -1,8 +1,8 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { byteLength, unescapePromptData } from "@rakazo/core";
+import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
 import type { z } from "zod";
 import type { RememberInputSchema } from "../tools/builtin-conversation.tool-definition.js";
-import { botMemoryMaxBytes } from "./memory-context.prompt.js";
 import { withoutSavedDate } from "./memory-expiry.js";
 
 const SEMANTIC_MEMORY_TOOL_NAMES = new Set([
