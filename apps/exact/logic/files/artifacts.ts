@@ -67,8 +67,8 @@ let listed: {
   asked: number;
   ahead: number;
 } | null = null;
-/** Moves at sign-out, so a list read for the session that ended is not kept for the next. */
-let session = 0;
+/** Moves at sign-out and on a delete, so a list read that started before either is not kept. */
+let generation = 0;
 
 async function readPage(store: Store, botId: string, madeBy: string, cursor: string | null) {
   return rpc(store, "artifacts/listSpace", {
@@ -159,7 +159,7 @@ async function showVersion(store: Store, storage: Storage, versionId: string) {
 }
 
 export function forgetArtifacts(): void {
-  session += 1;
+  generation += 1;
   listed = null;
   shownFiles.clear();
 }
@@ -167,7 +167,7 @@ export function forgetArtifacts(): void {
 export const artifactSources: Pick<Sources, "artifactList" | "artifactShown" | "removeArtifact"> = {
   // The files the filters leave of every page read so far, reading on while a filter leaves none.
   artifactList: async ([botId, madeBy, query, when, utcOffset, _names, pages, revision], store) => {
-    const reading = session;
+    const reading = generation;
     const key = `${store.get(KEPT.space) ?? ""}\n${botId}\n${madeBy}`;
     const kept = listed && listed.key === key && listed.revision === revision ? listed : null;
     const wanted = kept ? kept.pages + Math.max(0, pages - kept.asked) : pages;
@@ -208,7 +208,7 @@ export const artifactSources: Pick<Sources, "artifactList" | "artifactShown" | "
         ahead: read.ahead + ahead,
       };
     }
-    if (reading === session) listed = read;
+    if (reading === generation) listed = read;
     return { items: read.files.filter(shows).map(item), more: read.cursor !== null };
   },
 
@@ -255,6 +255,7 @@ export const artifactSources: Pick<Sources, "artifactList" | "artifactShown" | "
       } catch (error) {
         if (!(error instanceof ApiError && error.code === "NOT_FOUND")) throw error;
       }
+      generation += 1;
       if (listed) {
         listed = { ...listed, files: listed.files.filter((file) => file.id !== artifactId) };
       }
