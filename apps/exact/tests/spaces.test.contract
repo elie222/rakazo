@@ -157,6 +157,7 @@ test "a Space customizes account settings, and going back to the account's vault
   expect tree has "space-setting-credentials-same"
 
 test "A Space can customize its approvals without showing account spending"
+  size 390x844
   answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": ["confirmations"]}
   answer fetch "https://rakazo.test/rpc/autoReview/get" with 200 {"json": {"mode": "ask", "enabled": false, "checkerAvailable": false, "skipApprovals": false}}
   answer fetch "https://rakazo.test/rpc/approvalRules/effective" with 200 {"json": {"target": {"scope": "space", "spaceId": "s2"}, "mode": "ask", "rules": [{"id": "space-rule", "effect": "deny", "matchKind": "tool", "matchValue": "web_search"}]}}
@@ -183,6 +184,7 @@ test "A Space can customize its approvals without showing account spending"
   expect text "approval-mode-detail" == "Asks only before purchases and the first use of your computer. Only Block rules apply."
 
 test "The editor follows the effective approval target when a Space stops customizing"
+  size 390x844
   answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": ["confirmations"]}
   answer fetch "https://rakazo.test/rpc/autoReview/get" with 200 {"json": {"mode": "ask", "enabled": false, "checkerAvailable": false, "skipApprovals": false}}
   answer fetch "https://rakazo.test/rpc/approvalRules/effective" with 200 {"json": {"target": {"scope": "account", "spaceId": "s2"}, "mode": "never", "rules": []}}
@@ -199,6 +201,26 @@ test "The editor follows the effective approval target when a Space stops custom
   clock settle
   expect tree has "space-approvals-inherited"
   expect tree missing "approval-mode-ask"
+
+test "The wide Space approvals pane returns to Space settings" on web, macos
+  answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": ["confirmations"]}
+  answer fetch "https://rakazo.test/rpc/autoReview/get" with 200 {"json": {"mode": "ask", "enabled": false, "checkerAvailable": false, "skipApprovals": false}}
+  answer fetch "https://rakazo.test/rpc/approvalRules/effective" with 200 {"json": {"target": {"scope": "space", "spaceId": "s2"}, "mode": "ask", "rules": []}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s2"
+  clock data
+  clock settle
+  tap "space-open-approvals"
+  clock data
+  clock settle
+  expect text "settings-title" == "Work approvals"
+  tap "settings-done"
+  clock settle
+  expect text "settings-title" == "Work"
 
 test "the only Space shows its own settings only once one is customized" on web, macos
   answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "canRename": true, "groups": [], "bots": []}]}}
