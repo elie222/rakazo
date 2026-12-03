@@ -40,18 +40,21 @@ export async function commitBotUpdate(
   },
   appendEvent: AppendEvent = appendEventInTransaction,
 ): Promise<{ id: string; name: string; description: string } | null> {
-  // A new model drops the old model's connection unless it names one; resending the same keeps it.
   if (options.data.modelProvider !== undefined && options.data.modelCredentialId === undefined) {
     const current = await options.prisma.bot.findUnique({
       where: { id: options.botId },
-      select: { modelProvider: true, modelId: true },
+      select: { modelProvider: true, modelId: true, modelCredentialId: true },
     });
-    if (
-      current?.modelProvider !== options.data.modelProvider ||
-      current?.modelId !== (options.data.modelId ?? null)
-    ) {
-      options = { ...options, data: { ...options.data, modelCredentialId: null } };
-    }
+    options = {
+      ...options,
+      data: {
+        ...options.data,
+        modelCredentialId: botModelCredentialAfter(current, {
+          modelProvider: options.data.modelProvider as string | null,
+          modelId: (options.data.modelId ?? null) as string | null,
+        }),
+      },
+    };
   }
   if (typeof options.data.name === "string") {
     options = {
@@ -116,6 +119,24 @@ export async function commitBotUpdate(
     getLogger().error("bot.updated realtime notification", error);
   });
   return committed.updated;
+}
+
+/**
+ * The connection a bot's model keeps after a write: the one it names, else the saved one while
+ * the model stays the same. A new model drops it.
+ */
+export function botModelCredentialAfter(
+  current: {
+    modelProvider: string | null;
+    modelId: string | null;
+    modelCredentialId: string | null;
+  } | null,
+  next: { modelProvider: string | null; modelId: string | null; modelCredentialId?: string | null },
+): string | null {
+  if (next.modelCredentialId !== undefined) return next.modelCredentialId;
+  return current?.modelProvider === next.modelProvider && current.modelId === next.modelId
+    ? current.modelCredentialId
+    : null;
 }
 
 export function botProfileLabelsChanged(input: {

@@ -356,7 +356,8 @@ export function BotSettings({
         ...(modelMetaReady &&
         (thinkingOptions.length > 0 ||
           (selected?.provider ?? null) !== bot.modelProvider ||
-          (selected?.modelId ?? null) !== bot.modelId)
+          (selected?.modelId ?? null) !== bot.modelId ||
+          (selected?.credentialId ?? null) !== (bot.modelCredentialId ?? null))
           ? {
               thinkingLevel: thinkingOptions.length
                 ? ((thinkingLevel || null) as ThinkingLevel | null)

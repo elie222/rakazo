@@ -53,6 +53,7 @@ import {
 import { ClientError, displayName } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
+  botModelCredentialAfter,
   botProfileLabelsChanged,
   commitBotUpdate,
   IsolationError,
@@ -445,13 +446,10 @@ export function botsRoutes(ctx: RouterContext) {
         const provider =
           input.modelProvider !== undefined ? input.modelProvider : existing.modelProvider;
         const model = input.modelId !== undefined ? input.modelId : existing.modelId;
-        // Settings resend the saved model, which keeps its connection; a new model drops it.
-        const modelCredentialId =
-          input.modelCredentialId !== undefined
-            ? input.modelCredentialId
-            : provider === existing.modelProvider && model === existing.modelId
-              ? (existing.modelCredentialId ?? null)
-              : null;
+        const modelCredentialId = botModelCredentialAfter(
+          { ...existing, modelCredentialId: existing.modelCredentialId ?? null },
+          { modelProvider: provider, modelId: model, modelCredentialId: input.modelCredentialId },
+        );
         const modelChange = await validateBotModelChange(botModelValidation(context.actor), {
           userId: context.actor.userId,
           spaceId: context.actor.spaceId,
