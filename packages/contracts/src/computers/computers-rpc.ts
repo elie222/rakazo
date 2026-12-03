@@ -71,7 +71,9 @@ export const computersRpc = {
     restoreHomeVersion: oc
       .input(z.object({ botId: Id, versionId: Id }))
       .output(z.object({ ok: z.literal(true) })),
-    takeover: oc.input(botId).output(z.object({ leaseId: Id, expiresAt: z.string() })),
+    takeover: oc
+      .input(botId.extend({ requireNewLease: z.boolean().optional() }))
+      .output(z.object({ leaseId: Id, expiresAt: z.string() })),
     release: oc
       .input(
         z.object({

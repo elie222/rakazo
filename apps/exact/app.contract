@@ -573,10 +573,12 @@ component App
     newBotOpenings = newBotOpenings + 1
     nav = push(nav, "/new")
   state controlRoute = ""
+  state takeRoute = ""
   state leasedBot = ""
   state leasedSpace = ""
   state liveLease = ""
   state liveControlError = ""
+  state liveTakeError = ""
   state releaseAttempts = 0
   mutation controlTaken as shape LiveComputerControl then didTakeLiveControl
   mutation controlReleased as shape LiveComputerRelease then didHandBackLiveControl
@@ -584,20 +586,28 @@ component App
   derive currentComputerRoute = top(nav).name == "botComputer" ? `${top(nav).id}` : ""
   derive onControlRoute = session.signedIn and currentComputerRoute == controlRoute and leasedSpace == inbox.spaceId
   derive keepingControl = onControlRoute and liveLease != "" and releaseAttempts == 0
+  derive differentComputer = leasedBot != top(nav).params.id or leasedSpace != inbox.spaceId
+  derive showingHandback = releaseAttempts > 0 and not differentComputer
   action takeLiveControl
-    if currentComputerRoute != "" and inbox.spaceId != "" and liveLease == "" and not pending(controlTaken) and not pending(controlReleased)
-      controlRoute = currentComputerRoute
-      liveControlError = ""
+    if currentComputerRoute != "" and inbox.spaceId != "" and not pending(controlTaken) and not pending(controlReleased) and (liveLease == "" or (releaseAttempts > 0 and liveControlError != "" and differentComputer))
+      takeRoute = currentComputerRoute
+      liveTakeError = ""
+      if releaseAttempts == 0
+        liveControlError = ""
       send controlTaken = takeLiveComputerControl(top(nav).params.id, inbox.spaceId)
   action didTakeLiveControl
     match controlTaken
       case some(result)
-        leasedBot = result.botId
-        leasedSpace = result.spaceId
-        liveLease = result.leaseId
-        liveControlError = result.error
+        liveTakeError = result.error
+        if result.leaseId != ""
+          controlRoute = takeRoute
+          leasedBot = result.botId
+          leasedSpace = result.spaceId
+          liveLease = result.leaseId
+          releaseAttempts = 0
+          liveControlError = ""
       case none
-        liveControlError = ""
+        liveTakeError = ""
   action handBackLiveControl
     if liveLease != "" and not pending(controlReleased)
       releaseAttempts = releaseAttempts + 1
@@ -621,9 +631,6 @@ component App
     after(1, handBackLiveControl)
   task retryHandback when liveLease != "" and releaseAttempts == 1 and liveControlError != "" key=liveLease
     after(1000, handBackLiveControl)
-  // With renewals stopped, the server's lease expires even when every release request fails.
-  task forgetExpiredHandback when liveLease != "" and releaseAttempts > 0 key=liveLease
-    after(100000, clearLiveControl)
   task visibleLiveControl when keepingControl and page.visibilityState == "visible" key=liveLease
     after(1, pulseLiveControl)
   task renewLiveControl when keepingControl and page.visibilityState == "visible" key=liveLease
@@ -923,9 +930,9 @@ component App
           ComputerScreen(entry=e, chat=chatOf(inbox.chats, e.params.id), spaceId=inbox.spaceId,
             active=(top(nav).id == e.id), revision=signals.seq + signals.computerUpdates, back=goBack,
             leaseId=(keepingControl and controlRoute == `${e.id}` ? liveLease : ""),
-            takingControl=pending(controlTaken), handingBack=(releaseAttempts > 0),
-            retryHandback=(controlRoute == `${e.id}` and releaseAttempts > 0 and liveControlError != ""),
-            controlError=(controlRoute == `${e.id}` ? liveControlError : ""),
+            takingControl=(pending(controlTaken) or pending(controlReleased)), handingBack=(top(nav).id == e.id and showingHandback),
+            retryHandback=(top(nav).id == e.id and showingHandback and liveControlError != ""),
+            controlError=(takeRoute == `${e.id}` and liveTakeError != "" ? liveTakeError : ((top(nav).id == e.id and showingHandback) or controlRoute == `${e.id}`) ? liveControlError : ""),
             takeControl=takeLiveControl, handBack=handBackLiveControl)
         if e.name == "botRoutines" and session.signedIn
           RoutinesScreen(entry=e, botId=e.params.id, revision=routineRevision, openNew=openRoutine(e.params.id),

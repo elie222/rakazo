@@ -2,6 +2,7 @@ use Reply, Chat from "../shapes.contract"
 use Computer, LiveComputerScreen, ScreenConnection from "./shapes.contract"
 use ChatAvatar from "../ui/avatar.contract"
 use SmallButton from "../ui/buttons.contract"
+use SettingsError from "../ui/settings.contract"
 
 component ComputerScreen
   props
@@ -105,7 +106,8 @@ component ComputerPreview
               testId="computer-start")
       if controlError != "" and (live or retryHandback)
         row gap=8 align-items="center"
-          text controlError color="destructive" role="alert" font="-exact-subheadline" flex=1 testId="computer-control-error"
+          column flex=1 padding-top=12
+            SettingsError(message=controlError, testId="computer-control-error")
           if retryHandback
             SmallButton(label="Retry", height=26, inset=12, font="-exact-subheadline", fill="background",
               busy=false, press=handBack, testId="computer-handback-retry")

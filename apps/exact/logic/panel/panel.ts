@@ -72,7 +72,12 @@ export const panelSources: Pick<
   takeLiveComputerControl: async ([botId, spaceId], store) => {
     let leaseId = "";
     const { error } = await reply(async () => {
-      const control = await rpc(store, "computer/takeover", { botId }, { space: spaceId });
+      const control = await rpc(
+        store,
+        "computer/takeover",
+        { botId, requireNewLease: true },
+        { space: spaceId },
+      );
       leaseId = control.leaseId;
     });
     return { botId, spaceId, leaseId, error };

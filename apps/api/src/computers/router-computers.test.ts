@@ -47,8 +47,14 @@ describe("computer screen url", () => {
   const callScreenUrl = async (
     connectScreen: () => Promise<unknown>,
     updateMany = vi.fn().mockResolvedValue({ count: 1 }),
-    input: { preview?: boolean; viewOnly?: boolean; controlLeaseId?: string } = {},
+    input: {
+      preview?: boolean;
+      viewOnly?: boolean;
+      controlLeaseId?: string;
+      requireNewLease?: boolean;
+    } = {},
     holdingControl = false,
+    route: "screenUrl" | "takeover" = "screenUrl",
   ) => {
     const enqueue = vi.fn().mockResolvedValue(undefined);
     const endRun = vi.fn().mockResolvedValue(1);
@@ -90,7 +96,7 @@ describe("computer screen url", () => {
     const handler = appHandler(deps);
     const response = await handle(
       handler,
-      new Request("http://127.0.0.1/rpc/computer/screenUrl", {
+      new Request(`http://127.0.0.1/rpc/computer/${route}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ json: { botId: "bot-1", ...input } }),
@@ -134,6 +140,18 @@ describe("computer screen url", () => {
     );
     expect(response.status).toBe(409);
     expect(connectScreen).not.toHaveBeenCalled();
+  });
+
+  it("refuses a second page that requires its own lease without renewing the first", async () => {
+    const { response, updateMany } = await callScreenUrl(
+      async () => ({ url: "https://screen.example/vnc.html" }),
+      undefined,
+      { requireNewLease: true },
+      true,
+      "takeover",
+    );
+    expect(response.status).toBe(409);
+    expect(updateMany).not.toHaveBeenCalled();
   });
 
   it("accepts the matching lease on a read-only request without sending input rights", async () => {

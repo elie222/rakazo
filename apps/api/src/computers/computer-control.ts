@@ -22,7 +22,7 @@ import {
   screenLeaseIdForRun,
 } from "@rakazo/adapters";
 import type { Actor, ComputerStatus } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
+import { ACTIVE_RUN_STATUSES, ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { createRepos, IsolationError, recordComputerRunEnd, spaceIsShared } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -124,6 +124,24 @@ export function holdsComputerControl(
     computer.controlBotId === botId &&
     holdsUserControl(computer, actor.userId)
   );
+}
+
+export class ComputerControlEndedError extends ClientError {
+  constructor() {
+    super("CONFLICT", "Computer control ended.");
+  }
+}
+
+export function holdsExpectedComputerControl(
+  computer: Parameters<typeof holdsComputerControl>[0] | null | undefined,
+  botId: string,
+  actor: Actor,
+  expectedLeaseId?: string,
+): boolean {
+  const holder = Boolean(computer && holdsComputerControl(computer, botId, actor));
+  if (expectedLeaseId && (!holder || computer?.controlLeaseId !== expectedLeaseId))
+    throw new ComputerControlEndedError();
+  return holder;
 }
 
 /** Members share a Space's computers, but only the person holding control can keep or end it. */
@@ -382,7 +400,17 @@ export async function takeComputerControl(
   deps: ControlDeps,
   actor: Actor,
   botId: string,
+  requireNewLease = false,
 ): Promise<{ leaseId: string; expiresAt: string }> {
+  const renewHeldControl = async (computer: { id: string; controlLeaseId: string | null }) => {
+    if (requireNewLease)
+      throw new ClientError("CONFLICT", "You already control this computer elsewhere.");
+    const leaseId = computer.controlLeaseId;
+    const expiresAt = controlLeaseExpiresAt();
+    if (!leaseId || !(await renewComputerControl(deps, computer.id, leaseId, expiresAt)))
+      return null;
+    return { leaseId, expiresAt: expiresAt.toISOString() };
+  };
   const repos = createRepos(deps.prisma);
   let bot = await repos.getBot(actor, botId);
   if (!bot.computer?.providerRef || bot.computer.state !== "running") {
@@ -390,11 +418,8 @@ export async function takeComputerControl(
   }
   assertNotAnotherPersonsControl(bot.computer, actor);
   if (holdsComputerControl(bot.computer, bot.id, actor)) {
-    const expiresAt = controlLeaseExpiresAt();
-    const leaseId = bot.computer.controlLeaseId!;
-    if (await renewComputerControl(deps, bot.computer.id, leaseId, expiresAt)) {
-      return { leaseId, expiresAt: expiresAt.toISOString() };
-    }
+    const renewed = await renewHeldControl(bot.computer);
+    if (renewed) return renewed;
     // The lease lapsed or was handed back meanwhile: take control afresh.
     bot = await repos.getBot(actor, botId);
     if (!bot.computer) throw new IsolationError();
@@ -435,10 +460,8 @@ export async function takeComputerControl(
     const current = await deps.prisma.computer.findUniqueOrThrow({ where: { id: computerId } });
     // A second Take control from the holder, such as a double tap, keeps their lease.
     if (holdsComputerControl(current, bot.id, actor)) {
-      const renewed = controlLeaseExpiresAt();
-      if (await renewComputerControl(deps, computerId, current.controlLeaseId!, renewed)) {
-        return { leaseId: current.controlLeaseId!, expiresAt: renewed.toISOString() };
-      }
+      const renewed = await renewHeldControl(current);
+      if (renewed) return renewed;
     }
     assertNotAnotherPersonsControl(current, actor);
     throw new ORPCError("CONFLICT", { message: "Computer is busy" });
