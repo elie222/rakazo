@@ -29,6 +29,7 @@ function setup() {
       .mockResolvedValue({ ...row, status: "media_submitting", result: { provider: "fake" } }),
     update: vi.fn().mockResolvedValue(row),
     updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+    delete: vi.fn().mockResolvedValue({}),
   };
   const attach = vi.fn().mockResolvedValue({
     artifactId: "artifact",
@@ -378,7 +379,6 @@ describe("bot media tools", () => {
   });
   it("backs out an image whose hold leaves the balance short once images started together count", async () => {
     const { options, provider, externalEffect } = setup();
-    externalEffect.delete = vi.fn().mockResolvedValue({});
     const generate = vi.spyOn(provider, "generateImage");
     const charge = { organizationId: "org", micros: 40_000 };
     const price = vi.fn(async (_kind: string, held?: boolean) =>
