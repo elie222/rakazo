@@ -80,7 +80,6 @@ export function useShellNavigation() {
   };
 }
 
-/** The chat to land on: the first one in the list, so not a snoozed one while any other is listed. */
 /** Where an alert opens: a team-chat conversation's own page, a group, or the bot's chat. */
 export function chatAlertRoute(
   alert: Pick<ChatAlert, "botId" | "groupId"> &
@@ -91,6 +90,7 @@ export function chatAlertRoute(
   return alert.groupId ? `/app/g/${alert.groupId}` : `/app/${alert.botId}`;
 }
 
+/** The chat to land on: the first one in the list, so not a snoozed one while any other is listed. */
 export function firstThreadRoute(
   bots: readonly Pick<Bot, "id" | "snoozedUntil">[],
   groups: readonly Pick<Group, "id" | "snoozedUntil">[],

@@ -46,15 +46,16 @@ const answerFields = {
   /** Turns down a pending secret request; `answer` is then empty. */
   dismiss: z.literal(true).optional(),
 };
-type AnswerFields = z.infer<z.ZodObject<typeof answerFields>>;
+/** What every waiting-card answer carries, whichever conversation it is in. */
+export type CardAnswer = z.infer<z.ZodObject<typeof answerFields>>;
 
-const savesLogin = (input: AnswerFields) =>
+const savesLogin = (input: CardAnswer) =>
   input.remember === undefined || Boolean(input.fields ?? input.username);
 const SAVES_LOGIN = {
   message: "Only a website login can be used without saving it",
   path: ["remember"],
 };
-const answersOrDismisses = (input: AnswerFields) =>
+const answersOrDismisses = (input: CardAnswer) =>
   input.dismiss
     ? input.answer === "" && !input.username && !input.fields && !input.clientNonce
     : input.fields

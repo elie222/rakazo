@@ -9,7 +9,7 @@ import {
   settleCallRequest,
   wakeRun,
 } from "@rakazo/adapters";
-import type { Actor, LoginFieldInput } from "@rakazo/contracts";
+import type { Actor, CardAnswer } from "@rakazo/contracts";
 import {
   CALL_CLIENT_NONCE_PREFIX,
   ClientError,
@@ -94,18 +94,6 @@ function calendarDevice(
       }
     : undefined;
 }
-
-/** What every waiting-card answer carries, whichever conversation it is in. */
-type CardAnswer = {
-  runId: string;
-  messageId: string;
-  answer: string;
-  clientNonce?: string | undefined;
-  fields?: LoginFieldInput[] | undefined;
-  username?: string | undefined;
-  remember?: false | undefined;
-  dismiss?: true | undefined;
-};
 
 export function threadsRoutes(ctx: RouterContext) {
   const { deps, authed, callsEnabled, codexCatalog, repos, agentSkills } = ctx;
