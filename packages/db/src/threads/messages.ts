@@ -76,7 +76,7 @@ export async function loadRunHistoryMessages(
    * words, so it reads only what its owner wrote and this bot replied in turns they started, plus
    * the latest replies of the routine's earlier runs, however far back they are.
    */
-  routine?: { routineId: string; earlierResults: number },
+  routine?: { routineId: string; earlierResults: number; ownerMessages?: number },
   options?: {
     /**
      * Skip selecting and decrypting `toolHistory` (and its run-owner lookup) when the caller
@@ -89,10 +89,18 @@ export async function loadRunHistoryMessages(
   const readableIds = routine
     ? (
         await prisma.$queryRaw<Array<{ id: string }>>`
-          SELECT m.id FROM messages m
-          WHERE m."threadId" = ${run.threadId} AND ${routineReadableSql(run.userId, run.botId)}
-          ORDER BY m.seq DESC
-          LIMIT ${limit}`
+          (SELECT m.id FROM messages m
+           WHERE m."threadId" = ${run.threadId} AND ${routineReadableSql(run.userId, run.botId)}
+           ORDER BY m.seq DESC LIMIT ${limit})
+          ${
+            routine.ownerMessages && limit > 0
+              ? Prisma.sql`UNION
+            (SELECT m.id FROM messages m
+             WHERE m."threadId" = ${run.threadId} AND m.role = 'user'
+               AND ${routineReadableSql(run.userId, run.botId)}
+             ORDER BY m.seq DESC LIMIT ${routine.ownerMessages})`
+              : Prisma.empty
+          }`
       ).map(({ id }) => id)
     : undefined;
   const recentWhere = {
@@ -118,14 +126,14 @@ export async function loadRunHistoryMessages(
     ? await prisma.message.findMany({
         where: recentWhere,
         orderBy: { seq: "desc" },
-        take: limit,
+        take: readableIds?.length ?? limit,
         select: HISTORY_MESSAGE_SELECT(run.botId),
       })
     : (
         await prisma.message.findMany({
           where: recentWhere,
           orderBy: { seq: "desc" },
-          take: limit,
+          take: readableIds?.length ?? limit,
           select: HISTORY_MESSAGE_SELECT_BASE(run.botId),
         })
       ).map((message) => ({ ...message, toolHistory: null as string | null }));
