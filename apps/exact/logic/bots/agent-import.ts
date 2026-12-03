@@ -1,4 +1,3 @@
-import type { AgentImportPlan } from "@rakazo/contracts";
 import { AGENT_IMPORT_MAX_FILE_LENGTH } from "@rakazo/contracts/agent-import";
 import { AGENT_IMPORT_PROMPT, isAgentDocument } from "@rakazo/core/agent-import-document";
 import {
@@ -10,11 +9,15 @@ import { Refusal, reply, rethrowBake, rpc } from "../api/client.ts";
 
 type Review = Result<"reviewAgentImport">;
 
-// This review belongs to the current window only. Raw text stays in the form that opened it.
-let reviewed: { key: string; spaceId: string; plan: AgentImportPlan } | undefined;
-let reviewRequest = 0;
-
-const EMPTY: Review = { error: "", spaceId: "", key: "", name: "", groups: [], selected: [] };
+const EMPTY: Review = {
+  error: "",
+  spaceId: "",
+  key: "",
+  name: "",
+  groups: [],
+  selected: [],
+  choices: { instructions: [], memory: [], skills: [] },
+};
 
 async function readReply(storage: Storage, path: string): Promise<string> {
   let bytes: Uint8Array;
@@ -58,8 +61,6 @@ export const agentImportSources: Pick<
     return { error, text: error ? "" : text };
   },
   reviewAgentImport: async ([spaceId, content], store) => {
-    const request = ++reviewRequest;
-    reviewed = undefined;
     let result = EMPTY;
     const { error } = await reply(async () => {
       if (!spaceId) throw new Refusal("Choose a Space to import into.");
@@ -71,23 +72,35 @@ export const agentImportSources: Pick<
       );
       if (plan.source !== "document")
         throw new Refusal("Use the Markdown reply created with the import prompt.");
-      const key = crypto.randomUUID();
-      const unchecked = new Set(agentImportUncheckedByDefault(plan));
+      const eligible = agentImportSelection(plan, {
+        unchecked: new Set(agentImportUncheckedByDefault(plan)),
+        destinations: {},
+        modelUsable: false,
+      });
+      const choices = {
+        instructions: eligible.instructions,
+        memory: eligible.memory.map(({ id }) => id),
+        skills: eligible.skills,
+      };
+      const selected = [...choices.instructions, ...choices.memory, ...choices.skills];
+      const allowed = new Set(selected);
       const groups = [
         { title: "Instructions", items: plan.instructions },
         { title: "Memory", items: plan.memory },
+        { title: "Skills", items: plan.skills },
         {
-          title: "Skills",
-          items: plan.skills.filter(
-            (item) =>
-              item.status.kind !== "unsupported" && !item.warnings.includes("unsupported_command"),
-          ),
+          title: "Not imported",
+          items: plan.skipped.map(({ path, reason }, index) => ({
+            id: `skipped:${index}`,
+            title: path,
+            content: reason === "invalid_skill" ? "This isn’t a valid skill." : "",
+          })),
         },
       ];
       result = {
         error: "",
         spaceId,
-        key,
+        key: crypto.randomUUID(),
         name: plan.suggestedName,
         groups: groups
           .filter((group) => group.items.length > 0)
@@ -97,33 +110,19 @@ export const agentImportSources: Pick<
               id: item.id,
               title: item.title,
               content: item.content,
-              canSelect: !unchecked.has(item.id),
+              canSelect: allowed.has(item.id),
             })),
           })),
-        selected: groups.flatMap((group) =>
-          group.items.filter((item) => !unchecked.has(item.id)).map((item) => item.id),
-        ),
+        selected,
+        choices,
       };
-      if (request === reviewRequest) reviewed = { key, spaceId, plan };
     });
     return { ...result, error };
   },
-  createAgentImport: async ([spaceId, key, content, name, picked], store) => {
+  createAgentImport: async ([spaceId, key, content, name, picked, choices], store) => {
     let id = "";
     const { error } = await reply(async () => {
-      if (!reviewed || reviewed.key !== key || reviewed.spaceId !== spaceId)
-        throw new Refusal("Review this reply again before importing.");
-      const { plan } = reviewed;
       const included = new Set(picked);
-      const unchecked = new Set([
-        ...[...plan.instructions, ...plan.memory, ...plan.skills]
-          .filter((item) => !included.has(item.id))
-          .map((item) => item.id),
-        ...[...plan.mcpServers, ...plan.routines, ...plan.apiKeys, ...plan.leftovers].map(
-          (item) => item.id,
-        ),
-        ...agentImportUncheckedByDefault(plan),
-      ]);
       const bot = await rpc(
         store,
         "bots/importCreate",
@@ -135,16 +134,17 @@ export const agentImportSources: Pick<
           name,
           description: "",
           computerMode: "team",
-          selection: agentImportSelection(plan, {
-            unchecked,
-            destinations: {},
-            modelUsable: false,
-          }),
+          selection: {
+            instructions: choices.instructions.filter((item) => included.has(item)),
+            memory: choices.memory
+              .filter((item) => included.has(item))
+              .map((id) => ({ id, destination: "bot" as const })),
+            skills: choices.skills.filter((item) => included.has(item)),
+          },
         },
         { space: spaceId, timeout: 120_000 },
       );
       id = bot.id;
-      if (reviewed?.key === key) reviewed = undefined;
     });
     return { id, error };
   },

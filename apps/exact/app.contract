@@ -14,7 +14,7 @@ use RoutineScreen, RoutineForm from "./src/routines/routine.contract"
 use SettingsScreen, visiblePanes from "./src/settings/settings.contract"
 use BotSettings from "./src/bots/bot-settings.contract"
 use NewBot from "./src/bots/new-bot.contract"
-use AgentImport from "./src/bots/agent-import.contract"
+use AgentImport, ImportChoices from "./src/bots/agent-import.contract"
 use NewGroup, GroupSettings from "./src/groups/group-form.contract"
 use AppsScreen from "./src/apps/apps.contract"
 use NewSpace from "./src/spaces/new-space.contract"
@@ -362,6 +362,7 @@ component App
   mutation importedAgent as shape Created refreshes inbox then afterAgentImport
   state agentImportError = ""
   state agentImportSpace = ""
+  state agentImportEntry = ""
   mutation groupCreated as shape Created refreshes inbox then afterGroupCreate
   derive pickedChat = chatOf(inbox.chats, picked)
   derive createError = match created { case some(r) => r.error, case none => "" }
@@ -651,15 +652,16 @@ component App
   action openAgentImport
     agentImportError = ""
     nav = top(nav).name == "newBot" ? replace(nav, "/import") : push(nav, "/import")
-  action importAgent(spaceId: string, key: string, document: string, name: string, picked: string[])
+  action importAgent(entryId: string, spaceId: string, key: string, document: string, name: string, picked: string[], choices: ImportChoices)
     if not pending(importedAgent) and spaceId != "" and spaceId == inbox.spaceId
       agentImportError = ""
       agentImportSpace = spaceId
-      send importedAgent = createAgentImport(spaceId, key, document, name, picked)
+      agentImportEntry = entryId
+      send importedAgent = createAgentImport(spaceId, key, document, name, picked, choices)
   action afterAgentImport
     match importedAgent
       case some(result)
-        if top(nav).name == "agentImport" and inbox.spaceId == agentImportSpace
+        if `${top(nav).id}` == agentImportEntry and inbox.spaceId == agentImportSpace
           agentImportError = result.error
           if result.id != ""
             openTemplateBot(result.id)

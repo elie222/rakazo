@@ -22,6 +22,11 @@ shape ImportGroup
   title: string
   items: ImportItem[]
 
+shape ImportChoices
+  instructions: string[]
+  memory: string[]
+  skills: string[]
+
 shape ImportReview
   error: string
   spaceId: string
@@ -29,6 +34,7 @@ shape ImportReview
   name: string
   groups: ImportGroup[]
   selected: string[]
+  choices: ImportChoices
 
 component AgentImport
   props
@@ -50,6 +56,7 @@ component AgentImport
   state expanded = ""
   state selected: string[] = []
   state groups: ImportGroup[] = []
+  state choices = ImportChoices(instructions=[], memory=[], skills=[])
   state error = ""
   derive reviewing = key != "" and reviewedSpace == spaceId
   derive width = sheetSide(page.platform, viewport.width, 560)
@@ -90,6 +97,7 @@ component AgentImport
           name = result.name
           selected = result.selected
           groups = result.groups
+          choices = result.choices
       case none
         error = ""
   action editName(value: string)
@@ -103,7 +111,7 @@ component AgentImport
     expanded = ""
   action submit
     if reviewing and name.trim() != "" and not busy
-      create(reviewedSpace, key, document, name.trim(), selected)
+      create(`${entry.id}`, reviewedSpace, key, document, name.trim(), selected, choices)
   view
     column navigationKey=`${entry.id}` navigationPresentation="modal" position="absolute" inset=0 width=width height=height
       background-color="background" testId="agent-import"
@@ -140,14 +148,17 @@ component AgentImport
                   if i > 0
                     box height=1 background-color="border"
                   row align-items="center" gap=8 min-height="row.default"
-                    button press=showItem(item.id) flex=1 text-align="start" appearance="none"
-                      color="foreground" background-color="transparent"
-                      text item.title
+                    if item.content != ""
+                      button press=showItem(item.id) flex=1 text-align="start" appearance="none"
+                        color="foreground" background-color="transparent"
+                        text item.title
+                    else
+                      text item.title flex=1
                     if item.canSelect
                       Switch(checked=selected.includes(item.id), label=`Import ${item.title}`, enabled=(not busy),
                         native=(page.platform == "ios"), toggle=pickItem(item.id), testId=`agent-import-item-${item.id}`)
                     else
-                      text "Excluded" color="muted-foreground" font="-exact-footnote"
+                      text "Excluded" color="muted-foreground" font="-exact-footnote" testId=`agent-import-excluded-${item.id}`
                   if expanded == item.id
                     text item.content font="-exact-footnote" color="muted-foreground" white-space="pre-wrap"
           if importError != ""
