@@ -1,0 +1,13 @@
+diff --git a/dist/client.js b/dist/client.js
+index 15b4dd1f5b846cba329cf71237b26491af054d75..9d61b9893d809de36f3b6f73108fea6ba54e0488 100644
+--- a/dist/client.js
++++ b/dist/client.js
+@@ -263,7 +263,7 @@ export function commandLine(path, args, options, flags) {
+  * into vm.ssh() commands: vm.ssh(`cat ${quote(path)}`).
+  */
+ export function quote(s) {
+-    return /^[A-Za-z0-9_@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", `'"'"'`)}'`;
++    return s.length > 0 && !/[^A-Za-z0-9_@%+=:,./-]/.test(s) ? s : `'${s.replaceAll("'", `'"'"'`)}'`;
+ }
+ function isNDJSON(res) {
+     return (res.headers.get("Content-Type") ?? "").split(";")[0].trim().toLowerCase() === "application/x-ndjson";
