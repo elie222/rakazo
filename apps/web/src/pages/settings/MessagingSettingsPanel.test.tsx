@@ -28,7 +28,17 @@ const messaging = vi.hoisted(() => ({
 const api = vi.hoisted(() => ({
   messaging,
   bots: { list: vi.fn(async () => [{ id: "bot-1", name: "Chief" }]) },
-  spaces: { list: vi.fn(async () => ({ current: { externalConversations: [] } })) },
+  spaces: {
+    // The member's Spaces with their bots, here the one Space whose bots `bots.list` reads.
+    list: vi.fn(
+      async (): Promise<unknown> => ({
+        current: { externalConversations: [] },
+        spaces: [
+          { id: "space-1", name: "Home", bots: await api.bots.list(), externalConversations: [] },
+        ],
+      }),
+    ),
+  },
 }));
 vi.mock("../../lib/query/rpc", () => ({
   rpc: api,
@@ -359,6 +369,31 @@ it("asks which bot a chat app links to when there are several", async () => {
   expect(appRow("Telegram").textContent).toContain("ABCD-2345");
 });
 
+it("offers the bots of every Space, each named with its Space", async () => {
+  messaging.status.mockResolvedValue(statusWith([]));
+  api.spaces.list.mockResolvedValueOnce({
+    current: { externalConversations: [] },
+    spaces: [
+      {
+        id: "space-1",
+        name: "Home",
+        bots: [{ id: "bot-1", name: "Chief" }],
+        externalConversations: [],
+      },
+      {
+        id: "space-2",
+        name: "Acme team",
+        bots: [{ id: "bot-9", name: "Research" }],
+        externalConversations: [],
+      },
+    ],
+  });
+  await renderOverlay();
+  expect(rowButton("Telegram", "ChiefHome")).toBeDefined();
+  await act(async () => rowButton("Telegram", "ResearchAcme team").click());
+  expect(messaging.link.start).toHaveBeenCalledWith({ botId: "bot-9" });
+});
+
 it("keeps code linking for legacy Slack deployments", async () => {
   messaging.status.mockResolvedValue({ ...statusWith([]), providers: ["slack"] });
   await renderOverlay();
@@ -378,7 +413,7 @@ it("links DMs to the bot that answers in the workspace", async () => {
       { id: "install-1", provider: "slack", workspaceName: "Example workspace", botId: "bot-2" },
     ],
   } as never);
-  api.bots.list.mockResolvedValueOnce([
+  api.bots.list.mockResolvedValue([
     { id: "bot-1", name: "Chief" },
     { id: "bot-2", name: "Team" },
   ]);
@@ -549,7 +584,7 @@ it("lets a member choose which bot their DMs link to in a teammate's workspace",
     installations: [],
     personalLinkAvailable: true,
   } as never);
-  api.bots.list.mockResolvedValueOnce([
+  api.bots.list.mockResolvedValue([
     { id: "bot-1", name: "Chief" },
     { id: "bot-2", name: "Team" },
   ]);

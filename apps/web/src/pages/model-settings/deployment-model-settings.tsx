@@ -8,10 +8,10 @@ import {
   Input,
   OptionSelect,
   SectionHeading,
+  toast,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
-import { SuccessPop } from "../../components/ai/primitives";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 
@@ -35,7 +35,6 @@ export function DeploymentModelSettings() {
   const settings = read.data;
   // Null until edited, so what the server holds shows until then.
   const [edited, setEdited] = useState<Draft | null>(null);
-  const [saved, setSaved] = useState(false);
   const save = useSave({
     save: (next: Draft, client) =>
       client.models.deployment.update(
@@ -51,7 +50,7 @@ export function DeploymentModelSettings() {
     stale: [queries.models.key(), queries.me.key()],
     onSaved: () => {
       setEdited(null);
-      setSaved(true);
+      toast.success(t`Saved`);
     },
   });
 
@@ -66,7 +65,6 @@ export function DeploymentModelSettings() {
   if (settings.providers.length === 0 && !settings.keySaved) return null;
   const draft = edited ?? draftFrom(settings);
   const set = (patch: Partial<Draft>) => {
-    setSaved(false);
     setEdited({ ...draft, ...patch });
   };
   const provider = settings.providers.find((entry) => entry.id === draft.provider);
@@ -76,7 +74,7 @@ export function DeploymentModelSettings() {
   return (
     <section className="mb-8" data-testid="deployment-model-settings">
       <SectionHeading className="mb-2.5">
-        <Trans>Default for everyone</Trans>
+        <Trans>Default model</Trans>
       </SectionHeading>
       <form
         className="grid gap-3"
@@ -157,7 +155,6 @@ export function DeploymentModelSettings() {
           <Button type="submit" size="sm" disabled={save.pending || (!edited && !setAside)}>
             <Trans>Save</Trans>
           </Button>
-          {saved ? <SuccessPop label={t`Saved`} /> : null}
         </div>
       </form>
     </section>

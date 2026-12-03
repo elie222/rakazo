@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { VoiceUsage } from "@rakazo/adapter-kit";
-import { ClientError } from "@rakazo/core";
+import { ClientError, sanitizeJsonValue } from "@rakazo/core";
 import { speechAllowancePlan } from "../billing/sandbox-allowance.js";
 import type { PrismaClient } from "../database/client.js";
 import { currentDbContext, runAsSystem } from "../database/row-security.js";
+import { storedText } from "../database/text-sanitization.js";
 
 export interface SpeechPrice {
   model: string;
@@ -72,9 +73,11 @@ export async function admitSpeech(
         (id, "userId", "spaceId", "organizationId", "callId", provider, operation, model, unit,
          "reservedMicros", "accountedMicros", "pricingSource", "pricingVersion", "microsPerUnit")
       VALUES (${id}, ${scope.userId}, ${scope.spaceId},
-        (SELECT "organizationId" FROM spaces WHERE id = ${scope.spaceId}), ${scope.callId ?? null}, ${provider},
-        ${operation}, ${price.model}, ${price.unit}, ${BigInt(price.maxRequestMicros)},
-        ${BigInt(price.maxRequestMicros)}, ${price.source}, ${price.version}, ${price.microsPerUnit})`;
+        (SELECT "organizationId" FROM spaces WHERE id = ${scope.spaceId}),
+        ${scope.callId === undefined ? null : storedText(scope.callId)}, ${storedText(provider)},
+        ${operation}, ${storedText(price.model)}, ${price.unit}, ${BigInt(price.maxRequestMicros)},
+        ${BigInt(price.maxRequestMicros)}, ${storedText(price.source)}, ${storedText(price.version)},
+        ${price.microsPerUnit})`;
     }),
   );
   return id;
@@ -110,14 +113,15 @@ export async function settleSpeech(
         (row.userId !== context.userId || row.spaceId !== context.spaceId)
       )
         throw new ClientError("FORBIDDEN", "Speech settlement requires the owning account context");
+      const safeUsage = usage ? (sanitizeJsonValue(usage) as VoiceUsage) : undefined;
       const matches =
-        usage &&
-        usage.model === row.model &&
-        usage.unit === row.unit &&
+        safeUsage &&
+        safeUsage.model === row.model &&
+        safeUsage.unit === row.unit &&
         // Token totals do not encode the distinct prices of text/audio input and output.
-        usage.unit !== "tokens" &&
-        Number.isFinite(usage.units) &&
-        usage.units >= 0;
+        safeUsage.unit !== "tokens" &&
+        Number.isFinite(safeUsage.units) &&
+        safeUsage.units >= 0;
       // Decimal multiplication avoids rounding an exact integer up due to binary floats.
       const calculated =
         matches && row.calculatedMicros !== null ? Number(row.calculatedMicros) : null;
@@ -125,11 +129,12 @@ export async function settleSpeech(
       // Unknown costs keep the reservation. Observed overages also count against future admission.
       await tx.$executeRaw`UPDATE speech_costs SET
       state = ${micros !== null ? "estimated" : "unresolved"},
-      units = ${usage?.units ?? null}, "observedModel" = ${usage?.model ?? null},
-      "observedUnit" = ${usage?.unit ?? null}, "costMicros" = ${micros},
+      units = ${safeUsage?.units ?? null}, "observedModel" = ${safeUsage?.model ?? null},
+      "observedUnit" = ${safeUsage?.unit ?? null}, "costMicros" = ${micros},
       "accountedMicros" = ${micros !== null ? BigInt(micros) : row.reservedMicros},
-      "billableUnits" = ${usage ? JSON.stringify(usage) : null}::jsonb,
-      "providerRequestId" = ${providerRequestId ?? null}, "updatedAt" = now()
+      "billableUnits" = ${safeUsage ? JSON.stringify(safeUsage) : null}::jsonb,
+      "providerRequestId" = ${providerRequestId === undefined ? null : storedText(providerRequestId)},
+      "updatedAt" = now()
       WHERE id = ${id}`;
     }),
   );
@@ -147,6 +152,8 @@ export async function confirmSpeechCost(
     throw new ClientError("FORBIDDEN", "Speech reconciliation requires system context");
   if (evidence.costMicros < 0n || !evidence.source || !evidence.reference)
     throw new ClientError("BAD_REQUEST", "Invalid speech cost evidence");
+  const source = storedText(evidence.source);
+  const reference = storedText(evidence.reference);
   await prisma.$transaction(async (tx) => {
     const [row] = await tx.$queryRaw<
       Array<{
@@ -164,15 +171,15 @@ export async function confirmSpeechCost(
     if (row.state === "confirmed") {
       if (
         row.costMicros !== evidence.costMicros ||
-        row.confirmationReference !== evidence.reference ||
-        row.confirmationSource !== evidence.source
+        row.confirmationReference !== reference ||
+        row.confirmationSource !== source
       )
         throw new ClientError("CONFLICT", "Speech cost already confirmed with different evidence");
       return;
     }
     await tx.$executeRaw`UPDATE speech_costs SET state = 'confirmed',
       "costMicros" = ${evidence.costMicros}, "accountedMicros" = ${evidence.costMicros},
-      "confirmationSource" = ${evidence.source}, "confirmationReference" = ${evidence.reference},
+      "confirmationSource" = ${source}, "confirmationReference" = ${reference},
       "updatedAt" = now() WHERE id = ${id}`;
   });
 }

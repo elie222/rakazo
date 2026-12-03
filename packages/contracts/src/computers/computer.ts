@@ -2,6 +2,7 @@ import * as z from "zod";
 import { Id, IsoDate, SandboxKind } from "../ids.js";
 import type { ProviderSettingsField } from "../models/provider-settings.js";
 import { ProviderSettingsFieldSchema } from "../models/provider-settings.js";
+import type { SettingsScope } from "../settings-scope.js";
 
 export const ComputerModeSchema = z.enum(["team", "dedicated"]);
 export type ComputerMode = z.infer<typeof ComputerModeSchema>;
@@ -31,6 +32,9 @@ export type ComputerUpdate = z.infer<typeof ComputerUpdateSchema>;
 
 /** The error code of a restore refused because the computer is running. */
 export const COMPUTER_RUNNING_ERROR = "COMPUTER_RUNNING";
+
+/** The error code of an action refused because another run holds the computer. */
+export const COMPUTER_BUSY_ERROR = "COMPUTER_BUSY";
 
 /** An earlier saved copy of a computer's home that its owner can restore. */
 export const ComputerHomeVersionSchema = z.object({ id: Id, savedAt: IsoDate });
@@ -85,7 +89,8 @@ export const ComputerProviderDescriptorSchema = z.object({
   id: z.string(),
   displayName: z.string(),
   fields: z.array(ComputerProviderFieldSchema),
-  capabilities: z.object({ perAccount: z.boolean() }),
+  /** `signIn`: an account connects it by signing in to the provider instead of entering keys. */
+  capabilities: z.object({ perAccount: z.boolean(), signIn: z.boolean() }),
 });
 export type ComputerProviderDescriptor = z.infer<typeof ComputerProviderDescriptorSchema>;
 export const ComputerProviderSettingsSchema = z.object({
@@ -94,6 +99,8 @@ export const ComputerProviderSettingsSchema = z.object({
   providers: z.array(ComputerProviderDescriptorSchema),
   values: z.record(z.string(), z.string()),
   savedSecrets: z.record(z.string(), z.boolean()),
+  /** How the saved connection was made by signing in; `expired` once the provider ended it. */
+  signedIn: z.enum(["active", "expired"]).nullable(),
 });
 export type ComputerProviderSettings = z.infer<typeof ComputerProviderSettingsSchema>;
 export const ComputerProviderUpdateSchema = z.object({
@@ -101,48 +108,39 @@ export const ComputerProviderUpdateSchema = z.object({
   values: z.record(z.string().max(64), z.string().trim().max(4096)).default({}),
 });
 export type ComputerProviderUpdate = z.infer<typeof ComputerProviderUpdateSchema>;
+/** The web page a computer provider sends a sign-in back to: its registered redirect URI. */
+export const COMPUTER_SIGN_IN_CALLBACK_PATH = "/computers/sign-in/callback";
+export const ComputerSignInCompleteSchema = z.object({
+  state: z.string().min(1).max(1024),
+  code: z.string().min(1).max(4096),
+});
 
 /**
- * The Space's cloud computers whose size can be chosen. `available` is what the plan allows;
- * the larger sizes still show so an owner can see where an upgrade leads.
+ * The size bots' computers start at: the account's for all of them, or the bound Space's for
+ * its own. `available` is what the plan allows; larger sizes still show so an owner can see where
+ * an upgrade leads.
  */
-export const CloudComputersSchema = z.object({
-  computers: z.array(
-    z.object({
-      id: Id,
-      scope: ComputerModeSchema,
-      botName: z.string().nullable(),
-      /** The size it starts at: the saved size, or the largest the plan allows below it. */
-      size: ComputerSizeSchema,
-      /** The size its owner chose, which `size` returns to if the plan grows again. */
-      savedSize: ComputerSizeSchema,
-    }),
-  ),
+export const ComputerSizeSettingSchema = z.object({
+  /** The size chosen; null until the account chooses one, or while a Space follows its members. */
+  savedSize: ComputerSizeSchema.nullable(),
+  /**
+   * The size shown, within the plan. A Space following its members shows a size one of its
+   * computers kept for itself, else null.
+   */
+  size: ComputerSizeSchema.nullable(),
   available: z.array(ComputerSizeSchema),
-  /** Size changes what the organization's hours buy, so only who manages billing makes them. */
   canManage: z.boolean(),
 });
-export type CloudComputers = z.infer<typeof CloudComputersSchema>;
+export type ComputerSizeSetting = z.infer<typeof ComputerSizeSettingSchema>;
 
-/** Record a confirmed size without inventing a missing row or overriding the list's plan limits. */
-export function applySavedCloudComputerSize(
-  listed: CloudComputers | null | undefined,
-  computerId: string,
-  size: ComputerSize,
-): CloudComputers | undefined {
-  if (!listed?.computers.some((computer) => computer.id === computerId)) return;
-  return {
-    ...listed,
-    computers: listed.computers.map((computer) =>
-      computer.id === computerId
-        ? {
-            ...computer,
-            size: listed.available.includes(size) ? size : computer.size,
-            savedSize: size,
-          }
-        : computer,
-    ),
-  };
+/** Record a confirmed size without overriding the read's plan limits. */
+export function applySavedComputerSize(
+  setting: ComputerSizeSetting | null | undefined,
+  size: ComputerSize | null,
+): ComputerSizeSetting | undefined {
+  if (!setting) return;
+  const shown = size === null || setting.available.includes(size) ? size : setting.size;
+  return { ...setting, savedSize: size, size: shown };
 }
 
 /**
@@ -152,11 +150,45 @@ export function applySavedCloudComputerSize(
  */
 export function computerSizeChoice(
   size: ComputerSize,
-  computer: { savedSize: ComputerSize },
+  computer: { savedSize: ComputerSize | null },
   available: readonly ComputerSize[],
 ): "upgrade" | "unchanged" | "save" {
   if (!available.includes(size)) return "upgrade";
   return size === computer.savedSize ? "unchanged" : "save";
+}
+
+/** The menu value of a Space's "Same as yours" size, which follows its members' own. */
+export const SAME_AS_ACCOUNT_SIZE = "account";
+
+/** The menu values a size setting offers: a Space can also follow its members. */
+export function computerSizeOptions(
+  scope: SettingsScope,
+): Array<ComputerSize | typeof SAME_AS_ACCOUNT_SIZE> {
+  return scope === "space"
+    ? [SAME_AS_ACCOUNT_SIZE, ...ComputerSizeSchema.options]
+    : [...ComputerSizeSchema.options];
+}
+
+/**
+ * What picking a menu value for a size setting does. Returning to "Same as yours" saves null,
+ * unless the Space already follows its members and shows no size a computer kept for itself.
+ */
+export function pickComputerSize(
+  value: string,
+  setting: ComputerSizeSetting,
+):
+  | { kind: "save"; size: ComputerSize | null }
+  | { kind: "upgrade"; size: ComputerSize }
+  | { kind: "unchanged" } {
+  if (value === SAME_AS_ACCOUNT_SIZE) {
+    return setting.savedSize === null && setting.size === null
+      ? { kind: "unchanged" }
+      : { kind: "save", size: null };
+  }
+  const size = ComputerSizeSchema.safeParse(value);
+  if (!size.success) return { kind: "unchanged" };
+  const choice = computerSizeChoice(size.data, setting, setting.available);
+  return choice === "unchanged" ? { kind: "unchanged" } : { kind: choice, size: size.data };
 }
 
 /** The vCPUs and memory each computer size provides. */

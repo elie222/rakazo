@@ -1,10 +1,10 @@
 import * as z from "zod";
-import { PageSourceSchema, PageTitleSchema } from "../artifacts/pages.js";
+import { PageIconColorSchema, PageSourceSchema, PageTitleSchema } from "../artifacts/pages.js";
 import { BotSchema } from "../bots/bot.js";
 import { BotAvatarSetSchema } from "../bots/bot-avatar.js";
 import { Id, IsoDate, ReplyModeSchema } from "../ids.js";
 import { RoutineSchema } from "../routines/routine.js";
-import { ThreadMessageSchema } from "../threads/thread-message.js";
+import { ReplyQuotesSchema, ThreadMessageSchema } from "../threads/thread-message.js";
 
 /**
  * A whole account as one zip, to move between Rakazo installs (Cloud to self-hosted and back).
@@ -121,6 +121,8 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     botId: Id.nullable(),
     replyToMessageId: Id.nullable(),
     replyQuote: z.string().nullable(),
+    /** Absent from archives made before a reply could quote several passages. */
+    replyQuotes: ReplyQuotesSchema.optional(),
     createdAt: IsoDate,
   }),
   /** A page arrives private: its link stays with the source install. */
@@ -130,6 +132,9 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     botId: Id.nullable(),
     groupId: Id.nullable(),
     title: PageTitleSchema,
+    /** Absent in archives made before pages had app icons. */
+    icon: z.string().max(64).nullable().optional(),
+    iconColor: PageIconColorSchema.nullable().optional(),
     pinnedAt: IsoDate.nullable(),
     currentVersion: PageVersionNumber,
     createdAt: IsoDate,

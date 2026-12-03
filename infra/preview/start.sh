@@ -77,6 +77,8 @@ export WAKEUP_DRIVER=graphile AGENT_RUNTIME=scripted SANDBOX_PROVIDER=fake
 export CLOUD_AGENT_PROVIDER=emulator PAYMENT_WALLET_PROVIDER=emulator
 export RAKAZO_LIVE_MODEL_CATALOG=off CONTENT_ENCRYPTION=on
 export DEMO_ACCOUNT_EMAIL=$OWNER_EMAIL DEMO_ACCOUNT_PASSWORD=$OWNER_PASSWORD
+# The demo account is the preview's admin, so reviewers can open /admin.
+export RAKAZO_ADMIN_EMAILS=$OWNER_EMAIL
 
 migrate() {
   DATABASE_MIGRATION_URL="postgres://rakazo:${PG_OWNER_PASSWORD}@127.0.0.1:5432/rakazo" \

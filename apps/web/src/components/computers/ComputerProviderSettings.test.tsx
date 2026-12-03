@@ -32,7 +32,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
 vi.mock("../ai/primitives", () => ({ SuccessPop: () => null }));
 const { deployment, account, me } = vi.hoisted(() => ({
   deployment: { get: vi.fn(), update: vi.fn() },
-  account: { get: vi.fn(), update: vi.fn() },
+  account: { get: vi.fn(), update: vi.fn(), signIn: { begin: vi.fn() } },
   me: vi.fn(),
 }));
 // Like the real client, every property read returns a new object.
@@ -58,7 +58,7 @@ const saved = {
     {
       id: "personal-desktop",
       displayName: "Personal desktop",
-      capabilities: { perAccount: true },
+      capabilities: { perAccount: true, signIn: false },
       fields: [
         { key: "desktop", label: "Desktop", kind: "text", required: true },
         { key: "url", label: "Gateway", kind: "url", required: true },
@@ -68,6 +68,7 @@ const saved = {
   ],
   values: { desktop: "example-desktop", url: "https://gateway.example.com/mcp" },
   savedSecrets: { token: true },
+  signedIn: null,
 };
 
 let host: HTMLDivElement;
@@ -99,8 +100,7 @@ afterEach(async () => {
 it("saves an account's own desktop to the account, never the deployment", async () => {
   account.get.mockResolvedValue(saved);
   account.update.mockResolvedValue(saved);
-  const onProviderChange = vi.fn();
-  await act(async () => root.render(settings({ scope: "account", onProviderChange })));
+  await act(async () => root.render(settings({ scope: "account" })));
   expect(host.querySelector<HTMLInputElement>("input:not([aria-hidden])")?.value).toBe(
     "example-desktop",
   );
@@ -114,8 +114,6 @@ it("saves an account's own desktop to the account, never the deployment", async 
   });
   expect(deployment.get).not.toHaveBeenCalled();
   expect(deployment.update).not.toHaveBeenCalled();
-  // An account's choice covers its Team Computers, not what the deployment reports.
-  expect(onProviderChange).not.toHaveBeenCalled();
 });
 
 it("sends an account back to the deployment default", async () => {
@@ -126,12 +124,67 @@ it("sends an account back to the deployment default", async () => {
     values: {},
     savedSecrets: {},
   });
-  const onProviderChange = vi.fn();
-  await act(async () => root.render(settings({ scope: "account", onProviderChange })));
+  await act(async () => root.render(settings({ scope: "account" })));
   expect(host.querySelector("input:not([aria-hidden])")).toBeNull();
   await act(async () => host.querySelector("form")?.requestSubmit());
   expect(account.update).toHaveBeenCalledWith({ provider: "default", values: {} });
-  expect(onProviderChange).not.toHaveBeenCalled();
+});
+
+it("connects an account by signing in to a provider that offers it, instead of taking keys", async () => {
+  const signIn = {
+    id: "cloud",
+    displayName: "Cloud",
+    capabilities: { perAccount: true, signIn: true },
+    fields: [{ key: "apiKey", label: "API key", kind: "secret", required: true }],
+  };
+  account.get.mockResolvedValue({
+    ...saved,
+    provider: "cloud",
+    values: {},
+    savedSecrets: {},
+    signedIn: "expired",
+    providers: [...saved.providers, signIn],
+  });
+  account.signIn.begin.mockResolvedValue({ url: "https://sign-in.example.com/authorize" });
+  const assign = vi.fn();
+  vi.stubGlobal("location", { ...window.location, assign });
+  try {
+    await act(async () => root.render(settings({ scope: "account" })));
+    expect(host.querySelector("input:not([aria-hidden])")).toBeNull();
+    const button = [...host.querySelectorAll("button")].find(
+      (node) => node.textContent === "Sign in to Cloud again",
+    );
+    await act(async () => button?.click());
+    expect(account.signIn.begin).toHaveBeenCalledWith({ provider: "cloud" });
+    expect(assign).toHaveBeenCalledWith("https://sign-in.example.com/authorize");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("disconnects a signed-in account back to the deployment default", async () => {
+  account.get.mockResolvedValue({
+    ...saved,
+    provider: "cloud",
+    values: {},
+    savedSecrets: {},
+    signedIn: "active",
+    providers: [
+      {
+        id: "cloud",
+        displayName: "Cloud",
+        capabilities: { perAccount: true, signIn: true },
+        fields: [{ key: "apiKey", label: "API key", kind: "secret", required: true }],
+      },
+    ],
+  });
+  account.update.mockResolvedValue({ ...saved, provider: "default", values: {}, signedIn: null });
+  await act(async () => root.render(settings({ scope: "account" })));
+  const button = [...host.querySelectorAll("button")].find(
+    (node) => node.textContent === "Disconnect",
+  );
+  await act(async () => button?.click());
+  expect(account.update).toHaveBeenCalledWith({ provider: "default", values: {} });
 });
 
 /** Types into the field labelled `label` the way a person pasting would. */
@@ -151,6 +204,13 @@ it("requires credentials again after changing the destination", async () => {
   expect(host.querySelector<HTMLInputElement>('input[type="password"]')?.required).toBe(false);
   await act(async () => paste("Gateway", "https://other.example.com/mcp"));
   expect(host.querySelector<HTMLInputElement>('input[type="password"]')?.required).toBe(true);
+});
+
+it("shows a failed account read as a row of the group", async () => {
+  account.get.mockRejectedValue(new Error("offline"));
+  await act(async () => root.render(settings({ scope: "account" })));
+  await vi.waitFor(() => expect(host.querySelector('[role="alert"]')).not.toBeNull());
+  expect(host.querySelector('[data-slot="settings-row"]')?.textContent).toContain("Provider");
 });
 
 it("hides the account form when no provider supports accounts", async () => {
@@ -213,17 +273,14 @@ function Account() {
   return null;
 }
 
-it("reports the deployment's provider and reads the account again", async () => {
+it("saves the deployment's provider and reads the account again", async () => {
   deployment.get.mockResolvedValue(saved);
   deployment.update.mockResolvedValue(saved);
   me.mockResolvedValue({ sandboxProvider: "docker" });
-  const onProviderChange = vi.fn();
-  await act(async () =>
-    root.render(settings({ scope: "deployment", onProviderChange }, <Account />)),
-  );
+  await act(async () => root.render(settings({ scope: "deployment" }, <Account />)));
   expect(me).toHaveBeenCalledOnce();
   await act(async () => host.querySelector("form")?.requestSubmit());
-  await vi.waitFor(() => expect(onProviderChange).toHaveBeenCalledWith("personal-desktop"));
+  await vi.waitFor(() => expect(me).toHaveBeenCalledTimes(2));
   expect(deployment.update).toHaveBeenCalledWith({
     provider: saved.provider,
     values: saved.values,

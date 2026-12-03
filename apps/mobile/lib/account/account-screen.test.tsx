@@ -65,6 +65,7 @@ const { element, account } = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("../devices/app-usage", () => ({ appUsageSupported: false }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../thread/send/unsent-sends", () => ({ unsentSendsRestored: vi.fn(async () => true) }));
 // The unsent-message warning reads this without a screen subscription; tests flip it per case.
@@ -315,6 +316,9 @@ const storeUpdate = vi.hoisted(() => ({ available: false, open: vi.fn() }));
 vi.mock("../platform/store-update", () => ({
   openStoreListing: storeUpdate.open,
   useStoreUpdateAvailable: () => storeUpdate.available,
+}));
+vi.mock("../appearance/app-icon", () => ({
+  appIconRead: { queryKey: ["device", "app-icon"], queryFn: async () => ({ supported: false }) },
 }));
 vi.mock("../appearance/appearance", () => ({
   getCachedAppearancePreference: () => "system",

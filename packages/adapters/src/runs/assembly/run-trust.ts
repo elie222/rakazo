@@ -5,6 +5,8 @@ import {
   connectorKindFromToolName,
   HELPER_RESULT_TRIGGER,
   inboundRoutinePrompts,
+  isQuestionAskBlock,
+  resolveAskChoice,
   SITE_SENDING_TOOLS,
   siteAlwaysAllowed,
 } from "@rakazo/core";
@@ -131,8 +133,53 @@ export function createRunTrustLoaders(
     }));
     return autoReviewPreferencePromise;
   };
+  const startingOwnerWords = async () => {
+    // The executor passes chat-app blocks only for the owner's own message.
+    const ownerBlocks =
+      ownerStartedRun && !messagingChannelRun && sourceMessage?.role === "user"
+        ? storedMessageBlocks(sourceMessage)
+        : run.trigger === "messaging"
+          ? ownerChatMessageBlocks
+          : undefined;
+    if (ownerBlocks) {
+      return ownerBlocks.flatMap((block) => (block.kind === "text" ? [block.text] : [])).join("\n");
+    }
+    // Saved when the routine fired, so a later edit cannot change what this run judges.
+    if (run.trigger === "routine") return routineTaskInstructions(taskPrompt);
+    if (run.trigger === "webhook") {
+      const routines = await deps.prisma.routine.findMany({
+        where: { botId: botId, spaceId: run.spaceId, userId: run.userId },
+        select: { name: true, prompt: true },
+      });
+      return inboundRoutinePrompts(taskPrompt, routines).join("\n\n");
+    }
+    return "";
+  };
+  // What the owner typed into this run's own question cards, which only the run's user can
+  // answer. A picked option is the bot's wording, so only typed answers count.
+  const ownerTypedAnswers = async () => {
+    if (!run.threadId) return [];
+    const messages = await deps.prisma.message.findMany({
+      where: { threadId: run.threadId, runId, role: "bot" },
+      orderBy: { seq: "asc" },
+      select: { id: true, blocks: true },
+    });
+    return messages.flatMap((message) =>
+      storedMessageBlocks(message).flatMap((block) =>
+        block.kind === "ask" &&
+        isQuestionAskBlock(block) &&
+        block.status === "answered" &&
+        !block.dismissed &&
+        !block.expired &&
+        block.answer?.trim() &&
+        !resolveAskChoice(block.answer, block.actions)
+          ? [block.answer]
+          : [],
+      ),
+    );
+  };
   // The owner's own words for this run: the message they sent (in Rakazo or their own chat app),
-  // or the instructions of the routine that started it. Never a bot, channel or webhook message,
+  // or the instructions of the routine that started it, then what they typed into its cards. Never a bot, channel or webhook message,
   // or a tool result. These name the sites a run is given, and are all Auto Review sees of a new
   // site's run and of a memory save after outside content.
   let ownerWordsPromise: Promise<string> | undefined;
@@ -158,28 +205,9 @@ export function createRunTrustLoaders(
           .flatMap((block) => (block.kind === "text" ? [block.text] : []))
           .join("\n");
       }
-      // The executor passes chat-app blocks only for the owner's own message.
-      const ownerBlocks =
-        ownerStartedRun && !messagingChannelRun && sourceMessage?.role === "user"
-          ? storedMessageBlocks(sourceMessage)
-          : run.trigger === "messaging"
-            ? ownerChatMessageBlocks
-            : undefined;
-      if (ownerBlocks) {
-        return ownerBlocks
-          .flatMap((block) => (block.kind === "text" ? [block.text] : []))
-          .join("\n");
-      }
-      // Saved when the routine fired, so a later edit cannot change what this run judges.
-      if (run.trigger === "routine") return routineTaskInstructions(taskPrompt);
-      if (run.trigger === "webhook") {
-        const routines = await deps.prisma.routine.findMany({
-          where: { botId: botId, spaceId: run.spaceId, userId: run.userId },
-          select: { name: true, prompt: true },
-        });
-        return inboundRoutinePrompts(taskPrompt, routines).join("\n\n");
-      }
-      return "";
+      const started = await startingOwnerWords();
+      if (!ownerStartedRun || messagingChannelRun) return started;
+      return [started, ...(await ownerTypedAnswers())].filter((text) => text.trim()).join("\n\n");
     })();
     return ownerWordsPromise;
   };

@@ -12,7 +12,8 @@ import {
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { runAsSystem, runAsSystemInTransaction } from "../database/row-security.js";
-import { hasBillingAccess } from "./billing.js";
+import type { FreeByokTiers } from "./billing.js";
+import { activeFreeByokTier, FREE_BYOK_ACCOUNT_SELECT, hasBillingAccess } from "./billing.js";
 
 /**
  * The own-key tier an organization's computers get: a live own-key subscription's tier, whatever
@@ -52,7 +53,7 @@ export async function sandboxAllowancePlan(
     prisma.organization.findUnique({
       where: { id: organizationId },
       select: {
-        modelCredits: { select: { mode: true } },
+        modelCredits: { select: FREE_BYOK_ACCOUNT_SELECT },
         billing: {
           select: {
             creditAmountCents: true,
@@ -71,7 +72,8 @@ export async function sandboxAllowancePlan(
   if (!settings?.modelCreditsEnabled) return null;
   const billing = organization?.billing;
   const { live, periodStart, since } = allowancePeriod(billing, now);
-  const tier = byokTierOf(organization?.modelCredits?.mode, billing);
+  const free = activeFreeByokTier(organization?.modelCredits, billing?.status ?? null, now);
+  const tier = free?.tier ?? byokTierOf(organization?.modelCredits?.mode, billing);
   const creditShare = (cents: number) =>
     Math.floor((cents * CREDITS_SANDBOX_ALLOWANCE_PERCENT) / 100);
   if (billing?.status !== "trialing" && !tier && !billing?.creditAmountCents) {
@@ -127,6 +129,7 @@ export async function sandboxAllowancePlan(
     (!tier && !live) ||
     billing?.status === "trialing" ||
     reset <= now ||
+    (free && free.expiresAt <= reset) ||
     (live && periodEnd != null && periodEnd <= now) ||
     // The cancellation flag can also mean a scheduled date before the billing period ends.
     (live && billing?.cancelAtPeriodEnd)
@@ -178,7 +181,7 @@ function allowancePeriod(
 
 /**
  * What the organization may spend on deployment-funded speech this period, in micros, and when
- * the period began: a share of its plan's monthly price. Without a live plan or a trial, credit an
+ * the period began: a share of its plan's monthly price. Without a paid plan, named grant, or trial, credit an
  * operator granted brings its share once, spent since the first grant; otherwise it gets nothing.
  * A deployment without model-credit billing never limits speech (null).
  */
@@ -195,6 +198,7 @@ export async function speechAllowancePlan(
     prisma.organization.findUnique({
       where: { id: organizationId },
       select: {
+        modelCredits: { select: FREE_BYOK_ACCOUNT_SELECT },
         billing: {
           select: {
             creditAmountCents: true,
@@ -215,9 +219,11 @@ export async function speechAllowancePlan(
   const { live, since } = allowancePeriod(billing, now);
   // A paid tier counts only while its subscription is live; a lapsed one pays for nothing.
   const tier = byokTierOf(null, billing);
+  const free = activeFreeByokTier(organization?.modelCredits, billing?.status ?? null, now);
   const ended = billing?.currentPeriodEndsAt != null && billing.currentPeriodEndsAt <= now;
-  const planCents =
-    !live || ended || (billing?.status === "trialing" && billing.cancelAtPeriodEnd)
+  const planCents = free
+    ? (BYOK_TIERS[free.tier].monthlyPriceCents ?? 0)
+    : !live || ended || (billing?.status === "trialing" && billing.cancelAtPeriodEnd)
       ? 0
       : billing?.status === "trialing"
         ? (BYOK_TIERS.standard.monthlyPriceCents ?? 0)
@@ -235,8 +241,8 @@ export async function speechAllowancePlan(
 
 /**
  * What the organization may spend on hosted image and video generation this period, in micros,
- * and when the period began. Only a live paid plan gets any: a trial or an organization without a
- * plan gets none. A deployment without model-credit billing never meters media (null).
+ * and when the period began. A live paid plan or named own-key grant includes media.
+ * A deployment without model-credit billing never meters media (null).
  */
 export async function mediaAllowancePlan(
   prisma: Pick<PrismaClient, "deploymentSettings" | "organization">,
@@ -251,6 +257,7 @@ export async function mediaAllowancePlan(
     prisma.organization.findUnique({
       where: { id: organizationId },
       select: {
+        modelCredits: { select: FREE_BYOK_ACCOUNT_SELECT },
         billing: {
           select: {
             creditAmountCents: true,
@@ -272,8 +279,9 @@ export async function mediaAllowancePlan(
   const ended = billing?.currentPeriodEndsAt != null && billing.currentPeriodEndsAt <= now;
   const paid =
     live && !ended && !trial && Boolean(byokTierOf(null, billing) || billing?.creditAmountCents);
+  const free = activeFreeByokTier(organization?.modelCredits, billing?.status ?? null, now);
   // One cent is 10,000 micros.
-  return { limitMicros: paid ? MEDIA_ALLOWANCE_CENTS * 10_000 : 0, since, trial };
+  return { limitMicros: paid || free ? MEDIA_ALLOWANCE_CENTS * 10_000 : 0, since, trial };
 }
 
 async function grantedAllowanceCents(
@@ -318,13 +326,13 @@ export async function grantComputerAllowance(
 
 /** What `allowedComputerSizes` reads from an organization. */
 export const COMPUTER_SIZE_PLAN_SELECT = {
-  modelCredits: { select: { mode: true } },
+  modelCredits: { select: FREE_BYOK_ACCOUNT_SELECT },
   billing: { select: { status: true, byokTier: true, byokPriceCents: true } },
 } as const;
 
 type ComputerSizePlan =
   | {
-      modelCredits: { mode: string | null } | null;
+      modelCredits: FreeByokTiers | null;
       billing: {
         status: string | null;
         byokTier: string | null;
@@ -335,8 +343,13 @@ type ComputerSizePlan =
   | undefined;
 
 /** The sizes an organization's plan lets its computers run at, smallest first. */
-export function allowedComputerSizes(organization: ComputerSizePlan): ComputerSize[] {
-  const tier = byokTierOf(organization?.modelCredits?.mode, organization?.billing);
+export function allowedComputerSizes(
+  organization: ComputerSizePlan,
+  now = new Date(),
+): ComputerSize[] {
+  const tier =
+    activeFreeByokTier(organization?.modelCredits, organization?.billing?.status ?? null, now)
+      ?.tier ?? byokTierOf(organization?.modelCredits?.mode, organization?.billing);
   return computerSizesUpTo(tier ? BYOK_TIERS[tier].computerSize : "standard");
 }
 
@@ -346,20 +359,51 @@ export function effectiveComputerSize(stored: string, allowed: readonly Computer
   return allowed.includes(size) ? size : (allowed.at(-1) ?? "standard");
 }
 
-/** The size the computer starts at next: its own choice, within its organization's plan. */
+/**
+ * The size a computer is set to, before plan limits: a size chosen for it alone before sizes
+ * were set per account (anything but Standard), else its Space's, else its owner's.
+ */
+export function chosenComputerSize(computer: {
+  size: string;
+  spaceSize: string | null | undefined;
+  ownerSize: string | null | undefined;
+}): string {
+  if (computer.size !== "standard") return computer.size;
+  return computer.spaceSize ?? computer.ownerSize ?? "standard";
+}
+
+/** The size the computer starts at next: the size chosen for it, within its organization's plan. */
 export async function planComputerSize(
-  prisma: Pick<PrismaClient, "computer">,
+  prisma: Pick<PrismaClient, "computer" | "user">,
   computerId: string,
 ): Promise<ComputerSize> {
   const computer = await prisma.computer.findUnique({
     where: { id: computerId },
     select: {
       size: true,
-      space: { select: { organization: { select: COMPUTER_SIZE_PLAN_SELECT } } },
+      userId: true,
+      space: {
+        select: {
+          computerSize: true,
+          organization: { select: COMPUTER_SIZE_PLAN_SELECT },
+        },
+      },
     },
   });
   if (!computer) return "standard";
-  return effectiveComputerSize(computer.size, allowedComputerSizes(computer.space.organization));
+  const owner =
+    computer.size === "standard" && computer.space.computerSize === null
+      ? await prisma.user.findUnique({
+          where: { id: computer.userId },
+          select: { computerSize: true },
+        })
+      : null;
+  const chosen = chosenComputerSize({
+    size: computer.size,
+    spaceSize: computer.space.computerSize,
+    ownerSize: owner?.computerSize,
+  });
+  return effectiveComputerSize(chosen, allowedComputerSizes(computer.space.organization));
 }
 
 /** Months between two UTC calendar months, without rounding partial months. */
@@ -388,6 +432,13 @@ function latestMonthlyAnniversary(start: Date, now: Date): Date {
   return anniversary <= now ? anniversary : monthlyAnniversary(start, months - 1);
 }
 
+export type SandboxRunHours = {
+  kind: string;
+  size: string | null;
+  ownConnection: boolean;
+  hours: number;
+};
+
 /**
  * Hours the organization's computers ran between `since` and `now`, by provider kind. A run
  * still open counts up to `now`. Host computers are never recorded.
@@ -397,13 +448,13 @@ export async function sandboxRunHours(
   organizationId: string,
   since: Date,
   now = new Date(),
-): Promise<Array<{ kind: string; size: string | null; hours: number }>> {
+): Promise<SandboxRunHours[]> {
   // The allowance is per organization, so it counts the computers of all its Spaces.
   return runAsSystem("computer allowance across an organization's Spaces", () =>
-    prisma.$queryRaw<Array<{ kind: string; size: string | null; hours: number }>>(Prisma.sql`
-      SELECT "kind", "size", SUM("seconds")::float8 / 3600 AS "hours"
+    prisma.$queryRaw<SandboxRunHours[]>(Prisma.sql`
+      SELECT "kind", "size", "ownConnection", SUM("seconds")::float8 / 3600 AS "hours"
       FROM (${sandboxRunWindow(organizationId, since, now)}) AS runs
-      GROUP BY "kind", "size"`),
+      GROUP BY "kind", "size", "ownConnection"`),
   );
 }
 
@@ -414,18 +465,16 @@ export function sandboxRunHoursByComputer(
   now: Date,
 ) {
   return runAsSystem("computer usage across an organization's Spaces", () =>
-    prisma.$queryRaw<
-      Array<{ computerId: string; kind: string; size: string | null; hours: number }>
-    >(Prisma.sql`
-      SELECT "computerId", "kind", "size", SUM("seconds")::float8 / 3600 AS "hours"
+    prisma.$queryRaw<Array<SandboxRunHours & { computerId: string }>>(Prisma.sql`
+      SELECT "computerId", "kind", "size", "ownConnection", SUM("seconds")::float8 / 3600 AS "hours"
       FROM (${sandboxRunWindow(organizationId, since, now)}) AS runs
-      GROUP BY "computerId", "kind", "size"`),
+      GROUP BY "computerId", "kind", "size", "ownConnection"`),
   );
 }
 
 function sandboxRunWindow(organizationId: string, since: Date, now: Date) {
   return Prisma.sql`
-    SELECT r."computerId", r."kind", r."size", EXTRACT(EPOCH FROM (
+    SELECT r."computerId", r."kind", r."size", r."ownConnection", EXTRACT(EPOCH FROM (
         LEAST(COALESCE(r."endedAt", ${now}::timestamp(3)), ${now}::timestamp(3))
         - GREATEST(r."startedAt", ${since}::timestamp(3))
       )) AS "seconds"

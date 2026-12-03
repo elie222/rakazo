@@ -30,6 +30,7 @@ import {
   routineEndInZone,
   runBeforeEnd,
 } from "../routines/routine-end.js";
+import { failurePausedRunErrors } from "../routines/routine-failure-pause.js";
 import { postRoutineNotice, routineEditChange, routineEdited } from "../routines/routine-notice.js";
 import type { RoutineEvents } from "../routines/routine-triggers.js";
 import {
@@ -47,6 +48,7 @@ import {
 import {
   firstWatchCheck,
   parseRoutineWatch,
+  parseRoutineWatchState,
   validateRoutineWatch,
   watchWithInterval,
 } from "../routines/routine-watch.js";
@@ -54,6 +56,7 @@ import { localDateTime } from "../runs/assembly/current-time.prompt.js";
 import type { ScheduleUnit } from "./schedule-intervals.js";
 import { intervalRangeError } from "./schedule-intervals.js";
 import { describeRoutineTiming, routineChanges } from "./schedule-update-view.js";
+import { editText } from "./text-edits.js";
 
 export { isOneShotRoutineCron, ONCE_ROUTINE_CRON };
 
@@ -317,7 +320,7 @@ export interface ScheduleToolDeps {
   /** Where this server receives mail, if it does; an email trigger needs it. */
   inboundEmailDomain?: string;
   /** Holds the bot's webhook key, made when a routine first needs one. */
-  secretStore?: Pick<SecretStore, "put">;
+  secretStore?: Pick<SecretStore, "put" | "delete" | "isRemote">;
 }
 
 const ONE_SHOT_FIELDS = ["runAt", "delayMinutes", "delaySeconds"] as const;
@@ -351,7 +354,7 @@ async function routineEventsFor(
 function webhookKeyStore(
   deps: Pick<ScheduleToolDeps, "secretStore">,
   events: RoutineEvents,
-): { store?: Pick<SecretStore, "put"> } | { error: string } {
+): { store?: NonNullable<ScheduleToolDeps["secretStore"]> } | { error: string } {
   if (!events.webhookEnabled && !events.githubEnabled) return {};
   if (!deps.secretStore) return { error: "Webhook keys are not available on this server." };
   return { store: deps.secretStore };
@@ -875,7 +878,7 @@ function scheduleWatch(
       };
     }
   }
-  const parsed = RoutineWatchSchema.safeParse(raw);
+  const parsed = ScheduleWatchSchema.safeParse(raw);
   if (!parsed.success) {
     return { success: false, error: parsed.error.issues.map((issue) => issue.message).join("; ") };
   }
@@ -1012,6 +1015,7 @@ export async function listSchedulesFromTool(
     where: { spaceId: input.spaceId, botId: input.botId },
     orderBy: { createdAt: "desc" },
   });
+  const lastRunErrors = await failurePausedRunErrors(deps.prisma, rows);
   return {
     ...(input.groupThreadId ? { note: GROUP_LIST_NOTE } : {}),
     routines: rows.map((row) => ({
@@ -1021,10 +1025,14 @@ export async function listSchedulesFromTool(
       crons: row.crons,
       inChat: row.inChat,
       active: row.active,
+      ...(lastRunErrors.has(row.id) ? { lastRunError: lastRunErrors.get(row.id) } : {}),
       nextRunAt: row.nextRunAt?.toISOString() ?? null,
       oneShot: isOneShotRoutineCrons(row.crons),
+      ...(row.modelProvider && row.modelId
+        ? { model: { provider: row.modelProvider, id: row.modelId } }
+        : {}),
       ...describeRoutineTiming(row),
-      ...(row.watch ? { watch: row.watch, lastCheck: row.watchState ?? null } : {}),
+      ...(row.watch ? { watch: row.watch, lastCheck: parseRoutineWatchState(row.watchState) } : {}),
       ...(hasRoutineEvents(row) ? { on: routineEventsView(row) } : {}),
       ...(input.groupThreadId ? { inThisChat: row.threadId === input.groupThreadId } : {}),
     })),
@@ -1094,6 +1102,8 @@ export async function updateScheduleFromTool(
     routineId: string;
     name?: string;
     prompt?: string;
+    /** Changes to the stored prompt, in place of a whole new one. */
+    promptEdits?: unknown;
     inChat?: boolean;
     active?: boolean;
     timezone?: string;
@@ -1116,7 +1126,10 @@ export async function updateScheduleFromTool(
   const routineId = input.routineId.trim();
   if (!routineId) return { error: "routineId is required." };
   const name = input.name?.trim();
-  const prompt = input.prompt?.trim();
+  let prompt = input.prompt?.trim();
+  const editsPrompt = input.promptEdits !== undefined;
+  if (editsPrompt && input.prompt !== undefined)
+    return { error: "Send either prompt or promptEdits, not both." };
   if (input.name !== undefined && !name) return { error: "name cannot be empty." };
   if (name && name.length > ROUTINE_NAME_MAX_LENGTH)
     return { error: `name must be at most ${ROUTINE_NAME_MAX_LENGTH} characters.` };
@@ -1155,6 +1168,7 @@ export async function updateScheduleFromTool(
     existing.userId !== input.userId &&
     (input.name !== undefined ||
       input.prompt !== undefined ||
+      editsPrompt ||
       input.inChat !== undefined ||
       input.timezone !== undefined ||
       input.on !== undefined ||
@@ -1166,6 +1180,14 @@ export async function updateScheduleFromTool(
       error:
         "Only the person who owns this routine can change it. You can still pause or resume it with active, or make the user their own copy with schedule_create.",
     };
+  }
+
+  if (editsPrompt) {
+    const edited = editText(existing.prompt, input.promptEdits, "promptEdits", "the prompt");
+    if (!edited.ok) return { error: edited.error };
+    prompt = edited.text;
+    if (!prompt.trim()) return { error: "prompt cannot be empty." };
+    if (prompt === existing.prompt) return { error: "promptEdits change nothing." };
   }
 
   let timezone = existing.timezone;
@@ -1357,6 +1379,8 @@ export async function updateScheduleFromTool(
     active !== existing.active ||
     nextRunAt?.getTime() !== existing.nextRunAt?.getTime();
 
+  const expectedPrompt = editsPrompt ? existing.prompt : input.expected?.prompt;
+
   // The owner is part of the write, so a routine that changed hands since the read is left alone.
   // A name or prompt edit writes only those fields, so a run claimed meanwhile keeps its advance;
   // a timing edit applies only if no run advanced the routine since the read.
@@ -1372,7 +1396,7 @@ export async function updateScheduleFromTool(
       ...(inChat ? { watch: { equals: Prisma.DbNull } } : {}),
       ...(watchChanged ? { watch: { equals: existing.watch as Prisma.InputJsonValue } } : {}),
       ...(input.expected?.name !== undefined ? { name: input.expected.name } : {}),
-      ...(input.expected?.prompt !== undefined ? { prompt: input.expected.prompt } : {}),
+      ...(expectedPrompt !== undefined ? { prompt: expectedPrompt } : {}),
     },
     data: {
       ...(name === undefined ? {} : { name }),
@@ -1387,7 +1411,7 @@ export async function updateScheduleFromTool(
   if (count === 0) {
     return {
       error:
-        timingChanged || input.expected
+        timingChanged || input.expected || editsPrompt
           ? "The schedule changed while saving. Call schedule_list and try again."
           : "Schedule not found.",
     };
@@ -1487,6 +1511,11 @@ export async function cancelScheduleFromTool(
   return { ok: true as const, routineId: existing.id, name: existing.name };
 }
 
+// MCP event setup uses the routine editor's server discovery and validation.
+const ScheduleWatchSchema = RoutineWatchSchema.safeExtend({
+  kind: RoutineWatchSchema.shape.kind.exclude(["mcp"]),
+});
+
 /** The watch a `schedule_create` call asks for, including JSON tool input. */
 export function watchFromTool(value: unknown): RoutineWatch | undefined {
   if (typeof value === "string") {
@@ -1496,7 +1525,7 @@ export function watchFromTool(value: unknown): RoutineWatch | undefined {
       return undefined;
     }
   }
-  const parsed = RoutineWatchSchema.safeParse(value);
+  const parsed = ScheduleWatchSchema.safeParse(value);
   return parsed.success ? parsed.data : undefined;
 }
 

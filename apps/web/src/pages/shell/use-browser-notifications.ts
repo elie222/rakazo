@@ -14,7 +14,10 @@ import { notificationIcon, prepareNotificationIcons } from "../../lib/platform/n
 import { followStream } from "../../lib/query/follow-stream";
 import type { RpcClient } from "../../lib/query/rpc";
 import { isReadChangeKind, spaceChanged } from "../../lib/query/space-changes";
-import { organizationsChanged } from "../../lib/spaces/organizations";
+import {
+  organizationsChanged,
+  organizationUnreadMayHaveChanged,
+} from "../../lib/spaces/organizations";
 
 type PendingBrowserNotification = {
   event: Pick<ProductEvent, "id" | "type" | "threadId" | "botId" | "payload">;
@@ -147,8 +150,11 @@ export function useBrowserNotifications(
     const stop = followStream(
       (signal) => rpc.notifications.subscribe(undefined, { signal }),
       (frame) => {
-        if (frame.type === "roster") rosterRef.current?.changed();
-        else if (frame.type === "organizations") void organizationsChanged();
+        if (frame.type === "roster") {
+          rosterRef.current?.changed();
+          void spaceChanged("capabilities");
+          void organizationUnreadMayHaveChanged();
+        } else if (frame.type === "organizations") void organizationsChanged();
         else if (frame.type === "computerUpdates") computerUpdates.signalled();
         else if (isReadChangeKind(frame.type)) void spaceChanged(frame.type);
         else if (frame.alert) show(frame.alert);

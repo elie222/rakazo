@@ -1,6 +1,7 @@
 import { CommandExitError, InstaboxError, InstaboxQuotaError } from "@insforge/instabox-sdk";
 import type { UnreferencedMachineRecords } from "@rakazo/adapter-kit";
 import { parse } from "shell-quote";
+import { fakeWorkspaceArchive } from "../../../computers/sandbox/remote-desktop-sandbox.test-support.js";
 import {
   desktopCommandResponder,
   simpleCommand,
@@ -261,7 +262,7 @@ export class InstaboxEmulator implements InstaboxApi {
       computer.files.delete(removal[1]!);
       return ok();
     }
-    const desktop = computer.respond(command);
+    const desktop = computer.respond(command) ?? fakeWorkspaceArchive(command, computer.files);
     if (desktop) return desktop;
     if (command.includes("ln -s")) return ok();
     const parsed = parse(command, (name) => envs[name] ?? "");

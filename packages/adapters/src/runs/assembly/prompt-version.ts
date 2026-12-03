@@ -92,8 +92,20 @@ export function promptVersionParts() {
       blocks: [{ kind: "text", text: "Reply." }],
       replyTo: { id: "m1", threadId: "t", role: "bot", blocks: [{ kind: "text", text: "Hi." }] },
     }),
+    replyQuotes: messageToAgentHistoryText({
+      id: "m3",
+      threadId: "t",
+      role: "user",
+      blocks: [{ kind: "text", text: "Why?\n\nReply." }],
+      replyQuote: "Hi.",
+      replyQuotes: [
+        { messageId: "m1", quote: "Hi.", comment: "Why?" },
+        { messageId: "m0", quote: "Hello." },
+      ],
+      replyTo: { id: "m1", threadId: "t", role: "bot", blocks: [{ kind: "text", text: "Hi." }] },
+    }),
     instructions: toolSets.flatMap((disabledBuiltinTools) =>
-      (["connected", "offline"] as const).flatMap((userComputer) =>
+      (["paired", "unpaired"] as const).flatMap((userComputer) =>
         [true, false].map((historyMyChats) =>
           userTurnInstructions({
             botInstructions: "",

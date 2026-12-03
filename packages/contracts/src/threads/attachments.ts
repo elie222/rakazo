@@ -64,6 +64,8 @@ export const ATTACHMENT_FILE_MIME_TYPES = [
   "image/heic",
   "image/heif",
   "application/pdf",
+  // EPUB books. Stored and downloaded as files; no chat preview.
+  "application/epub+zip",
   "text/plain",
   "text/markdown",
   "text/csv",

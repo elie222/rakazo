@@ -53,7 +53,7 @@ export function handleHttpError(error: Error, c: Context): Response {
     });
   if (error instanceof ClientError && wasReportedError(error)) {
     markExpectedFailure();
-    return c.json({ error: error.message }, clientErrorStatus(error.kind));
+    return c.json({ error: error.message, code: error.code }, clientErrorStatus(error.kind));
   }
   return c.text("Internal Server Error", 500);
 }

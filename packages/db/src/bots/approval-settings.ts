@@ -1,8 +1,9 @@
 import type { EffectiveApprovalTarget, SettingsScope } from "@rakazo/contracts";
 import { APPROVAL_RULES_CHANGED } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, toolAllowsStandingApproval } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
+import { storedText } from "../database/text-sanitization.js";
 import { lockSpaceSettings, settingsTarget } from "../spaces/space-settings.js";
 
 type Scope = { userId: string; spaceId: string };
@@ -96,10 +97,22 @@ export async function listApprovalRules(
 export async function saveApprovalRule(
   tx: ConfirmationsTx,
   scope: Scope,
-  rule: ApprovalRuleInput,
+  input: ApprovalRuleInput,
   requested?: SettingsScope,
   expected?: EffectiveApprovalTarget,
 ) {
+  // The row stores the match value repaired, so the lock, the comparison and the save go by that.
+  const rule = { ...input, matchValue: storedText(input.matchValue, "matchValue") };
+  if (
+    rule.effect === "always_allow" &&
+    rule.matchKind === "tool" &&
+    !toolAllowsStandingApproval(rule.matchValue)
+  ) {
+    throw new ClientError(
+      "BAD_REQUEST",
+      "This tool requires approval each time and cannot be always allowed.",
+    );
+  }
   const account = (await approvalRuleWriteTarget(tx, scope, requested, expected)) === "account";
   const owner = account ? `account:${scope.userId}` : `${scope.spaceId}:${scope.userId}`;
   const value = rule.matchValue.toLowerCase();
