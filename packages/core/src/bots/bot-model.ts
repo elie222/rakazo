@@ -54,7 +54,11 @@ export function botModelState({
         credentialId: stored.credentialId ?? null,
       }
     : null;
+  // What the bot saved, which a pick is compared with, so choosing the row it shows on saves.
   const selectedModelKey = selectedModel
+    ? modelOptionKey(selectedModel.provider, selectedModel.modelId, selectedModel.credentialId)
+    : "";
+  const selectedRowKey = selectedModel
     ? connectionRowKey(
         connected,
         credentials,
@@ -77,7 +81,7 @@ export function botModelState({
         )
       : "";
   // The model in effect: the bot's, or the Space default's while it follows it.
-  const shownKey = selectedModelKey || defaultModelKey;
+  const shownKey = selectedRowKey || defaultModelKey;
   // The Space default's model is always listed, so a pinned bot can go back to following it.
   const choices = chatModelChoices(connected, defaultModelKey, {
     label: shortModelName(defaultEntry?.label),

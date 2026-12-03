@@ -149,7 +149,8 @@ describe("botModelState", () => {
       "acme@sub::plain",
     ]);
     expect(new Set(state.choices.map((choice) => choice.providerLabel)).size).toBe(2);
-    expect(state.selectedModelKey).toBe("acme@key::plain");
+    expect(state.shownKey).toBe("acme@key::plain");
+    expect(state.selectedModelKey).toBe("acme::plain");
     expect(state.savedModelKey("acme@key::fast")).toBe("");
     expect(state.savedModelKey("acme@sub::fast")).toBe("acme@sub::fast");
   });
@@ -186,7 +187,7 @@ describe("botModelState", () => {
       "acme@sub::fast",
       "acme@sub::plain",
     ]);
-    expect(state.selectedModelKey).toBe("acme@sub::plain");
+    expect(state.shownKey).toBe("acme@sub::plain");
   });
 
   it("marks the model with its maker's mark, through a router too", () => {

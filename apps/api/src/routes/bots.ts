@@ -503,7 +503,13 @@ export function botsRoutes(ctx: RouterContext) {
             voiceId: input.voiceId,
             autoSpeak: input.autoSpeak,
             ...(input.modelProvider !== undefined || input.modelCredentialId !== undefined
-              ? { modelProvider: provider, modelId: model, modelCredentialId }
+              ? {
+                  modelProvider: provider,
+                  modelId: model,
+                  ...(input.modelCredentialId !== undefined
+                    ? { modelCredentialId: input.modelCredentialId }
+                    : {}),
+                }
               : {}),
             ...(input.thinkingLevel !== undefined ? { thinkingLevel } : {}),
             ...(input.teamChatAmbientEnabled !== undefined

@@ -28,7 +28,11 @@ describe("commitBotUpdate", () => {
     const update = vi.fn().mockResolvedValue({ id: "bot-1", name: "Ada", description: "" });
     const prisma = {
       bot: {
-        findUnique: vi.fn().mockResolvedValue({ modelProvider: "acme", modelId: "fast" }),
+        findUnique: vi.fn().mockResolvedValue({
+          modelProvider: "acme",
+          modelId: "fast",
+          modelCredentialId: "chosen",
+        }),
         update,
       },
     };

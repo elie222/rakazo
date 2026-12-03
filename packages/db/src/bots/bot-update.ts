@@ -45,16 +45,14 @@ export async function commitBotUpdate(
       where: { id: options.botId },
       select: { modelProvider: true, modelId: true, modelCredentialId: true },
     });
-    options = {
-      ...options,
-      data: {
-        ...options.data,
-        modelCredentialId: botModelCredentialAfter(current, {
-          modelProvider: options.data.modelProvider as string | null,
-          modelId: (options.data.modelId ?? null) as string | null,
-        }),
-      },
-    };
+    const after = botModelCredentialAfter(current, {
+      modelProvider: options.data.modelProvider as string | null,
+      modelId: (options.data.modelId ?? null) as string | null,
+    });
+    // Written only when it changes, so resending the model never restores an older connection.
+    if (after !== (current?.modelCredentialId ?? null)) {
+      options = { ...options, data: { ...options.data, modelCredentialId: after } };
+    }
   }
   if (typeof options.data.name === "string") {
     options = {
