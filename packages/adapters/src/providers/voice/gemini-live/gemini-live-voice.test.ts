@@ -97,9 +97,6 @@ describe("GeminiLiveVoiceProvider", () => {
       data: Buffer.from([1, 2, 3, 4]).toString("base64"),
       mimeType: "audio/pcm;rate=16000",
     });
-    session.endTurn();
-    expect(JSON.parse(socket.sent[2])).toEqual({ realtimeInput: { audioStreamEnd: true } });
-
     const events = session.events();
     socket.emit(
       "message",
@@ -130,6 +127,13 @@ describe("GeminiLiveVoiceProvider", () => {
     socket.close();
     expect((await events.next()).value).toMatchObject({ kind: "closed" });
     expect((await events.next()).done).toBe(true);
+  });
+
+  it("sends an audioStreamEnd frame when the turn ends", async () => {
+    const { session, socket } = stubbedSession();
+    await session.open();
+    session.endTurn();
+    expect(JSON.parse(socket.sent[1])).toEqual({ realtimeInput: { audioStreamEnd: true } });
   });
 
   it("rejects the session when the key is refused", async () => {
