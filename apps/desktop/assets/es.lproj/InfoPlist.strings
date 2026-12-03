@@ -1,2 +1,6 @@
 "NSMicrophoneUsageDescription" = "Rakazo usa el micrófono para el dictado y las llamadas de voz con tus bots.";
 "NSSpeechRecognitionUsageDescription" = "Rakazo convierte lo que dices en texto para el dictado y las llamadas de voz con tus bots.";
+"NSCalendarsFullAccessUsageDescription" = "Permite que Rakazo lea y añada eventos en los calendarios que elijas para tus bots.";
+"NSCalendarsUsageDescription" = "Permite que Rakazo lea y añada eventos en los calendarios que elijas para tus bots.";
+"NSRemindersFullAccessUsageDescription" = "Permite que Rakazo lea, añada y complete recordatorios en las listas que elijas para tus bots.";
+"NSRemindersUsageDescription" = "Permite que Rakazo lea, añada y complete recordatorios en las listas que elijas para tus bots.";

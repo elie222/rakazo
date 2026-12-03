@@ -10,6 +10,7 @@ import {
   shouldNotifyBrowser,
 } from "../../lib/platform/browser-notifications";
 import { desktopBridge } from "../../lib/platform/desktop";
+import { macAppsSignalled } from "../../lib/platform/desktop-mac-apps";
 import { notificationIcon, prepareNotificationIcons } from "../../lib/platform/notification-icon";
 import { followStream } from "../../lib/query/follow-stream";
 import type { RpcClient } from "../../lib/query/rpc";
@@ -156,6 +157,7 @@ export function useBrowserNotifications(
           void organizationUnreadMayHaveChanged();
         } else if (frame.type === "organizations") void organizationsChanged();
         else if (frame.type === "computerUpdates") computerUpdates.signalled();
+        else if (frame.type === "nativeCalendar") macAppsSignalled();
         else if (isReadChangeKind(frame.type)) void spaceChanged(frame.type);
         else if (frame.alert) show(frame.alert);
       },

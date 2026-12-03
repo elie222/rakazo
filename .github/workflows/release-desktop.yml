@@ -283,6 +283,14 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.device.audio-input" "$entitlements")" = true
           rm -f "$entitlements"
           "$speech" xx < /dev/null | grep -Fq '"language-not-supported"'
+          # The Mac apps helper reads Calendar through EventKit, which needs the calendars entitlement.
+          mac_apps="$app/Contents/Resources/mac-apps/rakazo-mac-apps"
+          lipo "$mac_apps" -verify_arch x86_64 arm64
+          entitlements="$(mktemp)"
+          codesign -d --entitlements :- "$mac_apps" > "$entitlements" 2>/dev/null
+          test "$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.personal-information.calendars" "$entitlements")" = true
+          rm -f "$entitlements"
+          "$mac_apps" calendar unknown < /dev/null | grep -Fq '"unsupported"'
           ELECTRON_RUN_AS_NODE=1 "$app/Contents/MacOS/Rakazo" -e '
             const { createRequire } = require("node:module");
             const appRequire = createRequire(`${process.argv[1]}/Contents/Resources/app.asar/package.json`);

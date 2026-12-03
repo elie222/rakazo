@@ -63,6 +63,12 @@ On a Mac, dictation uses the Mac's own speech recognition, so it works without a
 [voice provider](./voice-and-calls.md). If you declined the permission prompt, allow Rakazo under
 **Speech Recognition** and **Microphone** in System Settings.
 
+## Your Mac's calendar
+
+On a Mac, bots in a private chat can read and add events in the Mac's Calendar app, and read, add
+and complete reminders in its Reminders app. See
+[Use your Mac's calendar](./integrations.md#use-your-macs-calendar).
+
 ## Shortcuts
 
 Windows and Linux use Ctrl where macOS uses Cmd. Press Cmd+/ to see every shortcut that works where

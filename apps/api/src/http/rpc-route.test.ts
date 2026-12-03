@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { crossSiteCookieRequest } from "./rpc-route.js";
+import { crossSiteCookieRequest, nativeDeviceRequest } from "./rpc-route.js";
 
 const env = {
   webOrigin: "https://app.example.test",
@@ -36,5 +36,19 @@ describe("crossSiteCookieRequest", () => {
       ),
     ).toBe(false);
     expect(crossSiteCookieRequest(rpcRequest({ origin }), env)).toBe(false);
+  });
+});
+
+describe("nativeDeviceRequest", () => {
+  it("takes the desktop page's marker on a cookie request but never on another bearer client", () => {
+    const marker = { "x-rakazo-native-device": "1" };
+    expect(nativeDeviceRequest(rpcRequest({ cookie: "session=1", ...marker }))).toBe(true);
+    expect(nativeDeviceRequest(rpcRequest({ authorization: "Bearer token", ...marker }))).toBe(
+      false,
+    );
+    expect(
+      nativeDeviceRequest(rpcRequest({ authorization: "Bearer token", origin: "rakazo://" })),
+    ).toBe(true);
+    expect(nativeDeviceRequest(rpcRequest({ cookie: "session=1" }))).toBe(false);
   });
 });

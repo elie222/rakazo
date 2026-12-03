@@ -1,0 +1,69 @@
+import type { CalendarOperation } from "@rakazo/contracts";
+import { describe, expect, it, vi } from "vitest";
+import type { MacAppContext } from "./mac-apps.js";
+import type { MacHelperAnswer } from "./mac-helper.js";
+import { remindersHandler } from "./reminders.js";
+
+const errands = { accountId: "icloud", listId: "errands" };
+const lists = [
+  { ...errands, name: "Errands", accountName: "iCloud", writable: true },
+  { accountId: "icloud", listId: "shared", name: "Shared", accountName: "iCloud", writable: false },
+];
+
+function context(commands: Record<string, MacHelperAnswer> = {}, confirmed = true) {
+  const defaults: Record<string, MacHelperAnswer> = {
+    access: { ok: true, data: true },
+    lists: { ok: true, data: lists },
+    reminder: { ok: true, data: { id: "milk", title: "Buy milk" } },
+  };
+  const helper = vi.fn(
+    async (command: string): Promise<MacHelperAnswer> =>
+      commands[command] ?? defaults[command] ?? { ok: false, error: "failed" },
+  );
+  const confirm = vi.fn(async () => confirmed);
+  return { helper, confirm } satisfies MacAppContext;
+}
+
+const complete = (reminderId = "milk", list = errands): CalendarOperation => ({
+  action: "complete_reminder",
+  input: { list, reminderId },
+});
+
+async function run(operation: unknown, ctx: MacAppContext) {
+  const prepared = await remindersHandler.prepare(operation, ctx);
+  return "perform" in prepared ? prepared.perform() : prepared;
+}
+
+describe("remindersHandler", () => {
+  it("leaves event calendars to their own handler", async () => {
+    const ctx = context();
+    const operation = { action: "list_calendars", input: { source: "device" } };
+    expect(await run(operation, ctx)).toEqual({ status: "unsupported" });
+    expect(ctx.helper).not.toHaveBeenCalled();
+  });
+
+  it("names the reminder and list in the confirmation and completes only after it", async () => {
+    const ctx = context({ "complete-reminder": { ok: true, data: "milk" } });
+    expect(await run(complete(), ctx)).toEqual({
+      status: "ok",
+      data: { id: "milk", list: errands },
+    });
+    expect(ctx.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Complete reminder?", detail: "Buy milk\nErrands\niCloud" }),
+    );
+  });
+
+  it("asks nothing for a reminder that is not in the chosen list", async () => {
+    const ctx = context({ reminder: { ok: false, error: "identifier" } });
+    expect(await run(complete("bread"), ctx)).toEqual({ status: "unavailable" });
+    expect(ctx.confirm).not.toHaveBeenCalled();
+  });
+
+  it("refuses a list that cannot be written without asking", async () => {
+    const ctx = context();
+    expect(await run(complete("milk", { accountId: "icloud", listId: "shared" }), ctx)).toEqual({
+      status: "denied",
+    });
+    expect(ctx.confirm).not.toHaveBeenCalled();
+  });
+});
