@@ -4711,11 +4711,11 @@ describe("sendThreadMessage", () => {
 
 describe("stopThreadRuns", () => {
   it("scopes a routine Stop to the selected run and keeps chat steering", async () => {
-    const updateManyAndReturn = vi.fn().mockResolvedValue([]);
+    const findMany = vi.fn().mockResolvedValue([]);
     const deleteMany = vi.fn();
     const tx = {
       $queryRaw: vi.fn(),
-      run: { updateManyAndReturn },
+      run: { findMany },
       steeringMessage: { deleteMany },
     } as unknown as Parameters<ReturnType<typeof cancelThreadRuns>>[0];
 
@@ -4726,7 +4726,7 @@ describe("stopThreadRuns", () => {
       { routineId: "routine-1", runId: "run-1" },
     )(tx);
 
-    expect(updateManyAndReturn).toHaveBeenCalledWith(
+    expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
           spaceId: "space-1",

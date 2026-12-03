@@ -84,6 +84,63 @@ describeWithDatabase("API authorization and resource isolation", () => {
     }
   });
 
+  it("settles a routine run, its task and its attempt when stopped", async () => {
+    const cookie = await signup(app, `routine-stop-${stamp}@rakazo.test`, "Owner");
+    const actor = await rpc<Actor>(app, cookie, "me");
+    const bot = await rpc<Bot>(app, cookie, "bots/create", botInput("Research"), actor.spaceId);
+    const routine = await rpc<{ id: string }>(
+      app,
+      cookie,
+      "routines/create",
+      routineInput(bot.id),
+      actor.spaceId,
+    );
+    const thread = await db.thread.findUniqueOrThrow({ where: { botId: bot.id } });
+    const target = {
+      spaceId: actor.spaceId,
+      botId: bot.id,
+      threadId: thread.id,
+      userId: actor.userId,
+    };
+    const task = await db.task.create({
+      data: { ...target, status: "running", prompt: "Prepare the report." },
+    });
+    const run = await db.run.create({
+      data: {
+        ...target,
+        taskId: task.id,
+        routineId: routine.id,
+        trigger: "routine",
+        status: "running",
+        leaseFence: 1,
+        startedAt: new Date(),
+      },
+    });
+    const attempt = await db.attempt.create({
+      data: { runId: run.id, fence: 1, status: "running" },
+    });
+
+    await rpc(
+      app,
+      cookie,
+      "routines/stopRun",
+      { botId: bot.id, routineId: routine.id, runId: run.id },
+      actor.spaceId,
+    );
+
+    await expect(db.run.findUnique({ where: { id: run.id } })).resolves.toMatchObject({
+      status: "cancelled",
+      completedAt: expect.any(Date),
+    });
+    await expect(db.task.findUnique({ where: { id: task.id } })).resolves.toMatchObject({
+      status: "cancelled",
+    });
+    await expect(db.attempt.findUnique({ where: { id: attempt.id } })).resolves.toMatchObject({
+      status: "cancelled",
+      finishedAt: expect.any(Date),
+    });
+  });
+
   it("keeps another member's routine test run keys apart from a send's", async () => {
     const owner = await signup(app, `routine-keys-owner-${stamp}@rakazo.test`, "Owner");
     const peer = await signup(app, `routine-keys-peer-${stamp}@rakazo.test`, "Peer");

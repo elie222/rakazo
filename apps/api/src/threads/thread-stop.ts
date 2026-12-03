@@ -14,6 +14,7 @@ import {
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  cancelRunsInTransaction,
   clearEndedRunState,
   conversationRunsWhere,
   createThreadMessageInTransaction,
@@ -37,6 +38,19 @@ export function stoppedRoutineNote(routineName: string) {
 
 /** A helper card's message, or the specific run selected in the routines list. */
 type StopScope = string | { routineId: string; runId: string };
+
+const stopRunSelect = {
+  id: true,
+  taskId: true,
+  botId: true,
+  userId: true,
+  spaceId: true,
+  threadId: true,
+  trigger: true,
+  sourceMessageId: true,
+  routineId: true,
+  routine: { select: { name: true } },
+} as const;
 
 export async function stopThreadRuns(
   deps: {
@@ -88,26 +102,21 @@ export function cancelThreadRuns(
       : conversationRunsWhere(target.threadId);
   return async (tx: Prisma.TransactionClient) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
-    const cancelled = await tx.run.updateManyAndReturn({
-      where: {
-        ...work,
-        status: { in: [...ACTIVE_RUN_STATUSES] },
-      },
-      data: { status: "cancelled", completedAt: new Date() },
-      select: {
-        id: true,
-        botId: true,
-        userId: true,
-        spaceId: true,
-        threadId: true,
-        trigger: true,
-        sourceMessageId: true,
-        routineId: true,
-        routine: { select: { name: true } },
-      },
-    });
+    const where = { ...work, status: { in: [...ACTIVE_RUN_STATUSES] } };
+    const stoppedAt = new Date();
+    const cancelled = routineRun
+      ? await cancelRunsInTransaction(
+          tx,
+          await tx.run.findMany({ where, select: stopRunSelect }),
+          stoppedAt,
+        )
+      : await tx.run.updateManyAndReturn({
+          where,
+          data: { status: "cancelled", completedAt: stoppedAt },
+          select: stopRunSelect,
+        });
     const ids = cancelled.map((run) => run.id);
-    await clearEndedRunState(tx, ids);
+    if (!routineRun) await clearEndedRunState(tx, ids);
     if (!scope) {
       await tx.steeringMessage.deleteMany({
         where: {
