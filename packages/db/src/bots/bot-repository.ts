@@ -495,11 +495,12 @@ export function createRepos(
           },
         });
         if (!parent) throw new IsolationError();
+        // A level belongs to its model, so a chosen model starts on its own default level.
         if (!modelId) {
           modelProvider = parent.modelProvider ?? null;
           modelId = parent.modelId ?? null;
+          if (thinkingLevel == null) thinkingLevel = parent.thinkingLevel ?? null;
         }
-        if (thinkingLevel == null) thinkingLevel = parent.thinkingLevel ?? null;
         if (input.disabledBuiltinTools === undefined) {
           disabledBuiltinTools = parent.disabledBuiltinTools;
         }

@@ -135,7 +135,7 @@ describe("spawned bot creation", () => {
     expect(enqueue).toHaveBeenCalledOnce();
   });
 
-  it("passes computerMode through to createBot", async () => {
+  it("passes computerMode and a chosen model through to createBot", async () => {
     const createBot = vi.fn().mockResolvedValue({
       id: "child-2",
       name: "Painter",
@@ -163,6 +163,7 @@ describe("spawned bot creation", () => {
         description: " Paints murals. ",
         instructions: " Ask before using the shared screen. ",
         computerMode: "dedicated",
+        model: { provider: "fixture", id: "fixture-model" },
       },
     );
 
@@ -173,6 +174,8 @@ describe("spawned bot creation", () => {
         description: "Paints murals.",
         instructions: "Ask before using the shared screen.",
         computerMode: "dedicated",
+        modelProvider: "fixture",
+        modelId: "fixture-model",
         parentBotId: "parent-1",
       }),
     );

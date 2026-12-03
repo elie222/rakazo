@@ -81,6 +81,8 @@ export async function spawnBot(
     instructions?: string;
     prompt?: string;
     computerMode?: ComputerMode;
+    /** A checked choice; left out, the new bot inherits its creator's model. */
+    model?: { provider: string; id: string };
   },
 ) {
   const name = input.name.trim();
@@ -104,6 +106,7 @@ export async function spawnBot(
       parentBotId: input.spawnedBy.id,
       spawnKey: input.spawnKey,
       computerMode: input.computerMode,
+      ...(input.model ? { modelProvider: input.model.provider, modelId: input.model.id } : {}),
       initialMessage: {
         role: "system",
         blocks: [{ kind: "meta", text: `Created by ${input.spawnedBy.name}` }],

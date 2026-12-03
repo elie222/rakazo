@@ -185,6 +185,12 @@ export const fleetTools: ConnectorTool[] = [
           description:
             "Optional. team shares a computer with other Team bots and gives each bot its own screen. dedicated (Private) gives the bot its own computer. Defaults to team.",
         },
+        model: {
+          type: "string",
+          description:
+            'Optional. A name like "Claude Sonnet" or an exact id. Leave out to use your own model.',
+        },
+        provider: { type: "string", description: "Optional; limits model to this provider." },
       },
       required: ["name"],
     },
