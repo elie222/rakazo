@@ -58,7 +58,7 @@ component VoicePane
     selected = provider.id
     if provider.keyless and not provider.serverEndpoint
       changing = true
-      send saved = connectVoice(provider.id, "", "", "", "", "")
+      send saved = connectVoice(provider.id, "", "", "", "", "", provider.voiceId)
     else
       baseUrl = provider.baseUrl
       ttsModel = provider.ttsModel
@@ -80,11 +80,11 @@ component VoicePane
   action connect
     if not busy and canConnect
       changing = true
-      send saved = connectVoice(provider.id, apiKey.trim(), "", baseUrl.trim(), ttsModel.trim(), sttModel.trim())
+      send saved = connectVoice(provider.id, apiKey.trim(), "", baseUrl.trim(), ttsModel.trim(), sttModel.trim(), provider.voiceId)
   action useConnection(id: string)
     if not busy
       changing = true
-      send saved = connectVoice(provider.id, "", id, "", "", "")
+      send saved = connectVoice(provider.id, "", id, "", "", "", provider.voiceId)
   action pickVoice(id: string)
     if not busy and id != ""
       changing = true

@@ -50,7 +50,10 @@ export const voiceSources: Pick<
         }))
       : [],
   }),
-  connectVoice: ([provider, apiKey, modelCredentialId, baseUrl, ttsModel, sttModel], store) =>
+  connectVoice: (
+    [provider, apiKey, modelCredentialId, baseUrl, ttsModel, sttModel, voiceId],
+    store,
+  ) =>
     reply(async () => {
       await rpc(store, "voice/connect", {
         provider,
@@ -59,6 +62,7 @@ export const voiceSources: Pick<
         baseUrl: baseUrl || undefined,
         ttsModel: baseUrl ? ttsModel : undefined,
         sttModel: baseUrl ? sttModel : undefined,
+        voiceId: voiceId || undefined,
         scope: "account",
       });
     }),
