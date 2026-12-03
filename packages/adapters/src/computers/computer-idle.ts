@@ -638,13 +638,16 @@ export async function sleepComputerIfIdle(
         error,
       });
     } else if (
-      (error instanceof WorkspaceTooLargeError || error instanceof WorkspaceSaveFailedError) &&
+      (error instanceof WorkspaceTooLargeError ||
+        error instanceof WorkspaceSaveFailedError ||
+        isUnreachableComputer(error)) &&
       (await providerKeepsHome(deps.sandbox, ref).catch(() => false))
     ) {
       // The provider's disk is the source of truth and survives the stop; this save is only a
       // backup, and the next start prefers the newer disk over the older backup. Retrying a save
-      // the disk itself failed would fail the same way every idle window. A disk that fails reads
-      // can fail the provider's own save on stop too, so it stops like a damaged computer.
+      // the disk itself failed, or waiting for a machine that does not answer, keeps it up and
+      // counting hours to no end. A disk that fails reads can fail the provider's own save on
+      // stop too, so it stops like a damaged computer.
       damaged = error instanceof WorkspaceSaveFailedError && error.reason === "disk_error";
       getLogger().warn("computer.checkpoint_skipped", {
         "computer.id": computerId,
@@ -657,6 +660,7 @@ export async function sleepComputerIfIdle(
         data: { ...(await disk), state: "running" },
       });
       scheduleComputerSleep(deps.jobs, computerId, undefined, rateLimitEnds(error));
+      if (limitReached && cannotStop(error)) await reportStuckComputer(deps, computer, error);
       if (deferSleep(error, computer)) {
         if (error instanceof WorkspaceTooLargeError)
           await announceUnsavedHome(deps, computer, error);
@@ -706,16 +710,25 @@ export async function sleepComputerIfIdle(
     return;
   }
 
+  const stop = (discardUnsaved: boolean) =>
+    deps.sandbox.stop(ref, ctx, discardUnsaved ? { discardUnsaved } : undefined);
   try {
     // Nothing on a damaged computer can be read, so a provider that cannot save it either stops
-    // it anyway, keeping its last good copy, rather than leave it running.
-    await deps.sandbox.stop(ref, ctx, damaged ? { discardUnsaved: true } : undefined);
+    // it anyway, keeping its last good copy, rather than leave it running. Past its limit a
+    // computer whose stop was refused is stopped the same way.
+    try {
+      await stop(damaged);
+    } catch (error) {
+      if (damaged || !limitReached || !cannotStop(error)) throw error;
+      await stop(true);
+    }
   } catch (error) {
     await deps.prisma.computer.updateMany({
       where: ownClaim(),
       data: { ...(await disk), state: "running" },
     });
     scheduleComputerSleep(deps.jobs, computerId, undefined, rateLimitEnds(error));
+    if (limitReached && cannotStop(error)) await reportStuckComputer(deps, computer, error);
     if (deferSleep(error, computer)) {
       if (error instanceof WorkspaceTooLargeError) await announceUnsavedHome(deps, computer, error);
       return;
@@ -878,6 +891,37 @@ export async function announceUnsavedHome(
     computer,
     `computer-unsaved:${computer.id}:${computer.runningSince?.toISOString() ?? ""}:${computer.homeRevisionAt?.toISOString() ?? ""}:${error.limit}`,
     `${error.message}. It will keep running unsaved. Remove large files or files you no longer need so it can be saved.`,
+  );
+}
+
+/** The machine itself does not answer or cannot start, as opposed to a provider rate limit. */
+function isUnreachableComputer(error: unknown): boolean {
+  return error instanceof SandboxUnresponsiveError || error instanceof SandboxUnavailableError;
+}
+
+/** A failure that waiting is not expected to fix, unlike a rate limit or a save still running. */
+function cannotStop(error: unknown): boolean {
+  return isUnreachableComputer(error) || !sleepDeferReason(error);
+}
+
+/**
+ * A computer past its limit that still cannot be stopped keeps running until someone acts, so
+ * its bots' threads say so once per running stretch and it is reported on every failed check.
+ */
+async function reportStuckComputer(
+  deps: { prisma: PrismaClient; events: ThreadEvents },
+  computer: { id: string; kind: string; spaceId: string; runningSince: Date | null },
+  error: unknown,
+): Promise<void> {
+  getLogger().error("computer.stop_failed", error, {
+    "computer.id": computer.id,
+    provider: computer.kind,
+  });
+  await postComputerNote(
+    deps,
+    computer,
+    `computer-stuck:${computer.id}:${computer.runningSince?.toISOString() ?? ""}`,
+    "The computer is not responding and could not be stopped. Recover it to start again from its last save.",
   );
 }
 
