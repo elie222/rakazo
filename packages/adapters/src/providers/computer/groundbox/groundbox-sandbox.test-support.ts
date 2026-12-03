@@ -1,4 +1,5 @@
 import type { UnreferencedMachineRecords } from "@rakazo/adapter-kit";
+import { withAbort } from "@rakazo/core";
 import { parse } from "shell-quote";
 import { fakeWorkspaceArchive } from "../../../computers/sandbox/remote-desktop-sandbox.test-support.js";
 import {
@@ -29,6 +30,10 @@ type Output = { exit_code: number; stdout: string; stderr: string; timed_out?: b
  */
 export class GroundboxEmulator {
   readonly sandboxes = new Map<string, EmulatedSandbox>();
+  /** The keys it accepts. */
+  readonly keys = new Set(["gbx_test"]);
+  /** How Groundbox words a missing file's 404. */
+  missingFileMessage = "No such file or folder";
   /** Every request, as `METHOD /path`, in order. */
   readonly requests: string[] = [];
   /** Every exec's request body, in order. */
@@ -50,7 +55,8 @@ export class GroundboxEmulator {
     const path = url.pathname.replace(/^\/v1/, "");
     const method = init.method ?? "GET";
     this.requests.push(`${method} ${path}`);
-    if ((init.headers as Record<string, string>).authorization !== "Bearer gbx_test")
+    const authorization = (init.headers as Record<string, string>).authorization ?? "";
+    if (!this.keys.has(authorization.replace(/^Bearer /, "")))
       return error(401, "unauthorized", "Invalid API key");
     if (this.rateLimits(`${method} ${path}`))
       return new Response(
@@ -94,6 +100,12 @@ export class GroundboxEmulator {
     const action = match![2] ?? "";
     if (action === "" && method === "GET") {
       if (sandbox.status === "starting" && this.startingReads-- <= 0) sandbox.status = "running";
+      // A pause in progress settles by the next look.
+      else if (sandbox.status === "pausing") {
+        this.requests.push("pause settled");
+        sandbox.status = "paused";
+        return json(200, { ...(await this.view(id).json()), status: "pausing" });
+      }
       return this.view(id);
     }
     if (action === "" && method === "DELETE") {
@@ -119,7 +131,9 @@ export class GroundboxEmulator {
       const next = this.nextExec;
       this.nextExec = undefined;
       if (next) {
-        const output = await next(init.signal ?? undefined);
+        // Like fetch, the request ends when its signal aborts.
+        const pending = next(init.signal ?? undefined);
+        const output = await (init.signal ? withAbort(pending, init.signal) : pending);
         return json(200, { duration_ms: 1, ...output });
       }
       const args = body!.args as string[];
@@ -133,7 +147,7 @@ export class GroundboxEmulator {
       const file = url.searchParams.get("path")!;
       if (method === "GET") {
         const found = sandbox.files.get(file);
-        if (!found) return error(404, "not_found", `No such file or folder: ${file}`);
+        if (!found) return error(404, "not_found", `${this.missingFileMessage}: ${file}`);
         return new Response(Buffer.from(found.content), {
           headers: { "content-type": "application/octet-stream" },
         });

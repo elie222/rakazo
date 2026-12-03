@@ -106,10 +106,7 @@ export function groundboxSdk(
       }
     },
     connect: async (id) => {
-      const { status } = await api.sandbox(id);
-      if (status === PAUSED) await api.resume(id);
-      else if (status === SHUT_DOWN) await api.start(id);
-      await untilRunning(api, id);
+      await untilRunning(api, id, { wake: true });
       return openDesktop(api, id);
     },
     connectRunning: async (id) => {
@@ -131,12 +128,26 @@ export function groundboxSdk(
   };
 }
 
-async function untilRunning(api: GroundboxApi, id: string): Promise<void> {
+/**
+ * Waits for the sandbox to run. With `wake`, a paused or shut-down one is resumed or started,
+ * also once one that was pausing or stopping settles there.
+ */
+async function untilRunning(
+  api: GroundboxApi,
+  id: string,
+  { wake = false }: { wake?: boolean } = {},
+): Promise<void> {
+  let woken = false;
   await pollUntil(
     async () => {
       try {
         const { status } = await api.sandbox(id);
-        if (status === PAUSED || status === SHUT_DOWN) throw notRunning(status);
+        if (status === PAUSED || status === SHUT_DOWN) {
+          if (!wake || woken) throw notRunning(status);
+          woken = true;
+          await (status === PAUSED ? api.resume(id) : api.start(id));
+          return false;
+        }
         return status === RUNNING;
       } catch (error) {
         // A throttled read says nothing about the computer; the next look asks again.

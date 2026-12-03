@@ -1,5 +1,5 @@
 import { SandboxRateLimitError } from "@rakazo/adapter-kit";
-import { cancelResponseBody, deadlineSignal, parseRetryAfter } from "@rakazo/core";
+import { cancelResponseBody, deadlineSignal, parseRetryAfter, withAbort } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { z } from "zod";
 import {
@@ -104,6 +104,8 @@ export type ExecOutcome =
 /** The sandbox calls a computer makes, over Groundbox's REST API with the account's key. */
 export class GroundboxApi {
   private readonly origin: string;
+  /** The key last sent: a signed-in account's can change when it signs in again. */
+  private current: string | undefined;
 
   constructor(
     private readonly credential: GroundboxCredential,
@@ -118,16 +120,24 @@ export class GroundboxApi {
    * connection carried over a WebSocket, so no port is published.
    */
   async tunnel(id: string) {
+    await this.key();
+    const api = this;
     return {
       url: (port: number) => `${this.origin.replace(/^http/, "ws")}${sandboxPath(id)}/tcp/${port}`,
-      headers: { authorization: `Bearer ${await this.key()}` },
+      // Read at each screen or terminal connection, so a kept handle sends the current key.
+      get headers() {
+        return { authorization: `Bearer ${api.current}` };
+      },
     };
   }
 
-  private key(): Promise<string> {
-    return typeof this.credential === "string"
-      ? Promise.resolve(this.credential)
-      : this.credential();
+  /** The key to send. A caller that gives up stops waiting for a signed-in key; its loading goes on for others. */
+  private async key(signal?: AbortSignal): Promise<string> {
+    const loading =
+      typeof this.credential === "string" ? Promise.resolve(this.credential) : this.credential();
+    const key = await (signal ? withAbort(loading, signal) : loading);
+    this.current = key;
+    return key;
   }
 
   async create(spec: CreateSandbox, signal?: AbortSignal): Promise<GroundboxSandbox> {
@@ -214,8 +224,8 @@ export class GroundboxApi {
     const response = await this.send("GET", `${sandboxPath(id)}/files?${query({ path })}`, {
       signal: deadline,
       accept: "application/octet-stream",
-    }).catch((error) => {
-      throw fileError(error, id, path);
+    }).catch(async (error) => {
+      throw await this.fileError(error, id, path, signal);
     });
     return readBodyCapped(response, maxBytes, deadline);
   }
@@ -229,8 +239,8 @@ export class GroundboxApi {
         signal: deadline,
       })
         .then(cancelResponseBody)
-        .catch((error) => {
-          throw fileError(error, id, path);
+        .catch(async (error) => {
+          throw await this.fileError(error, id, path, signal);
         });
     if (data.byteLength <= FILE_REQUEST_MAX_BYTES) return put(data, {});
     for (let offset = 0; offset < data.byteLength; offset += FILE_PART_BYTES) {
@@ -238,6 +248,22 @@ export class GroundboxApi {
         offset: String(offset),
         total_bytes: String(data.byteLength),
       });
+    }
+  }
+
+  /**
+   * A missing file answers 404 too. Only a 404 Groundbox names as a missing file, or one about
+   * a sandbox that is still there, is about the path; otherwise the sandbox is gone.
+   */
+  private async fileError(error: unknown, id: string, path: string, signal?: AbortSignal) {
+    if (!(error instanceof GroundboxApiError) || error.status !== 404) return error;
+    const missing = () => new Error(`no such file: ${path}`, { cause: error });
+    if (error.missingFile) return missing();
+    try {
+      await this.sandbox(id, signal);
+      return missing();
+    } catch (lookup) {
+      return isSandboxNotFoundError(lookup) ? lookup : error;
     }
   }
 
@@ -285,10 +311,11 @@ export class GroundboxApi {
       accept?: string;
     },
   ): Promise<Response> {
+    const key = await this.key(options.signal);
     const response = await this.fetchImpl(`${this.origin}${path}`, {
       method,
       headers: {
-        authorization: `Bearer ${await this.key()}`,
+        authorization: `Bearer ${key}`,
         accept: options.accept ?? "application/json",
         ...(options.json !== undefined && { "content-type": "application/json" }),
         ...(options.body !== undefined && { "content-type": "application/octet-stream" }),
@@ -354,11 +381,4 @@ function sandboxGone(error: unknown, id: string) {
   return error instanceof GroundboxApiError && error.status === 404
     ? sandboxNotFoundError(`Groundbox sandbox ${id} not found`, { cause: error })
     : error;
-}
-
-/** A missing file answers 404 too: only a 404 about the sandbox means it is gone. */
-function fileError(error: unknown, id: string, path: string) {
-  if (error instanceof GroundboxApiError && error.missingFile)
-    return new Error(`no such file: ${path}`, { cause: error });
-  return sandboxGone(error, id);
 }

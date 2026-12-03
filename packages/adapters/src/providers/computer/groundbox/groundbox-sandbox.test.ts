@@ -1,5 +1,6 @@
 import type { CommandRequest } from "@rakazo/adapter-kit";
 import { SandboxRateLimitError } from "@rakazo/adapter-kit";
+import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it } from "vitest";
 import { GroundboxApi } from "./groundbox-api.js";
 import { GroundboxSandboxProvider } from "./groundbox-sandbox.js";
@@ -95,26 +96,58 @@ describe("Groundbox computer backend", () => {
   it("ends a command when its caller aborts, by hanging up the request", async () => {
     const { emulator, computer, provider } = await started();
     const abort = new AbortController();
-    let hungUp = false;
-    emulator.nextExec = (signal) =>
-      new Promise((_, reject) =>
-        signal!.addEventListener("abort", () => {
-          hungUp = true;
-          reject(signal!.reason);
-        }),
-      );
+    const reached = deferred<AbortSignal>();
+    emulator.nextExec = (signal) => {
+      reached.resolve(signal!);
+      return deferred<never>().promise;
+    };
     const running = run(
       provider,
       computer,
       { argv: ["sleep", "100"] },
-      {
-        ...ctx,
-        signal: abort.signal,
-      },
+      { ...ctx, signal: abort.signal },
     );
-    setImmediate(() => abort.abort());
+    const request = await reached.promise;
+    abort.abort();
     await expect(running).resolves.toMatchObject({ code: 130 });
-    expect(hungUp).toBe(true);
+    expect(request.aborted).toBe(true);
+  });
+
+  it("stops waiting for a signed-in key when the command is cancelled", async () => {
+    const emulator = new GroundboxEmulator();
+    let key: () => Promise<string> = async () => "gbx_test";
+    const provider = new GroundboxSandboxProvider({ apiKey: () => key() }, emulator.fetch);
+    const computer = await provider.provision(request, ctx);
+    await provider.prepare(computer, ctx);
+    key = () => deferred<string>().promise;
+    const abort = new AbortController();
+    abort.abort();
+    const ran = await run(provider, computer, { argv: ["true"] }, { ...ctx, signal: abort.signal });
+    expect(ran.code).toBe(130);
+  });
+
+  it("sends a screen opened after signing in again the new key", async () => {
+    const emulator = new GroundboxEmulator();
+    let current = "gbx_test";
+    const provider = new GroundboxSandboxProvider({ apiKey: async () => current }, emulator.fetch);
+    const computer = await provider.provision(request, ctx);
+    await provider.prepare(computer, ctx);
+    emulator.keys.add("gbx_again");
+    current = "gbx_again";
+    await run(provider, computer, { argv: ["true"] });
+    const screen = await provider.connectScreen(computer, { view: "stream" }, ctx);
+    expect(screen.headers).toEqual({ authorization: "Bearer gbx_again" });
+  });
+
+  it("resumes a computer that was still pausing when it is started", async () => {
+    const { emulator, provider, computer } = await started();
+    emulator.sandboxes.get(computer.providerRef)!.status = "pausing";
+    const again = await provider.provision(
+      { ...request, providerRef: computer.providerRef, providerKind: "groundbox" },
+      ctx,
+    );
+    expect(again).toMatchObject({ providerRef: computer.providerRef, fresh: false });
+    expect(emulator.requests).toContain(`POST /sandboxes/${computer.providerRef}/resume`);
   });
 
   it("sends a file over 32 MiB in parts, and it lands whole", async () => {
@@ -128,8 +161,10 @@ describe("Groundbox computer backend", () => {
     );
   });
 
-  it("reports a missing file without treating the computer as gone", async () => {
-    const { provider, computer } = await started();
+  it("reports a missing file without treating the computer as gone, however Groundbox words it", async () => {
+    const { emulator, provider, computer } = await started();
+    await expect(provider.readFile(computer, "missing.txt", ctx)).rejects.toThrow(/no such file/);
+    emulator.missingFileMessage = "Not found";
     await expect(provider.readFile(computer, "missing.txt", ctx)).rejects.toThrow(/no such file/);
     const again = await provider.provision(
       { ...request, providerRef: computer.providerRef, providerKind: "groundbox" },
