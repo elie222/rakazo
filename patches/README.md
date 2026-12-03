@@ -60,3 +60,12 @@ Drop when the native stack supports setting the sheet's vertical bar behavior.
 SwiftUI bottom sheets request the same horizontal bars on the iPhone Duo
 outer display. Drop when Expo UI exposes the vertical bar behavior on the
 presented sheet content.
+
+## `tar@7.5.22.patch`
+
+Bounds extracted link targets by byte length and path depth before tar reserves
+their parent paths (GHSA-xm6h-2993-3ch9). The public CommonJS and ES module
+entry points use the patched distribution files in place of the bundled copies.
+Remove the patch and its audit exception when every consumer uses a version
+with the upstream fix. The build tools and SDKs pinned to tar 7 use its Node
+stream API.
