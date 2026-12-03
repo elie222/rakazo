@@ -1,6 +1,7 @@
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import {
   BOT_SECRET_VALUE_MAX_LENGTH,
+  connectionToolRuleValue,
   encodeLoginSecret,
   STEP_SCREENSHOT_MIME_TYPES,
 } from "@rakazo/contracts";
@@ -3011,6 +3012,13 @@ describe("answerRunInput approvals", () => {
     },
   );
 
+  const scopedAction = {
+    connectionId: "connection-1",
+    path: "tools.demo.renameNote",
+    connectionName: "Notes",
+  };
+  const scopedApproval = connectionToolRuleValue(scopedAction);
+
   it.each([
     [
       "a batch",
@@ -3018,14 +3026,32 @@ describe("answerRunInput approvals", () => {
       ["GMAIL_ARCHIVE_THREAD", "GMAIL_SEND_EMAIL"],
     ],
     ["a batch with an entry naming no action", [], []],
+    ["a personal connection-scoped batch", [scopedAction], [scopedApproval], null],
+    [
+      "a current organization batch",
+      [{ ...scopedAction, connectionRevision: 2 }],
+      [connectionToolRuleValue({ ...scopedAction, connectionRevision: 2 })],
+      "org-fixture",
+    ],
+    ["a stale organization batch", [{ ...scopedAction, connectionRevision: 1 }], [], "org-fixture"],
+    ["a legacy organization batch", [scopedAction], [], "org-fixture"],
+    ["an unreadable batch", [{ path: scopedAction.path }], []],
+    ["a batch with a rule-shaped action name", [scopedApproval], [scopedApproval]],
     [
       "a batch from before its actions were recorded",
       null,
       ["mcp__composio__COMPOSIO_MULTI_EXECUTE_TOOL"],
     ],
-  ])("always allows each action of %s, never the batch tool", async (_, batchActions, saved) => {
+  ])("saves only current actions for %s", async (_, batchActions, saved, organizationId = null) => {
     const tx = {
-      $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
+      $queryRaw: vi.fn((query: TemplateStringsArray) =>
+        Promise.resolve(
+          Array.isArray(query) && query.join("").includes("FROM mcp_servers")
+            ? [{ revision: 2, organizationId }]
+            : [{ id: "thread-1" }],
+        ),
+      ),
+      mcpServer: { findUnique: vi.fn().mockResolvedValue({ organizationId }) },
       message: {
         findFirst: vi.fn().mockResolvedValue({
           id: "message-1",
@@ -3102,8 +3128,16 @@ describe("answerRunInput approvals", () => {
       data: { status: "approved" },
     });
     expect(
-      tx.userActionApprovalRule.upsert.mock.calls.map(([call]) => call.create.matchValue),
-    ).toEqual(saved);
+      tx.userActionApprovalRule.upsert.mock.calls.map(([call]) => ({
+        matchKind: call.create.matchKind,
+        matchValue: call.create.matchValue,
+      })),
+    ).toEqual(
+      saved.map((matchValue) => ({
+        matchKind: typeof batchActions?.[0] === "object" ? "connection_tool" : "tool",
+        matchValue,
+      })),
+    );
   });
 
   it("records one-time approval when answering always on an older MCP resume card", async () => {
