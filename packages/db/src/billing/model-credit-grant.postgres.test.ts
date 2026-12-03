@@ -153,12 +153,11 @@ dbTests("model credit grant", () => {
     expect(await grantModelCredit(prisma, demoted)).toBe("ineligible");
   });
 
-  it("records the grant's first spend once a settled call keeps some of it", async () => {
+  it("records the grant's first spend once, when a call draws on it", async () => {
     const target = await ownKeyPlan("spend");
     await grantModelCredit(prisma, target);
     expect(await claimFirstGrantSpend(prisma, target.organizationId)).toBe(false);
     const reservation = await reserveModelCredits(prisma, target.organizationId, 0.05);
-    expect(await claimFirstGrantSpend(prisma, target.organizationId)).toBe(false);
     await settleModelCredits(prisma, reservation, 0.05);
     const claims = await Promise.all([
       claimFirstGrantSpend(prisma, target.organizationId),

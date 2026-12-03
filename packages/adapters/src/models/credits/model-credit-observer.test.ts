@@ -41,7 +41,7 @@ describe("hosted model credit gate", () => {
     vi.mocked(creditAccount).mockResolvedValue({ mode: "byok", balanceMicros: 1n } as never);
     await expect(hostedModelCreditObserver({} as never, scope)).resolves.toBeDefined();
   });
-  it("reports the first spend of a grant once a later call finds it settled", async () => {
+  it("reports the first spend of a grant once", async () => {
     vi.mocked(creditAccount).mockResolvedValue({
       mode: "byok",
       balanceMicros: 2_000_000n,

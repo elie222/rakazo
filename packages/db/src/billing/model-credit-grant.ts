@@ -97,8 +97,8 @@ export async function holdsUnspentCreditGrant(
 }
 
 /**
- * Records the first spend of an organization's grant. True for exactly one caller, once a settled
- * call has kept some of it: a reservation can reach the grant and hand it all back on settlement.
+ * Records the first spend of an organization's grant. True for exactly one caller, once a call
+ * has drawn on it.
  */
 export async function claimFirstGrantSpend(
   prisma: PrismaClient,
@@ -108,12 +108,8 @@ export async function claimFirstGrantSpend(
     UPDATE model_credit_accounts SET "grantSpentAt" = now()
     WHERE "organizationId" = ${organizationId} AND "grantSpentAt" IS NULL
       AND EXISTS (
-        SELECT 1 FROM model_credit_lots l
-        JOIN model_credit_entries e
-          ON e."organizationId" = l."organizationId" AND e."createdAt" >= l."createdAt"
-        WHERE l.id = ${modelCreditGrantId(organizationId)} AND l."usedMicros" > 0
-          AND NOT e.pending AND e."amountMicros" < 0
-          AND e.allocations @> jsonb_build_array(jsonb_build_object('lotId', l.id))
+        SELECT 1 FROM model_credit_lots
+        WHERE id = ${modelCreditGrantId(organizationId)} AND "usedMicros" > 0
       )`;
   return claimed === 1;
 }
