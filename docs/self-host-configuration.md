@@ -210,7 +210,9 @@ Chat runs execute in the API container that receives the message, and routines a
 background runs execute in the worker, so both hold live agent turns. In the production Compose
 file, `RAKAZO_API_MEMORY_LIMIT` and `RAKAZO_WORKER_MEMORY_LIMIT` cap them (Compose sizes such as
 `2g` or `3072m`, default `2g` each). Raise them on a larger host. Deploys briefly run the old and
-new container of each side by side, so leave room for both.
+new container of each side by side, so leave room for both. The containers never swap: a process
+that outgrows its cap restarts instead of stalling every request, so give it room above its
+usual peak.
 
 ## More API and worker containers
 
@@ -233,7 +235,8 @@ The production Compose file sizes Postgres for an 8 GB host: `POSTGRES_MEMORY_LI
 container (default `2560m`), `POSTGRES_SHARED_BUFFERS` sets its cache (default `1GB`, which counts
 against that cap) and `POSTGRES_EFFECTIVE_CACHE_SIZE` tells the planner how much data stays cached
 (default `2GB`). On a smaller host, lower them along with the API and worker caps above. Changing
-them restarts Postgres.
+them restarts Postgres. Postgres never swaps, so leave room under the cap beyond `shared_buffers` for
+its connections and some file cache.
 
 ## Listening addresses
 
