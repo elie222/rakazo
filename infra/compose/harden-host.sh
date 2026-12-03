@@ -21,9 +21,10 @@ fi
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends \
-  age \
   apparmor \
   apparmor-utils \
+  ca-certificates \
+  curl \
   auditd \
   audispd-plugins \
   fail2ban \
@@ -31,6 +32,23 @@ apt-get install -y --no-install-recommends \
   nftables \
   ufw \
   unattended-upgrades
+
+# Distribution age packages predate post-quantum recipients (age1pq1...), so install the same pinned,
+# checksum-verified release as Dockerfile.pitr.
+AGE_VERSION=1.3.2
+case "$(dpkg --print-architecture)" in
+  amd64) age_sha256=cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10 ;;
+  arm64) age_sha256=6b8dc4333c53a5a57c9e5834e3a48f92605d7154014cd07269ff3327db5d37f4 ;;
+  *) echo "No pinned age release for $(dpkg --print-architecture)" >&2; exit 1 ;;
+esac
+if [[ "$(age --version 2>/dev/null)" != "v${AGE_VERSION}" ]]; then
+  age_dir="$(mktemp -d)"
+  curl -fsSL -o "${age_dir}/age.tar.gz" \
+    "https://github.com/FiloSottile/age/releases/download/v${AGE_VERSION}/age-v${AGE_VERSION}-linux-$(dpkg --print-architecture).tar.gz"
+  echo "${age_sha256}  ${age_dir}/age.tar.gz" | sha256sum -c -
+  tar -xzf "${age_dir}/age.tar.gz" --no-same-owner --strip-components=1 -C /usr/local/bin age/age age/age-keygen
+  rm -rf "${age_dir}"
+fi
 
 install -d -m 755 /etc/ssh/sshd_config.d
 cat >/etc/ssh/sshd_config.d/99-rakazo-hardening.conf <<EOF
