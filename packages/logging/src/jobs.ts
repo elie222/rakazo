@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { getLogContext, runWithLogContext } from "./context.js";
+import { wasExpectedFailure } from "./expected-failures.js";
 import { generateSpanId, generateTraceId } from "./ids.js";
 import { getLogger } from "./logger.js";
 import { wasReportedError } from "./reported-errors.js";
@@ -105,6 +106,7 @@ export async function runCorrelatedJob<T>(options: {
       });
       return result;
     } catch (error) {
+      if (wasExpectedFailure(error)) throw error;
       logger.error("job.completed", error, {
         "job.duration_ms": Math.round(performance.now() - started),
         "job.outcome": "error",

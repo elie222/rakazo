@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { runWithLogContext } from "./context.js";
+import { warnExpectedFailure } from "./expected-failures.js";
 import {
   createJobCorrelation,
   runCorrelatedJob,
@@ -136,5 +137,28 @@ describe("job correlation envelope", () => {
       }),
     ).rejects.toThrow("different failure");
     expect(sink.events.at(-1)).toMatchObject({ "error.report": true });
+  });
+
+  it("records a paused routine job once and leaves it for the queue to retry", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "rakazo-worker", sinks: [sink] }));
+    const held = new Error("The Space is paused");
+    await expect(
+      runCorrelatedJob({
+        name: "routine.wakeup",
+        payload: { routineId: "routine-1" },
+        run: async () => {
+          warnExpectedFailure("job.held_space_paused", held);
+          throw held;
+        },
+      }),
+    ).rejects.toBe(held);
+    expect(sink.events).toEqual([
+      expect.objectContaining({
+        message: "job.held_space_paused",
+        level: "warn",
+        "job.type": "routine.wakeup",
+      }),
+    ]);
   });
 });
