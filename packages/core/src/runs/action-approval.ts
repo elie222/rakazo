@@ -3,6 +3,7 @@ import { parseConnectionToolRuleValue } from "@rakazo/contracts";
 
 export { isSecretAskBlock } from "../asks/ask-kind.js";
 
+import { isRecord } from "../primitives/records.js";
 import { argumentGiven, writesRoutinePrompt } from "./given-arguments.js";
 import { HTTP_LINK, productLinks } from "./show-products-links.js";
 
@@ -200,8 +201,8 @@ export function outsideRunToolRequiresApproval(trigger: string, toolName: string
 
 /**
  * Whether this call repeats one of `denied`, the requests a person denied for this tool earlier in
- * the run. A Composio multi-execute repeats only when it shares an inner tool slug. Telling the
- * model not to retry did not stop it.
+ * the run. A file attachment and a screenshot are distinct actions. A Composio multi-execute
+ * repeats only when it shares an inner tool slug.
  */
 export function repeatsDeniedAction(input: {
   toolName: string;
@@ -209,6 +210,10 @@ export function repeatsDeniedAction(input: {
   denied: unknown[];
 }): boolean {
   return input.denied.some((request) => {
+    if (input.toolName === "attach_file") {
+      const screenshot = (args: unknown) => isRecord(args) && args.screenshot === true;
+      return screenshot(request) === screenshot(input.args);
+    }
     if (input.toolName !== "COMPOSIO_MULTI_EXECUTE_TOOL") return true;
     const before = innerToolSlugs(request);
     return innerToolSlugs(input.args).some((slug) => before.includes(slug));

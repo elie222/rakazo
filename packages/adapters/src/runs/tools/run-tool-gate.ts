@@ -25,6 +25,7 @@ import {
 } from "@rakazo/core";
 import { normalizedHttpUrl, urlSite } from "@rakazo/core/egress";
 import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
+import type { Prisma } from "@rakazo/db";
 import { readJsonColumn, runSecretKind } from "@rakazo/db";
 import { z } from "zod";
 import type { ApprovalCardOptions } from "../../approvals/approval-ask.js";
@@ -122,7 +123,10 @@ export interface ToolCall {
   /** This call moved its effect to executing. request_secret can hand the claim back. */
   claimedEffect: boolean;
   /** Store the result on the effect; false when it could not be stored. */
-  readonly persistEffectResult: (result: unknown) => Promise<boolean>;
+  readonly persistEffectResult: (
+    result: unknown,
+    tx?: Prisma.TransactionClient,
+  ) => Promise<boolean>;
   /** Store the result and return it, or an uncertain-effect result when storing failed. */
   readonly finish: (result: unknown) => Promise<unknown>;
   /** Claim the effect to execute it, or return what an earlier attempt already settled. */
@@ -178,7 +182,10 @@ export async function gateToolCall(
     name,
     connectorCall.route,
   );
-  const approvalToolNames = batch?.actions.length ? batch.actions : [approvalName];
+  const attachesScreenshot = name === "attach_file" && args.screenshot === true;
+  const approvalToolNames = batch?.actions.length
+    ? batch.actions
+    : [approvalName, ...(attachesScreenshot ? ["computer_observe"] : [])];
   const explicitApproval =
     toolRequiresExplicitApproval(name) || connectorTool?.explicitApproval === true;
   // Search and load return a list or a schema. They never call the connector.
@@ -362,8 +369,8 @@ export async function gateToolCall(
   const asksEveryTime =
     (unattendedWatch || scheduleNamesNewSite || routineAddsEvents || ignoresAllowRules) &&
     !toolRequiresApproval(name, viaConnector);
-  // Never ask runs everything else: only another owner's connection could have been steered into it.
-  const guardedInNeverAsk = name === "respond_agent_connection";
+  // Never ask refuses a capture that outside content could have requested.
+  const outsideScreenshot = attachesScreenshot && request.heldForApproval;
   const resolvedRules = resolveActionApprovalForTools({
     tools: approvalToolNames.map((toolName) => ({
       name: toolName,
@@ -433,9 +440,10 @@ export async function gateToolCall(
         mode,
         mandatory: mandatoryInAnyRun,
         steerable:
-          guardedInNeverAsk && mode === "never"
-            ? !ctx.source.ownerStartedRun || (await isRunTainted(ctx))
-            : undefined,
+          mode === "never" &&
+          (outsideScreenshot ||
+            (name === "respond_agent_connection" &&
+              (!ctx.source.ownerStartedRun || (await isRunTainted(ctx))))),
         consequential: requiresApprovalByDefault,
         reviewOnly,
         checkerConfigured,
@@ -500,9 +508,14 @@ export async function gateToolCall(
     if (refused) return { result: refused };
     effectRequest = request.effectRequest;
   }
-  // A resumed approval keeps its key even if "Always allow" changed the policy.
+  // An approved replay keeps its key if the policy changed. A capture also needs a
+  // stable key when a retry treats the run as tainted and starts requiring approval.
   const usesApprovalKey =
-    nextApprovedTool || name === "request_secret" || needsApprovalEarly || gated;
+    nextApprovedTool ||
+    attachesScreenshot ||
+    name === "request_secret" ||
+    needsApprovalEarly ||
+    gated;
   // Count before choosing a key so an approved replay (occurrence 0 / base
   // key) cannot collide with a later identical-args call in this attempt.
   // request_secret stays single-use: retries must reuse the same card. A code is the exception:
@@ -695,7 +708,8 @@ export async function gateToolCall(
     reviewReason,
     summary: request.fleetSummary,
     batch: connectorTool?.batch,
-    onceOnly: asksEveryTime || explicitApproval,
+    // A standing rule from this card would allow attachments without changing screen permissions.
+    onceOnly: asksEveryTime || explicitApproval || attachesScreenshot,
     outgoingDraft: connectorTool?.outgoingDraft,
     allowOutgoingDraft:
       Boolean(connectorTool?.outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&
@@ -771,7 +785,7 @@ export async function gateToolCall(
     }
   } else if (needsApproval && applied) {
     return { result: await requestApproval(ctx, call, card) };
-  } else if (call.bypassApproval && applied) {
+  } else if ((call.bypassApproval || attachesScreenshot) && applied) {
     const early = await call.claimOrReturn("intended");
     if (early !== undefined) return { result: early, replayed: true };
   }
@@ -812,10 +826,10 @@ function createToolCall(
   const call: ToolCall = {
     ...fields,
     claimedEffect: false,
-    persistEffectResult: (result) =>
+    persistEffectResult: (result, tx) =>
       applied
         ? completeEffect(
-            deps,
+            tx ?? deps.prisma,
             applied.effect.id,
             call.claimedEffect ? "executing" : "intended",
             result,
@@ -854,7 +868,7 @@ async function settleToolUncertainty(
     const recovered = await callMediaTool(ctx, call, true);
     if (
       recovered !== undefined &&
-      (await completeEffect(ctx.deps, effectId, "executing", recovered))
+      (await completeEffect(ctx.deps.prisma, effectId, "executing", recovered))
     )
       return recovered;
   }
@@ -869,7 +883,7 @@ async function settleToolUncertainty(
     if (
       recovered &&
       "cost_usd" in recovered &&
-      (await completeEffect(ctx.deps, effectId, "executing", recovered))
+      (await completeEffect(ctx.deps.prisma, effectId, "executing", recovered))
     )
       return recovered;
   }

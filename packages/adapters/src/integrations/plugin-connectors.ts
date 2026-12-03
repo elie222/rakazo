@@ -868,6 +868,12 @@ function unsupportedParts(paths: string[]): string[] {
   return [...parts].sort();
 }
 
+/** Editor-only parts and unknown manifest fields never ran here, so leaving them out loses nothing. */
+const IGNORABLE_SKIPS = new Set<PluginSkippedEntry["kind"]>(["unsupported_field", "editor_only"]);
+export function installsInPart(plugin: Pick<ParsedPlugin, "skipped">): boolean {
+  return plugin.skipped.some((part) => !IGNORABLE_SKIPS.has(part.kind));
+}
+
 export type PluginCompleteness = { hasConnector: boolean; skillCount: number };
 
 /** Classify manifest-backed plugin directories and manifestless Agent Skills catalogs. */
@@ -905,7 +911,6 @@ export function classifyPluginFiles(
       return "incomplete";
     return { hasConnector: false, skillCount: validSkills.length };
   }
-  if (unsupportedParts(paths).length) return "incomplete";
   // The same totals a preview enforces, so browse never offers a plugin it would refuse.
   const fetched = paths.filter(isFetchedComponent);
   if (

@@ -1253,6 +1253,26 @@ describe("repeatsDeniedAction", () => {
     expect(repeatsDeniedAction({ toolName: "shell", args: {}, denied: [] })).toBe(false);
   });
 
+  it("allows a file attachment after a screenshot was denied", () => {
+    expect(
+      repeatsDeniedAction({
+        toolName: "attach_file",
+        args: { path: "report.txt" },
+        denied: [{ screenshot: true }],
+      }),
+    ).toBe(false);
+  });
+
+  it("blocks a denied screenshot even if the filename changes", () => {
+    expect(
+      repeatsDeniedAction({
+        toolName: "attach_file",
+        args: { screenshot: true, name: "Screen" },
+        denied: [{ screenshot: true }],
+      }),
+    ).toBe(true);
+  });
+
   it("matches a multi-execute on any shared slug, ignoring case", () => {
     const args = (...slugs: string[]) => ({ tools: slugs.map((tool_slug) => ({ tool_slug })) });
     expect(
