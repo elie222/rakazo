@@ -47,8 +47,9 @@ import { vaultImportSources } from "./vault/vault-import.ts";
 // to this machine (a local server in development). The kept names are KEPT's, in api/client.ts.
 // A chat's pictures are kept in the cache to show them, and a picked file is read to send it.
 // Unsent drafts are kept in the app's data.
-// The displays are read to centre the Mac's Settings window.
+// The displays are read to centre the Mac's Settings window. Alerts show as notifications.
 export const grants = [
+  "device.notifications purpose.notifications",
   "fs.read app:/cache/artifacts",
   "fs.write app:/cache/artifacts",
   "fs.read app:/cache/files",

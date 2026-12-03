@@ -748,8 +748,9 @@ export const areas = [
         name: "Notifications",
         web: ["pages/shell/use-browser-notifications.ts"],
         mobile: ["(settings)/general"],
-        exact: [],
-        status: "missing",
+        exact: ["app.contract", "src/settings/general.contract"],
+        status: "partial",
+        gap: "A run's alerts show as the system's notifications while the app runs, a tap opens the chat, and the icon counts unread chats. No push when the app is closed: the alpha's app id has no push credentials.",
       },
       {
         id: "keyboard-shortcuts",
@@ -774,8 +775,9 @@ export const areas = [
         name: "Open links into the app",
         web: ["/app/x/:linkId"],
         mobile: ["+native-intent"],
-        exact: [],
-        status: "missing",
+        exact: ["route:linkHome", "route:linkBot", "route:linkGroup"],
+        status: "partial",
+        gap: "The web's chat and settings addresses open through the rakazo-exact scheme. The web's own https links still open the browser, and pinned links are web only.",
       },
       {
         id: "client-updates",
