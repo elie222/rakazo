@@ -7,9 +7,9 @@ import {
   formatCron,
   formatRoutineEnd,
   isOneShotRoutineCrons,
-  quotedEventPhrases,
 } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
+import { routineEventFilterText } from "@rakazo/i18n/routine-event";
 import { Button, Empty, EmptyHeader, EmptyMedia, EmptyTitle, Switch } from "@rakazo/ui-web";
 import type { LucideIcon } from "lucide-react";
 import { Clock, Eye, GitBranch, Globe, Mail, MessageSquare, Plus, Repeat } from "lucide-react";
@@ -25,14 +25,7 @@ export function routineTriggerSummary(
   const parts: string[] = routine.crons.map((cron) => formatCron(cron, labels));
   // Each event trigger says what narrows it, so two conditions never read as one.
   const event = (label: string, trigger: RoutineEventTrigger) => {
-    const filter = routine.eventFilters[trigger];
-    const words = [
-      ...(filter?.contains ? [quotedEventPhrases(filter.contains, locale)] : []),
-      ...Object.entries(filter?.where ?? {}).map(([field, values]) => {
-        const accepted = quotedEventPhrases(values, locale);
-        return t`${field} has ${accepted}`;
-      }),
-    ].join("; ");
+    const words = routineEventFilterText(trigger, routine.eventFilters[trigger], locale);
     parts.push(words ? t`${label} with ${words}` : label);
   };
   if (routine.watch) event(t`When something changes`, "watch");

@@ -71,8 +71,19 @@ export const ROUTINE_EVENT_FIELDS: Partial<Record<RoutineEventTrigger, readonly 
 };
 
 /**
- * Fields an event must have, each matching one of its values: text that contains one, whatever
- * its capitals, or a number or yes/no that equals one.
+ * Named fields that say who or where, matched as a whole value so `bob` never matches `bobby`. An
+ * email's sender matches by its whole address or its whole domain.
+ */
+export const ROUTINE_EVENT_WHOLE_FIELDS: Partial<Record<RoutineEventTrigger, readonly string[]>> = {
+  email: ["from"],
+  chat: ["from", "channel"],
+  git: ["event", "action", "repository", "pull_request", "from", "branch", "result"],
+};
+
+/**
+ * Fields an event must have, each matching one of its values, whatever its capitals: a whole
+ * value for the fields `ROUTINE_EVENT_WHOLE_FIELDS` names, any other text that contains one, or a
+ * number or yes/no that equals one.
  */
 export const RoutineEventWhereSchema = z
   .record(

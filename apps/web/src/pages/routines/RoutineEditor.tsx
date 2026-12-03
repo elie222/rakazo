@@ -141,6 +141,7 @@ export function RoutineEditor({
           }
         />
         <EventWhereList
+          trigger={trigger}
           where={where}
           onRemove={(field) =>
             onChange({

@@ -626,6 +626,21 @@ describe("inbound email route", () => {
     });
   });
 
+  it("matches a routine's sender by the whole address or the whole domain", async () => {
+    const from = (sender: string) =>
+      setup({
+        routines: [{ ...OWNER_ROUTINE, eventFilters: { email: { where: { from: [sender] } } } }],
+      });
+    const part = from("example");
+    await part.post();
+    expect(part.sendUserMessage).not.toHaveBeenCalled();
+    for (const sender of ["example.test", "Owner@Example.test"]) {
+      const whole = from(sender);
+      await whole.post();
+      expect(whole.sendUserMessage).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it("only saves the owner's mail when their routine waits for words it lacks", async () => {
     // A mailbox rule may forward everything from the owner's address, so mail without the words
     // must not start the bot as the owner's own message either.

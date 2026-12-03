@@ -54,9 +54,10 @@ export type EmailInboundDeps = Pick<WebhookDeps, "prisma" | "jobs"> & {
 };
 
 /** A mail as a routine's condition reads it, with the fields `ROUTINE_EVENT_FIELDS.email` names. */
-function emailRoutineEvent(email: InboundEmail, from: string): RoutineEvent {
-  const fields: Record<string, EventFieldValue> = {
-    from,
+function emailRoutineEvent(email: InboundEmail, from: string, address: string): RoutineEvent {
+  const fields: Record<string, EventFieldValue | EventFieldValue[]> = {
+    // A whole address or a whole domain, as `emailSenders` tells the owner from their domain.
+    from: [address, domainOf(address)],
     subject: email.subject,
     // In-Reply-To and References both count: either says which message it answers.
     reply: email.references.length > 0,
@@ -210,7 +211,7 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
   const matched = storedRoutinesStartedBy(
     candidates,
     "email",
-    emailRoutineEvent(email, `${email.from.name} <${sender}>`),
+    emailRoutineEvent(email, `${email.from.name} <${sender}>`, sender),
     INBOUND_ROUTINE_MAX,
   );
   // Mail a routine was waiting for, but without what it asks for: it starts nothing at all, or a

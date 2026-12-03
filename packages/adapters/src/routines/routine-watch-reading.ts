@@ -50,7 +50,7 @@ export function compareReading(
   if (filter && before && after && reading.items) {
     const was = before;
     const changed = Object.keys(after).filter(
-      (id) => !(id in was) || itemFields(was[id]) !== itemFields(after?.[id]),
+      (id) => !Object.hasOwn(was, id) || itemFields(was[id]) !== itemFields(after?.[id]),
     );
     const matched = new Set(
       changed.filter((id) =>
@@ -86,10 +86,11 @@ export function describeEntryChanges(
   const edited: string[] = [];
   const removed: string[] = [];
   for (const [key, signature] of Object.entries(after)) {
-    if (!(key in before)) added.push(name(key, signature));
+    if (!Object.hasOwn(before, key)) added.push(name(key, signature));
     else if (itemFields(before[key]) !== itemFields(signature)) edited.push(name(key, signature));
   }
-  for (const key of Object.keys(before)) if (!(key in after)) removed.push(name(key, before[key]));
+  for (const key of Object.keys(before))
+    if (!Object.hasOwn(after, key)) removed.push(name(key, before[key]));
   const lines: string[] = [];
   const list = (label: string, names: string[]) => {
     if (!names.length) return;

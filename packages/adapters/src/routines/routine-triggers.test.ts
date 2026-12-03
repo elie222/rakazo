@@ -124,6 +124,16 @@ describe("canonicalToolEvents", () => {
     });
   });
 
+  it("reads a body field named like an object's member as a field, not a crash", () => {
+    expect(canonicalToolEvents({ webhook: { where: { constructor: ["x"] } } })).toEqual({
+      ok: true,
+      on: { webhook: { where: { constructor: ["x"] } } },
+    });
+    expect(canonicalToolEvents({ webhook: JSON.parse('{"where":{"__proto__":["x"]}}') })).toEqual({
+      error: expect.stringContaining("on.webhook.where is up to 5 fields"),
+    });
+  });
+
   it("states the limits the routine stores words under", () => {
     const long = "x".repeat(ROUTINE_EVENT_PHRASE_MAX_LENGTH + 1);
     expect(canonicalToolEvents({ webhook: { contains: [long] } })).toEqual({

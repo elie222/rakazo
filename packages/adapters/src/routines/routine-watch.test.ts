@@ -134,6 +134,16 @@ describe("compareReading with a condition", () => {
     });
   });
 
+  it("judges a new item whose id is also the name of an object's member", () => {
+    const after = read([
+      { id: 1, status: "open", title: "Refund" },
+      { id: 2, status: "open", title: "Bug" },
+      { id: 3, status: "urgent", title: "Outage" },
+      { id: "constructor", status: "urgent", title: "Odd" },
+    ]);
+    expect(compareReading(previous, after, NOW, filter).changed).toBe(true);
+  });
+
   it("records a change no new or updated item matches, never counting a removed one", () => {
     const after = read([
       { id: 1, status: "open", title: "Refund" },

@@ -163,7 +163,8 @@ function text(value: unknown): string | undefined {
 /**
  * A Git event as a routine's condition reads it, with the fields `ROUTINE_EVENT_FIELDS.git` names:
  * the pull request a change, a comment or a CI run belongs to, the branch it is on, and how CI
- * ended (a workflow run's, check suite's or check run's conclusion, or a status's state).
+ * ended (a workflow run's, workflow job's, check suite's or check run's conclusion, or a status's
+ * or deployment status's state).
  */
 export function githubRoutineEvent(
   event: string,
@@ -173,7 +174,10 @@ export function githubRoutineEvent(
   const pullRequest = record(payload.pull_request);
   const issue = record(payload.issue);
   const run =
-    record(payload.workflow_run) ?? record(payload.check_suite) ?? record(payload.check_run);
+    record(payload.workflow_run) ??
+    record(payload.workflow_job) ??
+    record(payload.check_suite) ??
+    record(payload.check_run);
   const runSuite = record(record(payload.check_run)?.check_suite);
   const ref = text(payload.ref);
   const runPulls = Array.isArray(run?.pull_requests) ? run.pull_requests : [];
@@ -194,7 +198,9 @@ export function githubRoutineEvent(
       text(record(pullRequest?.head)?.ref) ??
       text(run?.head_branch) ??
       text(runSuite?.head_branch),
-    result: text(run?.conclusion) ?? (event === "status" ? text(payload.state) : undefined),
+    result:
+      text(run?.conclusion) ??
+      (event === "status" ? text(payload.state) : text(record(payload.deployment_status)?.state)),
   };
   return {
     text: eventText,

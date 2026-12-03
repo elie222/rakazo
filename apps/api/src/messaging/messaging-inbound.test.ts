@@ -2099,9 +2099,12 @@ describe("createMessagingInboundHandler DM routing", () => {
     const handle = createMessagingInboundHandler(deps);
     const slack = { ...dmEvent, provider: "slack", from: "U123" };
     await handle({ ...slack, handle: "Ev-dm-1", fromLabel: "Bob" });
-    await handle({ ...slack, handle: "Ev-dm-2", fromLabel: "Ann Lee" });
+    // A sender is matched by their whole name or id, so "ann" is not "Annabel".
+    await handle({ ...slack, handle: "Ev-dm-2", fromLabel: "Annabel" });
+    await handle({ ...slack, handle: "Ev-dm-3", fromLabel: "Ann" });
     const prompts = deps.sendUserMessage.mock.calls.map((call) => call[0]?.prompt ?? "");
     expect(prompts.map((prompt) => prompt.includes('Run routine "From Ann"'))).toEqual([
+      false,
       false,
       true,
     ]);

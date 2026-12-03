@@ -1,7 +1,8 @@
 import { ph, t } from "@lingui/core/macro";
 import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
-import { formatCron, formatRoutineEnd, quotedEventPhrases } from "@rakazo/core";
+import { formatCron, formatRoutineEnd } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
+import { routineEventFilterText } from "@rakazo/i18n/routine-event";
 import { dateLocaleForUi, getActiveUiLocale } from "../i18n/i18n";
 
 /** Triggers set up on web. Mobile lists them and can remove them; of these it adds only a webhook. */
@@ -36,14 +37,9 @@ const EVENT_TRIGGER: Partial<Record<RoutineWebTrigger, RoutineEventTrigger>> = {
 export function routineTriggerNames(routine: Routine): string[] {
   const locale = getActiveUiLocale();
   const narrowed = (label: string, trigger: RoutineEventTrigger | undefined) => {
-    const filter = trigger ? routine.eventFilters[trigger] : undefined;
-    const words = [
-      ...(filter?.contains ? [quotedEventPhrases(filter.contains, locale)] : []),
-      ...Object.entries(filter?.where ?? {}).map(([field, values]) => {
-        const accepted = quotedEventPhrases(values, locale);
-        return t`${field} has ${accepted}`;
-      }),
-    ].join("; ");
+    const words = trigger
+      ? routineEventFilterText(trigger, routine.eventFilters[trigger], locale)
+      : "";
     return words ? t`${label} with ${words}` : label;
   };
   const web = routineWebTriggers(routine);

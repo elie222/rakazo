@@ -296,6 +296,6 @@ it("lists a trigger's field conditions in its card and removes one", async () =>
     eventFilters: { webhook: { where: { "data.status": ["past_due"] } } },
   } as Routine);
   expect(document.body.textContent).toContain('data.status has "past_due"');
-  await act(async () => button("Remove the data.status condition").click());
+  await act(async () => button(`Remove the condition data.status has "past_due"`).click());
   expect(latestDraft.eventWhere).toEqual({ webhook: {} });
 });

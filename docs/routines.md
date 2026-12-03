@@ -81,13 +81,16 @@ words.
 
 A trigger can also ask for fields: tell the bot, for example "only Git events for pull request 7
 whose CI failed" or "only webhooks whose `data.object.status` is `past_due`". Every field named
-must match one of its values: text that contains one, whatever its capitals, or a number or
-yes/no that equals it. The card lists these conditions, and each can be removed there.
+must match one of its values, whatever its capitals. A field that says who or where (a sender, a
+channel, a repository, a branch, a Git event, action or result) must be the whole value, so `bob`
+never matches `bobby`; an email sender is a whole address or a whole domain. Other text matches
+when it contains a value, and a number or yes/no when it equals one. The card lists these
+conditions, and each can be removed there.
 
 | Trigger                | Fields                                                                                                                                           |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Email                  | `from` (name and address), `subject`, `reply`, `authenticated`, `attachments` (yes or no)                                                        |
-| Chat message           | `from` (name and handle), `channel`                                                                                                              |
+| Email                  | `from` (address or domain), `subject`, `reply`, `authenticated`, `attachments` (yes or no)                                                       |
+| Chat message           | `from` (name or handle), `channel`                                                                                                               |
 | Git event              | `event`, `action`, `repository` (`owner/name`), `pull_request` (number), `from` (login), `branch`, `result` (CI conclusion, or a status's state) |
 | Webhook                | Any body key by dotted path, such as `data.object.status` or `labels.0.name`; a form's keys; `headers.<name>` for a request header               |
 | When something changes | Any field of a changed item or connected-app event by dotted path                                                                                |

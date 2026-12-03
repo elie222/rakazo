@@ -606,7 +606,34 @@ describe("inbound webhook HTTP route", () => {
     expect(await paid.json()).toEqual({ ok: true, ignored: true });
     await post("past_due", "customer.updated");
     expect(deps.sendUserMessage).not.toHaveBeenCalled();
+    // A header condition reads only the request's headers, never a body key of the same path.
+    await mount(deps).request("/api/v1/bots/bot-1/webhook", {
+      method: "POST",
+      headers: { authorization: `Bearer ${SECRET}`, "content-type": "application/json" },
+      body: JSON.stringify({ data: { status: "past_due" }, headers: { "X-Event": "invoice" } }),
+    });
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
     await post("past_due", "invoice.updated");
+    expect(deps.sendUserMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads the fields of a JSON body sent with a form content type", async () => {
+    const deps = createDeps({
+      routines: [
+        {
+          ...WEBHOOK_ROUTINE,
+          eventFilters: { webhook: { where: { "data.status": ["past_due"] } } },
+        },
+      ],
+    });
+    await mount(deps).request("/api/v1/bots/bot-1/webhook", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${SECRET}`,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: JSON.stringify({ data: { status: "past_due" } }),
+    });
     expect(deps.sendUserMessage).toHaveBeenCalledTimes(1);
   });
 
@@ -1003,12 +1030,38 @@ describe("GitHub event HTTP route", () => {
     await send(run(7, "success"), "d-2", "workflow_run");
     expect(deps.sendUserMessage).not.toHaveBeenCalled();
     await send(run(7, "failure"), "d-3", "workflow_run");
+    // A branch is matched whole, so a lookalike name does not pass.
+    await send(JSON.stringify({ ref: "refs/heads/release-2" }), "d-5", "push");
     await send(JSON.stringify({ ref: "refs/heads/release" }), "d-4", "push");
     const prompts = deps.sendUserMessage.mock.calls.map((call) => call[0].prompt);
     expect(prompts).toEqual([
       expect.stringContaining('Run routine "Failing CI"'),
       expect.stringContaining('Run routine "Release"'),
     ]);
+  });
+
+  it("reads the CI result of a workflow job and a deployment", async () => {
+    const deps = createDeps({
+      routines: [
+        {
+          id: "routine-1",
+          name: "Failed",
+          prompt: "Look",
+          eventFilters: { git: { where: { result: ["failure"] } } },
+        },
+      ],
+    });
+    const app = mount(deps);
+    const send = async (body: object, id: string, event: string) =>
+      app.request(
+        "/api/v1/bots/bot-1/github",
+        await githubRequest(JSON.stringify(body), SECRET, id, event),
+      );
+    await send({ workflow_job: { conclusion: "success" } }, "d-1", "workflow_job");
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+    await send({ workflow_job: { conclusion: "failure" } }, "d-2", "workflow_job");
+    await send({ deployment_status: { state: "failure" } }, "d-3", "deployment_status");
+    expect(deps.sendUserMessage).toHaveBeenCalledTimes(2);
   });
 
   it("finds a routine's words in a Git payload that escapes or spaces them", async () => {

@@ -3,6 +3,7 @@ import type {
   RoutineEventFilters,
   RoutineEventTrigger,
 } from "@rakazo/contracts";
+import { ROUTINE_EVENT_WHOLE_FIELDS } from "@rakazo/contracts";
 
 export type InboundRoutine = { name: string; prompt: string };
 
@@ -92,10 +93,11 @@ export function jsonRoutineEvent(value: unknown): RoutineEvent {
 const YES = ["true", "yes"];
 const NO = ["false", "no"];
 
-/** Text contains one of the values; a number or yes/no equals one. */
+/** Text contains one of the values, or is one when `whole`; a number or yes/no equals one. */
 function fieldMatches(
   value: EventFieldValue | readonly EventFieldValue[] | undefined,
   accepted: readonly string[],
+  whole: boolean,
 ): boolean {
   if (value === undefined) return false;
   const items: readonly EventFieldValue[] = Array.isArray(value)
@@ -104,7 +106,10 @@ function fieldMatches(
   return items.some((item) =>
     accepted.some((wanted) => {
       const word = wanted.toLowerCase();
-      if (typeof item === "string") return item.toLowerCase().includes(word);
+      if (typeof item === "string") {
+        const lower = item.toLowerCase();
+        return whole ? lower === word : lower.includes(word);
+      }
       if (typeof item === "boolean") return (item ? YES : NO).includes(word);
       return String(item) === word;
     }),
@@ -112,7 +117,7 @@ function fieldMatches(
 }
 
 /** Reads one event for any number of conditions, lowering its text and fields only once. */
-function eventReader(event: RoutineEvent) {
+function eventReader(event: RoutineEvent, whole: readonly string[] = []) {
   let text: string | undefined;
   const fields = new Map<string, ReturnType<NonNullable<RoutineEvent["field"]>>>();
   return (filter: RoutineEventFilter | undefined): boolean => {
@@ -123,7 +128,7 @@ function eventReader(event: RoutineEvent) {
     }
     return Object.entries(filter?.where ?? {}).every(([name, accepted]) => {
       if (!fields.has(name)) fields.set(name, event.field?.(name));
-      return fieldMatches(fields.get(name), accepted);
+      return fieldMatches(fields.get(name), accepted, whole.includes(name));
     });
   };
 }
@@ -147,7 +152,7 @@ export function routinesStartedBy<T extends { eventFilters: RoutineEventFilters 
   event: RoutineEvent,
   max = Number.POSITIVE_INFINITY,
 ): T[] {
-  const passes = eventReader(event);
+  const passes = eventReader(event, ROUTINE_EVENT_WHOLE_FIELDS[trigger]);
   const started: T[] = [];
   for (const routine of routines) {
     if (started.length >= max) break;

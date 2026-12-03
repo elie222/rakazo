@@ -265,15 +265,18 @@ function toolEventContains(value: unknown): string[] | undefined {
 function toolEventWhere(value: unknown): RoutineEventWhere | undefined {
   if (value === undefined || value === null || value === "") return {};
   if (typeof value !== "object" || Array.isArray(value)) return undefined;
-  const fields: Record<string, string[]> = {};
+  // A Map, so a field named like an object's own members (`constructor`) is just a field.
+  const fields = new Map<string, string[]>();
   for (const [key, values] of Object.entries(value)) {
     const accepted = toolPhrases(values);
     if (!accepted) return undefined;
     const name = key.trim();
+    // The schema never sees this name: a record drops it, which would leave the trigger open.
+    if (name === "__proto__") return undefined;
     if (name && accepted.length)
-      fields[name] = [...new Set([...(fields[name] ?? []), ...accepted])];
+      fields.set(name, [...new Set([...(fields.get(name) ?? []), ...accepted])]);
   }
-  return RoutineEventWhereSchema.safeParse(fields).data;
+  return RoutineEventWhereSchema.safeParse(Object.fromEntries(fields)).data;
 }
 
 /**
