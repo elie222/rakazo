@@ -1,6 +1,6 @@
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import type { LabFeature } from "@rakazo/contracts";
-import type { BoardEvents, PrismaClient } from "@rakazo/db";
+import type { BoardEvents, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { wakeTicketAssignee } from "./ticket-wake.js";
 
 export type TicketChange = {
@@ -14,6 +14,7 @@ export type TicketChangeNotifier = (change: TicketChange) => Promise<void>;
 
 export function createTicketChangeNotifier(deps: {
   boardEvents: BoardEvents;
+  events?: Pick<ThreadEvents, "publishSpaceChange">;
   prisma: PrismaClient;
   jobs: JobPublisher;
   deploymentLabs?: readonly LabFeature[];
@@ -25,6 +26,7 @@ export function createTicketChangeNotifier(deps: {
         ticketId: change.ticketId,
       })
       .catch(() => undefined);
+    await deps.events?.publishSpaceChange?.(change.spaceId, "board");
     if (change.wakeAssignee && change.assigneeBotId) {
       await wakeTicketAssignee(deps, {
         spaceId: change.spaceId,

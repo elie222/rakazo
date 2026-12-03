@@ -12,6 +12,7 @@ const change: TicketChange = {
 };
 function setup(ownerLabs: string[], status = "todo") {
   const notify = vi.fn(async () => {});
+  const publishSpaceChange = vi.fn(async () => {});
   const enqueue = vi.fn(async () => {});
   const createRun = vi.fn(async () => ({ id: "run-1" }));
   const createTask = vi.fn(async () => ({ id: "task-1" }));
@@ -36,8 +37,9 @@ function setup(ownerLabs: string[], status = "todo") {
     prisma: { $transaction: transaction } as unknown as PrismaClient,
     jobs: { enqueue } as never,
     boardEvents: { notify } as never,
+    events: { publishSpaceChange },
   });
-  return { changes, notify, enqueue, createRun, createTask, transaction };
+  return { changes, notify, publishSpaceChange, enqueue, createRun, createTask, transaction };
 }
 
 describe("ticket changes", () => {
@@ -45,6 +47,7 @@ describe("ticket changes", () => {
     const s = setup([]);
     await s.changes(change);
     expect(s.notify).toHaveBeenCalledTimes(1);
+    expect(s.publishSpaceChange).toHaveBeenCalledWith("space-1", "board");
     expect(s.createTask).not.toHaveBeenCalled();
     expect(s.createRun).not.toHaveBeenCalled();
     expect(s.enqueue).not.toHaveBeenCalled();

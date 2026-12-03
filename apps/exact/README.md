@@ -47,14 +47,17 @@ turned into a revision the bot drafts, previewed and published. Account settings
 shared with you. Artifacts, from Account settings or a bot's settings, lists the Space's files,
 searched and filtered by bot, by who made them and by date; a file shows as a picture, a video, a
 PDF, Markdown, text or HTML in a sandboxed frame, switches between its versions, and is copied,
-saved (shared on a phone) or deleted.
+saved (shared on a phone) or deleted. With the board on in Labs, Account settings open the Board:
+kanban columns side by side on a window and sections on a phone, or a table. A ticket's menu moves it
+to another column; a ticket opens with its title, description, owner, status, priority and comments,
+and a new one is created from the board.
 
 ## Layout
 
 | Path               | What lives there                                                                                                                                                                                                                                                                                                                                                 |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `app.contract`     | The navigation shell: the routes, who is signed in, the chat list's data and the chat a window shows. Exact requires the routes, and everything that navigates, in this file.                                                                                                                                                                                    |
-| `src/<feature>/`   | Screens, written in Contract, one folder per feature: `auth`, `inbox`, `thread`, `panel`, `routines`, `apps`, `bots`, `groups`, `spaces`, `organizations`, `knowledge` (skills, memory, open work), `pages`, `files` (artifacts), `templates`, `models`, `settings`.                                                                                             |
+| `src/<feature>/`   | Screens, written in Contract, one folder per feature: `auth`, `inbox`, `thread`, `panel`, `routines`, `apps`, `bots`, `groups`, `spaces`, `organizations`, `knowledge` (skills, memory, open work), `pages`, `files` (artifacts), `board` (tickets), `templates`, `models`, `settings`.                                                                          |
 | `src/ui/`          | The component library, one component per job: `avatar` (the drawn bot face), `buttons`, `fields`, `settings` (the cards settings are built from), `sheet` (a sheet's size), `table` (a Markdown table) and `icons` (generated: the icons Exact's symbols lack, drawn from Lucide). Screens compose these with the platform's own bars, sheets, lists and alerts. |
 | `app.ts`           | The data module's entry. It only re-exports from `logic/`.                                                                                                                                                                                                                                                                                                       |
 | `logic/<feature>/` | The data module, in TypeScript, with the same feature folders as `src/`. `api/` is the transport (RPC calls, auth routes, live streams) and `common/` holds what more than one feature uses.                                                                                                                                                                     |
