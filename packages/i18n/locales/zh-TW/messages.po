@@ -8804,15 +8804,15 @@ msgstr ""
 msgid "Not checked yet"
 msgstr "尚未檢查"
 
-#: apps/mobile/lib/vault/credential-providers.ts
-#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
-msgid "Not connected"
-msgstr ""
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-catalog.ts
 msgid "Not connected"
 msgstr "未連線"
+
+#: apps/mobile/lib/vault/credential-providers.ts
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Not connected"
+msgstr ""
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Not imported"
