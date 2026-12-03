@@ -12,7 +12,7 @@ import { TOOL_IMAGE_MAX_BYTES } from "../media/tool-result-image.js";
 import { IMAGE_MODEL_CANNOT_SEE } from "../media/tool-result-image.prompt.js";
 import { TOOL_RESULT_TEXT_LIMIT } from "../runtime/pi/pi-runtime-limits.js";
 import type { RunWorkspace } from "./workspace-file-tools.js";
-import { READ_FILE_WINDOW_BYTES, readFileFromTool } from "./workspace-file-tools.js";
+import { readFileFromTool } from "./workspace-file-tools.js";
 
 function fileWorkspace(content: string | Uint8Array, runSecrets: string[] = []) {
   const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
@@ -317,15 +317,16 @@ describe("readFileFromTool ranges", () => {
   });
 });
 
+const LONG_FILE_BYTES = 250_000;
+
 describe("readFileFromTool long files", () => {
-  // Multi-byte lines make the window end fall inside a character unless it is cut with care.
   const longFile = Array.from(
     { length: 6_000 },
     (_, index) => `${index + 1} ${"é€😀".repeat(8)}`,
   ).join("\n");
 
-  it("returns the first part of a file over the window with the offset that continues it", async () => {
-    expect(new TextEncoder().encode(longFile).byteLength).toBeGreaterThan(READ_FILE_WINDOW_BYTES);
+  it("returns the first part of a file over a few hundred KB with the offset that continues it", async () => {
+    expect(new TextEncoder().encode(longFile).byteLength).toBeGreaterThan(LONG_FILE_BYTES);
     const { sandbox, workspace } = fileWorkspace(longFile);
     const result = (await readFileFromTool(sandbox, workspace, {
       path: "logs/big.log",
@@ -360,8 +361,8 @@ describe("readFileFromTool long files", () => {
     });
   });
 
-  it("cuts one line longer than the window without splitting a character", async () => {
-    const line = "€".repeat(READ_FILE_WINDOW_BYTES);
+  it("cuts a very long line without splitting a character", async () => {
+    const line = "€".repeat(LONG_FILE_BYTES);
     const { sandbox, workspace } = fileWorkspace(`${line}\nnext\n`);
     const result = (await readFileFromTool(sandbox, workspace, {
       path: "logs/one-line.log",
@@ -481,8 +482,9 @@ describe("readFileFromTool images", () => {
     expect(result.details).toMatchObject({ mimeType: "image/png", width: 400, height: 300 });
   });
 
-  it("still refuses a large file that is not UTF-8 text", async () => {
-    const bytes = new Uint8Array(READ_FILE_WINDOW_BYTES + 1).fill(0xff);
+  it("refuses a large file whose text turns into binary past its first part", async () => {
+    const bytes = new Uint8Array(LONG_FILE_BYTES + 1).fill(0x61);
+    bytes[LONG_FILE_BYTES] = 0xff;
     const { sandbox, workspace } = fileWorkspace(bytes);
     expect(await readFileFromTool(sandbox, workspace, { path: "data.bin" })).toEqual({
       error: "file is not UTF-8 text; use open_path to inspect it",
