@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import type * as UiWeb from "@rakazo/ui-web";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -81,6 +81,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
   };
 });
 
+import { spaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
 import { SpaceRpcProvider } from "../../lib/query/space-rpc";
 import { VoiceSettingsOverlay } from "./VoiceSettingsOverlay";
@@ -745,6 +746,10 @@ it("shows the new saved voice when preferences change while the pane is open", a
     { id: "sam", label: "Sam" },
   ]);
   const client = new QueryClient();
+  const credentialsRead = spaceQueries(null, null).voice.credentials.queryOptions({
+    input: { scope: "account" },
+  });
+  const otherReader = new QueryObserver(client, { ...credentialsRead, staleTime: Infinity });
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -758,10 +763,13 @@ it("shows the new saved voice when preferences change while the pane is open", a
       );
     });
     expect(container.textContent).toContain("Rachel");
+    const unsubscribe = otherReader.subscribe(() => undefined);
     voice.credentials.mockResolvedValue([{ ...eleven, voiceId: "sam" }]);
     await act(async () => spaceChanged("preferences", client));
+    unsubscribe();
     expect(container.textContent).toContain("Sam");
   } finally {
+    otherReader.destroy();
     await act(async () => root.unmount());
     container.remove();
     vi.unstubAllGlobals();

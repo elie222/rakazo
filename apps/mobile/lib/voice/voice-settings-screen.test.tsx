@@ -214,6 +214,45 @@ it("reads voice settings again when account preferences change while it is open"
   expect(mocks.reads).toEqual(["voice/catalog", "voice/credentials", "voice/status"]);
 });
 
+it("keeps a draft for the selected non-default provider on a preferences signal", async () => {
+  mocks.rpc = async (method) => {
+    if (method === "voice/catalog")
+      return [
+        {
+          id: "fish-audio",
+          name: "Fish Audio",
+          description: "",
+          transcribe: true,
+          speechModel: true,
+        },
+        {
+          id: "elevenlabs",
+          name: "ElevenLabs",
+          description: "",
+          transcribe: true,
+          speechModel: true,
+        },
+      ];
+    if (method === "voice/credentials")
+      return [
+        { provider: "fish-audio", speechModel: "s1" },
+        { provider: "elevenlabs", speechModel: "eleven_v3" },
+      ];
+    if (method === "voice/status") return { configured: true, ready: true, provider: "fish-audio" };
+    return [];
+  };
+  await render();
+  const other = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "ElevenLabs",
+  )!;
+  await act(async () => other.click());
+  await act(async () => mocks.typed["Speech model"]!("draft-model"));
+  await act(async () => mocks.voiceSignal?.());
+
+  expect(other.getAttribute("aria-pressed")).toBe("true");
+  expect(toggle("Speech model").value).toBe("draft-model");
+});
+
 function toggle(label: string) {
   return container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
 }

@@ -229,8 +229,8 @@ export default function VoiceSettings() {
   };
 
   const open = useCallback(
-    (reuse = true) => {
-      void load(undefined, { keepForm: true, reuse })
+    (reuse = true, nextProvider?: string) => {
+      void load(nextProvider, { keepForm: true, reuse })
         .catch((err: unknown) => {
           // A newer read replaced this one and reports for both.
           if (!isCancelledError(err))
@@ -240,7 +240,7 @@ export default function VoiceSettings() {
     },
     [load, t],
   );
-  useSpaceChanges("preferences", () => open(false), useIsFocused());
+  useSpaceChanges("preferences", () => open(false, selectedProvider.current), useIsFocused());
 
   useFocusEffect(
     useCallback(() => {

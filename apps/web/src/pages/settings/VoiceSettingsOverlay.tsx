@@ -292,7 +292,7 @@ export function VoiceSettingsOverlay({
       .finally(() => setLoading(false));
   }, []);
   useEventListener(preferencesChanges, "change", () => {
-    void refresh(undefined, { keepForm: true })
+    void refresh(undefined, { keepForm: true, reuse: true })
       .catch((err: unknown) => {
         if (!isCancelledError(err)) setError(errorText(err, t`Could not load voice settings`));
       })
