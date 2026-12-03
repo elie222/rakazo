@@ -47,7 +47,8 @@ export type EmailInboundDeps = Pick<WebhookDeps, "prisma" | "jobs"> & {
 /**
  * A mail relay posts each message raw, once per envelope recipient, with the
  * recipient in `?to=`. Mail for a bot is saved to its inbox; anything else is
- * accepted and dropped, so the relay never retries or bounces it.
+ * accepted and dropped, so the relay never retries or bounces it. Mail for a paused
+ * Space is the exception: the relay keeps it and tries again once the Space resumes.
  */
 export function mountEmailInboundRoute(app: Hono, deps: EmailInboundDeps) {
   app.post(INBOUND_EMAIL_PATH, async (c) => {
@@ -71,6 +72,12 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
     getLogger().info("inbound email dropped", { reason, ...dropped });
     return { ok: true as const, ignored: reason };
   };
+  // A pause is temporary (a Space moving between servers, an operator's hold), so its mail waits
+  // with the relay rather than being lost.
+  const paused = () => {
+    getLogger().info("inbound email deferred", { reason: "space paused", ...dropped });
+    return { retry: true as const };
+  };
   const target = recipientName(recipient, deps.domain);
   if (!target) return ignored("not this server's domain");
 
@@ -91,8 +98,8 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
   });
   const bot = claimed?.bot;
   if (!bot || bot.archivedAt || !bot.thread) return ignored("no such bot");
-  if (bot.space.pausedAt) return ignored("space paused");
   dropped.botId = bot.id;
+  if (bot.space.pausedAt) return paused();
   // A routine takes the owner's address as given: it starts only that owner's own bot, and servers
   // without email verify no one. Mail that starts the bot with no routine needs it confirmed.
   const owner = await deps.prisma.user.findUnique({
@@ -182,8 +189,8 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
   // daily cap stops only a flood of mail that starts nothing, never the owner's own.
   // A signed message replayed or BCC'd to the bot is real mail, but not mail for this bot: its
   // codes and links could be someone else's, so it is saved as unverified.
-  // Reading the mail takes a while; a pause that landed meanwhile still drops it.
-  if (await spacePaused(deps.prisma, bot.spaceId)) return ignored("space paused");
+  // Reading the mail takes a while; a pause that landed meanwhile still defers it.
+  if (await spacePaused(deps.prisma, bot.spaceId)) return paused();
   const saved = await saveToInbox(deps, bot, email, email.from, {
     capped: !starts,
     verified: email.authenticated && addressed,

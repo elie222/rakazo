@@ -4,6 +4,7 @@ import { KeenableWebProvider } from "../providers/web/keenable/keenable-web.js";
 import { KeylessHttpWebProvider } from "../providers/web/keyless-http/keyless-http-web.js";
 import { ParallelWebProvider } from "../providers/web/parallel/parallel-web.js";
 import { webWithJsonSearch } from "./json-web-search.js";
+import { webWithFetchFallback } from "./web-fetch-fallback.js";
 
 /**
  * Pi 0.84 exposes no provider-neutral native-search API, so the default is keyless HTTP and core
@@ -23,9 +24,15 @@ export function createWebProvider(
 ): WebProvider {
   switch (kind) {
     case "parallel":
-      return new ParallelWebProvider(options);
+      return webWithFetchFallback(
+        new ParallelWebProvider(options),
+        new KeylessHttpWebProvider(options),
+      );
     case "keenable":
-      return new KeenableWebProvider(options);
+      return webWithFetchFallback(
+        new KeenableWebProvider(options),
+        new KeylessHttpWebProvider(options),
+      );
     case "brave":
       return webWithJsonSearch(
         { id: kind, keyless: false },
