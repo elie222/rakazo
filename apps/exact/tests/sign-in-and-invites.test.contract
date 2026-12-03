@@ -64,11 +64,11 @@ test "a provider's refused sign-in says why on the form"
   clock settle
   expect text "sign-in-error" == "Sign-in was cancelled."
 
-test "a sign-in link this app did not start does not sign in, even with a real session"
-  answer fetch "https://rakazo.test/api/auth/get-session" with 200 {"user": {"id": "u2"}, "session": {"id": "x2"}}
+test "a sign-in link this app did not start does not sign in, even with a real code"
+  answer fetch "https://rakazo.test/api/auth/exact-sign-in/exchange" with 200 {"token": "someone-else.signature"}
   type "server" "rakazo.test"
   clock data
-  type "home" "/sign-in?cookie=better-auth.session_token%3Dsomeone-else.signature&attempt=guessed"
+  type "home" "/sign-in?code=someone-elses-code&attempt=guessed"
   clock +10
   clock data
   clock settle

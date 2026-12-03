@@ -60,6 +60,7 @@ import { breachedPasswordCheck } from "./breached-password.js";
 import { DEACTIVATED_AT_FIELD } from "./directory.js";
 import type { EmailLocaleOf } from "./email.js";
 import { emailLocale, passwordResetEmail, signInCodeEmail, verificationEmail } from "./email.js";
+import { EXACT_SIGN_IN_CODE_PREFIX, exactSignIn } from "./exact-sign-in.js";
 import { hasRecentIdentityConfirmation, identityConfirmation } from "./identity-confirmation.js";
 import type { mcpOAuthPlugins } from "./mcp-oauth.js";
 import type { OidcConfig } from "./oidc.js";
@@ -325,6 +326,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
           "reset-password:": "hashed",
           "delete-account-": "hashed",
           [ACCOUNT_EXPORT_TOKEN_PREFIX]: "hashed",
+          [EXACT_SIGN_IN_CODE_PREFIX]: "hashed",
         },
       },
     },
@@ -520,6 +522,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
       socialCallbackProtection(),
       signedBearer,
       expo(),
+      exactSignIn(),
       accountSecurity(
         env.email,
         emailLocaleOf,

@@ -135,24 +135,33 @@ async function keepSession(
   store.set(KEPT.token, token);
 }
 
+type StartedSignIn = { attempt: string; server: string; verifier: string };
+
 /** The provider sign-in this app started, kept so a relaunch during it still finishes it. */
-function startedSignIn(store: Store): { attempt: string; server: string } | null {
+function startedSignIn(store: Store): StartedSignIn | null {
   try {
     const kept = JSON.parse(store.get(KEPT.providerSignIn) ?? "null");
-    return typeof kept?.attempt === "string" && typeof kept?.server === "string" ? kept : null;
+    return typeof kept?.attempt === "string" &&
+      typeof kept?.server === "string" &&
+      typeof kept?.verifier === "string"
+      ? kept
+      : null;
   } catch {
     return null;
   }
 }
 
-/** The session a browser sign-in's return carries: Better Auth's session cookie, as a bearer token. */
-function returnedToken(cookie: string): string {
-  const encoded = cookie.match(/(?:^|,\s*)(?:__Secure-)?better-auth\.session_token=([^;,]*)/)?.[1];
-  try {
-    return encoded ? decodeURIComponent(encoded) : "";
-  } catch {
-    return "";
-  }
+const base64url = (bytes: Uint8Array) =>
+  btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+
+/** The secret only this app holds, and the hash of it the server keeps until the return. */
+async function signInProof(): Promise<{ verifier: string; challenge: string }> {
+  const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  return { verifier, challenge: base64url(new Uint8Array(digest)) };
 }
 
 function parsedUrl(text: string, base?: string): URL | null {
@@ -290,9 +299,11 @@ export const sessionSources: Pick<
     const { error } = await reply(async () => {
       const base = normalizeServer(server);
       if (!base) throw new Refusal("Enter your server’s address.");
-      // Any app can open the return link, so it carries an attempt only this one knows.
+      // Any app can open the return link, so it carries an attempt only this one knows, and a
+      // code the server exchanges only for the verifier behind this challenge.
       const attempt = crypto.randomUUID();
-      const callbackURL = `${EXACT_SIGN_IN_CALLBACK_URL}?${new URLSearchParams({ attempt })}`;
+      const { verifier, challenge } = await signInProof();
+      const callbackURL = `${EXACT_SIGN_IN_CALLBACK_URL}?${new URLSearchParams({ attempt, challenge })}`;
       const { body, headers } = await auth<{ url?: string }>(
         store,
         "sign-in/social",
@@ -317,7 +328,7 @@ export const sessionSources: Pick<
         .get("set-cookie")
         ?.match(/(?:^|,\s*)(?:__Secure-)?better-auth\.oauth_state=([^;,]*)/)?.[1];
       if (state) params.set("oauthState", decodeURIComponent(state));
-      store.set(KEPT.providerSignIn, JSON.stringify({ attempt, server: base }));
+      store.set(KEPT.providerSignIn, JSON.stringify({ attempt, server: base, verifier }));
       url = `${base}/api/auth/expo-authorization-proxy?${params}`;
     });
     return { error, url };
@@ -329,22 +340,20 @@ export const sessionSources: Pick<
       const failure = params.get("error");
       if (failure) throw new Refusal(SIGN_IN_ERRORS[failure] ?? "Could not sign in.");
       const started = startedSignIn(store);
-      // A link this app did not ask for would sign in to whatever account it names, and must not
-      // spend the attempt of a sign-in still under way.
+      // A link this app did not start must not spend the attempt of a sign-in still under way.
       if (!started || params.get("attempt") !== started.attempt)
         throw new Refusal("Sign-in did not return a session.");
       store.forget(KEPT.providerSignIn);
-      const token = returnedToken(params.get("cookie") ?? "");
-      if (!token) throw new Refusal("Sign-in did not return a session.");
+      const code = params.get("code");
+      if (!code) throw new Refusal("Sign-in did not return a session.");
       const base = started.server;
-      // The session is the server's word, not the link's: a link any app can open proves nothing.
-      const { body } = await auth<{ user?: { id?: string } } | null>(
+      const { body } = await auth<{ token?: string }>(
         store,
-        "get-session",
-        { method: "GET" },
-        { base, token },
+        "exact-sign-in/exchange",
+        { method: "POST", body: { code, verifier: started.verifier } },
+        { base, token: null },
       );
-      if (!body?.user?.id) throw new Refusal("Sign-in did not return a session.");
+      const token = body.token;
       await keepSession(store, storage, base, token);
       return true;
     }),
