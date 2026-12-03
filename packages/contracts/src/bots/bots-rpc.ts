@@ -236,10 +236,8 @@ export const botsRpc = {
   botAvatars: {
     /** Whether the member's bots can make images. */
     generation: oc.output(z.object({ available: z.boolean() })),
-    /** Starts a new bot that makes a matching picture for every bot in the space, in its chat. */
-    requestSet: oc.output(BotSchema),
-    /** Asks the bot in its chat for picture options of itself. */
-    requestOptions: oc.input(botId).output(z.object({ ok: z.literal(true) })),
+    /** Creates a bot, with no intro, that the person asks for a matching picture for every bot in the space. */
+    createDesigner: oc.output(BotSchema),
   },
   /** The vault this Space uses, for apps that predate it. The bot only checks access. */
   botSecrets: {
