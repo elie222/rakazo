@@ -16,6 +16,11 @@ export const SANDBOX_SIZE_HOURLY_COST_MICROS = {
   xlarge: SANDBOX_HOURLY_COST_MICROS,
 } satisfies Record<ComputerSize, number>;
 
+/** How quickly a size uses the computer allowance relative to Standard. */
+export function computerSizeUsageRate(size: ComputerSize): number {
+  return SANDBOX_SIZE_HOURLY_COST_MICROS[size] / SANDBOX_SIZE_HOURLY_COST_MICROS.standard;
+}
+
 export function computerSizesUpTo(max: ComputerSize): ComputerSize[] {
   return ComputerSizeSchema.options.slice(0, ComputerSizeSchema.options.indexOf(max) + 1);
 }

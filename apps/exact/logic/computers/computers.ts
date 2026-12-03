@@ -1,5 +1,5 @@
 import type { ComputerSize, ComputerSizeSetting } from "@rakazo/contracts";
-import { SANDBOX_SIZE_HOURLY_COST_MICROS } from "@rakazo/contracts/billing";
+import { computerSizeUsageRate } from "@rakazo/contracts/billing";
 import { ComputerSizeSchema, pickComputerSize } from "@rakazo/contracts/computer";
 import type { UserDeviceRequest } from "@rakazo/core/user-device-client";
 import { listUserDevicesWith, removeUserDeviceWith } from "@rakazo/core/user-device-client";
@@ -15,8 +15,7 @@ const sizeNames: Record<ComputerSize, string> = {
 };
 
 function sizeLabel(size: ComputerSize): string {
-  const cost = SANDBOX_SIZE_HOURLY_COST_MICROS;
-  const times = cost[size] / cost.standard;
+  const times = computerSizeUsageRate(size);
   return size === "standard" ? sizeNames[size] : `${sizeNames[size]} (uses ${times}× hours)`;
 }
 

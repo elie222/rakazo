@@ -42,3 +42,17 @@ test "Paired computer removal requires confirmation"
   clock data
   clock settle
   expect tree missing "paired-computer-device-1"
+
+test "A size outside the plan offers the upgrade explanation"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/computers"
+  clock data
+  clock settle
+  type "computer-size" "xlarge"
+  clock data
+  clock settle
+  expect text "computer-size-upgrade-message" == "Your plan does not include this size."
