@@ -80,7 +80,8 @@ component SettingsScreen
   derive listed = visiblePanes(session.billingEnabled).filter(p => p.id != "labs" or prefs.labs.length > 0)
   // Settings links from before General replaced Appearance still open it.
   derive shown = pane == "" or (pane == "billing" and not session.billingEnabled) ? "account" : pane == "appearance" ? "general" : pane
-  derive title = shown == "space" ? (sub == "approvals" ? "Approvals" : spaceNamed(spaces, subject)) : paneTitle(shown)
+  derive spaceTitle = spaceNamed(spaces, subject)
+  derive title = shown == "space" ? (sub == "approvals" ? `${spaceTitle} approvals` : spaceTitle) : paneTitle(shown)
   derive sheetWidth = sheetSide(page.platform, viewport.width, 480)
   derive sheetHeight = sheetSide(page.platform, viewport.width, 560)
   view
@@ -161,9 +162,7 @@ component SettingsScreen
     else
       column navigationKey=`${entry.id}` position="absolute" inset=0 width=sheetWidth height=sheetHeight display="flex" flex-direction="column" background-color="background"
         testId="settings-pane"
-        header display="flex" align-items="center" gap=8 padding="8px 16px"
-          if sub == "approvals" and page.platform == "web"
-            IconButton(symbol="symbol:back", label="Back", fill="transparent", press=done, testId="space-approvals-back")
+        header display="flex" align-items="center" padding="8px 16px"
           text title role="heading" aria-level=2 testId="settings-title"
         PaneBody(pane=shown, inset=16, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
           scheme=scheme, chooseScheme=chooseScheme, done=done, signOut=signOut, moved=moved, renamed=renamed,

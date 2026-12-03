@@ -172,7 +172,7 @@ test "A Space can customize its approvals without showing account spending"
   tap "space-open-approvals"
   clock data
   clock settle
-  expect text "settings-title" == "Approvals"
+  expect text "settings-title" == "Work approvals"
   expect tree has "approval-rule-space-rule"
   expect tree missing "spending-summary"
   answer fetch "https://rakazo.test/rpc/autoReview/set" with 200 {"json": {"mode": "never", "enabled": false, "checkerAvailable": false, "skipApprovals": true}}
