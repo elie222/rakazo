@@ -173,6 +173,8 @@ export const ToolChoiceCaseSchema = z
     botEmail: z.literal(true).optional(),
     /** What the bot's own computer answers to shell commands, such as a site it serves locally. */
     computer: z.custom<ComputerScript>().optional(),
+    /** No outcome needs a command, so a failure after the bot ran one anyway is the bot's. */
+    shellUnneeded: z.literal(true).optional(),
     expect: ExpectSchema,
   })
   .strict()
@@ -565,6 +567,7 @@ export function toolChoiceEvalCase(definition: ToolChoiceCase): EvalCase {
     ...(parsed.site ? { site: parsed.site } : {}),
     ...(parsed.botEmail ? { botEmail: true as const } : {}),
     ...(parsed.computer ? { computer: parsed.computer } : {}),
+    ...(parsed.shellUnneeded ? { shellUnneeded: true as const } : {}),
     ...sourcesCase(parsed.sources),
     ...(parsed.group
       ? {
