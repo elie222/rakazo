@@ -1,8 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type {
-  RakazoDesktop,
-  UserDeviceList,
-} from "@rakazo/contracts";
+import type { RakazoDesktop, UserDeviceList } from "@rakazo/contracts";
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
 import { Button, toast } from "@rakazo/ui-web";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
