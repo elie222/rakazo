@@ -17,7 +17,6 @@ import { publishMessage } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { TOOL_RESULT_TEXT_LIMIT } from "../runtime/pi/pi-runtime-limits.js";
 import { attachWorkspaceFileToThread } from "../storage/thread-artifacts.js";
-import { READ_FILE_MAX_BYTES, READ_FILE_MAX_KB } from "./builtin-computer.tool-definition.js";
 import type { PlotSpec } from "./plot-tool.js";
 import {
   assertPlotDataWithinLimits,
@@ -42,8 +41,11 @@ function shellPathOf(computerMode: ComputerMode, botId: string, storedPath: stri
     : storedPath;
 }
 
+/** The most text one read_file call decodes; a longer file is read from its offset line on. */
+export const READ_FILE_WINDOW_BYTES = 250_000;
+
 function fileTooLarge(computerMode: ComputerMode, botId: string, storedPath: string) {
-  return `file is over ${READ_FILE_MAX_KB} KB; read parts of ${shellPathOf(computerMode, botId, storedPath)} with shell (grep, sed -n, tail)`;
+  return `file is over ${TOOL_IMAGE_MAX_BYTES / 1024 / 1024} MB; read parts of ${shellPathOf(computerMode, botId, storedPath)} with shell (grep, sed -n, tail)`;
 }
 
 function imageTooLarge(computerMode: ComputerMode, botId: string, storedPath: string) {
@@ -56,6 +58,29 @@ function imageTooLarge(computerMode: ComputerMode, botId: string, storedPath: st
 /** An optional argument the model must send as a positive integer; anything else is ignored. */
 export function positiveIntegerArg(value: unknown): number | undefined {
   return typeof value === "number" && Number.isInteger(value) && value >= 1 ? value : undefined;
+}
+
+type TextWindow = { bytes: Uint8Array; firstLine: number; totalLines: number };
+
+/**
+ * Up to READ_FILE_WINDOW_BYTES of a long file from line `offset` on. It ends after a newline
+ * when one fits, and otherwise before a UTF-8 continuation byte, so no character is split.
+ */
+function textWindow(bytes: Uint8Array, offset: number): TextWindow {
+  let newlines = 0;
+  let start = offset === 1 ? 0 : bytes.byteLength;
+  for (let at = bytes.indexOf(0x0a); at !== -1; at = bytes.indexOf(0x0a, at + 1)) {
+    newlines += 1;
+    if (newlines === offset - 1) start = at + 1;
+  }
+  const totalLines = newlines + (bytes.at(-1) === 0x0a ? 0 : 1);
+  let end = Math.min(start + READ_FILE_WINDOW_BYTES, bytes.byteLength);
+  if (end < bytes.byteLength) {
+    const lastNewline = bytes.lastIndexOf(0x0a, end - 1);
+    if (lastNewline >= start) end = lastNewline + 1;
+    else while (end > start && ((bytes[end] ?? 0) & 0xc0) === 0x80) end -= 1;
+  }
+  return { bytes: bytes.subarray(start, end), firstLine: offset, totalLines };
 }
 
 type ReadFileRangeResult = {
@@ -77,11 +102,12 @@ function readFileRangeResult(
   filePath: string,
   text: string,
   args: Record<string, unknown>,
+  window?: Omit<TextWindow, "bytes">,
 ): ReadFileRangeResult | { error: string; path: string; totalLines: number } {
   // A trailing newline ends the last line; it does not start another one.
   const endsWithNewline = text.endsWith("\n");
   const lines = (endsWithNewline ? text.slice(0, -1) : text).split("\n");
-  const totalLines = lines.length;
+  const totalLines = window?.totalLines ?? lines.length;
   const offset = positiveIntegerArg(args.offset) ?? 1;
   const limit = positiveIntegerArg(args.limit);
   if (offset > totalLines) {
@@ -91,8 +117,8 @@ function readFileRangeResult(
       totalLines,
     };
   }
-  const first = offset - 1;
-  const wanted = Math.min(limit ?? totalLines - first, totalLines - first);
+  const first = offset - (window?.firstLine ?? 1);
+  const wanted = Math.min(limit ?? lines.length - first, lines.length - first);
   const rangeResult = (count: number): ReadFileRangeResult => {
     const endLine = offset + count - 1;
     const body = lines.slice(first, first + count).join("\n");
@@ -239,16 +265,13 @@ export async function readFileFromTool(
     return { error: tooLarge(), path: filePath, size: bytes.byteLength };
   }
   if (isToolImage(bytes)) return imageToolResult(bytes, { path: filePath }, modelSeesImages);
-  if (bytes.byteLength > READ_FILE_MAX_BYTES) {
-    return {
-      error: fileTooLarge(computerMode, botId, storedPath),
-      path: filePath,
-      size: bytes.byteLength,
-    };
-  }
+  const window =
+    bytes.byteLength > READ_FILE_WINDOW_BYTES
+      ? textWindow(bytes, positiveIntegerArg(args.offset) ?? 1)
+      : undefined;
   let decoded: string;
   try {
-    decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    decoded = new TextDecoder("utf-8", { fatal: true }).decode(window?.bytes ?? bytes);
   } catch {
     return {
       error: "file is not UTF-8 text; use open_path to inspect it",
@@ -257,7 +280,7 @@ export async function readFileFromTool(
   }
   // Redact the whole decoded text before any line is selected, so a secret is never
   // split across a chunk boundary by the range cut.
-  return readFileRangeResult(filePath, redactSecrets(decoded, runSecrets), args);
+  return readFileRangeResult(filePath, redactSecrets(decoded, runSecrets), args, window);
 }
 
 /** render_plot: returns the chart guide or catalog, or renders a chart into the workspace and chat. */
