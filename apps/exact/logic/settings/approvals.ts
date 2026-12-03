@@ -13,6 +13,7 @@ import {
   approvalRuleChoices,
   approvalRuleEffectChoices,
   approvalRuleLabel,
+  approvalRulePath,
 } from "@rakazo/core/action-approval";
 import { formatMinorAmount, parseLimitInput } from "@rakazo/core/spending";
 import type { Result, Sources } from "../../app.contract.d.ts";
@@ -140,6 +141,7 @@ export const approvalSources: Pick<
           .map((rule) => ({
             id: rule.id,
             label: approvalRuleLabel(rule),
+            path: approvalRulePath(rule) ?? "",
             effect: rule.effect,
             matchKind: rule.matchKind,
             matchValue: rule.matchValue,
@@ -169,7 +171,13 @@ export const approvalSources: Pick<
   setApprovalRule: ([spaceId, effect, matchKind, matchValue], store) =>
     reply(async () => {
       const next = APPROVAL_RULE_EFFECTS.find((candidate) => candidate === effect);
-      if (!next || (matchKind !== "tool" && matchKind !== "connector" && matchKind !== "site"))
+      if (
+        !next ||
+        (matchKind !== "tool" &&
+          matchKind !== "connector" &&
+          matchKind !== "site" &&
+          matchKind !== "connection_tool")
+      )
         return;
       const { scope, options, expectedTarget } = approvalTarget(spaceId);
       await rpc(

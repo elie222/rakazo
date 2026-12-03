@@ -88,7 +88,7 @@ const CODE = {
   "chat-snooze": "core/src/threads/chat-snooze",
   "bot-sections": "core/src/bots/bot-sections",
   organizations: "core/src/account/organizations",
-  "action-approval": "core/src/runs/action-approval",
+  "action-approval": "core/src/runs/approval/action-approval",
   spending: "core/src/billing/spending",
   "usage-model-labels": "core/src/billing/usage-model-labels",
   "best-effort": "logging/src/best-effort",
