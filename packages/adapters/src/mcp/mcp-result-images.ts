@@ -29,6 +29,14 @@ export function liftMcpResultImages(result: unknown): {
   return { result: { ...record, content }, images };
 }
 
+/**
+ * Whether `liftMcpResultImages` would attach this content part as an image. The remote result
+ * budget leaves such data out, since it reaches the model as an image part, not as result text.
+ */
+export function isAttachableMcpImagePart(part: unknown): boolean {
+  return isImagePart(part) && toolResultImage(part.data) !== undefined;
+}
+
 function isImagePart(part: unknown): part is { type: "image"; data: string } {
   const { type, data } = (part ?? {}) as { type?: unknown; data?: unknown };
   return type === "image" && typeof data === "string";

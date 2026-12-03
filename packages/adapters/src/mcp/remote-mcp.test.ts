@@ -6,6 +6,8 @@ import { fetch as undiciFetch } from "undici";
 import { describe, expect, it, vi } from "vitest";
 import { toolCompletionAuditPayload } from "../runs/turn/tool-completion-audit.js";
 import { MAX_MCP_RESPONSE_BYTES } from "./mcp-response-limit.js";
+import { liftMcpResultImages } from "./mcp-result-images.js";
+import { MCP_IMAGE_NOT_ATTACHED } from "./mcp-result-images.prompt.js";
 import {
   assertSafeRemoteUrl,
   ConnectorRedirectError,
@@ -847,7 +849,65 @@ describe("remote MCP result limits", () => {
     expect(Buffer.byteLength(limited.content, "utf8")).toBeLessThanOrEqual(1_000_000);
     expect(limited.content).not.toContain("\uFFFD");
   });
+
+  it("leaves the data of images the runtime attaches out of the budget", () => {
+    const value = {
+      content: [
+        { type: "text", text: "Before" },
+        { type: "image", data: pngBase64(500_000), mimeType: "image/png" },
+        { type: "text", text: "After" },
+        { type: "image", data: pngBase64(800_000), mimeType: "image/png" },
+      ],
+      isError: false,
+    };
+    expect(Buffer.byteLength(JSON.stringify(value), "utf8")).toBeGreaterThan(1_000_000);
+
+    const limited = limitRemoteMcpPayload(value);
+    expect(limited).toBe(value);
+    expect(liftMcpResultImages(limited).images).toHaveLength(2);
+  });
+
+  it("still counts image data the runtime would not attach", () => {
+    const gif = Buffer.concat([Buffer.from("GIF89a"), Buffer.alloc(900_000, 7)]).toString("base64");
+    const value = { content: [{ type: "image", data: gif, mimeType: "image/gif" }] };
+
+    expect(limitRemoteMcpPayload(value)).toEqual({
+      content: [{ type: "image", data: MCP_IMAGE_NOT_ATTACHED, mimeType: "image/gif" }],
+    });
+  });
+
+  it("replaces image data with a note before cutting a result that is too large", () => {
+    const png = pngBase64(200_000);
+    const value = {
+      content: [
+        { type: "image", data: png, mimeType: "image/png" },
+        { type: "text", text: "x".repeat(1_100_000) },
+      ],
+    };
+    const limited = limitRemoteMcpPayload(value) as { truncated: boolean; content: string };
+
+    expect(limited.truncated).toBe(true);
+    expect(limited.content).toContain(MCP_IMAGE_NOT_ATTACHED);
+    expect(limited.content).not.toContain(png.slice(0, 64));
+  });
 });
+
+/** Base64 of a single-frame PNG whose bytes are about `size` long. */
+function pngBase64(size: number): string {
+  const chunk = (type: string, data: Buffer) => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    return Buffer.concat([length, Buffer.from(type, "ascii"), data, Buffer.alloc(4)]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(1280, 0);
+  header.writeUInt32BE(720, 4);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", Buffer.alloc(size, 7)),
+  ]).toString("base64");
+}
 
 describe("createPrivateNetworkFetch", () => {
   const lanResolver = async () => [{ address: "192.168.2.10", family: 4 as const }];

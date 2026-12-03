@@ -46,6 +46,8 @@ import {
   newRemoteMcpClient,
 } from "./mcp-elicitation.js";
 import { limitMcpResponseBody } from "./mcp-response-limit.js";
+import { isAttachableMcpImagePart } from "./mcp-result-images.js";
+import { MCP_IMAGE_NOT_ATTACHED } from "./mcp-result-images.prompt.js";
 import { withoutDuplicatedStructuredText } from "./mcp-structured-text.js";
 
 const DEFAULT_MAX_MCP_TOOLS = 250;
@@ -954,16 +956,44 @@ function assertPublicAddresses(addresses: ResolvedAddress[]): void {
   }
 }
 
+/**
+ * Bounds a remote MCP result to the text budget. The data of images the runtime attaches does not
+ * count: it reaches the model as image parts, so two ordinary screenshots must not push a result
+ * into the truncated form. Image data that would not be attached still counts. Over the budget,
+ * every image's data becomes the not-attached note before anything is cut, so the model never
+ * gets half a base64 string.
+ */
 export function limitRemoteMcpPayload(value: unknown): unknown {
-  const serialized = JSON.stringify(value);
-  if (serialized === undefined) return value;
-  if (Buffer.byteLength(serialized, "utf8") <= MAX_RESULT_BYTES) return value;
+  const budgeted = JSON.stringify(
+    mapImageParts(value, (part) => (isAttachableMcpImagePart(part) ? "" : undefined)),
+  );
+  if (budgeted === undefined) return value;
+  if (Buffer.byteLength(budgeted, "utf8") <= MAX_RESULT_BYTES) return value;
+  const noted = mapImageParts(value, () => MCP_IMAGE_NOT_ATTACHED);
+  const serialized = JSON.stringify(noted);
+  if (Buffer.byteLength(serialized, "utf8") <= MAX_RESULT_BYTES) return noted;
   const bytes = Buffer.allocUnsafe(MAX_RESULT_BYTES);
   const written = bytes.write(serialized, 0, MAX_RESULT_BYTES, "utf8");
   return {
     truncated: true,
     content: bytes.toString("utf8", 0, written),
   };
+}
+
+/**
+ * Replaces the `data` of image parts in an MCP result's `content` with what `replace` returns;
+ * `undefined` keeps the part as it is. Any other value comes back unchanged.
+ */
+function mapImageParts(value: unknown, replace: (part: unknown) => string | undefined): unknown {
+  const record = value as { content?: unknown } | null;
+  if (!Array.isArray(record?.content)) return value;
+  const content = record.content.map((part) => {
+    const { type, data } = (part ?? {}) as { type?: unknown; data?: unknown };
+    if (type !== "image" || typeof data !== "string") return part;
+    const replacement = replace(part);
+    return replacement === undefined ? part : { ...(part as object), data: replacement };
+  });
+  return { ...record, content };
 }
 
 /** Whether the server rejected the request because it no longer knows the
