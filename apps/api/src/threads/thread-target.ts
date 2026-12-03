@@ -704,7 +704,7 @@ export async function sendThreadMessage(
           },
         });
         if (input.imageHandling === "confirm") {
-          await assertImageRecipients(tx, actor, target, input.text, attachmentBlocks, {
+          await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
             botId: target.botId,
             runs: activeRuns,
             imageAdmission: deps.imageAdmission,
@@ -728,7 +728,8 @@ export async function sendThreadMessage(
           nativeCalendarDeviceDigest: input.nativeCalendarDeviceDigest,
         });
         // A bare "stop" from the owner while work is active is the Stop button, not a reply.
-        const stopping = activeRuns.length > 0 && !routineRuns.length && isStopMessage(input);
+        const stopping =
+          activeRuns.length > 0 && !routineRuns.length && isStopMessage({ ...input, text });
         if (input.noModel && !stopping) {
           throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
         }
@@ -959,7 +960,7 @@ export async function sendThreadMessage(
       }
       if (input.imageHandling === "confirm") {
         for (const botId of targetBotIds) {
-          await assertImageRecipients(tx, actor, target, input.text, attachmentBlocks, {
+          await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
             botId,
             runs: activeRuns.filter((run) => run.botId === botId),
             imageAdmission: deps.imageAdmission,
@@ -984,7 +985,7 @@ export async function sendThreadMessage(
       // A bare "stop" while any member, or a helper it started, works is the Stop button,
       // as in a bot's own chat.
       const working =
-        !routineRuns.length && isStopMessage(input)
+        !routineRuns.length && isStopMessage({ ...input, text })
           ? await tx.run.findFirst({
               where: {
                 OR: [

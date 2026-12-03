@@ -133,7 +133,10 @@ export function useThreadSend({
   function addQuote(message: MobileMessage, text: string) {
     const quotes = replyTarget ? replyQuotes : NO_QUOTES;
     if (quotes.some((quote) => quote.message.id === message.id && quote.text === text)) return;
-    if (quotes.length >= MAX_REPLY_QUOTES) return;
+    if (quotes.length >= MAX_REPLY_QUOTES) {
+      setError(t`A reply can quote up to ${MAX_REPLY_QUOTES} passages.`);
+      return;
+    }
     armQuotes([...quotes, { message, text }]);
   }
   function removeQuote(index: number) {
@@ -196,7 +199,7 @@ export function useThreadSend({
     });
     if (plan.isNoOp) return;
     const typedSwitch =
-      initialBotTarget && attachments.length === 0
+      initialBotTarget && attachments.length === 0 && replyQuotes.length === 0
         ? findSwitchTarget(plan.trimmed, mentionBotsRef.current)
         : undefined;
     if (typedSwitch && typedSwitch.id !== initialBotTarget) {

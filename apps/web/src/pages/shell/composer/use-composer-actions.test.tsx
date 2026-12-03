@@ -591,6 +591,21 @@ it("sends a reply made only of quotes, each with its comment", async () => {
   expect(latest.replyTarget).toBeNull();
 });
 
+it("shows a reply made only of quotes at once", () => {
+  rpc.threads.send.mockReturnValue(deferred().promise);
+  activeSnapshot = { threadId: "t-1", messages: [] } as unknown as ThreadSnapshot;
+  act(() => latest.addQuote(replyCandidate("m-1"), "first excerpt"));
+  act(() => void latest.sendMessage("", [], "nonce-1"));
+
+  expect(latest.transcriptProps.transcript?.messages).toEqual([
+    expect.objectContaining({
+      id: "pending:nonce-1",
+      blocks: [],
+      replyQuotes: [{ messageId: "m-1", quote: "first excerpt" }],
+    }),
+  ]);
+});
+
 function failedReply(runId: string): ThreadSnapshot {
   return {
     run: {

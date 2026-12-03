@@ -503,21 +503,22 @@ export function useComposerActions({
       setSendError(null);
       clearReadBoundary();
       setSentCount((count) => count + 1);
+      const pendingText = replyTextWithComments(
+        sentQuotes.map((quote) => quote.comment),
+        trimmed,
+      );
       // Plain text shows in the chat at once; the stored message replaces it when it arrives.
       if (
         plan.shouldSend &&
         !reroutedToGroup &&
         attachments.length === 0 &&
-        trimmed &&
-        messageTextFits(trimmed)
+        (pendingText || sentQuotes.length) &&
+        messageTextFits(pendingText)
       ) {
         const send = {
           threadKey: originThreadKey!,
           clientNonce,
-          text: replyTextWithComments(
-            sentQuotes.map((quote) => quote.comment),
-            trimmed,
-          ),
+          text: pendingText,
           afterSeq: newestMessageSeq(activeSnapshot?.messages ?? []),
           replyToMessageId: replyToMessageId ?? replyAtSend?.id,
           replyQuote: sentQuotes[0]?.text,

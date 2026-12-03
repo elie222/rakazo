@@ -36,18 +36,22 @@ function replyContext(
   source: ReplyMessage,
   threadId: string,
 ): { note: string; quotes: ReplyQuote[] } | undefined {
-  const target = source.replyTo;
-  if (!target || target.threadId !== threadId) return undefined;
+  const target = source.replyTo?.threadId === threadId ? source.replyTo : undefined;
   const emoji = messageReaction({ ...source, blocks: messageBlocks(source) });
+  // A deleted first source leaves its stored quotes, so the other passages still reach the bot.
+  const stored = emoji ? [] : storedReplyQuotes(source);
+  if (!target && !stored.length) return undefined;
   // A selected-text excerpt narrows the reply to just that span; reactions stay
   // on the whole-message path because a reaction always targets the message.
   // A page card is always read whole, so the bot gets the page's id, not just its title.
-  const wholePage = isPageCardMessage(messageBlocks(target));
+  const wholePage = target ? isPageCardMessage(messageBlocks(target)) : false;
   const excerpt =
-    !emoji && !wholePage && typeof source.replyQuote === "string"
+    !emoji && !wholePage && typeof source.replyQuote === "string" && source.replyQuote.trim()
       ? source.replyQuote.trim()
-      : undefined;
-  const [first, ...more] = excerpt ? storedReplyQuotes(source) : [];
+      : target
+        ? undefined
+        : stored[0]?.quote;
+  const [first, ...more] = excerpt ? stored : [];
   const targetPayload = excerpt
     ? {
         quotedText: truncateReplyQuote(excerpt),
@@ -63,16 +67,16 @@ function replyContext(
           : {}),
       }
     : (() => {
-        const content = blocksToAgentHistoryText(messageBlocks(target));
+        const content = target ? blocksToAgentHistoryText(messageBlocks(target)) : "";
         return {
           content: content.slice(0, 20_000),
           ...(content.length > 20_000 ? { truncated: true } : {}),
         };
       })();
   const quote = JSON.stringify({
-    messageId: target.id,
-    role: target.role,
-    botId: target.botId ?? undefined,
+    messageId: target?.id ?? first?.messageId,
+    role: target?.role,
+    botId: target?.botId ?? undefined,
     ...targetPayload,
   })
     .replaceAll("<", "\\u003c")

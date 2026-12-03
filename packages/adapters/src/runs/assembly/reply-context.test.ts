@@ -94,6 +94,29 @@ describe("reply context", () => {
     });
   });
 
+  it("keeps the other quotes when the first quoted message was deleted", () => {
+    const text = messageToAgentHistoryText({
+      id: "user-reply",
+      threadId: "thread-1",
+      role: "user",
+      blocks: [{ kind: "text", text: "Why?\n\nThanks" }],
+      replyToMessageId: null,
+      replyQuote: "Hello!",
+      replyQuotes: [
+        { messageId: target.id, quote: "Hello!" },
+        { messageId: "message-second", quote: "Bye.", comment: "Why?" },
+      ],
+      replyTo: null,
+    });
+    const [, , quote, , , own] = text.split("\n");
+    expect(JSON.parse(quote!)).toEqual({
+      messageId: target.id,
+      quotedText: "Hello!",
+      alsoQuoted: [{ messageId: "message-second", quotedText: "Bye.", comment: "Why?" }],
+    });
+    expect(own).toBe("Thanks");
+  });
+
   it("does not expose targets from another thread", async () => {
     const { prisma } = harness({ ...target, threadId: "other-thread" });
     expect((await loadReplyContext(prisma, "thread-1", "user-reply"))?.note).toBeUndefined();

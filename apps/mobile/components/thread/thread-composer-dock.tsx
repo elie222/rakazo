@@ -2,6 +2,7 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { REPLY_QUOTE_COMMENT_MAX_LENGTH } from "@rakazo/contracts";
 import { replyAttachment } from "@rakazo/core";
+import { typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { useContext, useEffect, useRef } from "react";
 import { Image, Platform, Pressable, Text, TextInput, View } from "react-native";
@@ -164,7 +165,11 @@ export function ThreadComposerDock({
                         placeholderTextColor={tokens.mutedForeground}
                         accessibilityLabel={t`Add a comment`}
                         returnKeyType="done"
-                        style={{ color: tokens.foreground, fontSize: 13, paddingVertical: 4 }}
+                        style={{
+                          color: tokens.foreground,
+                          ...typeScale.footnote,
+                          paddingVertical: 4,
+                        }}
                       />
                     ) : null}
                   </View>
