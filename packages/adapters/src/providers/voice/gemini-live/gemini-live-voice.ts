@@ -160,7 +160,9 @@ export class GeminiLiveSession implements LiveVoiceSession {
 
   private emit(event: LiveVoiceEvent): void {
     this.pending.push(event);
-    this.waiters.splice(0).forEach((wake) => wake());
+    this.waiters.splice(0).forEach((wake) => {
+      wake();
+    });
   }
 
   private finish(event: { reason?: string }): void {
@@ -170,14 +172,29 @@ export class GeminiLiveSession implements LiveVoiceSession {
   }
 
   private handleMessage(raw: WebSocket.RawData): void {
-    let message: any;
+    let message: unknown;
     try {
       message = JSON.parse(raw.toString());
     } catch {
       return;
     }
-    if (message.goAway) this.emit({ kind: "closing" });
-    const content = message.serverContent;
+    const frame = message as {
+      goAway?: unknown;
+      serverContent?: {
+        modelTurn?: {
+          parts?: Array<{
+            inlineData?: { data?: string; mimeType?: string; mime_type?: string };
+            inline_data?: { data?: string; mimeType?: string; mime_type?: string };
+          }>;
+        };
+        inputTranscript?: unknown;
+        outputTranscript?: unknown;
+        interrupted?: boolean;
+        turnComplete?: boolean;
+      };
+    };
+    if (frame.goAway) this.emit({ kind: "closing" });
+    const content = frame.serverContent;
     if (!content) return;
     for (const part of content.modelTurn?.parts ?? []) {
       const inline = part.inlineData ?? part.inline_data;
