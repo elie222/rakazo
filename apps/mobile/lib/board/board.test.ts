@@ -19,6 +19,7 @@ const ticket = (id: string, status: TicketStatus): Ticket => ({
   updatedAt: "2026-10-01T00:00:00.000Z",
   completedAt: null,
   archivedAt: null,
+  fields: {},
 });
 
 describe("boardSections", () => {

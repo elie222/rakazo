@@ -190,6 +190,8 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "Board",
   "Ticket",
   "TicketComment",
+  "TicketField",
+  "TicketFieldValue",
   "MessagingIdentity",
   "MessagingInstallation",
   "MessagingInstallSession",
