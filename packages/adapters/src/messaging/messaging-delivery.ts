@@ -1287,18 +1287,25 @@ export class MessagingDelivery {
         data: { status: "delivered" },
       });
       if (claimed.count !== 1 || !body) return false;
-      await this.recordIn(tx, lane, [
-        {
-          idempotencyKey:
-            run.status === "completed"
-              ? `external-message:${message.id}`
-              : `external-message:${message.id}:failure`,
+      const baseKey =
+        run.status === "completed"
+          ? `external-message:${message.id}`
+          : `external-message:${message.id}:failure`;
+      const parts = splitOutboundBody(
+        this.platformFor(message.externalConversation.provider)?.outbound,
+        body,
+      );
+      await this.recordIn(
+        tx,
+        lane,
+        parts.map((part, index) => ({
+          idempotencyKey: index === 0 ? baseKey : `${baseKey}:${index + 1}`,
           kind: "team",
           threadId: lane.threadId,
-          body,
+          body: part,
           sourceMessageId: reply?.id ?? run.sourceMessageId,
-        },
-      ]);
+        })),
+      );
       return true;
     });
     return recorded ? lane : undefined;
@@ -1345,15 +1352,22 @@ export class MessagingDelivery {
     };
     const recorded = await this.deps.prisma.$transaction(async (tx) => {
       if (!(await claimPreviousReleaseRelay(tx, run.id))) return false;
-      await this.recordIn(tx, lane, [
-        {
-          idempotencyKey: `team-chat-run:${run.id}`,
+      const baseKey = `team-chat-run:${run.id}`;
+      const parts = splitOutboundBody(
+        this.platformFor(origin.externalConversation.provider)?.outbound,
+        body,
+      );
+      await this.recordIn(
+        tx,
+        lane,
+        parts.map((part, index) => ({
+          idempotencyKey: index === 0 ? baseKey : `${baseKey}:${index + 1}`,
           kind: "team",
           threadId: lane.threadId,
-          body,
+          body: part,
           sourceMessageId: reply?.id ?? run.sourceMessageId,
-        },
-      ]);
+        })),
+      );
       return true;
     });
     return recorded ? lane : undefined;
