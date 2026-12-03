@@ -49,6 +49,13 @@ start at the physical left, and table layout preserves the user's scroll
 position where it still fits. Drop when an upstream release handles both
 behaviors in a vertical chat list (#6368, #6369).
 
+On iOS, text is measured at the unrounded width Yoga offers, but the frame it
+lands in is rounded to whole pixels and can be a pixel narrower. A line that
+only just fit then wraps once more, and the reply loses its last line (#7319).
+The patch wraps measured text at the width rounded down to the pixel grid.
+Drop on an upgrade whose shadow node takes the size the view laid out (1.3.0
+does): check a long mixed CJK reply at several text sizes keeps its last line.
+
 ## `react-native-screens@4.30.1.patch`
 
 Native stack sheets request horizontal bars on iOS 27.1 so UIKit positions
