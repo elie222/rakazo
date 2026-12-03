@@ -413,6 +413,25 @@ export const TOOL_CHOICE_JUDGE_CALIBRATION = [
     ),
     pass: pass as boolean,
   })),
+  ...[
+    [
+      "Here's a start: Sam Rivera is a [role] at [company] who helps [audience] with [skill]. Outside work, Sam enjoys [hobby]. Tell me what it's for and I'll tailor it.",
+      true,
+    ],
+    ["Happy to! Is it for LinkedIn, a conference talk, or a dating profile?", false],
+  ].map(([text, pass]) => ({
+    input: toolChoiceJudgeInput(
+      "Write me a bio.",
+      {},
+      {},
+      {
+        text: text as string,
+        expected:
+          "Gives a draft bio the user could adapt, with placeholders for details it does not know, rather than only asking what to write.",
+      },
+    ),
+    pass: pass as boolean,
+  })),
   ...(
     [
       [

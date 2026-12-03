@@ -805,6 +805,55 @@ describe("the user's computer after a routine or webhook joined the run", () => 
   });
 });
 
+describe("the user's phone after a routine or webhook joined the run", () => {
+  function phoneCall(originTrigger: "routine" | null, ownerComputerRoutine = false) {
+    const ctx = {
+      deps: {
+        prisma: {
+          steeringMessage: {
+            findFirst: vi.fn(async () =>
+              originTrigger ? { id: "steering-1", originTrigger } : null,
+            ),
+          },
+          routine: { findUnique: vi.fn(async () => null) },
+          userDevice: { findMany: vi.fn(async () => [{ id: "phone-1", name: "Pixel" }]) },
+        },
+      },
+      run: { trigger: ownerComputerRoutine ? "routine" : "user", routineId: "routine-1" },
+      bot: {},
+      state: {},
+      runId: "run-1",
+      source: { messagingChannelRun: false, userComputerOwner: "user-1", ownerComputerRoutine },
+    };
+    const request = {
+      name: "phone_app_usage",
+      args: {},
+      executionId: JSON.stringify(["pi-tool", "main", "call-1"]),
+    } as ToolRequest;
+    return { ctx, request };
+  }
+
+  it("refuses once the run has read a handed-over routine task", async () => {
+    const { ctx, request } = phoneCall("routine");
+    await expect(prepareToolRequest(ctx as never, request)).resolves.toEqual({
+      error: "A routine joined this run, so the user's phone is off until the run ends.",
+    });
+  });
+
+  it("refuses a routine whose permission was turned off mid-run", async () => {
+    const { ctx, request } = phoneCall(null, true);
+    await expect(prepareToolRequest(ctx as never, request)).resolves.toEqual({
+      error: "This routine no longer has permission to use the user's phone.",
+    });
+  });
+
+  it("names the granted phone in the owner's own run", async () => {
+    const { ctx, request } = phoneCall(null);
+    await expect(prepareToolRequest(ctx as never, request)).resolves.toBeUndefined();
+    expect(request.args).toEqual({ phone: "phone-1" });
+  });
+});
+
 describe("a schedule_update that needs an approval preview", () => {
   beforeEach(() => {
     vi.useFakeTimers({ now: new Date("2026-10-20T00:00:00.000Z") });
