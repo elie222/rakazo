@@ -803,10 +803,11 @@ describe("OIDC callbacks", () => {
   });
   it("returns a sign-in to the Exact alpha's own scheme with its session", async () => {
     setup();
-    const callback = await start(undefined, false, EXACT_SIGN_IN_CALLBACK_URL);
+    const callback = await start(undefined, false, `${EXACT_SIGN_IN_CALLBACK_URL}?attempt=a1`);
     const returned = await request(callback);
     const destination = new URL(returned.headers.get("location")!);
     expect(destination.protocol).toBe("rakazo-exact:");
+    expect(destination.searchParams.get("attempt")).toBe("a1");
     expect(destination.searchParams.get("cookie")).toMatch(/better-auth\.session_token=/);
   });
   it.each([

@@ -63,6 +63,7 @@ export const grants = [
   "secret.keep session.profile",
   "secret.keep session.space",
   "secret.keep session.chats",
+  "secret.keep session.provider-sign-in",
 ].join("\n");
 
 const sources: Sources = {

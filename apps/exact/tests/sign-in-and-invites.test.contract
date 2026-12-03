@@ -55,17 +55,6 @@ test "a server's sign-in providers come first, with email as one choice" on ios,
   tap "to-chooser"
   expect tree missing "email"
 
-test "a provider's sign-in comes back as a link that carries the session"
-  answer fetch "https://rakazo.test/api/auth/get-session" with 200 {"user": {"id": "u1"}, "session": {"id": "x1"}}
-  type "server" "rakazo.test"
-  clock data
-  type "home" "/sign-in?cookie=better-auth.session_token%3Dfixture-token.signature%3B%20Path%3D%2F%3B%20HttpOnly"
-  clock +10
-  clock data
-  clock settle
-  expect tree missing "sign-in"
-  expect tree has "chat-b1"
-
 test "a provider's refused sign-in says why on the form"
   type "server" "rakazo.test"
   clock data
@@ -75,11 +64,11 @@ test "a provider's refused sign-in says why on the form"
   clock settle
   expect text "sign-in-error" == "Sign-in was cancelled."
 
-test "a link that does not carry a session the server knows does not sign in"
-  answer fetch "https://rakazo.test/api/auth/get-session" with 200 null
+test "a sign-in link this app did not start does not sign in, even with a real session"
+  answer fetch "https://rakazo.test/api/auth/get-session" with 200 {"user": {"id": "u2"}, "session": {"id": "x2"}}
   type "server" "rakazo.test"
   clock data
-  type "home" "/sign-in?cookie=better-auth.session_token%3Dforged"
+  type "home" "/sign-in?cookie=better-auth.session_token%3Dsomeone-else.signature&attempt=guessed"
   clock +10
   clock data
   clock settle

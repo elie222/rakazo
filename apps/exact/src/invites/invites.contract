@@ -153,7 +153,7 @@ component RedeemScreen
   derive redeemError = match redeemed { case some(r) => r.error, case none => "" }
   // Without email codes (an SSO-only server) the refusal itself is the answer.
   derive unverified = match redeemed { case some(r) => r.unverified, case none => false }
-  derive error = verifying ? (sendError != "" ? sendError : unverified ? "" : redeemError) : redeemError
+  derive error = sendError != "" ? sendError : verifying and unverified ? "" : redeemError
   derive title = added != "" ? `${added} in credits added` : verifying ? "Check your email" : "Redeem a code"
   action edit(v: string)
     draft = v

@@ -199,7 +199,7 @@ component App
     nav = go(nav, "/")
     if not session.signedIn and not pending(signedIn)
       sentEpoch = formEpoch
-      send signedIn = finishProviderSignIn(serverText, location)
+      send signedIn = finishProviderSignIn(location)
   action afterReset
     if sentEpoch == formEpoch
       let failure = match resetRequested { case some(r) => r.error, case none => "" }

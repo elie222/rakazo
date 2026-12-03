@@ -126,6 +126,16 @@ async function keepSession(
   store.set(KEPT.token, token);
 }
 
+/** The provider sign-in this app started, kept so a relaunch during it still finishes it. */
+function startedSignIn(store: Store): { attempt: string; server: string } | null {
+  try {
+    const kept = JSON.parse(store.get(KEPT.providerSignIn) ?? "null");
+    return typeof kept?.attempt === "string" && typeof kept?.server === "string" ? kept : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The session a browser sign-in's return carries: Better Auth's session cookie, as a bearer token. */
 function returnedToken(cookie: string): string {
   const encoded = cookie.match(/(?:^|,\s*)(?:__Secure-)?better-auth\.session_token=([^;,]*)/)?.[1];
@@ -271,17 +281,15 @@ export const sessionSources: Pick<
     const { error } = await reply(async () => {
       const base = normalizeServer(server);
       if (!base) throw new Refusal("Enter your server’s address.");
+      // Any app can open the return link, so it carries an attempt only this one knows.
+      const attempt = crypto.randomUUID();
+      const callbackURL = `${EXACT_SIGN_IN_CALLBACK_URL}?${new URLSearchParams({ attempt })}`;
       const { body, headers } = await auth<{ url?: string }>(
         store,
         "sign-in/social",
         {
           method: "POST",
-          body: {
-            provider,
-            callbackURL: EXACT_SIGN_IN_CALLBACK_URL,
-            errorCallbackURL: EXACT_SIGN_IN_CALLBACK_URL,
-            disableRedirect: true,
-          },
+          body: { provider, callbackURL, errorCallbackURL: callbackURL, disableRedirect: true },
         },
         {
           base,
@@ -301,19 +309,23 @@ export const sessionSources: Pick<
         ?.match(/(?:^|,\s*)(?:__Secure-)?better-auth\.oauth_state=([^;,]*)/)?.[1];
       if (state) params.set("oauthState", decodeURIComponent(state));
       url = `${base}/api/auth/expo-authorization-proxy?${params}`;
+      store.set(KEPT.providerSignIn, JSON.stringify({ attempt, server: base }));
     });
     return { error, url };
   },
 
-  finishProviderSignIn: ([server, location], store, storage) =>
+  finishProviderSignIn: ([location], store, storage) =>
     entered(async () => {
-      const base = normalizeServer(server);
-      if (!base) throw new Refusal("Enter your server’s address.");
       const params = parsedUrl(location, "app:/")?.searchParams ?? new URLSearchParams();
       const failure = params.get("error");
       if (failure) throw new Refusal(SIGN_IN_ERRORS[failure] ?? "Could not sign in.");
+      const started = startedSignIn(store);
+      store.forget(KEPT.providerSignIn);
       const token = returnedToken(params.get("cookie") ?? "");
-      if (!token) throw new Refusal("Sign-in did not return a session.");
+      // A link this app did not ask for would sign in to whatever account it names.
+      if (!token || !started || params.get("attempt") !== started.attempt)
+        throw new Refusal("Sign-in did not return a session.");
+      const base = started.server;
       // The session is the server's word, not the link's: a link any app can open proves nothing.
       const { body } = await auth<{ user?: { id?: string } } | null>(
         store,
