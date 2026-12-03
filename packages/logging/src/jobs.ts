@@ -53,7 +53,6 @@ export function wrapJobPayload(payload: unknown, correlation = createJobCorrelat
 export function unwrapJobPayload(stored: unknown): {
   payload: unknown;
   correlation?: JobCorrelation;
-  wasDeferred?: (error: unknown) => boolean;
 } {
   if (isPlainObject(stored)) {
     const sidecar = asCorrelationMeta(stored[CORRELATION_FIELD]);
@@ -84,6 +83,7 @@ export async function runCorrelatedJob<T>(options: {
   name: string;
   payload: unknown;
   correlation?: JobCorrelation;
+  wasDeferred?: (error: unknown) => boolean;
   run: () => Promise<T>;
 }): Promise<T> {
   const logger = getLogger();
