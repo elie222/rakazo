@@ -1,0 +1,122 @@
+import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type {
+  AdapterContext,
+  WebFetchProvider,
+  WebFetchResult,
+  WebProvider,
+} from "@rakazo/adapter-kit";
+import { WebProviderBusyError } from "@rakazo/adapter-kit";
+import { describe, expect, it, vi } from "vitest";
+import { rethrowWebProviderBusy, webWithFetchFallback } from "./web-fetch-fallback.js";
+
+const context: AdapterContext = {
+  operationId: "operation",
+  traceId: "trace",
+  spaceId: "space",
+  userId: "user",
+  signal: new AbortController().signal,
+};
+
+const page = (text: string): WebFetchResult => ({
+  url: "https://example.test/page",
+  title: "Page",
+  text,
+  truncated: false,
+});
+
+function providers(primaryFetch: WebProvider["fetch"]) {
+  const primary: WebProvider = {
+    describe: () => ({
+      id: "remote",
+      contractVersion: "1",
+      adapterVersion: "0",
+      capabilities: { search: true, fetch: true, readability: true },
+    }),
+    search: vi.fn(async () => []),
+    fetch: vi.fn(primaryFetch),
+  };
+  const direct: WebFetchProvider = {
+    describe: primary.describe,
+    fetch: vi.fn(async () => page("direct")),
+  };
+  return { primary, direct };
+}
+
+describe("web fetch fallback", () => {
+  it("reads the page directly when the provider is busy, and skips it while it asked to wait", async () => {
+    let now = 1_000;
+    const { primary, direct } = providers(async () => {
+      throw new WebProviderBusyError("busy", { retryAfterMs: 10_000 });
+    });
+    const web = webWithFetchFallback(primary, direct, () => now);
+    const request = { url: "https://example.test/page" };
+
+    expect(await web.fetch(request, context)).toEqual(page("direct"));
+    now += 9_999;
+    expect(await web.fetch(request, context)).toEqual(page("direct"));
+    expect(primary.fetch).toHaveBeenCalledTimes(1);
+
+    now += 1;
+    await web.fetch(request, context);
+    expect(primary.fetch).toHaveBeenCalledTimes(2);
+    expect(direct.fetch).toHaveBeenCalledTimes(3);
+    expect(direct.fetch).toHaveBeenCalledWith(request, context);
+  });
+
+  it("waits a default time when the provider gave none, and never longer than the cap", async () => {
+    let now = 0;
+    let retryAfterMs: number | undefined;
+    const { primary, direct } = providers(async () => {
+      throw new WebProviderBusyError("busy", { retryAfterMs });
+    });
+    const web = webWithFetchFallback(primary, direct, () => now);
+    const request = { url: "https://example.test/page" };
+
+    await web.fetch(request, context);
+    now = 30_000;
+    await web.fetch(request, context);
+    expect(primary.fetch).toHaveBeenCalledTimes(2);
+
+    retryAfterMs = 24 * 60 * 60_000;
+    now = 60_000;
+    await web.fetch(request, context);
+    now += 5 * 60_000;
+    await web.fetch(request, context);
+    expect(primary.fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps the provider's answer and its other failures", async () => {
+    const { primary, direct } = providers(async () => page("provider"));
+    expect(
+      await webWithFetchFallback(primary, direct).fetch({ url: "https://example.test" }, context),
+    ).toEqual(page("provider"));
+
+    const failing = providers(async () => {
+      throw new Error("page not found");
+    });
+    await expect(
+      webWithFetchFallback(failing.primary, failing.direct).fetch(
+        { url: "https://example.test" },
+        context,
+      ),
+    ).rejects.toThrow("page not found");
+    expect(failing.direct.fetch).not.toHaveBeenCalled();
+  });
+
+  it("passes search and the description through", async () => {
+    const { primary, direct } = providers(async () => page("provider"));
+    const web = webWithFetchFallback(primary, direct);
+    expect(web.describe().id).toBe("remote");
+    await web.search({ query: "q" }, context);
+    expect(primary.search).toHaveBeenCalledWith({ query: "q" }, context);
+  });
+
+  it("types only the HTTP answers that say to try later", () => {
+    for (const status of [429, 503])
+      expect(() => rethrowWebProviderBusy(new StreamableHTTPError(status, "later"))).toThrow(
+        WebProviderBusyError,
+      );
+    const refused = new StreamableHTTPError(401, "no");
+    expect(() => rethrowWebProviderBusy(refused)).toThrow(refused);
+  });
+});

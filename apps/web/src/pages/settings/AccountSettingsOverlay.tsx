@@ -2,6 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   AccountChatPreferencesPatch,
   AccountSecurity,
+  Bot,
   BotAvatarSet,
   SignInProvider,
 } from "@rakazo/contracts";
@@ -66,6 +67,7 @@ import { getUiAppearancePreference, setUiAppearance } from "../../lib/preference
 import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { authErrorText } from "../../lib/query/user-error";
+import { CustomAvatarsOption } from "../shell/bots/custom-avatars-option";
 import { AppIconPicker } from "./AppIconPicker";
 
 export type SettingsGeneralProps = {
@@ -80,6 +82,8 @@ export type SettingsGeneralProps = {
   onBotAvatarSetChange?: (set: BotAvatarSet) => Promise<void>;
   onAccountImported?: () => Promise<void>;
   onImportAgent?: () => void;
+  /** Opens a bot's chat, such as the one that makes a set of avatars. */
+  onOpenBot?: (bot: Bot) => void;
 };
 
 export function GeneralSettingsPanels({
@@ -92,6 +96,7 @@ export function GeneralSettingsPanels({
   onBotAvatarSetChange,
   onAccountImported,
   onImportAgent,
+  onOpenBot,
 }: SettingsGeneralProps) {
   const { t } = useLingui();
   const account = accountDisplay({ name, email }, t`You`);
@@ -339,7 +344,7 @@ export function GeneralSettingsPanels({
                   data-testid="bot-style-select"
                   value={botAvatarSet ? [botAvatarSet] : []}
                   onValueChange={([next]) => {
-                    if (!next || next === botAvatarSet) return;
+                    if (!next || next === botAvatarSet || next === "custom") return;
                     setBotStyleError(null);
                     onBotAvatarSetChange(next as BotAvatarSet).catch(() =>
                       setBotStyleError(t`Couldn't update bot style`),
@@ -347,7 +352,7 @@ export function GeneralSettingsPanels({
                   }}
                   spacing={1}
                   variant="segmented"
-                  className="grid min-w-0 grid-cols-2"
+                  className="grid min-w-0 auto-cols-fr grid-flow-col"
                 >
                   <ToggleGroupItem value="organic">
                     <Trans>Original</Trans>
@@ -355,6 +360,7 @@ export function GeneralSettingsPanels({
                   <ToggleGroupItem value="rakazo">
                     <Trans>Rakazo</Trans>
                   </ToggleGroupItem>
+                  {onOpenBot ? <CustomAvatarsOption onOpenBot={onOpenBot} /> : null}
                 </ToggleGroup>
                 {botStyleError ? (
                   <p role="alert" className="text-body-sm text-destructive">
