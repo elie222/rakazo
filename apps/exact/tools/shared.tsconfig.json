@@ -40,8 +40,6 @@
     "../../../packages/core/src/bots/open-work-list.ts",
     "../../../packages/core/src/devices/user-device-client.ts",
     "../../../packages/core/src/computers/artifact-sandbox.ts",
-    "../../../packages/core/src/computers/computer-screen-url.ts",
-    "../../../packages/contracts/src/clients/content-security-policy.ts",
     "../../../packages/core/src/pages/review.ts",
     "../../../packages/core/src/messages/page-links.ts",
     "../../../packages/core/src/locale/ui-locale.ts",

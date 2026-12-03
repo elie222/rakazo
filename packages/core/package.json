@@ -170,11 +170,6 @@
       "development": "./src/messages/message-quote.ts",
       "default": "./src/messages/message-quote.ts"
     },
-    "./computer-screen-url": {
-      "types": "./src/computers/computer-screen-url.ts",
-      "development": "./src/computers/computer-screen-url.ts",
-      "default": "./src/computers/computer-screen-url.ts"
-    },
     "./screen-reconnect": {
       "types": "./src/computers/screen-reconnect.ts",
       "development": "./src/computers/screen-reconnect.ts",

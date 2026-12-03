@@ -168,6 +168,26 @@ describe("computer screen url", () => {
     });
   });
 
+  it("advertises a top-level read-only viewer on the configured web origin", async () => {
+    const { response } = await callScreenUrl(
+      async () => ({
+        url: "embedded-screen://desktop?code=once",
+        singleUseSignIn: { screen: "desktop-1" },
+      }),
+      undefined,
+      { viewOnly: true },
+      true,
+    );
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      json: {
+        url: "embedded-screen://desktop?code=once&view_only=true",
+        externalUrl: "http://127.0.0.1:5173/computer-screen/screen.html#code=once&view_only=true",
+        singleUseSignIn: { screen: "desktop-1:view" },
+      },
+    });
+  });
+
   it("clears the row instead of 500ing when the provider says the sandbox is gone", async () => {
     const { response, updateMany, endRun } = await callScreenUrl(() =>
       Promise.reject(

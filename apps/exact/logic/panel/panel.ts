@@ -1,7 +1,5 @@
-import { COMPUTER_SCREEN_PATH } from "@rakazo/contracts/content-security-policy";
-import { embeddableScreenUrl } from "@rakazo/core/computer-screen-url";
 import type { Result, Sources } from "../../app.contract.d.ts";
-import { reply, rpc, serverBase } from "../api/client.ts";
+import { reply, rpc } from "../api/client.ts";
 
 type Computer = Result<"computer">;
 
@@ -13,9 +11,17 @@ const STATE_LABEL: Record<string, string> = {
   error: "Needs attention",
 };
 
+function screenWebUrl(value: string | null | undefined): string {
+  if (!value || !URL.canParse(value)) return "";
+  const url = new URL(value);
+  return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password
+    ? url.href
+    : "";
+}
+
 export const panelSources: Pick<
   Sources,
-  "computer" | "liveComputerScreen" | "startComputer" | "stopComputer"
+  "computer" | "liveComputerScreen" | "screenConnection" | "startComputer" | "stopComputer"
 > = {
   // The bot's computer: its state, and a still of its screen while it runs.
   computer: async ([botId], store): Promise<Computer> => {
@@ -39,19 +45,19 @@ export const panelSources: Pick<
       { botId, preview: true, viewOnly: true },
       { space: spaceId },
     );
-    const base = serverBase(store);
-    const url = embeddableScreenUrl(screen.url, base);
-    if (url || !screen.url || !screen.singleUseSignIn) return { loaded: true, url: url ?? "" };
-    // A single-use screen can be drawn by the server's embedded page. Its login stays in the fragment.
+    return {
+      loaded: true,
+      url: screenWebUrl(screen.url),
+      externalUrl: screenWebUrl(screen.externalUrl),
+    };
+  },
+
+  screenConnection: ([message]) => {
     try {
-      const issued = new URL(screen.url);
-      if (issued.protocol === "https:" || issued.protocol === "http:")
-        return { loaded: true, url: "" };
-      const viewer = new URL(COMPUTER_SCREEN_PATH, base);
-      viewer.hash = issued.searchParams.toString();
-      return { loaded: true, url: viewer.toString() };
+      const state: unknown = JSON.parse(message)?.rakazoScreen;
+      return { ended: state === "failed" || state === "disconnected" };
     } catch {
-      return { loaded: true, url: "" };
+      return { ended: false };
     }
   },
 

@@ -11,3 +11,7 @@ shape Computer
 shape LiveComputerScreen
   loaded: bool
   url: string
+  externalUrl: string
+
+shape ScreenConnection
+  ended: bool

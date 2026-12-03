@@ -1,5 +1,5 @@
 use Reply, Chat from "../shapes.contract"
-use Computer, LiveComputerScreen from "./shapes.contract"
+use Computer, LiveComputerScreen, ScreenConnection from "./shapes.contract"
 use ChatAvatar from "../ui/avatar.contract"
 use SmallButton from "../ui/buttons.contract"
 
@@ -68,7 +68,7 @@ component ComputerPreview
           SmallButton(label="Retry", height=26, inset=12, font="-exact-subheadline", fill="background",
             busy=pending(computer), press=reload, testId="computer-retry")
         else if live and active and expanded and computer.screenAvailable and spaceId != ""
-          LiveComputerFrame(botId=botId, spaceId=spaceId)
+          LiveComputerFrame(botId=botId, spaceId=spaceId, back=toggleLive)
         else if computer.screen != ""
           image computer.screen alt="The computer’s screen" width="100%" height="100%" object-fit=(expanded ? "contain" : "cover") testId="computer-preview"
         else
@@ -91,23 +91,37 @@ component LiveComputerFrame
   props
     botId: string
     spaceId: string
+    back: action
   resource frame = liveComputerScreen(botId, spaceId) as shape LiveComputerScreen else empty()
   state frameFailed = false
+  mutation connection as shape ScreenConnection then reportFailure
   action failedToOpen
     frameFailed = true
+  action hear(message: string)
+    send connection = screenConnection(message)
+  action reportFailure
+    if match connection { case some(result) => result.ended, case none => false }
+      frameFailed = true
+  action openInBrowser
+    openURL(frame.externalUrl)
+    back()
   action reload
     frameFailed = false
     refresh frame
   view
     if pending(frame)
       progress aria-label="Loading live screen"
-    else if failed(frame) or frameFailed or (frame.loaded and frame.url == "")
+    else if failed(frame) or frameFailed or (frame.loaded and frame.url == "" and frame.externalUrl == "")
       text "Could not open the live screen." color="muted-foreground" role="alert"
       SmallButton(label="Retry", height=26, inset=12, font="-exact-subheadline", fill="background",
         busy=pending(frame), press=reload, testId="computer-live-retry")
+    else if frame.externalUrl != ""
+      SmallButton(label="Open in browser", height=26, inset=12, font="-exact-subheadline", fill="background",
+        busy=false, press=openInBrowser, testId="computer-live-external")
     else if frame.loaded
       column width="100%" height="100%" role="img" aria-label="Live computer screen" testId="computer-live-frame"
         iframe id="live-computer-frame" src=frame.url sandbox="allow-scripts" title="Live computer screen"
-          width="100%" height="100%" border="none" pointer-events="none" inert=true tabindex=-1 navigateerror=failedToOpen
+          width="100%" height="100%" border="none" pointer-events="none" inert=true tabindex=-1
+          message=hear navigateerror=failedToOpen
     else
       progress aria-label="Loading live screen"

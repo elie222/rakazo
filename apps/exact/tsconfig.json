@@ -6,8 +6,6 @@
       "@rakazo/contracts/bot-memory": ["./shared/bot-memory"],
       "@rakazo/contracts/computer": ["./shared/computer"],
       "@rakazo/core/user-device-client": ["./shared/user-device-client"],
-      "@rakazo/core/computer-screen-url": ["./shared/computer-screen-url"],
-      "@rakazo/contracts/content-security-policy": ["./shared/content-security-policy"],
       "@rakazo/contracts/network-host": ["./shared/network-host"],
       "@rakazo/contracts/groups": ["./shared/groups"],
       "@rakazo/contracts/labs": ["./shared/labs"],
