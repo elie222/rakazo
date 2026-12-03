@@ -1,6 +1,11 @@
 import type { BillingStatus } from "@rakazo/contracts";
 import { MODEL_CREDIT_AMOUNTS, ModelCreditAmountSchema } from "@rakazo/contracts/billing";
-import { billingDate, subscribedTier, subscriptionLive } from "@rakazo/core/subscription";
+import {
+  billingDate,
+  ownKeySubscriptionCents,
+  subscribedTier,
+  subscriptionLive,
+} from "@rakazo/core/subscription";
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { Refusal, reply, rpc } from "../api/client.ts";
 
@@ -25,7 +30,16 @@ function currency(amount: number, code = "USD"): string {
 
 function formatSummary(spaceId: string, status: BillingStatus): Result<"billingOverview"> {
   const date = billingDate(status);
-  const price = status.price;
+  const ownKeyCents = ownKeySubscriptionCents(status);
+  const price =
+    ownKeyCents === null
+      ? status.price
+      : {
+          amount: ownKeyCents,
+          currency: "USD",
+          interval: status.byokInterval ?? "month",
+          intervalCount: 1,
+        };
   const billPeriod =
     price?.intervalCount === 1
       ? price.interval
@@ -67,10 +81,12 @@ export const billingSources: Pick<
 > = {
   billingOverview: async ([spaceId], store) =>
     formatSummary(spaceId, await rpc(store, "billing/status", undefined, { space: spaceId })),
-  refreshBilling: async ([spaceId], store) =>
-    reply(async () => {
+  refreshBilling: async ([spaceId], store) => {
+    const result = await reply(async () => {
       await rpc(store, "billing/refresh", undefined, { space: spaceId });
-    }),
+    });
+    return { ...result, spaceId };
+  },
   startBillingBrowser: async ([spaceId, action, amount], store) => {
     let url = "";
     const { error } = await reply(async () => {

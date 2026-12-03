@@ -1,5 +1,4 @@
-use Reply from "../shapes.contract"
-use BillingBrowser, BillingSummary from "./shapes.contract"
+use BillingBrowser, BillingRefresh, BillingSummary from "./shapes.contract"
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsError, ActionRow from "../ui/settings.contract"
 
@@ -15,12 +14,12 @@ component BillingPane
   resource billing = billingOverview(spaceId) with revision as shape BillingSummary else empty()
   mutation checkout as shape BillingBrowser then openCheckout
   mutation browser as shape BrowserResult then afterBrowser
-  mutation refreshed as shape Reply refreshes billing
+  mutation refreshed as shape BillingRefresh refreshes billing
   derive busy = pending(checkout) or pending(browser) or pending(refreshed)
   derive ready = billing.loaded and billing.spaceId == spaceId and not pending(billing)
   derive checkoutError = match checkout { case some(r) => r.spaceId == spaceId ? r.error : "", case none => "" }
   derive checkoutUrl = match checkout { case some(r) => r.spaceId == spaceId ? r.url : "", case none => "" }
-  derive refreshError = match refreshed { case some(r) => r.error, case none => "" }
+  derive refreshError = match refreshed { case some(r) => r.spaceId == spaceId ? r.error : "", case none => "" }
   derive problem = checkoutError != "" ? checkoutError : refreshError
   action toggleBuy
     buy = not buy

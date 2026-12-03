@@ -29,3 +29,7 @@ shape BillingBrowser
   spaceId: string
   url: string
   error: string
+
+shape BillingRefresh
+  spaceId: string
+  error: string

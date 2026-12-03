@@ -38,7 +38,7 @@ test "Credit purchases open checkout"
   type "password" "correct-password"
   tap "sign-in-submit"
   clock data
-  type "home" "/settings/billing"
+  type "home" "/app?settings=billing"
   clock data
   clock settle
   tap "billing-buy"
@@ -48,3 +48,15 @@ test "Credit purchases open checkout"
   tap "@browser" opened
   clock settle
   expect tree has "billing-refresh"
+
+test "Billing shows the price of a paid own-key plan"
+  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":"byok","state":"active","access":true,"canManage":true,"hasCustomer":true,"byokPriceCents":24000,"byokInterval":"year","price":null}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/billing"
+  clock data
+  clock settle
+  expect text "billing-price" == "$240.00 / year"
