@@ -9,11 +9,13 @@ use ChatList, Sidebar from "./src/inbox/chat-list.contract"
 use ThreadScreen, ThreadPane from "./src/thread/thread.contract"
 use RightPanel from "./src/panel/right-panel.contract"
 use ComputerScreen from "./src/panel/computer.contract"
+use LiveComputerControl, LiveComputerPulse, LiveComputerRelease, PendingHandback from "./src/panel/shapes.contract"
 use RoutinesScreen from "./src/routines/routine-list.contract"
 use RoutineScreen, RoutineForm from "./src/routines/routine.contract"
 use SettingsScreen, visiblePanes from "./src/settings/settings.contract"
 use BotSettings from "./src/bots/bot-settings.contract"
 use NewBot from "./src/bots/new-bot.contract"
+use AgentImport, ImportChoices from "./src/bots/agent-import.contract"
 use NewGroup, GroupSettings from "./src/groups/group-form.contract"
 use AppsScreen from "./src/apps/apps.contract"
 use NewSpace from "./src/spaces/new-space.contract"
@@ -42,6 +44,7 @@ routes nav
     billingReturn "/billing-checkout"
     chat "/chat/:kind/:id"
     newBot "/new"
+    agentImport "/import"
     newGroup "/new-group"
     templates "/templates"
     settings "/settings"
@@ -358,6 +361,10 @@ component App
   resource archivedList = archivedChats(session.signedIn, inbox.spaceId) with signals.seq as shape ArchivedChats else empty()
   mutation spaceChosen as shape Reply refreshes inbox then afterChooseSpace
   mutation created as shape Created refreshes inbox then afterCreate
+  mutation importedAgent as shape Created refreshes inbox then afterAgentImport
+  state agentImportError = ""
+  state agentImportSpace = ""
+  state agentImportEntry = ""
   mutation groupCreated as shape Created refreshes inbox then afterGroupCreate
   derive pickedChat = chatOf(inbox.chats, picked)
   derive createError = match created { case some(r) => r.error, case none => "" }
@@ -574,6 +581,79 @@ component App
   action openNew
     newBotOpenings = newBotOpenings + 1
     nav = push(nav, "/new")
+  state controlRoute = ""
+  state takeRoute = ""
+  state leasedBot = ""
+  state leasedSpace = ""
+  state liveLease = ""
+  state liveControlError = ""
+  state liveTakeError = ""
+  state moveControlOffered = false
+  state handbacks: PendingHandback[] = []
+  mutation controlTaken as shape LiveComputerControl then didTakeLiveControl
+  mutation controlReleased as shape LiveComputerRelease queue then didHandBackLiveControl
+  mutation controlPulse as shape LiveComputerPulse then didPulseLiveControl
+  derive currentComputerRoute = top(nav).name == "botComputer" ? `${top(nav).id}` : ""
+  derive onControlRoute = session.signedIn and currentComputerRoute == controlRoute and leasedSpace == inbox.spaceId
+  derive keepingControl = onControlRoute and liveLease != ""
+  derive currentHandback = match first(handbacks.filter(h => h.botId == top(nav).params.id and h.spaceId == inbox.spaceId)) { case some(h) => h, case none => PendingHandback(botId="", spaceId="", leaseId="", error="") }
+  action takeLiveControl
+    if currentComputerRoute != "" and inbox.spaceId != "" and not pending(controlTaken) and liveLease == "" and currentHandback.leaseId == ""
+      let move = moveControlOffered and takeRoute == currentComputerRoute
+      takeRoute = currentComputerRoute
+      liveTakeError = ""
+      liveControlError = ""
+      moveControlOffered = false
+      send controlTaken = takeLiveComputerControl(top(nav).params.id, inbox.spaceId, move)
+  action didTakeLiveControl
+    match controlTaken
+      case some(result)
+        liveTakeError = result.error
+        moveControlOffered = result.moveOffered
+        if result.leaseId != ""
+          controlRoute = takeRoute
+          leasedBot = result.botId
+          leasedSpace = result.spaceId
+          liveLease = result.leaseId
+          liveControlError = ""
+      case none
+        liveTakeError = ""
+  action handBackLiveControl
+    if keepingControl
+      closeLiveControl()
+    else if currentHandback.error != ""
+      sendHandback(currentHandback.botId, currentHandback.spaceId, currentHandback.leaseId)
+  action closeLiveControl
+    if liveLease != ""
+      sendHandback(leasedBot, leasedSpace, liveLease)
+      liveLease = ""
+  action sendHandback(botId: string, spaceId: string, leaseId: string)
+    handbacks = handbacks.filter(h => h.leaseId != leaseId).concat([PendingHandback(botId=botId, spaceId=spaceId, leaseId=leaseId, error="")])
+    send controlReleased = releaseLiveComputerControl(botId, spaceId, leaseId)
+  action didHandBackLiveControl
+    match controlReleased
+      case some(result)
+        if result.error == ""
+          handbacks = handbacks.filter(h => h.leaseId != result.leaseId)
+        else
+          handbacks = handbacks.map(h => h.leaseId == result.leaseId ? PendingHandback(botId=h.botId, spaceId=h.spaceId, leaseId=h.leaseId, error=result.error) : h)
+      case none
+        liveControlError = ""
+  // The root survives route changes and late takeover answers, so it can hand back a departed view's lease.
+  task releaseClosedComputer when liveLease != "" and not onControlRoute key=liveLease
+    after(1, closeLiveControl)
+  task visibleLiveControl when keepingControl and page.visibilityState == "visible" key=liveLease
+    after(1, pulseLiveControl)
+  task renewLiveControl when keepingControl and page.visibilityState == "visible" key=liveLease
+    every(15000, pulseLiveControl)
+  action pulseLiveControl
+    if keepingControl and page.visibilityState == "visible" and not pending(controlPulse)
+      send controlPulse = pulseLiveComputerControl(leasedBot, leasedSpace, liveLease)
+  action didPulseLiveControl
+    if match controlPulse { case some(pulse) => pulse.ended and pulse.leaseId == liveLease, case none => false }
+      liveLease = ""
+      liveControlError = "Computer control ended."
+
   action openBotComputer(id: string)
     nav = push(nav, path("botComputer", id))
   action openBotSettings(id: string)
@@ -646,6 +726,24 @@ component App
       picked = createdId
       send kept = keepChat(inbox.spaceId, createdId)
       nav = nativeBar ? replace(nav, path("chat", "bot", createdId)) : back(nav)
+  action openAgentImport
+    agentImportError = ""
+    nav = top(nav).name == "newBot" ? replace(nav, "/import") : push(nav, "/import")
+  action importAgent(entryId: string, spaceId: string, key: string, document: string, name: string, picked: string[], choices: ImportChoices)
+    if not pending(importedAgent) and spaceId != "" and spaceId == inbox.spaceId
+      agentImportError = ""
+      agentImportSpace = spaceId
+      agentImportEntry = entryId
+      send importedAgent = createAgentImport(spaceId, key, document, name, picked, choices)
+  action afterAgentImport
+    match importedAgent
+      case some(result)
+        if `${top(nav).id}` == agentImportEntry and inbox.spaceId == agentImportSpace
+          agentImportError = result.error
+          if result.id != ""
+            openTemplateBot(result.id)
+      case none
+        agentImportError = ""
   // A bot made from a template opens as a new bot does; one the template made before opens as it is.
   mutation templateCreated as shape TemplateCreated refreshes inbox then afterTemplate
   state templatesChanged = 0
@@ -772,7 +870,7 @@ component App
                   ThreadPane(kind=pickedChat.kind, id=pickedChat.id, chat=pickedChat, floatingTitle=true, time=time,
                     modelPicker=session.modelPicker, revision=botsChanged, holdRead=(heldUnread == pickedChat.id),
                     jump=(jumpChat == pickedChat.id ? jumpMessage : ""), jumpKey=jumps, jumped=jumpDone, openPage=openPage,
-                    invite=(referral.url != ""), openInvite=openReferral)
+                    invite=(referral.url != ""), openInvite=openReferral, openImport=openAgentImport)
                   // A window too narrow for the routine panel hides it, keeping the routine being written.
                   if pickedChat.kind == "bot" and (roomForPanel or routineBot == pickedChat.id)
                     if routineBot == pickedChat.id
@@ -797,7 +895,7 @@ component App
                         openPage=openPage, sharePage=openPageShare)
                 Commands(inbox=inbox, picked=picked, time=time, scheme=scheme, billing=session.billingEnabled, desktop=(page.platform != "web"), mac=(page.platform == "macos"),
                   typing=(searching or focusedId == "composer"), pagesRevision=signals.pages, pick=pick, openNew=openNew, openNewGroup=openNewGroup, openNewSpace=openNewSpace, openApps=openApps,
-                  openTemplates=openTemplatesOver, openSearch=openSearch, openPage=openPage, openSettings=follow,
+                  openTemplates=openTemplatesOver, openImport=openAgentImport, openSearch=openSearch, openPage=openPage, openSettings=follow,
                   chooseSpace=chooseSpace, chooseScheme=chooseScheme)
         if e.name == "signInReturn"
           column navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0 align-items="center"
@@ -811,10 +909,13 @@ component App
           ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=chatOf(inbox.chats, e.params.id), time=time,
             modelPicker=session.modelPicker, revision=botsChanged, openBot=openBotSettings(e.params.id),
             openGroup=openGroupSettings(e.params.id), openPage=openPage, jump=(jumpChat == e.params.id ? jumpMessage : ""), jumpKey=jumps,
-            jumped=jumpDone, invite=(referral.url != ""), openInvite=openReferral)
+            jumped=jumpDone, invite=(referral.url != ""), openInvite=openReferral, openImport=openAgentImport)
         if e.name == "newBot" and session.signedIn
           NewBot(entry=e, busy=pending(created), error=createError, sized=(not nativeBar),
-            opening=newBotOpenings, create=create, openTemplates=openTemplates, back=goBack)
+            opening=newBotOpenings, create=create, openTemplates=openTemplates, openImport=openAgentImport, back=goBack)
+        if e.name == "agentImport" and session.signedIn
+          AgentImport(entry=e, spaceId=inbox.spaceId, busy=pending(importedAgent), importError=agentImportError,
+            create=importAgent, back=goBack)
         if e.name == "templates" and session.signedIn
           TemplatesScreen(entry=e, signedIn=session.signedIn, revision=templatesChanged, busy=pending(templateCreated),
             error=templateError, errorFor=templateTried, create=makeFromTemplate, openBot=openListedBot, back=goBack)
@@ -827,7 +928,7 @@ component App
             wide=settingsWide, windowed=settingsWindow, session=session, spaceId=inbox.spaceId, spaces=inbox.spaces,
             subject=((e.name == "spaceSettings" or e.name == "spaceApprovals") ? e.params.id : ""), scheme=scheme, chooseScheme=chooseScheme,
             done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload,
-            revision=signals.seq + signals.organizations + ((e.name == "spaceApprovals" or e.name == "spaceSettings" or (e.name == "settingsPane" and ["approvals", "voice"].includes(e.params.pane))) ? signals.preferences : 0),
+            revision=signals.seq + signals.organizations + ((e.name == "spaceApprovals" or e.name == "spaceSettings" or (e.name == "settingsPane" and ["approvals", "messaging", "voice"].includes(e.params.pane))) ? signals.preferences : 0),
             profileChanged=profileChanged, deleted=afterSignOut)
         if e.name == "newSpace" and session.signedIn
           NewSpace(entry=e, sized=(not nativeBar), done=spaceMade, back=goBack)
@@ -860,7 +961,13 @@ component App
           GroupSettings(entry=e, groupId=e.params.id, done=goBack, changed=groupDidChange, removed=chatRemoved)
         if e.name == "botComputer" and session.signedIn
           ComputerScreen(entry=e, chat=chatOf(inbox.chats, e.params.id), spaceId=inbox.spaceId,
-            active=(top(nav).id == e.id), revision=signals.seq + signals.computerUpdates, back=goBack)
+            active=(top(nav).id == e.id), revision=signals.seq + signals.computerUpdates, back=goBack,
+            leaseId=(keepingControl and controlRoute == `${e.id}` ? liveLease : ""),
+            takingControl=pending(controlTaken), handingBack=(top(nav).id == e.id and currentHandback.leaseId != ""),
+            moveControl=(takeRoute == `${e.id}` and moveControlOffered),
+            retryHandback=(top(nav).id == e.id and currentHandback.error != ""),
+            controlError=(top(nav).id == e.id and currentHandback.error != "" ? currentHandback.error : (takeRoute == `${e.id}` and liveTakeError != "") ? liveTakeError : controlRoute == `${e.id}` ? liveControlError : ""),
+            takeControl=takeLiveControl, handBack=handBackLiveControl)
         if e.name == "botRoutines" and session.signedIn
           RoutinesScreen(entry=e, botId=e.params.id, revision=routineRevision, openNew=openRoutine(e.params.id),
             open=openSavedRoutine(e.params.id), back=goBack)

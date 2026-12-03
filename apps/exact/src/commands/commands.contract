@@ -16,7 +16,7 @@ fn chatOrder(inbox: Inbox): Chat[] = inbox.groups.filter(g => g.key != "snoozed"
 
 // What the menu offers besides chats and pages, in the web's order: create, connect, settings, appearance.
 // Skills has its own row, so it is not listed again among the settings.
-fn menuActions(scheme: string, billing: bool): MenuItem[] = [item("action", "new-bot", "New bot", "", "symbol:add", false), item("action", "new-group", "New group chat", "", "symbol:people", false), item("action", "new-space", "New private space", "", "symbol:lock", false), item("action", "integrations", "Connect apps", "", "plug", false), item("action", "bot-templates", "Bot templates", "", "template", false), item("action", "keyboard-shortcuts", "Keyboard shortcuts", "", "keyboard", false), item("action", "skills", "Skills", "", "symbol:book", false)].concat(visiblePanes(billing).filter(p => p.id != "skills" and p.id != "labs").map(p => item("action", `settings-${p.id}`, `Settings: ${p.title}`, "", p.symbol == "" ? p.id : p.symbol, false))).concat([item("action", "appearance-system", "Appearance: System", "", "system", scheme == "system"), item("action", "appearance-light", "Appearance: Light", "", "light", scheme == "light"), item("action", "appearance-dark", "Appearance: Dark", "", "symbol:moon", scheme == "dark")])
+fn menuActions(scheme: string, billing: bool): MenuItem[] = [item("action", "new-bot", "New bot", "", "symbol:add", false), item("action", "new-group", "New group chat", "", "symbol:people", false), item("action", "new-space", "New private space", "", "symbol:lock", false), item("action", "integrations", "Connect apps", "", "plug", false), item("action", "bot-templates", "Bot templates", "", "template", false), item("action", "import-agent", "Import an agent", "", "symbol:document", false), item("action", "keyboard-shortcuts", "Keyboard shortcuts", "", "keyboard", false), item("action", "skills", "Skills", "", "symbol:book", false)].concat(visiblePanes(billing).filter(p => p.id != "skills" and p.id != "labs").map(p => item("action", `settings-${p.id}`, `Settings: ${p.title}`, "", p.symbol == "" ? p.id : p.symbol, false))).concat([item("action", "appearance-system", "Appearance: System", "", "system", scheme == "system"), item("action", "appearance-light", "Appearance: Light", "", "light", scheme == "light"), item("action", "appearance-dark", "Appearance: Dark", "", "symbol:moon", scheme == "dark")])
 
 fn leads(title: string, needle: string): bool = needle != "" and title.toLowerCase().startsWith(needle)
 
@@ -40,6 +40,7 @@ component Commands
     openNewSpace: action
     openApps: action
     openTemplates: action
+    openImport: action
     openSearch: action
     openPage: action
     openSettings: action
@@ -131,6 +132,8 @@ component Commands
       openApps()
     else if id == "bot-templates"
       openTemplates()
+    else if id == "import-agent"
+      openImport()
     else if id == "keyboard-shortcuts"
       showShortcuts()
     else if settingsHref(id) != ""

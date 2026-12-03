@@ -71,7 +71,9 @@ export const computersRpc = {
     restoreHomeVersion: oc
       .input(z.object({ botId: Id, versionId: Id }))
       .output(z.object({ ok: z.literal(true) })),
-    takeover: oc.input(botId).output(z.object({ leaseId: Id, expiresAt: z.string() })),
+    takeover: oc
+      .input(botId.extend({ existingLease: z.enum(["reject", "replace"]).optional() }))
+      .output(z.object({ leaseId: Id, expiresAt: z.string() })),
     release: oc
       .input(
         z.object({
@@ -124,6 +126,8 @@ export const computersRpc = {
           preview: z.boolean().optional(),
           /** Request a non-interactive screen even when the viewer holds control. */
           viewOnly: z.boolean().optional(),
+          /** Fail if this page's control lease no longer owns the screen. */
+          controlLeaseId: Id.optional(),
         }),
       )
       .output(ComputerScreenSchema),
@@ -137,6 +141,8 @@ export const computersRpc = {
         }),
       )
       .output(z.object({ image: z.string().nullable() })),
-    heartbeat: oc.input(botId).output(z.object({ ok: z.literal(true) })),
+    heartbeat: oc
+      .input(botId.extend({ controlLeaseId: Id.optional() }))
+      .output(z.object({ ok: z.literal(true) })),
   },
 };

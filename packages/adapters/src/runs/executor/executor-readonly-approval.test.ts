@@ -1,5 +1,6 @@
 import type {
   AgentRunRequest,
+  ArtifactStore,
   AutoReviewProvider,
   BrowserProvider,
   ConnectorCall,
@@ -16,6 +17,7 @@ import { createPendingSteeringRun, sendUserMessage } from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DENIED_ACTION_ERROR, isApprovalPausedResult } from "../../approvals/approval-effect.js";
 import { fakeSpendingPrisma } from "../../billing/fake-spending.js";
+import { FakeBrowserProvider } from "../../browser/fake-browser.js";
 import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import type { HostComputerRequest } from "../../computers/host/host-computer-protocol.js";
 import type { UserDeviceGateway } from "../../computers/host/user-device-protocol.js";
@@ -25,6 +27,7 @@ import {
   ROUTINE_WATCH_NOTE_START,
   routineMcpEventNote,
 } from "../../routines/routine-watch.prompt.js";
+import { LocalArtifactStore } from "../../storage/artifacts.js";
 import type * as FleetToolsModule from "../../tools/fleet-tools.js";
 import {
   CATALOG_EXECUTE,
@@ -119,6 +122,7 @@ function fixture({
   routineRow,
   batch,
   browser,
+  artifacts,
   spendingLimit = null,
   memoryProvider,
   deploymentLabs,
@@ -137,6 +141,7 @@ function fixture({
   memoryProvider?: Record<string, unknown>;
   /** A page browser on a graphical computer, so browser_act and computer_act are offered. */
   browser?: BrowserProvider;
+  artifacts?: ArtifactStore;
   /** The user's spending limit for payments. */
   spendingLimit?: SpendingLimit | null;
 
@@ -696,6 +701,7 @@ function fixture({
     },
     sandbox: { describe: () => ({ capabilities: { graphical: Boolean(browser) } }) },
     browser,
+    artifacts,
     memory: {
       read: async (request: { scope: string; path?: string }) => {
         const documents =
@@ -6066,6 +6072,74 @@ describe("a click that completes a purchase on a website", () => {
     await f.run();
     expect(f.spending.payments).toEqual([expect.objectContaining({ amount: 11_300 })]);
   });
+});
+
+it("refuses a screenshot requested by another bot in Never ask mode", async () => {
+  const f = fixture({
+    name: "attach_file",
+    builtin: true,
+    trigger: "bot_message",
+    skipApprovals: true,
+    browser: new FakeBrowserProvider(),
+    artifacts: new LocalArtifactStore("unused"),
+  });
+  f.setCalls([{ args: { screenshot: true }, executionId: "call-1" }]);
+  await f.run();
+  expect(f.results).toEqual([{ error: expect.stringContaining("needs the owner's approval") }]);
+  expect(f.pauseRunForInput).not.toHaveBeenCalled();
+});
+
+it("asks before a steered screenshot even when rules allow attachments and observations", async () => {
+  const f = fixture({
+    name: "attach_file",
+    builtin: true,
+    browser: new FakeBrowserProvider(),
+    artifacts: new LocalArtifactStore("unused"),
+    rules: ["attach_file", "computer_observe"].map((matchValue) => ({
+      effect: "always_allow",
+      matchKind: "tool",
+      matchValue,
+    })),
+  });
+  f.claimedOutsideSteering(true);
+  f.setCalls([{ args: { screenshot: true }, executionId: "call-1" }]);
+  await f.run();
+  expect(f.pauseRunForInput).toHaveBeenCalledWith(
+    expect.objectContaining({
+      blocks: [
+        expect.objectContaining({
+          text: "Allow sharing a screenshot of the bot's full display in this chat?",
+        }),
+      ],
+    }),
+  );
+  expect(pausedActionIds(f)).toEqual(["allow", "deny"]);
+});
+
+it("refuses to attach a screenshot when a Space rule blocks observing the screen", async () => {
+  const f = fixture({
+    name: "attach_file",
+    builtin: true,
+    browser: new FakeBrowserProvider(),
+    artifacts: new LocalArtifactStore("unused"),
+    rules: [{ effect: "deny", matchKind: "tool", matchValue: "computer_observe" }],
+  });
+  f.setCalls([{ args: { screenshot: true }, executionId: "call-1" }]);
+  await f.run();
+  expect(f.results).toEqual([{ error: expect.stringContaining("blocked in this space") }]);
+});
+
+it("only offers one-time screenshot approval when the screen observation rule asks", async () => {
+  const f = fixture({
+    name: "attach_file",
+    builtin: true,
+    browser: new FakeBrowserProvider(),
+    artifacts: new LocalArtifactStore("unused"),
+    rules: [{ effect: "require_approval", matchKind: "tool", matchValue: "computer_observe" }],
+  });
+  f.setCalls([{ args: { screenshot: true }, executionId: "call-1" }]);
+  await f.run();
+  expect(pausedActionIds(f)).toEqual(["allow", "deny"]);
 });
 
 it("does not blame the webhook on cards every run shows", async () => {

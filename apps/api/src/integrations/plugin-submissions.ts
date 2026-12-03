@@ -3,6 +3,7 @@ import { ORPCError } from "@orpc/server";
 import type { TransactionalEmail } from "@rakazo/adapter-kit";
 import {
   fetchAnonymousGitHubRepo,
+  installsInPart,
   parsePluginSource,
   pluginDisplayName,
   previewPluginInstall,
@@ -486,7 +487,7 @@ export async function reviewPluginSubmission(
       );
     });
     for (const server of preview.mcpServers) await assertMcpRemoteEndpoint(server.endpoint, deps);
-    if (preview.skipped.some((part) => part.kind !== "unsupported_field")) {
+    if (installsInPart(preview)) {
       throw new ORPCError("BAD_REQUEST", { message: "This plugin would only install in part" });
     }
     if (!preview.skills.length && !preview.mcpServers.length) {

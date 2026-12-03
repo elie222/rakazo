@@ -52,11 +52,13 @@ import {
   acquireBootLease,
   answerComputerRequest,
   assertNotAnotherPersonsControl,
+  ComputerControlEndedError,
   clearGoneSandbox,
   computerScreenContext,
   computerStatus,
   expireStaleComputerControl,
   holdsComputerControl,
+  holdsExpectedComputerControl,
   keepComputerAwake,
   releaseComputerControl,
   renewComputerControl,
@@ -392,7 +394,7 @@ export function computerRoutes(ctx: RouterContext) {
         return { ok: true as const };
       }),
       takeover: authed.computer.takeover.handler(async ({ context, input }) =>
-        takeComputerControl(deps, context.actor, input.botId),
+        takeComputerControl(deps, context.actor, input.botId, input.existingLease),
       ),
       release: authed.computer.release.handler(async ({ context, input }) => {
         // Handing back also ends a teaching recording made under this control, saved as a draft.
@@ -716,14 +718,20 @@ export function computerRoutes(ctx: RouterContext) {
         }
         const computer = bot.computer;
         // Everyone in the Space can watch; only the person holding control can drive it.
-        const holder = !input.viewOnly && holdsComputerControl(computer, bot.id, context.actor);
+        const holder = holdsExpectedComputerControl(
+          computer,
+          bot.id,
+          context.actor,
+          input.controlLeaseId,
+        );
+        const interactive = holder && !input.viewOnly;
         const session = await deps.sandbox
           .connectScreen(
             await wakeableComputerRef(deps.prisma, computer),
             {
               view: "stream",
-              interactive: holder,
-              controlToken: holder ? (computer.controlLeaseId ?? undefined) : undefined,
+              interactive,
+              controlToken: interactive ? (computer.controlLeaseId ?? undefined) : undefined,
             },
             await computerScreenContext(deps.prisma, context.actor, computer.id, bot.id, "screen"),
           )
@@ -735,7 +743,7 @@ export function computerRoutes(ctx: RouterContext) {
           });
         if (!session?.url) return { url: null };
         if (!input.preview) scheduleComputerSleep(deps.jobs, bot.computer.id);
-        const viewUrl = withViewOnly(session.url, !holder);
+        const viewUrl = withViewOnly(session.url, !interactive);
         const url = addScreenProxyCapability(
           viewUrl,
           deps.env.screenProxySecret,
@@ -769,7 +777,7 @@ export function computerRoutes(ctx: RouterContext) {
           ...(session.singleUseSignIn
             ? {
                 singleUseSignIn: {
-                  screen: `${session.singleUseSignIn.screen}:${holder ? "control" : "view"}`,
+                  screen: `${session.singleUseSignIn.screen}:${interactive ? "control" : "view"}`,
                 },
               }
             : {}),
@@ -800,13 +808,21 @@ export function computerRoutes(ctx: RouterContext) {
       }),
       heartbeat: authed.computer.heartbeat.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
-        if (bot.computer && holdsComputerControl(bot.computer, bot.id, context.actor)) {
-          await renewComputerControl(
+        const computer = bot.computer;
+        const holder = holdsExpectedComputerControl(
+          computer,
+          bot.id,
+          context.actor,
+          input.controlLeaseId,
+        );
+        if (holder && computer?.controlLeaseId) {
+          const renewed = await renewComputerControl(
             deps,
-            bot.computer.id,
-            bot.computer.controlLeaseId!,
+            computer.id,
+            computer.controlLeaseId,
             controlLeaseExpiresAt(),
           );
+          if (!renewed && input.controlLeaseId) throw new ComputerControlEndedError();
         }
         if (bot.computer?.state === "running" && bot.computer.providerRef) {
           await deps.prisma.computer.updateMany({

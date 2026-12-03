@@ -9,6 +9,7 @@ import { sessionSources } from "./auth/session.ts";
 import { billingSources } from "./billing/billing.ts";
 import { referralSources } from "./billing/referral.ts";
 import { boardSources } from "./board/board.ts";
+import { agentImportSources } from "./bots/agent-import.ts";
 import { botModelSources } from "./bots/bot-model.ts";
 import { botSettingsSources } from "./bots/bot-settings.ts";
 import { newBotSources } from "./bots/new-bot.ts";
@@ -38,6 +39,7 @@ import { routineSources } from "./routines/routines.ts";
 import { accountSources } from "./settings/account.ts";
 import { approvalSources } from "./settings/approvals.ts";
 import { generalSources } from "./settings/general.ts";
+import { messagingSources } from "./settings/messaging.ts";
 import { settingsSources } from "./settings/settings.ts";
 import { voiceSources } from "./settings/voice.ts";
 import { spaceSources } from "./spaces/spaces.ts";
@@ -87,6 +89,7 @@ const sources: Sources = {
   ...searchSources,
   ...commandSources,
   ...newBotSources,
+  ...agentImportSources,
   ...groupSources,
   ...threadSources,
   ...mentionSources,
@@ -102,6 +105,7 @@ const sources: Sources = {
   ...mcpServerSources,
   ...pluginSources,
   ...settingsSources,
+  ...messagingSources,
   ...voiceSources,
   ...spaceSources,
   ...organizationSources,
