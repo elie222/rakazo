@@ -88,19 +88,19 @@ export function SandboxedHtmlViewer({
   useEffect(() => {
     if (previewScrollTop !== undefined) sendPreviewScroll(frame.current, previewScrollTop);
   }, [previewScrollTop]);
+  const [documentReady, setDocumentReady] = useState(0);
   const pageIndex = pageRequest?.index;
   const pageRequestCount = pageRequest?.request;
   useEffect(() => {
     if (pageIndex === undefined || pageRequestCount === undefined) return;
     frame.current?.contentWindow?.postMessage({ type: "rakazo-page:go-to", index: pageIndex }, "*");
-  }, [pageIndex, pageRequestCount]);
-  const [documentReady, setDocumentReady] = useState(0);
+  }, [pageIndex, pageRequestCount, documentReady]);
   useEffect(() => {
     if (railWidth === undefined || documentReady === 0) return;
     frame.current?.contentWindow?.postMessage({ type: "rakazo-page:rail", width: railWidth }, "*");
   }, [railWidth, documentReady]);
   useEventListener(
-    onFrameMessage || scrollable || railWidth !== undefined ? window : null,
+    onFrameMessage || scrollable || railWidth !== undefined || pageRequest ? window : null,
     "message",
     (event) => {
       // Only this viewer's own frame speaks for its document.

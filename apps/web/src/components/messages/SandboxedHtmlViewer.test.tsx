@@ -329,6 +329,40 @@ it("asks a paged document for the page picked, and again when it is picked again
   vi.restoreAllMocks();
 });
 
+it("asks again for a page picked before the document was listening", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(<SandboxedHtmlViewer title="Deck" html="<p>Slides</p>" />);
+  });
+  const frame = container.querySelector("iframe")!.contentWindow!;
+  const postMessage = vi.spyOn(frame, "postMessage").mockImplementation(() => {});
+  await act(async () => {
+    root.render(
+      <SandboxedHtmlViewer
+        title="Deck"
+        html="<p>Slides</p>"
+        pageRequest={{ index: 3, request: 1 }}
+      />,
+    );
+  });
+  postMessage.mockClear();
+
+  await act(async () => {
+    window.dispatchEvent(
+      new MessageEvent("message", { source: frame, data: { type: "rakazo-page:ready" } }),
+    );
+  });
+
+  expect(postMessage.mock.calls).toEqual([[{ type: "rakazo-page:go-to", index: 3 }, "*"]]);
+  await act(async () => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
 it("passes a page number up and a page request down, and nothing that is not a page number", () => {
   const script = new DOMParser()
     .parseFromString(shell, "text/html")

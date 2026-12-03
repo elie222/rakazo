@@ -34,6 +34,7 @@ export function SandboxedPages({
     let cancelled = false;
     setState({ status: "loading" });
     setPage(1);
+    setRequest(undefined);
     const labels = {
       thumbnails: t`Thumbnails`,
       resize: t`Resize thumbnails`,
