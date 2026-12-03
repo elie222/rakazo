@@ -172,6 +172,8 @@ type CredentialModelRef = {
   modelId?: string | null;
   enabledModelIds?: readonly string[] | null;
   modelSettings?: Readonly<Record<string, ModelSettings>>;
+  /** Catalog models this connection leaves out of model pickers. */
+  hiddenModelIds?: readonly string[];
   /** The enabled compatible models that read images, as the server runs them. */
   visionModelIds?: readonly string[];
   isDefault?: boolean;
@@ -372,7 +374,10 @@ export function connectedModelChoices(
           })
         : raw && !resolvedInCatalog
           ? [freeFormChoice(credential, resolved || raw)]
-          : catalogChoices(providerModels, credential.preserveModelOrder);
+          : catalogChoices(
+              providerModels.filter((entry) => !credential.hiddenModelIds?.includes(entry.id)),
+              credential.preserveModelOrder,
+            );
     choices.push(...next);
   }
   const unique = (choice: ConnectedModelChoice) => {

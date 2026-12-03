@@ -77,6 +77,7 @@ import {
   persistModelCredential,
   prepareAllowedThinkingLevels,
   prepareModelReconnectSettings,
+  saveConnectionHiddenModels,
   saveConnectionModelSettings,
   throwIfAborted,
 } from "../models/model-credentials.js";
@@ -669,6 +670,12 @@ export function modelsRoutes(ctx: RouterContext) {
           accountPreferencesChangesScope(context.actor.userId),
           "preferences",
         );
+        return { ok: true as const };
+      }),
+      saveHiddenModels: authed.models.saveHiddenModels.handler(async ({ context, input }) => {
+        await saveConnectionHiddenModels(deps, context.actor, input).catch((error: unknown) => {
+          throw secretStoreOutage(error);
+        });
         return { ok: true as const };
       }),
       rename: authed.models.rename.handler(async ({ context, input }) => {

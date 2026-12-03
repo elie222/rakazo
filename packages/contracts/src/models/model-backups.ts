@@ -164,7 +164,11 @@ export function connectedBackupOptions(
     for (const connection of owners)
       options.push(
         ...models
-          .filter((entry) => !entry.credentialIds || entry.credentialIds.includes(connection.id))
+          .filter(
+            (entry) =>
+              (!entry.credentialIds || entry.credentialIds.includes(connection.id)) &&
+              !connection.hiddenModelIds?.includes(entry.id),
+          )
           .map((entry) => option(entry, connection)),
       );
   }

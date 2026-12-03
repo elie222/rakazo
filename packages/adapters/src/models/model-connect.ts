@@ -200,7 +200,10 @@ export function buildModelConnectPlaintext(
   }
   const routing =
     vertexRoutingForConnect(input, inherited) ?? cloudflareRoutingForConnect(input, previous);
-  const models = previous?.models ? { models: previous.models } : {};
+  const models = {
+    ...(previous?.models ? { models: previous.models } : {}),
+    ...(previous?.hiddenModelIds ? { hiddenModelIds: previous.hiddenModelIds } : {}),
+  };
   if (apiKey) {
     if (apiKey.length < 8) throw new Error("API key must contain at least 8 characters");
     assertHeaderSafeApiKey(apiKey);
@@ -406,6 +409,7 @@ export function modelCredentialDto(
       ...(parsed.kind === "api_key" && parsed.region ? { region: parsed.region } : {}),
       ...(parsed.kind === "api_key" && parsed.zeroDataRetention ? { zeroDataRetention: true } : {}),
       ...(parsed.models ? { modelSettings: parsed.models } : {}),
+      ...(parsed.hiddenModelIds ? { hiddenModelIds: parsed.hiddenModelIds } : {}),
     };
   }
   const compatibleCredential = {

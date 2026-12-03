@@ -120,6 +120,13 @@ export const ModelSettingsSaveSchema = z.object({
 });
 export type ModelSettingsSave = z.infer<typeof ModelSettingsSaveSchema>;
 
+/** The models a connection leaves out of model pickers, replacing the saved list. */
+export const HiddenModelsSaveSchema = z.object({
+  credentialId: Id,
+  hiddenModelIds: z.array(z.string().trim().min(1).max(512)).max(MAX_MODEL_SETTINGS_PER_CONNECTION),
+});
+export type HiddenModelsSave = z.infer<typeof HiddenModelsSaveSchema>;
+
 /** Wire protocol selected for one OpenAI-compatible connection. */
 export const ModelApiProtocolSchema = z.enum([
   "chat-completions",
@@ -162,6 +169,8 @@ export const ModelCredentialSchema = z.object({
   visionModelIds: z.array(z.string()).optional(),
   /** Settings saved for individual models on this connection. */
   modelSettings: z.record(z.string(), ModelSettingsSchema).optional(),
+  /** Catalog models this connection leaves out of model pickers. */
+  hiddenModelIds: z.array(z.string()).optional(),
   /** What each compatible model does where its own settings say nothing. */
   modelDefaults: z.record(z.string(), ModelSettingsSchema).optional(),
   /** Stored secret kind. Absent when the secret could not be read. */

@@ -23,8 +23,8 @@ const CORRUPT_MODEL_SECRET_MESSAGE =
 
 export type StoredModelLimits = ModelContextLimits;
 
-/** Settings saved for individual models, keyed by model id. */
-type StoredModelSettings = { models?: Record<string, ModelSettings> };
+/** Settings saved for individual models, keyed by model id, and the models pickers leave out. */
+type StoredModelSettings = { models?: Record<string, ModelSettings>; hiddenModelIds?: string[] };
 
 function parsedModelSettings(value: unknown): StoredModelSettings {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
@@ -46,8 +46,15 @@ function parsedListedModels(value: unknown): Record<string, ListedModelDetails> 
   return listed;
 }
 
-function serializedModelSettings(secret: StoredModelSettings): StoredModelSettings {
-  return parsedModelSettings(secret.models);
+function storedModelSettings(value: {
+  models?: unknown;
+  hiddenModelIds?: unknown;
+}): StoredModelSettings {
+  const hiddenModelIds = parsedModelIds(value.hiddenModelIds);
+  return {
+    ...parsedModelSettings(value.models),
+    ...(hiddenModelIds?.length ? { hiddenModelIds } : {}),
+  };
 }
 
 /** Model settings a connection keeps when its sign-in is refreshed, retired or replaced. */
@@ -57,7 +64,7 @@ export function keptModelSettings(secret: StoredModelSecret | undefined): KeptMo
   if (!secret) return {};
   return {
     ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
-    ...serializedModelSettings(secret),
+    ...storedModelSettings(secret),
   };
 }
 
@@ -199,7 +206,7 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
       ...(maxImagesPerPrompt !== undefined ? { maxImagesPerPrompt } : {}),
       ...(listedModels ? { listedModels } : {}),
       ...modelLimits(parsed),
-      ...parsedModelSettings(parsed.models),
+      ...storedModelSettings(parsed),
     };
   }
   if (parsed.kind === "api_key") {
@@ -221,12 +228,12 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
       ...(projectId ? { projectId } : {}),
       ...(region ? { region } : {}),
       ...modelLimits(parsed),
-      ...parsedModelSettings(parsed.models),
+      ...storedModelSettings(parsed),
     };
   }
   if (parsed.kind === "oauth") {
     const maxTokens = parsedMaxTokens(parsed.maxTokens);
-    const models = parsedModelSettings(parsed.models);
+    const models = storedModelSettings(parsed);
     if (parsed.reconnectRequired === true) {
       return {
         kind: "oauth",
@@ -255,7 +262,7 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
 
 export function serializeModelSecret(secret: StoredModelSecret): string {
   if (secret.kind === "oauth") {
-    const models = serializedModelSettings(secret);
+    const models = storedModelSettings(secret);
     if (secret.reconnectRequired)
       return JSON.stringify({
         kind: "oauth",
@@ -263,7 +270,8 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
         ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
         ...models,
       });
-    if (secret.maxTokens === undefined && !models.models) return JSON.stringify(secret.credential);
+    if (secret.maxTokens === undefined && Object.keys(models).length === 0)
+      return JSON.stringify(secret.credential);
     return JSON.stringify({
       kind: "oauth",
       credential: secret.credential,
@@ -291,10 +299,10 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
         ? { maxImagesPerPrompt: secret.maxImagesPerPrompt }
         : {}),
       ...(secret.listedModels ? { listedModels: parsedListedModels(secret.listedModels) } : {}),
-      ...serializedModelSettings(secret),
+      ...storedModelSettings(secret),
     });
   }
-  const models = serializedModelSettings(secret);
+  const models = storedModelSettings(secret);
   if (
     secret.maxTokens === undefined &&
     secret.accountId === undefined &&
@@ -304,7 +312,7 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
     secret.zeroDataRetention === undefined &&
     secret.contextWindow === undefined &&
     secret.cacheCapabilities === undefined &&
-    !models.models
+    Object.keys(models).length === 0
   ) {
     return secret.key;
   }

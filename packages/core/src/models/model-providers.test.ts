@@ -172,6 +172,18 @@ describe("connected model choices", () => {
     ]);
   });
 
+  it("leaves a connection's hidden models out while another connection still offers them", () => {
+    const hidden = { provider: "deepseek", label: "DeepSeek", hiddenModelIds: ["deepseek-v4-pro"] };
+    expect(connectedModelChoices([hidden], deepseek).map((choice) => choice.modelId)).toEqual([
+      "deepseek-flash",
+    ]);
+    expect(
+      connectedModelChoices([hidden, { provider: "deepseek", label: "Work" }], deepseek).map(
+        (choice) => choice.modelId,
+      ),
+    ).toEqual(["deepseek-flash", "deepseek-v4-pro"]);
+  });
+
   it("carries whether a catalog model reads images, and leaves custom ids unknown", () => {
     const catalog = [
       { provider: "openrouter", id: "text-only", label: "Text Only", images: false },

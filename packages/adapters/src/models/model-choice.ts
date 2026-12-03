@@ -35,11 +35,21 @@ export async function connectedModelChoices(
     modelCredentialAuthKindsForSpace(deps.prisma, deps.secretStore, scope, deps.hostedProvider),
     listModelCredentials(deps, scope, { runnable: true }),
   ]);
+  // Listed while any of its provider's connections still shows it, as the pickers do.
+  const hiddenEverywhere = (entry: PiCatalogEntry) => {
+    const owners = credentials.filter(
+      (credential) => canonicalPiProviderId(credential.provider) === entry.provider,
+    );
+    return (
+      owners.length > 0 &&
+      owners.every((credential) => credential.hiddenModelIds?.includes(entry.id))
+    );
+  };
   const catalog = offeredCatalog(listAvailablePiCatalog(auth.byProvider, auth.byModel)).filter(
     (entry) => {
       if (entry.placeholder || !spaceCanRunCatalogModel(auth, entry)) return false;
       const kind = auth.byModel[entry.provider]?.[entry.id] ?? auth.byProvider[entry.provider];
-      return kind !== undefined && kind !== "disconnected";
+      return kind !== undefined && kind !== "disconnected" && !hiddenEverywhere(entry);
     },
   );
   const listed = new Set(catalog.map(choiceKey));

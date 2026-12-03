@@ -29,6 +29,7 @@ import {
 } from "@rakazo/adapters";
 import type {
   Actor,
+  HiddenModelsSave,
   ModelConnectInput,
   ModelSettingsSave,
   SettingsScope,
@@ -400,6 +401,33 @@ export async function saveConnectionModelSettings(
           message: "Too many models on this connection have their own settings",
         });
       return next;
+    },
+  );
+  if (!saved) throw new ORPCError("NOT_FOUND", { message: "Connection not found" });
+}
+
+export async function saveConnectionHiddenModels(
+  deps: RouterDeps,
+  actor: Actor,
+  input: HiddenModelsSave,
+) {
+  const credential = await deps.prisma.userModelCredential.findFirst({
+    where: { id: input.credentialId, userId: actor.userId },
+    select: { secretId: true },
+  });
+  if (!credential) throw new ORPCError("NOT_FOUND", { message: "Connection not found" });
+  const saved = await updateStoredModelSecret(
+    deps.prisma,
+    deps.secrets,
+    actor,
+    credential.secretId,
+    (secret) => {
+      // A compatible server lists only the models it enables, so it has nothing to hide.
+      if (secret.kind === "openai_compatible")
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Choose this server's enabled models instead",
+        });
+      return { ...secret, hiddenModelIds: [...new Set(input.hiddenModelIds)] };
     },
   );
   if (!saved) throw new ORPCError("NOT_FOUND", { message: "Connection not found" });

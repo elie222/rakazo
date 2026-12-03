@@ -287,6 +287,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["models/probeCatalog"],
       ["models/rename"],
       ["models/saveModelSettings"],
+      ["models/saveHiddenModels"],
       ["models/disconnectPreview"],
       ["models/disconnect"],
       ["models/deployment/get"],
