@@ -19,6 +19,7 @@ const SPACE_CHANGE_PROCEDURES: Record<string, readonly SpaceChangeKind[]> = {
   "threads.followUp": ["runs"],
   "skills.testRun": ["runs"],
   // Activity leaves out archived bots.
+  "bots.archive": ["runs", "routines"],
   "bots.restore": ["runs", "routines"],
   "bots.remove": ["runs", "routines"],
 };
