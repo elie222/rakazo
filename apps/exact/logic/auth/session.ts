@@ -17,7 +17,7 @@ import {
   rpc,
   serverBase,
 } from "../api/client.ts";
-import { forgetArtifacts } from "../artifacts/artifacts.ts";
+import { forgetArtifacts } from "../files/artifacts.ts";
 import { forgetInbox } from "../inbox/inbox.ts";
 import { forgetPictures } from "../thread/attachments.ts";
 import { forgetDrafts } from "../thread/drafts.ts";

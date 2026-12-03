@@ -23,8 +23,8 @@ use PagesScreen from "./src/pages/pages.contract"
 use PageScreen from "./src/pages/page-view.contract"
 use PageShareScreen from "./src/pages/page-share.contract"
 use PageReviewScreen, SharedPagesScreen from "./src/pages/page-review.contract"
-use ArtifactsScreen from "./src/artifacts/artifacts.contract"
-use ArtifactScreen from "./src/artifacts/artifact.contract"
+use ArtifactsScreen from "./src/files/artifacts.contract"
+use ArtifactScreen from "./src/files/artifact.contract"
 
 routes nav
   inbox "/"
