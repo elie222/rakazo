@@ -9,8 +9,9 @@ const describedTools = z.object({
 const describeResponse = z.object({
   isError: z.boolean().optional(),
   structuredContent: z.unknown().optional(),
-  content: z.array(z.object({ type: z.literal("text"), text: z.string() })).optional(),
+  content: z.unknown().optional(),
 });
+const textResult = z.tuple([z.object({ type: z.literal("text"), text: z.string() })]);
 const DESCRIBE_PATH_LIMIT = 20;
 
 export function executorApprovalFields(
@@ -65,11 +66,13 @@ export function executorApprovalFields(
   };
 }
 
-function parseTextResult(content: Array<{ text: string }> | undefined): unknown {
-  if (content?.length !== 1) return undefined;
+function parseTextResult(content: unknown): unknown {
+  const parsed = textResult.safeParse(content);
+  if (!parsed.success) return undefined;
   try {
-    return JSON.parse(content[0]!.text);
-  } catch {
+    return JSON.parse(parsed.data[0].text);
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
     return undefined;
   }
 }

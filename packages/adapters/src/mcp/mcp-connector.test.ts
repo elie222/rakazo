@@ -4417,6 +4417,21 @@ it("resolves a scoped batch against the MCP connection that advertises it", asyn
   }
 });
 
+it("uses structured action metadata alongside non-text MCP content", async () => {
+  const { connector, context, path, toolResult } = scopedMcpFixture();
+  try {
+    toolResult.mockReturnValueOnce({
+      structuredContent: { items: [{ path }], missing: [] },
+      content: [{ type: "image", data: "AA==", mimeType: "image/png" }],
+    });
+    const tools = await connector.discoverTools(context);
+    const scope = tools.find((tool) => tool.route?.toolName === "call")!.batch!.approvalScope!;
+    await expect(scope.resolve([path], context.signal)).resolves.toBeDefined();
+  } finally {
+    await connector.close();
+  }
+});
+
 it("checks the live wrapper assignment before reading scoped actions", async () => {
   const { connector, context, path, toolResult, findFirst } = scopedMcpFixture();
   try {
