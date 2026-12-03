@@ -33,7 +33,8 @@ const NO_PREFERENCES: Preferences = {
   labs: [],
 };
 
-const LAB_COPY: Record<LabFeature, { title: string; detail: string }> = {
+/** The labs this app has something to show for; it lists no other. */
+const LAB_COPY: Partial<Record<LabFeature, { title: string; detail: string }>> = {
   board: { title: "Board", detail: "A kanban board of tickets your bots can work on" },
 };
 
@@ -126,9 +127,10 @@ function preferencesOf(me: Me, deviceZone: string): Preferences {
     streamReplies: chat?.streamReplies === true,
     soundsOffered: chat?.notificationSounds !== undefined,
     sounds: chat?.notificationSounds === true,
-    labs: (me.labsAvailable ?? [])
-      .filter((key) => Object.hasOwn(LAB_COPY, key))
-      .map((key) => ({ key, ...LAB_COPY[key], on: (me.labs ?? []).includes(key) })),
+    labs: (me.labsAvailable ?? []).flatMap((key) => {
+      const copy = Object.hasOwn(LAB_COPY, key) ? LAB_COPY[key] : undefined;
+      return copy ? [{ key, ...copy, on: (me.labs ?? []).includes(key) }] : [];
+    }),
   };
 }
 
