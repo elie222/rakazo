@@ -197,7 +197,10 @@ export function useComposerActions({
   }, []);
   const addQuote = useCallback(
     (message: ThreadMessage, text: string) => {
-      const quotes = armedReply.current.quotes;
+      // Quotes armed in another chat cannot travel with this one.
+      const quotes = armedReply.current.quotes.filter(
+        (quote) => quote.message.threadId === message.threadId,
+      );
       if (quotes.some((quote) => quote.message.id === message.id && quote.text === text)) return;
       if (quotes.length >= MAX_REPLY_QUOTES) {
         setSendError(t`A reply can quote up to ${MAX_REPLY_QUOTES} passages.`);

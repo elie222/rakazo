@@ -591,6 +591,14 @@ it("sends a reply made only of quotes, each with its comment", async () => {
   expect(latest.replyTarget).toBeNull();
 });
 
+it("starts the quotes over when a passage comes from another chat", () => {
+  act(() => latest.addQuote(replyCandidate("m-1"), "first excerpt"));
+  act(() => latest.setQuoteComment(0, "why?"));
+  act(() => latest.addQuote({ ...replyCandidate("m-2"), threadId: "t-other" }, "elsewhere"));
+
+  expect(latest.replyQuotes.map((quote) => quote.message.id)).toEqual(["m-2"]);
+});
+
 it("shows a reply made only of quotes at once", () => {
   rpc.threads.send.mockReturnValue(deferred().promise);
   activeSnapshot = { threadId: "t-1", messages: [] } as unknown as ThreadSnapshot;
