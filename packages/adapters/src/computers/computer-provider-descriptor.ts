@@ -39,6 +39,9 @@ export interface SandboxProviderOptions {
   boxdOrg?: string;
   instaboxApiKey?: string;
   digitaloceanToken?: string;
+  groundboxApiKey?: string;
+  groundboxApiUrl?: string;
+  groundboxOAuthClientId?: string;
   kubernetesNamespace?: string;
   kubernetesRuntimeClassName?: string;
   kubernetesComputerImage?: string;

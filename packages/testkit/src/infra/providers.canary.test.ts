@@ -20,6 +20,7 @@ const liveE2b = Boolean(process.env.VERIFY_PROVIDERS && process.env.E2B_API_KEY)
 const liveBoat = Boolean(process.env.VERIFY_PROVIDERS && process.env.BOAT_API_KEY);
 const liveBoxd = Boolean(process.env.VERIFY_PROVIDERS && process.env.BOXD_API_KEY);
 const liveInstabox = Boolean(process.env.VERIFY_PROVIDERS && process.env.INSTABOX_API_KEY);
+const liveGroundbox = Boolean(process.env.VERIFY_PROVIDERS && process.env.GROUNDBOX_API_KEY);
 const liveCreateos = Boolean(process.env.VERIFY_PROVIDERS && process.env.CREATEOS_SANDBOX_API_KEY);
 const liveExe = Boolean(process.env.VERIFY_PROVIDERS && process.env.EXE_SANDBOX_KEY);
 const livePi = Boolean(process.env.VERIFY_PROVIDERS && process.env.OPENROUTER_API_KEY);
@@ -29,6 +30,7 @@ const describeE2b = liveE2b ? describe : describe.skip;
 const describeBoat = liveBoat ? describe : describe.skip;
 const describeBoxd = liveBoxd ? describe : describe.skip;
 const describeInstabox = liveInstabox ? describe : describe.skip;
+const describeGroundbox = liveGroundbox ? describe : describe.skip;
 const describeCreateos = liveCreateos ? describe : describe.skip;
 const describeExe = liveExe ? describe : describe.skip;
 const describePi = livePi ? describe : describe.skip;
@@ -218,6 +220,99 @@ describeInstabox("live instabox canary", () => {
     }
   }, 600_000);
 });
+
+describeGroundbox("live Groundbox canary", () => {
+  it("provisions a desktop, serves its screen through the tunnel, keeps a file and a running process across stop/resume, and destroys it", async () => {
+    const sandbox = await createSandboxProvider("groundbox", {
+      groundboxApiKey: process.env.GROUNDBOX_API_KEY,
+      groundboxApiUrl: process.env.GROUNDBOX_API_URL,
+    });
+    const ctx = {
+      operationId: "groundbox-canary",
+      traceId: "groundbox-canary",
+      spaceId: "groundbox-canary",
+      userId: "groundbox-canary",
+      signal: new AbortController().signal,
+    };
+    const run = async (argv: string[]) => {
+      let stdout = "";
+      for await (const event of sandbox.execute(computer, { argv }, ctx)) {
+        if (event.type === "stdout") stdout += event.data;
+        if (event.type === "exit") expect(event.code).toBe(0);
+      }
+      return stdout;
+    };
+    const request = { botId: "groundbox-canary", homePath: "/home/user/rakazo-home" };
+    let computer = await sandbox.provision(request, ctx);
+    try {
+      await sandbox.prepare(computer, ctx);
+      expect(await run(["echo", "groundbox-ok"])).toContain("groundbox-ok");
+      await sandbox.writeFile(
+        computer,
+        { path: "canary.txt", content: new TextEncoder().encode("preserved") },
+        ctx,
+      );
+      await run(["bash", "-c", "nohup sleep 600 >/dev/null 2>&1 & echo $! > canary.pid"]);
+      expect((await sandbox.observe(computer, ctx)).image.byteLength).toBeGreaterThan(0);
+      const screen = await sandbox.connectScreen(computer, { view: "stream" }, ctx);
+      expect(screen.tunnel).toMatch(/^wss:\/\/.+\/sandboxes\/[^/]+\/tcp\/\d+$/);
+      // The screen's web server answers through the tunnel, as the web server's screen proxy reaches it.
+      expect(await firstLineThroughTunnel(screen.tunnel!, screen.headers!, screen.url!)).toMatch(
+        /^HTTP\/1\.[01] 200/,
+      );
+
+      await sandbox.stop(computer, ctx);
+      expect(await sandbox.isRunning?.(computer, ctx)).toBe(false);
+      computer = await sandbox.provision(
+        { ...request, providerRef: computer.providerRef, providerKind: computer.kind },
+        ctx,
+      );
+      expect(computer).toMatchObject({ fresh: false });
+      await sandbox.prepare(computer, ctx);
+      expect(new TextDecoder().decode(await sandbox.readFile(computer, "canary.txt", ctx))).toBe(
+        "preserved",
+      );
+      // A pause keeps memory, so the process is still running after the resume.
+      expect(await run(["bash", "-c", "kill -0 $(cat canary.pid) && echo alive"])).toContain(
+        "alive",
+      );
+    } finally {
+      await sandbox.destroy(computer, ctx);
+    }
+  }, 900_000);
+});
+
+/** Sends one HTTP request for `url`'s path through a TCP tunnel and returns the status line. */
+function firstLineThroughTunnel(tunnel: string, headers: Record<string, string>, url: string) {
+  const { pathname } = new URL(url);
+  // Node's WebSocket takes headers on the upgrade request, as the screen proxy's does.
+  const socket = new (
+    WebSocket as unknown as new (
+      url: string,
+      init: { headers: Record<string, string> },
+    ) => WebSocket
+  )(tunnel, { headers });
+  socket.binaryType = "arraybuffer";
+  return new Promise<string>((resolve, reject) => {
+    let received = "";
+    socket.addEventListener("open", () =>
+      socket.send(
+        new TextEncoder().encode(
+          `GET ${pathname} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n`,
+        ),
+      ),
+    );
+    socket.addEventListener("message", (event) => {
+      received += new TextDecoder().decode(event.data as ArrayBuffer);
+      const end = received.indexOf("\r\n");
+      if (end < 0) return;
+      resolve(received.slice(0, end));
+      socket.close();
+    });
+    socket.addEventListener("close", () => reject(new Error("tunnel closed before a response")));
+    socket.addEventListener("error", () => reject(new Error("tunnel failed")));
+  });
+}
 
 describeExe("live exe.dev canary", () => {
   it("provisions a VM, runs as the image user, serves its screen through the proxy, and deletes the VM on stop", async () => {

@@ -61,6 +61,7 @@ const SANDBOX_PROVIDERS = [
   "Daytona",
   "DigitalOcean",
   "E2B",
+  "Groundbox",
   "InstaBox",
   "Novita",
   "Railway",

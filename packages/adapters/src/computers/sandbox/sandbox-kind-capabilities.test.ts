@@ -40,6 +40,7 @@ const EXPECTED: Record<KnownSandboxKind, Row> = {
   instabox: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, undefined, true],
   railway: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
   digitalocean: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
+  groundbox: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, undefined, true],
   kubernetes: [true, true, false, false, DEFAULT_SCREEN, "optional", true, false],
   incus: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
   exe: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],

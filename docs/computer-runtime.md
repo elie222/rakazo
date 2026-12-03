@@ -112,6 +112,10 @@ The Daytona adapter uses `@daytona/sdk` for lifecycle, commands, and files. It c
 
 The DigitalOcean adapter calls the Harness Runtime REST API directly; there is no SDK. Each computer is a sandbox on DigitalOcean's stock Ubuntu image, created from one environment config per size, with DigitalOcean's idle pause off so Rakazo's idle timer decides when it pauses. Commands and file transfers stream over the sandbox's command endpoint and run for at most 15 minutes. DigitalOcean gives a sandbox's ports no public address, so each screen capability seals a `wss:` port tunnel and its token, and the web server's screen proxy carries the screen through that tunnel instead of dialing the computer.
 
+## Groundbox backend
+
+The Groundbox adapter calls Groundbox's REST API directly; there is no SDK. Each computer is a sandbox on Groundbox's stock Ubuntu image at the plan's size, labeled with its bot, with no idle pause so Rakazo's idle timer decides when it pauses. Commands run through the sandbox's exec endpoint for at most an hour, and Groundbox kills a command whose request is dropped, so an aborted run stops its command. Files move through the sandbox's file endpoint, a file over 32 MiB in parts. Groundbox gives a sandbox's ports no public address, so each screen capability seals a `wss:` TCP tunnel and the key, and the web server's screen proxy carries the screen through that tunnel instead of dialing the computer.
+
 ## Boat backend
 
 The Boat adapter uses Boat's official TypeScript SDK for lifecycle, command, and file operations. It creates and resumes sandboxes with `noEnv: true`, as required when a third party supplies the API key, and keeps a two-hour TTL refreshed while the computer is active. The shared runtime creates each bot's display and noVNC transports, exposed through protected Boat port hosting. Rakazo's encrypted screen capability proxy binds the view/control policy and keeps the provider credentials out of browser-visible URLs. Observations and actions target the assigned bot display.

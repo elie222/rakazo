@@ -17,6 +17,7 @@ import { emulatedDockerSupervisor } from "../../providers/computer/docker/docker
 import { E2BSandboxProvider } from "../../providers/computer/e2b/e2b-sandbox.js";
 import { emulatedExe } from "../../providers/computer/exe/exe-sandbox.test-support.js";
 import { FakeSandboxProvider } from "../../providers/computer/fake/fake-sandbox.js";
+import { emulatedGroundbox } from "../../providers/computer/groundbox/groundbox-sandbox.test-support.js";
 import { emulatedIncus } from "../../providers/computer/incus/incus-sandbox.test-support.js";
 import { emulatedInstabox } from "../../providers/computer/instabox/instabox-sandbox.test-support.js";
 import { emulatedKubernetes } from "../../providers/computer/kubernetes/kubernetes-sandbox.test-support.js";
@@ -117,6 +118,7 @@ const fixtures: Record<KnownSandboxKind, SandboxConformanceFixture> = {
     workspace: true,
     unsetEnv: true,
   },
+  groundbox: { provider: () => emulatedGroundbox().provider, workspace: true, unsetEnv: true },
   "local-vm": { provider: () => fakeCli().provider, workspace: false, unsetEnv: false },
 };
 
