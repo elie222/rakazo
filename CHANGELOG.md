@@ -33,12 +33,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Simplified and Traditional Chinese translations are more consistent and natural.
 - A bot that asks a teammate for help gets the result once, in the teammate's reply, and puts recurring work in a teammate's area on that teammate.
 - The desktop app uses less memory: it loads error reporting only when there is an error to send.
+- Settings screens share one set of headings, lists and switches, and a failed save shows a toast.
 
 ### Fixed
 
 - Picking "Rakazo credits" during onboarding with no credits on the account opens the plan choice instead of reloading the same step.
 - A bot can start background helpers after you answer its greeting card.
 - A local-vm computer starts when its home directory is mode 0700.
+- A run whose originating conversation no longer authorizes the task says so instead of showing a generic error.
 
 ## [0.19.0] - 2026-12-03
 
