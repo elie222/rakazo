@@ -223,9 +223,13 @@ export async function readRemoteMcpResource(
   options: RemoteMcpOptions,
   uri: string,
 ): Promise<{ contents?: unknown }> {
-  return withScopedMcpClient(options, (client, signal) =>
+  return withScopedMcpClient(
+    options,
     // The call already answered; its app gets a shorter wait than a call.
-    client.readResource({ uri }, { signal, timeout: MCP_APP_READ_TIMEOUT_MS }),
+    (client, signal) => client.readResource({ uri }, { signal, timeout: MCP_APP_READ_TIMEOUT_MS }),
+    MCP_TIMEOUT_MS,
+    // Not a tool request, so it carries the session id in either mode.
+    { sendsSessionId: true },
   );
 }
 
@@ -270,12 +274,14 @@ function withScopedMcpClient<T>(
   options: RemoteMcpOptions,
   run: McpRun<T>,
   deadlineMs: number | null = MCP_TIMEOUT_MS,
+  request: { sendsSessionId?: boolean } = {},
 ): Promise<T> {
   if (options.sessionPool && options.sessionScope !== undefined) {
     return options.sessionPool.withSession(
       options as RemoteMcpOptions & { sessionScope: string },
       run,
       deadlineMs,
+      request,
     );
   }
   return withRemoteMcpClient(options, run, deadlineMs);
@@ -356,8 +362,8 @@ type ScopedMcpSession = {
   lastUsedAt: number;
   inFlight: number;
   closed: boolean;
-  /** False in request mode, where no call carries a session id a server could expire. */
-  sendsSessionId: () => boolean;
+  /** False in request mode, where tool requests carry no session id a server could expire. */
+  sendsToolSessionId: () => boolean;
   /** The client's own transport closed, unlike a server's JSON-RPC error response. */
   connectionClosed: boolean;
   /** The run this session belongs to, matched by `endRun`. */
@@ -389,6 +395,7 @@ export class RemoteMcpSessionCache {
     options: RemoteMcpOptions & { sessionScope: string },
     run: McpRun<T>,
     deadlineMs: number | null = MCP_TIMEOUT_MS,
+    request: { sendsSessionId?: boolean } = {},
   ): Promise<T> {
     const key = remoteMcpSessionKey(options);
     for (let attempt = 0; ; attempt += 1) {
@@ -411,7 +418,8 @@ export class RemoteMcpSessionCache {
         // fresh session can replay it once without doubling a write. Closing the
         // dead session (a bounded DELETE, then teardown) must not delay the
         // replay or the error, so it runs in the background.
-        if (attempt === 0 && session.sendsSessionId() && isMcpSessionGoneError(error)) {
+        const hadSession = request.sendsSessionId === true || session.sendsToolSessionId();
+        if (attempt === 0 && hadSession && isMcpSessionGoneError(error)) {
           void this.drop(session);
           continue;
         }
@@ -509,7 +517,7 @@ export class RemoteMcpSessionCache {
     const { client, safeFetch, elicitation, connection } = await remoteMcpConnection(options, true);
     const { transport, discover } = connection;
     const session: ScopedMcpSession = {
-      sendsSessionId: () => !connection.requestMode,
+      sendsToolSessionId: () => !connection.requestMode,
       elicitation,
       key,
       client,

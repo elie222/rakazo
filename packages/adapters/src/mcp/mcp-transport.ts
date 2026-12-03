@@ -410,7 +410,7 @@ export class McpSession {
     this.client = this.newClient();
   }
 
-  /** Whether calls use request mode, which sends no session id for a server to expire. */
+  /** Whether tool requests use request mode, which sends no session id for a server to expire. */
   get requestMode(): boolean {
     return this.http?.requestMode === true;
   }

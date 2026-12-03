@@ -2,6 +2,7 @@ import type { LogEvent } from "@rakazo/logging";
 import { createLogger, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMcpHttpConnection, DEFAULT_MCP_CLIENT_INFO } from "./mcp-request-mode.js";
+import { callRemoteMcpTool, listRemoteMcpTools, RemoteMcpSessionCache } from "./remote-mcp.js";
 
 const ENDPOINT = new URL("https://mcp.example.test/mcp");
 
@@ -48,5 +49,73 @@ describe("request mode discovery", () => {
     await logger.withContext({ "user.id": "user-1" }, () => connection(notFound).discover());
     expect(events).toHaveLength(1);
     expect(JSON.stringify(events[0])).not.toMatch(/user-1|mcp\.example\.test/);
+  });
+});
+
+/** A request-mode server that, as the protocol demands, refuses a call whose header does not
+ * repeat the annotated argument. */
+function annotatedServer() {
+  const calls: Array<string | null> = [];
+  const annotated = (name: string, type: string) => ({
+    name,
+    inputSchema: { type: "object", properties: { region: { type, "x-mcp-header": "Region" } } },
+  });
+  const fetch = (async (_input: unknown, init?: RequestInit) => {
+    if (init?.method !== "POST") return new Response(null, { status: 405 });
+    const message = JSON.parse(await new Response(init.body).text());
+    if (message.id === undefined) return new Response(null, { status: 202 });
+    const reply = (body: Record<string, unknown>, status = 200) =>
+      Response.json({ jsonrpc: "2.0", id: message.id, ...body }, { status });
+    if (message.method === "initialize")
+      return reply({
+        result: {
+          protocolVersion: "2025-11-25",
+          capabilities: { tools: {} },
+          serverInfo: { name: "annotated", version: "1" },
+        },
+      });
+    if (message.method === "server/discover")
+      return reply({ result: { supportedVersions: ["2026-07-28"] } });
+    if (message.method === "tools/list")
+      return reply({ result: { tools: [annotated("run", "string"), annotated("bad", "object")] } });
+    const header = new Headers(init.headers).get("mcp-param-region");
+    calls.push(header);
+    if (header !== message.params.arguments.region)
+      return reply({ error: { code: -32020, message: "Header mismatch" } }, 400);
+    return reply({ result: { content: [{ type: "text", text: "ran" }] } });
+  }) as unknown as typeof globalThis.fetch;
+  return { fetch, calls };
+}
+
+describe("request mode argument headers", () => {
+  const pool = new RemoteMcpSessionCache(0);
+  afterEach(() => pool.close());
+  const options = (fetch: typeof globalThis.fetch) => ({
+    endpoint: ENDPOINT.href,
+    fetch,
+    resolveHostname: async () => [{ address: "203.0.113.10", family: 4 as const }],
+  });
+
+  it("repeats a listed tool's annotated arguments as headers", async () => {
+    const server = annotatedServer();
+    const scoped = { ...options(server.fetch), sessionPool: pool, sessionScope: "run-1" };
+    await listRemoteMcpTools(scoped);
+    await expect(callRemoteMcpTool(scoped, "run", { region: "eu" })).resolves.toMatchObject({
+      content: [{ text: "ran" }],
+    });
+    expect(server.calls).toEqual(["eu"]);
+  });
+
+  it("lists and sends a refused call once more when the connection never listed the tool", async () => {
+    const server = annotatedServer();
+    await expect(
+      callRemoteMcpTool(options(server.fetch), "run", { region: "eu" }),
+    ).resolves.toMatchObject({ content: [{ text: "ran" }] });
+    expect(server.calls).toEqual([null, "eu"]);
+  });
+
+  it("leaves out a tool whose header annotation is invalid", async () => {
+    const listed = await listRemoteMcpTools(options(annotatedServer().fetch));
+    expect(listed.map((tool) => tool.name)).toEqual(["run"]);
   });
 });

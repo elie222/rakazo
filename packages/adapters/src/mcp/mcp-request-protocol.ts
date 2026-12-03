@@ -47,16 +47,20 @@ export function mcpRequestDecoration(
   return { headers, meta: capabilities || request ? meta : undefined };
 }
 
-export async function readMcpProtocolResponse(response: Response, signal: AbortSignal) {
+export async function readMcpProtocolResponse(
+  response: Response,
+  signal: AbortSignal,
+  maxBytes = MAX_RESPONSE_BYTES,
+) {
   if (
     !response.body ||
     !response.headers.get("content-type")?.toLowerCase().startsWith("text/event-stream")
   ) {
-    return readBoundedJsonResponse<unknown>(response, MAX_RESPONSE_BYTES, signal);
+    return readBoundedJsonResponse<unknown>(response, maxBytes, signal);
   }
   const reader = response.body
     .pipeThrough(new TextDecoderStream())
-    .pipeThrough(new EventSourceParserStream({ maxBufferSize: MAX_RESPONSE_BYTES }))
+    .pipeThrough(new EventSourceParserStream({ maxBufferSize: maxBytes }))
     .getReader();
   let size = 0;
   try {
@@ -64,7 +68,7 @@ export async function readMcpProtocolResponse(response: Response, signal: AbortS
       const frame = await withAbort(reader.read(), signal);
       if (frame.done) return null;
       size += Buffer.byteLength(frame.value.data);
-      if (size > MAX_RESPONSE_BYTES) throw new ResponseBodyTooLargeError(MAX_RESPONSE_BYTES);
+      if (size > maxBytes) throw new ResponseBodyTooLargeError(maxBytes);
       if (!frame.value.data) continue;
       const value: unknown = JSON.parse(frame.value.data);
       if (mcpProtocolReply.safeParse(value).data?.id === MCP_REQUEST_ID) return value;
