@@ -44,6 +44,7 @@ import type {
 } from "@rakazo/db";
 import {
   accountDeactivated,
+  accountPreferencesChangesScope,
   createThreadMessage,
   crossSpaceCommunicationAllowed,
   normalizeMessagingLinkCode,
@@ -83,7 +84,7 @@ import type { MessagingReceipts } from "./messaging-receipts.js";
 
 export interface MessagingInboundDeps {
   prisma: PrismaClient;
-  events: Pick<ThreadEvents, "sendUserMessage" | "notify">;
+  events: Pick<ThreadEvents, "sendUserMessage" | "notify" | "publishSpaceChange">;
   /**
    * The job queue, also asked whether a sender's backup jobs are still settling earlier messages,
    * and told when one settles so the jobs waiting for it are due.
@@ -1124,7 +1125,13 @@ async function tryRedeemLinkCode(
     },
   );
   if (!redeemed) return false;
-  await deps.delivery.send([{ identityId: redeemed.identityId }]);
+  await Promise.all([
+    deps.delivery.send([{ identityId: redeemed.identityId }]),
+    deps.events.publishSpaceChange?.(
+      accountPreferencesChangesScope(redeemed.userId),
+      "preferences",
+    ),
+  ]);
   return true;
 }
 

@@ -12,6 +12,14 @@ import {
 } from "@rakazo/db";
 import type { RouterContext } from "./context.js";
 
+function ownedMessagingBots(userId: string) {
+  return {
+    userId,
+    archivedAt: null,
+    space: { memberships: { some: { userId } } },
+  };
+}
+
 export function messagingRoutes(ctx: RouterContext) {
   const { deps, authed } = ctx;
   return {
@@ -47,13 +55,27 @@ export function messagingRoutes(ctx: RouterContext) {
           return { ok: true as const };
         }),
       },
-      status: authed.messaging.status.handler(async ({ context }) => {
+      status: authed.messaging.status.handler(async ({ context, input }) => {
+        const userId = context.actor.userId;
         const identities = await acrossChatIdentities(() =>
           deps.prisma.messagingIdentity.findMany({
-            where: { userId: context.actor.userId },
+            where: { userId },
             orderBy: { createdAt: "asc" },
           }),
         );
+        const linkableBots = input?.includeLinkableBots
+          ? await runAsSystem("list a person's bots eligible for messaging links", async () => {
+              const bots = await deps.prisma.bot.findMany({
+                where: {
+                  ...ownedMessagingBots(userId),
+                  id: { notIn: identities.map((identity) => identity.botId) },
+                },
+                select: { id: true, name: true, space: { select: { name: true } } },
+                orderBy: [{ name: "asc" }, { id: "asc" }],
+              });
+              return bots.map(({ id, name, space }) => ({ id, name, spaceName: space.name }));
+            })
+          : undefined;
         return {
           enabled: deps.messaging?.enabled ?? false,
           providers: deps.messaging?.providers ?? [],
@@ -65,6 +87,7 @@ export function messagingRoutes(ctx: RouterContext) {
           identities: await Promise.all(
             identities.map((identity) => messagingIdentityDto(deps.prisma, identity)),
           ),
+          ...(linkableBots && { linkableBots }),
         };
       }),
       link: {
@@ -74,9 +97,7 @@ export function messagingRoutes(ctx: RouterContext) {
             deps.prisma.bot.findFirst({
               where: {
                 id: input.botId,
-                userId: context.actor.userId,
-                archivedAt: null,
-                space: { memberships: { some: { userId: context.actor.userId } } },
+                ...ownedMessagingBots(context.actor.userId),
               },
               select: { id: true, spaceId: true },
             }),

@@ -3,8 +3,7 @@ answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth
 answer fetch "https://rakazo.test/api/auth/sign-in/email" with 200 {"token":"fixture-token.signature"}
 answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1"}}
 answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{"id":"s1","name":"Personal","bots":[],"groups":[]},"spaces":[{"id":"s1","name":"Personal","bots":[],"groups":[]}]}}
-answer fetch "https://rakazo.test/rpc/bots/list" with 200 {"json":[{"id":"b1","name":"Research"},{"id":"b2","name":"Planning"}]}
-answer fetch "https://rakazo.test/rpc/messaging/status" with 200 {"json":{"enabled":true,"providers":["whatsapp"],"addresses":{"whatsapp":"Example messaging line"},"openSignup":false,"identities":[]}}
+answer fetch "https://rakazo.test/rpc/messaging/status" with 200 {"json":{"enabled":true,"providers":["whatsapp"],"addresses":{"whatsapp":"Example messaging line"},"openSignup":false,"identities":[],"linkableBots":[{"id":"b1","name":"Research","spaceName":"Personal"},{"id":"b2","name":"Planning","spaceName":"Work"}]}}
 answer fetch "https://rakazo.test/rpc/messaging/installations/list" with 200 {"json":{"available":false,"installations":[]}}
 answer fetch "https://rakazo.test/rpc/messaging/channels/list" with 200 {"json":[]}
 answer fetch "https://rakazo.test/rpc/messaging/connections/list" with 200 {"json":[]}
@@ -22,7 +21,7 @@ test "A person can choose a bot and get a messaging link code"
   expect text "settings-title" == "Messaging apps"
   tap "messaging-link-whatsapp"
   clock settle
-  type "messaging-bot-picker" "b1"
+  type "messaging-bot-picker" "Planning · Work"
   clock data
   expect text "messaging-code" == "LINK-SAMPLE"
 

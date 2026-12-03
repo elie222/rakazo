@@ -35,6 +35,8 @@ export const MessagingStatusSchema = z.object({
   openSignup: z.boolean(),
   /** The caller's linked chat apps, one entry per (provider, address). */
   identities: z.array(MessagingLinkedIdentitySchema),
+  /** The caller's unlinked bots across their Spaces, when requested. */
+  linkableBots: z.array(z.object({ id: Id, name: z.string(), spaceName: z.string() })).optional(),
 });
 export type MessagingStatus = z.infer<typeof MessagingStatusSchema>;
 

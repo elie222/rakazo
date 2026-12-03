@@ -16,12 +16,11 @@ export const messagingSources: Pick<
 > = {
   messagingOverview: async ([spaceId], store): Promise<Overview> => {
     const options = { space: spaceId || undefined };
-    const [status, saved, channels, connections, bots] = await Promise.all([
-      rpc(store, "messaging/status", undefined, options),
+    const [status, saved, channels, connections] = await Promise.all([
+      rpc(store, "messaging/status", { includeLinkableBots: true }, options),
       rpc(store, "messaging/installations/list", undefined, options),
       rpc(store, "messaging/channels/list", undefined, options),
       rpc(store, "messaging/connections/list", undefined, options),
-      rpc(store, "bots/list", {}, options),
     ]);
     const providers = status.enabled ? status.providers : [];
     const { installable, installProviders, linkProviders, otherIdentities } = messagingChatApps({
@@ -32,10 +31,19 @@ export const messagingSources: Pick<
     });
     const { invites, connectionRequests } = messagingRequests({ status, channels, connections });
     const claimedBots = new Set(status.identities.map((identity) => identity.botId));
+    const bots =
+      status.linkableBots ??
+      (await rpc(store, "spaces/list", {}, options)).spaces.flatMap((space) =>
+        space.bots.map((bot) => ({ id: bot.id, name: bot.name, spaceName: space.name })),
+      );
+    const showSpaces = new Set(bots.map((bot) => bot.spaceName)).size > 1;
     const names = new Map(bots.map((bot) => [bot.id, bot.name]));
     const optionsForLink = bots
       .filter((bot) => !claimedBots.has(bot.id))
-      .map((bot) => ({ id: bot.id, name: bot.name }));
+      .map((bot) => ({
+        id: bot.id,
+        name: showSpaces ? `${bot.name} · ${bot.spaceName}` : bot.name,
+      }));
     const apps = [
       ...new Set([
         ...installProviders,
@@ -46,6 +54,7 @@ export const messagingSources: Pick<
     return {
       loaded: true,
       bots: optionsForLink,
+      linkedBots: [...claimedBots],
       apps: apps.map((provider) => {
         const installations = saved.installations.filter((row) => row.provider === provider);
         return {
@@ -122,7 +131,7 @@ export const messagingSources: Pick<
       expiresAt = Date.parse(issued.expiresAt) || 0;
       shared = issued.shared === true;
     });
-    return { spaceId, rowId, code, expiresAt, shared, error };
+    return { spaceId, rowId, botId, code, expiresAt, shared, error };
   },
   startMessagingInstall: async ([spaceId], store) => {
     let url = "";

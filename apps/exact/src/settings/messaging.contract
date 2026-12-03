@@ -34,6 +34,7 @@ shape MessagingItem
 shape MessagingOverview
   loaded: bool
   bots: MessagingBot[]
+  linkedBots: string[]
   apps: MessagingApp[]
   requests: MessagingRequest[]
   groups: MessagingItem[]
@@ -42,6 +43,7 @@ shape MessagingOverview
 shape MessagingCode
   spaceId: string
   rowId: string
+  botId: string
   code: string
   expiresAt: number
   shared: bool
@@ -69,9 +71,10 @@ component MessagingPane
   state removeId = ""
   state removeKind = ""
   state removeTitle = ""
-  derive code = match issued { case some(r) => r, case none => MessagingCode(spaceId="", rowId="", code="", expiresAt=0, shared=false, error="") }
+  derive code = match issued { case some(r) => r, case none => MessagingCode(spaceId="", rowId="", botId="", code="", expiresAt=0, shared=false, error="") }
   derive codeReady = not pending(issued) and linkRow != "" and code.spaceId == spaceId and code.rowId == linkRow and code.code != ""
-  derive codeShown = codeReady and code.expiresAt > time.epochAtZero + performanceNow()
+  derive redeemed = code.code != "" and overview.linkedBots.includes(code.botId)
+  derive codeShown = codeReady and not redeemed and code.expiresAt > time.epochAtZero + performanceNow()
   derive busy = pending(issued) or pending(installed) or pending(changed)
   derive problem = match changed { case some(r) => r.error, case none => "" }
   derive installProblem = match installed { case some(r) => r.error, case none => "" }
@@ -82,6 +85,8 @@ component MessagingPane
     after(1, returned)
   task expireCode when codeReady key=`${code.rowId}:${code.expiresAt}`
     after(600000, clearLink)
+  task closeRedeemedCode when redeemed key=code.expiresAt
+    change(clearRedeemedLink)
   action away
     lostFocus = true
   action returned
@@ -91,6 +96,9 @@ component MessagingPane
     refresh overview
   action clearLink
     linkRow = ""
+  action clearRedeemedLink
+    if codeReady
+      clearLink()
   action beginLink(rowId: string, title: string, to: string)
     if not busy
       linkRow = rowId
