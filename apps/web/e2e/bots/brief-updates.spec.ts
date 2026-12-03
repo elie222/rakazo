@@ -17,12 +17,15 @@ test("the brief updates lab adds a per-bot switch that saves", async ({ page }, 
   const settings = await openUserSettings(page, "labs");
   await settings.getByTestId("lab-brief_updates-toggle").click();
   await expect(settings.getByTestId("lab-brief_updates-toggle")).toBeChecked();
+  await expect(settings.getByTestId("lab-brief_updates-toggle")).toBeEnabled();
   await settings.getByRole("button", { name: "Close user settings" }).click();
   await expect(settings).toBeHidden();
 
   await openBotSettings(page);
   await briefUpdates.click();
   await expect(briefUpdates).toBeChecked();
+  // The switch stays disabled until the save lands, so the reload below reads it.
+  await expect(briefUpdates).toBeEnabled();
   await captureScreenshot(page, testInfo, "bot-settings-brief-updates");
   await page.reload();
   await openBotSettings(page);
