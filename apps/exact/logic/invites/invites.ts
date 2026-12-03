@@ -49,7 +49,8 @@ export function invitePath(text: string): string {
   }
   const [kind, value = "", ...rest] = url.pathname.split("/").filter(Boolean);
   if (rest.length > 0) return "";
-  if ((kind === "invite" || kind === "join") && value) return `/${kind}/${encodeURIComponent(value)}`;
+  if ((kind === "invite" || kind === "join") && value)
+    return `/${kind}/${encodeURIComponent(value)}`;
   if (kind === "redeem") return value ? `/redeem/${encodeURIComponent(value)}` : "/redeem";
   return "";
 }

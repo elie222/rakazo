@@ -286,7 +286,10 @@ export const sessionSources: Pick<
         {
           base,
           token: null,
-          headers: { "x-skip-oauth-proxy": "true", [SIGNUP_SURFACE_HEADER]: signupSurface(platform) },
+          headers: {
+            "x-skip-oauth-proxy": "true",
+            [SIGNUP_SURFACE_HEADER]: signupSurface(platform),
+          },
         },
       );
       const authorization = parsedUrl(body.url ?? "");
