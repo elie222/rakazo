@@ -43,11 +43,16 @@ export function assertModelProviderAllowed(provider: string) {
 export function carriedBotModelPin(source: {
   modelProvider?: string | null;
   modelId?: string | null;
+  modelCredentialId?: string | null;
   thinkingLevel?: string | null;
 }) {
   const pin =
     source.modelProvider && modelProviderAllowed(modelProviderAllowlist(), source.modelProvider)
-      ? { modelProvider: source.modelProvider, modelId: source.modelId }
+      ? {
+          modelProvider: source.modelProvider,
+          modelId: source.modelId,
+          ...(source.modelCredentialId ? { modelCredentialId: source.modelCredentialId } : {}),
+        }
       : {};
   return { ...pin, thinkingLevel: source.thinkingLevel };
 }

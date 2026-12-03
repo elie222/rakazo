@@ -471,6 +471,7 @@ export function createRepos(
         spawnKey?: string;
         modelProvider?: string | null;
         modelId?: string | null;
+        modelCredentialId?: string | null;
         thinkingLevel?: string | null;
         disabledBuiltinTools?: string[];
         initialMessage?: {
@@ -487,6 +488,7 @@ export function createRepos(
       const spawnKey = input.spawnKey ?? input.id;
       let modelProvider = input.modelProvider ?? null;
       let modelId = input.modelId ?? null;
+      let modelCredentialId = modelId ? (input.modelCredentialId ?? null) : null;
       let thinkingLevel = input.thinkingLevel ?? null;
       let disabledBuiltinTools = input.disabledBuiltinTools ?? [];
       if (input.parentBotId) {
@@ -500,6 +502,7 @@ export function createRepos(
         if (!modelId) {
           modelProvider = parent.modelProvider ?? null;
           modelId = parent.modelId ?? null;
+          modelCredentialId = parent.modelCredentialId ?? null;
         }
         if (thinkingLevel == null) thinkingLevel = parent.thinkingLevel ?? null;
         if (input.disabledBuiltinTools === undefined) {
@@ -583,6 +586,7 @@ export function createRepos(
               spawnKey,
               modelProvider,
               modelId,
+              modelCredentialId,
               thinkingLevel,
               disabledBuiltinTools,
             },
