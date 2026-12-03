@@ -86,6 +86,8 @@ const CODE = {
   "usage-model-labels": "core/src/billing/usage-model-labels",
   "best-effort": "logging/src/best-effort",
   "console-logger": "logging/src/console-logger",
+  subscription: "core/src/billing/subscription",
+  billing: "contracts/src/billing/billing",
   search: "core/src/primitives/search",
   "bot-templates": "core/src/bots/bot-templates",
   "open-work-list": "core/src/bots/open-work-list",

@@ -35,6 +35,11 @@
       "development": "./src/billing/usage-model-labels.ts",
       "default": "./src/billing/usage-model-labels.ts"
     },
+    "./subscription": {
+      "types": "./src/billing/subscription.ts",
+      "development": "./src/billing/subscription.ts",
+      "default": "./src/billing/subscription.ts"
+    },
     "./spending": {
       "types": "./src/billing/spending.ts",
       "development": "./src/billing/spending.ts",

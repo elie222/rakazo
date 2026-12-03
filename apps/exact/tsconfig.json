@@ -45,6 +45,8 @@
       "@rakazo/logging/best-effort": ["./shared/best-effort"],
       "@rakazo/logging/console-logger": ["./shared/console-logger"],
       "@rakazo/core/usage-model-labels": ["./shared/usage-model-labels"],
+      "@rakazo/contracts/billing": ["./shared/billing"],
+      "@rakazo/core/subscription": ["./shared/subscription"],
       "@rakazo/core/spending": ["./shared/spending"],
       "@rakazo/core/thread-cards": ["./shared/thread-cards"],
       "@rakazo/core/ui-locale": ["./shared/ui-locale"],

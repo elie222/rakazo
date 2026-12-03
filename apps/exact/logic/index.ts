@@ -6,6 +6,7 @@ import { mcpServerSources } from "./apps/mcp-servers.ts";
 import { ownedSources } from "./apps/owned.ts";
 import { pluginSources } from "./apps/plugins.ts";
 import { sessionSources } from "./auth/session.ts";
+import { billingSources } from "./billing/billing.ts";
 import { referralSources } from "./billing/referral.ts";
 import { boardSources } from "./board/board.ts";
 import { botModelSources } from "./bots/bot-model.ts";
@@ -50,8 +51,9 @@ import { vaultImportSources } from "./vault/vault-import.ts";
 // to this machine (a local server in development). The kept names are KEPT's, in api/client.ts.
 // A chat's pictures are kept in the cache to show them, and a picked file is read to send it.
 // Unsent drafts are kept in the app's data.
-// The displays are read to centre the Mac's Settings window.
+// The displays are read to centre the Mac's Settings window. Alerts show as notifications.
 export const grants = [
+  "device.notifications purpose.notifications",
   "fs.read app:/cache/artifacts",
   "fs.write app:/cache/artifacts",
   "fs.read app:/cache/files",
@@ -74,6 +76,7 @@ installConsoleLogger("exact");
 
 const sources: Sources = {
   ...sessionSources,
+  ...billingSources,
   ...referralSources,
   ...inboxSources,
   ...inviteSources,
