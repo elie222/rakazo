@@ -253,6 +253,42 @@ it("keeps a draft for the selected non-default provider on a preferences signal"
   expect(toggle("Speech model").value).toBe("draft-model");
 });
 
+it("ignores an older voice-list refusal after changing providers", async () => {
+  const catalog = [
+    { id: "fish-audio", name: "Fish Audio", description: "", transcribe: true },
+    { id: "elevenlabs", name: "ElevenLabs", description: "", transcribe: true },
+  ];
+  const oldVoices = deferred<never>();
+  const readingOldVoices = vi.fn();
+  let hold = false;
+  mocks.rpc = async (method, input) => {
+    if (method === "voice/catalog") return catalog;
+    if (method === "voice/credentials") return catalog.map(({ id }) => ({ provider: id }));
+    if (method === "voice/status") return { configured: true, ready: true, provider: "fish-audio" };
+    if (
+      hold &&
+      method === "voice/voices" &&
+      (input as { provider: string }).provider === "fish-audio"
+    ) {
+      readingOldVoices();
+      return oldVoices.promise;
+    }
+    return [];
+  };
+  await render();
+  hold = true;
+  await act(async () => {
+    mocks.voiceSignal?.();
+    await vi.waitFor(() => expect(readingOldVoices).toHaveBeenCalled());
+  });
+  const other = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "ElevenLabs",
+  )!;
+  await act(async () => other.click());
+  await act(async () => oldVoices.reject(new Error("Earlier voices request failed")));
+  expect(container.textContent).not.toContain("Earlier voices request failed");
+});
+
 function toggle(label: string) {
   return container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
 }

@@ -230,13 +230,17 @@ export default function VoiceSettings() {
 
   const open = useCallback(
     (reuse = true, nextProvider?: string) => {
-      void load(nextProvider, { keepForm: true, reuse })
+      const reading = load(nextProvider, { keepForm: true, reuse });
+      const revision = loadRevision.current;
+      void reading
         .catch((err: unknown) => {
           // A newer read replaced this one and reports for both.
-          if (!isCancelledError(err))
+          if (revision === loadRevision.current && !isCancelledError(err))
             setLoadError(errorText(err, t`Could not load voice settings`));
         })
-        .finally(() => setLoading(false));
+        .finally(() => {
+          if (revision === loadRevision.current) setLoading(false);
+        });
     },
     [load, t],
   );

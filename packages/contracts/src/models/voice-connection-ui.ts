@@ -37,23 +37,32 @@ export function remainingVoiceDraftEdits(
 
 /** Offers a Models connection or sign-in and omits the connection that already serves voice. */
 export function voiceConnectionForm(input: {
-  entry: Pick<VoiceCatalogEntry, "id" | "keyless" | "modelConnections" | "modelSignIn"> | undefined;
-  credential: Pick<VoiceCredential, "hasKey" | "modelCredentialId"> | undefined;
+  entry:
+    | Pick<
+        VoiceCatalogEntry,
+        "id" | "keyless" | "serverEndpoint" | "modelConnections" | "modelSignIn"
+      >
+    | undefined;
+  credential: Pick<VoiceCredential, "hasKey" | "modelCredentialId" | "endpoint"> | undefined;
   apiKey: string;
   baseUrl: string;
 }): {
   linked: boolean;
   /** The key form can be sent. */
   canConnect: boolean;
+  serverEndpoint: boolean;
+  minKeyLength: number;
   modelConnections: { id: string; label: string }[];
   modelSignIn: string | undefined;
 } {
   const typedKey = input.apiKey.trim();
+  const serverEndpoint =
+    input.entry?.serverEndpoint ??
+    (input.entry?.id === OPENAI_COMPATIBLE_PROVIDER_ID || Boolean(input.credential?.endpoint));
+  const minKeyLength = input.entry?.keyless || serverEndpoint ? 0 : MIN_VOICE_API_KEY_LENGTH;
   const canConnect =
     Boolean(input.entry?.keyless) ||
-    (input.entry?.id === OPENAI_COMPATIBLE_PROVIDER_ID
-      ? Boolean(input.baseUrl.trim())
-      : typedKey.length >= MIN_VOICE_API_KEY_LENGTH);
+    (serverEndpoint ? Boolean(input.baseUrl.trim()) : typedKey.length >= minKeyLength);
   const choices = input.entry?.modelConnections ?? [];
   const bound = input.credential?.modelCredentialId;
   const linked =
@@ -66,6 +75,8 @@ export function voiceConnectionForm(input: {
   return {
     linked,
     canConnect,
+    serverEndpoint,
+    minKeyLength,
     modelConnections,
     modelSignIn: choices.length ? undefined : input.entry?.modelSignIn,
   };
