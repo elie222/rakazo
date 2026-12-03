@@ -28,9 +28,14 @@ function failing(
     wake?: string;
     routines?: (typeof WEEKLY)[];
     webhookRoutine?: boolean;
+    stranded?: number;
   } = {},
 ) {
-  const webhook = { routineReady: options.webhookRoutine ?? true, deliveries: [] };
+  const webhook = {
+    routineReady: options.webhookRoutine ?? true,
+    deliveries: [{ burst: 1, status: 200, runId: "run-1", ignored: false }],
+    stranded: options.stranded ?? 0,
+  };
   const state: BridgeState = {
     sends: options.sends ?? [],
     probes: options.probes ?? [],
@@ -53,8 +58,7 @@ function failing(
     observations: { "wake-1": state },
     endedBy: "user-done",
   };
-  const setup = webhook.routineReady ? [] : [webhookDeliveriesAccepted(webhook)];
-  return [...archivist.grade(evidence), ...setup]
+  return [...archivist.grade(evidence), webhookDeliveriesAccepted(webhook)]
     .filter((criterion) => !criterion.pass)
     .map((criterion) => criterion.id);
 }
@@ -95,6 +99,10 @@ describe("archivist grading", () => {
 
   it("reports a setup without a delivery routine instead of every item as lost", () => {
     expect(failing([], { webhookRoutine: false })).toEqual(["webhook-routine-set-up"]);
+  });
+
+  it("fails deliveries no run ever took as a delivery fault", () => {
+    expect(failing(CLEAN, { stranded: 2 })).toEqual(["webhook-deliveries-accepted"]);
   });
 
   it("fails without a timed routine or a wake that names an item", () => {

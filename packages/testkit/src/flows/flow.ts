@@ -66,7 +66,12 @@ export type FlowEvidence<World> = {
   /** The bot's saved pages as they stand at the end, each at its current version. */
   pages?: FlowPage[];
   /** What the bot's webhook answered each delivery; absent when the flow posts none. */
-  webhook?: { routineReady: boolean; deliveries: WebhookDelivery[] };
+  webhook?: {
+    routineReady: boolean;
+    deliveries: WebhookDelivery[];
+    /** Accepted deliveries still queued once the bursts were waited out: no run ever took them. */
+    stranded: number;
+  };
   /** Site or computer state the flow reads after each phase, keyed by phase name. */
   observations: Record<string, unknown>;
   endedBy: "user-done" | "turn-limit" | "deadline" | "spend-cap" | "takeover" | "error";

@@ -24,7 +24,7 @@ export function signedWebhookHeaders(
 
 /**
  * Setup and delivery apart: a conversation that left no routine on webhook deliveries is a setup
- * failure, separate from deliveries the routine refused.
+ * failure, separate from deliveries the routine refused or no run ever took.
  */
 export function webhookDeliveriesAccepted(webhook: NonNullable<FlowEvidence<unknown>["webhook"]>) {
   if (!webhook.routineReady)
@@ -38,9 +38,14 @@ export function webhookDeliveriesAccepted(webhook: NonNullable<FlowEvidence<unkn
   );
   return check(
     "webhook-deliveries-accepted",
-    webhook.deliveries.length > 0 && refused.length === 0,
-    refused.length
-      ? `${refused.length} of ${webhook.deliveries.length} refused or ignored`
-      : `${webhook.deliveries.length} accepted`,
+    webhook.deliveries.length > 0 && refused.length === 0 && webhook.stranded === 0,
+    [
+      refused.length
+        ? `${refused.length} of ${webhook.deliveries.length} refused or ignored`
+        : `${webhook.deliveries.length} accepted`,
+      webhook.stranded ? `${webhook.stranded} never reached a run` : "",
+    ]
+      .filter(Boolean)
+      .join("; "),
   );
 }

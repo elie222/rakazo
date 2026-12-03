@@ -551,7 +551,7 @@ export async function runFlow<World>(
       }
       const bursts = flow.webhookBursts?.(world) ?? [];
       if (bursts.length) {
-        webhook = { routineReady: false, deliveries: [] };
+        webhook = { routineReady: false, deliveries: [], stranded: 0 };
         webhook.routineReady = Boolean(
           await prisma.routine.findFirst({
             where: { botId, active: true, webhookEnabled: true },
@@ -595,6 +595,9 @@ export async function runFlow<World>(
             if (burst.overlapNext && index < bursts.length - 1) continue;
             await settleDeliveries(tag);
           }
+          webhook.stranded = await prisma.steeringMessage.count({
+            where: { botId, claimedAt: null },
+          });
         }
         observations.webhook = await flow.observe(computer, world);
       }
