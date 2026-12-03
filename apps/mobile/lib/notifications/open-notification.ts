@@ -6,7 +6,11 @@ import { useEffect } from "react";
 import { loadSessionToken } from "../api/session";
 import { closeSettingsSheet } from "../settings/settings-sheet";
 import type { NotificationRoute } from "./notification-open";
-import { notificationResponseRoute, threadRouteId } from "./notification-open";
+import {
+  notificationResponseRoute,
+  notifyNotificationThreadOpened,
+  threadRouteId,
+} from "./notification-open";
 
 const openedResponses = new Set<string>();
 
@@ -37,6 +41,7 @@ function openNotificationThread(navigation: NotificationNavigation, target: Noti
       dangerouslySingular: threadRouteId,
       ...(!stack ? { withAnchor: true } : {}),
     });
+    notifyNotificationThreadOpened(target);
     return;
   }
 
@@ -55,6 +60,7 @@ function openNotificationThread(navigation: NotificationNavigation, target: Noti
     }),
     target: stack.key,
   });
+  notifyNotificationThreadOpened(target);
 }
 
 /** Expo's request identifier is the scheduled request. These pushes use the
