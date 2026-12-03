@@ -88,6 +88,7 @@ const GONE: Shown = {
   problem: "",
   versionId: "",
   name: "",
+  savedName: "",
   description: "",
   preview: "",
   file: "",
@@ -140,6 +141,7 @@ async function showVersion(store: Store, storage: Storage, versionId: string) {
   const shown = {
     problem: "",
     name: artifact.name,
+    savedName: name,
     description: artifact.description ?? "",
     preview,
     file,

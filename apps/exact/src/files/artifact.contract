@@ -31,7 +31,7 @@ component ArtifactScreen
     if shares
       share(title=shown.name, files=[shown.file])
     else
-      saveFile("artifact-save", shown.file, shown.name)
+      saveFile("artifact-save", shown.file, shown.savedName)
   action askDelete
     showModal("delete-shown-artifact")
   action confirmDelete

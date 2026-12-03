@@ -461,7 +461,9 @@ const MONDAY_FIRST_LOCALES = new Set(["de", "es", "fr", "nl", "pl", "ru", "tr", 
 /** The day a locale's week starts on, 0 for Sunday. */
 export function firstDayOfWeek(locale: string): number {
   const tag = locale || "en";
-  if (typeof Intl.Locale !== "function") return MONDAY_FIRST_LOCALES.has(tag) ? 1 : 0;
+  const mondayFirst = (name: string) =>
+    MONDAY_FIRST_LOCALES.has(name) || MONDAY_FIRST_LOCALES.has(name.split("-")[0] ?? "");
+  if (typeof Intl.Locale !== "function") return mondayFirst(tag) ? 1 : 0;
   const regional = new Intl.Locale(tag) as Intl.Locale & {
     getWeekInfo?: () => { firstDay: number };
     weekInfo?: { firstDay: number };
@@ -469,7 +471,7 @@ export function firstDayOfWeek(locale: string): number {
   const firstDay = (regional.getWeekInfo?.() ?? regional.weekInfo)?.firstDay;
   // Intl uses 7 for Sunday; Date.getDay() uses 0.
   if (firstDay !== undefined) return firstDay % 7;
-  return MONDAY_FIRST_LOCALES.has(regional.baseName) ? 1 : 0;
+  return mondayFirst(regional.baseName) ? 1 : 0;
 }
 
 export function inferAttachmentMimeType(

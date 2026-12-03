@@ -39,6 +39,7 @@ shape ArtifactShown
   problem: string
   versionId: string
   name: string
+  savedName: string
   description: string
   preview: string
   file: string
