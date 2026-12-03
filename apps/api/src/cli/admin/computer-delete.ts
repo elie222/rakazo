@@ -7,6 +7,7 @@ import {
   RunJobPublisher,
   RunStarter,
 } from "@rakazo/adapters";
+import { recordAuditEvent } from "@rakazo/db";
 import {
   DELETABLE_COMPUTER_SELECT,
   deleteUnusedComputer,
@@ -40,6 +41,12 @@ export const computerDeleteCommand: AdminCommand = {
         throw new AdminCommandError(
           "The computer changed during deletion; its sandbox and files may already be gone, so check it before retrying",
         );
+      await recordAuditEvent({
+        action: "computer.deleted",
+        actor: { type: "system", label: "operator" },
+        spaceId: computer.spaceId,
+        target: { type: "computer", id: computer.id },
+      });
       return { text: "Computer deleted.", json: { computerId, deleted: true } };
     };
   },
