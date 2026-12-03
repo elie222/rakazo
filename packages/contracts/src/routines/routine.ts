@@ -55,17 +55,68 @@ export const RoutineEventContainsSchema = z
   .array(z.string().trim().min(1).max(ROUTINE_EVENT_PHRASE_MAX_LENGTH))
   .max(ROUTINE_EVENT_CONTAINS_MAX);
 
+export const ROUTINE_EVENT_WHERE_MAX = 5;
+export const ROUTINE_EVENT_FIELD_MAX_LENGTH = 100;
+export const ROUTINE_EVENT_FIELD_VALUES_MAX = 50;
+
+/**
+ * The fields each trigger's events have by name. A webhook's are its body's keys by dotted path
+ * and its request headers (`headers.<name>`), so any name is one.
+ */
+export const ROUTINE_EVENT_FIELDS: Partial<Record<RoutineEventTrigger, readonly string[]>> = {
+  email: ["from", "subject", "reply", "authenticated", "attachments"],
+  chat: ["from", "channel"],
+  git: ["event", "action", "repository", "pull_request", "from", "branch", "result"],
+};
+
+/**
+ * Fields an event must have, each matching one of its values: text that contains one, whatever
+ * its capitals, or a number or yes/no that equals one.
+ */
+export const RoutineEventWhereSchema = z
+  .record(
+    z
+      .string()
+      .trim()
+      .min(1)
+      .max(ROUTINE_EVENT_FIELD_MAX_LENGTH)
+      .refine((name) => name !== "__proto__", "Not a field name"),
+    z
+      .array(z.string().trim().min(1).max(ROUTINE_EVENT_PHRASE_MAX_LENGTH))
+      .min(1)
+      .max(ROUTINE_EVENT_FIELD_VALUES_MAX),
+  )
+  .refine((where) => Object.keys(where).length <= ROUTINE_EVENT_WHERE_MAX, {
+    message: `Use at most ${ROUTINE_EVENT_WHERE_MAX} fields`,
+  });
+export type RoutineEventWhere = z.infer<typeof RoutineEventWhereSchema>;
+
 /** What one trigger's events must have to start the routine; every part given must pass. */
 export const RoutineEventFilterSchema = z
-  .object({ contains: RoutineEventContainsSchema.min(1).optional() })
+  .object({
+    contains: RoutineEventContainsSchema.min(1).optional(),
+    where: RoutineEventWhereSchema.refine((where) => Object.keys(where).length > 0).optional(),
+  })
   .refine((filter) => Object.values(filter).some(Boolean), "Give a condition");
 export type RoutineEventFilter = z.infer<typeof RoutineEventFilterSchema>;
 
 /** Conditions by trigger. A trigger without one starts on every event it receives. */
-export const RoutineEventFiltersSchema = z.partialRecord(
-  z.enum(ROUTINE_EVENT_TRIGGERS),
-  RoutineEventFilterSchema,
-);
+export const RoutineEventFiltersSchema = z
+  .partialRecord(z.enum(ROUTINE_EVENT_TRIGGERS), RoutineEventFilterSchema)
+  .superRefine((filters, ctx) => {
+    for (const trigger of ROUTINE_EVENT_TRIGGERS) {
+      const named = ROUTINE_EVENT_FIELDS[trigger];
+      for (const field of Object.keys(filters[trigger]?.where ?? {})) {
+        if (named && !named.includes(field)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `A ${trigger} event's fields are ${named.join(", ")}`,
+            path: [trigger, "where", field],
+          });
+        }
+      }
+    }
+  });
 export type RoutineEventFilters = z.infer<typeof RoutineEventFiltersSchema>;
 
 export const ROUTINE_EVENT_FILTER_NEEDS_TRIGGER =

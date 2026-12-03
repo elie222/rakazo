@@ -5,14 +5,19 @@ import type {
   RoutineEventFilter,
   RoutineEventFilters,
   RoutineEventTrigger,
+  RoutineEventWhere,
 } from "@rakazo/contracts";
 import {
   ROUTINE_EVENT_CONTAINS_MAX,
+  ROUTINE_EVENT_FIELD_VALUES_MAX,
+  ROUTINE_EVENT_FIELDS,
   ROUTINE_EVENT_PHRASE_MAX_LENGTH,
   ROUTINE_EVENT_TRIGGERS,
+  ROUTINE_EVENT_WHERE_MAX,
   RoutineEmailSendersSchema,
   RoutineEventContainsSchema,
   RoutineEventFiltersSchema,
+  RoutineEventWhereSchema,
   routineEventTriggers,
 } from "@rakazo/contracts";
 import type { RoutineEvent } from "@rakazo/core";
@@ -171,10 +176,16 @@ export function routineEventsInWords(on: ReturnType<typeof routineEventsView>): 
       if (typeof value !== "object" || value === null) {
         return value === true ? key : `${key} ${value}`;
       }
-      const { contains, ...named } = value as RoutineEventFilter & Record<string, unknown>;
+      const { contains, where, ...named } = value as RoutineEventFilter & Record<string, unknown>;
       const source = Object.values(named).find((item) => typeof item === "string");
+      const conditions = [
+        ...(contains ? [`it contains ${quotedEventPhrases(contains, "en")}`] : []),
+        ...Object.entries(where ?? {}).map(
+          ([field, values]) => `${field} has ${quotedEventPhrases(values, "en")}`,
+        ),
+      ];
       return `${key}${source ? ` ${source}` : ""}${
-        contains ? ` only when it contains ${quotedEventPhrases(contains, "en")}` : ""
+        conditions.length ? ` only when ${conditions.join(" and ")}` : ""
       }`;
     })
     .join(", ");
@@ -205,13 +216,39 @@ type ToolEvents = {
 
 const CONTAINS_ERROR = `contains is up to ${ROUTINE_EVENT_CONTAINS_MAX} words or phrases, each at most ${ROUTINE_EVENT_PHRASE_MAX_LENGTH} characters.`;
 
-/** A tool's `contains` as the routine stores it: trimmed, without blanks or repeats. */
+const WHERE_ERROR = `where is up to ${ROUTINE_EVENT_WHERE_MAX} fields, each with up to ${ROUTINE_EVENT_FIELD_VALUES_MAX} values, like {"subject":["invoice"]}.`;
+
+/** Words or values as a tool gives them: one or a list, trimmed, without blanks or repeats. */
+function toolPhrases(value: unknown): string[] | undefined {
+  if (value === undefined || value === null || value === "") return [];
+  const items = Array.isArray(value) ? value : [value];
+  if (items.some((item) => !["string", "number", "boolean"].includes(typeof item))) {
+    return undefined;
+  }
+  return [...new Set(items.map((item) => String(item).trim()).filter(Boolean))];
+}
+
+/** A tool's `contains` as the routine stores it: words, never numbers or yes/no. */
 function toolEventContains(value: unknown): string[] | undefined {
   if (value === undefined || value === null || value === "") return [];
   const items = typeof value === "string" ? [value] : value;
   if (!Array.isArray(items) || items.some((item) => typeof item !== "string")) return undefined;
-  const phrases = [...new Set((items as string[]).map((item) => item.trim()).filter(Boolean))];
-  return RoutineEventContainsSchema.safeParse(phrases).data;
+  return RoutineEventContainsSchema.safeParse(toolPhrases(items)).data;
+}
+
+/** A tool's `where` as the routine stores it: names and values trimmed, blank fields left out. */
+function toolEventWhere(value: unknown): RoutineEventWhere | undefined {
+  if (value === undefined || value === null || value === "") return {};
+  if (typeof value !== "object" || Array.isArray(value)) return undefined;
+  const fields: Record<string, string[]> = {};
+  for (const [key, values] of Object.entries(value)) {
+    const accepted = toolPhrases(values);
+    if (!accepted) return undefined;
+    const name = key.trim();
+    if (name && accepted.length)
+      fields[name] = [...new Set([...(fields[name] ?? []), ...accepted])];
+  }
+  return RoutineEventWhereSchema.safeParse(fields).data;
 }
 
 /**
@@ -225,19 +262,29 @@ function toolTrigger(
 ): { value: unknown; filter?: RoutineEventFilter } | { error: string } {
   if (!value || typeof value !== "object" || Array.isArray(value)) return { value };
   const fields = value as Record<string, unknown>;
-  const unknown = Object.keys(fields).find((field) => field !== key && field !== "contains");
+  const unknown = Object.keys(fields).find(
+    (field) => field !== key && field !== "contains" && field !== "where",
+  );
   if (unknown) {
-    return { error: `on.${name} takes ${key ? `${key} and ` : ""}contains, not ${unknown}.` };
+    return {
+      error: `on.${name} takes ${key ? `${key}, ` : ""}contains and where, not ${unknown}.`,
+    };
   }
   if (key && (fields[key] === undefined || fields[key] === null || fields[key] === "")) {
     return { error: `on.${name} needs ${key} beside its condition.` };
   }
   const contains = toolEventContains(fields.contains);
   if (!contains) return { error: `on.${name}.${CONTAINS_ERROR}` };
-  return {
-    value: key ? fields[key] : true,
-    ...(contains.length ? { filter: { contains } } : {}),
+  const where = toolEventWhere(fields.where);
+  if (!where) return { error: `on.${name}.${WHERE_ERROR}` };
+  const named = ROUTINE_EVENT_FIELDS[name];
+  const field = named && Object.keys(where).find((item) => !named.includes(item));
+  if (field) return { error: `on.${name}.where takes ${named.join(", ")}, not ${field}.` };
+  const filter = {
+    ...(contains.length ? { contains } : {}),
+    ...(Object.keys(where).length ? { where } : {}),
   };
+  return { value: key ? fields[key] : true, ...(Object.keys(filter).length ? { filter } : {}) };
 }
 
 /** Read a tool's `on` object (or its JSON text); blank fields count as absent. */

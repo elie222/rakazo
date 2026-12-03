@@ -79,6 +79,18 @@ the bot's inbox, and a chat message gets the bot's usual reply. Capitals don't m
 is matched on its name, such as `pull_request`, and on its payload. Removing a trigger removes its
 words.
 
+A trigger can also ask for fields: tell the bot, for example "only Git events for pull request 7
+whose CI failed" or "only webhooks whose `data.object.status` is `past_due`". Every field named
+must match one of its values: text that contains one, whatever its capitals, or a number or
+yes/no that equals it. The card lists these conditions, and each can be removed there.
+
+| Trigger      | Fields                                                                                                                                           |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Email        | `from` (name and address), `subject`, `reply`, `authenticated`, `attachments` (yes or no)                                                        |
+| Chat message | `from` (name and handle), `channel`                                                                                                              |
+| Git event    | `event`, `action`, `repository` (`owner/name`), `pull_request` (number), `from` (login), `branch`, `result` (CI conclusion, or a status's state) |
+| Webhook      | Any body key by dotted path, such as `data.object.status` or `labels.0.name`; a form's keys; `headers.<name>` for a request header               |
+
 ## Test, pause and review
 
 - **Test run** runs a saved routine now.

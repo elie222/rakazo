@@ -150,14 +150,14 @@ it("says until when a routine ends", () => {
   );
 });
 
-it("says which words each event trigger waits for", () => {
+it("says what each event trigger waits for", () => {
   expect(
     routineTriggerSummary({
       ...routine(1),
       crons: [],
       webhookEnabled: true,
       githubEnabled: true,
-      eventFilters: { webhook: { contains: ["invoice", "past due"] } },
+      eventFilters: { git: { contains: ["invoice", "past due"], where: { branch: ["main"] } } },
     }),
-  ).toBe('When a webhook fires with "invoice" or "past due", Git event');
+  ).toBe('When a webhook fires, Git event with "invoice" or "past due"; branch has "main"');
 });

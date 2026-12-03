@@ -608,6 +608,24 @@ describe("inbound email route", () => {
     expect(started.prompt.startsWith('Run routine "Triage"')).toBe(true);
   });
 
+  it("starts a routine only on mail whose fields match, such as a first message, not a reply", async () => {
+    const routine = {
+      ...OWNER_ROUTINE,
+      eventFilters: { email: { where: { subject: ["invoice"], reply: ["no"] } } },
+    };
+    const reply = setup({
+      routines: [routine],
+      message: email({ references: ["<m-0@example.test>"] }),
+    });
+    await reply.post();
+    expect(reply.sendUserMessage).not.toHaveBeenCalled();
+    const first = setup({ routines: [routine] });
+    await first.post();
+    expect(first.sendUserMessage.mock.calls[0]?.[0]).toMatchObject({
+      prompt: expect.stringContaining('Run routine "Triage"'),
+    });
+  });
+
   it("only saves the owner's mail when their routine waits for words it lacks", async () => {
     // A mailbox rule may forward everything from the owner's address, so mail without the words
     // must not start the bot as the owner's own message either.

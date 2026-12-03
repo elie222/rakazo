@@ -30,8 +30,14 @@ export function routineTriggerSummary(
   }
   // Each event trigger says what narrows it, so two conditions never read as one.
   const event = (label: string, trigger: RoutineEventTrigger) => {
-    const contains = routine.eventFilters[trigger]?.contains;
-    const words = contains && quotedEventPhrases(contains, locale);
+    const filter = routine.eventFilters[trigger];
+    const words = [
+      ...(filter?.contains ? [quotedEventPhrases(filter.contains, locale)] : []),
+      ...Object.entries(filter?.where ?? {}).map(([field, values]) => {
+        const accepted = quotedEventPhrases(values, locale);
+        return t`${field} has ${accepted}`;
+      }),
+    ].join("; ");
     parts.push(words ? t`${label} with ${words}` : label);
   };
   if (routine.messageProvider === "slack") event(t`Slack message`, "chat");

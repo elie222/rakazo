@@ -35,6 +35,7 @@ import { RoutineModelSettings } from "./routine-editor/model-settings";
 import {
   EmailTriggerCard,
   EventContainsField,
+  EventWhereList,
   InboundTriggerCard,
   MessageTriggerCard,
   WatchTriggerCard,
@@ -125,15 +126,36 @@ export function RoutineEditor({
     Boolean(draft.messageProvider) ||
     Boolean(draft.emailSenders) ||
     Boolean(draft.watch);
-  const condition = (trigger: RoutineEventTrigger) => (
-    <EventContainsField
-      id={`${fieldId}-${trigger}-contains`}
-      value={draft.eventContains[trigger] ?? eventContainsText(draft.savedEventFilters, trigger)}
-      onChange={(text) =>
-        onChange({ ...draft, eventContains: { ...draft.eventContains, [trigger]: text } })
-      }
-    />
-  );
+  const condition = (trigger: RoutineEventTrigger) => {
+    const where = draft.eventWhere[trigger] ?? draft.savedEventFilters[trigger]?.where ?? {};
+    return (
+      <>
+        <EventContainsField
+          id={`${fieldId}-${trigger}-contains`}
+          value={
+            draft.eventContains[trigger] ?? eventContainsText(draft.savedEventFilters, trigger)
+          }
+          onChange={(text) =>
+            onChange({ ...draft, eventContains: { ...draft.eventContains, [trigger]: text } })
+          }
+        />
+        <EventWhereList
+          where={where}
+          onRemove={(field) =>
+            onChange({
+              ...draft,
+              eventWhere: {
+                ...draft.eventWhere,
+                [trigger]: Object.fromEntries(
+                  Object.entries(where).filter(([name]) => name !== field),
+                ),
+              },
+            })
+          }
+        />
+      </>
+    );
+  };
   const canTest = Boolean(editing) && !saving && !running;
   // Only the owner changes another member's routine; anyone may still turn it on or off.
   const readOnly = editing?.editable === false;

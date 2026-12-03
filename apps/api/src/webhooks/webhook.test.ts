@@ -585,6 +585,31 @@ describe("inbound webhook HTTP route", () => {
     expect(await post(["closed"])).not.toHaveBeenCalled();
   });
 
+  it("narrows a delivery by a body path and a request header, answering success when it does not match", async () => {
+    const where = { "data.status": ["past_due"], "headers.X-Event": ["invoice"] };
+    const deps = createDeps({
+      routines: [{ ...WEBHOOK_ROUTINE, eventFilters: { webhook: { where } } }],
+    });
+    const post = (status: string, event: string) =>
+      mount(deps).request("/api/v1/bots/bot-1/webhook", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${SECRET}`,
+          "content-type": "application/json",
+          "x-event": event,
+        },
+        body: JSON.stringify({ data: { status } }),
+      });
+
+    const paid = await post("paid", "invoice.updated");
+    expect(paid.status).toBe(200);
+    expect(await paid.json()).toEqual({ ok: true, ignored: true });
+    await post("past_due", "customer.updated");
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+    await post("past_due", "invoice.updated");
+    expect(deps.sendUserMessage).toHaveBeenCalledTimes(1);
+  });
+
   it("accepts a plain text payload as untrusted delivery data", async () => {
     const deps = createDeps({ routines: [WEBHOOK_ROUTINE] });
     const app = mount(deps);
@@ -947,6 +972,43 @@ describe("GitHub event HTTP route", () => {
     const release = JSON.stringify({ ref: "refs/heads/release" });
     await app.request("/api/v1/bots/bot-1/github", await githubRequest(release));
     expect(deps.sendUserMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it("narrows a Git event by its pull request, CI result and branch", async () => {
+    const deps = createDeps({
+      routines: [
+        {
+          id: "routine-1",
+          name: "Failing CI",
+          prompt: "Look",
+          eventFilters: { git: { where: { pull_request: ["7"], result: ["failure"] } } },
+        },
+        {
+          id: "routine-2",
+          name: "Release",
+          prompt: "Ship",
+          eventFilters: { git: { where: { branch: ["release"] } } },
+        },
+      ],
+    });
+    const app = mount(deps);
+    const run = (number: number, conclusion: string) =>
+      JSON.stringify({
+        action: "completed",
+        workflow_run: { conclusion, head_branch: "fix", pull_requests: [{ number }] },
+      });
+    const send = async (body: string, id: string, event: string) =>
+      app.request("/api/v1/bots/bot-1/github", await githubRequest(body, SECRET, id, event));
+    await send(run(17, "failure"), "d-1", "workflow_run");
+    await send(run(7, "success"), "d-2", "workflow_run");
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+    await send(run(7, "failure"), "d-3", "workflow_run");
+    await send(JSON.stringify({ ref: "refs/heads/release" }), "d-4", "push");
+    const prompts = deps.sendUserMessage.mock.calls.map((call) => call[0].prompt);
+    expect(prompts).toEqual([
+      expect.stringContaining('Run routine "Failing CI"'),
+      expect.stringContaining('Run routine "Release"'),
+    ]);
   });
 
   it("finds a routine's words in a Git payload that escapes or spaces them", async () => {

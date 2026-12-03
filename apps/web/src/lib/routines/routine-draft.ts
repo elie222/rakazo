@@ -3,6 +3,7 @@ import type {
   Routine,
   RoutineEventFilters,
   RoutineEventTrigger,
+  RoutineEventWhere,
   RoutineWatch,
   RoutineWatchInput,
 } from "@rakazo/contracts";
@@ -54,6 +55,8 @@ export type RoutineDraftState = RoutineDraft & {
   eventContains: Partial<Record<RoutineEventTrigger, string>>;
   /** The conditions the draft was opened with, kept whole while a field is untouched. */
   savedEventFilters: RoutineEventFilters;
+  /** Each trigger's field conditions; set in chat, removed here. */
+  eventWhere: Partial<Record<RoutineEventTrigger, RoutineEventWhere>>;
   runAtLocal: string;
   /** Empty runs this routine on the bot's model. */
   modelKey: string;
@@ -85,6 +88,7 @@ export function eventFiltersFromDraft(
     RoutineDraftState,
     | "eventContains"
     | "savedEventFilters"
+    | "eventWhere"
     | "webhookEnabled"
     | "githubEnabled"
     | "messageProvider"
@@ -97,27 +101,35 @@ export function eventFiltersFromDraft(
   for (const trigger of ROUTINE_EVENT_TRIGGERS) {
     if (!has[trigger]) continue;
     const saved = draft.savedEventFilters[trigger];
-    const text =
-      draft.eventContains[trigger] ?? eventContainsText(draft.savedEventFilters, trigger);
-    if (text === eventContainsText(draft.savedEventFilters, trigger)) {
-      if (saved) filters[trigger] = saved;
-      continue;
+    const savedText = eventContainsText(draft.savedEventFilters, trigger);
+    const text = draft.eventContains[trigger] ?? savedText;
+    let contains = saved?.contains;
+    if (text !== savedText) {
+      edited = true;
+      const phrases = [
+        ...new Set(
+          text
+            .split(",")
+            .map((phrase) => phrase.trim())
+            .filter(Boolean),
+        ),
+      ];
+      if (!RoutineEventContainsSchema.safeParse(phrases).success) {
+        return {
+          error: t`Use up to ${ROUTINE_EVENT_CONTAINS_MAX} words or phrases of at most ${ROUTINE_EVENT_PHRASE_MAX_LENGTH} characters each.`,
+        };
+      }
+      contains = phrases.length ? phrases : undefined;
     }
-    edited = true;
-    const phrases = [
-      ...new Set(
-        text
-          .split(",")
-          .map((phrase) => phrase.trim())
-          .filter(Boolean),
-      ),
-    ];
-    if (!RoutineEventContainsSchema.safeParse(phrases).success) {
-      return {
-        error: t`Use up to ${ROUTINE_EVENT_CONTAINS_MAX} words or phrases of at most ${ROUTINE_EVENT_PHRASE_MAX_LENGTH} characters each.`,
+    const where = draft.eventWhere[trigger] ?? saved?.where;
+    const fields = where && Object.keys(where).length ? where : undefined;
+    if (Object.keys(fields ?? {}).length !== Object.keys(saved?.where ?? {}).length) edited = true;
+    if (contains || fields) {
+      filters[trigger] = {
+        ...(contains ? { contains } : {}),
+        ...(fields ? { where: fields } : {}),
       };
     }
-    if (phrases.length > 0) filters[trigger] = { ...saved, contains: phrases };
   }
   return { filters, edited };
 }
@@ -239,6 +251,7 @@ export function emptyRoutineDraftState(): RoutineDraftState {
     messageProvider: null,
     eventContains: {},
     savedEventFilters: {},
+    eventWhere: {},
     runAtLocal: "",
     modelKey: "",
     thinkingLevel: "",
@@ -256,6 +269,7 @@ export function draftStateFromRoutine(routine: Routine): RoutineDraftState {
     messageProvider: routine.messageProvider,
     eventContains: {},
     savedEventFilters: routine.eventFilters,
+    eventWhere: {},
     runAtLocal: routineNeedsOneShotArm(routine, routine.crons) ? defaultArmRunAtLocal() : "",
     modelKey:
       routine.modelProvider && routine.modelId

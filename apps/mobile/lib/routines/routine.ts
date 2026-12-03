@@ -35,10 +35,15 @@ const EVENT_TRIGGER: Partial<Record<RoutineWebTrigger, RoutineEventTrigger>> = {
 export function routineTriggerNames(routine: Routine): string[] {
   const locale = getActiveUiLocale();
   const narrowed = (label: string, trigger: RoutineEventTrigger | undefined) => {
-    const contains = trigger && routine.eventFilters[trigger]?.contains;
-    if (!contains) return label;
-    const words = quotedEventPhrases(contains, locale);
-    return t`${label}, only when it contains ${words}`;
+    const filter = trigger ? routine.eventFilters[trigger] : undefined;
+    const words = [
+      ...(filter?.contains ? [quotedEventPhrases(filter.contains, locale)] : []),
+      ...Object.entries(filter?.where ?? {}).map(([field, values]) => {
+        const accepted = quotedEventPhrases(values, locale);
+        return t`${field} has ${accepted}`;
+      }),
+    ].join("; ");
+    return words ? t`${label} with ${words}` : label;
   };
   const web = routineWebTriggers(routine);
   const named = (keys: RoutineWebTrigger[]) =>

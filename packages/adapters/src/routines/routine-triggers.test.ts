@@ -98,7 +98,28 @@ describe("canonicalToolEvents", () => {
       error: "on.email needs senders beside its condition.",
     });
     expect(canonicalToolEvents({ git: { branch: "main" } })).toEqual({
-      error: "on.git takes contains, not branch.",
+      error: "on.git takes contains and where, not branch.",
+    });
+  });
+
+  it("takes field conditions beside words, as the routine stores them", () => {
+    expect(
+      canonicalToolEvents({
+        git: { where: { pull_request: 7, " branch ": ["main", " main"], result: [] } },
+        email: { senders: "owner", where: { reply: false } },
+      }),
+    ).toEqual({
+      ok: true,
+      on: {
+        git: { where: { pull_request: ["7"], branch: ["main"] } },
+        email: { senders: "owner", where: { reply: ["false"] } },
+      },
+    });
+    expect(canonicalToolEvents({ email: { senders: "owner", where: { to: ["me"] } } })).toEqual({
+      error: "on.email.where takes from, subject, reply, authenticated, attachments, not to.",
+    });
+    expect(canonicalToolEvents({ webhook: { where: ["status"] } })).toEqual({
+      error: expect.stringContaining("on.webhook.where is up to 5 fields"),
     });
   });
 

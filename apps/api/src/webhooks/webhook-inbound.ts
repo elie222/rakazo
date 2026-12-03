@@ -8,7 +8,8 @@ import {
   wakeRun,
 } from "@rakazo/adapters";
 import type { MessageBlock } from "@rakazo/contracts";
-import { inboundRoutineBlock } from "@rakazo/core";
+import type { RoutineEvent } from "@rakazo/core";
+import { inboundRoutineBlock, jsonEventField } from "@rakazo/core";
 import type { PrismaClient, SendUserMessageInput } from "@rakazo/db";
 import { accountDeactivated, SpaceDeletionInProgressError } from "@rakazo/db";
 import type { Context } from "hono";
@@ -95,6 +96,34 @@ export function webhookMatchText(
     ? [...new URLSearchParams(raw)].map(([key, value]) => `${key}=${value}`).join("\n")
     : JSON.stringify(payload);
   return `${raw}\n${read}`;
+}
+
+/**
+ * A webhook delivery as a routine's condition reads it: its text as `webhookMatchText` gives it,
+ * `headers.<name>` for a request header (any capitals), and any other name as a dotted path into
+ * the body, or a form body's key.
+ */
+export function webhookRoutineEvent(
+  raw: string,
+  contentType: string | undefined,
+  payload: Record<string, unknown>,
+  headers: Headers,
+): RoutineEvent {
+  const form =
+    contentType?.split(";")[0]?.trim().toLowerCase() === "application/x-www-form-urlencoded"
+      ? new URLSearchParams(raw)
+      : undefined;
+  return {
+    text: webhookMatchText(raw, contentType, payload),
+    field: (name) => {
+      // Only a name a header can have is looked up: any other would make `get` throw.
+      const header = /^headers\.([!#$%&'*+.^_`|~0-9a-z-]+)$/i.exec(name)?.[1];
+      const value = header === undefined ? null : headers.get(header);
+      if (value !== null) return value;
+      if (form) return form.has(name) ? form.getAll(name) : undefined;
+      return jsonEventField(payload, name);
+    },
+  };
 }
 
 const WEBHOOK_SECRET_CACHE_MAX = 1_000;

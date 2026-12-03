@@ -14,7 +14,7 @@ import {
   parseWebhookPayload,
   WEBHOOK_MAX_BODY_BYTES,
   webhookDeliveryResponse,
-  webhookMatchText,
+  webhookRoutineEvent,
 } from "./webhook-inbound.js";
 import { hasValidWebhookSignature } from "./webhook-signature.js";
 
@@ -114,7 +114,7 @@ export function mountWebhookHttpRoutes(app: Hono, deps: WebhookDeps) {
     const webhookRoutines = storedRoutinesStartedBy(
       candidates,
       "webhook",
-      { text: webhookMatchText(raw, contentType, payload) },
+      webhookRoutineEvent(raw, contentType, payload, c.req.raw.headers),
       INBOUND_ROUTINE_MAX,
     );
     if (webhookRoutines.length === 0) {

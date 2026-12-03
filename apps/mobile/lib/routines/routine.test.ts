@@ -50,17 +50,19 @@ describe("routineTriggerRows", () => {
     ]);
   });
 
-  it("says which words each event trigger waits for", () => {
+  it("says what each event trigger waits for", () => {
     expect(
       routineTriggerRows(
         routine({
           webhookEnabled: true,
           githubEnabled: true,
-          eventFilters: { webhook: { contains: ["invoice", "past due"] } },
+          eventFilters: {
+            webhook: { contains: ["invoice", "past due"], where: { "data.status": ["open"] } },
+          },
         }),
         "UTC",
       ),
-    ).toEqual(['Webhook, only when it contains "invoice" or "past due"', "Git event"]);
+    ).toEqual(['Webhook with "invoice" or "past due"; data.status has "open"', "Git event"]);
   });
 
   it("names the routine's zone on schedules when it isn't the device's", () => {

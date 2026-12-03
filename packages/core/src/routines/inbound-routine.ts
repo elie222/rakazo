@@ -37,14 +37,98 @@ export function inboundRoutinePrompts(taskPrompt: string, routines: InboundRouti
 /** How many routines one inbound delivery starts, newest first. */
 export const INBOUND_ROUTINE_MAX = 5;
 
-/** An event as a trigger's condition reads it. */
-export type RoutineEvent = { text: string };
+/** A field's value as an event carries it; a list matches when any of its items does. */
+export type EventFieldValue = string | number | boolean;
 
-/** Whether an event passes one trigger's condition; no condition passes every event. */
+/** An event as a trigger's condition reads it: all of its text, and its fields by name. */
+export type RoutineEvent = {
+  text: string;
+  /** Undefined when the event has no such field, which no value matches. */
+  field?: (name: string) => EventFieldValue | readonly EventFieldValue[] | undefined;
+};
+
+/** Parts of a path a JSON event is followed through before the field counts as missing. */
+const EVENT_PATH_MAX_DEPTH = 32;
+
+/**
+ * A field of a JSON event by dotted path (`data.object.status`, `labels.0.name`). A key that itself
+ * holds a dot is taken whole first. Text, numbers, yes/no and lists of them keep their kind; an
+ * object, or a list holding one, reads as its JSON. Null and a missing key are no field at all.
+ */
+export function jsonEventField(
+  event: unknown,
+  path: string,
+): EventFieldValue | EventFieldValue[] | undefined {
+  let value = event;
+  let rest = path;
+  for (let depth = 0; depth < EVENT_PATH_MAX_DEPTH; depth++) {
+    if (!value || typeof value !== "object") return undefined;
+    let key = rest;
+    while (!Object.hasOwn(value, key)) {
+      const dot = key.lastIndexOf(".");
+      if (dot <= 0) return undefined;
+      key = key.slice(0, dot);
+    }
+    value = (value as Record<string, unknown>)[key];
+    if (key.length < rest.length) {
+      rest = rest.slice(key.length + 1);
+      continue;
+    }
+    if (value === null || value === undefined) return undefined;
+    const plain = (item: unknown): item is EventFieldValue =>
+      ["string", "number", "boolean"].includes(typeof item);
+    if (plain(value)) return value;
+    if (Array.isArray(value) && value.every(plain)) return value;
+    return JSON.stringify(value);
+  }
+  return undefined;
+}
+
+const YES = ["true", "yes"];
+const NO = ["false", "no"];
+
+/** Text contains one of the values; a number or yes/no equals one. */
+function fieldMatches(
+  value: EventFieldValue | readonly EventFieldValue[] | undefined,
+  accepted: readonly string[],
+): boolean {
+  if (value === undefined) return false;
+  const items: readonly EventFieldValue[] = Array.isArray(value)
+    ? value
+    : [value as EventFieldValue];
+  return items.some((item) =>
+    accepted.some((wanted) => {
+      const word = wanted.toLowerCase();
+      if (typeof item === "string") return item.toLowerCase().includes(word);
+      if (typeof item === "boolean") return (item ? YES : NO).includes(word);
+      return String(item) === word;
+    }),
+  );
+}
+
+/** Reads one event for any number of conditions, lowering its text and fields only once. */
+function eventReader(event: RoutineEvent) {
+  let text: string | undefined;
+  const fields = new Map<string, ReturnType<NonNullable<RoutineEvent["field"]>>>();
+  return (filter: RoutineEventFilter | undefined): boolean => {
+    if (filter?.contains) {
+      text ??= event.text.toLowerCase();
+      const haystack = text;
+      if (!filter.contains.some((phrase) => haystack.includes(phrase.toLowerCase()))) return false;
+    }
+    return Object.entries(filter?.where ?? {}).every(([name, accepted]) => {
+      if (!fields.has(name)) fields.set(name, event.field?.(name));
+      return fieldMatches(fields.get(name), accepted);
+    });
+  };
+}
+
+/**
+ * Whether an event passes one trigger's condition: its text contains one of the words, and every
+ * named field matches one of its values. No condition passes every event.
+ */
 export function eventPassesFilter(filter: RoutineEventFilter | undefined, event: RoutineEvent) {
-  if (!filter?.contains) return true;
-  const text = event.text.toLowerCase();
-  return filter.contains.some((phrase) => text.includes(phrase.toLowerCase()));
+  return eventReader(event)(filter);
 }
 
 /**
@@ -58,10 +142,11 @@ export function routinesStartedBy<T extends { eventFilters: RoutineEventFilters 
   event: RoutineEvent,
   max = Number.POSITIVE_INFINITY,
 ): T[] {
+  const passes = eventReader(event);
   const started: T[] = [];
   for (const routine of routines) {
     if (started.length >= max) break;
-    if (eventPassesFilter(routine.eventFilters[trigger], event)) started.push(routine);
+    if (passes(routine.eventFilters[trigger])) started.push(routine);
   }
   return started;
 }

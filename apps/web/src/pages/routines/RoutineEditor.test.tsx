@@ -288,3 +288,14 @@ it("shows each trigger's words in its own card", async () => {
     ["chat", "invoice"],
   ]);
 });
+
+it("lists a trigger's field conditions in its card and removes one", async () => {
+  await render({
+    ...routine,
+    webhookEnabled: true,
+    eventFilters: { webhook: { where: { "data.status": ["past_due"] } } },
+  } as Routine);
+  expect(document.body.textContent).toContain('data.status has "past_due"');
+  await act(async () => button("Remove the data.status condition").click());
+  expect(latestDraft.eventWhere).toEqual({ webhook: {} });
+});

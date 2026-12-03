@@ -75,6 +75,28 @@ describe("the conditions that limit which events start a routine", () => {
     expect(exported({ sms: { contains: ["invoice"] } })).toBe(false);
   });
 
+  it("takes a trigger's own field names, any name on a webhook, and at most five fields", () => {
+    const where = (trigger: string, fields: Record<string, string[]>) =>
+      CreateRoutineInput.safeParse({
+        ...webhook,
+        githubEnabled: true,
+        eventFilters: { [trigger]: { where: fields } },
+      });
+    expect(where("git", { branch: [" main "] }).data?.eventFilters).toEqual({
+      git: { where: { branch: ["main"] } },
+    });
+    expect(where("git", { "data.status": ["open"] }).error?.issues[0]?.path).toEqual([
+      "eventFilters",
+      "git",
+      "where",
+      "data.status",
+    ]);
+    expect(where("webhook", { "headers.x-event": ["paid"] }).success).toBe(true);
+    const six = Object.fromEntries(Array.from({ length: 6 }, (_, index) => [`f${index}`, ["x"]]));
+    expect(where("webhook", six).success).toBe(false);
+    expect(where("webhook", { status: [] }).success).toBe(false);
+  });
+
   it("refuses a condition on a trigger the routine does not have", () => {
     const result = CreateRoutineInput.safeParse({
       ...webhook,

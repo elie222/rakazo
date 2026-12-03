@@ -172,6 +172,7 @@ function RoutineShot() {
     emailSenders: null,
     eventContains: {},
     savedEventFilters: {},
+    eventWhere: {},
     active: true,
     timezone: null,
     endsOn: "",

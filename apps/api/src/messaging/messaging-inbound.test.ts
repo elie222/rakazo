@@ -2077,6 +2077,36 @@ describe("createMessagingInboundHandler DM routing", () => {
     });
   });
 
+  it("starts a routine only on a message from the sender its condition names", async () => {
+    const deps = createDeps({
+      identity: {
+        id: "mi-slack",
+        provider: "slack",
+        address: "U123",
+        userId: "user-1",
+        spaceId: "ws-1",
+        botId: "bot-1",
+      },
+      routines: [
+        {
+          id: "routine-1",
+          name: "From Ann",
+          prompt: "File it",
+          eventFilters: { chat: { where: { from: ["ann"] } } },
+        },
+      ],
+    });
+    const handle = createMessagingInboundHandler(deps);
+    const slack = { ...dmEvent, provider: "slack", from: "U123" };
+    await handle({ ...slack, handle: "Ev-dm-1", fromLabel: "Bob" });
+    await handle({ ...slack, handle: "Ev-dm-2", fromLabel: "Ann Lee" });
+    const prompts = deps.sendUserMessage.mock.calls.map((call) => call[0]?.prompt ?? "");
+    expect(prompts.map((prompt) => prompt.includes('Run routine "From Ann"'))).toEqual([
+      false,
+      true,
+    ]);
+  });
+
   it("aligns TeamChat wake nonces to deliveryProvider when inbound provider differs", async () => {
     const deps = createDeps({
       routines: [{ id: "routine-1", name: "Emulator triage", prompt: "Review" }],

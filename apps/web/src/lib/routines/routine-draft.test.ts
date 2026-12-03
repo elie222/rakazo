@@ -126,6 +126,7 @@ it("reads each trigger's words as a comma list, keeping only the triggers it sti
     eventFiltersFromDraft({
       eventContains: { webhook, chat: "invoice" },
       savedEventFilters: {},
+      eventWhere: {},
       webhookEnabled: true,
       githubEnabled: false,
       messageProvider: null,
@@ -140,4 +141,25 @@ it("reads each trigger's words as a comma list, keeping only the triggers it sti
   expect(read(Array.from({ length: 11 }, (_, index) => `word ${index}`).join(","))).toHaveProperty(
     "error",
   );
+});
+
+it("keeps a trigger's field conditions with its words, and sends the change when one is removed", () => {
+  const savedEventFilters = {
+    webhook: { contains: ["invoice"], where: { status: ["open"], "headers.x-kind": ["a"] } },
+  };
+  const read = (eventWhere: { webhook?: Record<string, string[]> }) =>
+    eventFiltersFromDraft({
+      eventContains: {},
+      savedEventFilters,
+      eventWhere,
+      webhookEnabled: true,
+      githubEnabled: false,
+      messageProvider: null,
+      emailSenders: null,
+    });
+  expect(read({})).toEqual({ filters: savedEventFilters, edited: false });
+  expect(read({ webhook: { status: ["open"] } })).toEqual({
+    filters: { webhook: { contains: ["invoice"], where: { status: ["open"] } } },
+    edited: true,
+  });
 });

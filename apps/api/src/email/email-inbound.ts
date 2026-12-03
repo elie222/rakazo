@@ -8,6 +8,7 @@ import {
 } from "@rakazo/adapters";
 import type { RoutineEmailSenders } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
+import type { EventFieldValue, RoutineEvent } from "@rakazo/core";
 import {
   AttachmentValidationError,
   INBOUND_ROUTINE_MAX,
@@ -51,6 +52,22 @@ export type EmailInboundDeps = Pick<WebhookDeps, "prisma" | "jobs"> & {
   /** Parses and authenticates the raw message; tests pass a fixed one. */
   readEmail?: (raw: Uint8Array) => Promise<InboundEmail>;
 };
+
+/** A mail as a routine's condition reads it, with the fields `ROUTINE_EVENT_FIELDS.email` names. */
+function emailRoutineEvent(email: InboundEmail, from: string): RoutineEvent {
+  const fields: Record<string, EventFieldValue> = {
+    from,
+    subject: email.subject,
+    // In-Reply-To and References both count: either says which message it answers.
+    reply: email.references.length > 0,
+    authenticated: email.authenticated,
+    attachments: email.attachments.some((file) => !file.inline),
+  };
+  return {
+    text: `${from}\n${email.subject}\n${email.text}`,
+    field: (name) => (Object.hasOwn(fields, name) ? fields[name] : undefined),
+  };
+}
 
 /**
  * A mail relay posts each message raw, once per envelope recipient, with the
@@ -193,10 +210,10 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
   const matched = storedRoutinesStartedBy(
     candidates,
     "email",
-    { text: `${email.from.name} <${sender}>\n${email.subject}\n${email.text}` },
+    emailRoutineEvent(email, `${email.from.name} <${sender}>`),
     INBOUND_ROUTINE_MAX,
   );
-  // Mail a routine was waiting for, but with none of its words: it starts nothing at all, or a
+  // Mail a routine was waiting for, but without what it asks for: it starts nothing at all, or a
   // mailbox rule that forwards everything would still start the bot on every message.
   const noWords = candidates.length > 0 && matched.length === 0;
   // Without a routine, the owner's own mail to the bot starts it, as a chat message would: only

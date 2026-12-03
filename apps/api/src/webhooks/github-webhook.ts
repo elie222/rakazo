@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import { storedRoutinesStartedBy } from "@rakazo/adapters";
+import type { EventFieldValue, RoutineEvent } from "@rakazo/core";
 import { INBOUND_ROUTINE_MAX } from "@rakazo/core";
 import { spacePaused } from "@rakazo/db";
 import type { Hono } from "hono";
@@ -155,6 +156,52 @@ function githubDeliveryMetadata(
   return metadata;
 }
 
+function text(value: unknown): string | undefined {
+  return typeof value === "string" && value ? value : undefined;
+}
+
+/**
+ * A Git event as a routine's condition reads it, with the fields `ROUTINE_EVENT_FIELDS.git` names:
+ * the pull request a change, a comment or a CI run belongs to, the branch it is on, and how CI
+ * ended (a workflow run's, check suite's or check run's conclusion, or a status's state).
+ */
+export function githubRoutineEvent(
+  event: string,
+  payload: Record<string, unknown>,
+  eventText: string,
+): RoutineEvent {
+  const pullRequest = record(payload.pull_request);
+  const issue = record(payload.issue);
+  const run =
+    record(payload.workflow_run) ?? record(payload.check_suite) ?? record(payload.check_run);
+  const runSuite = record(record(payload.check_run)?.check_suite);
+  const ref = text(payload.ref);
+  const runPulls = Array.isArray(run?.pull_requests) ? run.pull_requests : [];
+  const pulls = [
+    pullRequest?.number,
+    issue?.pull_request ? issue.number : undefined,
+    ...runPulls.map((pull) => record(pull)?.number),
+  ].filter((number): number is number => safeInteger(number) !== undefined);
+  const fields: Record<string, EventFieldValue | EventFieldValue[] | undefined> = {
+    event,
+    action: text(payload.action),
+    repository: text(record(payload.repository)?.full_name),
+    pull_request: pulls.length ? pulls : undefined,
+    from: text(record(payload.sender)?.login),
+    branch:
+      (ref?.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : undefined) ??
+      (payload.ref_type === "branch" ? ref : undefined) ??
+      text(record(pullRequest?.head)?.ref) ??
+      text(run?.head_branch) ??
+      text(runSuite?.head_branch),
+    result: text(run?.conclusion) ?? (event === "status" ? text(payload.state) : undefined),
+  };
+  return {
+    text: eventText,
+    field: (name) => (Object.hasOwn(fields, name) ? fields[name] : undefined),
+  };
+}
+
 export function formatGithubEventPrompt(event: string, payload: Record<string, unknown>): string {
   return githubEventMetadataPrompt(event, githubDeliveryMetadata(event, payload));
 }
@@ -235,7 +282,11 @@ export function mountGithubWebhookRoute(
     const githubRoutines = storedRoutinesStartedBy(
       candidates,
       "git",
-      { text: `${githubEvent}\n${webhookMatchText(body, undefined, payload)}` },
+      githubRoutineEvent(
+        githubEvent,
+        payload,
+        `${githubEvent}\n${webhookMatchText(body, undefined, payload)}`,
+      ),
       INBOUND_ROUTINE_MAX,
     );
     if (githubRoutines.length === 0) {

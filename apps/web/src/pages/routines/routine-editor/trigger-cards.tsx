@@ -1,7 +1,8 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { Routine, RoutineEmailSenders } from "@rakazo/contracts";
+import type { Routine, RoutineEmailSenders, RoutineEventWhere } from "@rakazo/contracts";
 import { ROUTINE_WATCH_MIN_MINUTES } from "@rakazo/contracts";
+import { quotedEventPhrases } from "@rakazo/core";
 import {
   Button,
   cn,
@@ -560,5 +561,46 @@ export function EventContainsField({
         onChange={(e) => onChange(e.target.value)}
       />
     </Field>
+  );
+}
+
+/** A trigger's field conditions in words, each removable. They are set by asking the bot. */
+export function EventWhereList({
+  where,
+  onRemove,
+}: {
+  where: RoutineEventWhere;
+  onRemove: (field: string) => void;
+}) {
+  const { t, i18n } = useLingui();
+  const fields = Object.entries(where);
+  if (fields.length === 0) return null;
+  return (
+    <ul className="mt-2 space-y-1">
+      {fields.map(([field, values]) => {
+        const accepted = quotedEventPhrases(values, i18n.locale);
+        return (
+          <li
+            key={field}
+            className="flex items-center gap-2 px-0.5 text-body text-muted-foreground"
+          >
+            <span className="min-w-0 flex-1 break-words">
+              <Trans>
+                {field} has {accepted}
+              </Trans>
+            </span>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={t`Remove the ${field} condition`}
+              onClick={() => onRemove(field)}
+              className="text-muted-foreground"
+            >
+              <X />
+            </Button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
