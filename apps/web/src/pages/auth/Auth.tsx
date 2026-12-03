@@ -75,7 +75,9 @@ export function AuthPage({
   // Signup triggers a session refresh that remounts the anonymous auth page.
   const sent = resetSent || searchParams.get("verify") === "email";
   const [reset, setReset] = useState<AuthCapabilities | null>(null);
-  const firstAccountSetup = reset?.firstAccountSetup === true && mode !== "forgot" && !at;
+  const firstAccountCreated = mode === "in" && location.state?.firstAccountCreated === true;
+  const firstAccountSetup =
+    reset?.firstAccountSetup === true && !firstAccountCreated && mode !== "forgot" && !at;
   const setupClosed = reset !== null && reset.firstAccountSetup !== true;
   const emailSuggestion = mode === "up" || firstAccountSetup ? suggestEmailCorrection(email) : null;
   useEffect(() => {
@@ -86,6 +88,7 @@ export function AuthPage({
     if (firstAccountSetup && fragmentSetupToken) {
       storeFirstAccountSetupToken(fragmentSetupToken);
       setCapturedSetupToken(fragmentSetupToken);
+      setError(null);
       navigate(
         { pathname: location.pathname, search: location.search, hash: "" },
         { replace: true },
@@ -177,6 +180,19 @@ export function AuthPage({
     setEmailBlurred(false);
   }
 
+  function clearSetupToken() {
+    storeFirstAccountSetupToken(null);
+    setCapturedSetupToken(null);
+  }
+
+  function goToSetupSignIn(accountCreated: boolean) {
+    setPassword("");
+    navigate(`/sign-in${nextQuery}`, {
+      replace: true,
+      state: { firstAccountCreated: accountCreated },
+    });
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!reset?.passwordAuth) return;
@@ -200,6 +216,7 @@ export function AuthPage({
     }
     setPending(true);
     setError(null);
+    let setupAccountCreated = false;
     try {
       if (firstAccountSetup) {
         if (!setupToken) return;
@@ -209,34 +226,36 @@ export function AuthPage({
           body: JSON.stringify({ email: email.trim(), password, token: setupToken }),
         });
         if (response.status === 409) {
-          storeFirstAccountSetupToken(null);
-          setCapturedSetupToken(null);
-          setPassword("");
+          clearSetupToken();
           setReset({ ...reset, firstAccountSetup: false });
-          navigate(`/sign-in${nextQuery}`, { replace: true });
+          goToSetupSignIn(false);
+          return;
+        }
+        if (response.status === 403) {
+          clearSetupToken();
+          setPassword("");
+          setError(t`This setup link is invalid or expired.`);
           return;
         }
         if (!response.ok) {
-          if (response.status === 403) storeFirstAccountSetupToken(null);
           const problem =
             response.status === 400 &&
             response.headers.get("content-type")?.includes("application/json")
               ? await response.json()
               : null;
           setError(
-            response.status === 403
-              ? t`This setup link is invalid or expired. Get a new one from your server.`
-              : response.status === 429
-                ? t`Setup is busy. Try again shortly.`
-                : authErrorText(problem, t`Could not create your account`),
+            response.status === 429
+              ? t`Setup is busy. Try again shortly.`
+              : authErrorText(problem, t`Could not create your account`),
           );
           return;
         }
+        setupAccountCreated = true;
         storeFirstAccountSetupToken(null);
-        setCapturedSetupToken(null);
         const result = await authClient.signIn.email({ email: email.trim(), password });
+        setCapturedSetupToken(null);
         if (result.error) {
-          navigate("/sign-in", { replace: true });
+          goToSetupSignIn(true);
           return;
         }
         enterApp();
@@ -290,7 +309,12 @@ export function AuthPage({
       }
       enterApp();
     } catch {
-      setError(t`Could not reach the server`);
+      if (setupAccountCreated) {
+        clearSetupToken();
+        goToSetupSignIn(true);
+      } else {
+        setError(t`Could not reach the server`);
+      }
     } finally {
       if (!entering.current) setPending(false);
     }
@@ -395,6 +419,11 @@ export function AuthPage({
     return <div className="h-full bg-background" />;
   }
   if (firstAccountSetup) {
+    const setupError = error ? (
+      <p role="alert" className="mt-3 text-body-sm text-destructive">
+        {error}
+      </p>
+    ) : null;
     return (
       <AuthFrame title={<Trans>Set up Rakazo</Trans>} onSubmit={submit}>
         {setupToken ? (
@@ -431,27 +460,25 @@ export function AuthPage({
                 />
               </Field>
             </FieldGroup>
-            {error ? (
-              <p role="alert" className="mt-3 text-body-sm text-destructive">
-                {error}
-              </p>
-            ) : null}
+            {setupError}
             <Button className={submitClass} type="submit" disabled={pending}>
               <Trans>Create account</Trans>
             </Button>
           </>
         ) : (
-          <p className="text-center text-body text-muted-foreground">
-            <Trans>
-              Open the setup link from your server.{" "}
-              <a
-                className="underline"
-                href="https://github.com/elie222/rakazo/blob/main/docs/self-host-accounts.md#first-account-setup-link"
-              >
-                Get a setup link
-              </a>
-            </Trans>
-          </p>
+          <>
+            {setupError ?? (
+              <p className="text-center text-body text-muted-foreground">
+                <Trans>Open the setup link from your server.</Trans>
+              </p>
+            )}
+            <a
+              className="text-body text-muted-foreground underline"
+              href="https://github.com/elie222/rakazo/blob/main/docs/self-host-accounts.md#first-account-setup-link"
+            >
+              <Trans>Get a setup link</Trans>
+            </a>
+          </>
         )}
       </AuthFrame>
     );
@@ -485,6 +512,11 @@ export function AuthPage({
         ) : null
       }
     >
+      {firstAccountCreated ? (
+        <p role="status" className="mb-4 text-center text-body text-muted-foreground">
+          <Trans>Your account was created.</Trans>
+        </p>
+      ) : null}
       {sent ? (
         <div className="w-full text-center">
           <Link to={`/sign-in${nextQuery}`} className="font-medium text-foreground">
