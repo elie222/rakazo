@@ -28,7 +28,10 @@ test("a bot creator restricts a bot to chosen people and hides it from other Spa
   const ownerSettings = ownerPage.getByTestId("user-settings");
   await ownerSettings.getByRole("button", { name: "Invite" }).click();
   await ownerPage.getByRole("menuitem", { name: "Copy invite link" }).click();
-  const inviteUrl = await ownerPage.evaluate(() => navigator.clipboard.readText());
+  await expect(ownerPage.getByText("Invite link copied")).toBeVisible();
+  const readClipboard = () => ownerPage.evaluate(() => navigator.clipboard.readText());
+  await expect.poll(readClipboard).toMatch(/\/invite\//);
+  const inviteUrl = await readClipboard();
   const invitePath = new URL(inviteUrl).pathname;
 
   await signup(memberPage, `bot-share-member-${stamp}@rakazo.test`, "password12", "Bob Member");
@@ -46,7 +49,10 @@ test("a bot creator restricts a bot to chosen people and hides it from other Spa
   const bot = await post<{ id: string }>("bots/create", {
     name: "Private Bot",
     title: "",
-    color: "blue",
+    description: "",
+    notifyOnFinish: true,
+    computerMode: "team",
+    color: "#2A92FE",
   });
 
   // Member initially sees the Space-wide bot.

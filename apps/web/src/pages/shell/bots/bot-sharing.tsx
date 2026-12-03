@@ -14,6 +14,7 @@ import {
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { Notice } from "../../../components/Notice";
 import { reportClientError } from "../../../lib/platform/monitoring";
 import { spaceQueries, spaceSeedKey, useQueryUserId, useSave } from "../../../lib/query/query";
 import { selectedSpaceId } from "../../../lib/query/rpc";
@@ -103,17 +104,19 @@ export function BotSharingSection({
         />
       ) : null}
       {sharing.error ? (
-        <p className="mt-2 text-body-sm text-destructive">
+        <Notice tone="error" className="mt-2">
           {errorText(sharing.error, t`Could not load who can use this bot`)}
-        </p>
+        </Notice>
       ) : null}
       {refreshError ? (
-        <p className="mt-2 text-body-sm text-destructive" data-testid="bot-sharing-refresh-error">
-          {errorText(
-            refreshError,
-            t`Sharing was saved, but this bot's settings could not refresh. Reopen the panel to see its computer.`,
-          )}
-        </p>
+        <div className="mt-2" data-testid="bot-sharing-refresh-error">
+          <Notice tone="error">
+            {errorText(
+              refreshError,
+              t`Sharing was saved, but this bot's settings could not refresh. Reopen the panel to see its computer.`,
+            )}
+          </Notice>
+        </div>
       ) : null}
     </PanelSection>
   );
@@ -145,10 +148,10 @@ function SharingDialog({
       client.bots.setSharing({ botId: bot.id, ...input }),
     stale: [["bot-sharing", spaceId, bot.id], spaceSeedKey(userId, spaceId)],
     onSaved: () => onSaved(),
+    failed: t`Could not change who can use this bot`,
     closesScreen: true,
   });
   const saving = save.pending;
-  const error = save.error ? errorText(save.error, t`Could not change who can use this bot`) : null;
   const members = useQuery({
     ...spaceQueries(userId, spaceId ?? "").spaces.members.list.queryOptions({
       input: { spaceId: spaceId ?? "" },
@@ -234,9 +237,9 @@ function SharingDialog({
                     <Trans>Loading…</Trans>
                   </p>
                 ) : members.error ? (
-                  <p className="py-3 text-body-sm text-destructive">
+                  <Notice tone="error" className="my-2">
                     {errorText(members.error, t`Could not load the people in this Space`)}
-                  </p>
+                  </Notice>
                 ) : shown.length === 0 ? (
                   <p className="py-3 text-body-sm text-muted-foreground">
                     <Trans>No one matches.</Trans>
@@ -278,7 +281,6 @@ function SharingDialog({
               </div>
             </>
           )}
-          {error ? <p className="text-body-sm text-destructive">{error}</p> : null}
         </div>
         <DialogFooter>
           <Button variant="ghost" disabled={saving} onClick={onClose}>

@@ -105,6 +105,7 @@ vi.mock("@rakazo/ui-web", () => ({
     // biome-ignore lint/a11y/noLabelWithoutControl: mock wrapper for Radix Label
     <label {...props}>{children}</label>
   ),
+  toast: { error: vi.fn() },
   Toggle: ({
     pressed,
     onPressedChange,
