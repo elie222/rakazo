@@ -85,7 +85,7 @@ export function RedeemPage() {
         </p>
         <EmailCodeInput
           value={otp}
-          disabled={redeem.pending}
+          disabled={redeem.pending || sendOtp.pending}
           onChange={(value) => {
             setOtp(value);
             redeem.reset();
@@ -100,7 +100,7 @@ export function RedeemPage() {
         <Button
           type="submit"
           size="xl"
-          disabled={redeem.pending || otp.length !== EMAIL_CODE_LENGTH}
+          disabled={redeem.pending || sendOtp.pending || otp.length !== EMAIL_CODE_LENGTH}
           className={cn(submitClass, "mt-6")}
         >
           <Trans>Redeem</Trans>
