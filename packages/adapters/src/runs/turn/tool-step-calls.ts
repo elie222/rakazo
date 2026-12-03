@@ -130,9 +130,10 @@ export function keptToolResult(
 /**
  * Whether a run may replay what this bot's earlier replies' tools were sent and returned. Only a
  * run the owner started themselves, directly in their own chat or with their own team-chat
- * message, gets them, and a delivery to the owner's own webhook routine. Every other run (other
- * bots, connected agents, channels, schedules, other members, guests, and any trigger added later)
- * sees those replies as everyone did, so tool output never reaches someone it wasn't for.
+ * message, gets them, and so does an inbound event (a webhook, email, GitHub or chat-app event)
+ * for the owner's own routine. Every other run (other bots, connected agents, channels,
+ * schedules, other members, guests, and any trigger added later) sees those replies as everyone
+ * did, so tool output never reaches someone it wasn't for.
  */
 export function runReplaysToolHistory(
   trigger: string,
@@ -148,9 +149,9 @@ export function runReplaysToolHistory(
     case "messaging":
       // Only the owner's own message: a channel or another person is nonOwnerChat above.
       return true;
-    // Its reply stays in the owner's chat, and the delivery already counts as outside content, so
-    // replayed results add no new reader and lift no guard. Without its real calls, a model
-    // that replies to many deliveries starts copying the text summary of them instead of calling.
+    // Its reply stays in the owner's chat, read by those who could already ask there, and the
+    // event already counts as outside content, so replay adds no reader and lifts no guard.
+    // Without its real calls, a model answering many events copies their text summary instead.
     case "webhook":
       return true;
     // A run resumed after its question or a takeover is the same run, keeping its own trigger and
