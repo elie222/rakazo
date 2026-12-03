@@ -157,6 +157,7 @@ test "a Space customizes account settings, and going back to the account's vault
   expect tree has "space-setting-credentials-same"
 
 test "A Space can customize its approvals without showing account spending"
+  size 390x844
   answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": ["confirmations"]}
   answer fetch "https://rakazo.test/rpc/autoReview/get" with 200 {"json": {"mode": "ask", "enabled": false, "checkerAvailable": false, "skipApprovals": false}}
   answer fetch "https://rakazo.test/rpc/approvalRules/effective" with 200 {"json": {"target": {"scope": "space", "spaceId": "s2"}, "mode": "ask", "rules": [{"id": "space-rule", "effect": "deny", "matchKind": "tool", "matchValue": "web_search"}]}}
@@ -183,6 +184,7 @@ test "A Space can customize its approvals without showing account spending"
   expect text "approval-mode-detail" == "Asks only before purchases and the first use of your computer. Only Block rules apply."
 
 test "The editor follows the effective approval target when a Space stops customizing"
+  size 390x844
   answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": ["confirmations"]}
   answer fetch "https://rakazo.test/rpc/autoReview/get" with 200 {"json": {"mode": "ask", "enabled": false, "checkerAvailable": false, "skipApprovals": false}}
   answer fetch "https://rakazo.test/rpc/approvalRules/effective" with 200 {"json": {"target": {"scope": "account", "spaceId": "s2"}, "mode": "never", "rules": []}}
