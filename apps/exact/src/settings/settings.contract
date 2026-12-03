@@ -9,6 +9,7 @@ use getScreenDetails, ScreenDetails from "@exact/window-management"
 use SettingsPage, SettingsSection, SettingsRow, SettingsValue from "../ui/settings.contract"
 use sheetSide from "../ui/sheet.contract"
 use ApprovalsPane from "./approvals.contract"
+use VoicePane from "./voice.contract"
 use SkillsPane from "../knowledge/skills.contract"
 use MemoryPane from "../knowledge/memory.contract"
 use ModelsPane from "../models/models.contract"
@@ -23,7 +24,7 @@ use VaultPane from "../vault/vault.contract"
 use CardIcon, SystemIcon, VaultIcon from "../ui/icons.contract"
 use IconButton from "../ui/buttons.contract"
 
-fn panes(): Pane[] = [Pane(id="account", title="Account", symbol="symbol:person"), Pane(id="models", title="Models", symbol="symbol:sparkles"), Pane(id="general", title="General", symbol="symbol:settings"), Pane(id="approvals", title="Approvals", symbol="symbol:lock"), Pane(id="vault", title="Vault", symbol=""), Pane(id="skills", title="Skills", symbol="symbol:book"), Pane(id="memory", title="Memory", symbol="symbol:bookmark"), Pane(id="spaces", title="Spaces", symbol="symbol:layers"), Pane(id="organization", title="Organization", symbol="symbol:people"), Pane(id="ai-data-sharing", title="AI data sharing", symbol="symbol:info"), Pane(id="computers", title="Computers", symbol=""), Pane(id="usage", title="Usage", symbol="symbol:activity"), Pane(id="billing", title="Billing", symbol=""), Pane(id="labs", title="Labs", symbol="symbol:package"), Pane(id="server", title="Server", symbol="symbol:globe")]
+fn panes(): Pane[] = [Pane(id="account", title="Account", symbol="symbol:person"), Pane(id="models", title="Models", symbol="symbol:sparkles"), Pane(id="voice", title="Voice", symbol="symbol:activity"), Pane(id="general", title="General", symbol="symbol:settings"), Pane(id="approvals", title="Approvals", symbol="symbol:lock"), Pane(id="vault", title="Vault", symbol=""), Pane(id="skills", title="Skills", symbol="symbol:book"), Pane(id="memory", title="Memory", symbol="symbol:bookmark"), Pane(id="spaces", title="Spaces", symbol="symbol:layers"), Pane(id="organization", title="Organization", symbol="symbol:people"), Pane(id="ai-data-sharing", title="AI data sharing", symbol="symbol:info"), Pane(id="computers", title="Computers", symbol=""), Pane(id="usage", title="Usage", symbol="symbol:activity"), Pane(id="billing", title="Billing", symbol=""), Pane(id="labs", title="Labs", symbol="symbol:package"), Pane(id="server", title="Server", symbol="symbol:globe")]
 
 fn visiblePanes(billing: bool): Pane[] = panes().filter(p => p.id != "billing" or billing)
 
@@ -247,6 +248,8 @@ component PaneBody
         done=toModels)
     else if pane == "models"
       ModelsPane(inset=inset, revision=modelsRevision, go=go)
+    else if pane == "voice"
+      VoicePane(inset=inset, revision=(revision + modelsRevision))
     else if pane == "general"
       GeneralPane(inset=inset, scheme=scheme, chooseScheme=chooseScheme, profileChanged=profileChanged)
     else if pane == "approvals"
