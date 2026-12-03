@@ -11,7 +11,7 @@ import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-s
 
 vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@rakazo/ui-web")>()),
-  toast: { success: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn() },
 }));
 vi.mock("@lingui/react/macro", () => {
   const t = (parts: TemplateStringsArray, ...values: unknown[]) => String.raw(parts, ...values);

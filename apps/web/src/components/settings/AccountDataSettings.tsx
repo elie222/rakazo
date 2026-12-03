@@ -57,12 +57,12 @@ export function AccountDataSettings({
     onSaved: (imported) => {
       if (imported) toast.success(t`Imported`);
     },
+    onFailed: (error) => {
+      if (!isIdentityConfirmationRequired(error))
+        toast.error(errorText(error, t`Could not continue`));
+    },
   });
   const pending = transfer.pending ? (transfer.input === "export" ? "export" : "import") : null;
-  const error =
-    !transfer.error || isIdentityConfirmationRequired(transfer.error)
-      ? null
-      : errorText(transfer.error, t`Could not continue`);
 
   function start(action: "export" | File) {
     if (pending) return;
@@ -113,13 +113,7 @@ export function AccountDataSettings({
             />
           </>
         }
-      >
-        {error ? (
-          <p role="alert" className="mt-2 text-body-sm text-destructive">
-            {error}
-          </p>
-        ) : null}
-      </SettingsRow>
+      />
       {onImportAgent ? (
         <SettingsRow
           label={<Trans>Agent from another app</Trans>}

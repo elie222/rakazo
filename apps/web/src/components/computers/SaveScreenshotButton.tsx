@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { Button } from "@rakazo/ui-web";
+import { Button, toast } from "@rakazo/ui-web";
 import { Camera } from "lucide-react";
 import { decodeArtifactBase64, downloadArtifactBytes } from "../../lib/pages/artifact-open";
 import { useSave } from "../../lib/query/query";
@@ -35,26 +35,21 @@ export function SaveScreenshotButton({ botId }: { botId: string }) {
     // Only while the same account, Space and view are still shown, so a late answer saves nothing.
     onSaved: ({ mimeType, bytes }) =>
       downloadArtifactBytes(screenshotFileName(mimeType, new Date()), mimeType, bytes),
+    // The reasons are this screen's own, not the user's to act on.
+    onFailed: () => toast.error(t`Could not save screenshot`),
   });
   return (
-    <>
-      {capture.error ? (
-        <span role="alert" className="text-body-sm text-destructive">
-          {t`Could not save screenshot`}
-        </span>
-      ) : null}
-      <IconTooltip label={t`Save screenshot`}>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="text-muted-foreground"
-          aria-label={t`Save screenshot`}
-          disabled={capture.pending}
-          onClick={() => capture.run(undefined)}
-        >
-          <Camera size={16} strokeWidth={1.8} />
-        </Button>
-      </IconTooltip>
-    </>
+    <IconTooltip label={t`Save screenshot`}>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="text-muted-foreground"
+        aria-label={t`Save screenshot`}
+        disabled={capture.pending}
+        onClick={() => capture.run(undefined)}
+      >
+        <Camera size={16} strokeWidth={1.8} />
+      </Button>
+    </IconTooltip>
   );
 }

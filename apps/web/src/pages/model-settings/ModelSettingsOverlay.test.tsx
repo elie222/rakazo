@@ -3,6 +3,7 @@
 import { i18n } from "@lingui/core";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type * as UiWeb from "@rakazo/ui-web";
+import { toast } from "@rakazo/ui-web";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
@@ -77,6 +78,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
   const Pass = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     ...actual,
+    toast: Object.assign(actual.toast, { error: vi.fn() }),
     AlertDialog: ({ open, children }: { open?: boolean; children?: ReactNode }) =>
       open ? <div>{children}</div> : null,
     AlertDialogAction: ({
@@ -557,9 +559,8 @@ it("resets a customized model to its defaults", async () => {
         ),
       );
     await reset();
-    expect(view.container.querySelector('[role="alert"]')).not.toBeNull();
+    expect(vi.mocked(toast.error)).toHaveBeenCalledWith("offline");
     await reset();
-    expect(view.container.querySelector('[role="alert"]')).toBeNull();
     expect(models.saveModelSettings).toHaveBeenCalledWith({
       credentialId: "cred-deepseek",
       modelId: "deepseek-chat",
@@ -1935,7 +1936,7 @@ it("says why a rename failed and offers Save again", async () => {
       input.form?.requestSubmit();
     });
     await vi.waitFor(() =>
-      expect(input.form?.textContent).toContain("Could not rename connection"),
+      expect(vi.mocked(toast.error)).toHaveBeenCalledWith("Could not rename connection"),
     );
     const save = input.form?.querySelector<HTMLButtonElement>('button[type="submit"]');
     expect(save?.disabled).toBe(false);
@@ -2092,9 +2093,7 @@ it("shows localized errorText guidance instead of raw error.message when saving 
     await choose("Image Two");
     await act(flush);
 
-    const alert = imageSection!.querySelector('[role="alert"]');
-    expect(alert?.textContent).toBe("Could not reach the server");
-    expect(alert?.textContent).not.toContain("Failed to fetch");
+    expect(vi.mocked(toast.error)).toHaveBeenCalledWith("Could not reach the server");
   } finally {
     await view.unmount();
   }

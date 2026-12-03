@@ -14,12 +14,12 @@ import {
 } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
-import { Button, ModelSettingsFields } from "@rakazo/ui-web";
+import { Button, ModelSettingsFields, toast } from "@rakazo/ui-web";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { Notice } from "../../components/Notice";
 import type { ModelCatalogEntry } from "../../lib/models/model-auth";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
-import { errorText } from "../../lib/query/user-error";
 
 /** One model's own settings on the connection that runs it. */
 export function ModelSettingsPanel({
@@ -43,10 +43,10 @@ export function ModelSettingsPanel({
   const [edited, setEdited] = useState<Fields | null>(null);
   const fields = edited ?? saved;
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
   const persist = useSave({
+    failed: t`Could not save model settings`,
     save: async (settings: ModelSettings, rpc) => {
       await rpc.models.saveModelSettings({ credentialId: credential.id, modelId, settings });
       // Shown as saved even if reading the connections again fails.
@@ -61,7 +61,7 @@ export function ModelSettingsPanel({
     stale: [queries.models.credentials.key(), queries.models.list.key()],
     onSaved: () => {
       setEdited(null);
-      setNotice(t`Saved.`);
+      toast.success(t`Saved`);
     },
   });
   const pending = persist.pending;
@@ -75,14 +75,12 @@ export function ModelSettingsPanel({
   const update = (patch: Partial<Fields>) => {
     setEdited({ ...fields, ...patch });
     setError(null);
-    setNotice(null);
     persist.reset();
   };
 
   function run(settings: ModelSettings) {
     if (pending) return;
     setError(null);
-    setNotice(null);
     persist.run(settings);
   }
 
@@ -112,15 +110,10 @@ export function ModelSettingsPanel({
 
   return (
     <>
-      {persist.error || error ? (
-        <p className="mb-4 text-body text-destructive" role="alert">
-          {persist.error ? errorText(persist.error, t`Could not save model settings`) : error}
-        </p>
-      ) : null}
-      {notice ? (
-        <p className="mb-4 text-body text-success" role="status">
-          {notice}
-        </p>
+      {error ? (
+        <Notice tone="error" className="mb-4">
+          {error}
+        </Notice>
       ) : null}
       <ModelSettingsFields
         disabled={pending}

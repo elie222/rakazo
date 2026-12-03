@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ApiKey, CreatedApiKey } from "@rakazo/contracts";
 import { API_KEY_NAME_LIMIT, isIdentityConfirmationRequired } from "@rakazo/contracts";
-import { Button, Field, FieldGroup, FieldLabel, Input } from "@rakazo/ui-web";
+import { Button, Field, FieldGroup, FieldLabel, Input, toast } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Check, Copy, Trash2 } from "lucide-react";
 import { useId, useState } from "react";
@@ -40,16 +40,16 @@ function ApiKeysList() {
       setNaming(null);
       setCreated(key);
     },
+    onFailed: (error) => {
+      if (!isIdentityConfirmationRequired(error))
+        toast.error(errorText(error, t`Could not continue`));
+    },
   });
   const revoke = useSave({
     save: (id: string, rpc) => rpc.apiKeys.revoke({ id }),
     stale,
     onSaved: () => setDeleting(null),
   });
-  const createError =
-    create.error && !isIdentityConfirmationRequired(create.error)
-      ? errorText(create.error, t`Could not continue`)
-      : null;
   const revokeError = revoke.error ? errorText(revoke.error, t`Could not continue`) : null;
 
   return (
@@ -104,11 +104,6 @@ function ApiKeysList() {
           </form>
         ) : null}
         {created ? <NewKey created={created} /> : null}
-        {createError ? (
-          <p role="alert" className="mt-2 text-body-sm text-destructive">
-            {createError}
-          </p>
-        ) : null}
       </SettingsRow>
       {(keys.data ?? []).map((key) => (
         <SettingsRow
@@ -131,9 +126,9 @@ function ApiKeysList() {
           control={
             <Button
               variant="ghost"
-              size="icon-sm"
+              size="icon"
               aria-label={t`Delete ${key.name}`}
-              className="text-destructive hover:text-destructive"
+              className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive active:bg-destructive/20 dark:hover:bg-destructive/20 dark:active:bg-destructive/30"
               onClick={() => setDeleting(key)}
             >
               <Trash2 />

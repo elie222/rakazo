@@ -28,12 +28,15 @@ vi.mock("@lingui/react/macro", () => {
     String.raw({ raw: parts }, ...values);
   return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
 });
+const toastError = vi.hoisted(() => vi.fn());
 vi.mock("@rakazo/ui-web", () => ({
   Button: ({
     variant: _variant,
     size: _size,
     ...props
   }: ComponentProps<"button"> & { variant?: string; size?: string }) => <button {...props} />,
+  SectionHeading: ({ children }: { children: ReactNode }) => <h3>{children}</h3>,
+  toast: { error: toastError },
 }));
 
 import { QueryUserProvider } from "../../lib/query/query";
@@ -130,9 +133,7 @@ it("shows the failure and brings the Remove buttons back", async () => {
   await vi.waitFor(() => expect(removeButtons(view.container)).toHaveLength(1));
 
   await act(async () => removeButtons(view.container)[0]?.click());
-  await vi.waitFor(() =>
-    expect(view.container.querySelector("[role='alert']")?.textContent).toBe("Could not continue"),
-  );
+  await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith("Could not continue"));
   expect(removeButtons(view.container)[0]?.disabled).toBe(false);
   expect(view.container.textContent).toContain("example.com");
   await view.cleanup();
