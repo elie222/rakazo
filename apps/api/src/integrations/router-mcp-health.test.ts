@@ -380,6 +380,32 @@ describe("MCP server health", () => {
     });
   });
 
+  describe("tools", () => {
+    const sendTool = {
+      name: "send_message",
+      description: "Send a message",
+      readOnly: false,
+      approvalKey: "mcp__gmail__send_message",
+    };
+
+    it("lists the tools a probe found without recording health", async () => {
+      const h = harness({ probe: async () => ({ status: "ok", toolCount: 1, tools: [sendTool] }) });
+
+      expect(await h.client.mcp.servers.tools({ id: "server-1" })).toEqual([sendTool]);
+      expect(h.probe.mock.calls[0]?.[1]).toMatchObject({ recordHealth: false });
+      expect(h.updateMany).not.toHaveBeenCalled();
+    });
+
+    it("refuses another user's server without launching it", async () => {
+      const { clientFor, probe } = harness();
+
+      await expect(
+        clientFor({ userId: "member-1" }).mcp.servers.tools({ id: "server-1" }),
+      ).rejects.toThrow();
+      expect(probe).not.toHaveBeenCalled();
+    });
+  });
+
   describe("automatic probe", () => {
     it("shows a new stdio server as installing and probes it in the background", async () => {
       const { client, probe, row } = harness({ row: null });

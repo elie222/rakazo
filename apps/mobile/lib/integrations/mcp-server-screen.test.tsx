@@ -40,7 +40,8 @@ vi.mock("../native/native-controls", () => ({ iosAtLeast: () => false }));
 vi.mock("../query/screen-query", async () => {
   const { queryClient } = await import("../query/query");
   return {
-    useScreenQuery: (read: Parameters<typeof useQuery>[0]) => useQuery(read, queryClient),
+    useScreenQuery: (read: Parameters<typeof useQuery>[0], options?: { enabled?: boolean }) =>
+      useQuery({ ...read, enabled: options?.enabled }, queryClient),
   };
 });
 vi.mock("expo-router", () => ({
@@ -51,6 +52,15 @@ vi.mock("expo-router", () => ({
   useRouter: () => ({ back }),
 }));
 vi.mock("../../components/bots/bot-avatar", () => ({ BotAvatar: () => null }));
+vi.mock("../../components/integrations/tool-permissions", () => ({
+  ToolPermissions: ({ tools }: { tools: Array<{ name: string }> }) => (
+    <ul>
+      {tools.map((tool) => (
+        <li key={tool.name}>{tool.name}</li>
+      ))}
+    </ul>
+  ),
+}));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => <i>✓</i> }));
 vi.mock("../../components/native/native-action-button", () => ({
   NativeActionButton: ({
@@ -305,6 +315,20 @@ it("tests the connection", async () => {
   await tap("Test connection");
   await act(flush);
   expect(writes()).toEqual([["mcp/servers/test", { id: "srv-1" }]]);
+});
+
+it("lists the server's tools for their approvals only once they are opened", async () => {
+  const read = vi.mocked(rpc).getMockImplementation()!;
+  vi.mocked(rpc).mockImplementation(((path: string, ...rest: unknown[]) =>
+    path === "mcp/servers/tools"
+      ? Promise.resolve([{ name: "create_issue", description: "Create an issue" }])
+      : read(path as never, ...(rest as []))) as never);
+  await render();
+  expect(writes()).toEqual([]);
+  await tap("3 tools");
+  await act(flush);
+  expect(writes()).toEqual([["mcp/servers/tools", { id: "srv-1" }]]);
+  expect(container.textContent).toContain("create_issue");
 });
 
 const updates = () =>

@@ -16,11 +16,13 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  Disclosure,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  Spinner,
   toast,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -43,6 +45,7 @@ import { useBoundSpaceId, useSpaceRpc } from "../../lib/query/space-rpc";
 import type { ErrorDetails } from "../../lib/query/user-error";
 import { errorCode, errorDetails } from "../../lib/query/user-error";
 import { useOrganizations } from "../../lib/spaces/organizations";
+import { ToolPermissions } from "../plugins/tool-permissions";
 import {
   duplicateEnvNames,
   emptyMcpServerDraft,
@@ -396,10 +399,10 @@ export function McpServersOverlay({
         data-testid="mcp-server"
         className="flex items-start justify-between gap-3 py-3"
       >
-        <div className="min-w-0 space-y-0.5">
+        <div className="min-w-0 flex-1 space-y-0.5">
           <div className="flex items-baseline gap-2">
             <span className="truncate text-body font-medium text-foreground">{server.name}</span>
-            {working && server.health.toolCount !== null ? (
+            {working && server.health.toolCount !== null && !canManage ? (
               <span className="shrink-0 text-label text-muted-foreground">
                 <Plural value={server.health.toolCount} one="# tool" other="# tools" />
               </span>
@@ -414,6 +417,9 @@ export function McpServersOverlay({
             {server.endpoint ?? server.command ?? server.slug}
           </p>
           <McpServerHealthLine health={server.health} checking={testing} />
+          {working && server.health.toolCount !== null && canManage ? (
+            <McpServerTools server={server} toolCount={server.health.toolCount} />
+          ) : null}
         </div>
         {canManage ? (
           <div className="flex shrink-0 items-center gap-1">
@@ -555,5 +561,38 @@ export function McpServersOverlay({
         ) : null}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** The server's tool count opens each tool's approval, listed only once someone asks for it. */
+function McpServerTools({ server, toolCount }: { server: McpServer; toolCount: number }) {
+  const { t } = useLingui();
+  const queries = useSpaceQueries();
+  const [opened, setOpened] = useState(false);
+  const tools = useQuery({
+    ...queries.mcp.servers.tools.queryOptions({ input: { id: server.id } }),
+    enabled: opened,
+  });
+  return (
+    <Disclosure
+      data-testid="mcp-server-tools"
+      summary={<Plural value={toolCount} one="# tool" other="# tools" />}
+      summaryClassName="text-label text-muted-foreground"
+      contentClassName="pt-2"
+      onOpenChange={(open) => {
+        if (open) setOpened(true);
+      }}
+    >
+      {/* A server that lists nothing now has failed since its count was taken. */}
+      {tools.isError || tools.data?.length === 0 ? (
+        <p role="alert" className="text-body-sm text-destructive">
+          <Trans>Could not load permissions</Trans>
+        </p>
+      ) : tools.data ? (
+        <ToolPermissions tools={tools.data} slug={server.slug} />
+      ) : (
+        <Spinner aria-label={t`Loading tool permissions…`} className="text-muted-foreground" />
+      )}
+    </Disclosure>
   );
 }

@@ -666,6 +666,23 @@ export function mcpRoutes(ctx: RouterContext) {
             return finish();
           }
         }),
+        tools: authed.mcp.servers.tools.handler(async ({ context, input }) => {
+          const { actor } = context;
+          const server = await deps.prisma.mcpServer.findFirst({
+            where: {
+              id: input.id,
+              ...personalOrManagedOrganizationItemIn(
+                actor,
+                await managedOrganizationId(deps.prisma, actor),
+              ),
+            },
+          });
+          if (!server) throw new IsolationError();
+          if (await mcpAwaitsOAuth(server, actor, await mcpOAuth.summaryFor(server, actor)))
+            return [];
+          // The server's health line already says why a failed listing has no tools.
+          return (await probeMcpServer(server, actor, { recordHealth: false })).tools ?? [];
+        }),
         agents: authed.mcp.servers.agents.handler(async ({ context, input }) => {
           const owner = { spaceId: context.actor.spaceId, userId: context.actor.userId };
           const { server, assignments, seqs } = await deps.prisma.$transaction(async (tx) => {

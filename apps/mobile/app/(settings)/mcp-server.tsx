@@ -1,4 +1,4 @@
-import { ph } from "@lingui/core/macro";
+import { ph, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { mcpServerConnection } from "@rakazo/contracts";
 import type { McpServerAccess, RemoteMcpServerEdit } from "@rakazo/core";
@@ -15,6 +15,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { BotAvatar } from "../../components/bots/bot-avatar";
+import { ToolPermissions } from "../../components/integrations/tool-permissions";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSegmentedControl } from "../../components/native/native-segmented-control";
 import { NativeSymbol } from "../../components/native/native-symbol";
@@ -67,6 +68,12 @@ function McpServerScreen({ id }: { id: string }) {
   };
   const [edits, setEdits] = useState<Partial<Draft>>({});
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  // Listing launches the server, so it waits until someone opens its tools.
+  const tools = useScreenQuery(rpcQuery("mcp/servers/tools", { id }), {
+    enabled: toolsOpen,
+    onForeground: false,
+  });
   const saved = server ? remoteMcpServerEdit(server) : null;
   const draft: Draft = {
     name: "",
@@ -180,6 +187,7 @@ function McpServerScreen({ id }: { id: string }) {
   }
 
   const state = server ? mcpServerConnection(server) : null;
+  const toolCount = manageable && server?.health.status === "ok" ? server.health.toolCount : null;
   return (
     <ScrollView
       style={[styles.screen, sideInsets]}
@@ -211,6 +219,33 @@ function McpServerScreen({ id }: { id: string }) {
               />
             ) : null}
           </SettingsGroup>
+          {toolCount ? (
+            <SettingsGroup>
+              <SettingsRow
+                key="tools"
+                title={t`${plural(toolCount, { one: "# tool", other: "# tools" })}`}
+                chevron={toolsOpen ? "down" : "right"}
+                accessibilityState={{ expanded: toolsOpen }}
+                onPress={() => setToolsOpen((open) => !open)}
+              />
+            </SettingsGroup>
+          ) : null}
+          {toolCount && toolsOpen ? (
+            tools.error || tools.data?.length === 0 ? (
+              <Text accessibilityRole="alert" style={styles.error}>
+                {t`Could not load permissions`}
+              </Text>
+            ) : tools.data ? (
+              <ToolPermissions tools={tools.data} slug={server.slug} />
+            ) : (
+              <ActivityIndicator
+                accessible
+                accessibilityRole="progressbar"
+                accessibilityLabel={t`Loading tool permissions…`}
+                color={native.secondaryLabel}
+              />
+            )
+          ) : null}
           {!manageable ? (
             <SettingsGroup label={t`Server`}>
               <SettingsRow key="address" title={server.endpoint ?? server.command ?? server.slug} />
