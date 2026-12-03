@@ -34,9 +34,9 @@ import {
   MAX_FETCH_URL_LENGTH,
 } from "../../approvals/approval-ask.js";
 import {
+  approvalRequestRoute,
   approvalRoutesMatch,
   boundDirectApprovalDetails,
-  catalogApprovalDetails,
   DENIED_ACTION_ERROR,
   resolveDuplicateEffectGate,
   settleUncertainEffect,
@@ -566,8 +566,8 @@ export async function gateToolCall(
     applied?.duplicate &&
     (applied.effect.status === "intended" || applied.effect.status === "approved") &&
     !approvalRoutesMatch(
-      approvalRequestRoute(applied.effect.request),
-      approvalRequestRoute(effectRequest),
+      approvalRequestRoute(applied.effect.request, CATALOG_APPROVAL_TOOL),
+      approvalRequestRoute(effectRequest, CATALOG_APPROVAL_TOOL),
     )
   ) {
     return {
@@ -788,13 +788,6 @@ export async function gateToolCall(
     for (const trust of connectorTrusts) trusted.add(trust);
   }
   return { call };
-}
-
-function approvalRequestRoute(request: unknown) {
-  return (
-    boundDirectApprovalDetails(request, CATALOG_APPROVAL_TOOL)?.route ??
-    catalogApprovalDetails(request, CATALOG_APPROVAL_TOOL)?.route
-  );
 }
 
 function blockingRuleSuffix(resolved: ReturnType<typeof resolveActionApprovalForTools>): string {

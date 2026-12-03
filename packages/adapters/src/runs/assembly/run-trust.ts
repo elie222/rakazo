@@ -20,10 +20,7 @@ import {
   storedBatchActions,
   storedMessageBlocks,
 } from "@rakazo/db";
-import {
-  boundDirectApprovalDetails,
-  catalogApprovalDetails,
-} from "../../approvals/approval-effect.js";
+import { approvalRequestRoute } from "../../approvals/approval-effect.js";
 import {
   REVIEW_OWNER_MESSAGES,
   REVIEW_OWNER_MESSAGES_WINDOW_MS,
@@ -322,8 +319,7 @@ export function createRunTrustLoaders(
                     storedBatchActions(row.batchActions, row.id)?.map((action) =>
                       typeof action === "string" ? action : action.path,
                     ),
-                    boundDirectApprovalDetails(row.request, CATALOG_APPROVAL_TOOL)?.route ??
-                      catalogApprovalDetails(row.request, CATALOG_APPROVAL_TOOL)?.route,
+                    approvalRequestRoute(row.request, CATALOG_APPROVAL_TOOL),
                     connectorKindFromToolName(row.kind, providers),
                     providers,
                   );
