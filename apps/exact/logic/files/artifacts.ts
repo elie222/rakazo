@@ -13,7 +13,7 @@ import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
 import { ApiError, KEPT, reply, rethrowBake, rpc } from "../api/client.ts";
 import { chatName } from "../inbox/inbox.ts";
 import { isGone } from "../pages/pages.ts";
-import { keepMadeBytes, keepMadeFile, toBytes } from "../thread/attachments.ts";
+import { forgetMadeFiles, keepMadeBytes, keepMadeFile, toBytes } from "../thread/attachments.ts";
 import { flattenLists } from "../thread/markdown-lists.ts";
 import { splitTables } from "../thread/markdown-tables.ts";
 
@@ -110,8 +110,14 @@ async function storedFile(storage: Storage, path: string): Promise<boolean> {
 }
 
 /** One version brought onto this device and readied to draw, or the one already kept. */
-async function showVersion(store: Store, storage: Storage, versionId: string) {
-  const kept = shownFiles.get(versionId);
+/** Where a version's copies are kept, under one prefix per file so a delete can clear them all. */
+function cacheKey(artifactId: string, versionId: string): string {
+  return `artifact-${artifactId}-${versionId}`;
+}
+
+async function showVersion(store: Store, storage: Storage, artifactId: string, versionId: string) {
+  const key = cacheKey(artifactId, versionId);
+  const kept = shownFiles.get(key);
   if (kept && (await storedFile(storage, kept.file))) return kept;
   const artifact = await rpc(
     store,
@@ -131,10 +137,10 @@ async function showVersion(store: Store, storage: Storage, versionId: string) {
     extension && !artifact.name.toLowerCase().endsWith(extension)
       ? `${artifact.name}${extension}`
       : artifact.name;
-  const file = await keepMadeBytes(storage, `artifact-${versionId}`, name, async () => bytes);
+  const file = await keepMadeBytes(storage, key, name, async () => bytes);
   const frame =
     preview === "html" && file
-      ? await keepMadeFile(storage, `artifact-${versionId}-frame`, "preview.html", async () =>
+      ? await keepMadeFile(storage, `${key}-frame`, "preview.html", async () =>
           withSandboxedArtifactCsp(text),
         )
       : "";
@@ -156,7 +162,7 @@ async function showVersion(store: Store, storage: Storage, versionId: string) {
           )
         : [],
   };
-  if (file) shownFiles.set(versionId, shown);
+  if (file) shownFiles.set(key, shown);
   return shown;
 }
 
@@ -231,7 +237,7 @@ export const artifactSources: Pick<Sources, "artifactList" | "artifactShown" | "
       at: Date.parse(version.createdAt),
     }));
     try {
-      const shown = await showVersion(store, storage, selected);
+      const shown = await showVersion(store, storage, artifactId, selected);
       return { read: true, gone: false, versionId: selected, versions: choices, ...shown };
     } catch (error) {
       if (isGone(error)) return GONE;
@@ -250,7 +256,7 @@ export const artifactSources: Pick<Sources, "artifactList" | "artifactShown" | "
   },
 
   // A file another device deleted first is the outcome asked for.
-  removeArtifact: ([artifactId], store) =>
+  removeArtifact: ([artifactId], store, storage) =>
     reply(async () => {
       try {
         await rpc(store, "artifacts/remove", { artifactId });
@@ -258,6 +264,14 @@ export const artifactSources: Pick<Sources, "artifactList" | "artifactShown" | "
         if (!(error instanceof ApiError && error.code === "NOT_FOUND")) throw error;
       }
       generation += 1;
+      const prefix = cacheKey(artifactId, "");
+      for (const key of shownFiles.keys()) if (key.startsWith(prefix)) shownFiles.delete(key);
+      try {
+        await forgetMadeFiles(storage, prefix);
+      } catch (error) {
+        rethrowBake(error);
+        console.warn("Could not clear a deleted artifact's copies.", error);
+      }
       if (listed) {
         listed = { ...listed, files: listed.files.filter((file) => file.id !== artifactId) };
       }

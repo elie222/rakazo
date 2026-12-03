@@ -115,6 +115,16 @@ export async function keepPictures(
   return { count: kept.size };
 }
 
+/** Removes the kept files whose key starts with `prefix`, such as every copy of a deleted file. */
+export async function forgetMadeFiles(storage: Storage, prefix: string): Promise<void> {
+  await storage.fs.mkdir(FILES);
+  const folders = (await storage.fs.readdir(FILES)).filter((name) => name.startsWith(prefix));
+  for (const name of folders) {
+    await emptyFolder(storage, `${FILES}/${name}`);
+    await storage.fs.rm(`${FILES}/${name}`);
+  }
+}
+
 /** Removes what a folder holds, and what the folders in it hold: `rm` takes one file or an empty folder. */
 async function emptyFolder(storage: Storage, folder: string): Promise<void> {
   await storage.fs.mkdir(folder);
