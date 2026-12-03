@@ -4,7 +4,7 @@ use Chat, Time, BotAvatar from "../shapes.contract"
 use Inbox from "../inbox/shapes.contract"
 use CommandPages, MenuItem from "./shapes.contract"
 use ChatAvatar from "../ui/avatar.contract"
-use KeyboardIcon, LightIcon, PlugIcon, SystemIcon, TemplateIcon from "../ui/icons.contract"
+use KeyboardIcon, LightIcon, PlugIcon, SystemIcon, TemplateIcon, VaultIcon from "../ui/icons.contract"
 use panes from "../settings/settings.contract"
 
 fn noChat(): Chat = Chat(id="", kind="bot", name="", preview="", unread=false, working=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", at=0, faces=[], more="", pinned=false, sectionId="", wake=0, woke=false)
@@ -16,7 +16,7 @@ fn chatOrder(inbox: Inbox): Chat[] = inbox.groups.filter(g => g.key != "snoozed"
 
 // What the menu offers besides chats and pages, in the web's order: create, connect, settings, appearance.
 // Skills has its own row, so it is not listed again among the settings.
-fn menuActions(scheme: string): MenuItem[] = [item("action", "new-bot", "New bot", "", "symbol:add", false), item("action", "new-group", "New group chat", "", "symbol:people", false), item("action", "new-space", "New private space", "", "symbol:lock", false), item("action", "integrations", "Connect apps", "", "plug", false), item("action", "bot-templates", "Bot templates", "", "template", false), item("action", "keyboard-shortcuts", "Keyboard shortcuts", "", "keyboard", false), item("action", "skills", "Skills", "", "symbol:book", false)].concat(panes().filter(p => p.id != "skills" and p.id != "labs").map(p => item("action", `settings-${p.id}`, `Settings: ${p.title}`, "", p.symbol == "" ? "symbol:settings" : p.symbol, false))).concat([item("action", "appearance-system", "Appearance: System", "", "system", scheme == "system"), item("action", "appearance-light", "Appearance: Light", "", "light", scheme == "light"), item("action", "appearance-dark", "Appearance: Dark", "", "symbol:moon", scheme == "dark")])
+fn menuActions(scheme: string): MenuItem[] = [item("action", "new-bot", "New bot", "", "symbol:add", false), item("action", "new-group", "New group chat", "", "symbol:people", false), item("action", "new-space", "New private space", "", "symbol:lock", false), item("action", "integrations", "Connect apps", "", "plug", false), item("action", "bot-templates", "Bot templates", "", "template", false), item("action", "keyboard-shortcuts", "Keyboard shortcuts", "", "keyboard", false), item("action", "skills", "Skills", "", "symbol:book", false)].concat(panes().filter(p => p.id != "skills" and p.id != "labs").map(p => item("action", `settings-${p.id}`, `Settings: ${p.title}`, "", p.symbol == "" ? p.id : p.symbol, false))).concat([item("action", "appearance-system", "Appearance: System", "", "system", scheme == "system"), item("action", "appearance-light", "Appearance: Light", "", "light", scheme == "light"), item("action", "appearance-dark", "Appearance: Dark", "", "symbol:moon", scheme == "dark")])
 
 fn leads(title: string, needle: string): bool = needle != "" and title.toLowerCase().startsWith(needle)
 
@@ -219,12 +219,12 @@ component CommandRow
     chord: string
     choose: action
   view
-    button id=`command-row-${index}` press=choose appearance="none" display="flex" align-items="center" gap=12
+    button id=`command-row-${index}` press=choose appearance="none" display="flex" align-items="center" justify-content="flex-start" gap=12
       min-height="row.default" padding="6px 10px" box-sizing="border-box" border-radius="radius.inset"
       background-color=(active ? "secondary" : "transparent") color="foreground" aria-keyshortcuts=chord
       aria-checked=row.checked testId=`command-${row.key}`
       :hover
-        background-color = "secondary"
+        background-color = "muted"
       if row.kind == "chat"
         ChatAvatar(chat=row.chat, size=32)
       else
@@ -240,9 +240,11 @@ component CommandRow
             SystemIcon(size=16, ink="muted-foreground")
           else if row.icon == "light"
             LightIcon(size=16, ink="muted-foreground")
+          else if row.icon == "vault"
+            VaultIcon(size=16, ink="muted-foreground")
           else
             image row.icon font="-exact-subheadline" aria-hidden="true"
-      column flex=1 min-width=0 gap=1
+      column flex=1 min-width=0 gap=1 align-items="flex-start" text-align="start"
         text row.label font-weight=500 line-clamp=1
         if row.detail != ""
           text row.detail font="-exact-footnote" color="muted-foreground" line-clamp=1
