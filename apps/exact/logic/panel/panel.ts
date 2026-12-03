@@ -1,3 +1,4 @@
+import { COMPUTER_CONTROL_ALREADY_HELD } from "@rakazo/contracts/computer";
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { ApiError, reply, rpc } from "../api/client.ts";
 
@@ -69,18 +70,24 @@ export const panelSources: Pick<
     }
   },
 
-  takeLiveComputerControl: async ([botId, spaceId], store) => {
+  takeLiveComputerControl: async ([botId, spaceId, move], store) => {
     let leaseId = "";
+    let moveOffered = false;
     const { error } = await reply(async () => {
-      const control = await rpc(
-        store,
-        "computer/takeover",
-        { botId, replaceOwnLease: true },
-        { space: spaceId },
-      );
-      leaseId = control.leaseId;
+      try {
+        const control = await rpc(
+          store,
+          "computer/takeover",
+          { botId, existingLease: move ? "replace" : "reject" },
+          { space: spaceId },
+        );
+        leaseId = control.leaseId;
+      } catch (error) {
+        moveOffered = error instanceof ApiError && error.code === COMPUTER_CONTROL_ALREADY_HELD;
+        throw error;
+      }
     });
-    return { botId, spaceId, leaseId, error };
+    return { botId, spaceId, leaseId, moveOffered, error };
   },
 
   releaseLiveComputerControl: async ([botId, spaceId, leaseId], store) => {

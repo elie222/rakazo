@@ -22,6 +22,7 @@ import {
   screenLeaseIdForRun,
 } from "@rakazo/adapters";
 import type { Actor, ComputerStatus } from "@rakazo/contracts";
+import { COMPUTER_CONTROL_ALREADY_HELD } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES, ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { createRepos, IsolationError, recordComputerRunEnd, spaceIsShared } from "@rakazo/db";
@@ -129,6 +130,12 @@ export function holdsComputerControl(
 export class ComputerControlEndedError extends ClientError {
   constructor() {
     super("CONFLICT", "Computer control ended.");
+  }
+}
+
+class ComputerControlHeldError extends ClientError {
+  constructor() {
+    super("CONFLICT", "You already control this computer.", COMPUTER_CONTROL_ALREADY_HELD);
   }
 }
 
@@ -400,8 +407,17 @@ export async function takeComputerControl(
   deps: ControlDeps,
   actor: Actor,
   botId: string,
-  replaceOwnLease = false,
+  existingLease?: "reject" | "replace",
 ): Promise<{ leaseId: string; expiresAt: string }> {
+  const assertCanTake = (computer: Parameters<typeof holdsComputerControl>[0]) => {
+    if (
+      existingLease === "reject" &&
+      hasActiveComputerControl(computer) &&
+      holdsUserControl(computer, actor.userId)
+    ) {
+      throw new ComputerControlHeldError();
+    }
+  };
   const renewHeldControl = async (computer: { id: string; controlLeaseId: string | null }) => {
     const leaseId = computer.controlLeaseId;
     const expiresAt = controlLeaseExpiresAt();
@@ -415,7 +431,8 @@ export async function takeComputerControl(
     throw new ORPCError("BAD_REQUEST", { message: "computer must be running" });
   }
   assertNotAnotherPersonsControl(bot.computer, actor);
-  if (!replaceOwnLease && holdsComputerControl(bot.computer, bot.id, actor)) {
+  assertCanTake(bot.computer);
+  if (!existingLease && holdsComputerControl(bot.computer, bot.id, actor)) {
     const renewed = await renewHeldControl(bot.computer);
     if (renewed) return renewed;
     // The lease lapsed or was handed back meanwhile: take control afresh.
@@ -457,7 +474,8 @@ export async function takeComputerControl(
   if (granted.count !== 1) {
     const current = await deps.prisma.computer.findUniqueOrThrow({ where: { id: computerId } });
     // A second Take control from the holder, such as a double tap, keeps their lease.
-    if (!replaceOwnLease && holdsComputerControl(current, bot.id, actor)) {
+    assertCanTake(current);
+    if (!existingLease && holdsComputerControl(current, bot.id, actor)) {
       const renewed = await renewHeldControl(current);
       if (renewed) return renewed;
     }

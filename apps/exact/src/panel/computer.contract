@@ -14,6 +14,7 @@ component ComputerScreen
     back: action
     leaseId: string
     takingControl: bool
+    moveControl: bool
     handingBack: bool
     retryHandback: bool
     controlError: string
@@ -30,7 +31,7 @@ component ComputerScreen
         column padding=16 width="100%" max-width="64rem" align-self="center" box-sizing="border-box"
           ComputerPreview(botId=chat.id, chat=chat, revision=revision, expanded=true, expand=back,
             spaceId=spaceId, active=active, leaseId=leaseId, takingControl=takingControl, handingBack=handingBack,
-            retryHandback=retryHandback, controlError=controlError,
+            retryHandback=retryHandback, moveControl=moveControl, controlError=controlError,
             takeControl=takeControl, handBack=handBack)
 
 component ComputerPreview
@@ -42,6 +43,7 @@ component ComputerPreview
     expand: action
     leaseId: string
     takingControl: bool
+    moveControl: bool
     handingBack: bool
     retryHandback: bool
     controlError: string
@@ -89,7 +91,7 @@ component ComputerPreview
             busy=pending(computer), press=reload, testId="computer-retry")
         else if live and active and expanded and computer.screenAvailable and spaceId != ""
           LiveComputerFrame(botId=botId, spaceId=spaceId, leaseId=leaseId, back=toggleLive,
-            takingControl=takingControl, handingBack=handingBack, takeControl=takeControl, handBack=handBack)
+            takingControl=takingControl, handingBack=handingBack, moveControl=moveControl, takeControl=takeControl, handBack=handBack)
         else if computer.screen != ""
           image computer.screen alt="The computer’s screen" width="100%" height="100%" object-fit=(expanded ? "contain" : "cover") testId="computer-preview"
         else
@@ -122,6 +124,7 @@ component LiveComputerFrame
     back: action
     leaseId: string
     takingControl: bool
+    moveControl: bool
     handingBack: bool
     takeControl: action
     handBack: action
@@ -167,6 +170,6 @@ component LiveComputerFrame
         progress aria-label="Loading live screen"
       if leaseId != "" or (canControl and not handingBack)
         row align-self="end" padding="0 8px 6px"
-          SmallButton(label=(leaseId != "" ? "Hand back" : "Take control"), height=22, inset=9,
+          SmallButton(label=(leaseId != "" ? "Hand back" : moveControl ? "Move control here" : "Take control"), height=22, inset=9,
             font="-exact-subheadline", fill="transparent", busy=takingControl, press=changeControl,
             testId="computer-control")

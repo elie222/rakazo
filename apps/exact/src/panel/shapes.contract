@@ -22,6 +22,7 @@ shape LiveComputerControl
   botId: string
   spaceId: string
   leaseId: string
+  moveOffered: bool
   error: string
 
 shape LiveComputerPulse

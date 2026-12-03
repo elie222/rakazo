@@ -579,6 +579,7 @@ component App
   state liveLease = ""
   state liveControlError = ""
   state liveTakeError = ""
+  state moveControlOffered = false
   state handbacks: PendingHandback[] = []
   mutation controlTaken as shape LiveComputerControl then didTakeLiveControl
   mutation controlReleased as shape LiveComputerRelease queue then didHandBackLiveControl
@@ -589,14 +590,17 @@ component App
   derive currentHandback = match first(handbacks.filter(h => h.botId == top(nav).params.id and h.spaceId == inbox.spaceId)) { case some(h) => h, case none => PendingHandback(botId="", spaceId="", leaseId="", error="") }
   action takeLiveControl
     if currentComputerRoute != "" and inbox.spaceId != "" and not pending(controlTaken) and liveLease == "" and currentHandback.leaseId == ""
+      let move = moveControlOffered and takeRoute == currentComputerRoute
       takeRoute = currentComputerRoute
       liveTakeError = ""
       liveControlError = ""
-      send controlTaken = takeLiveComputerControl(top(nav).params.id, inbox.spaceId)
+      moveControlOffered = false
+      send controlTaken = takeLiveComputerControl(top(nav).params.id, inbox.spaceId, move)
   action didTakeLiveControl
     match controlTaken
       case some(result)
         liveTakeError = result.error
+        moveControlOffered = result.moveOffered
         if result.leaseId != ""
           controlRoute = takeRoute
           leasedBot = result.botId
@@ -929,6 +933,7 @@ component App
             active=(top(nav).id == e.id), revision=signals.seq + signals.computerUpdates, back=goBack,
             leaseId=(keepingControl and controlRoute == `${e.id}` ? liveLease : ""),
             takingControl=pending(controlTaken), handingBack=(top(nav).id == e.id and currentHandback.leaseId != ""),
+            moveControl=(takeRoute == `${e.id}` and moveControlOffered),
             retryHandback=(top(nav).id == e.id and currentHandback.error != ""),
             controlError=(top(nav).id == e.id and currentHandback.error != "" ? currentHandback.error : (takeRoute == `${e.id}` and liveTakeError != "") ? liveTakeError : controlRoute == `${e.id}` ? liveControlError : ""),
             takeControl=takeLiveControl, handBack=handBackLiveControl)

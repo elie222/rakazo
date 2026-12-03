@@ -30,7 +30,7 @@ component RightPanel
             text chat.name role="heading" aria-level=2 font="-exact-title2" font-weight=700 text-align="center"
               line-clamp=2 testId="panel-name"
           ComputerPreview(botId=botId, chat=chat, revision=revision, expanded=false, expand=openComputer, spaceId="", active=false,
-            leaseId="", takingControl=false, handingBack=false, retryHandback=false, controlError="",
+            leaseId="", takingControl=false, moveControl=false, handingBack=false, retryHandback=false, controlError="",
             takeControl=openComputer, handBack=openComputer)
           column gap=8
             row align-items="center" gap=8 min-height=22 padding="0 2px"

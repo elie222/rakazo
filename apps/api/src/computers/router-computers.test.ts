@@ -51,7 +51,7 @@ describe("computer screen url", () => {
       preview?: boolean;
       viewOnly?: boolean;
       controlLeaseId?: string;
-      replaceOwnLease?: boolean;
+      existingLease?: "reject" | "replace";
     } = {},
     holdingControl = false,
     route: "screenUrl" | "takeover" = "screenUrl",
@@ -148,11 +148,11 @@ describe("computer screen url", () => {
     expect(connectScreen).not.toHaveBeenCalled();
   });
 
-  it("lets a new page replace the same person's lease", async () => {
+  it("lets a person explicitly move their control to a new page", async () => {
     const { response, releaseUserControl } = await callScreenUrl(
       async () => ({ url: "https://screen.example/vnc.html" }),
       undefined,
-      { replaceOwnLease: true },
+      { existingLease: "replace" },
       true,
       "takeover",
     );
@@ -162,6 +162,18 @@ describe("computer screen url", () => {
     );
     const { json } = await response.json();
     expect(json.leaseId).not.toBe("lease-1");
+  });
+
+  it("keeps another page's lease on the first request to take control", async () => {
+    const { response, releaseUserControl } = await callScreenUrl(
+      async () => ({ url: "https://screen.example/vnc.html" }),
+      undefined,
+      { existingLease: "reject" },
+      true,
+      "takeover",
+    );
+    expect(response.status).toBe(409);
+    expect(releaseUserControl).not.toHaveBeenCalled();
   });
 
   it("accepts the matching lease on a read-only request without sending input rights", async () => {
