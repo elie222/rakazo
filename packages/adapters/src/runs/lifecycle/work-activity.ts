@@ -276,6 +276,15 @@ export class WorkActivities {
     await runAsSystem("stop starting live status cards for a session", () =>
       this.prisma.workActivityStartToken.deleteMany({ where: { userId, sessionId } }),
     );
+    // The session may live on when the phone only switched to another server, so its cards move
+    // to a session that never exists, which the sync ends with its usual retries. A card the
+    // phone registers again moves back to a live session.
+    await runAsSystem("end a session's live status cards", () =>
+      this.prisma.workActivityToken.updateMany({
+        where: { userId, sessionId },
+        data: { sessionId: `ended:${sessionId}` },
+      }),
+    );
     this.userChanged(userId);
   }
 

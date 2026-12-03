@@ -1,0 +1,16 @@
+// What a server offers on its sign-in form: a demo account, creating an account, a reset email.
+shape SignInOptions
+  demo: bool
+  signUp: bool
+  reset: bool
+
+// A sign-in or sign-up's outcome: `checkEmail` when the new account waits for its email to be
+// confirmed before it can sign in.
+shape SignInReply
+  error: string
+  checkEmail: bool
+
+// What the server said of a kept session after it opened: `changed` when it was revoked or its
+// name or email moved, so the app reads the session again.
+shape SessionCheck
+  changed: bool

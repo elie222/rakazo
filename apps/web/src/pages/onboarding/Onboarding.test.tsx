@@ -97,7 +97,6 @@ afterEach(async () => {
 it("marks onboarding as usable for the desktop only once a step shows", async () => {
   const host = document.body.appendChild(document.createElement("div"));
   const root = mountRoot(host);
-  // The shell sends a new account to /onboarding, which loads before it picks a step.
   await act(async () =>
     root.render(
       <MemoryRouter initialEntries={["/onboarding"]}>
@@ -236,6 +235,37 @@ it.each([
   );
   await vi.waitFor(() => expect(pathname).toBe(path));
   expect(rpc.onboarding.firstBot).toHaveBeenCalledOnce();
+});
+
+it("keeps the linked pricing plan when onboarding takes a user with access to their first bot", async () => {
+  const firstBot = deferred<{ botId: string }>();
+  vi.mocked(rpc.onboarding.firstBot).mockReturnValueOnce(firstBot.promise);
+  const root = mountRoot();
+  let destination = "";
+  function Location() {
+    const { pathname, search } = useLocation();
+    destination = pathname + search;
+    return null;
+  }
+  const search = "?plans=pro&interval=month";
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={[`/onboarding${search}`]}>
+        <Routes>
+          <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+          <Route path="/app/*" element={null} />
+        </Routes>
+        <Location />
+      </MemoryRouter>,
+    ),
+  );
+  await act(async () =>
+    account.resolve({ needsModel: false, needsSignupSurvey: false, billingEnabled: true }),
+  );
+  expect(destination).toBe(`/onboarding${search}`);
+
+  await act(async () => firstBot.resolve({ botId: "chief-1" }));
+  expect(destination).toBe(`/app/chief-1${search}`);
 });
 
 it("cleans up the account session before the browser globals are torn down", async () => {

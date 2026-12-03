@@ -1,9 +1,9 @@
 import type { ActionApprovalRule as StoredActionApprovalRule } from "@rakazo/contracts";
-import { BUILTIN_TOOL_NAMES, parseConnectionToolRuleValue } from "@rakazo/contracts";
+import { parseConnectionToolRuleValue } from "@rakazo/contracts";
 
 export { isSecretAskBlock } from "../asks/ask-kind.js";
 
-import { humanizeToolName } from "../messages/events.js";
+import { argumentGiven, writesRoutinePrompt } from "./given-arguments.js";
 
 const APPROVAL_EXEMPT_TOOLS = new Set([
   "computer_observe",
@@ -62,7 +62,6 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
   "schedule_list",
   "scratchpad_list",
   "search_history",
-  "service_search",
   "skill_read",
   "task_catalog",
   "web_fetch",
@@ -229,6 +228,15 @@ export function toolRequiresExplicitApproval(toolName: string): boolean {
   return EXPLICIT_APPROVAL_BUILTIN_TOOLS.has(toolName);
 }
 
+const MCP_CONTINUATION_RULE_NAME =
+  /^(?:resume|installed\.resume(?:\.\d+)?|(?:installed\.)?installed__[^.]+__resume(?:\.\d+)?|(?:mcp\.)?mcp__[^.]+__resume(?:\.\d+)?)$/;
+
+/** Standing rules store only names, including legacy names from approval cards. */
+export function toolAllowsStandingApproval(toolName: string): boolean {
+  const name = toolName.trim().toLowerCase();
+  return !toolRequiresExplicitApproval(name) && !MCP_CONTINUATION_RULE_NAME.test(name);
+}
+
 /**
  * A run the owner started: their own message in the app or a chat app they linked, a follow-up
  * they wrote, the close of their call, or a routine, whose prompt they wrote. A chat-app message
@@ -310,7 +318,6 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   "request_secret",
   "save_memory",
   "save_page",
-  "save_shared_memory",
   "delete_shared_memory",
   "schedule_cancel",
   "schedule_create",
@@ -348,7 +355,7 @@ export function connectorReadRequiresApproval(input: {
   return input.tainted && !input.connectorTrusted;
 }
 
-const MEMORY_WRITE_TOOLS = new Set(["remember", "save_memory", "save_shared_memory"]);
+const MEMORY_WRITE_TOOLS = new Set(["remember", "save_memory"]);
 const SKILL_WRITE_TOOLS = new Set(["skill_create", "skill_update"]);
 
 /**
@@ -367,12 +374,6 @@ export async function savedContextWriteNeedsReview(
 }
 
 export type LastingWrite = "memory" | "routine" | "instructions";
-
-/** Providers send omitted optional fields as null or blank; only anything else counts as given. */
-export function argumentGiven(value: unknown): boolean {
-  if (value === undefined || value === null) return false;
-  return typeof value !== "string" || value.trim().length > 0;
-}
 
 /**
  * The write that outlives the run an Auto Review is about, which gets its own narrow question:
@@ -394,7 +395,7 @@ export function lastingWriteKind(input: {
     return "routine";
   if (
     input.toolName === "schedule_update" &&
-    (argumentGiven(input.args.prompt) || argumentGiven(input.args.on))
+    (writesRoutinePrompt(input.args) || argumentGiven(input.args.on))
   )
     return "routine";
   // A blank value leaves the instructions as they are, and a paged read (an offset) only returns
@@ -864,101 +865,4 @@ export function receiptItems<Item extends { name: string }>(
       (label) => name.startsWith(label) && !/^[\p{L}\p{N}]/u.test(name.slice(label.length)),
     );
   });
-}
-
-/** The order rule lists group by: what goes through, what asks, what is refused. */
-export const APPROVAL_RULE_EFFECTS = ["always_allow", "require_approval", "deny"] as const;
-
-/** Whether a rule with this effect does anything in this mode: Never ask honours only blocks. */
-export function approvalRuleApplies(
-  mode: ApprovalMode | null | undefined,
-  effect: ActionApprovalRule["effect"],
-): boolean {
-  return mode !== "never" || effect === "deny";
-}
-
-/**
- * The effects a person can switch a rule to. An older category rule can only be removed, and a tool
- * a person approves every time cannot be allowed, though it can still be blocked.
- */
-export function approvalRuleEffectChoices(
-  rule: ActionApprovalRule,
-): ReadonlyArray<ActionApprovalRule["effect"]> {
-  if (rule.matchKind === "category") return [];
-  if (rule.matchKind === "tool" && toolRequiresExplicitApproval(rule.matchValue)) {
-    return APPROVAL_RULE_EFFECTS.filter((effect) => effect !== "always_allow");
-  }
-  return APPROVAL_RULE_EFFECTS;
-}
-
-/** A site reads as itself; a tool, app or older category by its name. */
-export function approvalRuleLabel(rule: ActionApprovalRule): string {
-  if (rule.matchKind === "connection_tool") {
-    const target = parseConnectionToolRuleValue(rule.matchValue);
-    if (target) return `${connectionToolActionLabel(target[1])} · ${target[2]}`;
-  }
-  return rule.matchKind === "site" ? rule.matchValue : humanizeToolName(rule.matchValue);
-}
-
-export function connectionToolActionLabel(path: string): string {
-  return humanizeToolName(
-    path
-      .replace(/^tools(?=[.[])/, "")
-      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-      .replace(/[.[\]"'-]+/g, " "),
-  );
-}
-
-export function approvalRulePath(rule: ActionApprovalRule): string | undefined {
-  return rule.matchKind === "connection_tool"
-    ? parseConnectionToolRuleValue(rule.matchValue)?.[1]
-    : undefined;
-}
-
-/** The target within one match kind. Connection paths keep their case and ignore the display name. */
-export function approvalRuleTargetKey(matchKind: string, matchValue: string): string {
-  if (matchKind === "connection_tool") {
-    const target = parseConnectionToolRuleValue(matchValue);
-    if (target) return JSON.stringify([target[0], target[1]]);
-  }
-  return matchValue.toLowerCase();
-}
-
-export function withSavedApprovalRule(
-  current: StoredActionApprovalRule[],
-  saved: StoredActionApprovalRule,
-): StoredActionApprovalRule[] {
-  const target = approvalRuleTargetKey(saved.matchKind, saved.matchValue);
-  return [
-    ...current.filter(
-      (rule) =>
-        rule.matchKind !== saved.matchKind ||
-        approvalRuleTargetKey(rule.matchKind, rule.matchValue) !== target,
-    ),
-    saved,
-  ];
-}
-
-/** A built-in tool a person can add a rule for. */
-export type ApprovalRuleChoice = { matchKind: "tool"; matchValue: string; label: string };
-
-/**
- * What the rule picker lists: every built-in tool that has no rule yet, by name. Apps are left out:
- * an app rule matches a kind guessed from the action's name, which some providers' actions lack.
- */
-export function approvalRuleChoices(
-  rules: ReadonlyArray<ActionApprovalRule>,
-): ApprovalRuleChoice[] {
-  const taken = new Set(
-    rules.filter((rule) => rule.matchKind === "tool").map((rule) => rule.matchValue.toLowerCase()),
-  );
-  return BUILTIN_TOOL_NAMES.filter((name) => !taken.has(name))
-    .map(
-      (name): ApprovalRuleChoice => ({
-        matchKind: "tool",
-        matchValue: name,
-        label: humanizeToolName(name),
-      }),
-    )
-    .sort((a, b) => a.label.localeCompare(b.label));
 }

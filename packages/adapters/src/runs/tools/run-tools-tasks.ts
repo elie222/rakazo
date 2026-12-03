@@ -1,9 +1,9 @@
-import { redactSecrets } from "@rakazo/core";
+import { redactSecrets, textEditsGiven } from "@rakazo/core";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../../approvals/approval-ask.js";
 import {
   desktopGuardApplies,
-  desktopProtectionGuardMessage,
+  desktopGuardRefusalMessage,
   protectedComputerLifecycleRefusal,
 } from "../../providers/computer/desktop/desktop-command-guard.js";
 import { findRoutinesTarget } from "../../routines/routine-target.js";
@@ -50,9 +50,7 @@ import type { ToolHandlers } from "./run-tool-gate.js";
 function commandWatchGuardError(ctx: RunContext, watch: unknown): string | undefined {
   const command = commandWatchFromTool(watch);
   const refusal = command === undefined ? undefined : protectedComputerLifecycleRefusal(command);
-  return desktopGuardApplies(ctx.computer) && refusal
-    ? desktopProtectionGuardMessage(refusal, command ?? "")
-    : undefined;
+  return desktopGuardApplies(ctx.computer) && refusal ? desktopGuardRefusalMessage() : undefined;
 }
 
 /**
@@ -85,7 +83,6 @@ export const taskTools: ToolHandlers = {
       botId: bot.id,
       userId: run.userId,
       ...(thread.groupId ? { groupThreadId: thread.id } : {}),
-      tools: ctx.tools.offered,
     });
   },
   async scratchpad_list(ctx, call) {
@@ -228,11 +225,18 @@ export const taskTools: ToolHandlers = {
     return call.finish(created);
   },
   async schedule_update(ctx, call) {
-    return call.finish(
-      await onScheduleUpdateCall(ctx, call.args, (deps, input) =>
-        updateScheduleFromTool(deps, input),
-      ),
+    const saved = await onScheduleUpdateCall(ctx, call.args, (deps, input) =>
+      updateScheduleFromTool(deps, input),
     );
+    if ("error" in saved) return call.finish(saved);
+    const prompt = saved.changes.prompt?.after;
+    if (textEditsGiven(call.args.promptEdits) && typeof prompt === "string") {
+      return call.finish({
+        ...saved,
+        changes: { ...saved.changes, prompt: { promptLength: prompt.length } },
+      });
+    }
+    return call.finish(saved);
   },
   async schedule_list(ctx, call) {
     const { deps, run } = ctx;
@@ -348,12 +352,14 @@ function scheduleUpdateInput(args: Record<string, unknown>) {
     routineId: String(args.routineId ?? ""),
     name: isScheduleValueProvided(args.name) ? String(args.name) : undefined,
     prompt: isScheduleValueProvided(args.prompt) ? String(args.prompt) : undefined,
+    promptEdits: textEditsGiven(args.promptEdits) ? args.promptEdits : undefined,
     inChat: typeof args.inChat === "boolean" ? args.inChat : undefined,
     active: typeof args.active === "boolean" ? args.active : undefined,
     timezone: isScheduleValueProvided(args.timezone) ? String(args.timezone) : undefined,
     schedule: compactScheduleInput(scheduleTimingArgs(args)),
     everyMinutes: isScheduleValueProvided(args.everyMinutes) ? args.everyMinutes : undefined,
     on: isScheduleValueProvided(args.on) ? args.on : undefined,
+    endAt: isScheduleValueProvided(args.endAt) ? String(args.endAt) : undefined,
     // The pinned before-values an approval was shown against, for the fields it writes.
     ...(expectedName !== undefined || expectedPrompt !== undefined
       ? {
@@ -392,7 +398,7 @@ async function onScheduleUpdateCall<T>(
 }
 
 /** Arguments the comparison cannot represent faithfully keep the generic approval card. */
-const PLAIN_CARD_FIELDS = ["delayMinutes", "delaySeconds", "on", "everyMinutes"];
+const PLAIN_CARD_FIELDS = ["delayMinutes", "delaySeconds", "on", "everyMinutes", "endAt"];
 
 /** The stored name and prompt an approval of a routine edit pins, each for a field the call writes. */
 type RoutineBaseline = { name?: string; prompt?: string };
@@ -440,14 +446,11 @@ export async function scheduleUpdatePreview(
   const storedName = typeof changes.name?.before === "string" ? changes.name.before : planned.name;
   const pinned: RoutineBaseline = {
     ...(isScheduleValueProvided(args.name) ? { name: storedName } : {}),
-    ...(isScheduleValueProvided(args.prompt)
-      ? {
-          prompt:
-            typeof changes.prompt?.before === "string"
-              ? changes.prompt.before
-              : String(args.prompt).trim(),
-        }
-      : {}),
+    ...(typeof changes.prompt?.before === "string"
+      ? { prompt: changes.prompt.before }
+      : isScheduleValueProvided(args.prompt)
+        ? { prompt: String(args.prompt).trim() }
+        : {}),
   };
   const plain = Object.keys(pinned).length ? { pinned } : {};
   if (PLAIN_CARD_FIELDS.some((field) => isScheduleValueProvided(args[field]))) return plain;

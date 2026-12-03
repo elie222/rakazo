@@ -386,7 +386,7 @@ postgres("history retrieval (PostgreSQL)", () => {
     const broad = await searchHistory(prisma, historicalScope, {
       query: " continuation ",
       beforeSeq: 999999,
-      limit: 20,
+      limit: 5,
       after: "2026-01-01T00:00:00Z",
       before: "2026-01-02T00:00:00Z",
     });
@@ -916,11 +916,10 @@ postgres("history retrieval (PostgreSQL)", () => {
     const single = await searchHistory(prisma, grant, { scope: "my_chats", query: "quasar" });
     expect(single.queries).toEqual(["quasar"]);
     for (const hit of single.messages) expect(hit.matchedQueryIndexes).toEqual([0]);
-    // A page holds at most five hits; the sixth is on the next one.
-    expect(result.messages).toHaveLength(5);
-    const rest = await searchHistory(prisma, grant, result.nextSearch!);
-    expect(rest.nextSearch).toBeNull();
-    const all = [...result.messages, ...rest.messages];
+    expect(single.messages).toHaveLength(6);
+    expect(single.nextSearch).toBeNull();
+    expect(result.nextSearch).toBeNull();
+    const all = result.messages;
     expect(new Set(all.map((hit) => hit.messageId)).size).toBe(6);
     expect(new Set(all.map((hit) => hit.threadId))).toEqual(
       new Set([

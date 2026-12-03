@@ -10,14 +10,15 @@ keep their computer. Private Computers count toward `SANDBOX_MAX_COMPUTERS_PER_U
 
 ## Quick pick
 
-| Goal                                                    | Set                                                                      | Also need                                                                                                                             |
-| ------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Local Docker computers                                  | `SANDBOX_PROVIDER=docker`                                                | `SANDBOX_SUPERVISOR_TOKEN`, computer image, Docker socket for supervisor                                                              |
-| UI only, no computers                                   | `SANDBOX_PROVIDER=none`                                                  | No provider credential; published-images Compose still requires `SANDBOX_SUPERVISOR_TOKEN`                                            |
-| Managed remote desktop                                  | `e2b` / `novita` / `daytona` / `createos` / `boat` / `boxd` / `instabox` | `SANDBOX_SUPERVISOR_TOKEN` (published-images Compose), matching API key (and optional URL knobs for Daytona/CreateOS/Boat)            |
-| One pod per computer on your own cluster                | `SANDBOX_PROVIDER=kubernetes`                                            | API and worker running in the cluster, a namespace and a Role that can create, read, delete and exec into pods                        |
-| One app container per computer on your own Incus server | `SANDBOX_PROVIDER=incus`                                                 | Incus API address, a client certificate restricted to one project, and a route from the API, worker and web to the computers' network |
-| One VM per computer on an Apple silicon Mac             | `SANDBOX_PROVIDER=local-vm`                                              | macOS 26 or newer and Apple's `container` runtime with its system service started                                                     |
+| Goal                                                    | Set                                                                                       | Also need                                                                                                                             |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Local Docker computers                                  | `SANDBOX_PROVIDER=docker`                                                                 | `SANDBOX_SUPERVISOR_TOKEN`, computer image, Docker socket for supervisor                                                              |
+| UI only, no computers                                   | `SANDBOX_PROVIDER=none`                                                                   | No provider credential; published-images Compose still requires `SANDBOX_SUPERVISOR_TOKEN`                                            |
+| Managed remote desktop                                  | `e2b` / `novita` / `daytona` / `createos` / `boat` / `boxd` / `instabox` / `digitalocean` | `SANDBOX_SUPERVISOR_TOKEN` (published-images Compose), matching API key (and optional URL knobs for Daytona/CreateOS/Boat)            |
+| One pod per computer on your own cluster                | `SANDBOX_PROVIDER=kubernetes`                                                             | API and worker running in the cluster, a namespace and a Role that can create, read, delete and exec into pods                        |
+| One app container per computer on your own Incus server | `SANDBOX_PROVIDER=incus`                                                                  | Incus API address, a client certificate restricted to one project, and a route from the API, worker and web to the computers' network |
+| One VM per computer on exe.dev                          | `SANDBOX_PROVIDER=exe`                                                                    | A tag-scoped exe.dev API token or SSH private key                                                                                     |
+| One VM per computer on an Apple silicon Mac             | `SANDBOX_PROVIDER=local-vm`                                                               | macOS 26 or newer and Apple's `container` runtime with its system service started                                                     |
 
 Published-images [Compose](../infra/compose/docker-compose.images.yml) defaults to **`docker`**.
 It always starts the supervisor and requires `SANDBOX_SUPERVISOR_TOKEN`, including for `none`
@@ -30,11 +31,27 @@ Set `COMPUTER_SETTINGS_ENABLED=true` on the API to turn this on. Admins can then
 The API supplies the provider's field descriptors and validates values server-side. Credentials are encrypted in the secret store and
 never returned; a blank secret field keeps its saved value for the same provider and destination.
 Changing a URL requires credentials again. **Default** uses `SANDBOX_PROVIDER`.
-Docker, Kubernetes, Incus, desktop, fake, and none remain environment-only. Settings overrides are disabled
+Docker, Kubernetes, Incus, exe.dev, desktop, fake, and none remain environment-only. Settings overrides are disabled
 for desktop and fake deployments.
 
 The account form offers only providers that declare support for account-owned computers.
 Team Computers follow their owner's account choice; Private Computers use the deployment choice. See [Wuying setup](./wuying-computers.md) for that adapter's fields and requirements.
+
+A computer on an account's own provider connection is billed by that provider to the account.
+Its running time is still recorded, but it costs nothing against the organization's computer
+allowance.
+
+### Signing in instead of pasting keys
+
+A provider can offer OAuth sign-in for accounts. Once the deployment registers an app with that
+provider, the account form shows **Sign in to <provider>** in place of the key fields. Rakazo
+keeps the tokens encrypted, refreshes them once across all processes, and ends the sign-in at the
+provider when the account switches away from it.
+
+Boat supports this. Register an app with the redirect URI `<WEB_ORIGIN>/computers/sign-in/callback`
+(`boat app create "<name>" --redirect-uri <that URI>`), then set `BOAT_OAUTH_CLIENT_ID` and
+`BOAT_OAUTH_CLIENT_SECRET` on the API and worker. Rakazo asks only for the scopes it uses, and may
+delete only sandboxes it created.
 
 ## Choosing a provider
 
@@ -44,7 +61,7 @@ Native file reads and workspace exports are limited to 8 MiB per file. A larger 
 
 - **Published images** (`docker-compose.images.yml`) default to `SANDBOX_PROVIDER=docker` with a
   local supervisor and published `ghcr.io/elie222/rakazo/computer` image. No E2B account required.
-  Optional: set `e2b`, `novita`, `daytona`, `createos`, or `boat` plus the matching API key for remote computers.
+  Optional: set `e2b`, `novita`, `daytona`, `createos`, `boat`, or `digitalocean` plus the matching API key for remote computers.
 - **Docker** is the quick-start default for published images and for a source checkout / full local
   Compose stack. Workspace bots share a persistent Team Computer by default; Private computers are
   optional. Keep the supervisor private, as the included Compose files do.
@@ -381,6 +398,67 @@ allowed by Incus before any ACL rule. The IP filtering options stop
 a computer from spoofing addresses or sending router advertisements to the host. Set
 `INCUS_SANDBOX_PROJECT=rakazo` and the certificate and key from `rakazo.crt` and `rakazo.key`.
 
+## `exe`
+
+Each computer is an [exe.dev](https://exe.dev) VM booted from the published computer image. The
+API and worker use exe.dev's [HTTPS API](https://exe.dev/docs/https-api), through its SDK, to
+create and delete VMs and to run commands in them; screens go through exe.dev's HTTPS proxy, which
+lets in only requests carrying a token for that VM. No supervisor, Docker socket or open port on
+the Rakazo host is involved, so Rakazo itself can run anywhere that reaches `exe.dev` and
+`*.exe.xyz` over HTTPS.
+
+| Variable                     | Default                                | Notes                                                                                                                |
+| ---------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `EXE_SANDBOX_KEY`            | none                                   | An exe.dev API token, or an unencrypted SSH private key on the account; see [the key](#the-key). API and worker only |
+| `EXE_SANDBOX_TAG`            | none                                   | Optional: a tag to give every computer VM                                                                            |
+| `EXE_SANDBOX_COMPUTER_IMAGE` | `ghcr.io/elie222/rakazo/computer:edge` | Pin a release tag or digest that starts the desktop as uid 1000                                                      |
+| `EXE_SANDBOX_CPUS`           | exe.dev's default                      | CPUs of each VM                                                                                                      |
+| `EXE_SANDBOX_MEMORY`         | exe.dev's default                      | Memory of each VM, such as `8GB`                                                                                     |
+
+Computers without the key fall back to `none`.
+
+Each start creates a standalone VM (`new --sandbox`) named `rakazo-<16 hex digits>` with the
+comment `rakazo computer for bot <bot id>`; Rakazo never reuses or deletes a VM with another name,
+another bot's comment or, when `EXE_SANDBOX_TAG` is set, without that tag. The computer image
+must start its desktop as uid 1000 even when the VM starts its entrypoint as root. Rakazo runs
+bot commands as uid 1000 with no privilege escalation. VMs are deleted when their computer stops:
+the saved workspace is the
+persistence boundary, copied in when a computer starts and saved back when it stops, as on Incus.
+Standalone VMs accrue charges while running, so `COMPUTER_MAX_ACTIVE_MS` applies to them as to
+the other hosted providers. The first start pulls the image, which takes a minute or two.
+
+Each VM is isolated from the account's other VMs and reaches the internet. Integrations attached
+to the computers' tag or to all VMs reach them too, and new exe.dev accounts attach the `llm`
+integration to all VMs, so a bot could spend the account's model allowance from its computer;
+attach integrations to other tags to keep them away.
+
+### The key
+
+Give Rakazo a key limited to the commands it runs and to VMs with one tag. exe.dev puts a
+tag-limited key's tag on every VM it creates, so such a key reaches only Rakazo's computers and
+none of the account's other VMs or settings, and `EXE_SANDBOX_TAG` can stay unset. Standalone VMs
+need a plan that includes them.
+
+An API token is one line, which suits a `.env` file. On a computer signed in to exe.dev:
+
+```bash
+ssh exe.dev 'ssh-key generate-api-key --label=rakazo --tag=rakazo --exp=1y --cmds="new,ls,ssh,rm,ssh-key generate-api-key"'
+```
+
+Set `EXE_SANDBOX_KEY` to the `exe1.` token it prints. With a token, Rakazo asks exe.dev for each
+VM's screen token (`ssh-key generate-api-key --vm`), which lasts a day.
+
+An SSH key needs no extra command: Rakazo signs short-lived API tokens and the VMs' screen tokens
+with it.
+
+```bash
+ssh-keygen -t ed25519 -N "" -C rakazo -f rakazo-exe
+ssh exe.dev ssh-key add --tag=rakazo --cmds=new,ls,ssh,rm < rakazo-exe.pub
+```
+
+Set `EXE_SANDBOX_KEY` to the contents of `rakazo-exe`, as they are, with `\n` escapes, or on one
+line (`tr -d '\n' < rakazo-exe`).
+
 ## `local-vm`
 
 Each computer is one lightweight Linux VM on the Mac running Rakazo, started from the published
@@ -454,17 +532,18 @@ Runs API/web without provisioning bot computers.
 
 Set `SANDBOX_PROVIDER` to exactly one of:
 
-| Value      | Credential                                       | Notes                                                                                                                                                                                                                                                     |
-| ---------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `e2b`      | `E2B_API_KEY`                                    | Hosted sandboxes                                                                                                                                                                                                                                          |
-| `novita`   | `NOVITA_API_KEY`                                 | Build the desktop template first; optional `SANDBOX_TEMPLATE`                                                                                                                                                                                             |
-| `daytona`  | `DAYTONA_API_KEY`                                | Optional `DAYTONA_API_URL`, `DAYTONA_TARGET`, `DAYTONA_SNAPSHOT`                                                                                                                                                                                          |
-| `boat`     | `BOAT_API_KEY`                                   | Optional `BOAT_API_URL` (see `.env.example`)                                                                                                                                                                                                              |
-| `boxd`     | `BOXD_API_KEY`                                   | Optional `BOXD_ORG` to create computers in a boxd organization                                                                                                                                                                                            |
-| `instabox` | `INSTABOX_API_KEY`                               | Computers start in the key's organization; see [instabox computers](#instabox-computers)                                                                                                                                                                  |
-| `createos` | `CREATEOS_SANDBOX_API_KEY`                       | Optional `CREATEOS_SANDBOX_BASE_URL`, `CREATEOS_SANDBOX_SHAPE`, `CREATEOS_SANDBOX_ROOTFS`                                                                                                                                                                 |
-| `railway`  | `RAILWAY_API_TOKEN` and `RAILWAY_ENVIRONMENT_ID` | Optional `RAILWAY_SANDBOX_REGION`; `RAILWAY_MAX_WORKSPACE_FILE_BYTES` (default 64 MiB) caps each workspace file Rakazo reads or saves. Railway supplies the environment ID when Rakazo runs there; see the [Railway template](../infra/railway/README.md) |
-| `wuying`   | `WUYING_*` (below)                               | One existing Wuying cloud computer (Windows)                                                                                                                                                                                                              |
+| Value          | Credential                                       | Notes                                                                                                                                                                                                                                                     |
+| -------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `e2b`          | `E2B_API_KEY`                                    | Hosted sandboxes                                                                                                                                                                                                                                          |
+| `novita`       | `NOVITA_API_KEY`                                 | Build the desktop template first; optional `SANDBOX_TEMPLATE`                                                                                                                                                                                             |
+| `daytona`      | `DAYTONA_API_KEY`                                | Optional `DAYTONA_API_URL`, `DAYTONA_TARGET`, `DAYTONA_SNAPSHOT`                                                                                                                                                                                          |
+| `boat`         | `BOAT_API_KEY`                                   | Optional `BOAT_API_URL` (see `.env.example`)                                                                                                                                                                                                              |
+| `boxd`         | `BOXD_API_KEY`                                   | Optional `BOXD_ORG` to create computers in a boxd organization                                                                                                                                                                                            |
+| `instabox`     | `INSTABOX_API_KEY`                               | Computers start in the key's organization; see [instabox computers](#instabox-computers)                                                                                                                                                                  |
+| `createos`     | `CREATEOS_SANDBOX_API_KEY`                       | Optional `CREATEOS_SANDBOX_BASE_URL`, `CREATEOS_SANDBOX_SHAPE`, `CREATEOS_SANDBOX_ROOTFS`                                                                                                                                                                 |
+| `digitalocean` | `DIGITALOCEAN_TOKEN`                             | DigitalOcean Harness Runtime sandboxes; see [DigitalOcean computers](#digitalocean-computers)                                                                                                                                                             |
+| `railway`      | `RAILWAY_API_TOKEN` and `RAILWAY_ENVIRONMENT_ID` | Optional `RAILWAY_SANDBOX_REGION`; `RAILWAY_MAX_WORKSPACE_FILE_BYTES` (default 64 MiB) caps each workspace file Rakazo reads or saves. Railway supplies the environment ID when Rakazo runs there; see the [Railway template](../infra/railway/README.md) |
+| `wuying`       | `WUYING_*` (below)                               | One existing Wuying cloud computer (Windows)                                                                                                                                                                                                              |
 
 Remote paths still need a working API/worker; they do not replace Postgres or
 the web UI. They require egress to the provider. For air-gapped hosts prefer
@@ -472,7 +551,7 @@ the web UI. They require egress to the provider. For air-gapped hosts prefer
 
 A run starts its computer only when it first uses a computer tool. With idle sleep on,
 a computer suspends after `SANDBOX_IDLE_MS` idle. On providers that bill while running
-(E2B, Daytona, Boat, boxd, instabox, CreateOS, Railway), it also suspends after `COMPUTER_MAX_ACTIVE_MS`
+(E2B, Daytona, Boat, boxd, instabox, DigitalOcean, CreateOS, Railway, exe.dev), it also suspends after `COMPUTER_MAX_ACTIVE_MS`
 (default 2 hours) up in one stretch, even with background work or an open screen, unless
 a run is executing on it, a user is in control of its screen, or a coding agent CLI (Codex,
 Claude Code, OpenCode) wrote its session within the last `SANDBOX_IDLE_MS`. An agent waiting
@@ -642,6 +721,24 @@ Large and xlarge need an instabox plan that offers that size; otherwise the comp
 the size it can have. A stopped computer moves to its plan's size when it next starts, which
 restarts it, so its running programs end. A running computer keeps its size.
 
+### DigitalOcean computers
+
+DigitalOcean computers are Harness Runtime sandboxes with no agent harness, on DigitalOcean's
+stock Ubuntu image; the first start installs the desktop tools and Chrome. Every computer of
+one size starts from one environment config named `rakazo-computer-…`, which Rakazo creates in
+the team on first use and keeps for later computers.
+
+DigitalOcean publishes no address for a sandbox's ports, so the web server reaches each screen
+and terminal through DigitalOcean's port tunnel, with the token in `DIGITALOCEAN_TOKEN`. Every
+page load and socket of a screen opens a tunnel, and all of them, with every command and file
+transfer, count toward the token's API rate limit, so a deployment with many active computers
+can see them slow down.
+
+Stopping a computer pauses it with its memory. Rakazo's own idle sleep decides when; the
+sandboxes are created with DigitalOcean's idle pause off. New
+computers start at 4 vCPUs and 8 GB, or 16 vCPUs and 32 GB on an xlarge plan; DigitalOcean has
+no large size, so those start at standard. A command runs for at most 15 minutes.
+
 ## Verify a provider change
 
 After changing provider or keys (from the published-images drop directory that
@@ -652,7 +749,7 @@ docker compose --env-file .env -f docker-compose.images.yml up -d
 curl -fsS http://127.0.0.1:3100/internal/health
 ```
 
-Confirm `sandbox` equals the intended provider (`e2b`, `novita`, `daytona`, `boat`, `boxd`, or `instabox`).
+Confirm `sandbox` equals the intended provider (`e2b`, `novita`, `daytona`, `boat`, `boxd`, `instabox`, or `digitalocean`).
 HTTP 200 alone does not verify a remote provider: a missing API key falls back to `sandbox: "none"`.
 A present but invalid key still reports the selected provider. Open a bot's computer to verify
 provisioning and desktop access.

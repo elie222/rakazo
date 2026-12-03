@@ -6,9 +6,6 @@ import {
   approvalCardExpires,
   approvalModeFromPreference,
   approvalPreferenceFromMode,
-  approvalRuleApplies,
-  approvalRuleChoices,
-  approvalRuleEffectChoices,
   batchActions,
   clicksBeforeTyping,
   connectorKindFromToolName,
@@ -34,8 +31,13 @@ import {
   toolResultTaintsRun,
   unattendedApprovalExpireAfterMs,
   watchToolRefusal,
-  withSavedApprovalRule,
 } from "./action-approval.js";
+import {
+  approvalRuleApplies,
+  approvalRuleChoices,
+  approvalRuleEffectChoices,
+  withSavedApprovalRule,
+} from "./approval-rule-settings.js";
 
 describe("toolRequiresApproval", () => {
   it.each([
@@ -84,7 +86,6 @@ describe("toolRequiresApproval", () => {
     // The wallet owner approves every purchase on the provider's side.
     expect(toolRequiresApproval("request_purchase", false)).toBe(false);
     expect(toolRequiresApproval("purchase_status", false)).toBe(false);
-    expect(toolRequiresExplicitApproval("save_shared_memory")).toBe(false);
     expect(toolRequiresExplicitApproval("archive_bot")).toBe(false);
   });
 
@@ -96,7 +97,6 @@ describe("toolRequiresApproval", () => {
       "write_file",
       "shell",
       "remember",
-      "save_shared_memory",
       "spawn_bot",
       "run_subagent",
     ]) {
@@ -259,7 +259,6 @@ it("gates built-ins that change something only in runs outside text started", ()
     expect(outsideRunToolRequiresApproval("webhook", name)).toBe(true);
     expect(outsideRunToolRequiresApproval("user", name)).toBe(false);
   }
-  expect(outsideRunToolRequiresApproval("webhook", "save_shared_memory")).toBe(true);
   expect(outsideRunToolRequiresApproval("webhook", "add_mcp_server")).toBe(true);
   for (const name of ["read_file", "computer_observe", "message_user", "ask_user"]) {
     expect(outsideRunToolRequiresApproval("webhook", name)).toBe(false);
@@ -978,6 +977,12 @@ describe("lastingWriteKind", () => {
     expect(lastingWriteKind({ toolName: "schedule_update", args: { on: "email" } })).toBe(
       "routine",
     );
+    expect(
+      lastingWriteKind({
+        toolName: "schedule_update",
+        args: { promptEdits: [{ find: "a", replace: "b" }] },
+      }),
+    ).toBe("routine");
     expect(lastingWriteKind({ toolName: "update_bot", args: { instructions: "i" } })).toBe(
       "instructions",
     );
@@ -991,7 +996,10 @@ describe("lastingWriteKind", () => {
       undefined,
     );
     expect(
-      lastingWriteKind({ toolName: "schedule_update", args: { prompt: "  ", active: false } }),
+      lastingWriteKind({
+        toolName: "schedule_update",
+        args: { prompt: "  ", promptEdits: [], active: false },
+      }),
     ).toBe(undefined);
     expect(lastingWriteKind({ toolName: "update_bot", args: { model: "m" } })).toBe(undefined);
     expect(
@@ -1030,7 +1038,7 @@ describe("savedContextWriteNeedsReview", () => {
   const readOutside = async () => true;
   const readNothing = async () => false;
 
-  it.each(["remember", "save_memory", "save_shared_memory", "skill_create", "skill_update"])(
+  it.each(["remember", "save_memory", "skill_create", "skill_update"])(
     "reviews %s only once outside content entered the run",
     async (name) => {
       await expect(savedContextWriteNeedsReview(name, readOutside)).resolves.toBe(true);
@@ -1295,6 +1303,16 @@ describe("approvalRuleEffectChoices", () => {
     ]);
     expect(approvalRuleEffectChoices(rule("category", "email"))).toEqual([]);
   });
+
+  it.each(["resume", "mcp__demo__resume", "installed__install-1__resume", "installed.resume.2"])(
+    "omits standing approval for %s",
+    (matchValue) => {
+      expect(approvalRuleEffectChoices({ effect: "deny", matchKind: "tool", matchValue })).toEqual([
+        "require_approval",
+        "deny",
+      ]);
+    },
+  );
 });
 
 describe("unattendedApprovalExpireAfterMs", () => {

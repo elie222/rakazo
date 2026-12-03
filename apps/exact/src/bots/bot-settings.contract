@@ -1,0 +1,338 @@
+// A bot's settings, over its chat: its name and address, its switches, its instructions and how
+// other bots see it, and the ways to export, clear or put it away.
+use Page, Viewport, Reply, BotModel, Time from "../shapes.contract"
+use BotDetails, BotEmail, Exported, Voice from "./shapes.contract"
+use SettingsPage, SettingsSection, SettingsRow, SettingsInput, SettingsButton, SettingsError, SwitchRow, ActionRow from "../ui/settings.contract"
+use IconButton from "../ui/buttons.contract"
+use sheetSide from "../ui/sheet.contract"
+use ModelMenu from "../ui/model-menu.contract"
+use OpenWorkSection from "../knowledge/open-work.contract"
+use BotMemory from "../knowledge/memory.contract"
+
+fn versionTime(at: number, offset: number): string = `${formatDate(at, offset, "medium")} ${formatTime(at, offset, "short")}`
+
+component BotSettings
+  props
+    entry: Entry
+    botId: string
+    time: Time
+    // Moves when the bot's settings changed here, so its model reads again.
+    revision: number
+    done: action
+    // The bot changed, so the chat list reads again.
+    changed: action
+    // The bot is archived or deleted: its chat closes.
+    removed: action
+  state nameDraft = ""
+  state nameEdited = false
+  state instructionsDraft = ""
+  state instructionsEdited = false
+  state descriptionDraft = ""
+  state descriptionEdited = false
+  // The switch being saved and where it is going, shown until the bot reads again.
+  state switching = ""
+  state switchingTo = false
+  // The address field shows once "Get an email address" is picked.
+  state claiming = false
+  state emailName = ""
+  state emailEdited = false
+  resource page = exactPage() as shape Page
+  resource viewport = exactViewport() as shape Viewport
+  resource bot = botSettings(botId) as shape BotDetails else empty()
+  resource voices = botVoices(botId) as shape Voice[] else empty()
+  resource email = botEmail(botId, bot.name) as shape BotEmail else empty()
+  mutation saved as shape Reply refreshes bot then afterSave
+  // The model and thinking save as soon as one is picked, as on the other clients.
+  resource model = botModel(botId) with revision as shape BotModel else empty()
+  // One slot for both picks, so what it shows is the latest pick's outcome.
+  mutation modelSaved as shape Reply refreshes model then afterModel
+  mutation switched as shape Reply refreshes bot then afterSwitch
+  mutation voicePicked as shape Reply refreshes bot
+  mutation restored as shape Reply refreshes bot then afterRestore
+  mutation claimed as shape Reply refreshes email
+  mutation exported as shape Exported then handOver
+  mutation cleared as shape Reply then afterClear
+  mutation archived as shape Reply then afterGone
+  mutation deleted as shape Reply then afterGone
+  derive name = nameEdited ? nameDraft : bot.name
+  derive instructions = instructionsEdited ? instructionsDraft : bot.instructions
+  derive description = descriptionEdited ? descriptionDraft : bot.description
+  derive loaded = bot.id != ""
+  derive dirty = name.trim() != bot.name or instructions.trim() != bot.instructions.trim() or description.trim() != bot.description.trim()
+  derive busy = pending(saved) or pending(archived) or pending(deleted) or pending(restored) or pending(cleared)
+  derive modelBusy = pending(modelSaved)
+  derive modelError = match modelSaved { case some(r) => r.error, case none => "" }
+  derive canSave = loaded and dirty and name.trim() != "" and not busy
+  derive saveError = match saved { case some(r) => r.error, case none => "" }
+  derive switchError = match switched { case some(r) => r.error, case none => "" } + match voicePicked { case some(r) => r.error, case none => "" }
+  derive restoreError = match restored { case some(r) => r.error, case none => "" }
+  derive emailError = match claimed { case some(r) => r.error, case none => "" }
+  derive exportError = match exported { case some(r) => r.error, case none => "" }
+  derive clearError = match cleared { case some(r) => r.error, case none => "" }
+  derive goneError = match archived { case some(r) => r.error, case none => "" } + match deleted { case some(r) => r.error, case none => "" }
+  derive shares = page.platform == "ios"
+  derive showEmail = email.domain != "" and (email.address != "" or claiming)
+  derive shownEmailName = emailEdited ? emailName : email.suggested
+  derive switchBusy = pending(switched) or busy
+  // History is offered while the instructions are as saved, so a restore never drops an edit.
+  derive canRestore = bot.history.length > 0 and not instructionsEdited
+  action editName(v: string)
+    nameDraft = v
+    nameEdited = true
+  action editInstructions(v: string)
+    instructionsDraft = v
+    instructionsEdited = true
+  action editDescription(v: string)
+    descriptionDraft = v
+    descriptionEdited = true
+  action save
+    if canSave
+      send saved = saveBot(botId, name.trim(), instructions, bot.instructions, description, bot.description)
+  // A pick that saves what the bot already stores is no change. The Space default's model and the
+  // model's default level save as none, so the bot follows the default.
+  action pickModel(key: string)
+    if not modelBusy and (key == model.defaultKey ? "" : key) != model.savedKey
+      send modelSaved = saveBotModel(botId, key, model.defaultKey)
+  action pickThinking(level: string)
+    if not modelBusy and (level == model.defaultThinking ? "" : level) != model.savedThinking
+      send modelSaved = saveBotThinking(botId, level, model.defaultThinking)
+  action afterModel
+    if modelError == ""
+      changed()
+  action flip(key: string, on: bool)
+    if not switchBusy
+      switching = key
+      switchingTo = on
+      send switched = switchBot(botId, key, on)
+  action afterSwitch
+    switching = ""
+  action pickVoice(voiceId: string)
+    if not pending(voicePicked) and voiceId != bot.voice
+      send voicePicked = pickBotVoice(botId, voiceId)
+  action openHistory
+    showModal("instruction-history")
+  action closeHistory
+    close("instruction-history")
+  action restore(versionId: string)
+    if canRestore and not busy
+      close("instruction-history")
+      send restored = restoreInstructions(botId, versionId, bot.instructions)
+  action afterRestore
+    if restoreError == ""
+      changed()
+  action startClaim
+    claiming = true
+  action editEmail(v: string)
+    emailName = v
+    emailEdited = true
+  action claim
+    if not pending(claimed) and shownEmailName.trim() != ""
+      send claimed = claimBotEmail(botId, shownEmailName)
+  action copyAddress
+    copyText(email.address)
+  action exportIt
+    if not pending(exported)
+      send exported = exportBot(botId, bot.name)
+  // Saved where the person chooses, or on a phone handed to the share sheet.
+  action handOver
+    let file = match exported { case some(r) => r, case none => Exported(error="", path="", name="") }
+    if file.path != ""
+      if shares
+        share(title=file.name, files=[file.path])
+      else
+        saveFile("bot-export-save", file.path, file.name)
+  action askClear
+    showModal("clear-conversation")
+  action clearIt
+    send cleared = clearConversation(botId)
+  action afterClear
+    if clearError == ""
+      changed()
+      done()
+  action afterSave
+    if saveError == ""
+      changed()
+      done()
+  action archive
+    if not busy
+      send archived = archiveBot(botId)
+  action askDelete
+    showModal("delete-bot")
+  action keepMemories
+    send deleted = deleteBot(botId, false)
+  action deleteMemories
+    send deleted = deleteBot(botId, true)
+  action afterGone
+    if goneError == ""
+      removed()
+  view
+    column navigationKey=`${entry.id}` navigationPresentation="modal" navigationScroll="bot-form"
+      position="absolute" inset=0 width=sheetSide(page.platform, viewport.width, 560)
+      height=sheetSide(page.platform, viewport.width, 640)
+      background-color="background" testId="bot-settings"
+      header display="flex" align-items="center" gap=8 padding="8px 16px"
+        text (bot.name == "" ? "Bot" : bot.name) role="heading" flex=1 min-width=0 line-clamp=1 testId="bot-settings-title"
+        button id="back" press=done aria-label=(dirty and loaded ? "Cancel" : "Done") testId="bot-done"
+          image "symbol:close"
+      input id="bot-export-save" display="none"
+      SettingsPage(inset=20, testId="bot-form")
+        if failed(bot)
+          row justify-content="center" padding="48px 0"
+            text "Can’t load this bot." color="muted-foreground" testId="bot-error"
+        else if not loaded
+          row justify-content="center" padding="48px 0"
+            progress aria-label="Loading"
+        else
+          SettingsSection(title="")
+            SettingsRow(label="Name", first=true)
+              SettingsInput(value=name, label="Name", limit=80, edit=editName, submit=save, testId="bot-name")
+            if showEmail
+              if email.address != ""
+                SettingsRow(label="Email", first=false)
+                  text email.address color="muted-foreground" min-width=0 text-align="end" overflow-wrap="anywhere"
+                    user-select="text" testId="bot-email"
+                  IconButton(symbol="symbol:copy", label=`Copy ${email.address}`, fill="transparent", press=copyAddress,
+                    testId="bot-email-copy")
+              else
+                SettingsRow(label="Email", first=false)
+                  input value=shownEmailName input=editEmail submit=claim aria-label="Email address" autocapitalize="none"
+                    autocorrect="off" flex=1 min-width=0 max-width="12rem" height="control.default" padding="0 10px"
+                    box-sizing="border-box" border="1px solid input" border-radius="radius.control" background-color="background"
+                    color="foreground" testId="bot-email-name"
+                  text `@${email.domain}` color="muted-foreground" flex-shrink=0 testId="bot-email-domain"
+                  SettingsButton(label=(pending(claimed) ? "Claiming…" : "Claim"), kind="secondary",
+                    enabled=(not pending(claimed) and shownEmailName.trim() != ""), press=claim, testId="bot-email-claim")
+          if emailError != "" and not pending(claimed)
+            SettingsError(message=emailError, testId="bot-email-error")
+          SettingsSection(title="")
+            if model.groups.length > 0 or model.nothingConnected
+              SettingsRow(label="Model", first=true)
+                ModelMenu(model=model, menuId="bot-model-menu", models=true, thinking=false, settingsTarget=(page.platform == "macos" ? "settings" : "_self"), enabled=(not modelBusy),
+                  pickModel=pickModel, pickThinking=pickThinking, testId="bot-model")
+                  text model.name line-clamp=1 min-width=0 testId="bot-model-name"
+                  image "symbol:chooser" font="-exact-caption1" aria-hidden="true"
+              if model.levels.length > 0
+                SettingsRow(label="Thinking", first=false)
+                  ModelMenu(model=model, menuId="bot-thinking-menu", models=false, thinking=true, settingsTarget=(page.platform == "macos" ? "settings" : "_self"), enabled=(not modelBusy),
+                    pickModel=pickModel, pickThinking=pickThinking, testId="bot-thinking")
+                    text model.thinkingTitle line-clamp=1 min-width=0 testId="bot-thinking-name"
+                    image "symbol:chooser" font="-exact-caption1" aria-hidden="true"
+            SwitchRow(label="Notifications", first=(model.groups.length == 0 and not model.nothingConnected),
+              checked=(switching == "notify" ? switchingTo : bot.notify),
+              enabled=(not switchBusy), native=shares, toggle=flip("notify"), testId="bot-notify")
+            SwitchRow(label="Own computer", first=false, checked=(switching == "ownComputer" ? switchingTo : bot.ownComputer),
+              enabled=(not switchBusy), native=shares, toggle=flip("ownComputer"), testId="bot-own-computer")
+            if bot.offers.includes("readAloud")
+              SwitchRow(label="Read replies aloud", first=false,
+                checked=(switching == "readAloud" ? switchingTo : bot.readAloud),
+                enabled=(not switchBusy), native=shares, toggle=flip("readAloud"), testId="bot-read-aloud")
+              if voices.length > 0
+                SettingsRow(label="Voice", first=false)
+                  select value=bot.voice change=pickVoice disabled=pending(voicePicked) aria-label="Voice"
+                    testId="bot-voice"
+                    option "Account default" value=""
+                    for v in voices key=v.id
+                      option v.label value=v.id
+            if bot.offers.includes("checkIns")
+              SwitchRow(label="Daily check-ins on unfinished work", first=false,
+                checked=(switching == "checkIns" ? switchingTo : bot.checkIns),
+                enabled=(not switchBusy), native=shares, toggle=flip("checkIns"), testId="bot-check-ins")
+            if bot.offers.includes("crossSpace")
+              SwitchRow(label="Allow cross-space bot communication", first=false,
+                checked=(switching == "crossSpace" ? switchingTo : bot.crossSpace), enabled=(not switchBusy),
+                native=shares, toggle=flip("crossSpace"), testId="bot-cross-space")
+            if bot.offers.includes("fleet")
+              SwitchRow(label="Manage other bots", first=false, checked=(switching == "fleet" ? switchingTo : bot.fleet),
+                enabled=(not switchBusy), native=shares, toggle=flip("fleet"), testId="bot-fleet")
+          if modelError != "" and not modelBusy
+            SettingsError(message=modelError, testId="bot-model-error")
+          if switchError != "" and not pending(switched) and not pending(voicePicked)
+            SettingsError(message=switchError, testId="bot-switch-error")
+          column gap=8
+            row align-items="center" gap=8 margin="0 16px" min-height="control.sm"
+              text "Instructions" font-size="1rem" font-weight=500 flex=1
+              if canRestore
+                IconButton(symbol="symbol:history", label="Instruction history", fill="transparent", press=openHistory,
+                  testId="bot-history")
+            textarea value=instructions input=editInstructions rows=9 aria-label="Instructions" padding="10px 14px"
+              disabled=pending(restored) box-sizing="border-box" border="1px solid input" border-radius="radius.card"
+              background-color="dialog" color="foreground" testId="bot-instructions"
+          if restoreError != "" and not pending(restored)
+            SettingsError(message=restoreError, testId="bot-restore-error")
+          column gap=8
+            text "How other bots see it" font-size="1rem" font-weight=500 margin="0 16px"
+            textarea value=description input=editDescription rows=3 maxlength=4000 aria-label="How other bots see it"
+              placeholder="What this bot is for" padding="10px 14px" box-sizing="border-box" border="1px solid input"
+              border-radius="radius.card" background-color="dialog" color="foreground" testId="bot-description"
+          OpenWorkSection(botId=botId)
+          BotMemory(botId=botId, revision=revision)
+          SettingsSection(title="")
+            link href=path("botRoutines", botId) display="flex" align-items="center" gap=12 min-height="row.default"
+              padding="8px 16px" color="foreground" text-decoration="none" testId="bot-routines"
+              text "Routines" flex=1
+              image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
+            box height=1 background-color="border"
+            link href=path("pages", "bot", botId) display="flex" align-items="center" gap=12 min-height="row.default"
+              padding="8px 16px" color="foreground" text-decoration="none" testId="bot-pages"
+              text "Pages" flex=1
+              image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
+          SettingsSection(title="")
+            if email.domain != "" and email.address == "" and not claiming
+              ActionRow(label="Get an email address", destructive=false, busy=false, first=true, press=startClaim,
+                testId="bot-get-email")
+            ActionRow(label=(pending(exported) ? "Exporting…" : "Export"), destructive=false, busy=pending(exported),
+              first=(email.domain == "" or email.address != "" or claiming), press=exportIt, testId="bot-export")
+            ActionRow(label="Clear conversation", destructive=true, busy=pending(cleared), first=false, press=askClear,
+              testId="bot-clear")
+          if exportError != "" and not pending(exported)
+            SettingsError(message=exportError, testId="bot-export-error")
+          if clearError != "" and not pending(cleared)
+            SettingsError(message=clearError, testId="bot-clear-error")
+          if saveError != "" and not pending(saved)
+            SettingsError(message=saveError, testId="bot-error")
+          row gap=8 align-items="center"
+            SettingsButton(label=(pending(archived) ? "Archiving…" : "Archive"), kind="secondary", enabled=(not busy),
+              press=archive, testId="bot-archive")
+            SettingsButton(label=(pending(deleted) ? "Deleting…" : "Delete"), kind="destructive", enabled=(not busy),
+              press=askDelete, testId="bot-delete")
+            box flex=1
+            SettingsButton(label=(pending(saved) ? "Saving…" : "Save"), kind="primary", enabled=canSave, press=save,
+              testId="bot-save")
+          if goneError != "" and not busy
+            SettingsError(message=goneError, testId="bot-gone-error")
+      dialog id="instruction-history" aria-label="Instruction history" padding=0 border="1px solid border"
+        border-radius="radius.sheet" background-color="popover" color="popover-foreground" max-width="min(560px, 90vw)"
+        max-height="80vh" box-sizing="border-box" testId="instruction-history"
+        column gap=12 padding=16 min-width=0
+          row align-items="center" gap=8
+            text "Instruction history" role="heading" font-weight=600 flex=1
+            IconButton(symbol="symbol:close", label="Close", fill="transparent", press=closeHistory,
+              testId="history-close")
+          scroll max-height="60vh"
+            column gap=16
+              for v in bot.history key=v.id
+                column gap=6 testId=`history-${v.id}`
+                  row align-items="center" gap=8
+                    column flex=1 min-width=0
+                      text versionTime(v.at, time.utcOffset) font-weight=500
+                      text v.reason color="muted-foreground" font="-exact-footnote"
+                    SettingsButton(label="Restore", kind="secondary", enabled=(not busy), press=restore(v.id),
+                      testId=`history-restore-${v.id}`)
+                  text v.instructions white-space="pre-wrap" overflow-wrap="anywhere" color="muted-foreground"
+                    font="-exact-footnote" line-clamp=6
+      dialog id="clear-conversation" role="alertdialog" aria-label=`Clear ${bot.name}’s conversation?`
+        text "This permanently removes every message and stops current work. The chat remains available."
+        button press=clearIt destructive=true commandfor="clear-conversation" command="close" testId="bot-clear-confirm"
+          text "Clear"
+        button commandfor="clear-conversation" command="close"
+          text "Cancel"
+      dialog id="delete-bot" role="alertdialog" aria-label=`Delete ${bot.name}?`
+        text "Its conversation, files, and routines will be permanently deleted. What should happen to its memories?"
+        button press=keepMemories destructive=true commandfor="delete-bot" command="close"
+          testId="bot-delete-keep"
+          text "Keep memories"
+        button press=deleteMemories destructive=true commandfor="delete-bot" command="close"
+          testId="bot-delete-all"
+          text "Delete memories too"
+        button commandfor="delete-bot" command="close"
+          text "Cancel"

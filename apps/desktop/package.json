@@ -1,7 +1,7 @@
 {
   "name": "@rakazo/desktop",
   "productName": "Rakazo",
-  "version": "0.16.0",
+  "version": "0.19.0",
   "author": {
     "name": "Rakazo"
   },
@@ -19,8 +19,6 @@
     "release": "pnpm --filter @rakazo/web build && pnpm build && electron-builder --publish never"
   },
   "dependencies": {
-    "@rakazo/contracts": "workspace:*",
-    "@rakazo/logging": "workspace:*",
     "@sentry/electron": "8.3.0",
     "electron-updater": "6.8.12",
     "koffi": "3.3.7"
@@ -28,7 +26,9 @@
   "devDependencies": {
     "@playwright/test": "1.64.1",
     "@rakazo/adapters": "workspace:*",
+    "@rakazo/contracts": "workspace:*",
     "@rakazo/core": "workspace:*",
+    "@rakazo/logging": "workspace:*",
     "@rakazo/ui-tokens": "workspace:*",
     "electron": "45.2.3",
     "electron-builder": "26.18.1",
@@ -39,6 +39,14 @@
   },
   "build": {
     "appId": "dev.rakazo.desktop",
+    "protocols": [
+      {
+        "name": "Rakazo",
+        "schemes": [
+          "rakazo"
+        ]
+      }
+    ],
     "directories": {
       "output": "out",
       "buildResources": "assets"
@@ -51,6 +59,10 @@
       {
         "from": "../web/dist",
         "to": "web"
+      },
+      {
+        "from": "assets/app-icons",
+        "to": "app-icons"
       },
       {
         "from": "../../infra/compose/docker-compose.images.yml",
@@ -136,6 +148,28 @@
       "target": [
         "AppImage"
       ]
+    },
+    "snapcraft": {
+      "base": "core24",
+      "core24": {
+        "useLXD": true,
+        "confinement": "strict",
+        "grade": "stable",
+        "summary": "Persistent AI teammates that do real work",
+        "description": "Rakazo gives you AI teammates that keep working across your chats, bots and Library. Bring your own keys and model, or connect to your own server.",
+        "plugs": [
+          "home",
+          "network",
+          "network-bind",
+          "audio-playback",
+          "audio-record",
+          "password-manager-service",
+          "browser-support"
+        ],
+        "environment": {
+          "RAKAZO_DISABLE_AUTO_UPDATE": "1"
+        }
+      }
     },
     "publish": [
       {

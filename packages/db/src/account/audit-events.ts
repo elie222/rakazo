@@ -272,12 +272,23 @@ function filterWhere(
   };
 }
 
+/**
+ * No stored text holds a NUL byte, so a filter or cursor with one matches nothing. Answering that
+ * without a read keeps Postgres, which refuses the byte, from failing the query.
+ */
+function matchesNoEvent(input: AuditEventListInput): boolean {
+  return [input.spaceId, input.actorId, input.action, input.cursor].some((value) =>
+    value?.includes("\u0000"),
+  );
+}
+
 /** One organization's events, newest first. The caller has already authorized the organization. */
 export async function listAuditEvents(
   db: Pick<PrismaClient, "auditEvent">,
   organizationId: string,
   input: AuditEventListInput,
 ): Promise<AuditEventPage> {
+  if (matchesNoEvent(input)) return { events: [], nextCursor: null };
   const after = input.cursor
     ? await db.auditEvent.findFirst({
         where: { id: input.cursor, organizationId },

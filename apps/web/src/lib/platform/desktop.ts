@@ -53,10 +53,9 @@ export function onDesktopOAuthCallback(
   });
 }
 
-export function windowChromeKind(desktop?: RakazoDesktop): "spacer" | "darwin" | "controls" {
-  if (!desktop) return "spacer";
+export function windowChromeKind(desktop?: RakazoDesktop): "none" | "darwin" | "controls" {
+  if (!desktop || desktop.nativeWindowFrame) return "none";
   if (desktop.platform === "darwin") return "darwin";
-  if (desktop.nativeWindowFrame) return "spacer";
   return "controls";
 }
 

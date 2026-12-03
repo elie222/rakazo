@@ -21,7 +21,6 @@ import {
 import type Docker from "dockerode";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  assertVolumeSubpathSupport,
   COMPUTER_IMAGE,
   COMPUTER_IMAGE_CONTEXT_FILES,
   computerBridgeNameFor,
@@ -36,6 +35,7 @@ import {
   computerNetworkOwnerFor,
   containerCreateOptions,
   containerNameFor,
+  containerNetworkName,
   controlPortPublicationMatches,
   homeVolumeMatches,
   hostComputerUser,
@@ -61,6 +61,24 @@ import {
   screenUrlWithToken,
   xdotoolCommand,
 } from "./computer-spec.js";
+
+describe("the network a computer is on", () => {
+  const network = computerNetworkNameFor("bot_podman");
+  const inspect = (mode: string, joined: string[]) => ({
+    HostConfig: { NetworkMode: mode },
+    NetworkSettings: { Networks: Object.fromEntries(joined.map((name) => [name, {}])) },
+  });
+
+  it("reads the one joined network when Podman reports bridge for it", () => {
+    expect(containerNetworkName(inspect("bridge", [network]))).toBe(network);
+  });
+
+  it("keeps bridge when the container really is on it or its network cannot be told", () => {
+    expect(containerNetworkName(inspect("bridge", ["bridge", network]))).toBe("bridge");
+    expect(containerNetworkName(inspect("bridge", []))).toBe("bridge");
+    expect(containerNetworkName(inspect("bridge", [network, `${network}-other`]))).toBe("bridge");
+  });
+});
 
 describe("graphical computer spec", () => {
   it("binds the embed WebSocket path to the current screen capability", () => {
@@ -627,6 +645,17 @@ describe("graphical computer spec", () => {
     expect(isRegistryQualifiedImage("rakazo/computer:local")).toBe(false);
     expect(isRegistryQualifiedImage("rakazo/computer@sha256:0123")).toBe(false);
     expect(isRegistryQualifiedImage("computer:local")).toBe(false);
+  });
+
+  it("drops root privileges before the desktop reads user files", () => {
+    const start = readFileSync(
+      path.resolve(import.meta.dirname, "../../computer/start.sh"),
+      "utf8",
+    );
+    const beforeUserEnvironment = start.split("source /usr/local/lib/rakazo-user-env.sh")[0];
+    expect(beforeUserEnvironment).toMatch(
+      /if \(\( EUID == 0 \)\); then\n {2}exec \/usr\/bin\/setpriv --reuid=1000 --regid=1000 --init-groups --no-new-privs/,
+    );
   });
 
   it("ships a browser desktop, not a fullscreen terminal", () => {
@@ -2608,8 +2637,9 @@ describe("computer resource limits", () => {
 
 describe("computer home storage", () => {
   const runtime = (mount: object) => ({ Mounts: [mount] }) as Docker.ContainerInspectInfo;
-  it("keeps named volumes native and exposes only the bot subdirectory", () => {
-    const storage = computerHomeStorage(
+  const api = (version: string) => async () => version;
+  it("keeps named volumes native and exposes only the bot subdirectory", async () => {
+    const storage = await computerHomeStorage(
       "/data/homes/bot",
       "/data",
       runtime({
@@ -2618,6 +2648,7 @@ describe("computer home storage", () => {
         Source: "/var/lib/docker/volumes/example_appdata/_data",
         Destination: "/data",
       }),
+      api("1.45"),
     );
     const options = containerCreateOptions({
       name: "bot",
@@ -2644,28 +2675,30 @@ describe("computer home storage", () => {
       }),
     ).toBe(false);
   });
-  it("preserves native host paths and translates supervisor bind mounts", () => {
-    expect(computerHomeStorage("/data/homes/bot", "/data", undefined)).toEqual({
-      homePath: "/data/homes/bot",
-    });
-    expect(
+  it("preserves native host paths and translates supervisor bind mounts", async () => {
+    await expect(
+      computerHomeStorage("/data/homes/bot", "/data", undefined, api("1.45")),
+    ).resolves.toEqual({ homePath: "/data/homes/bot" });
+    await expect(
       computerHomeStorage(
         "/data/homes/bot",
         "/data",
         runtime({ Type: "bind", Source: "/srv/data", Destination: "/data" }),
+        api("1.45"),
       ),
-    ).toEqual({ homePath: "/srv/data/homes/bot" });
+    ).resolves.toEqual({ homePath: "/srv/data/homes/bot" });
   });
-  it("rejects paths outside the volume and missing volume names", () => {
+  it("rejects paths outside the volume and missing volume names", async () => {
     for (const home of ["/data", "/other", "/data/../other"])
-      expect(() => computerHomeStorage(home, "/data", undefined)).toThrow();
-    expect(() =>
+      await expect(computerHomeStorage(home, "/data", undefined, api("1.45"))).rejects.toThrow();
+    await expect(
       computerHomeStorage(
         "/data/homes/bot",
         "/data",
         runtime({ Type: "volume", Destination: "/data" }),
+        api("1.45"),
       ),
-    ).toThrow(/no name/);
+    ).rejects.toThrow(/no name/);
   });
   it("derives the network owner from where computer homes live, without exposing it", () => {
     const volume = (name: string) =>
@@ -2700,11 +2733,27 @@ describe("computer home storage", () => {
     }
   });
 
-  it("fails closed on daemons that could ignore volume subpaths", () => {
+  it("binds the bot directory inside the volume on daemons that could ignore subpaths", async () => {
+    const volume = runtime({
+      Type: "volume",
+      Name: "example_appdata",
+      Source: "/var/lib/containers/storage/volumes/example_appdata/_data",
+      Destination: "/data",
+    });
     for (const version of ["1.44", "", "invalid", "0.99"])
-      expect(() => assertVolumeSubpathSupport(version)).toThrow(/Docker Engine 26/);
-    for (const version of ["1.45", "1.46", "2.0"])
-      expect(() => assertVolumeSubpathSupport(version)).not.toThrow();
+      await expect(
+        computerHomeStorage("/data/homes/bot", "/data", volume, async () => version),
+      ).resolves.toEqual({
+        homePath: "/var/lib/containers/storage/volumes/example_appdata/_data/homes/bot",
+      });
+    await expect(
+      computerHomeStorage(
+        "/data/homes/bot",
+        "/data",
+        runtime({ Type: "volume", Name: "example_appdata", Destination: "/data" }),
+        async () => "1.44",
+      ),
+    ).rejects.toThrow(/Docker Engine 26/);
   });
 
   it("supervises computer control with a bounded restart delay", () => {

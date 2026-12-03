@@ -1,6 +1,6 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
-import { availableInSpace } from "@rakazo/db";
+import { personalOrOrganizationItemIn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 
 /** The same assignment policy applies to ordinary MCP calls and protocol bridges. */
@@ -25,7 +25,7 @@ export async function currentMcpAssignment(
   context: AdapterContext,
 ) {
   if (!context.botId) return null;
-  const usable = { enabled: true, ...availableInSpace(context) };
+  const usable = { enabled: true, ...personalOrOrganizationItemIn(context) };
   return (
     (await prisma.botMcpServer.findFirst({
       where: {
@@ -79,4 +79,11 @@ export function reportAllowlistDrift(
       missing: drift.missing.slice(0, 10),
     },
   );
+}
+
+/** A continuation can confirm a different action every time it runs. */
+export function mcpContinuationApproval(toolName: string) {
+  return toolName.trim().toLowerCase() === "resume"
+    ? { explicitApproval: true, readOnly: false }
+    : {};
 }

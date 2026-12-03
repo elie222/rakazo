@@ -1,6 +1,6 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
-import { BOT_MEMORY_MAX_BYTES } from "@rakazo/contracts";
-import { byteLength } from "@rakazo/core";
+import { byteLength, unescapePromptData } from "@rakazo/core";
+import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
 import type { z } from "zod";
 import type { RememberInputSchema } from "../tools/builtin-conversation.tool-definition.js";
 import { withoutSavedDate } from "./memory-expiry.js";
@@ -55,7 +55,7 @@ type EntryRange = { start: number; end: number };
 export function editMemory(
   existing: string,
   operations: readonly MemoryOperation[],
-  maxBytes = BOT_MEMORY_MAX_BYTES,
+  maxBytes = botMemoryMaxBytes(),
 ): MemoryEdit {
   let content = existing;
   for (const [index, operation] of operations.entries()) {
@@ -70,7 +70,7 @@ export function editMemory(
   if (bytes > maxBytes && bytes > byteLength(existing)) {
     const over = bytes - maxBytes;
     return {
-      error: `Memory is full: this would be ${over} bytes over the ${maxBytes}-byte limit, so nothing was saved. Send one remember call whose operations remove or shorten entries to free at least ${over} bytes and also make this change.`,
+      error: `Memory is full: this would be ${over} bytes over the ${maxBytes}-byte limit, so nothing was saved. Send one remember call that makes this change and frees at least ${over} bytes by removing what ended or is outdated, merging duplicates, rewriting dated histories as how things now stand, or moving detail to a file, never by abbreviating.`,
       entries: entriesOf(existing),
     };
   }
@@ -78,7 +78,10 @@ export function editMemory(
 }
 
 function applyOperation(current: string, operation: MemoryOperation): MemoryEdit {
-  const fact = (operation.content ?? "").trim().replace(/\r\n/g, "\n");
+  // The prompt shows memory escaped, so a model copying from it sends the escaped text.
+  const fact = unescapePromptData(operation.action === "remove" ? "" : operation.content)
+    .trim()
+    .replace(/\r\n/g, "\n");
   if (operation.action === "add") {
     return fact
       ? { content: appendMemoryFact(current, fact) }
@@ -86,7 +89,7 @@ function applyOperation(current: string, operation: MemoryOperation): MemoryEdit
   }
   if (operation.action === "replace" && !fact)
     return { error: "replace needs content. Use remove to drop an entry.", entries: [] };
-  const target = (operation.old_text ?? "").trim().replace(/\r\n/g, "\n");
+  const target = unescapePromptData(operation.old_text).trim().replace(/\r\n/g, "\n");
   if (!target) return { error: `${operation.action} needs old_text.`, entries: [] };
   const lines = current.replace(/\r\n/g, "\n").split("\n");
   const found = findEntries(lines, target);

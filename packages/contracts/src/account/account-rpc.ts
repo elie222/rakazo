@@ -1,5 +1,6 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
+import { ApiKeyNameSchema, ApiKeySchema, CreatedApiKeySchema } from "../bot-access/bot-access.js";
 import { BotAvatarSetSchema } from "../bots/bot-avatar.js";
 import { Id } from "../ids.js";
 import { LabFeatureSchema } from "../labs.js";
@@ -11,14 +12,32 @@ import { AnalyticsModelSignInStepInput, AnalyticsScreenInput } from "./analytics
 import { AuditEventListInputSchema, AuditEventPageSchema } from "./audit-events.js";
 import { AppBootstrapSchema, MeSchema, SignupSurveySchema } from "./me.js";
 import {
+  AccountChatPreferencesPatchSchema,
   AppLocaleSchema,
   AvatarStyleSchema,
-  ChatPreferencesPatchSchema,
   TimeZoneSchema,
 } from "./preferences.js";
 import { SecurityEventListInputSchema, SecurityEventSchema } from "./security-events.js";
 
 export const accountRpc = {
+  /** Admins only: how far this server's build is behind the newest stable release, or null. */
+  releaseFreshness: oc.output(
+    z.object({ latestRelease: z.string(), daysBehind: z.number().int().positive() }).nullable(),
+  ),
+  mcpConsent: oc
+    .input(z.object({ accept: z.boolean(), query: z.string().min(1).max(32_768) }))
+    .output(z.object({ url: z.string() })),
+  mcpClients: {
+    list: oc.output(z.array(z.object({ id: Id, label: z.string().nullable() }))),
+    disconnect: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
+  },
+  /** Keys that let scripts and other agents use the account's bots through the public API. */
+  apiKeys: {
+    list: oc.output(z.array(ApiKeySchema)),
+    /** Needs a recent identity confirmation on this session (IDENTITY_CONFIRMATION_REQUIRED). */
+    create: oc.input(z.object({ name: ApiKeyNameSchema })).output(CreatedApiKeySchema),
+    revoke: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
+  },
   analytics: {
     screen: oc.input(AnalyticsScreenInput).output(z.object({ ok: z.literal(true) })),
     /** A step of a subscription sign-in only the app can see. */
@@ -40,6 +59,19 @@ export const accountRpc = {
         }),
       )
       .output(AiConsentStatusSchema),
+    /** Records "Not now" for recipients the request, named as in `status`, can run without. */
+    decline: oc
+      .input(
+        z.object({
+          scope: z.string(),
+          version: z.string(),
+          keys: z.array(z.string()).min(1).max(200),
+          botId: z.string().optional(),
+          groupId: z.string().optional(),
+          routineId: z.string().optional(),
+        }),
+      )
+      .output(z.object({ ok: z.literal(true) })),
     revoke: oc.input(z.object({ key: z.string().nullable() })).output(AiConsentStatusSchema),
   },
   health: oc.output(z.object({ ok: z.literal(true), version: z.string() })),
@@ -52,7 +84,7 @@ export const accountRpc = {
             avatarStyle: AvatarStyleSchema.optional(),
             /** Restyles every bot not pinned to another set, and is what new bots get. */
             botAvatarSet: BotAvatarSetSchema.optional(),
-            chatPreferences: ChatPreferencesPatchSchema.refine(
+            chatPreferences: AccountChatPreferencesPatchSchema.refine(
               (patch) => Object.values(patch).some((value) => value !== undefined),
               { message: "Nothing to update" },
             ).optional(),
@@ -106,7 +138,7 @@ export const accountRpc = {
       .output(z.object({ ok: z.literal(true) })),
     /** Dismiss the unanswered focus card without choosing an option. */
     dismissFocus: oc.input(z.object({ botId: Id })).output(z.object({ ok: z.literal(true) })),
-    /** Flip an app_connect card to connected after authorization completes. */
+    /** Resolve an app connection card and carry on with work that was waiting for the app. */
     appConnected: oc
       .input(
         z.object({
@@ -114,6 +146,7 @@ export const accountRpc = {
           threadId: Id.optional(),
           /** The card's own message, so it is found however far back it is. */
           messageId: Id.optional(),
+          organizationConnectionId: Id.optional(),
           provider: z.string(),
           /** Omitted for the server's default connector. */
           connectorId: z.string().optional(),

@@ -1,8 +1,15 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { mcpServerConnection } from "@rakazo/contracts";
-import type { McpServerAccess } from "@rakazo/core";
-import { mcpHeaderEditValid, sameMcpServerAccess } from "@rakazo/core";
+import type { McpServerAccess, RemoteMcpServerEdit } from "@rakazo/core";
+import {
+  mcpAdvancedInUse,
+  mcpHeaderEditValid,
+  remoteMcpServerChanged,
+  remoteMcpServerEdit,
+  remoteMcpServerUpdate,
+  sameMcpServerAccess,
+} from "@rakazo/core";
 import { mcpServerStatusLabel } from "@rakazo/i18n/plugin-catalog";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
@@ -19,13 +26,7 @@ import {
 } from "../../components/settings/settings-group";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
-import type { RemoteMcpServerEdit } from "../../lib/integrations/mcp-server-edit";
-import {
-  mcpAdvancedInUse,
-  remoteMcpServerChanged,
-  remoteMcpServerEdit,
-  remoteMcpServerUpdate,
-} from "../../lib/integrations/mcp-server-edit";
+
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { announceToScreenReader } from "../../lib/native/announce";
 import { native, useThemedStyles } from "../../lib/native/native";
@@ -84,6 +85,8 @@ function McpServerScreen({ id }: { id: string }) {
     ...edits,
   };
   const remote = server ? server.transport !== "stdio" : false;
+  // An older API leaves `manageable` out, and every server it lists is the member's own.
+  const manageable = server?.manageable !== false;
   const configChanged = Boolean(server && remote && remoteMcpServerChanged(server, draft));
   const accessChanged = !sameMcpServerAccess(draft.access, savedAccess);
 
@@ -139,12 +142,14 @@ function McpServerScreen({ id }: { id: string }) {
 
   useScreenHeader({
     title: server?.name ?? "",
-    action: {
-      label: t`Save`,
-      disabled: !ready || !valid || !(configChanged || accessChanged),
-      busy,
-      onPress: () => save.run(draft),
-    },
+    action: manageable
+      ? {
+          label: t`Save`,
+          disabled: !ready || !valid || !(configChanged || accessChanged),
+          busy,
+          onPress: () => save.run(draft),
+        }
+      : null,
   });
 
   function edit(patch: Partial<Draft>) {
@@ -195,16 +200,22 @@ function McpServerScreen({ id }: { id: string }) {
               value={test.pending ? t`Checking…` : mcpServerStatusLabel(state)}
               detail={state === "not_working" ? (server.health.message ?? undefined) : undefined}
             />
-            <SettingsRow
-              key="test"
-              title={t`Test connection`}
-              tinted
-              // A test checks the saved settings, so it waits until edits to them are saved.
-              disabled={busy || configChanged || server.health.status === "installing"}
-              onPress={() => test.run()}
-            />
+            {manageable ? (
+              <SettingsRow
+                key="test"
+                title={t`Test connection`}
+                tinted
+                // A test checks the saved settings, so it waits until edits to them are saved.
+                disabled={busy || configChanged || server.health.status === "installing"}
+                onPress={() => test.run()}
+              />
+            ) : null}
           </SettingsGroup>
-          {remote ? (
+          {!manageable ? (
+            <SettingsGroup label={t`Server`}>
+              <SettingsRow key="address" title={server.endpoint ?? server.command ?? server.slug} />
+            </SettingsGroup>
+          ) : remote ? (
             <SettingsGroup label={t`Server`}>
               <SettingsInputRow
                 key="name"
@@ -243,7 +254,7 @@ function McpServerScreen({ id }: { id: string }) {
               <SettingsRow key="command" title={server.command ?? server.slug} />
             </SettingsGroup>
           )}
-          {remote ? (
+          {manageable && remote ? (
             <SettingsGroup>
               <SettingsRow
                 key="advanced"
@@ -255,7 +266,7 @@ function McpServerScreen({ id }: { id: string }) {
               />
             </SettingsGroup>
           ) : null}
-          {remote && advancedOpen ? (
+          {manageable && remote && advancedOpen ? (
             <>
               <SettingsGroup label={t`Transport`}>
                 <View key="transport" style={styles.segment}>
@@ -354,7 +365,8 @@ function McpServerScreen({ id }: { id: string }) {
               </SettingsGroup>
             </>
           ) : null}
-          {ready ? (
+          {/* An organization's server reaches every agent, so who can use it is not a choice. */}
+          {ready && manageable && !server.organization ? (
             <SettingsGroup label={t`Bots`}>
               <View key="scope" style={styles.segment}>
                 <NativeSegmentedControl
@@ -417,7 +429,7 @@ function McpServerScreen({ id }: { id: string }) {
           prominence="secondary"
         />
       ) : null}
-      {server ? (
+      {server && manageable ? (
         <NativeActionButton
           disabled={busy}
           fill={false}

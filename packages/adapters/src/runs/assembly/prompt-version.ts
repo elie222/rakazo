@@ -17,7 +17,6 @@ import { messageToAgentHistoryText } from "./reply-context.js";
 import {
   botEmailInstruction,
   COMPUTER_USE_INSTRUCTION,
-  desktopGuardShellInstruction,
   dockerComputerToolInstruction,
   hostComputerInstruction,
   PRIVATE_WORKSPACE_INSTRUCTION,
@@ -70,7 +69,6 @@ export function promptVersionParts() {
       ),
     ),
     hosts: ["wuying", "local"].map((kind) => hostComputerInstruction(kind, host)),
-    desktopGuardShell: desktopGuardShellInstruction(allTools),
     dockerComputer: toolSets.map((disabled) => dockerComputerToolInstruction("docker", disabled)),
     workspaces: [PRIVATE_WORKSPACE_INSTRUCTION, teamWorkspaceInstruction("bot")],
     taskCatalog: TASK_CATALOG_GUIDANCE,
@@ -95,7 +93,7 @@ export function promptVersionParts() {
       replyTo: { id: "m1", threadId: "t", role: "bot", blocks: [{ kind: "text", text: "Hi." }] },
     }),
     instructions: toolSets.flatMap((disabledBuiltinTools) =>
-      (["connected", "offline"] as const).flatMap((userComputer) =>
+      (["paired", "unpaired"] as const).flatMap((userComputer) =>
         [true, false].map((historyMyChats) =>
           userTurnInstructions({
             botInstructions: "",

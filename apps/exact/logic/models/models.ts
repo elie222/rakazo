@@ -1,0 +1,429 @@
+import type {
+  MediaModelRole,
+  ModelCatalogEntry,
+  ModelCredential,
+  ModelDisconnectPreview,
+  ModelRole,
+  ModelRoleChoice,
+  ModelRoleSettings,
+  ModelRoleView,
+  ThinkingLevel,
+} from "@rakazo/contracts";
+import type { ConnectedBackupOption } from "@rakazo/contracts/model-backups";
+import {
+  backupChoiceKey,
+  connectedBackupOptions,
+  modelConnectionNames,
+  modelRoleChoiceKey,
+  withConnectionName,
+} from "@rakazo/contracts/model-backups";
+import { MAX_MODEL_BACKUPS, MAX_MODEL_CONNECTION_LABEL } from "@rakazo/contracts/model-connections";
+import { connectionForModelChoice } from "@rakazo/core/model-providers";
+import {
+  isFirstModelConnection,
+  modelRoleListPatch,
+  sameModelRoleChoice,
+} from "@rakazo/core/model-role-settings";
+import {
+  catalogEntryFor,
+  modelSettingsEditable,
+  modelThinkingLevels,
+} from "@rakazo/core/model-settings-form";
+import type { Result, Sources, Store } from "../../app.contract.d.ts";
+import { Refusal, reply, rethrowBake, rpc } from "../api/client.ts";
+import { THINKING_LABELS } from "../bots/bot-model.ts";
+import {
+  connectableProviders,
+  connectionNames,
+  modelRef,
+  unconnectedProviders,
+} from "./providers.ts";
+
+type RoleList = Result<"models">["roles"][number];
+type MediaPick = Result<"models">["media"][number];
+
+const SCOPE = { scope: "account" } as const;
+const CREDITS = "Rakazo credits";
+const DEFAULT_KEY = "default";
+
+const ROLES: { role: ModelRole; title: string }[] = [
+  { role: "main", title: "Main model" },
+  { role: "approval", title: "Approval model" },
+  { role: "computer", title: "Computer-use model" },
+];
+
+const MEDIA: { role: MediaModelRole; title: string }[] = [
+  { role: "image", title: "Image model" },
+  { role: "video", title: "Video model" },
+];
+
+const NOT_LOADED: Result<"models"> = {
+  loaded: false,
+  first: false,
+  roles: [],
+  media: [],
+  connections: [],
+  providers: [],
+};
+
+type RoleRead = {
+  view: ModelRoleView;
+  catalog: ModelCatalogEntry[];
+  options: ConnectedBackupOption[];
+};
+
+async function readRole(
+  store: Store,
+  role: ModelRole,
+  credentials: ModelCredential[],
+): Promise<RoleRead> {
+  const [view, catalog] = await Promise.all([
+    rpc(store, "models/role", { role, ...SCOPE }),
+    rpc(store, "models/forRole", { role }),
+  ]);
+  return {
+    view,
+    catalog,
+    options: connectedBackupOptions(catalog, credentials, role === "computer"),
+  };
+}
+
+const listOf = (settings: ModelRoleSettings) =>
+  settings.primary ? [settings.primary, ...settings.backups] : settings.backups;
+
+const choiceOf = (option: ConnectedBackupOption): ModelRoleChoice => ({
+  provider: option.provider,
+  modelId: option.modelId,
+  ...(option.creditOfferingId ? { creditOfferingId: option.creditOfferingId } : {}),
+  ...(option.credentialId ? { credentialId: option.credentialId } : {}),
+});
+
+function roleList(
+  spec: { role: ModelRole; title: string },
+  { view, catalog, options }: RoleRead,
+  credentials: ModelCredential[],
+  mainSeesImages: boolean,
+): Omit<RoleList, "connectable"> {
+  const entryFor = (choice: ModelRoleChoice) =>
+    catalogEntryFor(catalog, choice.provider, choice.modelId);
+  const optionFor = (choice: ModelRoleChoice) =>
+    options.find((option) => backupChoiceKey(option) === backupChoiceKey(choice));
+  const modelLabel = (choice: ModelRoleChoice) =>
+    entryFor(choice)?.label ?? optionFor(choice)?.label ?? choice.modelId;
+  const connectionFor = (choice: ModelRoleChoice) => connectionForModelChoice(credentials, choice);
+  const names = (choice: ModelRoleChoice) =>
+    modelConnectionNames(
+      entryFor(choice) ?? {
+        provider: choice.provider,
+        providerName: optionFor(choice)?.providerName ?? choice.provider,
+      },
+      choice.credentialId ? connectionFor(choice) : undefined,
+    );
+  const connectionName = (choice: ModelRoleChoice) =>
+    choice.creditOfferingId ? CREDITS : names(choice).connectionName;
+
+  const rows = listOf(view);
+  const primary = view.primary;
+  const levels =
+    spec.role === "main" && primary
+      ? modelThinkingLevels(connectionFor(primary), entryFor(primary), primary.modelId).filter(
+          (level) => level !== "off",
+        )
+      : [];
+  const thinking = primary?.thinkingLevel ?? "";
+  const deployment = view.deploymentPrimary ?? null;
+  const deploymentName = deployment ? modelLabel(deployment) : "";
+  const included = view.deploymentIncluded ? "Included" : "";
+  const fallbackLabel =
+    spec.role === "computer"
+      ? mainSeesImages
+        ? "Same as main model"
+        : "Choose a model that can see the screen"
+      : "Choose a model";
+  // A row that names no connection runs on its provider's, so its model is taken too.
+  const taken = new Set(
+    rows.map((row) =>
+      row.credentialId || row.creditOfferingId ? modelRoleChoiceKey(row) : backupChoiceKey(row),
+    ),
+  );
+  const choice = (option: ConnectedBackupOption) => ({
+    key: modelRoleChoiceKey(option),
+    title: withConnectionName(option.label, option.connectionName),
+  });
+  return {
+    role: spec.role,
+    title: spec.title,
+    empty: deploymentName || fallbackLabel,
+    emptyDetail: deployment ? included || names(deployment).providerName : "",
+    primaryKey: primary ? modelRoleChoiceKey(primary) : "",
+    rows: rows.map((row, index) => {
+      const connection = connectionFor(row);
+      const level = index === 0 && primary && thinking && levels.length ? thinking : "";
+      return {
+        key: modelRoleChoiceKey(row),
+        model: modelLabel(row),
+        detail: [
+          connectionName(row),
+          ...(level ? [`Thinking: ${THINKING_LABELS[level as ThinkingLevel]}`] : []),
+        ].join(", "),
+        connectionId: connection?.id ?? "",
+        modelRef:
+          connection && modelSettingsEditable(connection, entryFor(row), row.modelId)
+            ? modelRef(row.modelId)
+            : "",
+      };
+    }),
+    options: [
+      ...(spec.role !== "main" && deployment
+        ? [
+            {
+              key: DEFAULT_KEY,
+              title: included ? withConnectionName(deploymentName, included) : deploymentName,
+            },
+          ]
+        : []),
+      ...options.map(choice),
+    ],
+    fallbacks: options
+      .filter(
+        (option) => !taken.has(modelRoleChoiceKey(option)) && !taken.has(backupChoiceKey(option)),
+      )
+      .map(choice),
+    canAdd: Boolean(primary || deployment) && view.backups.length < MAX_MODEL_BACKUPS,
+    thinking,
+    levels: levels.length
+      ? [
+          { key: "", title: "Default" },
+          ...levels.map((level) => ({ key: level, title: THINKING_LABELS[level] })),
+        ]
+      : [],
+  };
+}
+
+function mediaPicks(view: Awaited<ReturnType<typeof readMedia>>): MediaPick[] {
+  if (!view) return [];
+  return MEDIA.flatMap(({ role, title }) => {
+    const { options, selected } = view[role];
+    if (!options.length) return [];
+    const shown = options.find(
+      (option) =>
+        option.credentialId === selected?.credentialId && option.modelId === selected.modelId,
+    );
+    return [
+      {
+        role,
+        title,
+        selectedKey: shown ? mediaKey(shown) : "",
+        selectedTitle: shown ? withConnectionName(shown.label, shown.connectionLabel) : "",
+        options: options.map((option) => ({
+          key: mediaKey(option),
+          title: withConnectionName(option.label, option.connectionLabel),
+        })),
+      },
+    ];
+  });
+}
+
+const mediaKey = (choice: { credentialId: string; modelId: string }) =>
+  JSON.stringify([choice.credentialId, choice.modelId]);
+
+async function readMedia(store: Store) {
+  try {
+    return await rpc(store, "models/media", SCOPE);
+  } catch (error) {
+    rethrowBake(error);
+    // Without it only the image and video rows are missing.
+    console.warn("Could not read the media models.", error);
+    return null;
+  }
+}
+
+/** The disconnect question's warning, worded as the other clients word it. */
+function disconnectWarning(preview: ModelDisconnectPreview | null): string {
+  if (!preview) return "";
+  const parts: string[] = [];
+  if (preview.mainModel && preview.otherChoice)
+    parts.push(
+      "Reconnecting will not restore the main model choice or other choices that use this connection.",
+    );
+  else if (preview.mainModel)
+    parts.push("Reconnecting will not restore the main model choice that uses this connection.");
+  else if (preview.otherChoice)
+    parts.push("Reconnecting will not restore saved model choices that use this connection.");
+  if (preview.usedBy.length) {
+    const names = preview.usedBy.join(", ");
+    const more = preview.usedByTotal - preview.usedBy.length;
+    parts.push(
+      more > 0
+        ? `${names} and ${more} more may stop until you reconnect.`
+        : `${names} may stop until you reconnect.`,
+    );
+  } else if (preview.usedByTotal > 0) {
+    parts.push("Bots and routines that rely on this connection may stop.");
+  }
+  return parts.join(" ");
+}
+
+async function credentialOf(store: Store, id: string): Promise<ModelCredential> {
+  const credentials = await rpc(store, "models/credentials", undefined);
+  const credential = credentials.find((entry) => entry.id === id);
+  if (!credential) throw new Refusal("This connection is gone.");
+  return credential;
+}
+
+export const modelsSources: Pick<
+  Sources,
+  | "models"
+  | "setModelRole"
+  | "setMediaModel"
+  | "renameModelConnection"
+  | "askDisconnectModel"
+  | "disconnectModel"
+> = {
+  models: async ([signedIn], store) => {
+    if (!signedIn) return NOT_LOADED;
+    const [me, catalog, credentials, media] = await Promise.all([
+      rpc(store, "me", {}),
+      rpc(store, "models/list", undefined),
+      rpc(store, "models/credentials", undefined),
+      readMedia(store),
+    ]);
+    const all = connectableProviders(catalog);
+    const providers = all.map((provider) => ({ key: provider.key, title: provider.name }));
+    if (isFirstModelConnection("account", me.needsModel, credentials.length))
+      return { ...NOT_LOADED, loaded: true, first: true, providers };
+    const reads = await Promise.all(ROLES.map(({ role }) => readRole(store, role, credentials)));
+    const main = reads[0]?.view;
+    const mainSeesImages = !main?.primary || main.seesImages === true;
+    const connectable = unconnectedProviders(all, credentials).map((provider) => ({
+      key: provider.key,
+      title: provider.name,
+    }));
+    return {
+      loaded: true,
+      first: false,
+      roles: ROLES.map((spec, index) => ({
+        ...roleList(spec, reads[index] as RoleRead, credentials, mainSeesImages),
+        connectable,
+      })),
+      media: mediaPicks(media),
+      connections: credentials
+        .map((credential) => {
+          const { providerName, connectionName } = connectionNames(catalog, credential);
+          return {
+            id: credential.id,
+            name: connectionName,
+            detail: credential.reconnectRequired
+              ? "Sign in again"
+              : connectionName.startsWith(providerName)
+                ? ""
+                : providerName,
+            label: credential.label,
+            oauth: credential.authKind === "oauth",
+            reconnect: credential.reconnectRequired === true,
+          };
+        })
+        .sort((left, right) => left.name.localeCompare(right.name)),
+      providers,
+    };
+  },
+
+  // One change to a purpose's list, made on the list as the server holds it now. `index` is the
+  // row acted on; `key` the model picked, or the thinking level.
+  setModelRole: ([role, op, index, key], store) =>
+    reply(async () => {
+      const credentials = await rpc(store, "models/credentials", undefined);
+      const { view, options } = await readRole(store, role as ModelRole, credentials);
+      const rows = listOf(view);
+      const option = options.find((entry) => modelRoleChoiceKey(entry) === key);
+      const picked = option ? choiceOf(option) : null;
+      let patch: Partial<ModelRoleSettings>;
+      if (op === "primary") {
+        if (key !== DEFAULT_KEY && !picked) throw new Refusal("This model is no longer offered.");
+        if (picked && view.primary && sameModelRoleChoice(view.primary, picked)) return;
+        patch = {
+          primary: picked,
+          backups: picked
+            ? view.backups.filter((row) => !sameModelRoleChoice(row, picked))
+            : view.backups,
+        };
+      } else if (op === "add") {
+        if (!picked) throw new Refusal("This model is no longer offered.");
+        patch = modelRoleListPatch(view, [
+          ...rows.filter((row) => !sameModelRoleChoice(row, picked)),
+          picked,
+        ]);
+      } else if (op === "remove") {
+        patch = modelRoleListPatch(
+          view,
+          rows.filter((_, row) => row !== index),
+        );
+      } else if (op === "up" || op === "down") {
+        const target = index + (op === "up" ? -1 : 1);
+        if (target < 0 || target >= rows.length) return;
+        const next = [...rows];
+        next.splice(target, 0, ...next.splice(index, 1));
+        patch = modelRoleListPatch(view, next);
+      } else {
+        if (!view.primary) return;
+        patch = {
+          primary: { ...view.primary, thinkingLevel: (key || null) as ThinkingLevel | null },
+        };
+      }
+      await rpc(store, "models/setRole", { role: role as ModelRole, ...SCOPE, ...patch });
+    }),
+
+  setMediaModel: ([role, key], store) =>
+    reply(async () => {
+      const [credentialId, modelId] = JSON.parse(key) as [string, string];
+      await rpc(store, "models/setMedia", {
+        role: role as MediaModelRole,
+        credentialId,
+        modelId,
+        ...SCOPE,
+      });
+    }),
+
+  renameModelConnection: ([id, label], store) =>
+    reply(async () => {
+      const next = label.trim().slice(0, MAX_MODEL_CONNECTION_LABEL);
+      if (!next) throw new Refusal("Enter a name.");
+      await rpc(store, "models/rename", { credentialId: id, label: next });
+    }),
+
+  // What disconnecting takes with it, asked before it goes. Without the preview, the question
+  // still asks.
+  askDisconnectModel: async ([id], store) => {
+    let question = { id, title: "", message: "" };
+    const result = await reply(async () => {
+      const [credential, catalog] = await Promise.all([
+        credentialOf(store, id),
+        rpc(store, "models/list", undefined),
+      ]);
+      let preview: ModelDisconnectPreview | null = null;
+      try {
+        preview = await rpc(store, "models/disconnectPreview", {
+          provider: credential.provider,
+          credentialId: id,
+        });
+      } catch (error) {
+        rethrowBake(error);
+        console.warn("Could not read what disconnecting takes with it.", error);
+      }
+      question = {
+        id,
+        title: `Disconnect ${connectionNames(catalog, credential).connectionName}?`,
+        message: ["This removes the connection from every space.", disconnectWarning(preview)]
+          .filter(Boolean)
+          .join(" "),
+      };
+    });
+    return { ...question, ...result };
+  },
+
+  disconnectModel: ([id], store) =>
+    reply(async () => {
+      const credential = await credentialOf(store, id);
+      await rpc(store, "models/disconnect", { provider: credential.provider, credentialId: id });
+    }),
+};
