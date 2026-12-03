@@ -174,6 +174,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
         spaceName: "",
         spaces: [],
         chats: [],
+        bots: [],
         sections: [],
         groups: [],
         nextWake: 0,
@@ -182,7 +183,8 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
     const navigation = await readNavigation(store);
     const current = navigation.spaces.find((space) => space.id === navigation.current.id);
     const listed = current ? chats(current, Date.now()) : [];
-    chatNames = new Map(listed.map((chat) => [chat.id, chat.name]));
+    const bots = (current?.bots ?? []).map(({ id, name }) => ({ id, name }));
+    chatNames = new Map([...bots, ...listed].map((chat) => [chat.id, chat.name]));
     const sections = (current?.botSections ?? []).map(({ id, name }) => ({ id, name }));
     const kept = keptChats(store)[navigation.current.id] ?? "";
     return {
@@ -193,6 +195,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
         name: space.name,
       })),
       chats: listed,
+      bots,
       sections,
       ...chatGroups(listed, sections),
       lastChat: listed.some((chat) => chat.id === kept) ? kept : "",

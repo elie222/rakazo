@@ -21,11 +21,17 @@ shape ChatGroup
 // `chats` is every chat, snoozed ones too, for search and the chat a window shows. `nextWake` is
 // when the next snoozed chat returns, 0 when none is snoozed. `lastChat` is the chat last open in
 // this Space, "" when none is kept or it is gone.
+// Every bot in the Space by name, helpers included, for pickers that reach past the chat list.
+shape SpaceBot
+  id: string
+  name: string
+
 shape Inbox
   spaceId: string
   spaceName: string
   spaces: SpaceRow[]
   chats: Chat[]
+  bots: SpaceBot[]
   sections: ChatSection[]
   groups: ChatGroup[]
   nextWake: number

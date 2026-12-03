@@ -1,6 +1,7 @@
 // The Space's files: searched, filtered by bot, by who made them and by when, read a page at a
 // time. A file opens; its menu deletes it.
-use Reply, Time, Chat from "../shapes.contract"
+use Reply, Time from "../shapes.contract"
+use SpaceBot from "../inbox/shapes.contract"
 use ArtifactItem, ArtifactList from "./shapes.contract"
 use SearchBox from "../ui/fields.contract"
 use SettingsButton from "../ui/settings.contract"
@@ -12,7 +13,7 @@ component ArtifactsScreen
     entry: Entry
     // The bot the list opens filtered to, "" for every bot.
     botId: string
-    bots: Chat[]
+    bots: SpaceBot[]
     // Every bot's id and name, so the rows' bot names follow a rename or a new Space.
     botNames: string
     // Moves when the server says files changed.
