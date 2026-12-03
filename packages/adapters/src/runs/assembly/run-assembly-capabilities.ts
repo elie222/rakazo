@@ -74,6 +74,7 @@ import {
   selectBuiltinToolsForRun,
   unavailableBuiltinToolReasons,
 } from "../tools/run-tool-selection.js";
+import { codingCliConfigured } from "../tools/run-tools-coding-cli.js";
 import { historyMyChatsAllowed } from "../tools/run-tools-memory.js";
 import type { UserComputerState } from "../tools/run-tools-user-computer.js";
 import {
@@ -786,6 +787,7 @@ export async function selectRunTools(
       paidServicesEnabled: Boolean(paidServices),
       cloudAgentEnabled: Boolean(cloudAgent),
       cloudAgentCleanupEnabled,
+      codingCliEnabled: codingCliConfigured(deps.codingCli, run.spaceId),
       paymentWalletEnabled,
       messagingChannelRun: nonOwnerChatRun,
       voiceCall,
