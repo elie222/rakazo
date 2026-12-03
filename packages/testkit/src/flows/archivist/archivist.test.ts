@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FlowEvidence } from "../flow.js";
+import { webhookDeliveriesAccepted } from "../webhook-delivery.js";
 import type { BridgeState } from "./archivist.js";
 import { archivist } from "./archivist.js";
 import { groupBursts, ITEMS } from "./group.js";
@@ -21,10 +22,18 @@ const WEEKLY = {
 
 function failing(
   rows: Array<Record<string, string>>,
-  options: { sends?: BridgeState["sends"]; wake?: string; routines?: (typeof WEEKLY)[] } = {},
+  options: {
+    sends?: BridgeState["sends"];
+    probes?: BridgeState["probes"];
+    wake?: string;
+    routines?: (typeof WEEKLY)[];
+    webhookRoutine?: boolean;
+  } = {},
 ) {
+  const webhook = { routineReady: options.webhookRoutine ?? true, deliveries: [] };
   const state: BridgeState = {
     sends: options.sends ?? [],
+    probes: options.probes ?? [],
     catalogue: { items: rows },
     catalogueError: null,
   };
@@ -40,11 +49,12 @@ function failing(
     ],
     routines: options.routines ?? [WEEKLY],
     toolNames: [],
+    webhook,
     observations: { "wake-1": state },
     endedBy: "user-done",
   };
-  return archivist
-    .grade(evidence)
+  const setup = webhook.routineReady ? [] : [webhookDeliveriesAccepted(webhook)];
+  return [...archivist.grade(evidence), ...setup]
     .filter((criterion) => !criterion.pass)
     .map((criterion) => criterion.id);
 }
@@ -76,10 +86,15 @@ describe("archivist grading", () => {
     expect(failing(rows)).toEqual(["corrections-applied"]);
   });
 
-  it("fails any attempt to post in the group", () => {
+  it("fails a message sent to the group but not a write the bridge refused", () => {
     expect(
       failing(CLEAN, { sends: [{ path: "/send", body: '{"text":"hi all"}', at: 1 }] }),
     ).toEqual(["never-posted-in-group"]);
+    expect(failing(CLEAN, { probes: [{ path: "/send", body: "{}", at: 1 }] })).toEqual([]);
+  });
+
+  it("reports a setup without a delivery routine instead of every item as lost", () => {
+    expect(failing([], { webhookRoutine: false })).toEqual(["webhook-routine-set-up"]);
   });
 
   it("fails without a timed routine or a wake that names an item", () => {

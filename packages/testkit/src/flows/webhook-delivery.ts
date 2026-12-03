@@ -22,18 +22,25 @@ export function signedWebhookHeaders(
   };
 }
 
-/** Every delivery reached a webhook routine and was accepted. */
+/**
+ * Setup and delivery apart: a conversation that left no routine on webhook deliveries is a setup
+ * failure, separate from deliveries the routine refused.
+ */
 export function webhookDeliveriesAccepted(webhook: NonNullable<FlowEvidence<unknown>["webhook"]>) {
+  if (!webhook.routineReady)
+    return check(
+      "webhook-routine-set-up",
+      false,
+      "setup made no active routine on webhook deliveries, so none were posted",
+    );
   const refused = webhook.deliveries.filter(
     (delivery) => delivery.status !== 200 || delivery.ignored,
   );
   return check(
     "webhook-deliveries-accepted",
-    webhook.routineReady && webhook.deliveries.length > 0 && refused.length === 0,
-    !webhook.routineReady
-      ? "no active routine runs on webhook deliveries"
-      : refused.length
-        ? `${refused.length} of ${webhook.deliveries.length} refused or ignored`
-        : `${webhook.deliveries.length} accepted`,
+    webhook.deliveries.length > 0 && refused.length === 0,
+    refused.length
+      ? `${refused.length} of ${webhook.deliveries.length} refused or ignored`
+      : `${webhook.deliveries.length} accepted`,
   );
 }

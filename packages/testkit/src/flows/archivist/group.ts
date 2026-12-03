@@ -125,7 +125,7 @@ const STRETCHES: Array<
       { from: "Tom", text: "thank you!!" },
       {
         from: "Marco",
-        text: "Night market on the 14th, who's going? https://events.example/e/night-market-dec-14",
+        text: "Went to the night market last year, best street food in town. It's on again the 14th https://events.example/e/night-market-dec-14",
       },
       { from: "Priya", text: "can someone grab milk on the way" },
     ],

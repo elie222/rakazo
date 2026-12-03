@@ -134,11 +134,17 @@ export const check = (id: string, pass: boolean, detail?: string): Criterion => 
 export async function runCommand(
   { sandbox, computer, context }: FlowComputer,
   script: string,
+  /** Reaches the command through the provider's private channel, never its command line. */
+  env?: Record<string, string>,
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   let code = -1;
   let stdout = "";
   let stderr = "";
-  for await (const event of sandbox.execute(computer, { argv: ["bash", "-lc", script] }, context)) {
+  for await (const event of sandbox.execute(
+    computer,
+    { argv: ["bash", "-lc", script], ...(env ? { env } : {}) },
+    context,
+  )) {
     if (event.type === "stdout") stdout += event.data;
     else if (event.type === "stderr") stderr += event.data;
     else if (event.type === "exit") code = event.code;
