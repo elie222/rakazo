@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { i18n } from "@lingui/core";
-import type { CloudComputers } from "@rakazo/contracts";
+import type { ComputerSizeSetting } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { notifyManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
@@ -8,9 +8,9 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { spaceQueries } from "../../lib/query/query";
-import { CloudComputerSizes } from "./CloudComputerSizes";
+import { CloudComputerSizes, ComputerSizeRow, useCloudComputers } from "./CloudComputerSizes";
 
-const cloudComputers = vi.hoisted(() => ({ list: vi.fn(), setSize: vi.fn() }));
+const cloudComputers = vi.hoisted(() => ({ size: { get: vi.fn(), set: vi.fn() } }));
 vi.mock("@lingui/react/macro", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   Trans: ({ children }: { children: ReactNode }) => children,
@@ -57,21 +57,15 @@ vi.mock("@rakazo/ui-web", () => ({
   ),
 }));
 
-const cloud: CloudComputers = {
+const account: ComputerSizeSetting = {
+  savedSize: "standard",
+  size: "standard",
   available: ["standard", "large"],
   canManage: true,
-  computers: [
-    { id: "c1", scope: "team", botName: null, size: "standard", savedSize: "standard" },
-    {
-      id: "c2",
-      scope: "dedicated",
-      botName: "Researcher",
-      size: "standard",
-      savedSize: "standard",
-    },
-  ],
 };
-const key = spaceQueries(null, null).cloudComputers.list.queryKey();
+const space: ComputerSizeSetting = { ...account, savedSize: null, size: null };
+const key = (scope: "account" | "space") =>
+  spaceQueries(null, null).cloudComputers.size.get.queryKey({ input: { scope } });
 
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -94,95 +88,100 @@ afterEach(async () => {
   vi.resetAllMocks();
 });
 
-async function render() {
+function SpaceSize() {
+  const { data } = useCloudComputers("space");
+  return data ? <ComputerSizeRow scope="space" setting={data} /> : null;
+}
+
+async function render(ui: ReactNode = <CloudComputerSizes />) {
   await act(async () => {
-    root.render(
-      <QueryClientProvider client={client}>
-        <CloudComputerSizes />
-      </QueryClientProvider>,
-    );
+    root.render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
   });
   await act(flush);
 }
-function size(id: string) {
-  return host.querySelector<HTMLSelectElement>(`[data-testid="computer-size-${id}"]`);
+function select(scope: "account" | "space") {
+  return host.querySelector<HTMLSelectElement>(`[data-testid="computer-size-${scope}"]`);
 }
 
-function savedSize(id: string) {
-  return client.getQueryData(key)?.computers.find((computer) => computer.id === id)?.savedSize;
-}
-
-async function chooseLarge() {
-  const select = size("c1");
-  if (!select) throw new Error("Missing team computer size");
+async function choose(value: string, scope: "account" | "space" = "account") {
+  const control = select(scope);
+  if (!control) throw new Error("Missing computer size");
   await act(async () => {
-    select.value = "large";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
+    control.value = value;
+    control.dispatchEvent(new Event("change", { bubbles: true }));
   });
   await act(flush);
 }
 
-it("keeps a confirmed size when the cloud list cannot refresh", async () => {
-  cloudComputers.list.mockResolvedValueOnce(cloud).mockRejectedValue(new Error("offline"));
-  cloudComputers.setSize.mockResolvedValue({ ok: true });
+it("keeps a confirmed size when the setting cannot refresh", async () => {
+  cloudComputers.size.get.mockResolvedValueOnce(account).mockRejectedValue(new Error("offline"));
+  cloudComputers.size.set.mockResolvedValue({ ok: true });
   await render();
-  expect(size("c1")?.value).toBe("standard");
-  await chooseLarge();
+  expect(select("account")?.value).toBe("standard");
+  await choose("large");
 
-  expect(cloudComputers.setSize).toHaveBeenCalledWith({ computerId: "c1", size: "large" });
-  expect(cloudComputers.list).toHaveBeenCalledTimes(2);
-  expect(size("c1")?.value).toBe("large");
-  expect(size("c2")?.value).toBe("standard");
-  expect(savedSize("c1")).toBe("large");
-  expect(host.querySelector('[role="status"]')?.textContent).toBe("Applies on its next start.");
+  expect(cloudComputers.size.set).toHaveBeenCalledWith({ scope: "account", size: "large" });
+  expect(cloudComputers.size.get).toHaveBeenCalledTimes(2);
+  expect(select("account")?.value).toBe("large");
+  expect(client.getQueryData(key("account"))?.savedSize).toBe("large");
+  expect(host.querySelector('[role="status"]')?.textContent).toBe("Applies on next start.");
   expect(host.querySelector('[role="alert"]')).toBeNull();
 });
 
 it("leaves the previous size and shows the error when the save fails", async () => {
-  cloudComputers.list.mockResolvedValue(cloud);
-  cloudComputers.setSize.mockRejectedValue(new Error("save failed"));
+  cloudComputers.size.get.mockResolvedValue(account);
+  cloudComputers.size.set.mockRejectedValue(new Error("save failed"));
   await render();
-  await chooseLarge();
+  await choose("large");
 
-  expect(cloudComputers.list).toHaveBeenCalledOnce();
-  expect(size("c1")?.value).toBe("standard");
-  expect(client.getQueryData(key)).toEqual(cloud);
+  expect(cloudComputers.size.get).toHaveBeenCalledOnce();
+  expect(select("account")?.value).toBe("standard");
+  expect(client.getQueryData(key("account"))).toEqual(account);
   expect(host.querySelector('[role="alert"]')?.textContent).toBe("Could not change computer size");
   expect(host.querySelector('[role="status"]')).toBeNull();
 });
 
-it("uses a successful refresh as the source of truth", async () => {
-  const refreshed: CloudComputers = {
-    ...cloud,
-    computers: cloud.computers.filter((computer) => computer.id !== "c1"),
-  };
-  cloudComputers.list.mockResolvedValueOnce(cloud).mockResolvedValue(refreshed);
-  cloudComputers.setSize.mockResolvedValue({ ok: true });
-  await render();
-  await chooseLarge();
-
-  expect(cloudComputers.list).toHaveBeenCalledTimes(2);
-  expect(client.getQueryData(key)).toEqual(refreshed);
-  expect(size("c1")).toBeNull();
-  expect(size("c2")?.value).toBe("standard");
-});
-
-it("keeps the effective size allowed by a newer list while remembering the confirmed choice", async () => {
+it("keeps the effective size allowed by a newer read while remembering the confirmed choice", async () => {
   const saving = deferred<{ ok: true }>();
-  const refreshed: CloudComputers = { ...cloud, available: ["standard"] };
-  cloudComputers.list
-    .mockResolvedValueOnce(cloud)
+  const refreshed: ComputerSizeSetting = { ...account, available: ["standard"] };
+  cloudComputers.size.get
+    .mockResolvedValueOnce(account)
     .mockResolvedValueOnce(refreshed)
     .mockRejectedValue(new Error("offline"));
-  cloudComputers.setSize.mockReturnValue(saving.promise);
+  cloudComputers.size.set.mockReturnValue(saving.promise);
   await render();
-  await chooseLarge();
-  await act(async () => client.invalidateQueries({ queryKey: key }));
+  await choose("large");
+  await act(async () => client.invalidateQueries({ queryKey: key("account") }));
   await act(async () => saving.resolve({ ok: true }));
   await act(flush);
 
-  expect(cloudComputers.list).toHaveBeenCalledTimes(3);
-  expect(client.getQueryData(key)?.available).toEqual(["standard"]);
-  expect(savedSize("c1")).toBe("large");
-  expect(size("c1")?.value).toBe("standard");
+  expect(cloudComputers.size.get).toHaveBeenCalledTimes(3);
+  expect(client.getQueryData(key("account"))?.available).toEqual(["standard"]);
+  expect(client.getQueryData(key("account"))?.savedSize).toBe("large");
+  expect(select("account")?.value).toBe("standard");
+});
+
+it("lets a Space follow the account until changed, and go back to it", async () => {
+  cloudComputers.size.get.mockResolvedValueOnce(space).mockRejectedValue(new Error("offline"));
+  cloudComputers.size.set.mockResolvedValue({ ok: true });
+  await render(<SpaceSize />);
+  expect(select("space")?.selectedOptions[0]?.textContent).toBe("Same as yours");
+
+  await choose("large", "space");
+  expect(cloudComputers.size.set).toHaveBeenLastCalledWith({ scope: "space", size: "large" });
+  expect(select("space")?.value).toBe("large");
+
+  await choose("account", "space");
+  expect(cloudComputers.size.set).toHaveBeenLastCalledWith({ scope: "space", size: null });
+  expect(select("space")?.selectedOptions[0]?.textContent).toBe("Same as yours");
+});
+
+it("lets a Space whose computer kept its own size go back to the account's", async () => {
+  cloudComputers.size.get.mockResolvedValue({ ...space, size: "large" });
+  cloudComputers.size.set.mockResolvedValue({ ok: true });
+  await render(<SpaceSize />);
+  expect(select("space")?.value).toBe("large");
+
+  await choose("account", "space");
+  expect(cloudComputers.size.set).toHaveBeenCalledWith({ scope: "space", size: null });
 });

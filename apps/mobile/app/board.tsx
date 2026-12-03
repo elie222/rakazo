@@ -15,8 +15,10 @@ import { native, useThemedStyles } from "../lib/native/native";
 import { useScreenHeader } from "../lib/navigation/screen-header";
 import { queryClient, refreshRpcQueries, rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
+import { useBackToSettings } from "../lib/settings/back-to-settings";
 
 export default function BoardScreen() {
+  useBackToSettings();
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
   const sideInsets = useSideInsets();

@@ -33,9 +33,12 @@ export interface SandboxProviderOptions {
   railwaySandboxRegion?: string;
   boatApiKey?: string;
   boatApiUrl?: string;
+  boatOAuthClientId?: string;
+  boatOAuthClientSecret?: string;
   boxdApiKey?: string;
   boxdOrg?: string;
   instaboxApiKey?: string;
+  digitaloceanToken?: string;
   kubernetesNamespace?: string;
   kubernetesRuntimeClassName?: string;
   kubernetesComputerImage?: string;
@@ -56,6 +59,11 @@ export interface SandboxProviderOptions {
   incusCpuLimit?: string;
   incusMemoryLimit?: string;
   incusProcessLimit?: string;
+  exeKey?: string;
+  exeTag?: string;
+  exeComputerImage?: string;
+  exeCpus?: number;
+  exeMemory?: string;
   localVmCli?: string;
   localVmComputerImage?: string;
   localVmCpus?: string;
@@ -68,6 +76,8 @@ export interface SandboxProviderOptions {
   wuyingMcpUrl?: string;
   wuyingMcpToken?: string;
   dataDir?: string;
+  /** An account's signed-in connection: resolves a current bearer token on every call. */
+  accessToken?: () => Promise<string>;
 }
 
 /** Options the process wires up itself rather than reading from a provider's settings. */
@@ -79,7 +89,8 @@ type WiredOption =
   | "onUnsafeStop"
   | "referenceInUse"
   | "unreferencedMachines"
-  | "dataDir";
+  | "dataDir"
+  | "accessToken";
 
 export type SandboxSettingOption = Exclude<keyof SandboxProviderOptions, WiredOption>;
 
@@ -100,6 +111,21 @@ export interface ComputerSettingsField extends Omit<ComputerProviderField, "requ
   option: SandboxSettingOption;
 }
 
+/**
+ * OAuth 2 with PKCE, so an account connects the provider by signing in rather than pasting keys.
+ * It is offered once the deployment configures the app it registered with the provider.
+ */
+export interface ComputerSignInDefinition {
+  authorizeUrl: string;
+  tokenUrl: string;
+  revokeUrl?: string;
+  scopes: readonly string[];
+  clientId: SandboxSettingOption;
+  clientSecret?: SandboxSettingOption;
+  /** The required setting a signed-in token stands in for. */
+  credential: SandboxSettingOption;
+}
+
 /** One computer provider: everything the factory, environment, Settings and tests read about it. */
 export interface ComputerProviderDefinition {
   capabilities: SandboxKindCapabilities;
@@ -109,6 +135,8 @@ export interface ComputerProviderDefinition {
     displayName: string;
     perAccount?: boolean;
     fields: readonly ComputerSettingsField[];
+    /** Only for a provider an account can connect itself. */
+    signIn?: ComputerSignInDefinition;
     /** Checks beyond each field's own. */
     validate?(values: Record<string, string>): void;
     verifyConnection?(values: Record<string, string>, signal: AbortSignal): Promise<void>;
@@ -120,7 +148,10 @@ export interface ComputerProviderDefinition {
 }
 
 export interface SettingsComputerProvider extends ComputerProviderDescriptor {
+  signIn?: ComputerSignInDefinition;
   verify(values: Record<string, string>): SandboxProviderOptions;
+  /** Options for an account's signed-in connection: every setting cleared, the token instead. */
+  signedInOptions(accessToken: () => Promise<string>): SandboxProviderOptions;
   verifyConnection?(values: Record<string, string>, signal: AbortSignal): Promise<void>;
 }
 

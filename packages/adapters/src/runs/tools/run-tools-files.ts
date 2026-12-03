@@ -1,4 +1,6 @@
-import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
+import path from "node:path";
+import type { ComputerFile } from "@rakazo/adapter-kit";
+import { SandboxFileTooLargeError, SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import {
@@ -19,11 +21,6 @@ import type { MediaSource, ResolvedMediaSource } from "../../media/media-sources
 import { mediaVideoProviderForSource, readMediaJobSource } from "../../media/media-sources.js";
 import { hostedMediaPrice } from "../../media/media-usage.js";
 import { mediaDelivery, scheduleMediaPoll } from "../../media/media-video-poll.js";
-import {
-  desktopGuardApplies,
-  desktopProtectionGuardMessage,
-} from "../../providers/computer/desktop/desktop-command-guard.js";
-import { protectedActivateScriptWriteRefusal } from "../../providers/computer/desktop/desktop-guard-words.js";
 import { attachWorkspaceFileToThread } from "../../storage/thread-artifacts.js";
 import type { RunWorkspace } from "../../tools/workspace-file-tools.js";
 import {
@@ -188,12 +185,6 @@ export const fileTools: ToolHandlers = {
     const { deps, bot, context } = ctx;
     const { name, args } = call;
     const filePath = String(args.path ?? "notes/result.txt");
-    if (desktopGuardApplies(ctx.computer)) {
-      const activateRefusal = protectedActivateScriptWriteRefusal(filePath);
-      if (activateRefusal) {
-        return call.finish({ error: desktopProtectionGuardMessage(activateRefusal, filePath) });
-      }
-    }
     const content = new TextEncoder().encode(textContentArg(args.content, ""));
     ctx.computer.checkpoint.markDirty();
     try {
@@ -294,6 +285,32 @@ export async function readWorkspaceFile(
   }
   if (!inferAttachmentMimeType(filePath)) return { error: "unsupported attachment type" };
   return { bytes };
+}
+
+const CONNECTOR_FILE_MAX_BYTES = 50 * 1024 * 1024;
+
+/** Reads a file from this bot's computer that a connector tool takes as a file input. */
+export function connectorFileReader(ctx: RunContext, call: ToolCall) {
+  return async (filePath: string): Promise<ComputerFile> => {
+    const { deps, bot, context } = ctx;
+    const computer = await ctx.computer.get("tool", call.name);
+    let content: Uint8Array;
+    try {
+      content = await deps.sandbox.readFile(
+        computer,
+        resolveBotWorkspacePath(ctx.computer.mode, bot.id, filePath),
+        context,
+        { maxBytes: CONNECTOR_FILE_MAX_BYTES },
+      );
+    } catch (error) {
+      if (error instanceof SandboxFileTooLargeError) throw error;
+      throw new Error(`${filePath} was not found on your computer or could not be read`, {
+        cause: error,
+      });
+    }
+    const name = path.posix.basename(filePath.replace(/\\/g, "/")) || filePath;
+    return { name, mimeType: inferAttachmentMimeType(name) ?? "application/octet-stream", content };
+  };
 }
 
 /**

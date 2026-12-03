@@ -75,6 +75,8 @@ export type VaultEditorInitial = {
   /** Left out by a server that can't limit an item to chosen bots. */
   access?: AgentAccess;
   botsNote?: string;
+  /** Bots are chosen from every Space that uses the account vault. */
+  everySpace?: boolean;
   alsoOn?: string[];
 };
 
@@ -603,8 +605,9 @@ function EditorForm({
               t`Expiry`,
               expiry,
               (next) => {
-                // MM/YY as typed; a pasted MM/YYYY keeps its four-digit year.
-                const digits = digitsOf(next, 6);
+                // MM/YY as typed; a pasted MM/YYYY keeps its four-digit year. A one-digit month
+                // closed by a separator gets its zero, so the year's digits do not join it.
+                const digits = digitsOf(next.replace(/^\s*(\d)\s*(?=[/.-])/, "0$1"), 6);
                 setExpiry(digits.length > 2 ? `${digits.slice(0, 2)}/${digits.slice(2)}` : digits);
               },
               { inputMode: "numeric", placeholder: "MM/YY", autoComplete: "cc-exp" },
@@ -722,6 +725,7 @@ function EditorForm({
           policy={policy}
           access={access}
           note={initial?.botsNote}
+          everySpace={initial?.everySpace}
           disabled={busy}
           onChange={setPolicy}
           onAccessChange={setAccess}

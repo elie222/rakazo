@@ -53,10 +53,18 @@ export function rememberPartnerClick(
   browser: { location: { href: string }; document: { cookie: string } },
   parameter: string,
 ): void {
+  rememberPartnerClickId(browser, new URL(browser.location.href).searchParams.get(parameter));
+}
+
+/** Keeps a click the program reported for this visit, as `rememberPartnerClick` does. */
+export function rememberPartnerClickId(
+  browser: { location: { href: string }; document: { cookie: string } },
+  clickId: string | null,
+): void {
   try {
-    const url = new URL(browser.location.href);
-    const click = PartnerClickId.safeParse(url.searchParams.get(parameter));
+    const click = PartnerClickId.safeParse(clickId);
     if (!click.success) return;
+    const url = new URL(browser.location.href);
     const domain = getDomain(url.hostname, { allowPrivateDomains: true });
     browser.document.cookie = `${PARTNER_CLICK_COOKIE}=${click.data}; Path=/; Max-Age=7776000; SameSite=Lax${url.protocol === "https:" ? "; Secure" : ""}${domain ? `; Domain=${domain}` : ""}`;
   } catch {

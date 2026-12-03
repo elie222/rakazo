@@ -1105,6 +1105,52 @@ it("offers Upgrade instead of a retry once the computer hours are spent", async 
   expect(container.textContent).not.toContain("Upgrade");
 });
 
+it("names the bot using the computer when a boot is refused as busy", async () => {
+  const bot = { id: "bot-1", name: "Atlas" } as never;
+  const rpc = {
+    computer: {
+      boot: vi.fn(async () => {
+        throw Object.assign(new Error("Computer is busy"), { code: "COMPUTER_BUSY" });
+      }),
+    },
+  } as never;
+  let controls!: ReturnType<typeof useComputerControls>;
+  function Controls() {
+    state = useComputerState({
+      rpc,
+      panel: null,
+      activeId: "bot-1",
+      activeBotId: { current: "bot-1" },
+    });
+    controls = useComputerControls({
+      rpc,
+      state,
+      panel: null,
+      active: bot,
+      bots: [bot],
+      botsRef: { current: [bot] },
+      activeBotId: { current: "bot-1" },
+      activeGroupId: { current: undefined },
+      runStatus: undefined,
+      sandboxProvider: undefined,
+      refreshThread: vi.fn(async () => {
+        state.commitComputer({ botId: "bot-1", state: "stopped", busyBotName: "Atlas" } as never);
+        return {} as never;
+      }),
+      refreshGroupThread: vi.fn(),
+      onUpgrade: vi.fn(),
+      onSendError: vi.fn(),
+    });
+    return <>{controls.computerScreenError}</>;
+  }
+  await act(async () => root.render(<Controls />));
+  await act(async () => {
+    await controls.openComputer("bot-1", true);
+  });
+  expect(container.querySelector('[role="status"]')?.textContent).toBe("Atlas is using it");
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+});
+
 it("offers Recover for a computer that failed to boot", async () => {
   const bot = { id: "bot-fixture", name: "Fixture" } as never;
   function Controls() {

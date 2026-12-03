@@ -126,6 +126,26 @@ export function PluginSubmissionsPanel() {
                   {submission.claim ? (
                     <ExternalLink href={integrationPageUrl(submission.claim)} />
                   ) : null}
+                  {submission.relatedClaim ? (
+                    <div>
+                      <ExternalLink href={integrationPageUrl(submission.relatedClaim.slug)} />
+                      <span className="block text-muted-foreground">
+                        {
+                          {
+                            unconfirmed: t`Page claim awaiting email confirmation`,
+                            pending: t`Page claim awaiting review`,
+                            approved: t`Page claim approved`,
+                            rejected: t`Page claim rejected`,
+                          }[submission.relatedClaim.status]
+                        }
+                      </span>
+                    </div>
+                  ) : null}
+                  {submission.relatedPlugins?.map((source) => (
+                    <div key={source}>
+                      <ExternalLink href={source} />
+                    </div>
+                  ))}
                   {submission.website ? (
                     <div>
                       <ExternalLink href={submission.website} />
@@ -149,7 +169,7 @@ export function PluginSubmissionsPanel() {
                         setRejecting(submission);
                       }}
                     >
-                      <Trans>Reject</Trans>
+                      {submission.claim ? <Trans>Reject claim</Trans> : <Trans>Reject</Trans>}
                     </Button>
                     <Button
                       size="sm"
@@ -158,6 +178,8 @@ export function PluginSubmissionsPanel() {
                     >
                       {review.pending && review.input?.id === submission.id ? (
                         <Trans>Approving…</Trans>
+                      ) : submission.claim ? (
+                        <Trans>Approve claim</Trans>
                       ) : (
                         <Trans>Approve</Trans>
                       )}
@@ -172,7 +194,7 @@ export function PluginSubmissionsPanel() {
               ) : null}
               {submission.testing ? (
                 <Disclosure
-                  summary={<Trans>Testing</Trans>}
+                  summary={<Trans>Reviewer notes</Trans>}
                   summaryClassName="text-body-sm text-muted-foreground"
                 >
                   <p

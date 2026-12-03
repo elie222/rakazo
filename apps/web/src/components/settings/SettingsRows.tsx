@@ -10,16 +10,18 @@ export function SettingsGroup({
   "data-testid": testId,
 }: {
   title?: ReactNode;
-  /** One control for the whole group, at the end of its title. */
+  /** One control for the whole group, at the end of its title row (shown even without a title). */
   action?: ReactNode;
   children: ReactNode;
   "data-testid"?: string;
 }) {
   return (
     <section data-testid={testId}>
-      {title ? (
-        <div className="mb-2 flex items-center justify-between gap-3 px-1">
-          <h3 className="text-body font-medium text-foreground">{title}</h3>
+      {title || action ? (
+        <div className="mb-2 flex items-center justify-end gap-3">
+          {title ? (
+            <h3 className="me-auto text-body font-medium text-foreground">{title}</h3>
+          ) : null}
           {action}
         </div>
       ) : null}
@@ -28,22 +30,32 @@ export function SettingsGroup({
   );
 }
 
-/** One setting: label then control, side by side when they fit, optional detail below. */
+/**
+ * One setting: its label and description in one column, the control beside them. The text wraps
+ * inside its column, so the control only moves below it on a narrow screen. Detail goes below.
+ */
 export function SettingsRow({
   label,
+  description,
   control,
   children,
 }: {
   label: ReactNode;
+  description?: ReactNode;
   control?: ReactNode;
   children?: ReactNode;
 }) {
   return (
-    <div className="px-4 py-3">
-      <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="min-w-0 text-body text-foreground">{label}</div>
+    <div data-slot="settings-row" className="px-4 py-3">
+      <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="min-w-0 flex-1 basis-32">
+          <div className="text-body text-foreground">{label}</div>
+          {description ? (
+            <div className="mt-0.5 text-body-sm text-muted-foreground">{description}</div>
+          ) : null}
+        </div>
         {control ? (
-          <div className="flex max-w-full min-w-0 items-center gap-2">{control}</div>
+          <div className="flex max-w-full shrink-0 items-center gap-2">{control}</div>
         ) : null}
       </div>
       {children}

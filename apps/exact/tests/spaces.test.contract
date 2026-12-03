@@ -1,0 +1,394 @@
+// Spaces and organizations, against fixtures only.
+// Tests named `on web, macos` exercise the window layout, which a phone does not have.
+// The core flow against a server that is only fixtures: no network, the same on every host.
+// Live streams have no fixture, so they fail to open here and the app shows what its reads returned.
+// Wide enough for a window's side-by-side panes. A phone keeps its own size.
+size 1100x760
+fail fetch "http://127.0.0.1"
+answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth": true, "passwordReset": false, "resetUrl": null, "demoAccount": null}
+answer fetch "https://rakazo.test/api/auth/sign-in/email" with 200 {"token": "fixture-token.signature"}
+answer fetch "https://rakazo.test/api/auth/sign-out" with 200 {}
+answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1"}}
+answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": [{"id": "b1", "name": "Research", "preview": "The report is ready.", "unread": true, "status": "idle", "color": "#3EC5A8", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}, {"id": "b2", "name": "Standup", "preview": "", "unread": false, "status": "idle", "color": "#F5A03C", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T08:00:00.000Z"}]}, {"id": "s2", "name": "Work", "groups": [], "bots": []}]}}
+answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Is the report done?"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "The report is ready."}]}]}}
+answer fetch "https://rakazo.test/rpc/threads/markRead" with 200 {"json": {"ok": true, "unreadAfterSeq": null}}
+answer fetch "https://rakazo.test/rpc/connections/catalog" with 200 {"json": [{"connectorId": "c1", "slug": "notes", "name": "Notes", "logo": null, "connected": false, "noAuth": false}, {"connectorId": "c1", "slug": "calendar", "name": "Calendar", "logo": null, "connected": false, "noAuth": false}, {"connectorId": "c1", "slug": "mail", "name": "Mail", "logo": null, "connected": true, "noAuth": false}]}
+answer fetch "https://rakazo.test/rpc/connections/list" with 200 {"json": [{"id": "n1", "connectorId": "c1", "provider": "mail", "displayName": "Mail", "status": "connected", "capabilities": [], "createdAt": "2026-01-01T08:00:00.000Z"}]}
+
+answer fetch "https://rakazo.test/rpc/spaces/members/list" with 200 {"json": {"spaceName": "Personal", "canManage": true, "members": [{"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "image": null, "role": "owner"}, {"userId": "u2", "name": "Grace", "email": "grace@rakazo.test", "image": null, "role": "member"}]}}
+answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": []}
+answer fetch "https://rakazo.test/rpc/bots/listArchived" with 200 {"json": []}
+answer fetch "https://rakazo.test/rpc/groups/listArchived" with 200 {"json": []}
+answer fetch "https://rakazo.test/rpc/health" with 200 {"json": {"ok": true, "version": "1.2.3"}}
+answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources."}}
+
+test "a Space's owner invites someone by email" on web, macos
+  answer fetch "https://rakazo.test/rpc/spaces/members/list" with 200 {"json": {"spaceName": "Personal", "canManage": true, "openInvites": 1, "organizationName": "Acme", "addable": [{"userId": "u3", "name": "Lin", "email": "lin@rakazo.test", "image": null}], "members": [{"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "image": null, "role": "owner"}, {"userId": "u2", "name": "Grace", "email": "grace@rakazo.test", "image": null, "role": "member", "guest": true}]}}
+  answer fetch "https://rakazo.test/rpc/spaces/invites/create" with 200 {"json": {"url": "https://rakazo.test/join/abc", "expiresAt": "2026-02-01T00:00:00.000Z", "emailed": true}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s1"
+  clock data
+  clock settle
+  expect tree has "member-menu-u2"
+  expect tree missing "member-menu-u1"
+  tap "space-invite"
+  clock settle
+  expect tree has "space-cancel-invites"
+  tap "space-invite-by-email"
+  clock settle
+  type "space-invite-email" "kim@example.test"
+  tap "space-invite-send"
+  clock data
+  expect text "space-status" == "Invitation sent"
+  expect tree missing "space-invite-email"
+
+test "a Space's owner makes and copies an invite link" on web, macos
+  answer fetch "https://rakazo.test/rpc/spaces/members/list" with 200 {"json": {"spaceName": "Personal", "canManage": true, "openInvites": 1, "organizationName": "Acme", "addable": [{"userId": "u3", "name": "Lin", "email": "lin@rakazo.test", "image": null}], "members": [{"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "image": null, "role": "owner"}, {"userId": "u2", "name": "Grace", "email": "grace@rakazo.test", "image": null, "role": "member", "guest": true}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s1"
+  clock data
+  clock settle
+  answer fetch "https://rakazo.test/rpc/spaces/invites/create" with 200 {"json": {"url": "https://rakazo.test/join/xyz", "expiresAt": "2026-02-01T00:00:00.000Z"}}
+  tap "space-invite"
+  clock settle
+  tap "space-invite-link-make"
+  clock data
+  expect text "space-invite-link" == "https://rakazo.test/join/xyz"
+  expect text "space-status" == "Invite link copied"
+
+test "an address already in the organization joins a Space at once" on web, macos
+  answer fetch "https://rakazo.test/rpc/spaces/members/list" with 200 {"json": {"spaceName": "Personal", "canManage": true, "openInvites": 1, "organizationName": "Acme", "addable": [{"userId": "u3", "name": "Lin", "email": "lin@rakazo.test", "image": null}], "members": [{"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "image": null, "role": "owner"}, {"userId": "u2", "name": "Grace", "email": "grace@rakazo.test", "image": null, "role": "member", "guest": true}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s1"
+  clock data
+  clock settle
+  answer fetch "https://rakazo.test/rpc/spaces/members/add" with 200 {"json": {"ok": true}}
+  tap "space-invite"
+  clock settle
+  tap "space-invite-by-email"
+  clock settle
+  type "space-invite-email" "lin@rakazo.test"
+  answer fetch "https://rakazo.test/rpc/spaces/members/list" with 200 {"json": {"spaceName": "Personal", "canManage": true, "openInvites": 0, "addable": [], "members": [{"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "image": null, "role": "owner"}, {"userId": "u2", "name": "Grace", "email": "grace@rakazo.test", "image": null, "role": "member", "guest": true}, {"userId": "u3", "name": "Lin", "email": "lin@rakazo.test", "image": null, "role": "member"}]}}
+  tap "space-invite-send"
+  clock data
+  expect tree has "member-u3"
+  expect tree missing "space-status"
+
+test "a Space's owner removes a member" on web, macos
+  answer fetch "https://rakazo.test/rpc/spaces/members/list" with 200 {"json": {"spaceName": "Personal", "canManage": true, "openInvites": 1, "organizationName": "Acme", "addable": [{"userId": "u3", "name": "Lin", "email": "lin@rakazo.test", "image": null}], "members": [{"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "image": null, "role": "owner"}, {"userId": "u2", "name": "Grace", "email": "grace@rakazo.test", "image": null, "role": "member", "guest": true}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s1"
+  clock data
+  clock settle
+  answer fetch "https://rakazo.test/rpc/spaces/members/remove" with 200 {"json": {"ok": true}}
+  answer fetch "https://rakazo.test/rpc/spaces/members/list" with 200 {"json": {"spaceName": "Personal", "canManage": true, "openInvites": 0, "addable": [], "members": [{"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "image": null, "role": "owner"}, {"userId": "u3", "name": "Lin", "email": "lin@rakazo.test", "image": null, "role": "member"}]}}
+  tap "member-menu-u2"
+  clock settle
+  tap "member-remove"
+  clock settle
+  tap "member-remove-confirm"
+  clock data
+  expect tree missing "member-u2"
+  expect tree missing "space-error"
+
+test "a member leaves a Space and lands in the Space the server chose" on web, macos
+  answer fetch "https://rakazo.test/rpc/spaces/members/list" with 200 {"json": {"spaceName": "Personal", "canManage": false, "members": [{"userId": "u9", "name": "Kim", "email": "kim@rakazo.test", "image": null, "role": "owner"}, {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "image": null, "role": "member"}]}}
+  answer fetch "https://rakazo.test/rpc/spaces/members/leave" with 200 {"json": {"ok": true, "activeSpaceId": "s2"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s1"
+  clock data
+  clock settle
+  expect tree missing "space-invite"
+  expect tree missing "member-menu-u9"
+  tap "space-leave"
+  clock settle
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s2", "name": "Work"}, "spaces": [{"id": "s2", "name": "Work", "groups": [], "bots": []}]}}
+  tap "space-leave-confirm"
+  clock data
+  clock settle
+  expect text "settings-title" == "Spaces"
+  expect tree missing "open-space-s1"
+  expect tree has "open-space-s2"
+
+test "a Space customizes account settings, and going back to the account's vault asks first" on web, macos
+  answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": ["voice", "credentials"]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s1"
+  clock data
+  clock settle
+  expect tree has "space-setting-models-same"
+  expect tree missing "space-setting-voice-same"
+  answer fetch "https://rakazo.test/rpc/spaceSettings/setOverride" with 200 {"json": ["voice", "credentials", "models"]}
+  answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": ["voice", "credentials", "models"]}
+  tap "space-setting-models"
+  clock data
+  expect tree missing "space-setting-models-same"
+  tap "space-setting-credentials"
+  clock settle
+  expect tree missing "space-setting-credentials-same"
+  answer fetch "https://rakazo.test/rpc/spaceSettings/setOverride" with 200 {"json": ["voice", "models"]}
+  answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": ["voice", "models"]}
+  tap "space-reset-vault-confirm"
+  clock data
+  expect tree has "space-setting-credentials-same"
+
+test "the only Space shows its own settings only once one is customized" on web, macos
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "canRename": true, "groups": [], "bots": []}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s1"
+  clock data
+  clock settle
+  expect tree has "member-u1"
+  expect tree missing "space-setting-models"
+
+test "deleting another Space names its bots, returns to the Spaces list and keeps the open chat" on web, macos
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "canRename": true, "groups": [], "bots": [{"id": "b1", "name": "Research", "preview": "The report is ready.", "unread": true, "status": "idle", "color": "#3EC5A8", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}]}, {"id": "s2", "name": "Work", "canRename": true, "canDelete": true, "botCount": 2, "groups": [], "bots": []}]}}
+  answer fetch "https://rakazo.test/rpc/spaces/remove" with 200 {"json": {"ok": true, "activeSpaceId": "s1"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  clock settle
+  type "home" "/settings/space/s2"
+  clock data
+  clock settle
+  expect text "settings-title" == "Work"
+  tap "space-delete"
+  clock settle
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "canRename": true, "groups": [], "bots": [{"id": "b1", "name": "Research", "preview": "The report is ready.", "unread": true, "status": "idle", "color": "#3EC5A8", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}]}]}}
+  tap "space-delete-confirm"
+  clock data
+  clock settle
+  expect text "settings-title" == "Spaces"
+  expect tree missing "open-space-s2"
+  expect state picked == "b1"
+
+test "a new space is named from the create menu, given what it can use, and opened" on web, macos
+  answer fetch "https://rakazo.test/rpc/spaces/create" with 200 {"json": {"id": "s3", "name": "Support"}}
+  answer fetch "https://rakazo.test/rpc/availability/items" with 200 {"json": [{"kind": "skill", "id": "k1", "name": "Writing", "availability": {"allSpaces": true, "spaceIds": ["s1"]}}, {"kind": "mcpServer", "id": "m1", "name": "Docs", "availability": {"allSpaces": false, "spaceIds": ["s1"]}}]}
+  answer fetch "https://rakazo.test/rpc/availability/chooseForSpace" with 200 {"json": {"ok": true}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "create"
+  clock settle
+  tap "new-space-menu"
+  clock settle
+  expect disabled "new-space-create"
+  type "new-space-name" "Support"
+  tap "new-space-create"
+  clock data
+  clock settle
+  expect text "new-space-title" == "What can this space use?"
+  expect tree has "new-space-item-skill:k1"
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s3", "name": "Support"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": []}, {"id": "s3", "name": "Support", "groups": [], "bots": []}]}}
+  tap "new-space-item-mcpServer:m1"
+  tap "new-space-continue"
+  clock data
+  clock settle
+  expect tree missing "new-space-screen"
+  expect text "space-name" == "Support"
+
+test "a Space outside any listed organization shows no organization" on web
+  answer fetch "https://rakazo.test/rpc/organizations/list" with 200 {"json": {"activeOrganizationId": "o9", "organizations": []}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/organization"
+  clock data
+  clock settle
+  expect tree missing "organization-name"
+  expect tree has "new-organization"
+  expect tree missing "organization-loading"
+
+test "the organization is renamed, invites people, changes a role and cancels an invitation" on web, macos
+  answer fetch "https://rakazo.test/rpc/organizations/list" with 200 {"json": {"activeOrganizationId": "o1", "organizations": [{"id": "o1", "name": "Acme", "defaultSpaceId": "s1", "spaceIds": ["s1", "s2"], "canManage": true, "role": "owner", "memberCount": 2}]}}
+  answer fetch "https://rakazo.test/rpc/organizations/members/list" with 200 {"json": {"canManage": true, "members": [{"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "image": null, "role": "owner", "manageable": false, "roleChangeable": false}, {"userId": "u2", "name": "Grace", "email": "grace@rakazo.test", "image": null, "role": "member", "manageable": true, "roleChangeable": true}], "invitations": [{"id": "i1", "email": "lin@example.test", "url": "https://rakazo.test/invitation/i1", "expiresAt": "2026-02-01T00:00:00.000Z"}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/organization"
+  clock data
+  clock settle
+  expect text "organization-name" == "Acme"
+  expect tree missing "organization-delete"
+  expect tree missing "org-member-menu-u1"
+  answer fetch "https://rakazo.test/rpc/organizations/rename" with 200 {"json": {"id": "o1", "name": "Acme Labs"}}
+  answer fetch "https://rakazo.test/rpc/organizations/list" with 200 {"json": {"activeOrganizationId": "o1", "organizations": [{"id": "o1", "name": "Acme Labs", "defaultSpaceId": "s1", "spaceIds": ["s1", "s2"], "canManage": true, "role": "owner", "memberCount": 2}]}}
+  type "organization-name" "Acme Labs"
+  tap "organization-save"
+  clock data
+  expect text "organization-name" == "Acme Labs"
+  expect disabled "organization-save"
+  answer fetch "https://rakazo.test/rpc/organizations/invitations/create" with 200 {"json": {"url": "https://rakazo.test/invitation/i2", "emailed": true}}
+  type "organization-invite-email" "kim@example.test"
+  tap "organization-invite"
+  clock data
+  expect text "organization-status" == "Invitation sent"
+  answer fetch "https://rakazo.test/rpc/organizations/members/setRole" with 200 {"json": {"ok": true}}
+  tap "org-member-menu-u2"
+  clock settle
+  expect tree has "org-member-role"
+  answer fetch "https://rakazo.test/rpc/organizations/members/list" with 200 {"json": {"canManage": true, "members": [{"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "image": null, "role": "owner", "manageable": false, "roleChangeable": false}, {"userId": "u2", "name": "Grace", "email": "grace@rakazo.test", "image": null, "role": "admin", "manageable": true, "roleChangeable": true}], "invitations": [{"id": "i1", "email": "lin@example.test", "url": "https://rakazo.test/invitation/i1", "expiresAt": "2026-02-01T00:00:00.000Z"}]}}
+  tap "org-member-role"
+  clock data
+  clock settle
+  expect tree missing "organization-error"
+  answer fetch "https://rakazo.test/rpc/organizations/invitations/cancel" with 200 {"json": {"ok": true}}
+  answer fetch "https://rakazo.test/rpc/organizations/members/list" with 200 {"json": {"canManage": true, "members": [{"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "image": null, "role": "owner", "manageable": false, "roleChangeable": false}, {"userId": "u2", "name": "Grace", "email": "grace@rakazo.test", "image": null, "role": "admin", "manageable": true, "roleChangeable": true}], "invitations": []}}
+  expect tree has "org-invitation-i1"
+  tap "org-invitation-menu-i1"
+  clock settle
+  tap "org-invitation-cancel"
+  clock data
+  expect tree missing "org-invitation-i1"
+
+test "an organization is deleted only once its name is typed, and the next one shows" on web, macos
+  answer fetch "https://rakazo.test/rpc/organizations/list" with 200 {"json": {"activeOrganizationId": "o1", "organizations": [{"id": "o1", "name": "Acme", "defaultSpaceId": "s1", "spaceIds": ["s1", "s2"], "canManage": true, "role": "owner", "memberCount": 1}, {"id": "o2", "name": "Home", "defaultSpaceId": "s9", "spaceIds": ["s9"], "canManage": true, "role": "owner", "memberCount": 1}]}}
+  answer fetch "https://rakazo.test/rpc/organizations/members/list" with 200 {"json": {"canManage": true, "members": [{"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "image": null, "role": "owner", "manageable": false, "roleChangeable": false}], "invitations": []}}
+  answer fetch "https://rakazo.test/rpc/organizations/remove" with 200 {"json": {"ok": true, "activeSpaceId": "s9"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/organization"
+  clock data
+  clock settle
+  tap "organization-delete"
+  clock settle
+  expect disabled "organization-delete-confirm"
+  type "organization-delete-typed" "Acme"
+  expect enabled "organization-delete-confirm"
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s9", "name": "Home"}, "spaces": [{"id": "s9", "name": "Home", "groups": [], "bots": []}]}}
+  answer fetch "https://rakazo.test/rpc/organizations/list" with 200 {"json": {"activeOrganizationId": "o2", "organizations": [{"id": "o2", "name": "Home", "defaultSpaceId": "s9", "spaceIds": ["s9"], "canManage": true, "role": "owner", "memberCount": 1}]}}
+  tap "organization-delete-confirm"
+  clock data
+  clock settle
+  expect text "organization-name" == "Home"
+  expect tree missing "organization-delete"
+
+test "a new organization opens its first Space" on web, macos
+  answer fetch "https://rakazo.test/rpc/organizations/list" with 200 {"json": {"activeOrganizationId": "o1", "organizations": [{"id": "o1", "name": "Acme", "defaultSpaceId": "s1", "spaceIds": ["s1", "s2"], "canManage": true, "role": "owner", "memberCount": 1}]}}
+  answer fetch "https://rakazo.test/rpc/organizations/members/list" with 200 {"json": {"canManage": true, "members": [{"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "image": null, "role": "owner", "manageable": false, "roleChangeable": false}], "invitations": []}}
+  answer fetch "https://rakazo.test/rpc/organizations/create" with 200 {"json": {"id": "o3", "name": "Beta", "defaultSpaceId": "s5"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/organization"
+  clock data
+  clock settle
+  tap "new-organization"
+  clock settle
+  type "new-organization-name" "Beta"
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s5", "name": "General"}, "spaces": [{"id": "s5", "name": "General", "groups": [], "bots": []}]}}
+  answer fetch "https://rakazo.test/rpc/organizations/list" with 200 {"json": {"activeOrganizationId": "o3", "organizations": [{"id": "o3", "name": "Beta", "defaultSpaceId": "s5", "spaceIds": ["s5"], "canManage": true, "role": "owner", "memberCount": 1}]}}
+  tap "new-organization-create"
+  clock data
+  clock settle
+  expect tree missing "new-organization-screen"
+  expect text "organization-name" == "Beta"
+
+test "on a phone, a Space's settings push over the list of Spaces"
+  size 420x860
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock settle
+  tap "settings-spaces"
+  clock data
+  clock settle
+  expect text "settings-title" == "Spaces"
+  tap "open-space-s2"
+  clock data
+  clock settle
+  expect text "settings-title" == "Work"
+  back
+  clock settle
+  expect text "settings-title" == "Spaces"
+
+test "a Space whose own settings fail to load says so and reads them again" on web, macos
+  answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 500 {"json": {"message": "Unavailable"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s1"
+  clock data
+  clock settle
+  expect tree has "space-overrides-error"
+  expect tree missing "space-setting-models"
+  answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": []}
+  tap "space-overrides-retry"
+  clock data
+  expect tree missing "space-overrides-error"
+  expect tree has "space-setting-models"
+
+test "a new space whose choices fail to save can open as it is" on web, macos
+  answer fetch "https://rakazo.test/rpc/spaces/create" with 200 {"json": {"id": "s3", "name": "Support"}}
+  answer fetch "https://rakazo.test/rpc/availability/items" with 200 {"json": [{"kind": "skill", "id": "k1", "name": "Writing", "availability": {"allSpaces": true, "spaceIds": ["s1"]}}]}
+  answer fetch "https://rakazo.test/rpc/availability/chooseForSpace" with 500 {"json": {"message": "Could not save"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/new-space"
+  clock settle
+  type "new-space-name" "Support"
+  tap "new-space-create"
+  clock data
+  clock settle
+  expect tree missing "new-space-skip"
+  tap "new-space-continue"
+  clock data
+  expect text "new-space-error" == "Could not save"
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s3", "name": "Support"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": []}, {"id": "s3", "name": "Support", "groups": [], "bots": []}]}}
+  tap "new-space-skip"
+  clock data
+  clock settle
+  expect tree missing "new-space-screen"
+  expect text "space-name" == "Support"

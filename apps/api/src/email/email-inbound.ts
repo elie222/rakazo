@@ -12,6 +12,7 @@ import {
   createThreadMessageInTransaction,
   isUniqueViolation,
   SpaceDeletionInProgressError,
+  spacePaused,
   storedEmailAttachments,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -46,7 +47,8 @@ export type EmailInboundDeps = Pick<WebhookDeps, "prisma" | "jobs"> & {
 /**
  * A mail relay posts each message raw, once per envelope recipient, with the
  * recipient in `?to=`. Mail for a bot is saved to its inbox; anything else is
- * accepted and dropped, so the relay never retries or bounces it.
+ * accepted and dropped, so the relay never retries or bounces it. Mail for a paused
+ * Space is the exception: the relay keeps it and tries again once the Space resumes.
  */
 export function mountEmailInboundRoute(app: Hono, deps: EmailInboundDeps) {
   app.post(INBOUND_EMAIL_PATH, async (c) => {
@@ -70,6 +72,12 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
     getLogger().info("inbound email dropped", { reason, ...dropped });
     return { ok: true as const, ignored: reason };
   };
+  // A pause is temporary (a Space moving between servers, an operator's hold), so its mail waits
+  // with the relay rather than being lost.
+  const paused = () => {
+    getLogger().info("inbound email deferred", { reason: "space paused", ...dropped });
+    return { retry: true as const };
+  };
   const target = recipientName(recipient, deps.domain);
   if (!target) return ignored("not this server's domain");
 
@@ -83,6 +91,7 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
           userId: true,
           archivedAt: true,
           thread: { select: { id: true } },
+          space: { select: { pausedAt: true } },
         },
       },
     },
@@ -90,6 +99,7 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
   const bot = claimed?.bot;
   if (!bot || bot.archivedAt || !bot.thread) return ignored("no such bot");
   dropped.botId = bot.id;
+  if (bot.space.pausedAt) return paused();
   // A routine takes the owner's address as given: it starts only that owner's own bot, and servers
   // without email verify no one. Mail that starts the bot with no routine needs it confirmed.
   const owner = await deps.prisma.user.findUnique({
@@ -179,6 +189,8 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
   // daily cap stops only a flood of mail that starts nothing, never the owner's own.
   // A signed message replayed or BCC'd to the bot is real mail, but not mail for this bot: its
   // codes and links could be someone else's, so it is saved as unverified.
+  // Reading the mail takes a while; a pause that landed meanwhile still defers it.
+  if (await spacePaused(deps.prisma, bot.spaceId)) return paused();
   const saved = await saveToInbox(deps, bot, email, email.from, {
     capped: !starts,
     verified: email.authenticated && addressed,
@@ -272,10 +284,39 @@ async function saveToInbox(
   options: { capped: boolean; verified: boolean; keepFiles: boolean; standalone: boolean },
 ): Promise<{ id: string; files: InboxFile[] } | null> {
   const where = { botId_key: { botId: bot.id, key: email.key } };
-  const select = { id: true, attachments: true } as const;
+  const select = {
+    id: true,
+    attachments: true,
+    fromAddress: true,
+    fromName: true,
+    subject: true,
+    text: true,
+  } as const;
+  type Saved = { id: string; attachments: unknown } & Record<
+    "fromAddress" | "fromName" | "subject" | "text",
+    string
+  >;
   const found = await deps.prisma.botEmailMessage.findUnique({ where, select });
   // A copy that did not name the bot is saved without its files; one that has earned them adds them.
-  const saved = async (row: { id: string; attachments: unknown }, stored?: InboxFile[]) => {
+  const saved = async (row: Saved, stored?: InboxFile[]) => {
+    // A copy that has earned the whole body replaces the cut one an earlier copy saved. The
+    // searched fields are sealed and indexed together, so they are written together.
+    if (
+      options.keepFiles &&
+      email.wholeText !== row.text &&
+      (row.text === email.text ||
+        (email.previousText !== undefined && row.text === email.previousText))
+    ) {
+      await deps.prisma.botEmailMessage.update({
+        where: { id: row.id },
+        data: {
+          fromAddress: row.fromAddress,
+          fromName: row.fromName,
+          subject: row.subject,
+          text: email.wholeText,
+        },
+      });
+    }
     const files = storedEmailAttachments(row);
     // Inline-only mail can have a saved empty list. An unreadable list cannot be replaced.
     const emptyList = Array.isArray(row.attachments) && row.attachments.length === 0;
@@ -322,7 +363,8 @@ async function saveToInbox(
         to: email.to.slice(0, LIST_STORED_MAX),
         cc: email.cc.slice(0, LIST_STORED_MAX),
         subject: email.subject.slice(0, HEADER_MAX_CHARS),
-        text: email.text,
+        // Storage the owner pays for, as files are: kept whole for the same senders.
+        text: options.keepFiles ? email.wholeText : email.text,
         attachments: files,
       },
       select,

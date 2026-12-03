@@ -31,6 +31,7 @@ vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("../api/roster-signals", () => ({ useSpaceChanges: () => {} }));
 vi.mock("../navigation/screen-header", () => ({ useScreenHeader: state.header }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => state.foreground }));
+vi.mock("../settings/back-to-settings", () => ({ useBackToSettings: () => undefined }));
 vi.mock("expo-router", () => ({
   useFocusEffect: (effect: EffectCallback) => useEffect(effect, [effect]),
 }));

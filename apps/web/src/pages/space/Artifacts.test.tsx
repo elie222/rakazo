@@ -235,6 +235,28 @@ it("keeps loading later pages when search hides the current snapshot", async () 
   }
 });
 
+it("finds an accented name typed in the other normalization form", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.listSpace.mockResolvedValue({
+    items: [artifact("José notes", "artifact-1")],
+    nextCursor: null,
+  });
+  const page = await renderArtifacts();
+  try {
+    const search = page.container.querySelector<HTMLButtonElement>('button[aria-label="Search"]');
+    await act(async () => {
+      search?.click();
+    });
+    await act(async () => {
+      typeSearch(page.container, "JOSÉ");
+    });
+    expect(page.container.textContent).toContain("José notes");
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("still offers Load more when filters match nothing on the loaded page", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   let releaseSecondPage: (() => void) | undefined;

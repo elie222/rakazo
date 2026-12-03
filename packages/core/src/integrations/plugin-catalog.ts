@@ -1,4 +1,9 @@
-import type { ConnectionCatalogItem, PluginMarketplaceEntry, PluginPart } from "@rakazo/contracts";
+import type {
+  CapabilityInstall,
+  ConnectionCatalogItem,
+  PluginMarketplaceEntry,
+  PluginPart,
+} from "@rakazo/contracts";
 import { PluginPartSchema } from "@rakazo/contracts";
 import { catalogItemKey } from "./connection-catalog.js";
 
@@ -268,8 +273,16 @@ export function browsablePlugins(
 ): { plugins: PluginMarketplaceEntry[]; pluginForApp: Map<string, PluginMarketplaceEntry> } {
   const pluginForApp = new Map<string, PluginMarketplaceEntry>();
   const plugins: PluginMarketplaceEntry[] = [];
+  const appIndex = new Map<string, number>();
+  managed.forEach((app, index) => {
+    for (const key of [brandKey(app.name), brandKey(app.slug)])
+      if (key && !appIndex.has(key)) appIndex.set(key, index);
+  });
   for (const entry of entries) {
-    const app = managedAppFor(entry, managed);
+    const found = [brandKey(entry.displayName), brandKey(entry.name)]
+      .map((key) => (key ? appIndex.get(key) : undefined))
+      .filter((index) => index !== undefined);
+    const app = found.length ? managed[Math.min(...found)] : undefined;
     if (app) {
       if (entry.skillCount && !pluginForApp.has(catalogItemKey(app)))
         pluginForApp.set(catalogItemKey(app), entry);
@@ -360,4 +373,57 @@ export function pluginSite(
 export function installedPluginParts(config: Record<string, unknown>): PluginPart[] {
   const parsed = PluginPartSchema.array().safeParse(config.parts);
   return parsed.success ? parsed.data : ["connector", "skills"];
+}
+
+export function selectPluginInstall(
+  installs: readonly CapabilityInstall[],
+  sources: readonly (string | undefined)[],
+  installId: string | undefined,
+  organization: boolean,
+): CapabilityInstall | undefined {
+  const exact = installId
+    ? installs.find((install) => install.kind === "plugin" && install.id === installId)
+    : undefined;
+  return (
+    exact ??
+    installs.find(
+      (install) =>
+        install.kind === "plugin" &&
+        sources.includes(install.source) &&
+        Boolean(install.organization) === organization,
+    )
+  );
+}
+
+export function pluginInstallScope(
+  selectedOrganization: boolean | undefined,
+  canShare: boolean,
+  forOrganization: boolean,
+): boolean {
+  return selectedOrganization ?? (canShare && forOrganization);
+}
+
+export function pluginInstallIsReadOnly(
+  install: CapabilityInstall | undefined,
+  organization: boolean,
+  canShare: boolean,
+): boolean {
+  return install?.manageable === false || (organization && !canShare);
+}
+
+export function installedPluginSelection(
+  install: CapabilityInstall,
+  entries: readonly PluginMarketplaceEntry[],
+) {
+  const entry = entries.find((row) => row.installedSource === install.source);
+  return {
+    source: entry?.source ?? install.source,
+    installedSource: install.source,
+    name: entry?.displayName ?? install.name,
+    description: entry?.description,
+    logo: entry?.logo ?? undefined,
+    site: entry ? (pluginSite(entry) ?? undefined) : undefined,
+    installId: install.id,
+    organization: install.organization,
+  };
 }

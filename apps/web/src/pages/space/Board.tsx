@@ -31,6 +31,7 @@ import { ChevronLeft, MessageCircle } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { IconTooltip } from "../../components/IconTooltip";
+import { Notice } from "../../components/Notice";
 import { WindowChrome } from "../../components/WindowChrome";
 import { formatRelativeTime } from "../../lib/locale/relative-time";
 import { desktopBridge } from "../../lib/platform/desktop";
@@ -95,7 +96,6 @@ export function BoardPage() {
   return (
     <div className="flex h-full min-w-0 flex-col overflow-hidden bg-background text-foreground">
       <header className="app-drag flex flex-wrap items-center gap-2 border-b px-3 py-3 sm:gap-3 sm:px-4">
-        {/* This route is the window's leading edge, so Electron window controls sit in the header. */}
         {desktopBridge() ? <WindowChrome className={rail ? "md:hidden" : undefined} /> : null}
         <div className="flex min-w-fit flex-1 items-center gap-1">
           <IconTooltip label={t`Back`}>
@@ -160,9 +160,9 @@ export function BoardPage() {
         ) : null}
       </header>
       {error ? (
-        <p role="alert" className="px-4 py-2 text-body text-destructive">
+        <Notice tone="error" className="mx-4 mt-3">
           {error}
-        </p>
+        </Notice>
       ) : null}
       <main className="relative min-h-0 min-w-0 flex-1 overflow-auto p-4">
         {view === "table" || scope === "archived" ? (
@@ -282,6 +282,7 @@ function TicketDialog({
   const commentsQuery = useQuery({ ...commentsOptions, refetchOnWindowFocus: "always" });
   const comments = commentsQuery.data ?? [];
   const [body, setBody] = useState("");
+  const unsavedInput = textChanged || body.trim() !== "";
   const saving = useSave({
     save: async (_input, rpc) => {
       if (ticket)
@@ -315,8 +316,9 @@ function TicketDialog({
         // A first read still in flight was sent before the post, so it is not waited for.
         await queryClient.cancelQueries({ queryKey: commentsOptions.queryKey, exact: true });
       }
-      // Listed now, so the box empties before the list is read again.
-      setBody("");
+      // Listed now, so the box empties before the list is read again, unless a newer
+      // draft was typed while the post was in flight.
+      setBody((current) => (current === text ? "" : current));
     },
     stale: [commentsOptions.queryKey],
   });
@@ -339,6 +341,7 @@ function TicketDialog({
   return (
     <Dialog
       open
+      disablePointerDismissal={unsavedInput}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}

@@ -22,7 +22,7 @@ export function createTicketChangeNotifier(deps: {
 }): TicketChangeNotifier {
   return async (change) => {
     await deps.events.publishSpaceChange?.(change.spaceId, "board");
-    // compat-shim(after v0.16.0): already-open web clients still use the dedicated board endpoint.
+    // compat-shim(after v0.19.0): already-open web clients still use the dedicated board endpoint.
     await bestEffort(
       "legacy board signal",
       deps.boardEvents.notify(change.spaceId, {
