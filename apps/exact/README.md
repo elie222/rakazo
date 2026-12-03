@@ -24,7 +24,9 @@ makes them admins or members, removes them, cancels invitations, deletes it, and
 chats, sections (which fold, and are made, renamed and deleted there), snoozed and archived chats
 as the web's does. A chat's menu pins it, moves it to a section, marks it read or unread, snoozes,
 duplicates, clears, archives or deletes it, and an iPhone row swipes to read, archive or pin;
-an archived chat is restored or deleted from the list. A transcript draws what
+an archived chat is restored or deleted from the list. On a window, Command-K opens the command menu (chats, pages, Spaces,
+creating, settings and appearance) and the web app's keyboard shortcuts work, each on the Mac also
+an item of its menu bar. A transcript draws what
 chats hold besides text: questions and approvals with their choices, requests for a code, a key,
 a login, a card or an address typed into the card, a tool's questions, the tools a bot used, a failed
 run with its retry, pictures and files (and attaching them from the composer), each bot's name in a
