@@ -1,16 +1,25 @@
+import { readJsonColumn } from "@rakazo/db";
+import { z } from "zod";
 import type { WebhookDelivery } from "./flow.js";
+
+const ClaimSchema = z.object({ steeringIds: z.array(z.string()) });
 
 /**
  * Counts the messages each run answered: the one that started it and any it claimed while
  * working. Steering rows are deleted once their run ends, so claims are read from their events.
  */
 export function runInputs(
-  claims: Array<{ runId: string | null; payload: unknown }>,
+  claims: Array<{ id: string; runId: string | null; payload: unknown }>,
   deliveries: WebhookDelivery[],
 ) {
   const claimed = new Map<string, number>();
   for (const claim of claims) {
-    const count = (claim.payload as { steeringIds?: unknown[] }).steeringIds?.length ?? 0;
+    const count = readJsonColumn(
+      ClaimSchema,
+      claim.payload,
+      { table: "events", column: "payload", id: claim.id },
+      "reject",
+    ).steeringIds.length;
     claimed.set(claim.runId ?? "", (claimed.get(claim.runId ?? "") ?? 0) + count);
   }
   // A delivery queued behind a busy run becomes the source of the follow-up run that claims it,

@@ -605,10 +605,11 @@ export async function runFlow<World>(
         observations.webhook = await flow.observe(computer, world);
       }
       for (let wake = 1; wake <= (flow.routineWakes ?? 0); wake += 1) {
-        // A routine on a timer stands in for the calendar; one that only answers events has none.
+        // A routine on a calendar stands in for the week; one that only answers events or watches
+        // for a change has no cron.
         const routine =
           (await prisma.routine.findFirst({
-            where: { botId, active: true, nextRunAt: { not: null } },
+            where: { botId, active: true, crons: { isEmpty: false } },
             orderBy: { createdAt: "asc" },
           })) ??
           (await prisma.routine.findFirst({
@@ -709,7 +710,7 @@ export async function runFlow<World>(
     const inputs = runInputs(
       await prisma.event.findMany({
         where: { botId, type: "run.steering.claimed" },
-        select: { runId: true, payload: true },
+        select: { id: true, runId: true, payload: true },
       }),
       webhook?.deliveries ?? [],
     );
