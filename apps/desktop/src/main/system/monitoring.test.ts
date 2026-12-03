@@ -13,19 +13,35 @@ const sdk = vi.hoisted(() => ({
   eventFiltersIntegration: vi.fn(),
   linkedErrorsIntegration: vi.fn(),
   dedupeIntegration: vi.fn(),
-  onUncaughtExceptionIntegration: vi.fn(),
   makeElectronTransport: vi.fn(),
+  flush: vi.fn(async () => true),
 }));
+const dialog = vi.hoisted(() => ({ showErrorBox: vi.fn() }));
 vi.mock("@sentry/electron/main", () => sdk);
+vi.mock("electron", () => ({ dialog }));
 vi.mock("./native-crashes.js", () => ({
   configureNativeCrashReporting: vi.fn(),
   disableNativeCrashReporting: vi.fn(),
 }));
-afterEach(() => vi.useRealTimers());
+let uncaughtListeners: NodeJS.UncaughtExceptionListener[] = [];
+afterEach(() => {
+  vi.useRealTimers();
+  for (const listener of process.listeners("uncaughtException")) {
+    if (!uncaughtListeners.includes(listener)) process.off("uncaughtException", listener);
+  }
+});
 const options = { version: "1.0.0", base: "https://app.example.com", reportsErrors: true };
 const config = (body: unknown) => async () => new Response(JSON.stringify(body));
 
+/** The SDK starts with the first report, so tests that inspect its setup send one. */
+async function initializedSdk(monitor: typeof import("./monitoring.js")) {
+  monitor.reportDesktopError(new Error("first report"), "desktop.startup");
+  await vi.waitFor(() => expect(sdk.init).toHaveBeenCalled());
+  return sdk.init.mock.calls[0]![0];
+}
+
 beforeEach(() => {
+  uncaughtListeners = process.listeners("uncaughtException");
   vi.resetModules();
   vi.clearAllMocks();
   sdk.init.mockImplementation((options) => options.transport({ url: "initial" }));
@@ -45,7 +61,7 @@ describe("desktop monitoring", () => {
         config({ dsn: "https://key@errors.example.com/8" }),
         options,
       );
-      expect(sdk.captureException).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(sdk.captureException).toHaveBeenCalledTimes(1));
       expect(sdk.captureException).toHaveBeenCalledWith(failure, expect.anything());
     } finally {
       for (const [index, stream] of [process.stdout, process.stderr].entries()) {
@@ -72,9 +88,11 @@ describe("desktop monitoring", () => {
       config({ dsn: "https://key@errors.example.com/8", userId: "a".repeat(64) }),
       options,
     );
-    expect(sdk.captureException).toHaveBeenCalledWith(error, {
-      tags: { operation: "desktop.startup", surface: "desktop", "monitoring.connection": 1 },
-    });
+    await vi.waitFor(() =>
+      expect(sdk.captureException).toHaveBeenCalledWith(error, {
+        tags: { operation: "desktop.startup", surface: "desktop", "monitoring.connection": 1 },
+      }),
+    );
     const initialized = sdk.init.mock.calls[0]![0];
     expect(initialized.getSessions()).toEqual([]);
     const hint = { attachments: [{ data: "private memory" }] };
@@ -93,6 +111,8 @@ describe("desktop monitoring", () => {
       config({ dsn: "https://other@collector.example.com/9" }),
       { ...options, base: "https://other.example.com" },
     );
+    monitor.reportDesktopError(new Error("other connection"), "desktop.startup");
+    await vi.waitFor(() => expect(sdk.captureException).toHaveBeenCalledTimes(2));
     expect(sdk.init).toHaveBeenCalledTimes(1);
     await delegate.send([{ event_id: "old-event" }, []]);
     expect(transport.send).not.toHaveBeenCalled();
@@ -134,7 +154,7 @@ describe("desktop monitoring", () => {
       ),
     );
     await pending;
-    const initialized = sdk.init.mock.calls[0]![0];
+    const initialized = await initializedSdk(monitor);
     expect(
       initialized.beforeSend({ platform: "node", tags: { "monitoring.connection": 1 } }, {}).user
         .id,
@@ -155,7 +175,7 @@ describe("desktop monitoring", () => {
       ),
     );
     await initial;
-    const initialized = sdk.init.mock.calls[0]![0];
+    const initialized = await initializedSdk(monitor);
     expect(
       initialized.beforeSend({ platform: "node", tags: { "monitoring.connection": 1 } }, {}).user,
     ).toEqual({ ip_address: null });
@@ -213,11 +233,63 @@ describe("desktop monitoring", () => {
       config({ dsn: "https://key@errors.example.com/8", userId: "b".repeat(64) }),
     );
     await vi.advanceTimersByTimeAsync(1000);
-    const initialized = sdk.init.mock.calls[0]![0];
+    const initialized = await initializedSdk(monitor);
     expect(
       initialized.beforeSend({ platform: "node", tags: { "monitoring.connection": 1 } }, {}).user
         .id,
     ).toBe("b".repeat(64));
     monitor.disableDesktopMonitoring();
+  });
+
+  it("loads the SDK only once there is an error to report", async () => {
+    const monitor = await import("./monitoring.js");
+    await monitor.configureDesktopMonitoring(
+      config({ dsn: "https://key@errors.example.com/8" }),
+      options,
+    );
+    expect(sdk.init).not.toHaveBeenCalled();
+    monitor.reportDesktopError(new Error("first"), "desktop.startup");
+    monitor.reportDesktopError(new Error("second"), "desktop.startup");
+    await vi.waitFor(() => expect(sdk.captureException).toHaveBeenCalledTimes(2));
+    expect(sdk.init).toHaveBeenCalledTimes(1);
+    expect(sdk.init.mock.calls[0]![0].release).toBe("rakazo-desktop@1.0.0");
+  });
+
+  it("shows the main-process error dialog only after an uncaught exception is sent", async () => {
+    const monitor = await import("./monitoring.js");
+    await monitor.configureDesktopMonitoring(
+      config({ dsn: "https://key@errors.example.com/8" }),
+      options,
+    );
+    const [handler] = process
+      .listeners("uncaughtException")
+      .filter((listener) => !uncaughtListeners.includes(listener));
+    const error = new Error("uncaught");
+    monitor.reportDesktopError(error, "desktop.startup");
+    handler!(error, "uncaughtException");
+    expect(dialog.showErrorBox).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(dialog.showErrorBox).toHaveBeenCalled());
+    expect(sdk.captureException).toHaveBeenCalledWith(error, expect.anything());
+    expect(sdk.flush.mock.invocationCallOrder[0]).toBeLessThan(
+      dialog.showErrorBox.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it("still shows the error dialog when sending the report fails", async () => {
+    const monitor = await import("./monitoring.js");
+    await monitor.configureDesktopMonitoring(
+      config({ dsn: "https://key@errors.example.com/8" }),
+      options,
+    );
+    sdk.captureException.mockImplementationOnce(() => {
+      throw new Error("capture failed");
+    });
+    const [handler] = process
+      .listeners("uncaughtException")
+      .filter((listener) => !uncaughtListeners.includes(listener));
+    const error = new Error("uncaught");
+    monitor.reportDesktopError(error, "desktop.startup");
+    handler!(error, "uncaughtException");
+    await vi.waitFor(() => expect(dialog.showErrorBox).toHaveBeenCalled());
   });
 });

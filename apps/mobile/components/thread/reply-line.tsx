@@ -1,8 +1,9 @@
 import { t } from "@lingui/core/macro";
-import type { ReplyPreview } from "@rakazo/contracts";
+import type { ReplyPreview, ReplyQuote } from "@rakazo/contracts";
 import { isPageOriginReply, replyLineLabel } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
-import { Pressable, Text } from "react-native";
+import type { GestureResponderEvent } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { ReplyThumbnail } from "../composer/reply-thumbnail";
@@ -64,5 +65,61 @@ export function ReplyLine({
         {unavailable ? t`Original message unavailable` : `${author}: ${text}`}
       </Text>
     </Pressable>
+  );
+}
+
+/** A reply's picked quotes, each with the comment written on it. */
+export function QuoteLines({
+  quotes,
+  speaker,
+  onJump,
+  onLongPress,
+}: {
+  quotes: readonly ReplyQuote[];
+  /** Who sent a reply made only of quotes, which has no bubble to name them. */
+  speaker?: string;
+  onJump?: (id: string) => void;
+  /** Opens the message menu when the quotes are the whole message, since each line takes the touch. */
+  onLongPress?: (event: GestureResponderEvent) => void;
+}) {
+  const tokens = mobileTokens();
+  const lines = quotes.map((quote, index) => (
+    <View key={`${quote.messageId}:${index}`} style={{ marginBottom: 6, gap: 2 }}>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => onJump?.(quote.messageId)}
+        onLongPress={onLongPress}
+        style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
+      >
+        <NativeSymbol
+          ios="text.quote"
+          android={{ material: "format-quote-open" }}
+          size={12}
+          color={tokens.mutedForeground}
+        />
+        <Text
+          numberOfLines={1}
+          selectable={false}
+          style={{ flexShrink: 1, color: tokens.mutedForeground, ...typeScale.footnote }}
+        >
+          {quote.quote}
+        </Text>
+      </Pressable>
+      {quote.comment ? (
+        <Text selectable style={{ color: tokens.foreground, ...typeScale.footnote }}>
+          {quote.comment}
+        </Text>
+      ) : null}
+    </View>
+  ));
+  return speaker ? (
+    <>
+      <Text style={{ color: tokens.mutedForeground, marginBottom: 4, ...typeScale.footnote }}>
+        {speaker}
+      </Text>
+      {lines}
+    </>
+  ) : (
+    lines
   );
 }

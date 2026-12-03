@@ -10,6 +10,7 @@ import {
   wakeRun,
 } from "@rakazo/adapters";
 import type { Actor, CardAnswer } from "@rakazo/contracts";
+import { sendHasContent } from "@rakazo/contracts";
 import {
   CALL_CLIENT_NONCE_PREFIX,
   ClientError,
@@ -263,7 +264,7 @@ export function threadsRoutes(ctx: RouterContext) {
         };
         let sent: Awaited<ReturnType<typeof send>> | undefined;
         try {
-          if (input.text?.trim() || input.artifactIds?.length) {
+          if (sendHasContent(input)) {
             // A saved message for this nonce is replayed before any of this runs.
             sent = await send(actor, input, startRoutines, context.nativeSessionId);
           } else {

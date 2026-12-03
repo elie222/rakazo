@@ -10,7 +10,7 @@ import {
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { loadMessageAuthors, storedMessageBlocks } from "@rakazo/db";
+import { loadMessageAuthors, storedMessageBlocks, storedReplyQuotes } from "@rakazo/db";
 
 type MessageDb = PrismaClient | Prisma.TransactionClient;
 
@@ -284,6 +284,7 @@ type MessageRow = {
   authorUserId?: string | null;
   replyToMessageId: string | null;
   replyQuote: string | null;
+  replyQuotes?: Prisma.JsonValue;
   replyTo?: {
     threadId: string;
     role: string;
@@ -319,6 +320,7 @@ function toThreadMessage(row: MessageRow, authors: Map<string, MessageAuthor>): 
         ? null
         : undefined;
   const author = row.authorUserId ? authors.get(row.authorUserId) : undefined;
+  const replyQuotes = storedReplyQuotes(row);
   return {
     id: row.id,
     threadId: row.threadId,
@@ -329,6 +331,7 @@ function toThreadMessage(row: MessageRow, authors: Map<string, MessageAuthor>): 
     ...(author ? { author } : {}),
     replyToMessageId: row.replyToMessageId ?? undefined,
     replyQuote: row.replyQuote ?? undefined,
+    ...(replyQuotes.length ? { replyQuotes } : {}),
     replyPreview,
     runId: row.runId ?? undefined,
     callId: callIdFromClientNonce(row.clientNonce),
