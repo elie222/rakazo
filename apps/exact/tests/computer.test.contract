@@ -26,3 +26,31 @@ test "A narrow layout can open and wake a bot's computer from its details"
   clock data
   clock settle
   expect tree has "computer-stop"
+
+test "A failed refresh replaces a stale computer preview with Retry"
+  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"state":"running","screenAvailable":true}}
+  answer fetch "https://rakazo.test/rpc/computer/preview" with 200 {"json":{"image":"data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"}}
+  answer fetch "https://rakazo.test/rpc/computer/stop" with 200 {"json":{"ok":true}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1"
+  clock data
+  clock settle
+  tap "bot-open-computer"
+  clock data
+  clock settle
+  expect tree has "computer-preview"
+  answer fetch "https://rakazo.test/rpc/computer/status" with 500 {"json":{"message":"Unavailable"}}
+  tap "computer-stop"
+  clock data
+  clock settle
+  expect tree missing "computer-preview"
+  expect tree has "computer-retry"
+  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"state":"stopped","screenAvailable":false}}
+  tap "computer-retry"
+  clock data
+  clock settle
+  expect tree has "computer-start"
