@@ -2,8 +2,6 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   RakazoDesktop,
   UserDeviceList,
-  UserDeviceSummary,
-  UserPhoneSummary,
 } from "@rakazo/contracts";
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
 import { Button, toast } from "@rakazo/ui-web";
@@ -13,6 +11,7 @@ import { listUserDevices, removeUserDevice } from "../../lib/auth/user-devices";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { useQueryUserId, useSave } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
+import { errorText } from "../../lib/query/user-error";
 import { Notice } from "../Notice";
 import { SettingsGroup, SettingsRow, SettingsSwitchRow } from "../settings/SettingsRows";
 
@@ -101,8 +100,8 @@ export function ComputerDeviceSettings() {
     },
     stale: [devicesQuery.queryKey, thisComputerKey],
     // A failed removal or pairing may still have changed something, so both are read again.
-    onFailed: (_error, { failure }) => {
-      toast.error(failure);
+    onFailed: (error, { failure }) => {
+      toast.error(errorText(error, failure));
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: devicesQuery.queryKey }),
         queryClient.invalidateQueries({ queryKey: thisComputerKey }),

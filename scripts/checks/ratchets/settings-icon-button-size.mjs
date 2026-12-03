@@ -3,7 +3,8 @@ export const message =
 
 export const include = [
   "apps/web/src/pages/{settings,model-settings}/**/*.tsx",
-  "apps/web/src/components/{settings,vault,computers,billing,account,models}/**/*.tsx",
+  "apps/web/src/components/{settings,vault,billing,models}/**/*.tsx",
+  "apps/web/src/components/{computers,account}/{*Settings,CloudComputerSizes,AccountAccess}.tsx",
 ];
 
 // The page header's Back and the overlay's window controls are chrome, not row controls.

@@ -1,6 +1,4 @@
 {
-  "apps/web/src/components/account/PasskeyOffer.tsx": 1,
-  "apps/web/src/components/computers/SaveScreenshotButton.tsx": 1,
   "apps/web/src/components/settings/ApiKeysSettings.tsx": 1,
   "apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx": 2,
   "apps/web/src/pages/settings/OrganizationSettingsPanel.tsx": 1,

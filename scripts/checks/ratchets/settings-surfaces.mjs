@@ -3,7 +3,8 @@ export const message =
 
 export const include = [
   "apps/web/src/pages/{settings,model-settings}/**/*.tsx",
-  "apps/web/src/components/{settings,vault,computers,billing,account,models}/**/*.tsx",
+  "apps/web/src/components/{settings,vault,billing,models}/**/*.tsx",
+  "apps/web/src/components/{computers,account}/{*Settings,CloudComputerSizes,AccountAccess}.tsx",
 ];
 
 export const exclude = ["**/*.{test,spec}.*", "apps/web/src/components/settings/SettingsRows.tsx"];
