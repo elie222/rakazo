@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { productLinkHref, productStoreName } from "./product-text.js";
+import { productLinkHref, productPhotos, productStoreName } from "./product-text.js";
 
 describe("productStoreName", () => {
   it("names the store as given, else the link's host without www", () => {
@@ -39,5 +39,19 @@ describe("productLinkHref", () => {
       "not a link",
     ])
       expect(productLinkHref(href)).toBeUndefined();
+  });
+});
+
+describe("productPhotos", () => {
+  it("keeps only the https photos a stored block holds", () => {
+    expect(
+      productPhotos({
+        images: [
+          "http://images.example.test/a.png",
+          "data:image/png;base64,AAAA",
+          "https://images.example.test/b.png",
+        ],
+      }),
+    ).toEqual(["https://images.example.test/b.png"]);
   });
 });

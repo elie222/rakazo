@@ -8,8 +8,8 @@ import {
   useLinkPrompt,
 } from "@rakazo/chat-ui/web";
 import type { ProductItem } from "@rakazo/contracts";
-import { productLinkHref, productStoreName } from "@rakazo/core";
-import { Button } from "@rakazo/ui-web";
+import { productLinkHref, productPhotos, productStoreName } from "@rakazo/core";
+import { Badge, Button } from "@rakazo/ui-web";
 import { cn } from "@rakazo/ui-web/lib/utils";
 import { ChevronLeftIcon, ChevronRightIcon, ImageIcon } from "lucide-react";
 import type { ReactNode, RefObject, UIEvent } from "react";
@@ -32,7 +32,7 @@ export function ProductsBlockView({ items }: { items: readonly ProductItem[] }) 
   const loadRemote = useContext(RemoteImagesContext);
   const [, setRevision] = useState(0);
   const loads = (src: string) => remoteImageRenders(src, loadRemote, false);
-  const held = items.flatMap((item) => item.images).filter((src) => !loads(src));
+  const held = items.flatMap(productPhotos).filter((src) => !loads(src));
   const measure = useCallback(() => {
     const element = row.current;
     if (!element) return;
@@ -153,7 +153,7 @@ function ProductCard({ item, loads }: { item: ProductItem; loads: (src: string) 
   const track = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const [active, setActive] = useState(0);
-  const photos = item.images.filter((src) => loads(src) && !failed.has(src));
+  const photos = productPhotos(item).filter((src) => loads(src) && !failed.has(src));
   const current = Math.min(active, photos.length - 1);
   const show = (index: number) => {
     setActive(index);
@@ -226,8 +226,11 @@ function ProductCard({ item, loads }: { item: ProductItem; loads: (src: string) 
       {item.badge && (
         <Badge
           // A dark pill in both themes, over the photo's white.
-          dark
-          className="pointer-events-none absolute start-3 top-3 max-w-[calc(100%-1.5rem)] truncate bg-card text-card-foreground"
+          data-theme="dark"
+          variant="secondary"
+          title={item.badge}
+          dir="auto"
+          className="pointer-events-none absolute start-3 top-3 block max-w-[calc(100%-1.5rem)] truncate bg-card text-card-foreground"
         >
           {item.badge}
         </Badge>
@@ -304,30 +307,6 @@ function ProductMeta({ item, className }: { item: ProductItem; className: string
           ({number.format(reviews)})
         </span>
       )}
-    </span>
-  );
-}
-
-function Badge({
-  className,
-  dark,
-  children,
-}: {
-  className?: string;
-  dark?: boolean;
-  children: string;
-}) {
-  return (
-    <span
-      title={children}
-      data-theme={dark ? "dark" : undefined}
-      className={cn(
-        "rounded-full bg-foreground/10 px-2.5 py-0.5 text-label font-medium text-muted-foreground",
-        className,
-      )}
-      dir="auto"
-    >
-      {children}
     </span>
   );
 }

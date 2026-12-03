@@ -8,7 +8,7 @@ import {
   useNativeLinkConfirm,
 } from "@rakazo/chat-ui/native";
 import type { ProductItem } from "@rakazo/contracts";
-import { productLinkHref, productStoreName } from "@rakazo/core";
+import { productLinkHref, productPhotos, productStoreName } from "@rakazo/core";
 import type { ColorTokens } from "@rakazo/ui-tokens";
 import { darkTokens, fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
@@ -50,7 +50,7 @@ export function ProductsBlockView({
   const loads = (src: string) => !failed.has(src) && remoteImageRenders(src, loadRemote, false);
   // A card shows its first photo that loads, so only a card with none waits for the reader.
   const held = items.flatMap((item) =>
-    item.images.some(loads) ? [] : item.images.filter((src) => !failed.has(src)),
+    productPhotos(item).some(loads) ? [] : productPhotos(item).filter((src) => !failed.has(src)),
   );
   const frame = useRef<ViewInstance>(null);
   const [bleed, setBleed] = useState(0);
@@ -120,7 +120,7 @@ function ProductCard({
 }) {
   // Swiping between a product's photos would fight the swipe between products, so the card shows
   // the first photo that loads.
-  const photo = item.images.find(loads);
+  const photo = productPhotos(item).find(loads);
   return (
     <ProductLink
       href={productLinkHref(item.href)}

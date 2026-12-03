@@ -38,3 +38,7 @@ export function productStoreName({ store, href }: Pick<ProductItem, "store" | "h
 
 /** The link a card may open: a credential-free HTTPS address, whatever a stored block holds. */
 export const productLinkHref = (href: string | undefined) => cloudAgentHttpsUrl(href);
+
+/** The photos a card may load: a stored or imported block can hold any address. */
+export const productPhotos = (item: Pick<ProductItem, "images">) =>
+  item.images.filter((src) => cloudAgentHttpsUrl(src));
