@@ -236,6 +236,11 @@ export class RetryJobLaterError extends Error {
   }
 }
 
+export function jobDeferral(error: unknown): "held" | "deferred" | undefined {
+  if (!(error instanceof RetryJobLaterError)) return undefined;
+  return error.held ? "held" : "deferred";
+}
+
 /** Failed deliveries back off between these attempts; the task is rechecked by a new job. */
 export const TASK_CALLBACK_MAX_ATTEMPTS = 8;
 
