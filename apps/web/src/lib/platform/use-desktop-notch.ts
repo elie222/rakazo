@@ -34,7 +34,7 @@ export function useDesktopNotch({
   const enabled = Boolean(notch && userId && spaceId && turnedOn);
   // The Activity page reads the same query, so realtime already keeps it fresh.
   const queries = useSpaceQueries();
-  const { data } = useQuery({
+  const { data, isPending } = useQuery({
     ...queries.runs.list.queryOptions({ input: { filter: "active" } }),
     enabled,
   });
@@ -101,6 +101,8 @@ export function useDesktopNotch({
     });
   }, [notch]);
   const state = composed && composed.state.count > 0 ? composed.state : null;
+  // After a Space switch the list is loading: the Notch keeps what it shows rather than blink.
+  const loading = enabled && isPending;
   const sent = useRef("null");
   useEffect(() => {
     return () => {
@@ -112,8 +114,8 @@ export function useDesktopNotch({
     // What the next state is compared with: nothing before the first, so none alerts.
     previous.current = composed?.state ?? null;
     const key = JSON.stringify(state);
-    if (!notch || sent.current === key) return;
+    if (!notch || loading || sent.current === key) return;
     sent.current = key;
     void bestEffort("Update the notch", notch.set(state));
-  }, [notch, state, composed]);
+  }, [notch, state, composed, loading]);
 }

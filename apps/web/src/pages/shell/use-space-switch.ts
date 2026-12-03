@@ -157,7 +157,7 @@ export function useOpenSpaceChat({
   // A click on a chat in the desktop Notch; its keys are `bot:<id>` and `group:<id>`.
   useEffect(
     () =>
-      desktopBridge()?.notch?.onOpenChat?.(({ spaceId, chatKey }) => {
+      desktopBridge()?.notch?.onOpenChat(({ spaceId, chatKey }) => {
         const [kind, id] = chatKey.split(":");
         open(spaceId, kind === "group" ? `/app/g/${id}` : `/app/${id}`);
       }),

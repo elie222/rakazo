@@ -22,16 +22,18 @@ const AVATAR_COLOR =
 
 const isCount = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 9999;
-const isText = (value: unknown): value is string =>
-  typeof value === "string" && value.length <= MAX_TEXT;
+/** A string cut to `MAX_TEXT`: a long name or line is shortened, it does not hide the Notch. */
+const clip = (value: unknown): string | null =>
+  typeof value === "string" ? value.slice(0, MAX_TEXT) : null;
 const isId = (value: unknown): value is string =>
   typeof value === "string" && /^[\w-]{1,100}$/.test(value);
 const isDate = (value: unknown): value is string =>
   typeof value === "string" && value.length <= 40 && Number.isFinite(Date.parse(value));
 
 function parseAvatar(value: unknown): DesktopNotchAvatar | null {
-  const { id, color, avatarSet, pose } = (value ?? {}) as Record<string, unknown>;
-  if (!isText(id) || typeof color !== "string" || color.length > MAX_AVATAR_COLOR) return null;
+  const { id: rawId, color, avatarSet, pose } = (value ?? {}) as Record<string, unknown>;
+  const id = clip(rawId);
+  if (id === null || typeof color !== "string" || color.length > MAX_AVATAR_COLOR) return null;
   if (!AVATAR_COLOR.test(color)) return null;
   if (avatarSet !== undefined && avatarSet !== "organic" && avatarSet !== "rakazo") return null;
   if (typeof pose !== "string" || !/^[a-z]{1,16}$/.test(pose)) return null;
@@ -44,15 +46,20 @@ export function parseNotchState(value: unknown): DesktopNotchState | null {
   if (!isCount(count) || !isCount(waiting) || !Array.isArray(rows)) return null;
   if (more !== undefined && !isCount(more)) return null;
   if (locale !== undefined && (typeof locale !== "string" || locale.length > 35)) return null;
-  if (alert !== undefined && !isText(alert)) return null;
+  const alertKey = alert === undefined ? undefined : clip(alert);
+  if (alertKey === null) return null;
   const parsed: DesktopNotchState["rows"] = [];
   for (const row of rows.slice(0, MAX_ROWS)) {
-    const { chatKey, spaceId, title, line, status, spaceName, avatar, members, prompt, since } =
-      (row ?? {}) as Record<string, unknown>;
-    if (!isText(chatKey) || !isId(spaceId) || !isText(title) || !isText(line)) return null;
+    const fields = (row ?? {}) as Record<string, unknown>;
+    const { spaceId, status, avatar, members, since } = fields;
+    const chatKey = clip(fields.chatKey);
+    const title = clip(fields.title);
+    const line = clip(fields.line);
+    const spaceName = fields.spaceName === undefined ? undefined : clip(fields.spaceName);
+    const prompt = fields.prompt === undefined ? undefined : clip(fields.prompt);
+    if (chatKey === null || title === null || line === null || !isId(spaceId)) return null;
     if (status !== "working" && status !== "waiting") return null;
-    if (spaceName !== undefined && !isText(spaceName)) return null;
-    if (prompt !== undefined && !isText(prompt)) return null;
+    if (spaceName === null || prompt === null) return null;
     if (since !== undefined && !isDate(since)) return null;
     const lead = parseAvatar(avatar);
     if (lead === null) return null;
@@ -85,7 +92,7 @@ export function parseNotchState(value: unknown): DesktopNotchState | null {
     rows: parsed,
     ...(more !== undefined && { more }),
     ...(locale !== undefined && { locale }),
-    ...(alert !== undefined && { alert }),
+    ...(alertKey !== undefined && { alert: alertKey }),
   };
 }
 
@@ -143,8 +150,10 @@ export function registerDesktopNotch(reveal: () => void) {
   let win: BrowserWindow | null = null;
   let loaded = false;
   let latest: DesktopNotchState | null = null;
-  // The window that set the state. A destroyed window runs no React cleanup, so hide here.
+  // The window that set the state. A window that is destroyed, navigates to another document (a
+  // sign-out) or loses its renderer runs no React cleanup, so hide here.
   let owner: WebContents | null = null;
+  let disown: (() => void) | null = null;
   // The display the Notch is on, the last notch probe, and the edge the page was told about.
   let displayId: number | null = null;
   let probed = "";
@@ -183,10 +192,14 @@ export function registerDesktopNotch(reveal: () => void) {
     place();
   };
 
-  if (process.platform !== "linux") {
-    // The app window's display is followed once it stops moving, not on every step of a drag.
+  // Followed only while a Notch window exists: the app window's display is read again once it
+  // stops moving (not on every step of a drag) and when the screens change.
+  let unfollow: (() => void) | null = null;
+  const follow = () => {
+    if (unfollow !== null || process.platform === "linux") return;
+    const stops: Array<() => void> = [];
     let timer: NodeJS.Timeout | undefined;
-    const follow = (appWindow: BrowserWindow) => {
+    const watch = (appWindow: BrowserWindow) => {
       const moved = () => {
         if (appWindow !== desktop.mainWindow) return;
         clearTimeout(timer);
@@ -194,18 +207,33 @@ export function registerDesktopNotch(reveal: () => void) {
       };
       appWindow.on("move", moved);
       appWindow.on("restore", moved);
+      stops.push(() => {
+        appWindow.off("move", moved);
+        appWindow.off("restore", moved);
+      });
     };
-    for (const each of BrowserWindow.getAllWindows()) follow(each);
-    app.on("browser-window-created", (_event, created) => follow(created));
+    for (const each of BrowserWindow.getAllWindows()) watch(each);
+    const created = (_event: unknown, window: BrowserWindow) => watch(window);
+    app.on("browser-window-created", created);
     const displaysChanged = () => void bestEffort("place the notch window", reprobe());
     screen.on("display-added", displaysChanged);
     screen.on("display-removed", displaysChanged);
     screen.on("display-metrics-changed", displaysChanged);
+    unfollow = () => {
+      clearTimeout(timer);
+      for (const stop of stops) stop();
+      app.off("browser-window-created", created);
+      screen.off("display-added", displaysChanged);
+      screen.off("display-removed", displaysChanged);
+      screen.off("display-metrics-changed", displaysChanged);
+      unfollow = null;
+    };
     void bestEffort("read the notch of the screens", reprobe());
-  }
+  };
 
   // Closed, not hidden: a hidden window would keep "window-all-closed" from quitting the app.
   const hide = () => {
+    unfollow?.();
     latest = null;
     if (win !== null && !win.isDestroyed()) win.destroy();
     win = null;
@@ -237,12 +265,24 @@ export function registerDesktopNotch(reveal: () => void) {
     const state = parseNotchState(raw);
     const sender = event.sender;
     if (owner !== sender) {
+      disown?.();
       owner = sender;
-      sender.once("destroyed", () => {
-        if (owner !== sender) return;
+      // Not "did-navigate-in-page": the app's own routing must keep the Notch.
+      const gone = () => hide();
+      const destroyed = () => {
+        disown?.();
         owner = null;
         hide();
-      });
+      };
+      sender.on("did-navigate", gone);
+      sender.on("render-process-gone", gone);
+      sender.once("destroyed", destroyed);
+      disown = () => {
+        sender.off("did-navigate", gone);
+        sender.off("render-process-gone", gone);
+        sender.off("destroyed", destroyed);
+        disown = null;
+      };
     }
     if (state === null) {
       hide();
@@ -253,6 +293,7 @@ export function registerDesktopNotch(reveal: () => void) {
       const created = createNotchWindow();
       win = created;
       loaded = false;
+      follow();
       created.webContents.once("did-finish-load", () => {
         loaded = true;
         created.webContents.send("desktop.notch.edge", edge);

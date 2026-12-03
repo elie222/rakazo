@@ -228,7 +228,7 @@ describe("desktop preload bridge", () => {
     const [, bridge] = exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop];
 
     const received: unknown[] = [];
-    const unsubscribe = bridge.notch!.onOpenChat!((chat) => received.push(chat));
+    const unsubscribe = bridge.notch!.onOpenChat((chat) => received.push(chat));
 
     expect(on).toHaveBeenCalledWith("desktop.notch.openChat", expect.any(Function));
     listeners[0]?.({ sender: "ipc" }, { spaceId: "s1", chatKey: "bot:a" });

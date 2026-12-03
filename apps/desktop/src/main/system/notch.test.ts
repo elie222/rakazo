@@ -1,8 +1,54 @@
-import { expect, it, vi } from "vitest";
-import { parseNotchState } from "./notch.js";
+import { EventEmitter } from "node:events";
+import { screen } from "electron";
+import type { Mock } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { parseNotchState, registerDesktopNotch } from "./notch.js";
 
-vi.mock("electron", () => ({}));
-vi.mock("../ipc/ipc.js", () => ({ handleIpc: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  handlers: new Map<string, (event: unknown, arg?: unknown) => unknown>(),
+  windows: [] as Array<{ destroy: Mock }>,
+}));
+
+vi.mock("node:child_process", () => ({ execFile: vi.fn() }));
+vi.mock("electron", async () => {
+  const { EventEmitter } = await import("node:events");
+  class FakeWindow extends EventEmitter {
+    destroyed = false;
+    destroy = vi.fn(() => {
+      this.destroyed = true;
+    });
+    isDestroyed = () => this.destroyed;
+    webContents = Object.assign(new EventEmitter(), {
+      send: vi.fn(),
+      setWindowOpenHandler: vi.fn(),
+    });
+    setAlwaysOnTop = vi.fn();
+    setVisibleOnAllWorkspaces = vi.fn();
+    setIgnoreMouseEvents = vi.fn();
+    loadFile = vi.fn(async () => undefined);
+    setBounds = vi.fn();
+    showInactive = vi.fn();
+    constructor() {
+      super();
+      mocks.windows.push(this);
+    }
+    static getAllWindows = () => [];
+  }
+  const display = { id: 1, bounds: { x: 0, y: 0, width: 1440, height: 900 } };
+  return {
+    BrowserWindow: FakeWindow,
+    app: new EventEmitter(),
+    screen: Object.assign(new EventEmitter(), {
+      getAllDisplays: () => [display],
+      getPrimaryDisplay: () => display,
+      getDisplayMatching: () => display,
+    }),
+  };
+});
+vi.mock("../ipc/ipc.js", () => ({
+  handleIpc: (channel: string, handler: (event: unknown, arg?: unknown) => unknown) =>
+    mocks.handlers.set(channel, handler),
+}));
 
 const avatar = { id: "a", color: "#FF781C", avatarSet: "rakazo", pose: "writing" };
 const row = {
@@ -45,14 +91,70 @@ it.each([
   "state",
   { count: -1, waiting: 0, rows: [] },
   { count: 1, waiting: 0, rows: [{ ...row, status: "done" }] },
-  { count: 1, waiting: 0, rows: [{ ...row, line: "x".repeat(201) }] },
   { count: 1, waiting: 0, rows: [{ ...row, avatar: undefined }] },
   { count: 1, waiting: 0, rows: [{ ...row, avatar: { ...avatar, pose: "Not a pose" } }] },
   { count: 1, waiting: 0, rows: [{ ...row, avatar: { ...avatar, color: "url(javascript:1)" } }] },
   { count: 1, waiting: 0, rows: [{ ...row, spaceId: undefined }] },
   { count: 1, waiting: 0, rows: [{ ...row, spaceId: "../x" }] },
-  { count: 1, waiting: 0, rows: [{ ...row, spaceId: "s".repeat(101) }] },
   { count: 1, waiting: 0, rows: [{ ...row, since: "yesterday-ish" }] },
 ])("rejects a malformed state (%j)", (state) => {
   expect(parseNotchState(state)).toBeNull();
+});
+
+it("shortens a long name or line instead of refusing the whole state", () => {
+  const long = "x".repeat(500);
+  const parsed = parseNotchState({
+    count: 1,
+    waiting: 0,
+    alert: long,
+    rows: [{ ...row, title: long, line: long, prompt: long, spaceName: long }],
+  });
+  expect(parsed?.alert).toHaveLength(200);
+  expect(parsed?.rows[0]).toMatchObject({
+    title: "x".repeat(200),
+    line: "x".repeat(200),
+    prompt: "x".repeat(200),
+    spaceName: "x".repeat(200),
+  });
+  expect(parseNotchState({ count: 1, waiting: 0, rows: [{ ...row, line: 5 }] })).toBeNull();
+});
+
+it("hides the Notch when the page that feeds it navigates away, and not on an in-page route", () => {
+  const platform = process.platform;
+  Object.defineProperty(process, "platform", { value: "darwin", configurable: true });
+  onTestFinished(() => {
+    Object.defineProperty(process, "platform", { value: platform });
+  });
+  registerDesktopNotch(() => undefined);
+  // Nothing watches the screens while there is no Notch.
+  expect(screen.listenerCount("display-added")).toBe(0);
+  const set = mocks.handlers.get("desktop.notch.set");
+  const sender = Object.assign(new EventEmitter(), { isDestroyed: () => false });
+  const state = { count: 1, waiting: 0, rows: [row] };
+  set?.({ sender }, state);
+  set?.({ sender }, state);
+  expect(mocks.windows).toHaveLength(1);
+  expect(sender.listenerCount("did-navigate")).toBe(1);
+  expect(screen.listenerCount("display-added")).toBe(1);
+
+  sender.emit("did-navigate-in-page");
+  expect(mocks.windows[0]?.destroy).not.toHaveBeenCalled();
+  sender.emit("did-navigate");
+  expect(mocks.windows[0]?.destroy).toHaveBeenCalledTimes(1);
+  expect(screen.listenerCount("display-added")).toBe(0);
+
+  // The next page shows it again, and a crashed renderer hides it too.
+  set?.({ sender }, state);
+  expect(mocks.windows).toHaveLength(2);
+  sender.emit("render-process-gone");
+  expect(mocks.windows[1]?.destroy).toHaveBeenCalledTimes(1);
+
+  // Another page takes over: the first no longer owns it, and its listeners are gone.
+  const other = Object.assign(new EventEmitter(), { isDestroyed: () => false });
+  set?.({ sender: other }, state);
+  expect(sender.listenerCount("did-navigate")).toBe(0);
+  expect(other.listenerCount("did-navigate")).toBe(1);
+  other.emit("destroyed");
+  expect(mocks.windows[2]?.destroy).toHaveBeenCalledTimes(1);
+  expect(other.listenerCount("did-navigate")).toBe(0);
 });

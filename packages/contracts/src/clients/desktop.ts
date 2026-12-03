@@ -189,8 +189,7 @@ export interface RakazoDesktop {
   /** Absent on older desktop releases and on Linux. Null hides the Notch. */
   notch?: {
     set: (state: DesktopNotchState | null) => Promise<boolean>;
-    /** Absent on older desktop releases: the Notch was not clickable then. */
-    onOpenChat?: (listener: (chat: DesktopNotchChat) => void) => () => void;
+    onOpenChat: (listener: (chat: DesktopNotchChat) => void) => () => void;
   };
   computer?: {
     /** Native main persists host choice through its local capability, never a user session. */

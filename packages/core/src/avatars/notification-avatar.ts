@@ -60,8 +60,7 @@ export function notificationAvatarSource(bot: {
   return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="${viewBox}">${body}</svg>`)}`;
 }
 
-/** Bar eyes as a filled `<g>` of rects, for renderers without React. */
-export function barEyes(eyes: AvatarEyes, fill: string): string {
+function barEyes(eyes: AvatarEyes, fill: string): string {
   const rects = avatarEyeRects(eyes)
     .map(
       ({ x, y, width, height, rx }) =>

@@ -185,3 +185,10 @@ it("alerts only the chat that began to need the user since the last state", () =
   expect(notch(after, [], [], { previous: notch(after) }).alert).toBeUndefined();
   expect(notch([run("ask", "waiting_input")], [], [], { previous: before }).alert).toBeUndefined();
 });
+
+it("cuts a long group prompt so the desktop app accepts the row", () => {
+  const long = { ...run("a", "running", "g1"), promptSnippet: "x".repeat(400) };
+  const [row] = notch([long]).rows;
+  expect(row?.prompt).toHaveLength(160);
+  expect(row?.line).toBe(row?.prompt);
+});

@@ -6,7 +6,7 @@ const pending = new Set<string>();
 
 /**
  * A small copy of a photo avatar (a data URL), or undefined until it is ready: `onReady` runs then.
- * Each photo is shrunk once, so a state that did not change a photo never sends it again.
+ * Each photo is shrunk once and kept; the thumbnail (about 96 px) travels with each state sent.
  */
 export function notchThumbnail(photo: string, onReady: () => void): string | undefined {
   const known = made.get(photo);

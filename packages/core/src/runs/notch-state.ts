@@ -1,10 +1,13 @@
 import type { DesktopNotchAvatar, DesktopNotchState, RunActivityRow } from "@rakazo/contracts";
+import { truncatePlainText } from "../messages/markdown-plain.js";
 import { chatSnoozed } from "../threads/chat-snooze.js";
 import { activitySections, chatKey } from "./activity-sections.js";
 import { isRunWaitingOnUser, isRunWorking } from "./run-state.js";
 
 /** The Notch shows this many rows; `more` counts the rest. */
 export const NOTCH_MAX_ROWS = 8;
+/** A prompt is cut to this, well inside what the desktop app accepts (200). */
+const NOTCH_MAX_PROMPT = 160;
 
 type SpaceChat = { id: string; unread: boolean; snoozedUntil?: string | null };
 type NotchRow = DesktopNotchState["rows"][number];
@@ -55,7 +58,10 @@ export function notchState({
   const members = new Map(groups.map((group) => [group.id, group.members ?? []]));
   const open = [...attention, ...working].map((run) => {
     const waiting = isRunWaitingOnUser(run.status);
-    const prompt = run.groupName ? `${run.botName}: ${lineOf(run)}` : lineOf(run);
+    const prompt = truncatePlainText(
+      run.groupName ? `${run.botName}: ${lineOf(run)}` : lineOf(run),
+      NOTCH_MAX_PROMPT,
+    );
     const group = (run.groupId ? members.get(run.groupId) : undefined)?.slice(0, 3);
     return {
       at: run.updatedAt,
