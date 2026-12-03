@@ -1423,11 +1423,12 @@ describe("independent subagent delivery", () => {
         thread: { externalConversationId: "conv-1" },
       })),
     });
+    // The parent has already answered: the helper outlives its reply.
     t.world.externalMessages.push({
       id: "em-1",
       runId: "parent",
       kind: "direct",
-      status: "running",
+      status: "delivered",
       replyThreadId: "1700.1",
       externalConversation: { id: "conv-1", provider: "slack", conversationId: "slack:C1" },
     });

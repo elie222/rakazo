@@ -1335,6 +1335,7 @@ export class MessagingDelivery {
     spaceId: string;
     externalMessage: {
       id: string;
+      runId: string | null;
       replyThreadId: string | null;
       externalConversation: { id: string; provider: string; conversationId: string };
     };
@@ -1366,13 +1367,15 @@ export class MessagingDelivery {
     if (rows.length === 0) return undefined;
     const lane = { identityId: null, threadId };
     const recorded = await this.deps.prisma.$transaction(async (tx) => {
-      // Holds the message while it records, so a final reply that claims it comes after; once
-      // answered there is nothing left to ask.
-      const open = await tx.externalMessage.updateMany({
-        where: { id: message.id, status: "running" },
-        data: { status: "running" },
-      });
-      if (open.count !== 1) return false;
+      // The run the message started holds it while it records, so a final reply that claims it
+      // comes after; once answered there is nothing left to ask. A helper outlives that reply.
+      if (message.runId === run.id) {
+        const open = await tx.externalMessage.updateMany({
+          where: { id: message.id, status: "running" },
+          data: { status: "running" },
+        });
+        if (open.count !== 1) return false;
+      }
       await this.recordIn(tx, lane, rows);
       return true;
     });
