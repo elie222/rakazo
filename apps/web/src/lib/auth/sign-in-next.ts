@@ -12,6 +12,10 @@ const PAGE_REVIEW_PATH = /^\/review(?:\/[A-Za-z0-9_-]{1,200})?\/?$/;
 export const PAGE_APP_SPACE_ID = /^[A-Za-z0-9_-]{1,200}$/;
 const PAGE_APP_PATH = /^\/page\/[A-Za-z0-9_-]{1,200}(?:\?space=[A-Za-z0-9_-]{1,200})?$/;
 
+/** Where a team-chat conversation's waiting requests are answered, with the Space it is in. */
+export const CONVERSATION_ASKS_PREFIX = "/app/c/";
+const CONVERSATION_ASKS_PATH = /^\/app\/c\/[A-Za-z0-9_-]{1,200}(?:\?space=[A-Za-z0-9_-]{1,200})?$/;
+
 // A Space invite link, an organization invitation's Join page, or a credit code to redeem.
 const INVITE_PATH =
   /^\/(?:(?:invite|join)\/[A-Za-z0-9_-]{1,200}|redeem(?:\/[A-Za-z0-9_-]{1,64})?\/?)$/;
@@ -35,6 +39,7 @@ export function signInNext(next: string | null): string | null {
     next === "/admin" ||
     next === "/admin/plugins" ||
     next === "/admin/access" ||
+    next === "/admin/defaults" ||
     // The model-connection email opens the connect step.
     next === "/onboarding/model" ||
     // The agent-import email opens the import.
@@ -47,7 +52,8 @@ export function signInNext(next: string | null): string | null {
     INVITE_PATH.test(next) ||
     (next.startsWith(BOT_CHAT_PREFIX) && isBotChatRouteId(next.slice(BOT_CHAT_PREFIX.length))) ||
     PAGE_REVIEW_PATH.test(next) ||
-    PAGE_APP_PATH.test(next)
+    PAGE_APP_PATH.test(next) ||
+    CONVERSATION_ASKS_PATH.test(next)
   ) {
     return next;
   }

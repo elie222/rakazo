@@ -101,6 +101,26 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
       });
     },
 
+    /** The thread of a conversation the actor linked; only they answer what its runs wait on. */
+    async ownThread(
+      actor: Actor,
+      externalConversationId: string,
+    ): Promise<{ threadId: string; title: string }> {
+      const conversation = await prisma.externalConversation.findFirst({
+        where: { id: externalConversationId, spaceId: actor.spaceId, userId: actor.userId },
+        select: {
+          displayName: true,
+          bot: { select: { name: true } },
+          thread: { select: { id: true } },
+        },
+      });
+      if (!conversation?.thread) throw new IsolationError();
+      return {
+        threadId: conversation.thread.id,
+        title: conversation.displayName ?? conversation.bot.name,
+      };
+    },
+
     async updatePolicy(
       actor: Actor,
       externalConversationId: string,

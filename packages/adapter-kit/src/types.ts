@@ -32,12 +32,20 @@ export interface AdapterContext {
   /** Asks the person who owns the run a tool server's question and waits for the answer. Absent
    * when the run has nobody to ask; the question is then declined. */
   askPerson?: ToolAsk;
+  /** Reads a file from the bot's computer for a tool's file input. Absent outside a run. */
+  readComputerFile?: (path: string) => Promise<ComputerFile>;
   /** Organization identity for a managed connector authorization. */
   organizationId?: string;
   /** Connected external accounts available to this run, including their owning connector. */
   connectedConnections?: ConnectedConnector[];
   /** @deprecated Prefer connectedConnections so providers with the same app slug cannot collide. */
   connectedProviders?: string[];
+}
+
+export interface ComputerFile {
+  name: string;
+  mimeType: string;
+  content: Uint8Array;
 }
 
 export type ToolAsk = (question: ToolQuestion, signal: AbortSignal) => Promise<ToolQuestionAnswer>;
@@ -183,6 +191,11 @@ export interface TerminalRequest {
 export interface ScreenSession {
   /** Provider credentials for the server proxy only; never return these to clients. */
   headers?: Record<string, string>;
+  /**
+   * A `wss:` URL carrying one raw TCP connection to the screen's port, for a provider that
+   * publishes no address for it. The proxy speaks to `url` through it; `headers` authenticate it.
+   */
+  tunnel?: string;
   url: string | null;
   /**
    * Set when the URL signs in with a code that works once and ends the session an earlier code
@@ -322,6 +335,8 @@ export interface SandboxKindCapabilities {
   sizedUsage?: boolean;
   /** On the desktop app's own server, the person may give bots the host machine instead. */
   offersHostComputer?: boolean;
+  /** Deleting a computer's home is shown to leave nothing behind, so a strict login bot may use it. */
+  homeDeletionLeavesNothing?: boolean;
 }
 
 export interface SandboxCapabilities {
@@ -715,6 +730,8 @@ export interface AgentRunRequest {
   /** Awaited producer-side accounting, independent of event-consumer cancellation. */
   onUsage?: (event: Extract<AgentRuntimeEvent, { type: "usage" }>) => void | Promise<void>;
   contextStrategy?: AgentContextStrategy;
+  /** Assembly already selected recent owner turns and routine results for this history. */
+  recentRoutineHistory?: boolean;
   /**
    * MCP servers that must return tool results whole. Direct tools match `slugs`
    * (`mcp__<slug>__<tool>`); catalog calls match `ids` (`<server id>:<tool>`).
@@ -1094,6 +1111,8 @@ export interface BackgroundJobPayloads {
   /** Drop the run-only logins and codes of a run still waiting on someone after the expiry. */
   "run.forget-secrets": { runId: string };
   "approval.expire": { runId: string; effectId: string };
+  /** A paired device did not answer an invocation by its deadline. */
+  "device.invocation-expire": { invocationId: string };
   /** The bot's call rang out: mark it missed if nobody answered. */
   "call.expire": { threadId: string; callId: string };
   "history.compact": { threadId: string; userId?: string };

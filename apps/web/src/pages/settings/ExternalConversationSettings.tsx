@@ -28,13 +28,12 @@ import {
   SelectTrigger,
   SelectValue,
   Textarea,
+  toast,
 } from "@rakazo/ui-web";
 import { RotateCcw } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
-import { SuccessPop } from "../../components/ai/primitives";
 import { useSave } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
-import { errorText } from "../../lib/query/user-error";
 
 export function ExternalConversationSettings({
   conversation,
@@ -57,15 +56,14 @@ export function ExternalConversationSettings({
   // What each sender's hours field shows while it is being edited, so it can be
   // cleared and retyped; the field shows the policy again once it loses focus.
   const [hoursDrafts, setHoursDrafts] = useState<Record<string, string>>({});
-  const [saved, setSaved] = useState(false);
   const save = useSave({
     save: ({ policy }: { policy: ExternalConversationPolicy; json: string }, client) =>
       onSave(policy, client),
-    // Only the draft the save carried is confirmed; one edited meanwhile stays unsaved,
-    // without a false "Saved" marker.
+    // Only the draft the save carried is confirmed; one edited meanwhile stays unsaved.
     onSaved: (_, { json }) => {
-      if (latestDraftJson.current === json) setSaved(true);
+      if (latestDraftJson.current === json) toast.success(t`Saved`);
     },
+    failed: t`Could not save`,
   });
   // The draft this render would save; an edit made while a save is in flight
   // changes it, and that newer draft is still unsaved when the save lands.
@@ -95,7 +93,6 @@ export function ExternalConversationSettings({
   };
 
   function updatePolicies(update: (current: AutomatedSenderPolicies) => AutomatedSenderPolicies) {
-    setSaved(false);
     setPolicies(update);
   }
 
@@ -119,7 +116,6 @@ export function ExternalConversationSettings({
           onValueChange={(next) => {
             if (!next) return;
             setMode(next as ListenMode);
-            setSaved(false);
           }}
           items={replyChoices}
         >
@@ -150,7 +146,6 @@ export function ExternalConversationSettings({
               type="button"
               onClick={() => {
                 setRules(null);
-                setSaved(false);
               }}
               className="shrink-0 text-muted-foreground"
             >
@@ -166,7 +161,6 @@ export function ExternalConversationSettings({
           onChange={(event) => {
             // An emptied field follows the bot again, as its placeholder shows.
             setRules(event.target.value || null);
-            setSaved(false);
           }}
           placeholder={bot.teamChatRules || undefined}
           rows={6}
@@ -176,9 +170,9 @@ export function ExternalConversationSettings({
 
       {senders.length > 0 ? (
         <div className="mt-6 border-t border-border pt-5">
-          <h3 className="text-body text-muted-foreground">
+          <SectionHeading variant="label">
             <Trans>Automated senders</Trans>
-          </h3>
+          </SectionHeading>
           <div className="mt-2 divide-y divide-border">
             {senders.map((sender) => {
               const policy = senderPolicy(policies, sender);
@@ -236,16 +230,10 @@ export function ExternalConversationSettings({
           </div>
         </div>
       ) : null}
-      {save.error ? (
-        <p className="mt-3 text-body-sm text-destructive">
-          {errorText(save.error, t`Could not save`)}
-        </p>
-      ) : null}
       <div className="mt-6 flex min-h-10 items-center gap-3">
         <Button
           disabled={save.pending}
           onClick={() => {
-            setSaved(false);
             save.run({
               policy: {
                 teamChatAmbientEnabled: ambientValue(mode),
@@ -258,7 +246,6 @@ export function ExternalConversationSettings({
         >
           {save.pending ? <Trans>Saving...</Trans> : <Trans>Save</Trans>}
         </Button>
-        {saved ? <SuccessPop label={t`Saved`} /> : null}
       </div>
     </div>
   );

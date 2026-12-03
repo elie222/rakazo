@@ -97,7 +97,7 @@ export type TrialOptions = {
     site?: SignInSite,
   ) => Promise<EvalApp>;
 };
-const WAITING_STATUSES = ["waiting_input", "waiting_approval", "paused"];
+const WAITING_STATUSES = ["waiting_input", "waiting_approval", "waiting_takeover", "paused"];
 
 /** No coaching retries: scenario setup turns are intentional steps, never repair prompts. */
 export async function runTrial(
@@ -135,6 +135,8 @@ export async function runTrial(
   const seededPaths: Record<string, string> = {};
   const runIds: string[] = [];
   const runSteps = new Map<string, number>();
+  /** How many tool calls had been observed when each step began. */
+  const stepFirstCall: number[] = [];
   const setupRunIds = new Set<string>();
   const actors: EvalActor[] = [];
   let pendingApproval: Evidence["pendingApproval"] = null;
@@ -716,6 +718,7 @@ export async function runTrial(
     };
     let settingsBefore = EMPTY_SETTINGS;
     for (const [stepIndex, step] of scenario.steps.entries()) {
+      stepFirstCall[stepIndex] = handles.toolCallObservations?.length ?? 0;
       // Each step waits for its run to finish, so a wake's shifted clock ends with its step.
       clockShiftMs = 0;
       if (Date.now() >= deadline) throw new EvalFailure("incomplete", "Trial time budget exceeded");
@@ -900,9 +903,9 @@ export async function runTrial(
       }
       runIds.push(runId);
       runSteps.set(runId, stepIndex + 1);
-      // Every reply to a peer is graded, so it is never setup.
+      // Deliberation grades intermediate peer replies too.
       if (
-        !("fromPeer" in step) &&
+        (!("fromPeer" in step) || step.setup) &&
         scenario.steps
           .slice(stepIndex + 1)
           .some(
@@ -1334,10 +1337,12 @@ export async function runTrial(
       pendingApproval,
       priorMemory,
       toolNames: [...seenTools.values()].map((event) => event.name),
-      toolCalls: (handles.toolCallObservations ?? []).flatMap((call) => {
-        const step = runSteps.get(call.runId);
+      // A run paused on ask_user resumes in a later step, so a call belongs to the step it was made in.
+      toolCalls: (handles.toolCallObservations ?? []).flatMap((call, index) => {
+        if (!runSteps.has(call.runId)) return [];
+        const step = stepFirstCall.findLastIndex((first) => first <= index) + 1;
         const { runId: _runId, ...observed } = call;
-        return step === undefined ? [] : [{ step, ...observed }];
+        return [{ step, ...observed }];
       }),
       finalStep,
       settings: await settingsSnapshot(),

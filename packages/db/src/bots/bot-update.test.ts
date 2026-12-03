@@ -21,6 +21,37 @@ describe("botProfileLabelsChanged", () => {
 });
 
 describe("commitBotUpdate", () => {
+  it.each([
+    ["keeps the connection when the same model is resent", "fast", {}],
+    ["drops the connection when the model changes", "smart", { modelCredentialId: null }],
+  ])("%s", async (_, modelId, connection) => {
+    const update = vi.fn().mockResolvedValue({ id: "bot-1", name: "Ada", description: "" });
+    const prisma = {
+      bot: {
+        findUnique: vi.fn().mockResolvedValue({
+          modelProvider: "acme",
+          modelId: "fast",
+          modelCredentialId: "chosen",
+        }),
+        update,
+      },
+    };
+    await commitBotUpdate({
+      prisma: prisma as never,
+      notify: vi.fn(),
+      spaceId: "space-1",
+      threadId: "thread-1",
+      botId: "bot-1",
+      data: { modelProvider: "acme", modelId, thinkingLevel: "low" },
+      emitBotUpdated: false,
+    });
+    expect(update.mock.calls[0]?.[0].data).toEqual({
+      modelProvider: "acme",
+      modelId,
+      thinkingLevel: "low",
+      ...connection,
+    });
+  });
   it("does not publish or notify when a restore rejects its baseline", async () => {
     vi.mocked(writeBotInstructions).mockRejectedValueOnce(new Error("Instructions changed"));
     const tx = { $queryRaw: vi.fn().mockResolvedValue([]), bot: { update: vi.fn() } };

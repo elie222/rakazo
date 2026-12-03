@@ -69,13 +69,56 @@ const tiers: NonNullable<BillingStatus["byokTiers"]> = [
   },
 ];
 
-async function enableBilling(route: Route, path: "me" | "bootstrap") {
+async function enableBilling(
+  route: Route,
+  path: "me" | "bootstrap",
+  account: Record<string, unknown> = {},
+) {
   const response = await route.fetch();
   const body = (await response.json()) as { json?: Record<string, unknown> };
   const me = path === "me" ? body.json : (body.json?.me as Record<string, unknown> | undefined);
-  if (me) me.billingEnabled = true;
+  if (me) Object.assign(me, { billingEnabled: true }, account);
   await route.fulfill({ response, json: body });
 }
+
+test("survey-first signup keeps the trial behind the existing questions", async ({
+  page,
+}, testInfo) => {
+  let surveyed = false;
+  const accountState = () => ({
+    needsSignupSurvey: !surveyed,
+    signupSurveyBeforePayment: !surveyed,
+  });
+  await page.route("**/api/auth/capabilities", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), billing: true } });
+  });
+  await page.route("**/rpc/me", (route) => enableBilling(route, "me", accountState()));
+  await page.route("**/rpc/bootstrap", (route) =>
+    enableBilling(route, "bootstrap", accountState()),
+  );
+  await page.route("**/rpc/billing/status", (route) =>
+    route.fulfill({ json: { json: billingStatus({ funding: null }) } }),
+  );
+  await page.route("**/rpc/onboarding/signupSurvey", async (route) => {
+    expect(route.request().postDataJSON().json).toMatchObject({ use: "personal" });
+    surveyed = true;
+    await route.fulfill({ json: { json: { ok: true } } });
+  });
+
+  await signup(page, `survey-first-${Date.now()}@rakazo.test`, "password12", "Demo Customer");
+  await expect(page.getByRole("heading", { name: "Welcome to Rakazo" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Choose how to use Rakazo" })).toHaveCount(0);
+  await captureScreenshot(page, testInfo, "signup-survey-before-payment");
+
+  await page.getByRole("button", { name: "Personal", exact: true }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Choose how to use Rakazo" })).toBeVisible();
+  await expect.poll(() => surveyed).toBe(true);
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Choose how to use Rakazo" })).toBeVisible();
+});
 
 test("choose your own key or monthly credits, then add a one-time top-up", async ({
   page,
@@ -134,9 +177,7 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
     times: 1,
   });
   await page.getByRole("menuitem", { name: "Log out" }).click();
-  await expect(
-    page.getByRole("alert").filter({ hasText: "Could not log out. Try again." }),
-  ).toBeVisible();
+  await expect(page.getByText("Could not log out. Try again.", { exact: true })).toBeVisible();
   await page.unroute("**/api/auth/sign-out");
   // The failed log out reloaded the page; reopen the menu to reach deletion.
   await page.getByRole("button", { name: "Account", exact: true }).click();
@@ -699,11 +740,12 @@ test("move an own-key plan to a bigger tier", async ({ page }, testInfo) => {
   await captureScreenshot(page, testInfo, "billing-own-key-tiers-yearly");
 });
 
-test("computers settings set each cloud computer's size within the plan", async ({
+test("computers settings set the account's computer size, and a Space can set its own", async ({
   page,
 }, testInfo) => {
   await signup(page, `computer-size-${Date.now()}@rakazo.test`, "password12", "Demo Customer");
   await completeOnboarding(page);
+  await rpc(page, "spaces/create", { name: "Work" });
   await page.route("**/api/auth/capabilities", async (route) => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...(await response.json()), billing: true } });
@@ -726,63 +768,60 @@ test("computers settings set each cloud computer's size within the plan", async 
       },
     }),
   );
-  let computers = {
-    computers: [
-      {
-        id: "computer-team",
-        scope: "team",
-        botName: null,
-        size: "standard",
-        savedSize: "standard",
-      },
-      {
-        id: "computer-private",
-        scope: "dedicated",
-        botName: "Researcher",
-        size: "large",
-        savedSize: "large",
-      },
-    ],
-    available: ["standard", "large"],
-    canManage: true,
-  };
-  await page.route("**/rpc/cloudComputers/list", (route) =>
-    route.fulfill({ json: { json: computers } }),
-  );
+  const available = ["standard", "large"];
+  const sizes: Record<string, string | null> = { account: "standard", space: null };
+  await page.route("**/rpc/cloudComputers/size/get", (route) => {
+    const scope: string = route.request().postDataJSON()?.json?.scope;
+    const size = sizes[scope] ?? null;
+    return route.fulfill({
+      json: { json: { savedSize: size, size, available, canManage: true } },
+    });
+  });
   let sizedTo: unknown = null;
-  await page.route("**/rpc/cloudComputers/setSize", async (route) => {
+  await page.route("**/rpc/cloudComputers/size/set", async (route) => {
     sizedTo = route.request().postDataJSON()?.json;
-    computers = {
-      ...computers,
-      computers: computers.computers.map((computer) =>
-        computer.id === "computer-team"
-          ? { ...computer, size: "large", savedSize: "large" }
-          : computer,
-      ),
-    };
+    const { scope, size } = sizedTo as { scope: string; size: string | null };
+    sizes[scope] = size;
     await route.fulfill({ json: { json: { ok: true } } });
   });
   await page.reload();
   const settings = await openUserSettings(page, "computer");
-  const team = settings.getByRole("combobox", { name: "Size of Team Computer" });
-  await expect(team).toHaveText("Standard");
-  await expect(settings.getByRole("combobox", { name: "Size of Researcher" })).toHaveText(
-    "Large (uses 2× hours)",
-  );
-  await team.click();
+  const accountSize = settings.getByRole("combobox", { name: "Size", exact: true });
+  await expect(accountSize).toHaveText("Standard");
+  await expect(settings.getByText("Team Computer")).toHaveCount(0);
+  await accountSize.click();
   await expect(page.getByRole("option", { name: "Extra large (uses 4× hours)" })).toBeVisible();
   await captureScreenshot(page, testInfo, "computers-cloud-sizes");
   await page.getByRole("option", { name: "Large (uses 2× hours)" }).click();
-  await expect.poll(() => sizedTo).toEqual({ computerId: "computer-team", size: "large" });
-  await expect(team).toHaveText("Large (uses 2× hours)");
-  await expect(settings.getByText("Applies on its next start.")).toBeVisible();
+  await expect.poll(() => sizedTo).toEqual({ scope: "account", size: "large" });
+  await expect(accountSize).toHaveText("Large (uses 2× hours)");
+  await expect(settings.getByText("Applies on next start.")).toBeVisible();
+  await captureScreenshot(page, testInfo, "computers-account-size");
 
-  await team.click();
+  await accountSize.click();
   await page.getByRole("option", { name: "Extra large (uses 4× hours)" }).click();
   await expect(settings.getByText("Your plan does not include this size.")).toBeVisible();
   await captureScreenshot(page, testInfo, "computers-size-upgrade");
   await settings.getByRole("button", { name: "Upgrade" }).click();
   await expect(settings).toHaveAttribute("data-settings-section", "billing");
+
+  // A Space follows the account's size until it chooses its own.
+  await page.goto("/app?settings=spaces");
+  const spaces = page.getByTestId("user-settings");
+  await spaces
+    .getByRole("button", { name: /^Manage / })
+    .first()
+    .click();
+  const overrides = spaces.getByTestId("space-setting-overrides");
+  const spaceSize = overrides.getByRole("combobox", { name: "Computer size" });
+  await expect(spaceSize).toHaveText("Same as yours");
+  await spaceSize.scrollIntoViewIfNeeded();
+  await captureScreenshot(page, testInfo, "space-computer-size-same");
+  await spaceSize.click();
+  await page.getByRole("option", { name: "Large (uses 2× hours)" }).click();
+  await expect.poll(() => sizedTo).toEqual({ scope: "space", size: "large" });
+  await expect(spaceSize).toHaveText("Large (uses 2× hours)");
+  await captureScreenshot(page, testInfo, "space-computer-size");
 });
 
 test("yearly billing shows the monthly computer reset separately from renewal", async ({

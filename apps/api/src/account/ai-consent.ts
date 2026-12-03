@@ -4,10 +4,10 @@ import {
   cloudAgentForActor,
   cloudAgentsEnabled,
   cloudAgentsForActor,
+  findEffectiveMemoryProvider,
   modelAiRecipient,
   resolveMemberMainModel,
   selectConfiguredModel,
-  toStringRecord,
 } from "@rakazo/adapters";
 import type {
   Actor,
@@ -103,7 +103,12 @@ export async function aiConsentStatus(
             archivedAt: null,
             ...(botIds ? { id: { in: botIds } } : {}),
           },
-          select: { modelProvider: true, modelId: true, thinkingLevel: true },
+          select: {
+            modelProvider: true,
+            modelId: true,
+            modelCredentialId: true,
+            thinkingLevel: true,
+          },
         })
       : [],
     // An active routine with its own model is another recipient for this bot.
@@ -133,7 +138,7 @@ export async function aiConsentStatus(
           )
       : [],
     uses.includes("memory")
-      ? deps.prisma.spaceMemoryConfig.findUnique({ where: { spaceId: actor.spaceId } })
+      ? findEffectiveMemoryProvider(deps.prisma, deps.secrets, actor.spaceId)
       : null,
     modelsEnabled ? deps.prisma.deploymentSettings.findUnique({ where: { id: "default" } }) : null,
     deps.prisma.aiDataConsent.findMany({
@@ -163,15 +168,27 @@ export async function aiConsentStatus(
       : null;
     const selected: Array<SelectedModel & { optional?: boolean }> = await Promise.all(
       (target ? [...bots, ...routines] : [null, ...bots, ...routines]).map(async (override) => {
+        const pinnedId =
+          override && "modelCredentialId" in override ? override.modelCredentialId : null;
+        const pinned =
+          typeof pinnedId === "string"
+            ? await findModelCredentialById(
+                deps.prisma,
+                actor,
+                pinnedId,
+                override?.modelProvider ?? undefined,
+              )
+            : null;
         const overrideCredential =
-          override?.modelProvider && override.modelId
+          pinned ??
+          (override?.modelProvider && override.modelId
             ? await findModelCredential(
                 deps.prisma,
                 actor,
                 override.modelProvider,
                 override.modelId,
               )
-            : null;
+            : null);
         return selectConfiguredModel({
           override,
           overrideCredential,
@@ -275,7 +292,7 @@ export async function aiConsentStatus(
       aiRecipient({
         provider: memory.provider,
         use: "memory",
-        baseUrl: toStringRecord(memory.settings).baseUrl,
+        baseUrl: memory.settings.baseUrl,
       }),
     );
   // Each target agent's own connection and the deployment's, which takes over once that one

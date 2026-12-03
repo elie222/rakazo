@@ -160,6 +160,23 @@ const scheduleCreateInputSchema = {
   ],
 };
 
+const SCHEDULE_CREATE_USE =
+  'Use for "remind me in 10 minutes" or "every morning send a joke". Repeats: cron or every/unit (min 1 minute), optionally from startAt and until endAt, when it is deleted; for a limited stretch, one routine with endAt, not one per run. One-shot: runAt, delayMinutes, or delaySeconds. A repeating job carries out the user\'s lasting request each time, not a copy of what was decided today. inChat true only when each run continues work this chat is doing, such as updating a draft or plan written here or fixing something started here; it then waits for work under way here. Otherwise false: it runs on time, seeing this chat\'s latest messages and its own earlier results. on: run on events too, or only (no timing); each run receives the event: webhook, git (a GitHub repo webhook the user adds with the routine URL and key; needs no connected app), chat (your connected chat app, by name), email (to your address from the owner or their domain).';
+
+function scheduleCreateTool(teammates: boolean): ConnectorTool {
+  const routing = teammates
+    ? "; one in a teammate's area goes on it with create_child_routine"
+    : "";
+  return {
+    name: "schedule_create",
+    description: `Create a reminder or recurring job for this bot${routing}. ${SCHEDULE_CREATE_USE}`,
+    inputSchema: scheduleCreateInputSchema,
+  };
+}
+
+/** For a run also offered create_child_routine. */
+export const scheduleCreateWithTeammates = scheduleCreateTool(true);
+
 /** Task, scratchpad, board, schedule and call tools. */
 export const workTools: ConnectorTool[] = [
   {
@@ -338,12 +355,7 @@ export const workTools: ConnectorTool[] = [
       required: ["id", "body"],
     },
   },
-  {
-    name: "schedule_create",
-    description:
-      'Create a reminder or recurring job for this bot. Use for "remind me in 10 minutes" or "every morning send a joke". Repeats: cron or every/unit (min 1 minute), optionally from startAt and until endAt, when it is deleted; for a limited stretch, one routine with endAt, not one per run. One-shot: runAt, delayMinutes, or delaySeconds. A repeating job carries out the user\'s lasting request each time, not a copy of what was decided today. inChat true only when each run continues work this chat is doing, such as updating a draft or plan written here or fixing something started here; it then waits for work under way here. Otherwise false: it runs on time, seeing this chat\'s latest messages and its own earlier results. on: run on events too, or only (no timing); each run receives the event: webhook, git (a GitHub repo webhook the user adds with the routine URL and key; needs no connected app), chat (your connected chat app, by name), email (to your address from the owner or their domain).',
-    inputSchema: scheduleCreateInputSchema,
-  },
+  scheduleCreateTool(false),
   {
     name: "schedule_list",
     description: "List this bot's active and inactive schedules (routines), or another bot's.",
@@ -352,12 +364,21 @@ export const workTools: ConnectorTool[] = [
   {
     name: "schedule_update",
     description:
-      "Edit one of this bot's schedules, or another bot's by bot_id or exact bot_name, by routineId instead of cancelling and recreating it. Send only what changes. Timing fields replace the current timing; startAt alone moves the next run of the current repeat. active false pauses it. The result's changes lists each field that changed with its before and after; the prompt is returned only there. A watch has no timing fields; everyMinutes changes how often it checks. on replaces the routine's events; {} removes them.",
+      "Edit one of this bot's schedules, or another bot's by bot_id or exact bot_name, by routineId instead of cancelling and recreating it. Send only what changes: promptEdits for part of a prompt, not prompt. Timing fields replace the current timing; startAt alone moves the next run of the current repeat. active false pauses it. The result's changes lists each field that changed with its before and after; the prompt is returned only there, or its new length after promptEdits. A watch has no timing fields; everyMinutes changes how often it checks. on replaces the routine's events; {} removes them.",
     inputSchema: {
       type: "object",
       properties: {
         routineId: { type: "string" },
         ...scheduleCreateProperties,
+        promptEdits: {
+          type: "array",
+          description: "Changes to the stored prompt; each find must occur exactly once.",
+          items: {
+            type: "object",
+            properties: { find: { type: "string" }, replace: { type: "string" } },
+            required: ["find", "replace"],
+          },
+        },
         active: { type: "boolean" },
         cron: scheduleTimingSpecs.cron,
         every: scheduleTimingSpecs.every,

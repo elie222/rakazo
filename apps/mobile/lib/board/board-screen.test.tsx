@@ -10,7 +10,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import BoardScreen from "../../app/board";
 import { queryClient } from "../query/query";
 
-const state = vi.hoisted(() => ({ rpc: vi.fn(), foreground: true }));
+const state = vi.hoisted(() => ({
+  rpc: vi.fn(),
+  foreground: true,
+  boardChanged: undefined as (() => unknown) | undefined,
+}));
 const { rpc } = state;
 vi.mock("../api/api", () => ({
   rpc: state.rpc,
@@ -24,9 +28,15 @@ vi.mock("../api/api", () => ({
 }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => state.foreground }));
+vi.mock("../api/roster-signals", () => ({
+  useSpaceChanges: (kind: string, onChange: () => unknown) => {
+    if (kind === "board") state.boardChanged = onChange;
+  },
+}));
 vi.mock("../settings/back-to-settings", () => ({ useBackToSettings: () => undefined }));
 vi.mock("expo-router", () => ({
   useFocusEffect: (effect: EffectCallback) => useEffect(effect, [effect]),
+  useIsFocused: () => true,
 }));
 vi.mock("react-native", () => ({
   ActivityIndicator: () => createElement("div", { role: "progressbar" }),
@@ -298,4 +308,14 @@ it("offers no other move while one is saving", async () => {
   expect(button("Move")?.disabled).toBe(true);
   await act(async () => first.resolve({ ...ticket, status: "done" }));
   await vi.waitFor(() => expect(button("Move")?.disabled).toBe(false));
+});
+
+it("reads the board again when the server signals a ticket change", async () => {
+  rpc
+    .mockResolvedValueOnce({ tickets: [ticket] })
+    .mockResolvedValueOnce({ tickets: [{ ...ticket, title: "Renamed ticket" }] });
+  await render();
+  await vi.waitFor(() => expect(host.textContent).toContain("Example ticket"));
+  await act(async () => void state.boardChanged?.());
+  await vi.waitFor(() => expect(host.textContent).toContain("Renamed ticket"));
 });

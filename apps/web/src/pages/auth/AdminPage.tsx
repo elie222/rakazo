@@ -1,10 +1,11 @@
-import { Trans, useLingui } from "@lingui/react/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { Button, buttonVariants } from "@rakazo/ui-web";
 import { cn } from "@rakazo/ui-web/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Link, Navigate } from "react-router-dom";
 import { ErrorNotice } from "../../components/ErrorNotice";
+import { Notice } from "../../components/Notice";
 import { PageLoading } from "../../components/PageLoading";
 import { WindowChrome } from "../../components/WindowChrome";
 import { useSpaceQueries } from "../../lib/query/query";
@@ -12,7 +13,12 @@ import { errorDetails } from "../../lib/query/user-error";
 
 export function AdminPage() {
   const { t } = useLingui();
-  const me = useQuery(useSpaceQueries().me.queryOptions());
+  const queries = useSpaceQueries();
+  const me = useQuery(queries.me.queryOptions());
+  const freshness = useQuery({
+    ...queries.releaseFreshness.queryOptions(),
+    enabled: me.data?.isAdmin === true,
+  });
   if (me.isPending) return <PageLoading />;
   if (me.data && !me.data.isAdmin) return <Navigate to="/app" replace />;
 
@@ -47,19 +53,61 @@ export function AdminPage() {
               </Button>
             </ErrorNotice>
           ) : (
-            <nav className="space-y-1">
-              <Link to="/admin/access" className={linkClass}>
-                <Trans>Free access</Trans>
-                <ChevronRight aria-hidden="true" className="text-muted-foreground rtl:rotate-180" />
-              </Link>
-              <Link to="/admin/plugins" className={linkClass}>
-                <Trans>Plugin submissions</Trans>
-                <ChevronRight aria-hidden="true" className="text-muted-foreground rtl:rotate-180" />
-              </Link>
-            </nav>
+            <>
+              {freshness.data ? <ReleaseFreshnessNotice {...freshness.data} /> : null}
+              <nav className="space-y-1">
+                <Link to="/admin/access" className={linkClass}>
+                  <Trans>Free access</Trans>
+                  <ChevronRight
+                    aria-hidden="true"
+                    className="text-muted-foreground rtl:rotate-180"
+                  />
+                </Link>
+                <Link to="/admin/plugins" className={linkClass}>
+                  <Trans>Plugin submissions</Trans>
+                  <ChevronRight
+                    aria-hidden="true"
+                    className="text-muted-foreground rtl:rotate-180"
+                  />
+                </Link>
+                <Link to="/admin/defaults" className={linkClass}>
+                  <Trans>Server defaults</Trans>
+                  <ChevronRight
+                    aria-hidden="true"
+                    className="text-muted-foreground rtl:rotate-180"
+                  />
+                </Link>
+              </nav>
+            </>
           )}
         </div>
       </main>
     </div>
+  );
+}
+
+function ReleaseFreshnessNotice({
+  latestRelease,
+  daysBehind,
+}: {
+  latestRelease: string;
+  daysBehind: number;
+}) {
+  return (
+    <Notice tone="warning" className="mb-4">
+      <Plural
+        value={daysBehind}
+        one={`This server is # day behind ${latestRelease}.`}
+        other={`This server is # days behind ${latestRelease}.`}
+      />{" "}
+      <a
+        className="underline underline-offset-2"
+        href="https://rakazo.com/docs/self-host-upgrading/"
+        target="_blank"
+        rel="noreferrer"
+      >
+        <Trans>How to upgrade</Trans>
+      </a>
+    </Notice>
   );
 }

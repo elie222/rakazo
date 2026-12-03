@@ -1,6 +1,6 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
-import { Id } from "../ids.js";
+import { hasNoNulByte, Id, NO_NUL_MESSAGE } from "../ids.js";
 import { botId } from "../rpc/inputs.js";
 import { settingsScopeInput } from "../settings-scope.js";
 import {
@@ -68,7 +68,7 @@ const McpServerAccessInput = z.object({
   botIds: z.array(Id).max(500).default([]),
 });
 
-const approvalRuleWriteInput = settingsScopeInput.extend({
+const approvalWriteInput = settingsScopeInput.extend({
   /** When supplied, edit only if this copy still applies in the same Space. */
   expectedTarget: EffectiveApprovalTargetSchema.optional(),
 });
@@ -275,7 +275,9 @@ export const integrationsRpc = {
         .output(z.object({ ok: z.literal(true) })),
       remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
     },
-    status: oc.output(MessagingStatusSchema),
+    status: oc
+      .input(z.object({ includeLinkableBots: z.boolean().optional() }).optional())
+      .output(MessagingStatusSchema),
     link: {
       /** Issue a short-lived code the user sends to the line from a chat app. */
       start: oc.input(z.object({ botId: Id })).output(
@@ -321,7 +323,7 @@ export const integrationsRpc = {
     ),
     set: oc
       .input(
-        approvalRuleWriteInput.extend({
+        approvalWriteInput.extend({
           effect: z.enum(["always_allow", "require_approval", "deny"]),
           matchKind: z.enum(["tool", "connector", "site"]),
           matchValue: z.string().trim().min(1),
@@ -329,7 +331,7 @@ export const integrationsRpc = {
       )
       .output(ActionApprovalRuleSchema),
     remove: oc
-      .input(approvalRuleWriteInput.extend({ id: Id }))
+      .input(approvalWriteInput.extend({ id: Id }))
       .output(z.object({ ok: z.literal(true) })),
   },
   /**
@@ -342,14 +344,14 @@ export const integrationsRpc = {
       .input(z.object({ url: z.string().min(1).max(8192) }))
       .output(z.object({ site: z.string() })),
     remove: oc
-      .input(z.object({ site: z.string().min(1).max(253) }))
+      .input(z.object({ site: z.string().min(1).max(253).refine(hasNoNulByte, NO_NUL_MESSAGE) }))
       .output(z.object({ ok: z.literal(true) })),
   },
   autoReview: {
     get: oc.input(settingsScopeInput.optional()).output(ActionAutoReviewSettingsSchema),
     set: oc
       .input(
-        settingsScopeInput.extend({
+        approvalWriteInput.extend({
           mode: ApprovalModeSchema.optional(),
           enabled: z.boolean().optional(),
           skipApprovals: z.boolean().optional(),

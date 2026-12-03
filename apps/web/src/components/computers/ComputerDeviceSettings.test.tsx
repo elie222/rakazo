@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
-import type { RakazoDesktop } from "@rakazo/contracts";
-import { flush } from "@rakazo/core/test-async";
+import type { RakazoDesktop, UserDeviceList } from "@rakazo/contracts";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClient } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
@@ -19,7 +19,10 @@ vi.mock("@lingui/react/macro", () => ({
   }),
   Trans: ({ children }: { children: ReactNode }) => children,
 }));
+const toastError = vi.hoisted(() => vi.fn());
 vi.mock("@rakazo/ui-web", () => ({
+  SectionHeading: ({ children }: { children?: ReactNode }) => <h3>{children}</h3>,
+  toast: { error: toastError },
   Button: ({
     variant: _variant,
     size: _size,
@@ -102,16 +105,31 @@ async function renderSettings() {
   await act(flush);
 }
 
-it("stays hidden without any computer", async () => {
-  vi.mocked(listUserDevices).mockResolvedValue([]);
+const listed = (
+  devices: UserDeviceList["devices"],
+  phones: UserDeviceList["phones"] = [],
+): UserDeviceList => ({ devices, phones });
+
+it("tells how to add a computer when there is none", async () => {
+  vi.mocked(listUserDevices).mockResolvedValue(listed([]));
   await renderSettings();
-  expect(host.innerHTML).toBe("");
+  expect(host.textContent).toContain("Sign in to the desktop app");
+});
+
+it("waits for the device list before saying there is none", async () => {
+  const list = deferred<Awaited<ReturnType<typeof listUserDevices>>>();
+  vi.mocked(listUserDevices).mockReturnValue(list.promise);
+  await renderSettings();
+  expect(host.textContent).not.toContain("Sign in to the desktop app");
+  await act(async () => list.resolve(listed([])));
+  await act(flush);
+  expect(host.textContent).toContain("Sign in to the desktop app");
 });
 
 it("says the devices could not be read and reads them again on Retry", async () => {
   vi.mocked(listUserDevices)
     .mockRejectedValueOnce(new Error("offline"))
-    .mockResolvedValueOnce([laptop]);
+    .mockResolvedValueOnce(listed([laptop]));
   await renderSettings();
   await vi.waitFor(() => expect(host.textContent).toContain("Could not load"));
 
@@ -124,7 +142,9 @@ it("says the devices could not be read and reads them again on Retry", async () 
 });
 
 it("lists computers with their status and removes one", async () => {
-  vi.mocked(listUserDevices).mockResolvedValueOnce([laptop, desk]).mockResolvedValueOnce([laptop]);
+  vi.mocked(listUserDevices)
+    .mockResolvedValueOnce(listed([laptop, desk]))
+    .mockResolvedValueOnce(listed([laptop]));
   vi.mocked(removeUserDevice).mockResolvedValue();
   await renderSettings();
   expect(host.textContent).toContain("LaptopConnected");
@@ -138,8 +158,25 @@ it("lists computers with their status and removes one", async () => {
   expect(host.textContent).not.toContain("Desk PC");
 });
 
+it("lists a paired phone beside the computers and removes it", async () => {
+  vi.mocked(listUserDevices)
+    .mockResolvedValueOnce(listed([], [{ deviceId: "p1", name: "Pixel 9" }]))
+    .mockResolvedValueOnce(listed([]));
+  vi.mocked(removeUserDevice).mockResolvedValue();
+  await renderSettings();
+  expect(host.textContent).toContain("Pixel 9Phone");
+  expect(host.textContent).not.toContain("Sign in to the desktop app");
+
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[aria-label="Remove Pixel 9"]')?.click(),
+  );
+  expect(removeUserDevice).toHaveBeenCalledWith("p1");
+  await act(flush);
+  expect(host.textContent).not.toContain("Pixel 9");
+});
+
 it("turns this computer on and off through the desktop app only", async () => {
-  vi.mocked(listUserDevices).mockResolvedValue([]);
+  vi.mocked(listUserDevices).mockResolvedValue(listed([]));
   const state = { deviceId: null, name: "Laptop", allowed: false };
   const device = {
     state: vi.fn(async () => state),
@@ -154,7 +191,7 @@ it("turns this computer on and off through the desktop app only", async () => {
   expect(host.textContent).toContain("Let bots use this computer");
   expect(toggle.checked).toBe(false);
 
-  vi.mocked(listUserDevices).mockResolvedValue([laptop]);
+  vi.mocked(listUserDevices).mockResolvedValue(listed([laptop]));
   await act(async () => toggle.click());
   expect(device.setAllowed).toHaveBeenCalledWith(true);
   expect(toggle.checked).toBe(true);
@@ -162,26 +199,26 @@ it("turns this computer on and off through the desktop app only", async () => {
 });
 
 it("reports a failed removal", async () => {
-  vi.mocked(listUserDevices).mockResolvedValue([laptop]);
-  vi.mocked(removeUserDevice).mockRejectedValue(new Error("offline"));
+  vi.mocked(listUserDevices).mockResolvedValue(listed([laptop]));
+  vi.mocked(removeUserDevice).mockRejectedValue(new Error("Device is busy"));
   await renderSettings();
   await act(async () =>
     host.querySelector<HTMLButtonElement>('[aria-label="Remove Laptop"]')?.click(),
   );
-  expect(host.querySelector('[role="alert"]')?.textContent).toBe("Could not remove");
+  expect(toastError).toHaveBeenCalledWith("Device is busy");
   // The removal may still have happened, so the list is read again.
   await vi.waitFor(() => expect(vi.mocked(listUserDevices).mock.calls.length).toBeGreaterThan(1));
 });
 
 it("shows every connected computer as connected", async () => {
-  vi.mocked(listUserDevices).mockResolvedValue([laptop, { ...desk, connected: true }]);
+  vi.mocked(listUserDevices).mockResolvedValue(listed([laptop, { ...desk, connected: true }]));
   await renderSettings();
   expect(host.textContent).toContain("LaptopConnected");
   expect(host.textContent).toContain("Desk PCConnected");
 });
 
 it("stays off and reports it when turning this computer on fails", async () => {
-  vi.mocked(listUserDevices).mockResolvedValue([]);
+  vi.mocked(listUserDevices).mockResolvedValue(listed([]));
   const device = {
     state: vi.fn(async () => ({ deviceId: null, name: "Laptop", allowed: false })),
     setAllowed: vi.fn(async () => {
@@ -194,11 +231,11 @@ it("stays off and reports it when turning this computer on fails", async () => {
   await act(async () => toggle.click());
   expect(device.setAllowed).toHaveBeenCalledWith(true);
   expect(toggle.checked).toBe(false);
-  expect(host.querySelector('[role="alert"]')?.textContent).toBe("Could not change");
+  expect(toastError).toHaveBeenCalledWith("Could not pair this computer");
 });
 
 it("turns this computer on and off for the app-managed local server", async () => {
-  vi.mocked(listUserDevices).mockResolvedValue([]);
+  vi.mocked(listUserDevices).mockResolvedValue(listed([]));
   const me = { canChooseHostComputer: true, computerHost: "docker" };
   vi.mocked(rpc.me).mockImplementation(async () => me as Awaited<ReturnType<typeof rpc.me>>);
   const computer = {
@@ -230,8 +267,8 @@ it("turns this computer on and off for the app-managed local server", async () =
   expect(toggle.checked).toBe(false);
 });
 
-it("stays hidden on a server that does not run bots on this computer", async () => {
-  vi.mocked(listUserDevices).mockResolvedValue([]);
+it("offers no switch on a server that does not run bots on this computer", async () => {
+  vi.mocked(listUserDevices).mockResolvedValue(listed([]));
   vi.mocked(rpc.me).mockResolvedValue({
     canChooseHostComputer: false,
     computerHost: null,
@@ -242,11 +279,11 @@ it("stays hidden on a server that does not run bots on this computer", async () 
     device: { state: async () => null },
   } as unknown as RakazoDesktop;
   await renderSettings();
-  expect(host.innerHTML).toBe("");
+  expect(host.textContent).toContain("Sign in to the desktop app");
 });
 
 it("keeps the local switch when a later profile read fails", async () => {
-  vi.mocked(listUserDevices).mockResolvedValue([]);
+  vi.mocked(listUserDevices).mockResolvedValue(listed([]));
   vi.mocked(rpc.me)
     .mockResolvedValueOnce({ canChooseHostComputer: true, computerHost: "this-mac" } as Awaited<
       ReturnType<typeof rpc.me>
@@ -272,12 +309,12 @@ it("keeps the local switch when a later profile read fails", async () => {
   await act(flush);
   const toggle = host.querySelector<HTMLInputElement>('[data-testid="this-computer-toggle"]');
   expect(toggle?.checked).toBe(true);
-  expect(host.querySelector('[role="alert"]')?.textContent).toBe("Could not change");
+  expect(toastError).toHaveBeenCalledWith("Local server is unavailable");
 });
 
 it("explains that plain HTTP does not pair this computer", async () => {
   pointDocumentAt("http://192.168.1.20:5173/");
-  vi.mocked(listUserDevices).mockResolvedValue([]);
+  vi.mocked(listUserDevices).mockResolvedValue(listed([]));
   const setAllowed = vi.fn();
   desktopWith({ state: async () => null, setAllowed });
   await renderSettings();
@@ -289,7 +326,7 @@ it("explains that plain HTTP does not pair this computer", async () => {
 
 it("explains plain HTTP next to another computer without a switch", async () => {
   pointDocumentAt("http://192.168.1.20:5173/");
-  vi.mocked(listUserDevices).mockResolvedValue([laptop]);
+  vi.mocked(listUserDevices).mockResolvedValue(listed([laptop]));
   const setAllowed = vi.fn();
   desktopWith({ state: async () => null, setAllowed });
   await renderSettings();
@@ -299,18 +336,20 @@ it("explains plain HTTP next to another computer without a switch", async () => 
   expect(setAllowed).not.toHaveBeenCalled();
 });
 
-it("stays hidden in a browser on plain HTTP", async () => {
+it("offers no pairing note in a browser on plain HTTP", async () => {
   pointDocumentAt("http://192.168.1.20:5173/");
-  vi.mocked(listUserDevices).mockResolvedValue([]);
+  vi.mocked(listUserDevices).mockResolvedValue(listed([]));
   await renderSettings();
-  expect(host.innerHTML).toBe("");
+  expect(host.textContent).toContain("Sign in to the desktop app");
 });
 
 it("marks only the server-selected connected computer as bound", async () => {
-  vi.mocked(listUserDevices).mockResolvedValue([
-    { ...laptop, bound: false },
-    { ...desk, connected: true, bound: true },
-  ]);
+  vi.mocked(listUserDevices).mockResolvedValue(
+    listed([
+      { ...laptop, bound: false },
+      { ...desk, connected: true, bound: true },
+    ]),
+  );
   await renderSettings();
   expect(host.textContent).toContain("LaptopConnected");
   expect(host.textContent).toContain("Desk PCBound to bots");
@@ -318,7 +357,7 @@ it("marks only the server-selected connected computer as bound", async () => {
 });
 
 it("never marks an offline computer as bound", async () => {
-  vi.mocked(listUserDevices).mockResolvedValue([{ ...desk, bound: true }]);
+  vi.mocked(listUserDevices).mockResolvedValue(listed([{ ...desk, bound: true }]));
   await renderSettings();
   expect(host.textContent).toContain("Desk PCOffline");
   expect(host.textContent).not.toContain("Bound to bots");

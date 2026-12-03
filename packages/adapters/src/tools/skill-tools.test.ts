@@ -15,7 +15,7 @@ import {
 
 type Scope = {
   organization?: unknown;
-  organizationId?: null;
+  organizationId?: string | null;
   allSpaces?: boolean;
   availableIn?: { some: { spaceId: string } };
   spaceId?: string;
@@ -28,6 +28,7 @@ type Scope = {
 function inScope(row: Record<string, unknown>, where: Scope): boolean {
   if (where.organization) return Boolean(row.organizationId);
   if (where.organizationId === null && row.organizationId) return false;
+  if (where.organizationId && row.organizationId !== where.organizationId) return false;
   if (where.availableIn && !Array.isArray(row.availableIn)) return false;
   if (where.allSpaces && !row.allSpaces) return false;
   if (where.userId && row.userId !== where.userId) return false;
@@ -48,6 +49,7 @@ function makePrisma(
 ) {
   const store = [...rows];
   const client = {
+    space: { findFirst: vi.fn(async () => ({ organizationId: "org-1" })) },
     agentSkill: {
       findMany: vi.fn(async ({ where }: { where?: Scope } = {}) =>
         store.filter((row) => !where || inScope(row, where)).map((row) => ({ ...row })),

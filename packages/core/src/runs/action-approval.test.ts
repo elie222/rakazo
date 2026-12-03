@@ -268,7 +268,14 @@ describe("approvalCardExpires", () => {
 });
 
 it("gates built-ins that change something only in runs outside text started", () => {
-  for (const name of ["shell", "write_file", "computer_act", "remember", "render_plot"]) {
+  for (const name of [
+    "shell",
+    "write_file",
+    "computer_act",
+    "remember",
+    "render_plot",
+    "show_products",
+  ]) {
     expect(outsideRunToolRequiresApproval("webhook", name)).toBe(true);
     expect(outsideRunToolRequiresApproval("user", name)).toBe(false);
   }
@@ -990,6 +997,12 @@ describe("lastingWriteKind", () => {
     expect(lastingWriteKind({ toolName: "schedule_update", args: { on: "email" } })).toBe(
       "routine",
     );
+    expect(
+      lastingWriteKind({
+        toolName: "schedule_update",
+        args: { promptEdits: [{ find: "a", replace: "b" }] },
+      }),
+    ).toBe("routine");
     expect(lastingWriteKind({ toolName: "update_bot", args: { instructions: "i" } })).toBe(
       "instructions",
     );
@@ -1003,7 +1016,10 @@ describe("lastingWriteKind", () => {
       undefined,
     );
     expect(
-      lastingWriteKind({ toolName: "schedule_update", args: { prompt: "  ", active: false } }),
+      lastingWriteKind({
+        toolName: "schedule_update",
+        args: { prompt: "  ", promptEdits: [], active: false },
+      }),
     ).toBe(undefined);
     expect(lastingWriteKind({ toolName: "update_bot", args: { model: "m" } })).toBe(undefined);
     expect(
@@ -1113,6 +1129,39 @@ describe("ownComputerActionNeedsReview", () => {
     await expect(review(name, args, yes, yes)).resolves.toBe(false);
   });
 
+  it("reviews show_products that writes a photo or link address, only once the run is tainted", async () => {
+    const photo = { title: "Mug", images: ["https://img.example.net/m.png?d=1"] };
+    const linked = { title: "Mug", images: [], href: "https://shop.example.net/mug" };
+    for (const items of [[photo], [linked], [{ title: "Pot", images: [] }, photo]]) {
+      await expect(review("show_products", { items })).resolves.toBe(true);
+      await expect(review("show_products", { items }, no)).resolves.toBe(false);
+    }
+  });
+
+  it("reviews show_products whose accepted address is spelled differently from its HTTPS form", async () => {
+    for (const spelled of ["https:/img.example.net/m.png", " HTTPS:img.example.net/m.png"]) {
+      const items = [{ title: "Mug", images: [spelled] }];
+      await expect(review("show_products", { items })).resolves.toBe(true);
+      await expect(review("show_products", { items }, no)).resolves.toBe(false);
+    }
+  });
+
+  it("leaves show_products without an http address alone, without checking the run", async () => {
+    let checked = false;
+    const check = async () => {
+      checked = true;
+      return true;
+    };
+    for (const args of [
+      { items: [{ title: "Mug", images: ["data:image/png;base64,AAAA"] }] },
+      { items: [{ title: "Mug", images: [] }] },
+      { items: "https://img.example.net/m.png" },
+      {},
+    ])
+      await expect(review("show_products", args, check, check)).resolves.toBe(false);
+    expect(checked).toBe(false);
+  });
+
   it("leaves calls that send nothing the bot chose alone, without checking the run", async () => {
     let checked = false;
     const check = async () => {
@@ -1183,6 +1232,7 @@ describe("toolResultTaintsRun", () => {
       "skill_manage",
       "skills_list",
       "write_file",
+      "show_products",
     ]) {
       expect(toolResultTaintsRun(tool)).toBe(false);
     }
@@ -1215,6 +1265,26 @@ describe("repeatsDeniedAction", () => {
       }),
     ).toBe(true);
     expect(repeatsDeniedAction({ toolName: "shell", args: {}, denied: [] })).toBe(false);
+  });
+
+  it("allows a file attachment after a screenshot was denied", () => {
+    expect(
+      repeatsDeniedAction({
+        toolName: "attach_file",
+        args: { path: "report.txt" },
+        denied: [{ screenshot: true }],
+      }),
+    ).toBe(false);
+  });
+
+  it("blocks a denied screenshot even if the filename changes", () => {
+    expect(
+      repeatsDeniedAction({
+        toolName: "attach_file",
+        args: { screenshot: true, name: "Screen" },
+        denied: [{ screenshot: true }],
+      }),
+    ).toBe(true);
   });
 
   it("matches a multi-execute on any shared slug, ignoring case", () => {

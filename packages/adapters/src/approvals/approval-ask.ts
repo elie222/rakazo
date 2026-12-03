@@ -339,6 +339,9 @@ function describeApprovalAction(
     const name = args.name ? String(args.name) : "Untitled";
     return `Create space “${name}”`;
   }
+  if (toolName === "attach_file" && args.screenshot === true) {
+    return "sharing a screenshot of the bot's full display in this chat";
+  }
   const target = webFetchSite(toolName, args) ?? pickScopeLabel(args);
   const action = readableToolName(redactSecrets(toolName, secrets));
   return target ? `${action} → ${target}` : action;
@@ -412,7 +415,11 @@ function formatApprovalDetail(
     argumentLines(
       redactLeaves(values, secrets) as Record<string, unknown>,
       secrets,
-      SITE_SENDING_TOOLS.has(toolName) ? ["url", "method", "body"] : undefined,
+      toolName === "attach_file" && args.screenshot === true
+        ? ["name", "description"]
+        : SITE_SENDING_TOOLS.has(toolName)
+          ? ["url", "method", "body"]
+          : undefined,
     );
   const items = batch ? args[batch.items] : undefined;
   if (batch && Array.isArray(items)) {

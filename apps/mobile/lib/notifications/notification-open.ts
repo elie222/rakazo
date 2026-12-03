@@ -127,3 +127,25 @@ export function threadRouteSpaceOnFocus(input: ThreadRouteFocus): ThreadRouteFoc
     switchFailed: false,
   };
 }
+
+export type OpenedNotificationThread = { botId?: string; groupId?: string };
+const openedThreadListeners = new Set<(target: OpenedNotificationThread) => void>();
+
+/** Subscribes to notification taps that open or revisit a chat thread. */
+export function onNotificationThreadOpened(
+  listener: (target: OpenedNotificationThread) => void,
+): () => void {
+  openedThreadListeners.add(listener);
+  return () => {
+    openedThreadListeners.delete(listener);
+  };
+}
+
+/** Notifies mounted thread views that a notification tap opened or revisited `target`. */
+export function notifyNotificationThreadOpened(target: NotificationRoute): void {
+  const opened: OpenedNotificationThread =
+    target.pathname === "/group-thread"
+      ? { groupId: target.params.groupId }
+      : { botId: target.params.botId };
+  for (const listener of openedThreadListeners) listener(opened);
+}

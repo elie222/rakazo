@@ -48,7 +48,11 @@ export function useThreadTranscript(messages: MobileMessage[] | undefined, inGro
           const blocks = applyLocalChoiceDismissals(message.blocks, dismissed);
           return blocks === message.blocks ? message : { ...message, blocks: [...blocks] };
         })
-        .filter((message) => hasVisibleMessagePresentation(message.blocks)),
+        // A reply made only of quotes has no blocks of its own to show.
+        .filter(
+          (message) =>
+            hasVisibleMessagePresentation(message.blocks) || Boolean(message.replyQuotes?.length),
+        ),
     );
     return {
       ...projectMessageReactions(mentionView.visibleMessages),

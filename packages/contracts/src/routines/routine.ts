@@ -83,6 +83,11 @@ export const RoutineSchema = z.object({
    */
   editable: z.boolean().optional(),
   /**
+   * Whether the viewer created the routine's bot and may enable its creator-only inbound triggers
+   * (webhook, GitHub, email) when copying or editing routines. Absent from older servers.
+   */
+  canUseInboundTriggers: z.boolean().optional(),
+  /**
    * Whose accounts and approval rules its runs use: that member's display name and whether it is
    * the viewer, never an id. Null when that member is no longer in the Space; absent on older servers.
    */
