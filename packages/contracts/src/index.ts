@@ -11,6 +11,7 @@ export * from "./account/signup-attribution.js";
 export * from "./account/space-availability.js";
 export * from "./artifacts/artifacts.js";
 export * from "./artifacts/board.js";
+export * from "./artifacts/board-lanes.js";
 export * from "./artifacts/calendar.js";
 export * from "./artifacts/collections.js";
 export * from "./artifacts/image-markup.js";
