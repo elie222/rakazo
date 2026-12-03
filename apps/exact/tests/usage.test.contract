@@ -88,3 +88,16 @@ test "Changing dates keeps an available model filter"
   clock data
   clock settle
   expect tree has "usage-clear"
+
+test "A failed media catalog leaves unmatched names unavailable"
+  answer fetch "https://rakazo.test/rpc/models/media" with 500 {"json":{"message":"Unavailable"}}
+  answer fetch "https://rakazo.test/rpc/usage/breakdown" with 200 {"json":{"range":"30d","totals":{"runs":1,"totalTokens":0,"costUsd":1},"bots":[],"modelOptions":[{"provider":"media","model":"image-1"}],"models":[{"provider":"media","model":"image-1","modelCalls":1,"inputTokens":0,"cachedTokens":0,"outputTokens":0,"costUsd":1}],"routines":[],"overTimeUnit":"day","overTime":[]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/usage"
+  clock data
+  clock settle
+  expect text "usage-model-row-label" == "Model name unavailable"

@@ -27,7 +27,7 @@ export const usageSources: Pick<Sources, "usageNames" | "usageReport"> = {
     const names = usageModelLabels(
       options,
       usageModelCatalog(chat, media),
-      chat ? "Unlisted model" : "Model name unavailable",
+      chat && media ? "Unlisted model" : "Model name unavailable",
     );
     return {
       request,
