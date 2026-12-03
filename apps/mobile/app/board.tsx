@@ -1,9 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Ticket, TicketStatus } from "@rakazo/contracts";
+import { useIsFocused } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Alert, StyleSheet, Text, View } from "react-native";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { LoadFailure } from "../components/ui/load-failure";
+import { useSpaceChanges } from "../lib/api/roster-signals";
 import { errorText } from "../lib/api/user-error";
 import { boardSections } from "../lib/board/board";
 import { BoardList } from "../lib/board/board-list";
@@ -22,6 +24,7 @@ export default function BoardScreen() {
   const [refreshingEmpty, setRefreshingEmpty] = useState(false);
   const listRead = rpcQuery("tickets/list", {});
   const list = useScreenQuery(listRead);
+  useSpaceChanges("board", () => list.refetch({ cancelRefetch: false }), useIsFocused());
   const move = useSave({
     save: async (change: { ticket: Ticket; status: TicketStatus }, send) => {
       const updated = await send("tickets/move", { id: change.ticket.id, status: change.status });
