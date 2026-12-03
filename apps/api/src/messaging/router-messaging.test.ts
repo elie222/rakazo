@@ -197,6 +197,7 @@ function messagingDeps(
     },
     bot: {
       findMany: vi.fn(async () => [
+        { id: "bot-1", name: "Research", spaceId: "space-1", space: { name: "Personal" } },
         { id: "bot-2", name: "Planning", spaceId: "space-2", space: { name: "Work" } },
       ]),
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({
@@ -401,7 +402,6 @@ describe("messaging.status", () => {
           userId: actor.userId,
           archivedAt: null,
           space: { memberships: { some: { userId: actor.userId } } },
-          id: { notIn: ["bot-1"] },
         },
       }),
     );

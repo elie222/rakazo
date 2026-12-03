@@ -41,6 +41,8 @@ export const MessagingStatusSchema = z.object({
   linkableBots: z
     .array(z.object({ id: Id, name: z.string(), spaceId: Id, spaceName: z.string() }))
     .optional(),
+  /** A workspace can be connected using a bot owned by this person in the current Space. */
+  hasWorkspaceBot: z.boolean().optional(),
 });
 export type MessagingStatus = z.infer<typeof MessagingStatusSchema>;
 

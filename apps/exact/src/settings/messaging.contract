@@ -38,6 +38,7 @@ shape MessagingOverview
   loaded: bool
   bots: MessagingBot[]
   linkedBots: string[]
+  hasWorkspaceBot: bool
   apps: MessagingApp[]
   requests: MessagingRequest[]
   groups: MessagingItem[]
@@ -185,7 +186,7 @@ component MessagingPane
           SettingsSection(title=app.name)
             for installedApp, i in app.installations key=installedApp.id
               SettingsRow(label=installedApp.label, first=(i == 0))
-                if app.workspaceDms
+                if app.workspaceDms and not overview.linkedBots.includes(installedApp.botId)
                   SettingsButton(label="Link DMs", kind="secondary", enabled=(not busy),
                     press=linkWorkspace(installedApp.id, app.name, app.address, installedApp.botId),
                     testId=`messaging-link-dms-${installedApp.id}`)
@@ -200,8 +201,12 @@ component MessagingPane
                   press=askRemove("unlink", identity.id, "Unlink messaging account?"), testId=`messaging-unlink-${identity.id}`)
             if app.installable
               SettingsRow(label="Workspace", first=(app.installations.length == 0 and app.identities.length == 0))
-                SettingsButton(label=(app.installations.length > 0 ? "Add workspace" : "Connect"), kind="secondary",
-                  enabled=(not busy), press=install, testId=`messaging-install-${app.id}`)
+                if overview.hasWorkspaceBot
+                  SettingsButton(label=(app.installations.length > 0 ? "Add workspace" : "Connect"), kind="secondary",
+                    enabled=(not busy), press=install, testId=`messaging-install-${app.id}`)
+                else
+                  text "Create a bot in this Space first." color="muted-foreground" font="-exact-footnote"
+                    testId=`messaging-install-needs-bot-${app.id}`
             if app.linkable and (app.identities.length == 0 or app.installations.length > 0)
               SettingsRow(label="Personal account", first=(not app.installable and app.installations.length == 0 and app.identities.length == 0))
                 SettingsButton(label="Link", kind="secondary", enabled=(not busy and linkBots(overview.bots, (app.workspaceOnly ? spaceId : "")).length > 0),

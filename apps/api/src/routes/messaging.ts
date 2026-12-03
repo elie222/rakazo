@@ -63,24 +63,16 @@ export function messagingRoutes(ctx: RouterContext) {
             orderBy: { createdAt: "asc" },
           }),
         );
-        const linkableBots = input?.includeLinkableBots
-          ? await runAsSystem("list a person's bots eligible for messaging links", async () => {
-              const bots = await deps.prisma.bot.findMany({
-                where: {
-                  ...ownedMessagingBots(userId),
-                  id: { notIn: identities.map((identity) => identity.botId) },
-                },
+        const bots = input?.includeLinkableBots
+          ? await runAsSystem("list a person's bots available to messaging", () =>
+              deps.prisma.bot.findMany({
+                where: ownedMessagingBots(userId),
                 select: { id: true, name: true, spaceId: true, space: { select: { name: true } } },
                 orderBy: [{ name: "asc" }, { id: "asc" }],
-              });
-              return bots.map(({ id, name, spaceId, space }) => ({
-                id,
-                name,
-                spaceId,
-                spaceName: space.name,
-              }));
-            })
+              }),
+            )
           : undefined;
+        const linked = new Set(identities.map((identity) => identity.botId));
         return {
           enabled: deps.messaging?.enabled ?? false,
           providers: deps.messaging?.providers ?? [],
@@ -92,7 +84,17 @@ export function messagingRoutes(ctx: RouterContext) {
           identities: await Promise.all(
             identities.map((identity) => messagingIdentityDto(deps.prisma, identity)),
           ),
-          ...(linkableBots && { linkableBots }),
+          ...(bots && {
+            linkableBots: bots
+              .filter(({ id }) => !linked.has(id))
+              .map(({ id, name, spaceId, space }) => ({
+                id,
+                name,
+                spaceId,
+                spaceName: space.name,
+              })),
+            hasWorkspaceBot: bots.some(({ spaceId }) => spaceId === context.actor.spaceId),
+          }),
         };
       }),
       link: {

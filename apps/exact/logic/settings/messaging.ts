@@ -61,6 +61,7 @@ export const messagingSources: Pick<
       loaded: true,
       bots: optionsForLink,
       linkedBots: [...claimedBots],
+      hasWorkspaceBot: status.hasWorkspaceBot ?? bots.some((bot) => bot.spaceId === spaceId),
       apps: apps.map((provider) => {
         const installations = saved.installations.filter((row) => row.provider === provider);
         const workspaceOnly =
