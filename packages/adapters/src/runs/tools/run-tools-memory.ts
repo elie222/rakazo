@@ -129,8 +129,16 @@ export const memoryTools: ToolHandlers = {
       const path = existing?.path ?? MEMORY_INDEX_PATH;
       const edit = editMemory(existing?.content ?? "", operations);
       if ("error" in edit) return call.finish(edit);
-      const { content } = edit;
-      if (content === (existing?.content ?? "")) return call.finish({ ok: true });
+      const { content, alreadySaved } = edit;
+      // Without this, a model reads the unchanged add as a new copy and deletes the original.
+      const result = alreadySaved
+        ? {
+            ok: true,
+            alreadySaved,
+            note: "Memory already had these entries, so they were not added again. Keep the existing entries.",
+          }
+        : { ok: true };
+      if (content === (existing?.content ?? "")) return call.finish(result);
       try {
         await deps.memory.commit(
           {
@@ -143,7 +151,7 @@ export const memoryTools: ToolHandlers = {
           },
           context,
         );
-        return call.finish({ ok: true });
+        return call.finish(result);
       } catch (error) {
         if (!(error instanceof MemoryRevisionConflictError) || attempt >= 3) throw error;
       }
