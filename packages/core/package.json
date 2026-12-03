@@ -35,6 +35,16 @@
       "development": "./src/runs/action-approval.ts",
       "default": "./src/runs/action-approval.ts"
     },
+    "./agent-import-document": {
+      "types": "./src/agent-import/document.ts",
+      "development": "./src/agent-import/document.ts",
+      "default": "./src/agent-import/document.ts"
+    },
+    "./agent-import-selection": {
+      "types": "./src/agent-import/selection.ts",
+      "development": "./src/agent-import/selection.ts",
+      "default": "./src/agent-import/selection.ts"
+    },
     "./usage-model-labels": {
       "types": "./src/billing/usage-model-labels.ts",
       "development": "./src/billing/usage-model-labels.ts",
