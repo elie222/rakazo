@@ -41,6 +41,7 @@
     "../../../packages/core/src/locale/device-timezone.ts",
     "../../../packages/core/src/account/password-policy.ts",
     "../../../packages/contracts/src/labs.ts",
+    "../../../packages/core/src/integrations/vault.ts",
     "../../../packages/contracts/src/index.ts"
   ]
 }
