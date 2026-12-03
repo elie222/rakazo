@@ -332,6 +332,15 @@ export async function botChatMutedFor(
   return mutedFor({ reads: read ? [read] : [] }, bot);
 }
 
+/** The bot with `notifyOnFinish` as this person has it: on unless they muted its chat. */
+export async function botAsSeenBy<Bot extends { notifyOnFinish: boolean }>(
+  prisma: PrismaClient,
+  input: { botId: string; userId: string },
+  bot: Bot,
+): Promise<Bot> {
+  return { ...bot, notifyOnFinish: !(await botChatMutedFor(prisma, input, bot)) };
+}
+
 /**
  * A bot's `notifyOnFinish` as API callers and agents still set it: the caller's own mute of the
  * bot's chat. Saving the value already in effect records no choice, so a bot whose own switch is

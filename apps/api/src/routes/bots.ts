@@ -53,7 +53,7 @@ import {
 import { ClientError, displayName } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
-  botChatMutedFor,
+  botAsSeenBy,
   botModelCredentialAfter,
   botProfileLabelsChanged,
   commitBotUpdate,
@@ -479,14 +479,14 @@ export function botsRoutes(ctx: RouterContext) {
                 })
                 .then((user) => input.avatarSet !== resolveBotAvatarSet(user.botAvatarSet));
         // Notifications are each member's own, so compare with the caller's own mute.
-        const notifyBefore =
+        const before =
           input.notifyOnFinish === undefined
-            ? undefined
-            : !(await botChatMutedFor(
+            ? existing
+            : await botAsSeenBy(
                 deps.prisma,
                 { botId: input.botId, userId: context.actor.userId },
                 existing,
-              ));
+              );
         const data = {
           name: input.name,
           description: input.description,
@@ -553,19 +553,13 @@ export function botsRoutes(ctx: RouterContext) {
               );
             throw error;
           });
-        // Each member mutes a bot for themselves; this field is how settings and installed apps
-        // do it.
-        if (input.notifyOnFinish !== undefined) {
+        if (input.notifyOnFinish !== undefined)
           await setBotNotifyFor(
             deps.prisma,
             { botId: input.botId, spaceId: context.actor.spaceId, userId: context.actor.userId },
             input.notifyOnFinish,
           );
-        }
-        for (const setting of changedBotSettings(
-          notifyBefore === undefined ? existing : { ...existing, notifyOnFinish: notifyBefore },
-          input,
-        )) {
+        for (const setting of changedBotSettings(before, input)) {
           deps.analytics?.capture(context.actor.userId, { name: "bot_setting_changed", setting });
         }
         return repos.getBotView(context.actor, input.botId);

@@ -1,7 +1,7 @@
 import type { ConnectorCall, ConnectorTool } from "@rakazo/adapter-kit";
 import { BOT_INSTRUCTIONS_MAX_LENGTH, BotSecretAuth, OneTimeCodeTarget } from "@rakazo/contracts";
 import { approvalCardExpires, redactSecrets, textEditsGiven } from "@rakazo/core";
-import { botChatMutedFor, runLoginKind } from "@rakazo/db";
+import { botAsSeenBy, runLoginKind } from "@rakazo/db";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import type { TerminatingToolResult } from "../../approvals/approval-effect.js";
 import {
@@ -897,18 +897,10 @@ async function prepareOwnBotUpdate(
   });
   // Notifications are each member's own: compare with what the person whose run this is has.
   const notifyGiven = argumentGiven(given.notifyOnFinish) || argumentGiven(given.notify_on_finish);
-  const effective = current && {
-    ...current,
-    ...(notifyGiven
-      ? {
-          notifyOnFinish: !(await botChatMutedFor(
-            ctx.deps.prisma,
-            { botId: run.botId, userId: run.userId },
-            current,
-          )),
-        }
-      : {}),
-  };
+  const effective =
+    current && notifyGiven
+      ? await botAsSeenBy(ctx.deps.prisma, { botId: run.botId, userId: run.userId }, current)
+      : current;
   const args = effective
     ? dropUnchangedOwnBotArgs(
         given,
