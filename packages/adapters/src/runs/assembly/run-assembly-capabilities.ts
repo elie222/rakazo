@@ -196,8 +196,13 @@ export async function startTurnModel(
     defaults,
     scripted,
     registerRunSecrets,
-    (pinnedComputerModels?.main.connectionId ?? selected.connectionId)?.startsWith(
-      ORGANIZATION_MODEL_CONNECTION_PREFIX,
+    Boolean(
+      (!pinnedComputerModels &&
+        modelChoice.modelCredentialId &&
+        selected.connectionId === modelChoice.modelCredentialId) ||
+        (pinnedComputerModels?.main.connectionId ?? selected.connectionId)?.startsWith(
+          ORGANIZATION_MODEL_CONNECTION_PREFIX,
+        ),
     ),
   );
   const started = await startRunModel(

@@ -376,6 +376,7 @@ async function resolveModelKeyMaterial(
   registerSecrets?: (values: string[]) => void,
   {
     requireStoredSecret = false,
+    connectionId,
     operatorFunded = false,
     adminSettings,
   }: {
@@ -431,7 +432,11 @@ async function resolveModelKeyMaterial(
         if (modelCreditOfferings() || (await modelCreditBillingEnabled(deps)))
           throw new ModelConnectionGoneError("Connect that model provider again.");
         if (requireStoredSecret)
-          throw new ModelConnectionGoneError("Backup model credential is no longer available");
+          throw new ModelConnectionGoneError(
+            connectionId === credential.id
+              ? "Connect that model provider again."
+              : "Backup model credential is no longer available",
+          );
         if (credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID) {
           throw new UnavailableModelForAuthError(UNKNOWN_PROVIDER_MODEL);
         }

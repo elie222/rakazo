@@ -225,11 +225,19 @@ export function selectConfiguredModel(input: {
     (Boolean(main.credentialId || main.creditOfferingId || main.organizationConnectionId) ||
       runnable(main.provider, main.credential, main.modelId));
   const fallback = deploymentModelRole("main", input.defaults).primary;
-  const selected = useOverride
+  const selected: {
+    provider: string | undefined;
+    id: string | null;
+    credential: ModelCredential;
+    connectionId?: string;
+  } = useOverride
     ? {
         provider: bot!.modelProvider!,
         id: usableModelId(bot!.modelId),
         credential: overrideCredential,
+        ...(overrideCredential && bot!.modelCredentialId === overrideCredential.id
+          ? { connectionId: overrideCredential.id }
+          : {}),
       }
     : useMain
       ? {
