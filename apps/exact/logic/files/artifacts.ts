@@ -115,10 +115,20 @@ function cacheKey(artifactId: string, versionId: string): string {
   return `artifact-${artifactId}-${versionId}`;
 }
 
+async function forgetCopies(storage: Storage, prefix: string): Promise<void> {
+  try {
+    await forgetMadeFiles(storage, prefix);
+  } catch (error) {
+    rethrowBake(error);
+    console.warn("Could not clear an artifact's copies.", error);
+  }
+}
+
 async function showVersion(store: Store, storage: Storage, artifactId: string, versionId: string) {
   const key = cacheKey(artifactId, versionId);
   const kept = shownFiles.get(key);
   if (kept && (await storedFile(storage, kept.file))) return kept;
+  const reading = generation;
   const artifact = await rpc(
     store,
     "artifacts/getById",
@@ -162,6 +172,11 @@ async function showVersion(store: Store, storage: Storage, artifactId: string, v
           )
         : [],
   };
+  // A sign-out or a delete while the file was read or written: its copies are not kept.
+  if (reading !== generation) {
+    await forgetCopies(storage, key);
+    return { ...shown, file: "", frame: "" };
+  }
   if (file) shownFiles.set(key, shown);
   return shown;
 }
@@ -287,12 +302,7 @@ export const artifactSources: Pick<Sources, "artifactList" | "artifactShown" | "
       generation += 1;
       const prefix = cacheKey(artifactId, "");
       for (const key of shownFiles.keys()) if (key.startsWith(prefix)) shownFiles.delete(key);
-      try {
-        await forgetMadeFiles(storage, prefix);
-      } catch (error) {
-        rethrowBake(error);
-        console.warn("Could not clear a deleted artifact's copies.", error);
-      }
+      await forgetCopies(storage, prefix);
       if (listed) {
         listed = { ...listed, files: listed.files.filter((file) => file.id !== artifactId) };
       }
