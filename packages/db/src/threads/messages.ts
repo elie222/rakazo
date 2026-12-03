@@ -1,12 +1,25 @@
-import type { MessageAuthor, MessageBlock, ToolHistory } from "@rakazo/contracts";
+import type { MessageAuthor, MessageBlock, ReplyQuote, ToolHistory } from "@rakazo/contracts";
+import { ReplyQuotesSchema } from "@rakazo/contracts";
 import { splitToolHistory } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
+import { readJsonColumn } from "../database/json-column.js";
 import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
 } from "../database/transaction-retry.js";
 import { markThreadReadForAuthor, markThreadUnreadForMembers } from "./thread-reads.js";
+
+/** The passages a stored reply quotes, for showing it; none when the column is empty or unreadable. */
+export function storedReplyQuotes(message: { id: string; replyQuotes?: unknown }): ReplyQuote[] {
+  if (message.replyQuotes == null) return [];
+  return readJsonColumn(
+    ReplyQuotesSchema,
+    message.replyQuotes,
+    { table: "messages", column: "replyQuotes", id: message.id },
+    { fallback: [] },
+  );
+}
 
 /**
  * What a group turn reads of its thread: one channel's messages, or only the message that woke
@@ -27,6 +40,7 @@ const HISTORY_MESSAGE_SELECT_BASE = (botId: string) =>
     createdAt: true,
     replyToMessageId: true,
     replyQuote: true,
+    replyQuotes: true,
     replyTo: { select: { id: true, threadId: true, role: true, botId: true, blocks: true } },
     clientNonce: true,
     steeringMessages: { where: { botId, runId: null }, select: { id: true } },
@@ -150,7 +164,9 @@ export async function loadRunHistoryMessages(
     .sort((left, right) => right.seq - left.seq)
     // What a message replied to may be anyone's, so a routine reads no reply targets.
     .map((message) =>
-      routine ? { ...message, replyToMessageId: null, replyQuote: null, replyTo: null } : message,
+      routine
+        ? { ...message, replyToMessageId: null, replyQuote: null, replyQuotes: null, replyTo: null }
+        : message,
     );
   return includeToolHistory ? withOwnToolHistory(prisma, run, messages) : messages;
 }
@@ -324,6 +340,7 @@ export interface CreateThreadMessageInput {
   authorUserId?: string;
   replyToMessageId?: string;
   replyQuote?: string;
+  replyQuotes?: ReplyQuote[];
   runId?: string;
   clientNonce?: string;
   nativeCalendarSessionId?: string;
@@ -388,6 +405,7 @@ export async function createThreadMessageInTransaction(
       authorUserId: input.authorUserId,
       replyToMessageId: input.replyToMessageId,
       replyQuote: input.replyQuote,
+      ...(input.replyQuotes ? { replyQuotes: input.replyQuotes } : {}),
       runId: input.runId,
       clientNonce: input.clientNonce,
       nativeCalendarSessionId: input.nativeCalendarSessionId,

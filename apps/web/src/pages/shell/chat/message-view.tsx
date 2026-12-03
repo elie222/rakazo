@@ -12,6 +12,7 @@ import type {
 import { consecutiveImageRun } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
 import {
+  blocksWithoutQuoteComments,
   isPeerReceiptBlocks,
   isToolActivityBlock,
   messageAuthorName,
@@ -52,7 +53,7 @@ import { useOpenPage } from "../../../lib/pages/pages";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { ImportSetupCard } from "../bots/import-setup-card";
-import { ReplyLine } from "./chat-context";
+import { QuoteWells, ReplyLine } from "./chat-context";
 import { FALLBACK_BOT_COLOR, previewMessageText } from "./chat-shared";
 import type { GalleryImage } from "./image-gallery";
 import { MessageImageRow } from "./image-gallery";
@@ -172,16 +173,16 @@ export const MessageView = memo(function MessageView({
   const quoteMessageId = message.id.includes(":") ? undefined : message.id;
 
   // Only what is drawn names the mentioned bots; copy, quote, and speech keep the original text.
-  const blocks = useMemo(
-    () =>
-      mentions?.length
-        ? withBlockMentions(
-            message.blocks,
-            mentions.map((bot) => ({ id: bot.botId, name: bot.name })),
-          )
-        : message.blocks,
-    [message.blocks, mentions],
-  );
+  // A reply's quote comments show under their quotes, not again in its text.
+  const blocks = useMemo(() => {
+    const own = blocksWithoutQuoteComments(message.blocks, message.replyQuotes);
+    return mentions?.length
+      ? withBlockMentions(
+          own,
+          mentions.map((bot) => ({ id: bot.botId, name: bot.name })),
+        )
+      : own;
+  }, [message.blocks, message.replyQuotes, mentions]);
   const openPage = useOpenPage();
   const pageCards = pages?.length ? (
     <div className="mt-3 flex flex-col gap-3">
@@ -211,9 +212,38 @@ export const MessageView = memo(function MessageView({
   );
   const author = message.role === "user" ? otherAuthor(message.author, meId) : undefined;
   const speakerBot = message.botId ? peerBot?.(message.botId) : undefined;
+  const quoteWells = message.replyQuotes?.length ? (
+    <QuoteWells quotes={message.replyQuotes} own={!author} onJump={onJumpToMessage} />
+  ) : null;
+  const firstTextIndex = blocks.findIndex((block) => block.kind === "text");
+  const quotesOnly = Boolean(quoteWells) && firstTextIndex === -1;
   const speakerColorDef = useMemo(
     () => resolvePersonaColorDef(message.botId ?? "bot", speakerBot?.color),
     [message.botId, speakerBot?.color],
+  );
+  // Anchored below the speaker and reply line so the rail centers on the bubble itself.
+  // A message with text and attachments anchors it on its first text bubble.
+  const textAnchorIndex = firstTextIndex;
+  const canReadAloud =
+    textAnchorIndex !== -1 || message.blocks.some((block) => block.kind === "feedback_receipt");
+  const hoverAnchorIndex =
+    textAnchorIndex === -1 ? blocks.findIndex((block) => block.kind === "ask") : textAnchorIndex;
+  const peerReceipt = isPeerReceiptBlocks(message.blocks);
+  const hoverActions = peerReceipt ? null : (
+    <MessageHoverActions
+      message={message}
+      side={message.role === "user" ? "start" : "end"}
+      speakerName={speakerName ?? author?.name}
+      onReply={onReply}
+      onMarkUnread={onMarkUnread}
+      markedUnread={markedUnread}
+      onReact={onReact}
+      speech={
+        voiceReady && !isLive && canReadAloud && message.role !== "user"
+          ? { speaking, disabled: callHoldsSpeaker && !speaking, onSpeak: () => onSpeak(message) }
+          : undefined
+      }
+    />
   );
   const messageContext = (
     <>
@@ -239,6 +269,22 @@ export const MessageView = memo(function MessageView({
           {author.name}
         </div>
       ) : null}
+      {quotesOnly ? (
+        <div className="flex justify-end">
+          <div className="relative flex w-fit max-w-full justify-end [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap">
+            <div
+              data-testid="message-user-bubble"
+              className={cn(
+                "max-w-full rounded-2xl p-2 text-body-lg",
+                author ? "bg-muted text-foreground/90" : "bg-chat-user text-chat-user-foreground",
+              )}
+            >
+              {quoteWells}
+            </div>
+            {hoverActions}
+          </div>
+        </div>
+      ) : null}
       <ReplyLine
         target={artifactTarget}
         message={message}
@@ -256,32 +302,6 @@ export const MessageView = memo(function MessageView({
         onJump={onJumpToMessage}
       />
     </>
-  );
-  // Anchored below the speaker and reply line so the rail centers on the bubble itself.
-  // A message with text and attachments anchors it on its first text bubble.
-  const textAnchorIndex = message.blocks.findIndex((block) => block.kind === "text");
-  const canReadAloud =
-    textAnchorIndex !== -1 || message.blocks.some((block) => block.kind === "feedback_receipt");
-  const hoverAnchorIndex =
-    textAnchorIndex === -1
-      ? message.blocks.findIndex((block) => block.kind === "ask")
-      : textAnchorIndex;
-  const peerReceipt = isPeerReceiptBlocks(message.blocks);
-  const hoverActions = peerReceipt ? null : (
-    <MessageHoverActions
-      message={message}
-      side={message.role === "user" ? "start" : "end"}
-      speakerName={speakerName ?? author?.name}
-      onReply={onReply}
-      onMarkUnread={onMarkUnread}
-      markedUnread={markedUnread}
-      onReact={onReact}
-      speech={
-        voiceReady && !isLive && canReadAloud && message.role !== "user"
-          ? { speaking, disabled: callHoldsSpeaker && !speaking, onSpeak: () => onSpeak(message) }
-          : undefined
-      }
-    />
   );
   if (isNarration) {
     if (visibleNarrationBlocks.length === 0) return null;
@@ -653,6 +673,7 @@ export const MessageView = memo(function MessageView({
                   )}
                   dir="auto"
                 >
+                  {i === firstTextIndex ? quoteWells : null}
                   <LinkifiedText onOpenPage={openPage}>{block.text}</LinkifiedText>
                 </div>
                 {i === hoverAnchorIndex ? hoverActions : null}
@@ -746,7 +767,7 @@ export const MessageView = memo(function MessageView({
           }
           return null;
         })}
-        {hoverAnchorIndex === -1 ? hoverActions : null}
+        {hoverAnchorIndex === -1 && !quotesOnly ? hoverActions : null}
       </div>
       {pageCards}
     </>

@@ -291,9 +291,10 @@ export const Transcript = memo(function Transcript({
     () => separateAskAnswers(reactionView.visibleMessages),
     [reactionView.visibleMessages],
   );
-  const visibleReceipts = reactionView.visibleMessages.filter((message) =>
-    messageHasVisibleBlocks(message.blocks, showToolActivity),
-  );
+  // A reply made only of quotes has no blocks of its own to show.
+  const shown = (message: ThreadMessage) =>
+    messageHasVisibleBlocks(message.blocks, showToolActivity) || Boolean(message.replyQuotes);
+  const visibleReceipts = reactionView.visibleMessages.filter(shown);
   const exchanges = peerExchangeLines({ ...transcript, messages: visibleReceipts });
   const shownMessages = visibleReceipts.filter(
     (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
@@ -307,8 +308,7 @@ export const Transcript = memo(function Transcript({
   if (tailOnly && scrollRequest) setTailOnly(false);
   const showTail = tailOnly && !scrollRequest;
   const items = groupVoiceChats(reactionView.visibleMessages).filter(
-    (item) =>
-      item.kind === "voiceChat" || messageHasVisibleBlocks(item.message.blocks, showToolActivity),
+    (item) => item.kind === "voiceChat" || shown(item.message),
   );
   const shownItems = showTail ? items.slice(-FIRST_FRAME_ROWS) : items;
   const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);
