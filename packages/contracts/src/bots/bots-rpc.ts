@@ -233,6 +233,14 @@ export const botsRpc = {
       .output(z.object({ ok: z.literal(true), removed: z.boolean() })),
   },
   credentialProviders: credentialProvidersContract,
+  botAvatars: {
+    /** Whether the member's bots can make images. */
+    generation: oc.output(z.object({ available: z.boolean() })),
+    /** Starts a new bot that makes a matching picture for every bot in the space, in its chat. */
+    requestSet: oc.output(BotSchema),
+    /** Asks the bot in its chat for picture options of itself. */
+    requestOptions: oc.input(botId).output(z.object({ ok: z.literal(true) })),
+  },
   /** The vault this Space uses, for apps that predate it. The bot only checks access. */
   botSecrets: {
     list: oc.input(z.object({ botId: Id })).output(z.array(BotSecretMetadata)),
