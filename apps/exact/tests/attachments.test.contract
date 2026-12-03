@@ -154,13 +154,13 @@ test "a picked file is attached, can be removed, and is sent with the message" o
   tap "chat-b1"
   clock data
   tap "attach-button"
-  pick "attach" "fixtures/note.txt"
+  pick "attach" "../fixtures/note.txt"
   expect text "attached-name-0" == "note.txt"
   expect enabled "send"
   tap "detach-0"
   expect tree missing "attached-0"
   tap "attach-button"
-  pick "attach" "fixtures/note.txt"
+  pick "attach" "../fixtures/note.txt"
   answer fetch "https://rakazo.test/rpc/artifacts/create" with 200 {"json": {"id": "a9", "botId": "b1", "groupId": null, "runId": null, "name": "note.txt", "description": null, "mimeType": "text/plain", "size": 21, "version": 1, "createdAt": "2026-01-01T09:01:00.000Z"}}
   answer fetch "https://rakazo.test/rpc/threads/send" with 200 {"json": {"taskId": "k1", "runId": "r1", "seq": 3}}
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 9, "olderCursor": null, "run": null, "messages": [{"id": "m3", "threadId": "t1", "seq": 3, "role": "user", "createdAt": "2026-01-01T09:01:00.000Z", "blocks": [{"kind": "file", "artifactId": "a9", "mimeType": "text/plain", "name": "note.txt", "size": 21}]}]}}

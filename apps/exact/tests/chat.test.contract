@@ -230,7 +230,7 @@ test "a refused send keeps the draft and attachment" on web
   clock data
   type "composer" "Keep this message"
   tap "attach-button"
-  pick "attach" "fixtures/note.txt"
+  pick "attach" "../fixtures/note.txt"
   answer fetch "https://rakazo.test/rpc/artifacts/create" with 413 {"json": {"message": "The file could not be uploaded."}}
   tap "send"
   clock data
