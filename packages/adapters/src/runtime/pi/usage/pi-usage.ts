@@ -239,6 +239,11 @@ export function usageReportingFetch(
 ): typeof fetch {
   return async (input, init) => {
     const transport = fetchForRequest(fetcher, init);
+    reported.clear();
+    reportedValues.delete(reported);
+    reportedCosts.delete(reported);
+    reportedRequestIds.delete(reported);
+    cacheInclusivePrompts.delete(reported);
     rejectedRequests.delete(reported);
     sseObserved.delete(reported);
     dispatchedRequests.add(reported);
@@ -307,6 +312,12 @@ export function usageReportingFetch(
             dropping = true;
           }
           controller.enqueue(chunk);
+        },
+        async flush() {
+          const tail = decoder.decode();
+          if (tail) buffer += tail.replace(/\r\n?/g, "\n");
+          const frame = buffer.replace(/\n+$/, "");
+          if (!dropping && frame.length > 0 && frame.length <= 262144) await observe(frame);
         },
       }),
     );

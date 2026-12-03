@@ -1483,4 +1483,105 @@ describe("Pi usage accounting", () => {
       }),
     );
   });
+
+  it("clears prior attempt request id and usage state when usageReportingFetch retries", async () => {
+    const encoder = new TextEncoder();
+    let attempt = 0;
+    const fetcher = vi.fn(async () => {
+      attempt += 1;
+      if (attempt === 1) {
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(
+                encoder.encode(
+                  'data: {"usage":{"prompt_tokens":900,"completion_tokens":50,"total_tokens":950,"cost":0.99}}\n\n',
+                ),
+              );
+              controller.close();
+            },
+          }),
+          {
+            status: 200,
+            headers: {
+              "content-type": "text/event-stream",
+              "x-generation-id": "gen-failed-1",
+            },
+          },
+        );
+      }
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode('data: {"usage":{"prompt_tokens":120,"completion_tokens":30}}\n\n'),
+            );
+            controller.close();
+          },
+        }),
+        {
+          status: 200,
+          headers: {
+            "content-type": "text/event-stream",
+            "x-generation-id": "gen-retry-2",
+          },
+        },
+      );
+    }) as unknown as typeof fetch;
+
+    const reported: ReportedUsageFields = new Set();
+    const onRequestId = vi.fn();
+    const wrapped = usageReportingFetch(fetcher, reported, onRequestId);
+
+    const first = await wrapped("https://model.example.test/v1/chat/completions");
+    await first.text();
+    const second = await wrapped("https://model.example.test/v1/chat/completions");
+    await second.text();
+
+    const normalized = normalizePiUsage(
+      { input: 120, output: 30, cacheRead: 0, cacheWrite: 0, totalTokens: 150 },
+      model,
+      reported,
+    );
+    expect(onRequestId).toHaveBeenNthCalledWith(1, "gen-failed-1");
+    expect(onRequestId).toHaveBeenNthCalledWith(2, "gen-retry-2");
+    expect(normalized.providerRequestId).toBe("gen-retry-2");
+    expect(normalized.totalTokens).toBeNull();
+    expect(normalized.costSource).toBe("pi-catalog-estimate");
+  });
+
+  it("flushes a trailing SSE usage frame on EOF without a blank line", async () => {
+    const encoder = new TextEncoder();
+    const fetcher = vi.fn(async () => {
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                'data: {"id":"req-eof-1","usage":{"prompt_tokens":42,"completion_tokens":8,"total_tokens":50}}',
+              ),
+            );
+            controller.close();
+          },
+        }),
+        {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        },
+      );
+    }) as unknown as typeof fetch;
+
+    const reported: ReportedUsageFields = new Set();
+    const wrapped = usageReportingFetch(fetcher, reported);
+    const response = await wrapped("https://model.example.test/v1/chat/completions");
+    await response.text();
+
+    const normalized = normalizePiUsage(
+      { input: 42, output: 8, cacheRead: 0, cacheWrite: 0, totalTokens: 50 },
+      model,
+      reported,
+    );
+    expect(normalized.providerRequestId).toBe("req-eof-1");
+    expect(normalized.totalTokens).toBe(50);
+  });
 });
