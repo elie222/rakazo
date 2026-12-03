@@ -228,7 +228,8 @@ export function QuoteWells({
               data-testid="reply-quote"
               aria-label={t`Jump to quoted message: ${excerpt.slice(0, 120)}`}
               onClick={() => onJump?.(quote.messageId)}
-              className="block w-full truncate text-start text-body-sm opacity-80 hover:underline"
+              // The excerpt is not this reply's own text, so it cannot be quoted from here.
+              className="block w-full truncate text-start text-body-sm opacity-80 select-none hover:underline"
               dir="auto"
             >
               {excerpt}

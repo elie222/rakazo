@@ -509,6 +509,7 @@ export const MessageRow = memo(function MessageRow({
             {quotesOnly && message.replyQuotes ? (
               <QuoteLines
                 quotes={message.replyQuotes}
+                speaker={hideSenderLabel ? undefined : authorName}
                 onJump={actions.jump}
                 onLongPress={actionProps.onLongPress}
               />

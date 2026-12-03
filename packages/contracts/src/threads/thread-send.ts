@@ -2,7 +2,11 @@ import * as z from "zod";
 import { Id } from "../ids.js";
 import { NativeCalendarDeviceKey } from "../personal-calendar/personal-calendar.js";
 import { ATTACHMENT_COUNT_CEILING } from "./attachments.js";
-import { REPLY_QUOTE_MAX_LENGTH, THREAD_MESSAGE_TEXT_MAX_LENGTH } from "./thread.js";
+import {
+  messageTextFits,
+  REPLY_QUOTE_MAX_LENGTH,
+  THREAD_MESSAGE_TEXT_MAX_LENGTH,
+} from "./thread.js";
 import { MAX_REPLY_QUOTES, REPLY_QUOTE_COMMENT_MAX_LENGTH } from "./thread-message.js";
 
 export const threadTarget = z
@@ -80,6 +84,19 @@ export const threadSendInput = threadSendFields.superRefine((input, ctx) => {
       code: "custom",
       message: "replyQuotes replaces replyToMessageId and replyQuote",
       path: ["replyQuotes"],
+    });
+  }
+  // Comments are saved ahead of the text, so together they keep to the message limit.
+  if (
+    input.replyQuotes &&
+    !messageTextFits(
+      [...input.replyQuotes.map((quote) => quote.comment ?? ""), input.text ?? ""].join("\n\n"),
+    )
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      message: "The message and its quote comments are too long",
+      path: ["text"],
     });
   }
   if (input.replyQuote && !input.replyToMessageId) {

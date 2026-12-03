@@ -71,16 +71,19 @@ export function ReplyLine({
 /** A reply's picked quotes, each with the comment written on it. */
 export function QuoteLines({
   quotes,
+  speaker,
   onJump,
   onLongPress,
 }: {
   quotes: readonly ReplyQuote[];
+  /** Who sent a reply made only of quotes, which has no bubble to name them. */
+  speaker?: string;
   onJump?: (id: string) => void;
   /** Opens the message menu when the quotes are the whole message, since each line takes the touch. */
   onLongPress?: (event: GestureResponderEvent) => void;
 }) {
   const tokens = mobileTokens();
-  return quotes.map((quote, index) => (
+  const lines = quotes.map((quote, index) => (
     <View key={`${quote.messageId}:${index}`} style={{ marginBottom: 6, gap: 2 }}>
       <Pressable
         accessibilityRole="button"
@@ -109,4 +112,14 @@ export function QuoteLines({
       ) : null}
     </View>
   ));
+  return speaker ? (
+    <>
+      <Text style={{ color: tokens.mutedForeground, marginBottom: 4, ...typeScale.footnote }}>
+        {speaker}
+      </Text>
+      {lines}
+    </>
+  ) : (
+    lines
+  );
 }
