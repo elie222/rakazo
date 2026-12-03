@@ -20,6 +20,8 @@ shape Joined
 shape Redeemed
   error: string
   unverified: bool
+  // The emailed code was taken, so the address is confirmed whether or not the credit code was.
+  verified: bool
   added: string
 
 // Where a pasted link opens in the app, or why it opens nowhere.

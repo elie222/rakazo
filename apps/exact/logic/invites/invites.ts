@@ -124,7 +124,7 @@ export const inviteSources: Pick<
   // Redeeming needs a confirmed email address. Signing in with an emailed code confirms it, so a
   // code typed in comes first; the session it starts replaces this one, for the same account.
   redeemCode: async ([code, otp, email], store) => {
-    const none = { error: "", unverified: false, added: "" };
+    const none: Result<"redeemCode"> = { error: "", unverified: false, verified: false, added: "" };
     try {
       if (otp) {
         const answer = await auth<{ token?: string | null }>(store, "sign-in/email-otp", {
@@ -133,6 +133,7 @@ export const inviteSources: Pick<
         });
         const token = issuedToken(answer);
         if (token) store.set(KEPT.token, token);
+        none.verified = true;
       }
       const { creditCents } = await rpc(store, "billing/redeemCreditCode", { code: code.trim() });
       return {

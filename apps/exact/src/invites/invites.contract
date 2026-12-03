@@ -168,6 +168,8 @@ component RedeemScreen
       send codeSent = sendVerificationCode(email)
     else if verifying
       otp = ""
+      if match redeemed { case some(r) => r.verified, case none => false }
+        verifying = false
   action afterSend
     if sendError == ""
       verifying = true

@@ -135,6 +135,9 @@ component App
     name = v
   action editEmail(v: string)
     email = v
+    // A code asked for another address must not open the code step for this one.
+    if pending(codeRequested)
+      formEpoch = formEpoch + 1
   action editPassword(v: string)
     password = v
   action editCode(v: string)
