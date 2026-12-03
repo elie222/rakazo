@@ -1,6 +1,7 @@
 import { botEyeColor } from "@rakazo/ui-tokens";
 import type { AvatarEyes } from "./avatar-shape.js";
 import { contrastRatio } from "./bot-avatar-colors.js";
+import type { LogoAvatarActivity } from "./logo-avatar-activity.js";
 
 export const LOGO_AVATAR_VIEWBOX = "0 0 100 100";
 
@@ -132,3 +133,98 @@ export const LOGO_AVATAR_LIGHTING = {
   },
   handLight: { leftPeak: 0.15, rightPeak: 0.24, radius: "62%" },
 } as const;
+
+/** An SVG element as data, with SVG attribute names (`class`, `clip-path`), so any renderer can draw it. */
+export type LogoAvatarSvgNode = {
+  tag: string;
+  attrs: Record<string, string | number>;
+  children?: LogoAvatarSvgNode[];
+};
+
+const node = (
+  tag: string,
+  attrs: LogoAvatarSvgNode["attrs"],
+  children?: LogoAvatarSvgNode[],
+): LogoAvatarSvgNode => ({ tag, attrs, children });
+
+/**
+ * Small illustrative task cues (no live pointer/key telemetry) as a `<g>`; `id` keeps the clip
+ * paths unique per layer. Null for activities without a cue.
+ */
+export function logoAvatarTask(activity: LogoAvatarActivity, id: string): LogoAvatarSvgNode | null {
+  const g = (cls: string, ...children: LogoAvatarSvgNode[]) => node("g", { class: cls }, children);
+  const clip = (clipId: string, shape: LogoAvatarSvgNode) =>
+    node("defs", {}, [
+      node("clipPath", { id: `${clipId}-${id}`, clipPathUnits: "userSpaceOnUse" }, [
+        {
+          ...shape,
+          attrs: { class: "logo-avatar-safe-area", fill: "white", stroke: "none", ...shape.attrs },
+        },
+      ]),
+    ]);
+  const ink = (clipId: string, ...children: LogoAvatarSvgNode[]) =>
+    node("g", { class: "logo-avatar-task-ink", "clip-path": `url(#${clipId}-${id})` }, children);
+  const surface = (tag: string, attrs: LogoAvatarSvgNode["attrs"]) =>
+    node(tag, { class: "logo-avatar-task-surface", ...attrs });
+  if (activity === "reading")
+    return g(
+      "logo-avatar-task logo-avatar-book",
+      clip(
+        "book-pages",
+        node("path", { d: "M26 79Q37 75 47 80V91Q37 87 26 91ZM53 80Q63 75 74 79V91Q63 87 53 91Z" }),
+      ),
+      surface("path", { d: "M22 76Q36 71 50 77Q64 71 78 76V96Q64 91 50 97Q36 91 22 96Z" }),
+      node("path", { d: "M50 77V97" }),
+      ink(
+        "book-pages",
+        node("path", { d: "M28 84H43M57 84H72", opacity: 0.8 }),
+        node("path", {
+          class: "logo-avatar-page-cursor logo-avatar-action logo-avatar-task-detail",
+          d: "M27 81.5H36",
+        }),
+      ),
+    );
+  if (activity === "writing")
+    return g(
+      "logo-avatar-task logo-avatar-keyboard",
+      clip("keyboard-bed", node("rect", { x: 26, y: 78, width: 48, height: 16, rx: 1 })),
+      surface("rect", { x: 22, y: 75, width: 56, height: 22, rx: 3 }),
+      ink(
+        "keyboard-bed",
+        node("path", { class: "logo-avatar-key-left logo-avatar-action", d: "M29 82H35M40 82H46" }),
+        node("path", {
+          class: "logo-avatar-key-right logo-avatar-action",
+          d: "M54 82H60M65 82H71",
+        }),
+        node("path", { d: "M36 90H64", opacity: 0.85 }),
+      ),
+    );
+  if (activity === "computer")
+    return g(
+      "logo-avatar-task logo-avatar-monitor",
+      clip("screen-area", node("rect", { x: 25, y: 74.5, width: 50, height: 20, rx: 1 })),
+      surface("rect", { x: 22, y: 72, width: 56, height: 24, rx: 3 }),
+      node("path", { class: "logo-avatar-task-detail", d: "M47 96V98M39 98H61" }),
+      ink(
+        "screen-area",
+        node("rect", {
+          class: "logo-avatar-selection logo-avatar-action logo-avatar-task-detail",
+          x: 53,
+          y: 80,
+          width: 16,
+          height: 11,
+          rx: 1,
+        }),
+        node("g", { transform: "translate(31 75)" }, [
+          g(
+            "logo-avatar-pointer logo-avatar-action",
+            node("path", {
+              class: "logo-avatar-pointer-fill",
+              d: "M0 0V14L3.5 10.5L8 16L11 14L7 8.5L14 7Z",
+            }),
+          ),
+        ]),
+      ),
+    );
+  return null;
+}

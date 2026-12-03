@@ -1,14 +1,15 @@
 import { parseBotAvatarValue } from "@rakazo/contracts";
-import type { LogoAvatarActivity } from "@rakazo/core";
+import type { LogoAvatarActivity, LogoAvatarSvgNode } from "@rakazo/core";
 import {
   LOGO_AVATAR_BODY_Y,
   LOGO_AVATAR_EYES,
   LOGO_AVATAR_VIEWBOX,
   logoAvatarEyeInk,
+  logoAvatarTask,
   logoAvatarTraits,
 } from "@rakazo/core";
 import { botEyeColor, tokens } from "@rakazo/ui-tokens";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ElementType } from "react";
 import { memo, useId, useMemo } from "react";
 import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.js";
 import { useLogoAvatarLayers } from "./hooks/use-logo-avatar-layers.js";
@@ -167,98 +168,20 @@ export const LogoAvatar = memo(function LogoAvatar({
   );
 });
 
-/** Small illustrative task cues; these do not claim live pointer/key telemetry. */
+/** Small illustrative task cues; the drawing lives in core so other renderers share it. */
 function LogoAvatarTask({ activity, id }: { activity: LogoAvatarActivity; id: string }) {
-  if (activity === "reading")
-    return (
-      <g className="logo-avatar-task logo-avatar-book">
-        <defs>
-          <clipPath id={`book-pages-${id}`} clipPathUnits="userSpaceOnUse">
-            <path
-              className="logo-avatar-safe-area"
-              d="M26 79Q37 75 47 80V91Q37 87 26 91ZM53 80Q63 75 74 79V91Q63 87 53 91Z"
-              fill="white"
-              stroke="none"
-            />
-          </clipPath>
-        </defs>
-        <path
-          className="logo-avatar-task-surface"
-          d="M22 76Q36 71 50 77Q64 71 78 76V96Q64 91 50 97Q36 91 22 96Z"
-        />
-        <path d="M50 77V97" />
-        <g className="logo-avatar-task-ink" clipPath={`url(#book-pages-${id})`}>
-          <path d="M28 84H43M57 84H72" opacity="0.8" />
-          <path
-            className="logo-avatar-page-cursor logo-avatar-action logo-avatar-task-detail"
-            d="M27 81.5H36"
-          />
-        </g>
-      </g>
-    );
-  if (activity === "writing")
-    return (
-      <g className="logo-avatar-task logo-avatar-keyboard">
-        <defs>
-          <clipPath id={`keyboard-bed-${id}`} clipPathUnits="userSpaceOnUse">
-            <rect
-              className="logo-avatar-safe-area"
-              x="26"
-              y="78"
-              width="48"
-              height="16"
-              rx="1"
-              fill="white"
-              stroke="none"
-            />
-          </clipPath>
-        </defs>
-        <rect className="logo-avatar-task-surface" x="22" y="75" width="56" height="22" rx="3" />
-        <g className="logo-avatar-task-ink" clipPath={`url(#keyboard-bed-${id})`}>
-          <path className="logo-avatar-key-left logo-avatar-action" d="M29 82H35M40 82H46" />
-          <path className="logo-avatar-key-right logo-avatar-action" d="M54 82H60M65 82H71" />
-          <path d="M36 90H64" opacity="0.85" />
-        </g>
-      </g>
-    );
-  if (activity === "computer")
-    return (
-      <g className="logo-avatar-task logo-avatar-monitor">
-        <defs>
-          <clipPath id={`screen-area-${id}`} clipPathUnits="userSpaceOnUse">
-            <rect
-              className="logo-avatar-safe-area"
-              x="25"
-              y="74.5"
-              width="50"
-              height="20"
-              rx="1"
-              fill="white"
-              stroke="none"
-            />
-          </clipPath>
-        </defs>
-        <rect className="logo-avatar-task-surface" x="22" y="72" width="56" height="24" rx="3" />
-        <path className="logo-avatar-task-detail" d="M47 96V98M39 98H61" />
-        <g className="logo-avatar-task-ink" clipPath={`url(#screen-area-${id})`}>
-          <rect
-            className="logo-avatar-selection logo-avatar-action logo-avatar-task-detail"
-            x="53"
-            y="80"
-            width="16"
-            height="11"
-            rx="1"
-          />
-          <g transform="translate(31 75)">
-            <g className="logo-avatar-pointer logo-avatar-action">
-              <path
-                className="logo-avatar-pointer-fill"
-                d="M0 0V14L3.5 10.5L8 16L11 14L7 8.5L14 7Z"
-              />
-            </g>
-          </g>
-        </g>
-      </g>
-    );
-  return null;
+  const task = logoAvatarTask(activity, id);
+  return task && <SvgNode {...task} />;
+}
+
+function SvgNode({ tag, attrs, children }: LogoAvatarSvgNode) {
+  const Tag = tag as ElementType;
+  const { class: className, "clip-path": clipPath, ...rest } = attrs;
+  return (
+    <Tag className={className} clipPath={clipPath} {...rest}>
+      {children?.map((child, index) => (
+        <SvgNode key={index} {...child} />
+      ))}
+    </Tag>
+  );
 }

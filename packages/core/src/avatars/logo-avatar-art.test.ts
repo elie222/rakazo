@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { LOGO_BODY_PATH } from "./logo-avatar-art.js";
+import { LOGO_BODY_PATH, logoAvatarTask } from "./logo-avatar-art.js";
 
 type Point = [number, number];
 type Segment = [Point, Point, Point, Point];
@@ -54,4 +54,18 @@ it("keeps the body contour smooth through cubic joins and across its crown", () 
       expect(curvature).toBeGreaterThan(0);
       expect(curvature).toBeLessThan(0.08);
     }
+});
+
+it("draws a cue per tool activity, with clip ids scoped to the layer", () => {
+  for (const [activity, cls] of [
+    ["reading", "logo-avatar-book"],
+    ["writing", "logo-avatar-keyboard"],
+    ["computer", "logo-avatar-monitor"],
+  ] as const) {
+    const json = JSON.stringify(logoAvatarTask(activity, "a1"));
+    expect(json).toContain(cls);
+    expect(json).toMatch(/"id":"[a-z-]+-a1"/);
+    expect(json).toMatch(/"clip-path":"url\(#[a-z-]+-a1\)"/);
+  }
+  expect(logoAvatarTask("idle", "a1")).toBeNull();
 });
