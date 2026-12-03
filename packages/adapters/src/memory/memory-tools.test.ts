@@ -304,6 +304,13 @@ describe("editMemory", () => {
       content: `${saved}Works at Combient.\n`,
       alreadySaved: ["- Lives in London."],
     });
+    expect(editMemory(saved, [add("- Lives in London."), add("- Lives in London.")])).toEqual({
+      content: saved,
+      alreadySaved: ["- Lives in London."],
+    });
+    expect(editMemory(saved, [add("- Lives in London."), remove("London")])).toEqual({
+      content: "# Memory\n",
+    });
   });
 
   it("applies every operation or none", () => {

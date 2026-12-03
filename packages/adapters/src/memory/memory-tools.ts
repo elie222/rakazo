@@ -80,7 +80,11 @@ export function editMemory(
       entries: entriesOf(existing),
     };
   }
-  return alreadySaved.length ? { content, alreadySaved } : { content };
+  // A later operation may have removed or replaced the entry an add found.
+  const stillSaved = [...new Set(alreadySaved)].filter(
+    (fact) => appendMemoryFact(content, fact) === content,
+  );
+  return stillSaved.length ? { content, alreadySaved: stillSaved } : { content };
 }
 
 function applyOperation(current: string, operation: MemoryOperation): MemoryEdit {
