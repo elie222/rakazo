@@ -88,7 +88,9 @@ export const threadSendInput = threadSendFields.superRefine((input, ctx) => {
   if (
     input.replyQuotes &&
     !messageTextFits(
-      [...input.replyQuotes.map((quote) => quote.comment ?? ""), input.text ?? ""].join("\n\n"),
+      [...input.replyQuotes.map((quote) => quote.comment), input.text?.trim()]
+        .filter(Boolean)
+        .join("\n\n"),
     )
   ) {
     ctx.addIssue({

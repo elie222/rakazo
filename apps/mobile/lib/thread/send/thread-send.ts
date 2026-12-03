@@ -232,11 +232,6 @@ export function useThreadSend({
       plan.shouldSend && !reroutedToGroup
         ? pageReply(plan.trimmed, messages, replyPage.current, replyTarget?.id)
         : { text: plan.trimmed };
-    if (plan.shouldSend && !messageTextFits(fromPage.text)) {
-      const limit = new Intl.NumberFormat(dateLocaleForUi()).format(THREAD_MESSAGE_TEXT_MAX_LENGTH);
-      Alert.alert(t`Failed to send message`, t`Messages can be up to ${limit} characters.`);
-      return;
-    }
     const pageCard = messages.find((message) => message.id === fromPage.replyToMessageId);
     const sentQuotes = (pageCard || reroutedToGroup ? NO_QUOTES : replyQuotes).map(
       ({ message, text, comment }) => ({
@@ -245,6 +240,19 @@ export function useThreadSend({
         ...(comment?.trim() ? { comment: comment.trim() } : {}),
       }),
     );
+    if (
+      plan.shouldSend &&
+      !messageTextFits(
+        replyTextWithComments(
+          sentQuotes.map((quote) => quote.comment),
+          fromPage.text,
+        ),
+      )
+    ) {
+      const limit = new Intl.NumberFormat(dateLocaleForUi()).format(THREAD_MESSAGE_TEXT_MAX_LENGTH);
+      Alert.alert(t`Failed to send message`, t`Messages can be up to ${limit} characters.`);
+      return;
+    }
     const typedText = fromPage.text === plan.trimmed ? submitted.promptText : fromPage.text;
     let attempt: SendAttempt;
     try {
