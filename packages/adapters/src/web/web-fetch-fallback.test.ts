@@ -7,7 +7,11 @@ import type {
 } from "@rakazo/adapter-kit";
 import { WebProviderBusyError } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
-import { rethrowWebProviderBusy, webWithFetchFallback } from "./web-fetch-fallback.js";
+import {
+  rethrowWebProviderBusy,
+  webWithFetchFallback,
+  webWithProviderFallbacks,
+} from "./web-fetch-fallback.js";
 
 const context: AdapterContext = {
   operationId: "operation",
@@ -118,5 +122,29 @@ describe("web fetch fallback", () => {
       );
     const refused = new StreamableHTTPError(401, "no");
     expect(() => rethrowWebProviderBusy(refused)).toThrow(refused);
+  });
+
+  it("does not try a second search provider after the caller cancels", async () => {
+    const controller = new AbortController();
+    const first = providers(async () => page("first")).primary;
+    const second = providers(async () => page("second")).primary;
+    const cancelled = new Error("Request cancelled");
+    first.search = async () => {
+      controller.abort(cancelled);
+      throw new WebProviderBusyError("busy");
+    };
+    const web = webWithProviderFallbacks([first, second], [first, second]);
+    await expect(web.search({ query: "q", signal: controller.signal }, context)).rejects.toBe(
+      cancelled,
+    );
+    expect(second.search).not.toHaveBeenCalled();
+  });
+
+  it("tries the next page reader after a provider-local timeout", async () => {
+    const { primary, direct } = providers(async () => {
+      throw new DOMException("Timed out", "TimeoutError");
+    });
+    const web = webWithProviderFallbacks([primary], [primary, direct]);
+    expect(await web.fetch({ url: "https://example.test/page" }, context)).toEqual(page("direct"));
   });
 });
