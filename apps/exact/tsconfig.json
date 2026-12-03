@@ -4,6 +4,8 @@
       "@rakazo/contracts": ["./shared/contracts"],
       "@rakazo/contracts/bot-email": ["./shared/bot-email"],
       "@rakazo/contracts/bot-memory": ["./shared/bot-memory"],
+      "@rakazo/contracts/computer": ["./shared/computer"],
+      "@rakazo/core/user-device-client": ["./shared/user-device-client"],
       "@rakazo/contracts/network-host": ["./shared/network-host"],
       "@rakazo/contracts/groups": ["./shared/groups"],
       "@rakazo/contracts/labs": ["./shared/labs"],

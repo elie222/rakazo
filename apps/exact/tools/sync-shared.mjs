@@ -54,6 +54,8 @@ const SCOPE = "rakazo-shared";
 const TYPES_ONLY = { contracts: "contracts/src/index" };
 const CODE = {
   "network-host": "contracts/src/clients/network-host",
+  computer: "contracts/src/computers/computer",
+  "user-device-client": "core/src/devices/user-device-client",
   groups: "contracts/src/spaces/groups",
   "bot-email": "contracts/src/bots/bot-email",
   "bot-memory": "contracts/src/bots/bot-memory",

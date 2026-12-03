@@ -12,6 +12,7 @@ import { botModelSources } from "./bots/bot-model.ts";
 import { botSettingsSources } from "./bots/bot-settings.ts";
 import { newBotSources } from "./bots/new-bot.ts";
 import { commandSources } from "./commands/commands.ts";
+import { computersSources } from "./computers/computers.ts";
 import { artifactSources } from "./files/artifacts.ts";
 import { groupSources } from "./groups/groups.ts";
 import { archivedSources } from "./inbox/archived.ts";
@@ -86,6 +87,7 @@ const sources: Sources = {
   ...mentionSources,
   ...draftSources,
   ...panelSources,
+  ...computersSources,
   ...routineSources,
   ...routineInboundSources,
   ...routineRunSources,
