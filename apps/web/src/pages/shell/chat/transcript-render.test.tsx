@@ -6,6 +6,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { rpc } from "../../../lib/query/rpc";
+import { useBotCall } from "../use-bot-call";
 import { Transcript } from "./transcript";
 
 const messageRenders = vi.hoisted(() => new Map<string, number>());
@@ -69,7 +70,7 @@ function message(id: string, text: string): ThreadMessage {
   };
 }
 
-function Host({ messages }: { messages: ThreadMessage[] }) {
+function Host({ messages, onCallBack }: { messages: ThreadMessage[]; onCallBack?: () => void }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const artifactTarget = useMemo(() => ({ botId: "bot" }), []);
   const none = useMemo(() => new Set<string>(), []);
@@ -121,6 +122,7 @@ function Host({ messages }: { messages: ThreadMessage[] }) {
       onSpeak={reply}
       onOpenComputer={reply}
       onReleaseComputer={resolved}
+      onCallBack={onCallBack}
     />
   );
 }
@@ -231,4 +233,34 @@ it("reserves the hover actions' room beside a full-width question card", () => {
   );
   expect(bubbleFrame?.className).toContain("calc(100%_-_8rem)");
   expect(cardFrame?.className).toContain("calc(100%_-_8rem)");
+});
+
+it("keeps callBot and Transcript renders stable across unrelated parent re-renders", () => {
+  const voiceStatus = {
+    configured: true,
+    ready: true,
+    transcribe: false,
+    provider: null,
+    voiceId: "alloy",
+  };
+  const bot = { id: "bot", name: "Helper", color: "#000", avatarSet: "default" } as never;
+  const kept = message("kept", "Hello");
+  const seenCallbacks: Array<() => void> = [];
+
+  function CallHost({ tick: _tick }: { tick: number }) {
+    const { callBot } = useBotCall({
+      phoneCallsEnabled: true,
+      voiceStatus,
+      openVoiceSettings: () => undefined,
+    });
+    const onCallBack = useCallback(() => callBot(bot), [callBot]);
+    seenCallbacks.push(onCallBack);
+    return <Host messages={[kept]} onCallBack={onCallBack} />;
+  }
+
+  act(() => root.render(<CallHost tick={0} />));
+  expect(messageRenders.get("kept")).toBe(1);
+  act(() => root.render(<CallHost tick={1} />));
+  expect(seenCallbacks[1]).toBe(seenCallbacks[0]);
+  expect(messageRenders.get("kept")).toBe(1);
 });
