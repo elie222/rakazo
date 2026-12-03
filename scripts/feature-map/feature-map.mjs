@@ -636,8 +636,9 @@ export const areas = [
         name: "Vault",
         web: ["settings:vault"],
         mobile: ["(settings)/vault"],
-        exact: [],
-        status: "missing",
+        exact: ["pane:vault"],
+        status: "partial",
+        gap: "Edits the account's vault only, not a Space's own vault. An item's bots are chosen from the current Space's, as on mobile, not across every Space as the web's account vault does. An account with no password and no emailed code confirms it's them by signing in again, which Exact does not offer from the Vault.",
       },
       {
         id: "messaging",
