@@ -58,7 +58,10 @@ export function AuthPage({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
-  const fragmentSetupToken = new URLSearchParams(location.hash.slice(1)).get("setup");
+  const setupPage = mode !== "forgot" && !at;
+  const fragmentSetupToken = setupPage
+    ? new URLSearchParams(location.hash.slice(1)).get("setup")
+    : null;
   const [capturedSetupToken, setCapturedSetupToken] = useState(readFirstAccountSetupToken);
   const setupToken = fragmentSetupToken ?? capturedSetupToken;
   const [emailBlurred, setEmailBlurred] = useState(false);
@@ -76,30 +79,30 @@ export function AuthPage({
   const sent = resetSent || searchParams.get("verify") === "email";
   const [reset, setReset] = useState<AuthCapabilities | null>(null);
   const firstAccountCreated = mode === "in" && location.state?.firstAccountCreated === true;
-  const firstAccountSetup =
-    reset?.firstAccountSetup === true && !firstAccountCreated && mode !== "forgot" && !at;
-  const setupClosed = reset !== null && reset.firstAccountSetup !== true;
+  const firstAccountSetup = setupPage && !firstAccountCreated && reset?.firstAccountSetup === true;
+  const setupClosed = firstAccountCreated || (reset !== null && reset.firstAccountSetup !== true);
   const emailSuggestion = mode === "up" || firstAccountSetup ? suggestEmailCorrection(email) : null;
   useEffect(() => {
     if (setupClosed && capturedSetupToken) {
       storeFirstAccountSetupToken(null);
       setCapturedSetupToken(null);
     }
-    if (firstAccountSetup && fragmentSetupToken) {
+    if (!fragmentSetupToken) return;
+    if (!setupClosed) {
       storeFirstAccountSetupToken(fragmentSetupToken);
       setCapturedSetupToken(fragmentSetupToken);
       setError(null);
-      navigate(
-        { pathname: location.pathname, search: location.search, hash: "" },
-        { replace: true },
-      );
     }
+    navigate(
+      { pathname: location.pathname, search: location.search, hash: "" },
+      { replace: true, state: location.state },
+    );
   }, [
     capturedSetupToken,
-    firstAccountSetup,
     fragmentSetupToken,
     location.pathname,
     location.search,
+    location.state,
     navigate,
     setupClosed,
   ]);

@@ -47,6 +47,18 @@ test("the setup link still works after refreshing the form", async ({ page }) =>
   expect(request.postDataJSON()).toMatchObject({ token: "example" });
 });
 
+test("a setup link stays private when loading sign-in options fails", async ({ page }) => {
+  await page.route("**/api/auth/capabilities", (route) => route.fulfill({ status: 503 }), {
+    times: 1,
+  });
+  await page.goto("/sign-up#setup=example");
+  await expect(page.getByText("Could not load sign-in options")).toBeVisible();
+  await expect(page).toHaveURL(/\/sign-up$/);
+
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByRole("button", { name: "Create account" })).toBeVisible();
+});
+
 test("a rejected setup link returns to the setup instructions", async ({ page }, testInfo) => {
   await page.route("**/api/auth/first-account", (route) => route.fulfill({ status: 403 }));
   await page.goto("/sign-up#setup=example");
