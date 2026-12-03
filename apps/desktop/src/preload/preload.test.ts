@@ -218,6 +218,26 @@ describe("desktop preload bridge", () => {
     expect(off).toHaveBeenCalledWith("desktop.menu.command", expect.any(Function));
   });
 
+  it("forwards the chat a Notch click opens without leaking the IPC event", () => {
+    const listeners: Array<(event: unknown, chat: unknown) => void> = [];
+    const on = vi.fn((_channel: string, handler: (event: unknown, chat: unknown) => void) => {
+      listeners.push(handler);
+    });
+    const off = vi.fn();
+    const { exposeInMainWorld } = runPreload("preload.cjs", { on, off }, "darwin");
+    const [, bridge] = exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop];
+
+    const received: unknown[] = [];
+    const unsubscribe = bridge.notch!.onOpenChat!((chat) => received.push(chat));
+
+    expect(on).toHaveBeenCalledWith("desktop.notch.openChat", expect.any(Function));
+    listeners[0]?.({ sender: "ipc" }, { spaceId: "s1", chatKey: "bot:a" });
+    expect(received).toEqual([{ spaceId: "s1", chatKey: "bot:a" }]);
+
+    unsubscribe();
+    expect(off).toHaveBeenCalledWith("desktop.notch.openChat", expect.any(Function));
+  });
+
   it.each(["win32", "linux"])("offers system speech only on macOS (%s)", (platform) => {
     const { exposeInMainWorld } = runPreload("preload.cjs", {}, platform);
     const [, bridge] = exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop];

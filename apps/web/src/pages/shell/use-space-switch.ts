@@ -4,6 +4,7 @@ import { discardPrimedBootstrap, primeSpaceBootstrap } from "../../lib/bootstrap
 import { initialBootstrapTarget } from "../../lib/bootstrap-target";
 import { getSnapshot as getCallSnapshot, isLeavingSession } from "../../lib/calls/call-session";
 import { speaker } from "../../lib/calls/tts";
+import { desktopBridge } from "../../lib/platform/desktop";
 import { queryClient, spaceSeedKey } from "../../lib/query/query";
 import { selectedSpaceId, selectSpace } from "../../lib/query/rpc";
 import { leaveOrganization } from "../../lib/spaces/organizations";
@@ -46,7 +47,7 @@ export function useOpenSpaceChat({
     },
     [],
   );
-  return useCallback(
+  const open = useCallback(
     (spaceId: string, path: string) => {
       closeMobileSidebar();
       const request = ++spaceSwitchRequest.current;
@@ -153,4 +154,14 @@ export function useOpenSpaceChat({
     },
     [beginSpaceSwitch, bootstrapSpaceId, navigate, navigationRevision, overlayRevision, userId],
   );
+  // A click on a chat in the desktop Notch; its keys are `bot:<id>` and `group:<id>`.
+  useEffect(
+    () =>
+      desktopBridge()?.notch?.onOpenChat?.(({ spaceId, chatKey }) => {
+        const [kind, id] = chatKey.split(":");
+        open(spaceId, kind === "group" ? `/app/g/${id}` : `/app/${id}`);
+      }),
+    [open],
+  );
+  return open;
 }

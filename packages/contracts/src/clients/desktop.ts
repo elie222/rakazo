@@ -125,6 +125,8 @@ export interface DesktopNotchState {
   /** One per chat, Needs you first, at most eight. */
   rows: {
     chatKey: string;
+    /** The Space the chat is in, for opening it. */
+    spaceId: string;
     title: string;
     line: string;
     status: "working" | "waiting";
@@ -153,12 +155,20 @@ export type DesktopNotchEdge =
   | { kind: "plain" }
   | { kind: "windows" };
 
+/** The chat a Notch click opens. */
+export interface DesktopNotchChat {
+  spaceId: string;
+  chatKey: string;
+}
+
 /** What the Notch window's own page may do: listen to main, and say whether the pointer is over the shape. */
 export interface RakazoNotch {
   onState: (listener: (state: DesktopNotchState | null) => void) => void;
   onEdge: (listener: (edge: DesktopNotchEdge) => void) => void;
   /** Only the shape takes the pointer; the rest of the window lets clicks through. */
   pointer: (inside: boolean) => Promise<void>;
+  /** A click on a chat: the app window opens it. */
+  open: (chat: DesktopNotchChat) => Promise<void>;
 }
 
 export interface RakazoDesktop {
@@ -179,6 +189,8 @@ export interface RakazoDesktop {
   /** Absent on older desktop releases and on Linux. Null hides the Notch. */
   notch?: {
     set: (state: DesktopNotchState | null) => Promise<boolean>;
+    /** Absent on older desktop releases: the Notch was not clickable then. */
+    onOpenChat?: (listener: (chat: DesktopNotchChat) => void) => () => void;
   };
   computer?: {
     /** Native main persists host choice through its local capability, never a user session. */

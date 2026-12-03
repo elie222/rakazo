@@ -34,7 +34,8 @@ export function notchState({
   active: readonly RunActivityRow[];
   bots: readonly SpaceChat[];
   groups: readonly (SpaceChat & { members?: readonly { botId: string }[] })[];
-  spaceId?: string;
+  /** The open Space: its rows carry this id, the others' their own. */
+  spaceId: string;
   spaces?: readonly {
     id: string;
     name: string;
@@ -59,6 +60,7 @@ export function notchState({
     return {
       at: run.updatedAt,
       chatKey: chatKey(run),
+      spaceId,
       title: run.groupName ?? run.botName,
       line: waiting ? waitingLine : prompt,
       status: waiting ? ("waiting" as const) : ("working" as const),
@@ -81,6 +83,7 @@ export function notchState({
           return {
             at: bot.updatedAt ?? "",
             chatKey: `bot:${bot.id}`,
+            spaceId: space.id,
             title: bot.name,
             line: waiting ? waitingLine : space.name,
             status: waiting ? ("waiting" as const) : ("working" as const),

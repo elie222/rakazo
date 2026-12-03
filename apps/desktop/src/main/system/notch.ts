@@ -24,6 +24,8 @@ const isCount = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 9999;
 const isText = (value: unknown): value is string =>
   typeof value === "string" && value.length <= MAX_TEXT;
+const isId = (value: unknown): value is string =>
+  typeof value === "string" && /^[\w-]{1,100}$/.test(value);
 const isDate = (value: unknown): value is string =>
   typeof value === "string" && value.length <= 40 && Number.isFinite(Date.parse(value));
 
@@ -45,9 +47,9 @@ export function parseNotchState(value: unknown): DesktopNotchState | null {
   if (alert !== undefined && !isText(alert)) return null;
   const parsed: DesktopNotchState["rows"] = [];
   for (const row of rows.slice(0, MAX_ROWS)) {
-    const { chatKey, title, line, status, spaceName, avatar, members, prompt, since } = (row ??
-      {}) as Record<string, unknown>;
-    if (!isText(chatKey) || !isText(title) || !isText(line)) return null;
+    const { chatKey, spaceId, title, line, status, spaceName, avatar, members, prompt, since } =
+      (row ?? {}) as Record<string, unknown>;
+    if (!isText(chatKey) || !isId(spaceId) || !isText(title) || !isText(line)) return null;
     if (status !== "working" && status !== "waiting") return null;
     if (spaceName !== undefined && !isText(spaceName)) return null;
     if (prompt !== undefined && !isText(prompt)) return null;
@@ -66,6 +68,7 @@ export function parseNotchState(value: unknown): DesktopNotchState | null {
     }
     parsed.push({
       chatKey,
+      spaceId,
       title,
       line,
       status,
@@ -136,7 +139,7 @@ function probeNotch(): Promise<string> {
 }
 
 /** The Notch window: made when the first state arrives, hidden when the state is null. */
-export function registerDesktopNotch() {
+export function registerDesktopNotch(reveal: () => void) {
   let win: BrowserWindow | null = null;
   let loaded = false;
   let latest: DesktopNotchState | null = null;
@@ -213,6 +216,20 @@ export function registerDesktopNotch() {
   handleIpc("desktop.notch.pointer", (_event, inside) => {
     if (win !== null && !win.isDestroyed())
       win.setIgnoreMouseEvents(inside !== true, { forward: true });
+  });
+
+  // A click on a chat: the app window that feeds the Notch opens it and comes forward.
+  handleIpc("desktop.notch.open", (_event, chat) => {
+    const { spaceId, chatKey } = (chat ?? {}) as Record<string, unknown>;
+    if (
+      !isId(spaceId) ||
+      typeof chatKey !== "string" ||
+      !/^(bot|group):[\w-]{1,100}$/.test(chatKey)
+    )
+      return;
+    if (owner === null || owner.isDestroyed()) return;
+    owner.send("desktop.notch.openChat", { spaceId, chatKey });
+    reveal();
   });
 
   handleIpc("desktop.notch.set", (event, raw) => {

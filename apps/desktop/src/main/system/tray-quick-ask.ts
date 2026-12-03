@@ -108,7 +108,7 @@ export function registerDesktopTrayQuickAsk(reopen: (focusComposer: boolean) => 
       return app.setBadgeCount(count);
     }),
   );
-  registerDesktopNotch();
+  registerDesktopNotch(() => reveal(false));
 
   return function startTray() {
     if (desktop.quitting) return;

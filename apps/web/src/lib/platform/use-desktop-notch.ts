@@ -31,7 +31,7 @@ export function useDesktopNotch({
   const { t, i18n } = useLingui();
   const notch = desktopBridge()?.notch;
   const turnedOn = notchPreference.use();
-  const enabled = Boolean(notch && userId && turnedOn);
+  const enabled = Boolean(notch && userId && spaceId && turnedOn);
   // The Activity page reads the same query, so realtime already keeps it fresh.
   const queries = useSpaceQueries();
   const { data } = useQuery({
@@ -42,7 +42,7 @@ export function useDesktopNotch({
   const [revision, refresh] = useReducer((count: number) => count + 1, 0);
   const previous = useRef<DesktopNotchState | null>(null);
   const composed = useMemo(() => {
-    if (!enabled || !data) return null;
+    if (!enabled || !data || !spaceId) return null;
     const known = new Map<
       string,
       { color: string; avatarSet?: Bot["avatarSet"]; status: string }

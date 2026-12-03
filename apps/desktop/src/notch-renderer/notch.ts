@@ -100,12 +100,17 @@ function compactView(current: DesktopNotchState, height: number) {
   return root;
 }
 
+function open(row: Row) {
+  void window.rakazoNotch.open({ spaceId: row.spaceId, chatKey: row.chatKey });
+}
+
 function needsYou(row: Row) {
   const title = make("div", "title", row.title);
   title.append(make("span", "tag", row.line));
   const text = make("div");
   text.append(title, make("div", "line", detail(row)));
   const card = make("div", "need");
+  card.onclick = () => open(row);
   card.append(avatar(row, 44, true), text, make("span", "dot"));
   return card;
 }
@@ -113,6 +118,7 @@ function needsYou(row: Row) {
 function tile(row: Row, locale: string | undefined) {
   const element = make("div", "tile");
   element.dataset.status = row.status;
+  element.onclick = () => open(row);
   // Time at work in the open Space, the Space's name for the others.
   const sub = make("span", "space", row.spaceName ?? "");
   if (row.spaceName === undefined && row.since) {
@@ -146,6 +152,7 @@ function alertView(row: Row) {
   const text = make("div");
   text.append(title, make("div", "line", row.prompt ?? ""));
   if (row.spaceName) text.append(make("div", "space", row.spaceName));
+  root.onclick = () => open(row);
   root.append(avatar(row, 48, true), text);
   return root;
 }

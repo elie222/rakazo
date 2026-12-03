@@ -101,6 +101,7 @@ export const ipcChannels = {
   "desktop.mcpBrowser.clear": appPage<Desktop["mcpBrowser"]["clear"]>(REJECTS),
   "desktop.monitoring.enabled": appPage<Desktop["monitoring"]["enabled"]>(false),
   "desktop.notch.pointer": notchPage<RakazoNotch["pointer"]>(undefined),
+  "desktop.notch.open": notchPage<RakazoNotch["open"]>(undefined),
   "desktop.notch.set": appPage<Desktop["notch"]["set"]>(false),
   "desktop.oauth.cancel": appPage<NonNullable<Desktop["oauth"]["cancel"]>>(undefined),
   "desktop.oauth.open": appPage<NonNullable<Desktop["oauth"]["open"]>>(REJECTS),

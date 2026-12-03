@@ -3,10 +3,10 @@ const { contextBridge, ipcRenderer } = require("electron");
 // A sandboxed preload can only require electron, so channels are named here as literals.
 // ipc-channels.ts lists who may call each one; ipc-channels.test.ts fails when the two disagree.
 
-/** Listen for a main-process signal without handing the IPC event to the renderer. */
+/** Listen for a main-process signal, and its payload if any, without handing the IPC event to the renderer. */
 function subscribe(channel) {
   return (listener) => {
-    const handler = () => listener();
+    const handler = (_event, ...args) => listener(...args);
     ipcRenderer.on(channel, handler);
     return () => ipcRenderer.off(channel, handler);
   };
@@ -27,7 +27,12 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
   },
   // The Notch exists on macOS and Windows only.
   ...(process.platform !== "linux"
-    ? { notch: { set: (state) => ipcRenderer.invoke("desktop.notch.set", state) } }
+    ? {
+        notch: {
+          set: (state) => ipcRenderer.invoke("desktop.notch.set", state),
+          onOpenChat: subscribe("desktop.notch.openChat"),
+        },
+      }
     : {}),
   computer: {
     managesHostChoice: true,

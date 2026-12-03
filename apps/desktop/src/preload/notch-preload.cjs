@@ -9,5 +9,6 @@ contextBridge.exposeInMainWorld("rakazoNotch", {
   onEdge: (listener) => {
     ipcRenderer.on("desktop.notch.edge", (_event, edge) => listener(edge));
   },
+  open: (chat) => ipcRenderer.invoke("desktop.notch.open", chat),
   pointer: (inside) => ipcRenderer.invoke("desktop.notch.pointer", inside),
 });

@@ -37,9 +37,7 @@ const avatarOf = (id: string) => ({ id, color: "#FF781C", pose: "idle" });
 
 /** The words of each row, without its avatar and times. */
 const brief = (rows: ReturnType<typeof notchState>["rows"]) =>
-  rows.map(
-    ({ avatar: _avatar, members: _members, since: _since, prompt: _prompt, ...text }) => text,
-  );
+  rows.map(({ avatar: _a, members: _m, since: _s, prompt: _p, spaceId: _i, ...text }) => text);
 
 const notch = (
   active: RunActivityRow[],
@@ -59,6 +57,13 @@ const notch = (
     avatarOf,
     ...extra,
   });
+
+it("tells each row its Space, the open one's included", () => {
+  const state = notch([run("writer", "running")], [], elsewhere());
+  expect(state.rows.map((row) => [row.chatKey, row.spaceId])).toEqual(
+    expect.arrayContaining([["bot:writer", "open"]]),
+  );
+});
 
 it("lists the chats that need the user before the ones at work", () => {
   const state = notch([run("writer", "running"), run("editor", "waiting_input")]);

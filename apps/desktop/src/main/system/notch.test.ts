@@ -5,7 +5,14 @@ vi.mock("electron", () => ({}));
 vi.mock("../ipc/ipc.js", () => ({ handleIpc: vi.fn() }));
 
 const avatar = { id: "a", color: "#FF781C", avatarSet: "rakazo", pose: "writing" };
-const row = { chatKey: "bot:a", title: "Maya", line: "Needs you", status: "waiting", avatar };
+const row = {
+  chatKey: "bot:a",
+  spaceId: "s1",
+  title: "Maya",
+  line: "Needs you",
+  status: "waiting",
+  avatar,
+};
 const photo = `data:image/webp;base64,${"A".repeat(100)}`;
 
 it("keeps a well-formed state and caps its rows and a group's members", () => {
@@ -42,6 +49,9 @@ it.each([
   { count: 1, waiting: 0, rows: [{ ...row, avatar: undefined }] },
   { count: 1, waiting: 0, rows: [{ ...row, avatar: { ...avatar, pose: "Not a pose" } }] },
   { count: 1, waiting: 0, rows: [{ ...row, avatar: { ...avatar, color: "url(javascript:1)" } }] },
+  { count: 1, waiting: 0, rows: [{ ...row, spaceId: undefined }] },
+  { count: 1, waiting: 0, rows: [{ ...row, spaceId: "../x" }] },
+  { count: 1, waiting: 0, rows: [{ ...row, spaceId: "s".repeat(101) }] },
   { count: 1, waiting: 0, rows: [{ ...row, since: "yesterday-ish" }] },
 ])("rejects a malformed state (%j)", (state) => {
   expect(parseNotchState(state)).toBeNull();
