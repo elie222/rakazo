@@ -392,6 +392,7 @@ export interface ToolBatch {
   approvalScope?: {
     connectionId: string;
     connectionName: string;
+    connectionRevision?: number;
     resolve: (paths: readonly string[], signal: AbortSignal) => Promise<object | undefined>;
   };
   outgoingDrafts?: Readonly<Record<string, OutgoingDraftDescriptor>>;

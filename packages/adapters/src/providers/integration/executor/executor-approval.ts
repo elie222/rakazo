@@ -16,7 +16,7 @@ const DESCRIBE_PATH_LIMIT = 20;
 export function executorApprovalFields(
   peer: string | undefined,
   tool: { name: string; inputSchema: { properties?: Record<string, unknown> } },
-  connection: { id: string; name: string },
+  connection: { id: string; name: string; revision?: number },
   lookup: (
     tool: string,
     args: Record<string, unknown>,
@@ -40,6 +40,7 @@ export function executorApprovalFields(
       approvalScope: {
         connectionId: connection.id,
         connectionName: connection.name,
+        connectionRevision: connection.revision,
         resolve: async (paths, signal) => {
           if (!paths.every((path) => ConnectionToolPath.safeParse(path).success)) return undefined;
           let binding: object | undefined;

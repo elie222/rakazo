@@ -36,6 +36,34 @@ export function storedBatchActions(
   );
 }
 
+export async function currentBatchStandingApproval(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw" | "mcpServer">,
+  tools: z.infer<typeof BatchActions>,
+): Promise<z.infer<typeof BatchActions>> {
+  const scoped = tools.find((tool) => typeof tool !== "string");
+  if (!scoped) return tools;
+  const server = await tx.mcpServer.findUnique({
+    where: { id: scoped.connectionId },
+    select: { organizationId: true },
+  });
+  if (!server) return [];
+  let revision: number | undefined;
+  if (server.organizationId) {
+    // Keep the shared server revision stable until the answer and rule save commit together.
+    const [current] = await tx.$queryRaw<Array<{ revision: number }>>`
+      SELECT revision FROM mcp_servers WHERE id = ${scoped.connectionId} FOR SHARE
+    `;
+    if (!current) return [];
+    revision = current.revision;
+  }
+  return tools.filter(
+    (tool) =>
+      typeof tool !== "string" &&
+      tool.connectionId === scoped.connectionId &&
+      tool.connectionRevision === revision,
+  );
+}
+
 export type ApprovalRuleInput = { effect: string; matchKind: string; matchValue: string };
 export type AutoReviewPreference = { enabled: boolean; skipApprovals: boolean };
 

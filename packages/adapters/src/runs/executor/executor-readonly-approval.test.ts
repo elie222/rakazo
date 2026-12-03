@@ -12,14 +12,22 @@ import type {
   ScopedBatchAction,
   SpendingLimit,
 } from "@rakazo/contracts";
-import { BOT_INSTRUCTIONS_MAX_LENGTH, connectionToolRuleValue } from "@rakazo/contracts";
+import {
+  BOT_INSTRUCTIONS_MAX_LENGTH,
+  CATALOG_APPROVAL_TOOL,
+  connectionToolRuleValue,
+} from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
 import { inboundRoutineBlock } from "@rakazo/core";
 import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
 import { createPendingSteeringRun, sendUserMessage } from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DENIED_ACTION_ERROR, isApprovalPausedResult } from "../../approvals/approval-effect.js";
+import {
+  boundDirectApprovalRequest,
+  DENIED_ACTION_ERROR,
+  isApprovalPausedResult,
+} from "../../approvals/approval-effect.js";
 import { fakeSpendingPrisma } from "../../billing/fake-spending.js";
 import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import type { HostComputerRequest } from "../../computers/host/host-computer-protocol.js";
@@ -1665,7 +1673,11 @@ describe("connection-scoped MCP batches", () => {
   const archive = "tools.demo.archiveNote";
   const connection = { id: "demo-connection", name: "Demo Personal" };
   const entry = (path: string) => ({ path, input: { id: "fixture-1" } });
-  const scopedRule = (path: string, effect: ActionApprovalRule["effect"] = "always_allow") =>
+  const scopedRule = (
+    path: string,
+    effect: ActionApprovalRule["effect"] = "always_allow",
+    connectionRevision?: number,
+  ) =>
     ({
       effect,
       matchKind: "connection_tool",
@@ -1673,11 +1685,12 @@ describe("connection-scoped MCP batches", () => {
         connectionId: connection.id,
         path,
         connectionName: connection.name,
+        connectionRevision,
       }),
     }) satisfies ActionApprovalRule;
   const scopedFixture = (
     options: Parameters<typeof fixture>[0] = {},
-    source = connection,
+    source: typeof connection & { revision?: number } = connection,
     catalogPaths = [rename, archive],
   ) => {
     const { batch } = executorApprovalFields(
@@ -1698,7 +1711,12 @@ describe("connection-scoped MCP batches", () => {
     );
     return fixture({
       name: outer,
-      route: { connectorId: "mcp", resourceId: source.id, resourceRevision: 1, toolName: "call" },
+      route: {
+        connectorId: "mcp",
+        resourceId: source.id,
+        resourceRevision: source.revision ?? 1,
+        toolName: "call",
+      },
       batch,
       ...options,
     });
@@ -1775,6 +1793,97 @@ describe("connection-scoped MCP batches", () => {
     await f.run();
     expect(f.execute).not.toHaveBeenCalled();
     expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+  });
+
+  it.each([undefined, 1])(
+    "asks the owner in Auto after a missing or stale revision (%s)",
+    async (revision) => {
+      reviewMock.mockClear();
+      const f = scopedFixture(
+        {
+          autoReview: true,
+          rules: [
+            scopedRule(rename, "always_allow", revision),
+            scopedRule(archive, "always_allow", 2),
+          ],
+        },
+        { ...connection, revision: 2 },
+      );
+      f.setCalls([{ args: { calls: [entry(rename), entry(archive)] }, executionId: "mixed" }]);
+      await f.run();
+      expect(reviewMock).not.toHaveBeenCalled();
+      expect(f.execute).not.toHaveBeenCalled();
+      expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+      expect(f.effects[0]?.batchActions).toContainEqual(
+        expect.objectContaining({ path: rename, connectionRevision: 2 }),
+      );
+    },
+  );
+
+  it("uses an allow scoped to the current organization connection revision", async () => {
+    const f = scopedFixture(
+      { rules: [scopedRule(rename, "always_allow", 2)] },
+      { ...connection, revision: 2 },
+    );
+    f.setCalls([{ args: { calls: entry(rename) }, executionId: "current" }]);
+    await f.run();
+    expect(f.execute).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a stale organization allow in Never ask", async () => {
+    const f = scopedFixture(
+      { skipApprovals: true, rules: [scopedRule(rename, "always_allow", 1)] },
+      { ...connection, revision: 2 },
+    );
+    f.setCalls([{ args: { calls: entry(rename) }, executionId: "stale" }]);
+    await f.run();
+    expect(f.results[0]).toMatchObject({ error: expect.stringContaining("needs fresh approval") });
+    expect(f.execute).not.toHaveBeenCalled();
+  });
+
+  it.each(["deny", "require_approval"] as const)(
+    "preserves a scoped %s across organization connection revisions",
+    async (effect) => {
+      const f = scopedFixture(
+        { rules: [scopedRule(rename, effect, 1)] },
+        { ...connection, revision: 2 },
+      );
+      f.setCalls([{ args: { calls: entry(rename) }, executionId: "restricted" }]);
+      await f.run();
+      expect(f.execute).not.toHaveBeenCalled();
+      if (effect === "deny") {
+        expect(f.results[0]).toMatchObject({
+          error: expect.stringContaining("blocked in this space"),
+        });
+      } else {
+        expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+      }
+    },
+  );
+
+  it("refuses an earlier Auto Review pass when reconciliation finds it under the same effect key", async () => {
+    reviewMock.mockClear();
+    const f = scopedFixture({ autoReview: true }, { ...connection, revision: 2 });
+    const args = { calls: entry(rename) };
+    f.effects.push({
+      id: "existing-effect",
+      kind: outer,
+      runId: "run-1",
+      spaceId: "space-1",
+      idempotencyKey: approvalEffectKey("run-1", outer, args),
+      request: boundDirectApprovalRequest(
+        { connectorId: "mcp", resourceId: connection.id, resourceRevision: 1, toolName: "call" },
+        args,
+        CATALOG_APPROVAL_TOOL,
+      ),
+      status: "intended",
+      reviewDecision: "pass",
+    });
+    f.setCalls([{ args, executionId: "reconcile" }]);
+    await f.run();
+    expect(f.results[0]).toMatchObject({ error: expect.stringContaining("connection changed") });
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(reviewMock).not.toHaveBeenCalled();
   });
 
   it("refuses an unresolved action before dispatch", async () => {

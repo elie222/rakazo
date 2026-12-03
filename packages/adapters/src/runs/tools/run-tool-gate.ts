@@ -34,7 +34,9 @@ import {
   MAX_FETCH_URL_LENGTH,
 } from "../../approvals/approval-ask.js";
 import {
+  approvalRoutesMatch,
   boundDirectApprovalDetails,
+  catalogApprovalDetails,
   DENIED_ACTION_ERROR,
   resolveDuplicateEffectGate,
   settleUncertainEffect,
@@ -372,6 +374,7 @@ export async function gateToolCall(
           : connectorKindFromToolName(toolName, connectorProviders),
       readOnly: declaredReadOnlyFor(toolName),
       connectionId: approvalScope?.connectionId,
+      connectionRevision: approvalScope?.connectionRevision,
     })),
     wrapper: batch
       ? {
@@ -448,7 +451,9 @@ export async function gateToolCall(
         "approval_denied",
         approvalResolved.decision === "deny"
           ? `${name} is blocked in this space${blockingRuleSuffix(approvalResolved)}. Don't try it another way; tell the user it's blocked.`
-          : `${name} needs the owner's approval because it could have been asked for by someone else, and this space never asks. Don't retry; tell the user.`,
+          : approvalResolved.source === "stale_connection"
+            ? "The MCP connection changed and needs fresh approval. This space is set to Never ask."
+            : `${name} needs the owner's approval because it could have been asked for by someone else, and this space never asks. Don't retry; tell the user.`,
       ),
     };
   }
@@ -545,11 +550,33 @@ export async function gateToolCall(
                         connectionId: approvalScope.connectionId,
                         path: action,
                         connectionName: approvalScope.connectionName,
+                        ...(approvalScope.connectionRevision === undefined
+                          ? {}
+                          : {
+                              connectionRevision: approvalScope.connectionRevision,
+                            }),
                       }
                     : action,
                 )
               : []),
         );
+
+  if (
+    approvalScope?.connectionRevision !== undefined &&
+    applied?.duplicate &&
+    (applied.effect.status === "intended" || applied.effect.status === "approved") &&
+    !approvalRoutesMatch(
+      approvalRequestRoute(applied.effect.request),
+      approvalRequestRoute(effectRequest),
+    )
+  ) {
+    return {
+      result: refusal(
+        "connector_connection_changed",
+        "The MCP connection changed before the call could run.",
+      ),
+    };
+  }
 
   // Refuse a repeat of a tool the user denied earlier in this run. Refusals carry a result,
   // so only real denies match. A stored row is checked only while it still waits for an
@@ -761,6 +788,13 @@ export async function gateToolCall(
     for (const trust of connectorTrusts) trusted.add(trust);
   }
   return { call };
+}
+
+function approvalRequestRoute(request: unknown) {
+  return (
+    boundDirectApprovalDetails(request, CATALOG_APPROVAL_TOOL)?.route ??
+    catalogApprovalDetails(request, CATALOG_APPROVAL_TOOL)?.route
+  );
 }
 
 function blockingRuleSuffix(resolved: ReturnType<typeof resolveActionApprovalForTools>): string {

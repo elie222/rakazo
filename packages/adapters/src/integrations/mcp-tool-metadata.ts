@@ -5,7 +5,7 @@ import { executorApprovalFields } from "../providers/integration/executor/execut
 
 type ApprovalLookup = {
   peer: string | undefined;
-  connection: { id: string; name: string };
+  connection: { id: string; name: string; revision?: number };
   lookup: (
     tool: string,
     args: Record<string, unknown>,

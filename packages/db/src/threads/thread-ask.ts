@@ -30,7 +30,11 @@ import {
 import { urlSite } from "@rakazo/core/egress";
 import { approvalEffectKey } from "@rakazo/core/node/approval-effect-key";
 import { recordSecurityEvent } from "../account/security-events.js";
-import { saveApprovalRule, storedBatchActions } from "../bots/approval-settings.js";
+import {
+  currentBatchStandingApproval,
+  saveApprovalRule,
+  storedBatchActions,
+} from "../bots/approval-settings.js";
 import { expireComputerExecutionLeases } from "../computers/computers.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import {
@@ -372,11 +376,13 @@ async function commitAnswerRunInput(
       let tools: NonNullable<ReturnType<typeof storedBatchActions>> = [];
       if (!site && approvalEffect.kind !== "web_fetch") {
         try {
-          tools = (
-            storedBatchActions(approvalEffect.batchActions, approvalEffect.id) ?? [
-              approvalEffect.kind,
-            ]
-          ).filter((tool) => typeof tool !== "string" || toolAllowsStandingApproval(tool));
+          const actions = storedBatchActions(approvalEffect.batchActions, approvalEffect.id) ?? [
+            approvalEffect.kind,
+          ];
+          tools = await currentBatchStandingApproval(
+            tx,
+            actions.filter((tool) => typeof tool !== "string" || toolAllowsStandingApproval(tool)),
+          );
         } catch (error) {
           if (!(error instanceof JsonColumnMismatchError)) throw error;
           reportJsonColumnOnce("Skipping standing approval for invalid batch actions", error.row);

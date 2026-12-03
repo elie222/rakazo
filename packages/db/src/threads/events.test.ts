@@ -3026,7 +3026,15 @@ describe("answerRunInput approvals", () => {
       ["GMAIL_ARCHIVE_THREAD", "GMAIL_SEND_EMAIL"],
     ],
     ["a batch with an entry naming no action", [], []],
-    ["a connection-scoped batch", [scopedAction], [scopedApproval]],
+    ["a personal connection-scoped batch", [scopedAction], [scopedApproval], null],
+    [
+      "a current organization batch",
+      [{ ...scopedAction, connectionRevision: 2 }],
+      [connectionToolRuleValue({ ...scopedAction, connectionRevision: 2 })],
+      "org-fixture",
+    ],
+    ["a stale organization batch", [{ ...scopedAction, connectionRevision: 1 }], [], "org-fixture"],
+    ["a legacy organization batch", [scopedAction], [], "org-fixture"],
     ["an unreadable batch", [{ path: scopedAction.path }], []],
     ["a batch with a rule-shaped action name", [scopedApproval], [scopedApproval]],
     [
@@ -3034,9 +3042,16 @@ describe("answerRunInput approvals", () => {
       null,
       ["mcp__composio__COMPOSIO_MULTI_EXECUTE_TOOL"],
     ],
-  ])("always allows each action of %s, never the batch tool", async (_, batchActions, saved) => {
+  ])("saves only current actions for %s", async (_, batchActions, saved, organizationId = null) => {
     const tx = {
-      $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
+      $queryRaw: vi.fn((query: TemplateStringsArray) =>
+        Promise.resolve(
+          Array.isArray(query) && query.join("").includes("FROM mcp_servers")
+            ? [{ revision: 2, organizationId }]
+            : [{ id: "thread-1" }],
+        ),
+      ),
+      mcpServer: { findUnique: vi.fn().mockResolvedValue({ organizationId }) },
       message: {
         findFirst: vi.fn().mockResolvedValue({
           id: "message-1",

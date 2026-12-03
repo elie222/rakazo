@@ -584,7 +584,12 @@ function ruleSpecificity(rule: ActionApprovalRule): number {
   }
 }
 
-export type ActionApprovalSource = "require_approval" | "always_allow" | "deny" | "default";
+export type ActionApprovalSource =
+  | "require_approval"
+  | "always_allow"
+  | "stale_connection"
+  | "deny"
+  | "default";
 
 export type ActionApprovalResolved = {
   decision: "ask" | "allow" | "deny";
@@ -617,17 +622,19 @@ export function resolveActionApprovalDetail(input: {
   readOnly?: boolean;
   site?: string;
   connectionId?: string;
+  connectionRevision?: number;
   rules: ActionApprovalRule[];
 }): ActionApprovalResolved {
   const connectorKind = input.connectorKind ?? connectorKindFromToolName(input.toolName);
+  const staleAllows: ActionApprovalRule[] = [];
   const matchingRules = input.rules.filter((rule) => {
     if (rule.matchKind === "connection_tool") {
       const target = parseConnectionToolRuleValue(rule.matchValue);
-      return (
-        target !== undefined &&
-        target.connectionId === input.connectionId &&
-        target.path === input.toolName
-      );
+      if (!target || target.connectionId !== input.connectionId || target.path !== input.toolName)
+        return false;
+      if (rule.effect === "always_allow" && target.connectionRevision !== input.connectionRevision)
+        staleAllows.push(rule);
+      return true;
     }
     if (input.connectionId && rule.effect === "always_allow") return false;
     return (
@@ -650,6 +657,14 @@ export function resolveActionApprovalDetail(input: {
     };
   }
 
+  if (staleAllows.length > 0) {
+    return {
+      decision: "ask",
+      source: "stale_connection",
+      matchingRules,
+      decisiveRules: staleAllows,
+    };
+  }
   const highestSpecificity = Math.max(...matchingRules.map(ruleSpecificity));
   const winners = matchingRules.filter((rule) => ruleSpecificity(rule) === highestSpecificity);
   const askingRules = winners.filter((rule) => rule.effect === "require_approval");
@@ -711,6 +726,7 @@ export function resolveActionApprovalForTools(input: {
     connectorKind?: string;
     readOnly?: boolean;
     connectionId?: string;
+    connectionRevision?: number;
   }>;
   wrapper?: {
     name: string;
@@ -727,6 +743,7 @@ export function resolveActionApprovalForTools(input: {
     connectorKind?: string;
     readOnly?: boolean;
     connectionId?: string;
+    connectionRevision?: number;
   }) =>
     resolveActionApprovalDetail({
       toolName: tool.name,
@@ -734,6 +751,7 @@ export function resolveActionApprovalForTools(input: {
       connectorKind: tool.connectorKind,
       readOnly: tool.readOnly,
       connectionId: tool.connectionId,
+      connectionRevision: tool.connectionRevision,
       site: input.site,
       rules: input.rules,
     });
@@ -743,7 +761,9 @@ export function resolveActionApprovalForTools(input: {
     parts.push(wrapper);
   const matchingRules = [...new Set(parts.flatMap((part) => part.matchingRules))];
   const strictest =
-    parts.find((part) => part.decision === "deny") ?? parts.find((part) => part.decision === "ask");
+    parts.find((part) => part.decision === "deny") ??
+    parts.find((part) => part.source === "stale_connection") ??
+    parts.find((part) => part.decision === "ask");
   if (strictest) return { ...strictest, matchingRules };
   const allAllowed = parts.length > 0 && parts.every((part) => part.source === "always_allow");
   return {
@@ -781,7 +801,8 @@ export type AutoReviewJudgeDecision = "pass" | "ask" | "error";
 /**
  * The gate after rule resolution: the approval mode alone decides whether a call asks. A block
  * refuses in every mode. Never ask runs everything else without waiting (the spending limit still
- * applies), except a call `steerable` says outside text could have asked for. A purchase or an
+ * applies), except a call `steerable` says outside text could have asked for or a call needing
+ * fresh approval after the connection changed. A purchase or an
  * approval a person must give asks in Ask and Auto, and no allow rule or review passes it.
  * Otherwise an ask rule asks, and anything that would ask goes to the approval model in Auto,
  * falling back to asking when no model is set up.
@@ -807,7 +828,8 @@ export function planActionGate(input: {
   purchase?: boolean;
 }): "ask" | "allow" | "judge" | "deny" {
   if (input.resolved.decision === "deny") return "deny";
-  if (input.mode === "never") return input.steerable ? "deny" : "allow";
+  if (input.mode === "never")
+    return input.steerable || input.resolved.source === "stale_connection" ? "deny" : "allow";
   if (input.purchase || input.mandatory) return "ask";
   if (input.resolved.decision === "ask") return "ask";
   const review = input.mode === "auto" && input.checkerConfigured ? "judge" : "ask";

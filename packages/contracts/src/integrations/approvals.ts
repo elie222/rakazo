@@ -27,6 +27,7 @@ const ConnectionToolName = z.string().min(1).max(160);
 /** A stored effect distinguishes verified connection actions from free-form batch names. */
 export const ScopedBatchAction = z.object({
   connectionId: ConnectionToolId,
+  connectionRevision: z.number().int().nonnegative().optional(),
   path: ConnectionToolPath,
   connectionName: ConnectionToolName,
 });
@@ -34,8 +35,16 @@ export type ScopedBatchAction = z.infer<typeof ScopedBatchAction>;
 
 const CONNECTION_TOOL_PREFIX = "connection-tool:";
 
-export function connectionToolRuleValue(target: ScopedBatchAction): string {
-  return CONNECTION_TOOL_PREFIX + JSON.stringify(target);
+export function connectionToolRuleValue({
+  connectionId,
+  path,
+  connectionName,
+  connectionRevision,
+}: ScopedBatchAction): string {
+  return (
+    CONNECTION_TOOL_PREFIX +
+    JSON.stringify({ connectionId, path, connectionName, connectionRevision })
+  );
 }
 
 export function parseConnectionToolRuleValue(value: string) {

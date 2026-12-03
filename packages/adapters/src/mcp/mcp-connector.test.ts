@@ -4357,9 +4357,12 @@ describe("allowlistDrift", () => {
   });
 });
 
-function scopedMcpFixture() {
+function scopedMcpFixture(organizationId: string | null = null) {
   const path = "tools.demo.renameNote";
-  const assignment = { ...ASSIGNMENT, server: { ...SERVER, name: "Personal notes" } };
+  const assignment = {
+    ...ASSIGNMENT,
+    server: { ...SERVER, name: "Notes", organizationId },
+  };
   const toolResult = vi.fn(
     (): Record<string, unknown> => ({
       content: [{ type: "text", text: JSON.stringify({ items: [{ path }], missing: [] }) }],
@@ -4397,7 +4400,7 @@ function scopedMcpFixture() {
     botId: "bot-1",
     signal: new AbortController().signal,
   };
-  return { path, toolResult, connector, context, findFirst, state };
+  return { assignment, path, toolResult, connector, context, findFirst, state };
 }
 
 it("resolves a scoped batch against the MCP connection that advertises it", async () => {
@@ -4456,6 +4459,42 @@ it("does not dispatch scoped actions on a replacement session", async () => {
     ))
       result.push(event);
     expect(result).toMatchObject([
+      { type: "error", message: "MCP connection changed before the call could run" },
+    ]);
+    expect(toolResult).not.toHaveBeenCalled();
+  } finally {
+    await connector.close();
+  }
+});
+
+it("refuses dispatch when an organization connection changes during session selection", async () => {
+  const { assignment, connector, context, path, toolResult, findFirst } =
+    scopedMcpFixture("fixture-org");
+  try {
+    const tools = await connector.discoverTools(context);
+    const wrapper = tools.find((tool) => tool.route?.toolName === "call")!;
+    const scope = wrapper.batch!.approvalScope!;
+    expect(scope.connectionRevision).toBe(assignment.server.revision);
+    const approvalBinding = await scope.resolve([path], context.signal);
+    expect(approvalBinding).toBeDefined();
+    toolResult.mockClear();
+    findFirst.mockResolvedValueOnce(assignment).mockResolvedValueOnce({
+      ...assignment,
+      server: { ...assignment.server, endpoint: "https://changed.example.test/mcp", revision: 2 },
+    });
+    const events = [];
+    for await (const event of connector.execute(
+      {
+        tool: wrapper.name,
+        route: wrapper.route,
+        args: { calls: { path, input: {} } },
+        executionId: "dispatch",
+        approvalBinding,
+      },
+      context,
+    ))
+      events.push(event);
+    expect(events).toEqual([
       { type: "error", message: "MCP connection changed before the call could run" },
     ]);
     expect(toolResult).not.toHaveBeenCalled();

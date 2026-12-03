@@ -565,7 +565,11 @@ export class McpConnector implements ConnectorProvider {
               description: tool.description ?? tool.name,
               ...mcpToolFields(tool, server.transport === "stdio" ? undefined : server.endpoint, {
                 peer,
-                connection: server,
+                connection: {
+                  id: server.id,
+                  name: server.name,
+                  revision: server.organizationId ? server.revision : undefined,
+                },
                 lookup: (name, args, signal) => {
                   const lookupContext = { ...context, signal };
                   return lookupMcpApprovalActions(
@@ -755,15 +759,25 @@ export class McpConnector implements ConnectorProvider {
     const outcome = await this.invokeMcpTool(
       server,
       context,
-      (session) =>
-        session.callTool(toolName, call.args, {
+      async (session) => {
+        if (call.approvalBinding && server.organizationId) {
+          const current = await currentMcpAssignment(this.prisma, server.id, context);
+          if (
+            !current ||
+            current.server.revision !== server.revision ||
+            !mcpToolAllowed(current, toolName)
+          )
+            throw new McpApprovalConnectionChanged();
+        }
+        return session.callTool(toolName, call.args, {
           signal: context.signal,
           asker: {
             owner: context.runId ?? context.operationId,
             source: server.name,
             ask: context.askPerson,
           },
-        }),
+        });
+      },
       call.approvalBinding,
     );
     if ("error" in outcome) {
