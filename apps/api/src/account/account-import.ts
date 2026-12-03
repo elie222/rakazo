@@ -16,8 +16,14 @@ import type {
   AccountExportRecord,
   AccountImportResult,
   Actor,
+  TicketField,
 } from "@rakazo/contracts";
-import { resolveBotAvatarSet } from "@rakazo/contracts";
+import {
+  CreateTicketFieldInput,
+  parseTicketFieldValue,
+  resolveBotAvatarSet,
+  TICKET_FIELDS_MAX,
+} from "@rakazo/contracts";
 import { organicAvatarFamily, STOPPED_HELPER_RESULT } from "@rakazo/core";
 import { restoredAvatarColor } from "@rakazo/core/illustrated-avatar";
 import {
@@ -29,6 +35,7 @@ import {
   runAsSystem,
   runAsTenant,
   SpaceLimitError,
+  ticketFieldValueColumns,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { pageViewerCode } from "@rakazo/page-kit/compile";
@@ -131,6 +138,8 @@ class SpaceImport {
   readonly receivedHomeFiles = new Set<string>();
   boardId: string | null = null;
   maxTicketNumber = 0;
+  /** The board's imported fields by their id in the archive, to check each ticket's values. */
+  readonly ticketFields = new Map<string, TicketField>();
   recordsDone = false;
   executablesDone = false;
   messages: WriteStream | null = null;
@@ -712,6 +721,42 @@ class AccountImporter implements ArchiveSink {
           },
         });
         return;
+      case "ticket_field": {
+        if (!space.boardId) throw missingRecord();
+        // Required values are not enforced here: the app only exports archives that satisfy them.
+        const checked = CreateTicketFieldInput.safeParse({
+          name: record.name,
+          type: record.fieldType,
+          required: record.required,
+          choices: record.choices,
+        });
+        const taken = [...space.ticketFields.values()].some(
+          (field) => field.name === checked.data?.name,
+        );
+        if (!checked.success || taken || space.ticketFields.size >= TICKET_FIELDS_MAX)
+          throw unreadable();
+        const id = newId();
+        const field = {
+          id,
+          boardId: space.boardId,
+          ...checked.data,
+          choices: checked.data.choices ?? [],
+        };
+        space.ticketFields.set(record.id, field);
+        await prisma.ticketField.create({
+          data: {
+            id,
+            boardId: space.boardId,
+            spaceId,
+            name: field.name,
+            type: field.type,
+            required: field.required,
+            choices: field.choices,
+            createdAt: new Date(record.createdAt),
+          },
+        });
+        return;
+      }
       case "ticket": {
         if (!space.boardId) throw missingRecord();
         space.maxTicketNumber = Math.max(space.maxTicketNumber, record.number);
@@ -732,6 +777,22 @@ class AccountImporter implements ArchiveSink {
             updatedAt: new Date(record.updatedAt),
             completedAt: date(record.completedAt),
             archivedAt: date(record.archivedAt ?? null),
+            fieldValues: {
+              createMany: {
+                data: record.fields.map(({ fieldId, value }, index) => {
+                  if (record.fields.findIndex((other) => other.fieldId === fieldId) !== index)
+                    throw unreadable();
+                  const field = space.ticketFields.get(fieldId);
+                  const parsed = field && parseTicketFieldValue(field, value);
+                  if (!field || !parsed || "error" in parsed) throw unreadable();
+                  return {
+                    fieldId: field.id,
+                    spaceId,
+                    ...ticketFieldValueColumns(field.type, parsed.value),
+                  };
+                }),
+              },
+            },
           },
         });
         return;
