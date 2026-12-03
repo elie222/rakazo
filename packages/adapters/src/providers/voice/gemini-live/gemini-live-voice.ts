@@ -43,7 +43,7 @@ const MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models";
 const INPUT_SAMPLE_RATE = 16000;
 const OPEN_TIMEOUT_MS = 15_000;
 
-type Socket = WebSocket & { on(event: string, listener: (...args: any[]) => void): void };
+type Socket = WebSocket;
 type SocketFactory = (url: string) => Socket;
 
 /** One live session: microphone frames up, model audio and transcripts back, until closed. */
@@ -237,7 +237,7 @@ export class GeminiLiveVoiceProvider implements VoiceProvider {
   }
 
   /** A one-shot session: send one text turn and collect its spoken reply as a WAV clip. */
-  async synthesize(request: VoiceSynthesizeRequest, context: AdapterContext): Promise<SpeechClip> {
+  async synthesize(request: VoiceSynthesizeRequest, _context: AdapterContext): Promise<SpeechClip> {
     const session = new GeminiLiveSession(
       { apiKey: request.apiKey, voiceId: request.voiceId, model: request.model },
       this.socketFactory,
