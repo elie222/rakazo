@@ -236,4 +236,11 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "允许“{name}”显示通知吗？",
   "{name} was removed.": "“{name}”已被移除。",
   "Move to Trash": "移到废纸篓",
+  "Read calendar events?": "读取日历事件？",
+  "Add calendar event?": "添加日历事件？",
+  Add: "添加",
+  "All day": "全天",
+  "Repeats every {interval} day(s)": "每 {interval} 天重复",
+  "Repeats every {interval} week(s)": "每 {interval} 周重复",
+  "{count} occurrences": "{count} 次",
 };

@@ -4,7 +4,7 @@ import * as z from "zod";
 
 const descriptions: Record<keyof typeof CalendarActions, string> = {
   list_calendars:
-    "List calendars and their account identities and write permissions. Choose device for the owner's current phone or connected for cloud accounts.",
+    "List calendars and their account identities and write permissions. Choose device for the phone or computer the owner is chatting from, or connected for cloud accounts.",
   list_calendar_events:
     "List upcoming calendar occurrences in a date/time window of up to 31 days. Use an exact calendar reference returned by list_calendars.",
   create_calendar_event:
