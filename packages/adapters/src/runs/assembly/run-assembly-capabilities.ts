@@ -32,6 +32,7 @@ import { teamWorkspaceInstruction } from "../../computers/screens/computer-suppo
 import { grantedPhones } from "../../devices/registry/paired-phones.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
+import { requestPassedOnByOwner } from "../../messaging/bot-messages.js";
 import { approvedModelCreditOffering } from "../../model-credits/offerings.js";
 import { resolveDeploymentModel } from "../../models/deployment-model.js";
 import {
@@ -547,6 +548,12 @@ export async function resolveRunCapabilities(
     (origin?.sourceMessage ?? sourceMessage)?.role === "user",
     nonOwnerChatRun,
   );
+  // A bot_message run keeps the sender's user, so only the stored hand-off chain says whether
+  // that user's own request in the app started it.
+  const requestPassedOn =
+    run.trigger === "bot_message" && run.userId === bot.userId
+      ? await requestPassedOnByOwner(deps.prisma, run, bot.userId)
+      : false;
   // A hang-up run has no source message: its own nonce carries the call it closes.
   const callEndRun = run.trigger === "call_end";
   const callClientNonceForRun = callEndRun ? run.clientNonce : sourceClientNonce;
@@ -646,6 +653,7 @@ export async function resolveRunCapabilities(
     computerModel,
     sourceMessage,
     ownerStartedRun,
+    requestPassedOn,
     callEndRun,
     callClientNonceForRun,
     voiceCall,

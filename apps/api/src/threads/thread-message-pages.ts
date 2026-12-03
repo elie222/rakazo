@@ -146,12 +146,13 @@ async function withoutPeerRunMessages<
       return blocks.some(isBackgroundInputBlock);
     }
     if (!peerRunIds.has(row.runId)) return true;
-    // Keep peer receipts (chips), ask cards, and the bot's text, chart, page or attachment reply.
+    // Keep peer receipts (chips), cards the person has to answer, and the bot's text, chart,
+    // page or attachment reply.
     return blocks.some(
       (block) =>
+        isBackgroundInputBlock(block) ||
         block.kind === "bot_message_sent" ||
         block.kind === "bot_message_received" ||
-        block.kind === "ask" ||
         block.kind === "text" ||
         block.kind === "chart" ||
         block.kind === "app" ||
@@ -207,9 +208,9 @@ export function shouldForwardPeerThreadEvent(event: {
         !!block &&
         typeof block === "object" &&
         "kind" in block &&
-        (block.kind === "bot_message_received" ||
+        (isBackgroundInputBlock(block) ||
+          block.kind === "bot_message_received" ||
           block.kind === "bot_message_sent" ||
-          block.kind === "ask" ||
           block.kind === "text" ||
           block.kind === "chart" ||
           block.kind === "app" ||

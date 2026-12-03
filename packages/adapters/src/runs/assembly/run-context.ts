@@ -300,6 +300,8 @@ export interface RunComputerContext {
 
 export interface RunSource {
   ownerStartedRun: boolean;
+  /** A bot_message run whose request, through the user's own bots, began with their message in the app. */
+  requestPassedOn: boolean;
   meetingChat: boolean;
   messagingChannelRun: boolean;
   channelId: string | undefined;
