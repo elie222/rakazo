@@ -469,11 +469,11 @@ component App
   action welcomeAnswered
     welcomeEpoch = welcomeEpoch + 1
   mutation checkoutFunding as shape ModelFunding then afterCheckoutReturn
-  task finishCheckout when top(nav).name == "billingReturn" and session.signedIn and not pending(welcome) and not pending(inbox) key=top(nav).id
+  task finishCheckout when top(nav).name == "billingReturn" and not pending(session) and (not session.signedIn or (not pending(welcome) and not pending(inbox))) key=top(nav).id
     after(1, takeCheckoutReturn)
   action takeCheckoutReturn
     nav = go(nav, "/")
-    if welcoming and welcome.model and session.billingEnabled and inbox.spaceId != "" and not pending(checkoutFunding)
+    if session.signedIn and welcoming and welcome.model and session.billingEnabled and inbox.spaceId != "" and not pending(checkoutFunding)
       send checkoutFunding = fundFirstModel(inbox.spaceId, true)
   action afterCheckoutReturn
     if match checkoutFunding { case some(r) => r.spaceId == inbox.spaceId and r.funded, case none => false }
@@ -802,7 +802,7 @@ component App
             progress aria-label="Signing in"
         if e.name == "billingReturn"
           column navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0 align-items="center"
-            justify-content="center" background-color="background"
+            justify-content="center" background-color="background" testId="billing-return"
             progress aria-label="Returning to Rakazo"
         if e.name == "chat" and session.signedIn
           ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=chatOf(inbox.chats, e.params.id), time=time,

@@ -120,3 +120,14 @@ test "A checkout return confirms credit funding with the server"
   clock data
   clock settle
   expect tree missing "welcome"
+
+test "A signed-out checkout return brings the user to sign-in"
+  clock data
+  clock settle
+  expect tree has "sign-in"
+  type "home" "/billing-checkout"
+  clock data
+  clock +1
+  clock settle
+  expect tree has "server"
+  expect tree missing "billing-return"
