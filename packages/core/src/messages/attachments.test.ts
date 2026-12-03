@@ -9,8 +9,10 @@ import {
   blocksToAgentHistorySegments,
   blocksToAgentHistoryText,
   decodeAttachmentBase64,
+  firstDayOfWeek,
   inferAttachmentMimeType,
   isStaticPng,
+  matchesArtifactDateFilter,
   matchesArtifactQuery,
   normalizeVoiceTranscript,
   PNG_ANIMATION_HEADER_BYTES,
@@ -812,5 +814,31 @@ describe("matchesArtifactQuery", () => {
   it("handles a null description", () => {
     expect(matchesArtifactQuery({ name: "Notes.md", description: null }, "notes")).toBe(true);
     expect(matchesArtifactQuery({ name: "Notes.md", description: null }, "hero")).toBe(false);
+  });
+});
+
+describe("matchesArtifactDateFilter", () => {
+  const wednesday = { year: 2026, month: 0, date: 7, weekday: 3 };
+  const day = (date: number) => ({ year: 2026, month: 0, date, weekday: (date - 4 + 7) % 7 });
+
+  it("starts the week on the given day", () => {
+    expect(matchesArtifactDateFilter(day(4), wednesday, "week", 0)).toBe(true);
+    expect(matchesArtifactDateFilter(day(4), wednesday, "week", 1)).toBe(false);
+    expect(matchesArtifactDateFilter(day(5), wednesday, "week", 1)).toBe(true);
+  });
+
+  it("counts days across a month boundary", () => {
+    const sunday = { year: 2026, month: 1, date: 1, weekday: 0 };
+    const saturday = { year: 2026, month: 0, date: 31, weekday: 6 };
+    expect(matchesArtifactDateFilter(saturday, sunday, "today", 0)).toBe(false);
+    expect(matchesArtifactDateFilter(saturday, sunday, "week", 1)).toBe(true);
+    expect(matchesArtifactDateFilter(saturday, sunday, "month", 1)).toBe(false);
+  });
+});
+
+describe("firstDayOfWeek", () => {
+  it("returns Monday for a Monday-first locale and Sunday for en-US", () => {
+    expect(firstDayOfWeek("de")).toBe(1);
+    expect(firstDayOfWeek("en-US")).toBe(0);
   });
 });

@@ -41,9 +41,12 @@ export {
 } from "../integrations/app-connect.js";
 export { cloudAgentHttpsUrl } from "../integrations/cloud-agent.js";
 export { secretAnswerRefusal, siteHost } from "../integrations/vault.js";
+export type { ArtifactDateFilter, CalendarDay } from "../messages/attachments.js";
 export {
   artifactTypeLabel,
   attachmentExtensionForMimeType,
+  firstDayOfWeek,
+  matchesArtifactDateFilter,
   matchesArtifactQuery,
 } from "../messages/attachments.js";
 export { previewSnippet } from "../messages/markdown-plain.js";

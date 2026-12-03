@@ -424,6 +424,54 @@ export function matchesArtifactQuery(
   );
 }
 
+/** The spans a file list filters by when its files were made. */
+export type ArtifactDateFilter = "all" | "today" | "week" | "month";
+
+/** A day on the reader's calendar: `month` from 0 and `weekday` from 0 for Sunday, as `Date` counts them. */
+export type CalendarDay = { year: number; month: number; date: number; weekday: number };
+
+/** The day a moment falls on in this device's own time zone. */
+export function localCalendarDay(at: Date): CalendarDay {
+  return { year: at.getFullYear(), month: at.getMonth(), date: at.getDate(), weekday: at.getDay() };
+}
+
+const DAY_MS = 86_400_000;
+
+function dayNumber(day: CalendarDay): number {
+  return Date.UTC(day.year, day.month, day.date) / DAY_MS;
+}
+
+/** Whether a file made on `made` is in the span a filter names, seen from `today`. */
+export function matchesArtifactDateFilter(
+  made: CalendarDay,
+  today: CalendarDay,
+  filter: ArtifactDateFilter,
+  weekStartsOn: number,
+): boolean {
+  if (filter === "all") return true;
+  if (filter === "today") return dayNumber(made) === dayNumber(today);
+  if (filter === "week")
+    return dayNumber(made) >= dayNumber(today) - ((today.weekday - weekStartsOn + 7) % 7);
+  return made.year === today.year && made.month === today.month;
+}
+
+// Runtimes without locale week data still need the week start of each app language.
+const MONDAY_FIRST_LOCALES = new Set(["de", "es", "fr", "nl", "pl", "ru", "tr", "zh-CN"]);
+
+/** The day a locale's week starts on, 0 for Sunday. */
+export function firstDayOfWeek(locale: string): number {
+  const tag = locale || "en";
+  if (typeof Intl.Locale !== "function") return MONDAY_FIRST_LOCALES.has(tag) ? 1 : 0;
+  const regional = new Intl.Locale(tag) as Intl.Locale & {
+    getWeekInfo?: () => { firstDay: number };
+    weekInfo?: { firstDay: number };
+  };
+  const firstDay = (regional.getWeekInfo?.() ?? regional.weekInfo)?.firstDay;
+  // Intl uses 7 for Sunday; Date.getDay() uses 0.
+  if (firstDay !== undefined) return firstDay % 7;
+  return MONDAY_FIRST_LOCALES.has(regional.baseName) ? 1 : 0;
+}
+
 export function inferAttachmentMimeType(
   name: string,
   reportedType?: string,

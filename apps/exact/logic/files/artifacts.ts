@@ -1,9 +1,12 @@
 import type { RpcOutput } from "@rakazo/contracts";
 import { withSandboxedArtifactCsp } from "@rakazo/core/page-viewer";
+import type { ArtifactDateFilter, CalendarDay } from "@rakazo/core/thread-cards";
 import {
   artifactPreviewKind,
   artifactTypeLabel,
   attachmentExtensionForMimeType,
+  firstDayOfWeek,
+  matchesArtifactDateFilter,
   matchesArtifactQuery,
 } from "@rakazo/core/thread-cards";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
@@ -21,25 +24,20 @@ type Shown = Result<"artifactShown">;
 const PAGE_SIZE = 60;
 /** How many pages, in all, searches and date filters read on their own while nothing read matches. */
 const FILTER_PAGES = 5;
-const DAY_MS = 86_400_000;
 const TRANSFER_TIMEOUT_MS = 60_000;
 
-/**
- * Whether a file was made in the calendar span a filter names, on the person's clock: today, this
- * week (from Sunday) or this month.
- */
-function matchesWhen(createdAt: string, when: string, now: number, utcOffset: number): boolean {
-  if (when !== "today" && when !== "week" && when !== "month") return true;
-  const local = (at: number) => new Date(at + utcOffset * 60_000);
-  const made = local(Date.parse(createdAt));
-  const today = local(now);
-  const day = (date: Date) => Math.floor(date.getTime() / DAY_MS);
-  if (when === "today") return day(made) === day(today);
-  if (when === "week") return day(made) >= day(today) - today.getUTCDay();
-  return (
-    made.getUTCFullYear() === today.getUTCFullYear() && made.getUTCMonth() === today.getUTCMonth()
-  );
+/** The calendar day a moment falls on at the person's UTC offset, in minutes. */
+function calendarDay(at: number, utcOffset: number): CalendarDay {
+  const local = new Date(at + utcOffset * 60_000);
+  return {
+    year: local.getUTCFullYear(),
+    month: local.getUTCMonth(),
+    date: local.getUTCDate(),
+    weekday: local.getUTCDay(),
+  };
 }
+
+const DATE_FILTERS: readonly string[] = ["all", "today", "week", "month"];
 
 function item(file: Summary): Item {
   return {
@@ -184,9 +182,17 @@ export const artifactSources: Pick<Sources, "artifactList" | "artifactShown" | "
       }),
       asked: pages,
     };
-    const now = Date.now();
+    const filter = (DATE_FILTERS.includes(when) ? when : "all") as ArtifactDateFilter;
+    const today = calendarDay(Date.now(), utcOffset);
+    const weekStartsOn = firstDayOfWeek(globalThis.navigator?.language ?? "en");
     const shows = (file: Summary) =>
-      matchesArtifactQuery(file, query) && matchesWhen(file.createdAt, when, now, utcOffset);
+      matchesArtifactQuery(file, query) &&
+      matchesArtifactDateFilter(
+        calendarDay(Date.parse(file.createdAt), utcOffset),
+        today,
+        filter,
+        weekStartsOn,
+      );
     while (
       read.pages === 0 ||
       (read.cursor &&
