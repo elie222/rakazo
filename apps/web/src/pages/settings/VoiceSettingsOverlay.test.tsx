@@ -81,6 +81,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
   };
 });
 
+import { spaceChanged } from "../../lib/query/space-changes";
 import { SpaceRpcProvider } from "../../lib/query/space-rpc";
 import { VoiceSettingsOverlay } from "./VoiceSettingsOverlay";
 
@@ -726,6 +727,41 @@ it("does not play a sample during a call", async () => {
     expect(speak).not.toHaveBeenCalled();
   } finally {
     activeCall.current = null;
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("shows the new saved voice when preferences change while the pane is open", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  voice.catalog.mockResolvedValue([
+    { id: "elevenlabs", name: "ElevenLabs", description: "", transcribe: true },
+  ]);
+  voice.credentials.mockResolvedValue([eleven]);
+  voice.status.mockResolvedValue({ ready: true, provider: "elevenlabs" });
+  voice.voices.mockResolvedValue([
+    { id: "rachel", label: "Rachel" },
+    { id: "sam", label: "Sam" },
+  ]);
+  const client = new QueryClient();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => {
+      root.render(
+        withQueries(
+          <VoiceSettingsOverlay embedded scope="account" onClose={() => undefined} />,
+          client,
+        ),
+      );
+    });
+    expect(container.textContent).toContain("Rachel");
+    voice.credentials.mockResolvedValue([{ ...eleven, voiceId: "sam" }]);
+    await act(async () => spaceChanged("preferences", client));
+    expect(container.textContent).toContain("Sam");
+  } finally {
     await act(async () => root.unmount());
     container.remove();
     vi.unstubAllGlobals();

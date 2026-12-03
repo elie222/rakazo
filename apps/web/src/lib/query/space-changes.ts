@@ -27,6 +27,11 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["spaceSettings", "overrides"],
     ["models", "credentials"],
     ["models", "list"],
+    ["voice", "catalog"],
+    ["voice", "credentials"],
+    ["voice", "status"],
+    ["voice", "voices"],
+    ["voice", "models"],
   ],
   runs: [
     ["runs", "list"],
@@ -59,8 +64,11 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
 export const isReadChangeKind = (kind: string): kind is ReadChangeKind =>
   Object.hasOwn(READS, kind);
 
+export const preferencesChanges = new EventTarget();
+
 /** Reads again what the server says may have changed; only screens showing it refetch. */
 export function spaceChanged(kind: ReadChangeKind, client = queryClient): Promise<void> {
+  if (kind === "preferences") preferencesChanges.dispatchEvent(new Event("change"));
   const procedures = READS[kind].map((procedure) => procedure.join("."));
   const filters: QueryFilters = {
     predicate: ({ queryKey: [path, , segment] }) => {

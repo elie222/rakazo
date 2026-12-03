@@ -33,7 +33,7 @@ import {
   Spinner,
   toast,
 } from "@rakazo/ui-web";
-import { useQueryClient } from "@tanstack/react-query";
+import { isCancelledError, useQueryClient } from "@tanstack/react-query";
 import { Play, XIcon } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Notice } from "../../components/Notice";
@@ -47,8 +47,10 @@ import { useCallSession } from "../../lib/calls/call-session";
 import { speaker } from "../../lib/calls/tts";
 import { useModelOAuthSignIn } from "../../lib/models/use-model-oauth-signin";
 import { useSpaceQueries } from "../../lib/query/query";
+import { preferencesChanges } from "../../lib/query/space-changes";
 import { useBoundSpaceId, useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
+import { useEventListener } from "../../lib/use-event-listener";
 import { VoiceModelConnectionActions } from "./voice-model-connection-actions";
 
 export function VoiceSettingsOverlay({
@@ -289,6 +291,13 @@ export function VoiceSettingsOverlay({
       .catch((err: unknown) => setError(errorText(err, t`Could not load voice settings`)))
       .finally(() => setLoading(false));
   }, []);
+  useEventListener(preferencesChanges, "change", () => {
+    void refresh(undefined, { keepForm: true })
+      .catch((err: unknown) => {
+        if (!isCancelledError(err)) setError(errorText(err, t`Could not load voice settings`));
+      })
+      .finally(() => setLoading(false));
+  });
 
   const selected = catalog.find((entry) => entry.id === provider) ?? catalog[0];
   const credential = credentials.find((entry) => entry.provider === provider);

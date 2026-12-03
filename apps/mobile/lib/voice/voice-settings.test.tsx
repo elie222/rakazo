@@ -19,10 +19,12 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("expo-router", () => ({
+  useIsFocused: () => true,
   useFocusEffect: (callback: () => void) => useEffect(callback, [callback]),
   useLocalSearchParams: () => state.params,
   useRouter: () => ({ push: state.push }),
 }));
+vi.mock("../api/roster-signals", () => ({ useSpaceChanges: vi.fn() }));
 vi.mock("../api/api", () => ({
   rpc: state.rpc,
   currentApiBase: () => "https://app.example.test",

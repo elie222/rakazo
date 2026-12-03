@@ -22,12 +22,14 @@ const mocks = vi.hoisted(() => ({
   failStatus: false,
   loadDevice: vi.fn(),
   reads: [] as string[],
+  voiceSignal: undefined as (() => unknown) | undefined,
   rpc: null as null | ((method: string, input?: unknown) => Promise<unknown>),
   typed: {} as Record<string, (value: string) => void>,
   t: (text: string) => text,
 }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("expo-router", () => ({
+  useIsFocused: () => mocks.focused,
   useFocusEffect: (callback: () => void) => {
     useEffect(() => {
       if (mocks.focused) callback();
@@ -35,6 +37,11 @@ vi.mock("expo-router", () => ({
   },
   useLocalSearchParams: () => ({}),
   useRouter: () => ({ push: vi.fn() }),
+}));
+vi.mock("../api/roster-signals", () => ({
+  useSpaceChanges: (_kind: string, refresh: () => unknown, enabled: boolean) => {
+    mocks.voiceSignal = enabled ? refresh : undefined;
+  },
 }));
 vi.mock("../calls/call-sounds", () => ({
   loadCallSoundsEnabled: mocks.calls,
@@ -199,6 +206,14 @@ afterEach(async () => {
 async function render() {
   await act(async () => root.render(<VoiceSettings />));
 }
+
+it("reads voice settings again when account preferences change while it is open", async () => {
+  await render();
+  mocks.reads.length = 0;
+  await act(async () => mocks.voiceSignal?.());
+  expect(mocks.reads).toEqual(["voice/catalog", "voice/credentials", "voice/status"]);
+});
+
 function toggle(label: string) {
   return container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
 }

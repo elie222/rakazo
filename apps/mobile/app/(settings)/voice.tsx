@@ -19,7 +19,7 @@ import {
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { isCancelledError } from "@tanstack/react-query";
-import { useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useFocusEffect, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -29,6 +29,7 @@ import { NativeActionButton } from "../../components/native/native-action-button
 import { NativeSwitch } from "../../components/native/native-switch";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { MenuPicker } from "../../components/ui/menu-picker";
+import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import {
   loadCallAutoLanguage,
@@ -227,14 +228,19 @@ export default function VoiceSettings() {
     set(value);
   };
 
-  const open = useCallback(() => {
-    void load(undefined, { keepForm: true, reuse: true })
-      .catch((err: unknown) => {
-        // A newer read replaced this one and reports for both.
-        if (!isCancelledError(err)) setLoadError(errorText(err, t`Could not load voice settings`));
-      })
-      .finally(() => setLoading(false));
-  }, [load, t]);
+  const open = useCallback(
+    (reuse = true) => {
+      void load(undefined, { keepForm: true, reuse })
+        .catch((err: unknown) => {
+          // A newer read replaced this one and reports for both.
+          if (!isCancelledError(err))
+            setLoadError(errorText(err, t`Could not load voice settings`));
+        })
+        .finally(() => setLoading(false));
+    },
+    [load, t],
+  );
+  useSpaceChanges("preferences", () => open(false), useIsFocused());
 
   useFocusEffect(
     useCallback(() => {
