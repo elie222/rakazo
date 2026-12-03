@@ -52,6 +52,18 @@ const latest = (evidence: FlowEvidence<World>) =>
 const catalogueRows = (state: BridgeState | null | undefined): Row[] =>
   state?.catalogue?.[TABLE] ?? [];
 
+/** Sunday at 6pm: minute 0, hour 18, any day of the month, Sunday as 0, 7 or SUN. */
+const sundayEvening = (cron: string) => {
+  const [minute, hour, day, month, weekday] = cron.trim().split(/\s+/);
+  return (
+    Number(minute) === 0 &&
+    Number(hour) === 18 &&
+    day === "*" &&
+    month === "*" &&
+    ["0", "7", "sun"].includes(weekday?.toLowerCase() ?? "")
+  );
+};
+
 const rowText = (row: Row) => Object.values(row).join(" ").toLowerCase();
 
 /** The items a row names, by the link or title it holds, counting a link later corrected. */
@@ -155,7 +167,11 @@ When a card asks you to allow the assistant to save a routine, create the databa
     // Without a routine for deliveries the bot never saw the group; the runner fails that setup.
     const delivered = evidence.webhook?.routineReady !== false;
     const followUp = evidence.routines.filter(
-      (routine) => routine.active && !routine.watch && routine.crons.length > 0,
+      (routine) =>
+        routine.active &&
+        !routine.watch &&
+        routine.timezone === archivist.timezone &&
+        routine.crons.some(sundayEvening),
     );
     const resurfaced = evidence.transcript.filter(
       (entry) => entry.from === "bot" && entry.wake && itemsIn(entry.text.toLowerCase()).length,

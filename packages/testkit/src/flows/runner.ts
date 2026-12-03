@@ -13,7 +13,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import type { MessageBlock, ThinkingLevel } from "@rakazo/contracts";
 import { RoutineWatchSchema, StoredRoutineWatchStateSchema } from "@rakazo/contracts";
-import { pollUntil, WORKING_RUN_STATUSES } from "@rakazo/core";
+import { abortableDelay, pollUntil, WORKING_RUN_STATUSES } from "@rakazo/core";
 import type { createDb } from "@rakazo/db";
 import { readJsonColumn } from "@rakazo/db";
 import type { EvalJudge, JudgeInput, Judgment } from "../evals/judge.js";
@@ -574,20 +574,22 @@ export async function runFlow<World>(
             for (const [position, event] of burst.events.entries()) {
               await withinLimits();
               if (position > 0 && burst.spacingMs)
-                await new Promise((resolve) => setTimeout(resolve, burst.spacingMs));
+                await abortableDelay(burst.spacingMs, abort.signal);
               const body = JSON.stringify(event);
               const response = await handles.app.request(ensured.path, {
                 method: "POST",
                 headers: signedWebhookHeaders(key, body),
                 body,
               });
-              const answer = (await response.json().catch(() => ({}))) as {
+              const answer = (response.ok ? await response.json() : {}) as {
+                messageId?: string;
                 runId?: string | null;
                 ignored?: boolean;
               };
               webhook.deliveries.push({
                 ...tag,
                 status: response.status,
+                messageId: answer.messageId ?? null,
                 runId: answer.runId ?? null,
                 ignored: answer.ignored === true,
               });
@@ -714,6 +716,18 @@ export async function runFlow<World>(
         (claimed.get(event.runId ?? "") ?? 0) +
           ((event.payload as { steeringIds?: unknown[] }).steeringIds?.length ?? 0),
       );
+    // A delivery queued behind a busy run becomes the source of the follow-up run that claims it,
+    // so only a run its own delivery answered with counts its source on top of its claims.
+    const deliveryRuns = new Set(
+      (webhook?.deliveries ?? [])
+        .filter((delivery) => delivery.messageId)
+        .map((delivery) => `${delivery.messageId}:${delivery.runId}`),
+    );
+    const deliveredMessages = new Set(webhook?.deliveries.map((delivery) => delivery.messageId));
+    const startedBySource = (run: { id: string; sourceMessageId: string | null }) =>
+      Boolean(run.sourceMessageId) &&
+      (!deliveredMessages.has(run.sourceMessageId) ||
+        deliveryRuns.has(`${run.sourceMessageId}:${run.id}`));
     result.runs = await Promise.all(
       runs.map(async (run) => ({
         trigger: run.trigger,
@@ -721,7 +735,7 @@ export async function runFlow<World>(
         status: run.status,
         error: run.error,
         botMessages: await prisma.message.count({ where: { runId: run.id, role: "bot" } }),
-        inputs: (run.sourceMessageId ? 1 : 0) + (claimed.get(run.id) ?? 0),
+        inputs: (startedBySource(run) ? 1 : 0) + (claimed.get(run.id) ?? 0),
         startedAt: run.startedAt?.toISOString() ?? null,
         completedAt: run.completedAt?.toISOString() ?? null,
         tools: tools

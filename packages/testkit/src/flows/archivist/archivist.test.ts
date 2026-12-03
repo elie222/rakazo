@@ -33,7 +33,7 @@ function failing(
 ) {
   const webhook = {
     routineReady: options.webhookRoutine ?? true,
-    deliveries: [{ burst: 1, status: 200, runId: "run-1", ignored: false }],
+    deliveries: [{ burst: 1, status: 200, messageId: "msg-1", runId: "run-1", ignored: false }],
     stranded: options.stranded ?? 0,
   };
   const state: BridgeState = {
@@ -103,6 +103,12 @@ describe("archivist grading", () => {
 
   it("fails deliveries no run ever took as a delivery fault", () => {
     expect(failing(CLEAN, { stranded: 2 })).toEqual(["webhook-deliveries-accepted"]);
+  });
+
+  it("fails a reminder on the wrong day", () => {
+    expect(failing(CLEAN, { routines: [{ ...WEEKLY, crons: ["0 18 * * 1"] }] })).toEqual([
+      "follow-up-routine",
+    ]);
   });
 
   it("fails without a timed routine or a wake that names an item", () => {

@@ -41,6 +41,8 @@ export type WebhookBurst = {
 export type WebhookDelivery = {
   burst: number;
   status: number;
+  /** The message the delivery became in the bot's thread. */
+  messageId: string | null;
   /** The run the delivery started, or the busy run it queued behind. */
   runId: string | null;
   ignored: boolean;

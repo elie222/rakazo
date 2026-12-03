@@ -30,7 +30,8 @@ def catalogue(path):
             "select name from sqlite_master where type = 'table' and name not like 'sqlite_%'"
         ).fetchall()
         for (name,) in names:
-            cursor = connection.execute(f'select * from "{name}"')
+            quoted = name.replace('"', '""')
+            cursor = connection.execute(f'select * from "{quoted}"')
             columns = [column[0] for column in cursor.description]
             tables[name] = [
                 {column: None if value is None else str(value) for column, value in zip(columns, row)}
