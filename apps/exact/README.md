@@ -22,9 +22,7 @@ makes them admins or members, removes them, cancels invitations, deletes it, and
 chats, sections (which fold, and are made, renamed and deleted there), snoozed and archived chats
 as the web's does. A chat's menu pins it, moves it to a section, marks it read or unread, snoozes,
 duplicates, clears, archives or deletes it, and an iPhone row swipes to read, archive or pin;
-an archived chat is restored or deleted from the list. On a window, Command-K opens the command menu (chats, pages, Spaces,
-creating, settings and appearance) and the web app's keyboard shortcuts work, each on the Mac also
-an item of its menu bar. A transcript draws what
+an archived chat is restored or deleted from the list. A transcript draws what
 chats hold besides text: questions and approvals with their choices, requests for a code, a key,
 a login, a card or an address typed into the card, a tool's questions, the tools a bot used, a failed
 run with its retry, pictures and files (and attaching them from the composer), each bot's name in a
@@ -44,21 +42,24 @@ where each opens, is renamed, pinned, shared or deleted; a page card in a chat o
 shows in a sandboxed frame that keeps what its reader typed. Its sharing is only you, people added
 by email, or anyone with the link; its review takes comments on its sections, which are resolved,
 turned into a revision the bot drafts, previewed and published. Account settings list the pages
-shared with you.
+shared with you. Artifacts, from Account settings or a bot's settings, lists the Space's files,
+searched and filtered by bot, by who made them and by date; a file shows as a picture, a video, a
+PDF, Markdown, text or HTML in a sandboxed frame, switches between its versions, and is copied,
+saved (shared on a phone) or deleted.
 
 ## Layout
 
-| Path               | What lives there                                                                                                                                                                                                                                                                                                                     |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `app.contract`     | The navigation shell: the routes, who is signed in, the chat list's data and the chat a window shows. Exact requires the routes, and everything that navigates, in this file.                                                                                                                                                        |
-| `src/<feature>/`   | Screens, written in Contract, one folder per feature: `auth`, `inbox`, `commands`, `thread`, `panel`, `routines`, `apps`, `bots`, `groups`, `spaces`, `organizations`, `knowledge` (skills, memory, open work), `pages`, `templates`, `models`, `settings`.                                                                          |
-| `src/ui/`          | The component library, one component per job: `avatar` (the drawn bot face), `buttons`, `fields`, `settings` (the cards settings are built from), `sheet` (a sheet's size) and `icons` (generated: the icons Exact's symbols lack, drawn from Lucide). Screens compose these with the platform's own bars, sheets, lists and alerts. |
-| `app.ts`           | The data module's entry. It only re-exports from `logic/`.                                                                                                                                                                                                                                                                           |
-| `logic/<feature>/` | The data module, in TypeScript, with the same feature folders as `src/`. `api/` is the transport (RPC calls, auth routes, live streams) and `common/` holds what more than one feature uses.                                                                                                                                         |
-| `app.forma`        | The colour, corner radius, control height and row height tokens, generated from `@rakazo/ui-tokens` by `bun run tokens`. Screens name tokens (`background`, `radius.card`, `control.sm`), never values.                                                                                                                              |
-| `tests/`           | Tests, one `*.test.contract` file per feature. They run unchanged on every host against fixture answers, with no network.                                                                                                                                                                                                            |
-| `tools/`           | Scripts for developing the app: `dev-backend.sh`, `sync-shared.mjs` and `link-packages.mjs` (`bun run shared`), `sync-tokens.mjs` (`bun run tokens`). Nothing the app reads at run time.                                                                                                                                             |
-| `shared/`          | Generated, not committed. See below.                                                                                                                                                                                                                                                                                                 |
+| Path               | What lives there                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app.contract`     | The navigation shell: the routes, who is signed in, the chat list's data and the chat a window shows. Exact requires the routes, and everything that navigates, in this file.                                                                                                                                                                                    |
+| `src/<feature>/`   | Screens, written in Contract, one folder per feature: `auth`, `inbox`, `commands`, `thread`, `panel`, `routines`, `apps`, `bots`, `groups`, `spaces`, `organizations`, `knowledge` (skills, memory, open work), `pages`, `files` (artifacts), `templates`, `models`, `settings`.                                                                                 |
+| `src/ui/`          | The component library, one component per job: `avatar` (the drawn bot face), `buttons`, `fields`, `settings` (the cards settings are built from), `sheet` (a sheet's size), `table` (a Markdown table) and `icons` (generated: the icons Exact's symbols lack, drawn from Lucide). Screens compose these with the platform's own bars, sheets, lists and alerts. |
+| `app.ts`           | The data module's entry. It only re-exports from `logic/`.                                                                                                                                                                                                                                                                                                       |
+| `logic/<feature>/` | The data module, in TypeScript, with the same feature folders as `src/`. `api/` is the transport (RPC calls, auth routes, live streams) and `common/` holds what more than one feature uses.                                                                                                                                                                     |
+| `app.forma`        | The colour, corner radius, control height and row height tokens, generated from `@rakazo/ui-tokens` by `bun run tokens`. Screens name tokens (`background`, `radius.card`, `control.sm`), never values.                                                                                                                                                          |
+| `tests/`           | Tests, one `*.test.contract` file per feature. They run unchanged on every host against fixture answers, with no network.                                                                                                                                                                                                                                        |
+| `tools/`           | Scripts for developing the app: `dev-backend.sh`, `sync-shared.mjs` and `link-packages.mjs` (`bun run shared`), `sync-tokens.mjs` (`bun run tokens`). Nothing the app reads at run time.                                                                                                                                                                         |
+| `shared/`          | Generated, not committed. See below.                                                                                                                                                                                                                                                                                                                             |
 
 ## Rules
 
@@ -82,7 +83,7 @@ shared with you.
 
 The app shares server address validation, a bot's email address names, which memory notes are empty or deletable, a group's member limits and default name, the Labs features, and types from `@rakazo/contracts` and the entries of
 `@rakazo/core`, so it behaves as the other clients do: `live-thread` folds thread events, `thread-cards` reads questions (and what answers them), drafts,
-helpers, app connections, bot-to-bot exchanges, tool work, files and failed runs, what a message offers (copy, reply, reactions), who a reply names, a chat's preview line and the bots a message names, `avatar-art` draws bot avatars, group avatars and chat colours,
+helpers, app connections, bot-to-bot exchanges, tool work, files and how each is labelled and previewed, failed runs, what a message offers (copy, reply, reactions), who a reply names, a chat's preview line and the bots a message names, `avatar-art` draws bot avatars, group avatars and chat colours,
 `app-catalog` orders the app catalog, tells what is connected and holds the server, plugin and source rules Connect apps shares, `routine-presets` holds the
 routine schedule presets, drafts, copies and run history the web's editor uses, `search` keys, dedupes and previews the Space search's results, `bot-sections` groups the chat list into pinned
 chats and sections, `chat-snooze` says when a snoozed chat wakes and offers the snooze presets,

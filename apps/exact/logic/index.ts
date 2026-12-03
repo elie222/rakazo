@@ -9,6 +9,7 @@ import { botModelSources } from "./bots/bot-model.ts";
 import { botSettingsSources } from "./bots/bot-settings.ts";
 import { newBotSources } from "./bots/new-bot.ts";
 import { commandSources } from "./commands/commands.ts";
+import { artifactSources } from "./files/artifacts.ts";
 import { groupSources } from "./groups/groups.ts";
 import { archivedSources } from "./inbox/archived.ts";
 import { inboxSources } from "./inbox/inbox.ts";
@@ -100,6 +101,7 @@ const sources: Sources = {
   ...modelOptionsSources,
   ...pagesSources,
   ...pageViewSources,
+  ...artifactSources,
   ...vaultSources,
   ...vaultImportSources,
 };

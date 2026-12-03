@@ -23,7 +23,7 @@ export const EMAIL_COPY_KEYS = {
     afterLink: [],
     signature: [],
   },
-  // compat-shim(after v0.17.0): only for model-connection jobs the previous release queued.
+  // compat-shim(after v0.18.0): only for model-connection jobs the previous release queued.
   "model-connection": {
     subject: [],
     intro: [],

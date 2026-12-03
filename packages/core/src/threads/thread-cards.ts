@@ -1,9 +1,11 @@
 /**
  * What a client needs to draw the cards of a transcript (questions, approvals, drafts, helpers,
- * app and server connections, bot-to-bot receipts, tool work, files, a failed run), answer its questions, act on its messages (copy, reply, react) and name a bot from
- * its composer the way every client does, without loading the rest of core.
+ * app and server connections, bot-to-bot receipts, tool work, files and how each previews, a failed
+ * run), answer its questions, act on its messages (copy, reply, react) and name a bot from its
+ * composer the way every client does, without loading the rest of core.
  */
 export {
+  artifactPreviewKind,
   canReactToThreadMessage,
   encodeCardSecret,
   encodeContactSecret,
@@ -39,6 +41,14 @@ export {
 } from "../integrations/app-connect.js";
 export { cloudAgentHttpsUrl } from "../integrations/cloud-agent.js";
 export { secretAnswerRefusal, siteHost } from "../integrations/vault.js";
+export type { ArtifactDateFilter, CalendarDay } from "../messages/attachments.js";
+export {
+  artifactTypeLabel,
+  attachmentExtensionForMimeType,
+  firstDayOfWeek,
+  matchesArtifactDateFilter,
+  matchesArtifactQuery,
+} from "../messages/attachments.js";
 export { previewSnippet } from "../messages/markdown-plain.js";
 export { projectMessageReactions } from "../messages/message-reactions.js";
 export {
