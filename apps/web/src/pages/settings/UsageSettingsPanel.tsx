@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ModelCatalogEntry, UsageBreakdownBot, UsageDateRange } from "@rakazo/contracts";
+import { usageModelKey, usageModelLabels } from "@rakazo/core/usage-model-labels";
 import {
   Field,
   FieldLabel,
@@ -24,7 +25,6 @@ import type { RefObject } from "react";
 import { useEffect, useMemo, useState } from "react";
 import { useOwnSpaces } from "../../components/integrations/space-availability";
 import { useSpaceQueries } from "../../lib/query/query";
-import { usageModelKey, usageModelLabels } from "./usage-model-labels";
 
 export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivElement | null> }) {
   const { t, i18n } = useLingui();

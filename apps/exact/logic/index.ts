@@ -41,6 +41,7 @@ import { templateSources } from "./templates/templates.ts";
 import { draftSources } from "./thread/drafts.ts";
 import { mentionSources } from "./thread/mentions.ts";
 import { threadOverlay, threadSources } from "./thread/thread.ts";
+import { usageSources } from "./usage/usage.ts";
 import { vaultSources } from "./vault/vault.ts";
 import { vaultImportSources } from "./vault/vault-import.ts";
 
@@ -97,6 +98,7 @@ const sources: Sources = {
   ...onboardingSources,
   ...approvalSources,
   ...accountSources,
+  ...usageSources,
   ...generalSources,
   ...botSettingsSources,
   ...botModelSources,

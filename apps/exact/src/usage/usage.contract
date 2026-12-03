@@ -1,0 +1,135 @@
+use SpaceRow from "../inbox/shapes.contract"
+use UsageLine, UsageReport from "./shapes.contract"
+use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsError, SettingsButton, ActionRow from "../ui/settings.contract"
+
+component UsagePane
+  props
+    inset: number
+    spaces: SpaceRow[]
+    revision: number
+    modelRevision: number
+  state range = "30d"
+  state space = ""
+  state bot = ""
+  state modelKey = ""
+  state provider = ""
+  state model = ""
+  state filtersOpen = false
+  state historyOpen = false
+  derive spaceId = spaces.length > 1 and spaces.map(s => s.id).includes(space) ? space : ""
+  derive spaceAvailable = space == spaceId
+  derive selectedBot = spaceAvailable ? bot : ""
+  derive selectedModel = spaceAvailable ? modelKey : ""
+  derive selection = `${range}:${spaceId}:${selectedBot}:${selectedModel}`
+  resource usage = usageReport(selection, range, spaceId, selectedBot, (spaceAvailable ? provider : ""), (spaceAvailable ? model : "")) with revision + modelRevision as shape UsageReport else empty()
+  derive ready = usage.loaded and usage.selection == selection and not pending(usage)
+  action clearSpace
+    selectSpace("")
+  action selectRange(value: string)
+    range = value
+    bot = ""
+    clearModel()
+  action selectSpace(value: string)
+    space = value
+    bot = ""
+    clearModel()
+  action selectBot(value: string)
+    bot = value
+    clearModel()
+  action clearModel
+    modelKey = ""
+    provider = ""
+    model = ""
+  action selectModel(value: string)
+    match first(usage.modelOptions.filter(m => m.key == value))
+      case some(option)
+        modelKey = option.key
+        provider = option.provider
+        model = option.model
+      case none
+        clearModel()
+  action toggleFilters
+    filtersOpen = not filtersOpen
+  action toggleHistory
+    historyOpen = not historyOpen
+  action retry
+    refresh usage
+  view
+    SettingsPage(inset=inset, testId="usage-pane")
+      SettingsSection(title="")
+        SettingsRow(label="Date range", first=true)
+          select value=range change=selectRange aria-label="Date range" testId="usage-range" min-width=0
+            option "Today" value="today"
+            option "7 days" value="7d"
+            option "30 days" value="30d"
+            option "All time" value="all"
+        if spaceId == "" and selectedBot == "" and selectedModel == ""
+          ActionRow(label=(filtersOpen ? "Hide filters" : "Show filters"), destructive=false, busy=false,
+            first=false, press=toggleFilters, testId="usage-filters")
+        else
+          ActionRow(label="Clear filters", destructive=false, busy=false, first=false, press=clearSpace, testId="usage-clear")
+        if filtersOpen or spaceId != "" or selectedBot != "" or selectedModel != ""
+          if spaces.length > 1
+            SettingsRow(label="Space", first=false)
+              select value=spaceId change=selectSpace aria-label="Space" testId="usage-space" min-width=0
+                option "All Spaces" value=""
+                for s in spaces key=s.id
+                  option s.name value=s.id
+          SettingsRow(label="Bot", first=false)
+            select value=selectedBot change=selectBot aria-label="Bot" testId="usage-bot" min-width=0 disabled=(not ready)
+              option "All bots" value=""
+              for b in usage.bots key=b.key
+                option b.label value=b.key
+          SettingsRow(label="Model", first=false)
+            select value=selectedModel change=selectModel aria-label="Model" testId="usage-model" min-width=0 disabled=(not ready)
+              option "All models" value=""
+              for m in usage.modelOptions key=m.key
+                option m.label value=m.key
+      if not ready
+        text "Loading usage…" color="muted-foreground" role="status"
+      else if usage.error != ""
+        column gap=8
+          SettingsError(message=usage.error, testId="usage-error")
+          SettingsButton(label="Retry", kind="secondary", enabled=true, press=retry, testId="usage-retry")
+      else
+        SettingsSection(title="")
+          SettingsRow(label="Runs", first=true)
+            SettingsValue(value=usage.runs, testId="usage-runs")
+          SettingsRow(label="Tokens", first=false)
+            SettingsValue(value=usage.tokens, testId="usage-tokens")
+          SettingsRow(label="Cost", first=false)
+            SettingsValue(value=usage.cost, testId="usage-cost")
+        if usage.empty
+          text "No usage for this selection." color="muted-foreground"
+        if usage.models.length > 0
+          SettingsSection(title="Models")
+            for row, i in usage.models key=row.key
+              UsageEntry(line=row, first=(i == 0), testId="usage-model-row")
+        if usage.routines.length > 0
+          SettingsSection(title="Routines")
+            for row, i in usage.routines key=row.key
+              UsageEntry(line=row, first=(i == 0), testId="usage-routine-row")
+        if usage.history.length > 0
+          SettingsSection(title="")
+            ActionRow(label=(historyOpen ? "Hide usage history" : "Usage over time"), destructive=false,
+              busy=false, first=true, press=toggleHistory, testId="usage-history")
+            if historyOpen
+              for row in usage.history key=row.key
+                UsageEntry(line=row, first=false, testId="usage-history-row")
+
+component UsageEntry
+  props
+    line: UsageLine
+    first: bool
+    testId: string
+  view
+    column testId=testId
+      if not first
+        box height=1 background-color="border"
+      row padding="8px 16px" gap=12 align-items="center"
+        column flex=1 min-width=0 gap=3
+          text line.label testId=`${testId}-label`
+          if line.detail != ""
+            text line.detail color="muted-foreground" font="-exact-footnote"
+          text line.count color="muted-foreground" font="-exact-footnote"
+        SettingsValue(value=line.cost, testId="")
