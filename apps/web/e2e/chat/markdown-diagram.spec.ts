@@ -164,6 +164,122 @@ test("a text fence reads as wrapped prose beside a scrolling code fence", async 
   expect(layout.periodRight).toBeLessThanOrEqual(layout.firstLetterLeft);
 });
 
+test("mixed replies read in each Markdown block's direction", async ({ page }, testInfo) => {
+  await page.goto(`${fixture}?case=plain`);
+  const message = page.getByTestId("diagram-fixture");
+  await expect(message.locator("pre")).toContainText("const ok");
+  await message.evaluate((bubble) => bubble.setAttribute("dir", "auto"));
+  const markdown = [
+    "English introduction with العربية.",
+    "",
+    "تعمل Typography engines مع النص المختلط.",
+    "",
+    "- عنصر عربي.",
+    "  - عنصر فرعي.",
+    "- English item.",
+    "",
+    "> اقتباس عربي.",
+    ">",
+    "> English inside the quote.",
+    "",
+    "1. English first.",
+    "",
+    "2. عنصر عربي ثانٍ.",
+    "",
+    "   English continuation.",
+    "",
+    "`npm install` لتثبيت الحزم.",
+    "",
+    "English before a line break.",
+    "السطر التالي من نفس الفقرة.",
+    "",
+    "English and 中文 still read from the left.",
+  ].join("\n");
+
+  for (const streaming of [true, false]) {
+    await streamUpdate(page, markdown, streaming);
+    await expect(message.getByText("English and 中文 still read from the left.")).toBeVisible();
+    await expect(message.locator(".rk-chat-markdown-streaming")).toHaveCount(streaming ? 1 : 0);
+    const layout = await message.locator(".rk-chat-markdown").evaluate((body) => {
+      function element(selector: string) {
+        const match = body.querySelector(selector);
+        if (!match) throw new Error(`Missing ${selector}`);
+        return match;
+      }
+      function rect(text: string, offset = 0, length = text.length) {
+        const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const start = node.textContent?.indexOf(text) ?? -1;
+          if (start < 0) continue;
+          const range = document.createRange();
+          range.setStart(node, start + offset);
+          range.setEnd(node, start + offset + length);
+          return range.getBoundingClientRect();
+        }
+        throw new Error(`Missing ${text}`);
+      }
+      const arabic = "تعمل Typography engines مع النص المختلط.";
+      const tight = element(":scope > ul");
+      const loose = element(":scope > ol");
+      const quote = element(":scope > blockquote");
+      const code = element(":scope > p > code");
+      return {
+        left: body.getBoundingClientRect().left,
+        right:
+          body.getBoundingClientRect().right -
+          Number.parseFloat(getComputedStyle(body).paddingRight),
+        englishLeft: rect("English introduction").left,
+        arabicRight: rect(arabic, 0, 1).right,
+        firstLetterLeft: rect(arabic, 0, 1).left,
+        periodRight: rect(arabic, arabic.length - 1, 1).right,
+        tightInset: tight.getBoundingClientRect().right - rect("عنصر عربي.").right,
+        nestedInset: rect("عنصر عربي.").right - rect("عنصر فرعي.").right,
+        englishItemInset: rect("English item.").left - tight.getBoundingClientRect().left,
+        looseInset: loose.getBoundingClientRect().right - rect("عنصر عربي ثانٍ.").right,
+        listDirections: [
+          ":scope > ul > li:first-child",
+          ":scope > ul > li:nth-child(2)",
+          ":scope > ol > li:nth-child(2)",
+          ":scope > ol > li:nth-child(2) > p:nth-child(2)",
+        ].map((selector) => getComputedStyle(element(selector)).direction),
+        quoteBorders: [
+          getComputedStyle(quote).borderLeftWidth,
+          getComputedStyle(quote).borderRightWidth,
+        ],
+        quotedEnglishLeft: rect("English inside the quote.").left,
+        quoteLeft: quote.getBoundingClientRect().left,
+        codeDirections: [
+          getComputedStyle(code.parentElement!).direction,
+          getComputedStyle(code).direction,
+        ],
+        codeLeft: code.getBoundingClientRect().left,
+        arabicAfterCodeRight: rect("لتثبيت الحزم.").right,
+        breakLineLeft: rect("السطر التالي من نفس الفقرة.").left,
+        controlLeft: rect("English and 中文").left,
+      };
+    });
+    expect(Math.abs(layout.englishLeft - layout.left)).toBeLessThan(2);
+    expect(Math.abs(layout.arabicRight - layout.right)).toBeLessThan(2);
+    expect(layout.periodRight).toBeLessThan(layout.firstLetterLeft);
+    expect(layout.listDirections).toEqual(["rtl", "ltr", "rtl", "ltr"]);
+    for (const inset of [
+      layout.tightInset,
+      layout.nestedInset,
+      layout.englishItemInset,
+      layout.looseInset,
+    ]) {
+      expect(inset).toBeGreaterThan(10);
+    }
+    expect(layout.quoteBorders).toEqual(["0px", "3px"]);
+    expect(Math.abs(layout.quotedEnglishLeft - layout.quoteLeft)).toBeLessThan(2);
+    expect(layout.codeDirections).toEqual(["rtl", "ltr"]);
+    expect(layout.arabicAfterCodeRight).toBeLessThan(layout.codeLeft);
+    expect(Math.abs(layout.breakLineLeft - layout.left)).toBeLessThan(2);
+    expect(Math.abs(layout.controlLeft - layout.left)).toBeLessThan(2);
+  }
+  await captureScreenshot(page, testInfo, "markdown-bidirectional-reply");
+});
+
 test("Mermaid loads only for a message with a diagram", async ({ page }) => {
   // The library itself, not this package's own mermaid*.ts modules or the fixture.
   const libraryRequests: string[] = [];
