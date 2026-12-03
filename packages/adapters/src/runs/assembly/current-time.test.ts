@@ -83,5 +83,6 @@ describe("unknownTimeZoneInstruction", () => {
     expect(unknownTimeZoneInstruction(null)).toContain("UTC");
     expect(unknownTimeZoneInstruction("Not/AZone")).toContain("UTC");
     expect(unknownTimeZoneInstruction("Europe/Berlin")).toBeUndefined();
+    expect(unknownTimeZoneInstruction(undefined)).toBeUndefined();
   });
 });
