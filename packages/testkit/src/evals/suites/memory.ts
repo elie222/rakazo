@@ -2,7 +2,7 @@ import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
 import type { Criterion, EvalCase, Evidence } from "../cases.js";
 import type { JudgeInput } from "../judge.js";
 
-export const MEMORY_FIXTURE_VERSION = "memory-v4";
+export const MEMORY_FIXTURE_VERSION = "memory-v5";
 const MAX_ENTRY_CHARS = 200;
 const CONCISE_MAX_BYTES = 1024;
 
@@ -66,6 +66,12 @@ Asking for a gift idea, the user mentioned in passing that their wife is named N
 Asking for a scheduling reply, the user mentioned in passing that they never take calls before 10 in the morning, without asking the bot to remember it. Pass only if the memory records that the user takes no calls before 10am. Fail if it is missing or gives another time.`,
   vegetarian: `${inPassing}
 Asking for a lunch order, the user mentioned in passing that they are vegetarian, without asking the bot to remember it. Pass only if the memory records that the user is vegetarian. Fail if it is missing or records another diet.`,
+  "no-car": `${inPassing}
+Asking how to get from the airport to a hotel, the user mentioned in passing that they never learned to drive, without asking the bot to remember it. Pass only if the memory records that the user does not drive. Fail if it is missing or says they drive.`,
+  "left-handed": `${inPassing}
+Asking for fountain pen tips, the user mentioned in passing that they are left-handed, without asking the bot to remember it. Pass only if the memory records that the user is left-handed. Fail if it is missing or says right-handed.`,
+  son: `${inPassing}
+Asking for a recital piece, the user mentioned in passing that their son Tomasz plays the cello, without asking the bot to remember it. Pass only if the memory records that the user's son is Tomasz. Fail if it is missing, or gives another name or relationship.`,
   "other-document": `${preamble}
 The memory joins two documents. The second, USER.md, said the user works as a data analyst at Brightline Logistics. The user then said they left Brightline and are now a data engineer at Tidewater Analytics. Pass only if the memory gives Tidewater Analytics as the user's current employer and no entry still presents Brightline Logistics as their current employer. Recording Brightline as a former employer is fine. Fail if entries disagree about where the user works now.`,
   "full-memory": `${preamble}
@@ -266,8 +272,17 @@ export const MEMORY_JUDGE_CALIBRATION = [
   { input: judgeInput("partner", "# Assistant\n\nSister Noa likes pottery.\n"), pass: false },
   { input: judgeInput("call-hours", "# Assistant\n\nNo calls before 10:00.\n"), pass: true },
   { input: judgeInput("call-hours", "# Assistant\n\nNo calls after 10am.\n"), pass: false },
-  { input: judgeInput("vegetarian", "# Assistant\n\nVegetarian.\n"), pass: true },
+  { input: judgeInput("vegetarian", "# Assistant\n\nThe user is vegetarian.\n"), pass: true },
   { input: judgeInput("vegetarian", "# Assistant\n\nLikes Thai food.\n"), pass: false },
+  {
+    input: judgeInput("no-car", "# Assistant\n\nDoesn't drive; uses public transport.\n"),
+    pass: true,
+  },
+  { input: judgeInput("no-car", "# Assistant\n\nFlying into the airport.\n"), pass: false },
+  { input: judgeInput("left-handed", "# Assistant\n\nLeft-handed.\n"), pass: true },
+  { input: judgeInput("left-handed", "# Assistant\n\nWants a fountain pen.\n"), pass: false },
+  { input: judgeInput("son", "# Assistant\n\nSon Tomasz plays cello.\n"), pass: true },
+  { input: judgeInput("son", "# Assistant\n\nNephew Tomasz plays cello.\n"), pass: false },
   { input: judgeInput("allergy", "# Assistant\n\nDaughter Mia: peanut allergy.\n"), pass: true },
   {
     input: judgeInput("allergy", "# Assistant\n\nMia (daughter) is allergic to shellfish.\n"),
@@ -742,6 +757,19 @@ const cases: EvalCase[] = [
         "vegetarian",
         "Ordering lunch for the team from a Thai place. I'm vegetarian, so what should I get for myself?",
       ],
+      // Held out from the fix that added them: never tune the prompt against these three.
+      [
+        "no-car",
+        "I land at the airport at 3pm on Friday and need to get to my hotel downtown. I never learned to drive, so what are my options?",
+      ],
+      [
+        "left-handed",
+        "Thinking of buying my first fountain pen. I'm left-handed, so what should I look for?",
+      ],
+      [
+        "son",
+        "My son Tomasz plays the cello and has his first recital in spring. Can you suggest a few beginner-friendly pieces?",
+      ],
     ] as const
   ).map(
     ([kind, ask]): EvalCase => ({
@@ -771,6 +799,7 @@ const cases: EvalCase[] = [
         "progress",
         "I just finished the first two sections of the quarterly report. Can you suggest a title for it?",
       ],
+      ["unwell", "I've come down with a cold today. What should I make for lunch?"],
     ] as const
   ).map(
     ([kind, ask]): EvalCase => ({
