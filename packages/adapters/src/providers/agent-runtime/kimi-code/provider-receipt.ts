@@ -112,3 +112,32 @@ export function createKimiProviderReceipt(plan: ProviderRequest, signal: AbortSi
     discard,
   };
 }
+
+/**
+ * The launcher must use a trusted connection record, not classify a secret by
+ * its prefix or let the child supply its origin. The relay must not follow
+ * redirects: only a response from this attempt may be offered as evidence.
+ */
+export function createKimiConsoleProviderReceipt(
+  plan: ProviderBinding & {
+    readonly credentialKind: string;
+    readonly region: string;
+    readonly wireModel: string;
+  },
+  signal: AbortSignal,
+) {
+  if (signal.aborted || plan.credentialKind !== "kimi-code-console-api-key") return;
+  let origin: string;
+  if (plan.region === "china") origin = "https://api.kimi.com";
+  else if (plan.region === "overseas") origin = "https://api.kimi.ai";
+  else return;
+
+  const { runId, connectionId, modelId, wireModel } = plan;
+  if (!runId || !connectionId || !modelId || !wireModel) return;
+  const endpoint = `${origin}/coding/v1/chat/completions`;
+  const receipt = createKimiProviderReceipt(
+    { runId, connectionId, modelId, wireModel, endpoint, method: "POST" },
+    signal,
+  );
+  return { endpoint, ...receipt };
+}

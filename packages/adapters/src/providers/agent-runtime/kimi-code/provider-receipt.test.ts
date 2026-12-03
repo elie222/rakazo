@@ -4,7 +4,7 @@ import { Agent, get } from "node:http";
 import type { Socket } from "node:net";
 import { createServer } from "node:net";
 import { describe, expect, it } from "vitest";
-import { createKimiProviderReceipt } from "./provider-receipt.js";
+import { createKimiConsoleProviderReceipt, createKimiProviderReceipt } from "./provider-receipt.js";
 
 const plan = {
   runId: "run-one",
@@ -33,9 +33,11 @@ async function withFixture(
     socket.once("close", () => sockets.delete(socket));
     socket.once("data", (request) => {
       const path = request.toString().split(" ")[1];
-      const status = path === "/quota" ? 429 : 200;
+      const status = path === "/quota" ? 429 : path === "/redirect" ? 307 : 200;
       const mime = path === "/json" ? "application/json" : "text/event-stream; charset=utf-8";
-      const header = `HTTP/1.1 ${status} Reply\r\nContent-Type: ${mime}\r\n`;
+      const location =
+        status === 307 ? "Location: https://api.kimi.ai/coding/v1/chat/completions\r\n" : "";
+      const header = `HTTP/1.1 ${status} Reply\r\nContent-Type: ${mime}\r\n${location}`;
       if (path === "/unframed") {
         socket.end(`${header}Connection: close\r\n\r\n${body}`);
         return;
@@ -171,6 +173,72 @@ describe("Kimi provider receipt", () => {
       await read(receipt.begin(plan)!.relay(await request("/complete")));
       controller.abort();
       expect(receipt.consume()).toBeUndefined();
+    });
+  });
+});
+
+describe("Kimi Code Console route binding", () => {
+  const consolePlan = { ...plan, credentialKind: "kimi-code-console-api-key", region: "china" };
+  const china = "https://api.kimi.com/coding/v1/chat/completions";
+  const overseas = "https://api.kimi.ai/coding/v1/chat/completions";
+
+  it.each([
+    ["china", china],
+    ["overseas", overseas],
+  ])("binds a Console API key to the %s region's exact chat route", async (region, endpoint) => {
+    await withFixture(async (request) => {
+      const receipt = createKimiConsoleProviderReceipt(
+        { ...consolePlan, region },
+        new AbortController().signal,
+      )!;
+      expect(receipt.endpoint).toBe(endpoint);
+      await expect(
+        read(receipt.begin({ ...plan, endpoint })!.relay(await request("/complete"))),
+      ).resolves.toBe(body);
+      expect(receipt.consume()).toEqual({
+        runId: plan.runId,
+        connectionId: plan.connectionId,
+        modelId: plan.modelId,
+      });
+    });
+  });
+
+  it.each([
+    { credentialKind: "kimi-open-platform-api-key" },
+    { credentialKind: "native-login" },
+    { region: "" },
+    { region: "auto" },
+  ])("refuses an unsupported credential or region: %j", (override) => {
+    expect(
+      createKimiConsoleProviderReceipt(
+        { ...consolePlan, ...override },
+        new AbortController().signal,
+      ),
+    ).toBeUndefined();
+  });
+
+  it.each([
+    overseas,
+    "https://api.moonshot.ai/v1/chat/completions",
+    "https://api.kimi.com/coding/v1/responses",
+    "https://api.kimi.com/coding/v1/chat/completions?other-account=1",
+    "https://api.kimi.com.example.invalid/coding/v1/chat/completions",
+  ])("rejects an alternate route without retrying the chosen route: %s", (endpoint) => {
+    const receipt = createKimiConsoleProviderReceipt(consolePlan, new AbortController().signal)!;
+    expect(receipt.begin({ ...plan, endpoint })).toBeUndefined();
+    expect(receipt.begin({ ...plan, endpoint: china })).toBeUndefined();
+    expect(receipt.consume()).toBeUndefined();
+  });
+
+  it("does not certify a redirect even if it carries complete SSE", async () => {
+    await withFixture(async (request) => {
+      const receipt = createKimiConsoleProviderReceipt(consolePlan, new AbortController().signal)!;
+      const attempt = receipt.begin({ ...plan, endpoint: china })!;
+      await expect(read(attempt.relay(await request("/redirect")))).rejects.toThrow(
+        "could not be verified",
+      );
+      expect(receipt.consume()).toBeUndefined();
+      expect(receipt.begin({ ...plan, endpoint: overseas })).toBeUndefined();
     });
   });
 });
