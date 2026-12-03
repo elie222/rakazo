@@ -1961,6 +1961,7 @@ model Routine {
   githubEnabled  Boolean   @default(false)
   messageProvider String?
   emailSenders   String?
+  eventContains  String[]  @default([])
   modelProvider  String?
   modelId        String?
   thinkingLevel  String?

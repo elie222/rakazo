@@ -7,6 +7,7 @@ import {
   formatCron,
   formatRoutineEnd,
   isOneShotRoutineCrons,
+  quotedEventPhrases,
 } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
 import { Button, Empty, EmptyHeader, EmptyMedia, EmptyTitle, Switch } from "@rakazo/ui-web";
@@ -33,6 +34,10 @@ export function routineTriggerSummary(
   if (routine.emailSenders) parts.push(t({ message: "Email", context: "routine trigger" }));
   if (routine.webhookEnabled) parts.push(t`When a webhook fires`);
   if (routine.githubEnabled) parts.push(t`Git event`);
+  if (routine.eventContains.length > 0) {
+    const words = quotedEventPhrases(routine.eventContains, locale);
+    parts.push(t`only when it contains ${words}`);
+  }
   return parts.length > 0 ? parts.join(", ") : t`No trigger`;
 }
 

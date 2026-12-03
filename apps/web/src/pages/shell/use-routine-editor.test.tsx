@@ -28,6 +28,7 @@ const routine: Routine = {
   githubEnabled: false,
   messageProvider: null,
   emailSenders: null,
+  eventContains: [],
   modelProvider: null,
   modelId: null,
   thinkingLevel: null,
@@ -330,4 +331,41 @@ it("refreshes the bot's chat when Run now ran there", async () => {
   });
   expect(refreshThread).toHaveBeenCalledWith("bot-1");
   expect(openGroup).not.toHaveBeenCalled();
+});
+
+it("sends the words that limit events only when they were edited", async () => {
+  // Set in chat, where a phrase may hold the comma this field splits on.
+  const chat = { ...routine, crons: [], messageProvider: "slack", eventContains: ["Hello, world"] };
+  update.mockResolvedValue(chat);
+  act(() => editor.editRoutine(chat));
+  act(() => editor.editorProps!.onChange({ ...editor.editorProps!.draft, name: "Renamed" }));
+  await act(async () => {
+    await editor.editorProps!.onSave();
+  });
+  expect(update.mock.calls[0]![0]).not.toHaveProperty("eventContains");
+
+  act(() =>
+    editor.editorProps!.onChange({
+      ...editor.editorProps!.draft,
+      eventContains: "invoice, receipt",
+    }),
+  );
+  await act(async () => {
+    await editor.editorProps!.onSave();
+  });
+  expect(update.mock.calls[1]![0]).toMatchObject({ eventContains: ["invoice", "receipt"] });
+});
+
+it("saves none of the typed words on a routine that no event starts", async () => {
+  create.mockResolvedValue({ ...routine, id: "routine-2", active: false });
+  act(() => editor.editRoutine(routine));
+  act(() => editor.editorProps!.onCopy());
+  // Left behind by a trigger since removed; the field is hidden, so it can't be corrected.
+  act(() =>
+    editor.editorProps!.onChange({ ...editor.editorProps!.draft, eventContains: "x".repeat(201) }),
+  );
+  await act(async () => {
+    await editor.editorProps!.onSave();
+  });
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ eventContains: [] }));
 });

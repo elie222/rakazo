@@ -80,6 +80,23 @@ export function parseWebhookPayload(
   return { text: trimmed };
 }
 
+/**
+ * What a routine's words are looked for in: the delivery as sent and as read, so a phrase matches
+ * however the sender escaped, spaced or form-encoded it.
+ */
+export function webhookMatchText(
+  raw: string,
+  contentType: string | undefined,
+  payload: Record<string, unknown>,
+): string {
+  const form =
+    contentType?.split(";")[0]?.trim().toLowerCase() === "application/x-www-form-urlencoded";
+  const read = form
+    ? [...new URLSearchParams(raw)].map(([key, value]) => `${key}=${value}`).join("\n")
+    : JSON.stringify(payload);
+  return `${raw}\n${read}`;
+}
+
 const WEBHOOK_SECRET_CACHE_MAX = 1_000;
 
 type WebhookSecretCacheEntry = {

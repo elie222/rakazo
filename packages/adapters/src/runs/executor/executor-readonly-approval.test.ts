@@ -549,6 +549,7 @@ function fixture({
         githubEnabled: false,
         messageProvider: null,
         emailSenders: null,
+        eventContains: [],
       })),
       findUnique: vi.fn(async () =>
         routineId

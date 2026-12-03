@@ -387,11 +387,16 @@ async function prepareChildRoutine(
       : { ok: true as const, events: NO_ROUTINE_EVENTS };
   if ("error" in checked) return refuse(checked.error);
   const events = routineEventsView(checked.events);
+  const { contains, ...sources } = events;
   const eventLine = hasRoutineEvents(checked.events)
     ? [
-        `Starts on ${Object.entries(events)
+        `Starts on ${Object.entries(sources)
           .map(([key, value]) => (value === true ? key : `${key} ${value}`))
-          .join(", ")}`,
+          .join(", ")}${
+          contains
+            ? `, only when it contains ${contains.map((phrase) => `"${phrase}"`).join(" or ")}`
+            : ""
+        }`,
       ]
     : [];
 
@@ -1054,6 +1059,11 @@ export async function createChildRoutine(
       githubEnabled: on?.git === true,
       messageProvider: chatProvider,
       emailSenders: typeof on?.email === "string" ? on.email : null,
+      eventContains: {
+        equals: Array.isArray(on?.contains)
+          ? on.contains.filter((phrase): phrase is string => typeof phrase === "string")
+          : [],
+      },
     },
     select: {
       id: true,
@@ -1064,6 +1074,7 @@ export async function createChildRoutine(
       githubEnabled: true,
       messageProvider: true,
       emailSenders: true,
+      eventContains: true,
       timezone: true,
       endsAt: true,
     },

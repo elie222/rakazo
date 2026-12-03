@@ -1280,6 +1280,7 @@ describe("updateScheduleFromTool", () => {
     watch: null,
     lastRunAt: null,
     nextRunAt: new Date("2026-10-26T09:00:00.000Z"),
+    eventContains: [],
   };
 
   function setup(row: Record<string, unknown> | null = weekly) {
@@ -2429,6 +2430,25 @@ describe("schedule tools with events", () => {
     expect(put).not.toHaveBeenCalled();
   });
 
+  it("saves the words that limit a routine's events and reads them back", async () => {
+    const { deps, create } = eventDeps();
+    const result = await createScheduleFromTool(deps, {
+      ...owner,
+      ...scheduleCreateFields({
+        name: "Invoices",
+        prompt: "File the invoice",
+        on: { webhook: true, contains: ["invoice", "past due"] },
+      }),
+    });
+    expect(create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        webhookEnabled: true,
+        eventContains: ["invoice", "past due"],
+      }),
+    });
+    expect(result).toMatchObject({ on: { webhook: true, contains: ["invoice", "past due"] } });
+  });
+
   it("replaces a routine's events on update and keeps a routine with a trigger", async () => {
     const row = {
       id: "routine-1",
@@ -2448,6 +2468,7 @@ describe("schedule tools with events", () => {
       githubEnabled: false,
       messageProvider: null,
       emailSenders: null,
+      eventContains: [],
     };
     const { deps } = eventDeps();
     const updateMany = vi.fn(async () => ({ count: 1 }));
@@ -2522,6 +2543,7 @@ describe("schedule tools with events", () => {
             githubEnabled: true,
             messageProvider: null,
             emailSenders: "domain",
+            eventContains: [],
           },
         ]),
       },

@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
+import { INBOUND_ROUTINE_MAX, routinesStartedBy } from "@rakazo/core";
 import { spacePaused } from "@rakazo/db";
 import type { Hono } from "hono";
 import { readBoundedBytes } from "../http/http-body.js";
@@ -11,6 +12,7 @@ import {
   parseWebhookPayload,
   WEBHOOK_MAX_BODY_BYTES,
   webhookDeliveryResponse,
+  webhookMatchText,
 } from "./webhook-inbound.js";
 
 export function hasValidGithubSignature(
@@ -193,7 +195,7 @@ export function mountGithubWebhookRoute(
       return c.json({ ok: true, ignored: true });
     }
 
-    const githubRoutines = await deps.prisma.routine.findMany({
+    const candidates = await deps.prisma.routine.findMany({
       where: {
         botId: target.bot.id,
         spaceId: target.bot.spaceId,
@@ -209,11 +211,11 @@ export function mountGithubWebhookRoute(
         modelProvider: true,
         modelId: true,
         thinkingLevel: true,
+        eventContains: true,
       },
       orderBy: { updatedAt: "desc" },
-      take: 5,
     });
-    if (githubRoutines.length === 0) {
+    if (candidates.length === 0) {
       return c.json({ ok: true, ignored: true });
     }
 
@@ -227,6 +229,16 @@ export function mountGithubWebhookRoute(
         : text;
     const payload = parseWebhookPayload(body, contentType);
     const githubEvent = githubEventName(c.req.header("x-github-event"));
+    // Narrowed before the cap, so routines this event does not start never crowd out one it does.
+    // A form's payload field is already decoded into `body`, so it is read as JSON here.
+    const githubRoutines = routinesStartedBy(
+      candidates,
+      `${githubEvent}\n${webhookMatchText(body, undefined, payload)}`,
+      INBOUND_ROUTINE_MAX,
+    );
+    if (githubRoutines.length === 0) {
+      return c.json({ ok: true, ignored: true });
+    }
     const eventPrompt = formatGithubEventPrompt(githubEvent, payload);
 
     return webhookDeliveryResponse(

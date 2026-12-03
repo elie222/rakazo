@@ -191,6 +191,10 @@ export function routineSaveRequest(
               messageProvider: kept.messageProvider,
               watch: kept.watch,
               inChat: kept.inChat,
+              // A copy starts on the same events as its original, so it keeps what narrows them.
+              ...(kept.eventContains.length > 0 && routineDraftEventTriggered(draft, copyOf)
+                ? { eventContains: kept.eventContains }
+                : {}),
             }
           : draft.webhookEnabled
             ? { webhookEnabled: true }

@@ -58,6 +58,7 @@ function createDeps(
       modelProvider?: string | null;
       modelId?: string | null;
       thinkingLevel?: string | null;
+      eventContains?: string[];
     }>;
   } = {},
 ): WebhookDeps & {
@@ -92,7 +93,9 @@ function createDeps(
     seq: 3,
   }));
   const enqueue = vi.fn(async () => undefined);
-  const findRoutines = vi.fn(async () => overrides.routines ?? []);
+  const findRoutines = vi.fn(async () =>
+    (overrides.routines ?? []).map((routine) => ({ eventContains: [], ...routine })),
+  );
 
   return {
     prisma: {
@@ -531,6 +534,52 @@ describe("inbound webhook HTTP route", () => {
     );
   });
 
+  it("starts only the routines whose words the delivery contains, past any it skips", async () => {
+    const skipped = Array.from({ length: 5 }, (_, index) => ({
+      id: `alerts-${index}`,
+      name: "Alerts",
+      prompt: "Page someone.",
+      eventContains: ["outage"],
+    }));
+    const invoices = { ...WEBHOOK_ROUTINE, name: "Invoices", eventContains: ["Invoice"] };
+    const deps = createDeps({ routines: [...skipped, invoices] });
+    const post = (body: unknown) =>
+      mount(deps).request("/api/v1/bots/bot-1/webhook", {
+        method: "POST",
+        headers: { authorization: `Bearer ${SECRET}`, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+
+    expect(await (await post({ subject: "Lunch on Friday?" })).json()).toEqual({
+      ok: true,
+      ignored: true,
+    });
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+
+    expect((await post({ subject: "Your invoice is ready" })).status).toBe(200);
+    const { prompt } = deps.sendUserMessage.mock.calls[0]![0];
+    expect(prompt).toContain('Run routine "Invoices"');
+    expect(prompt).not.toContain('Run routine "Alerts"');
+  });
+
+  it.each([
+    ["an escaped character", "application/json", '{"text":"caf\\u00e9 ouvert"}', "café"],
+    ["a form", "application/x-www-form-urlencoded", "Body=hello+world%21", "hello world!"],
+    ["spaced JSON", "application/json", '{\n  "action": "opened"\n}', '"action":"opened"'],
+  ])("finds a routine's words in a delivery sent with %s", async (_label, type, body, phrase) => {
+    const post = async (eventContains: string[]) => {
+      const deps = createDeps({ routines: [{ ...WEBHOOK_ROUTINE, eventContains }] });
+      await mount(deps).request("/api/v1/bots/bot-1/webhook", {
+        method: "POST",
+        headers: { authorization: `Bearer ${SECRET}`, "content-type": type },
+        body,
+      });
+      return deps.sendUserMessage;
+    };
+    expect(await post([phrase])).toHaveBeenCalledTimes(1);
+    expect(await post(["closed"])).not.toHaveBeenCalled();
+  });
+
   it("accepts a plain text payload as untrusted delivery data", async () => {
     const deps = createDeps({ routines: [WEBHOOK_ROUTINE] });
     const app = mount(deps);
@@ -864,6 +913,54 @@ describe("GitHub event HTTP route", () => {
         where: expect.objectContaining({ active: true, githubEnabled: true }),
       }),
     );
+  });
+
+  it("starts a routine only on the Git events its words name", async () => {
+    const deps = createDeps({
+      routines: [
+        {
+          id: "routine-1",
+          name: "Review PRs",
+          prompt: "Inspect the change",
+          eventContains: ["pull_request", "refs/heads/release"],
+        },
+      ],
+    });
+    const app = mount(deps);
+    const push = JSON.stringify({ ref: "refs/heads/main" });
+    const ignored = await app.request("/api/v1/bots/bot-1/github", await githubRequest(push));
+    expect(await ignored.json()).toEqual({ ok: true, ignored: true });
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+
+    // Named by the event itself, which the payload need not repeat.
+    const opened = JSON.stringify({ action: "opened", number: 7 });
+    await app.request(
+      "/api/v1/bots/bot-1/github",
+      await githubRequest(opened, SECRET, "delivery-2", "pull_request"),
+    );
+    // Or by what the payload says.
+    const release = JSON.stringify({ ref: "refs/heads/release" });
+    await app.request("/api/v1/bots/bot-1/github", await githubRequest(release));
+    expect(deps.sendUserMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it("finds a routine's words in a Git payload that escapes or spaces them", async () => {
+    const deps = createDeps({
+      routines: [
+        {
+          id: "routine-1",
+          name: "Review",
+          prompt: "Inspect",
+          eventContains: ["café", '"number":7'],
+        },
+      ],
+    });
+    const app = mount(deps);
+    const escaped = '{"ref":"refs/heads/caf\\u00e9"}';
+    await app.request("/api/v1/bots/bot-1/github", await githubRequest(escaped));
+    const spaced = '{\n  "number": 7\n}';
+    await app.request("/api/v1/bots/bot-1/github", await githubRequest(spaced, SECRET, "d-2"));
+    expect(deps.sendUserMessage).toHaveBeenCalledTimes(2);
   });
 
   it("runs matching routines and deduplicates GitHub deliveries", async () => {

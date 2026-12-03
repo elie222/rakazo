@@ -67,6 +67,15 @@ server [receives email](./self-host-inbound-email.md).
 
 Runs when the bot receives a message in Slack. Needs [Slack connected](./messaging-apps.md).
 
+### Only some events
+
+A webhook, Git event, email or Slack message trigger starts the routine on every event it receives.
+To start it only on some, fill in **Only when the event contains** with words or phrases separated
+by commas, or tell the bot, for example "only when the email mentions an invoice". An event that
+contains none of them starts nothing and uses no model: a webhook or Git delivery is ignored, mail
+is still kept in the bot's inbox, and a Slack message gets the bot's usual reply. Capitals don't
+matter. A Git event is matched on its name, such as `pull_request`, and on its payload.
+
 > [!NOTE]
 > A routine run started by a webhook, an email or a Slack message follows your
 > [approval](./approvals.md) mode and Always allow list. Since outside text could steer it, tools

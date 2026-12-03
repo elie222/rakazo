@@ -104,7 +104,9 @@ function setup(
     },
     routine: {
       findMany: vi.fn(async ({ where }: { where: { emailSenders: { in: string[] } } }) =>
-        routines.filter((routine) => where.emailSenders.in.includes(String(routine.emailSenders))),
+        routines
+          .filter((routine) => where.emailSenders.in.includes(String(routine.emailSenders)))
+          .map((routine) => ({ eventContains: [], ...routine })),
       ),
     },
     user: {
@@ -593,6 +595,46 @@ describe("inbound email route", () => {
     expect(prompt).toContain("person49@example.test");
     expect(prompt).not.toContain("person50@example.test");
     expect(prompt).toContain("[350 more]");
+  });
+
+  it("starts a routine on mail that has one of its words", async () => {
+    const { post, sendUserMessage } = setup({
+      routines: [{ ...OWNER_ROUTINE, eventContains: ["receipt", "INVOICE"] }],
+    });
+    await post();
+    const started = sendUserMessage.mock.calls[0]?.[0] as unknown as { prompt: string };
+    expect(started.prompt.startsWith('Run routine "Triage"')).toBe(true);
+  });
+
+  it("only saves the owner's mail when their routine waits for words it lacks", async () => {
+    // A mailbox rule may forward everything from the owner's address, so mail without the words
+    // must not start the bot as the owner's own message either.
+    const receipts = { ...OWNER_ROUTINE, eventContains: ["receipt"] };
+    const signed = setup({ routines: [receipts], message: email({ subject: "Lunch on Friday?" }) });
+    expect(await (await signed.post()).json()).toMatchObject({ ok: true, saved: true });
+    expect(signed.saveEmail).toHaveBeenCalledTimes(1);
+    expect(signed.sendUserMessage).not.toHaveBeenCalled();
+
+    // Its signature kept nothing from starting, so the owner gets no note about one.
+    const unsigned = setup({
+      routines: [receipts],
+      message: email({ subject: "Lunch", authenticated: false, senderAuthenticated: true }),
+    });
+    await unsigned.post();
+    expect(unsigned.sendUserMessage).not.toHaveBeenCalled();
+    expect(unsigned.claimNotice).not.toHaveBeenCalled();
+  });
+
+  it("says mail lacked a routine's words, not that its sender may not start one", async () => {
+    const { post } = setup({
+      routines: [{ ...DOMAIN_ROUTINE, eventContains: ["receipt"] }],
+      message: email({ from: { address: "colleague@example.test", name: "" } }),
+    });
+    expect(await (await post()).json()).toEqual({
+      ok: true,
+      saved: true,
+      skipped: "no routine words",
+    });
   });
 
   it("starts a matching routine however many routines the sender cannot start", async () => {

@@ -43,6 +43,7 @@ const routine = {
   githubEnabled: false,
   messageProvider: null,
   emailSenders: null,
+  eventContains: [],
   modelProvider: null,
   modelId: null,
   thinkingLevel: null,
@@ -270,4 +271,12 @@ it("lets the owner clear arguments saved for an MCP event that stopped accepting
     name,
     arguments: {},
   });
+});
+
+it("keeps the words typed for events when the last event trigger is removed", async () => {
+  await render({ ...routine, messageProvider: "slack", eventContains: ["invoice"] } as Routine);
+  await act(async () => button("Remove message trigger").click());
+  expect(latestDraft.messageProvider).toBeNull();
+  // Hidden with the trigger, and back when one is added again.
+  expect(latestDraft.eventContains).toBe("invoice");
 });

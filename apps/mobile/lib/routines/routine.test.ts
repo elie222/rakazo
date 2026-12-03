@@ -17,6 +17,7 @@ function routine(partial: Partial<Routine>): Routine {
     githubEnabled: false,
     messageProvider: null,
     emailSenders: null,
+    eventContains: [],
     modelProvider: null,
     modelId: null,
     thinkingLevel: null,
@@ -47,6 +48,15 @@ describe("routineTriggerRows", () => {
       "Webhook",
       "When something changes",
     ]);
+  });
+
+  it("says which words an event routine waits for", () => {
+    expect(
+      routineTriggerRows(
+        routine({ webhookEnabled: true, eventContains: ["invoice", "past due"] }),
+        "UTC",
+      ),
+    ).toEqual(["Webhook", 'Only when it contains "invoice" or "past due"']);
   });
 
   it("names the routine's zone on schedules when it isn't the device's", () => {

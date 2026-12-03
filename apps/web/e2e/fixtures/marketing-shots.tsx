@@ -170,6 +170,7 @@ function RoutineShot() {
     githubEnabled: false,
     messageProvider: null,
     emailSenders: null,
+    eventContains: "",
     active: true,
     timezone: null,
     endsOn: "",

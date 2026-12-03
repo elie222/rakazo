@@ -2,7 +2,10 @@ import { t } from "@lingui/core/macro";
 import type { Routine, RoutineWatch, RoutineWatchInput } from "@rakazo/contracts";
 import {
   McpRoutineEventSchema,
+  ROUTINE_EVENT_CONTAINS_MAX,
+  ROUTINE_EVENT_PHRASE_MAX_LENGTH,
   ROUTINE_WATCH_DEFAULT_MINUTES,
+  RoutineEventContainsSchema,
   RoutineWatchSchema,
 } from "@rakazo/contracts";
 import type { RoutineDraft } from "@rakazo/core";
@@ -39,6 +42,8 @@ export type RoutineDraftState = RoutineDraft & {
   webhookEnabled: boolean;
   githubEnabled: boolean;
   messageProvider: string | null;
+  /** Comma-separated words or phrases; see Routine.eventContains. */
+  eventContains: string;
   runAtLocal: string;
   /** Empty runs this routine on the bot's model. */
   modelKey: string;
@@ -53,6 +58,23 @@ export type RoutineDraftState = RoutineDraft & {
 /** Whether outside events start it (webhook, Git, chat app or email), so it can't use the computer. */
 export function routineDraftEventTriggered(draft: RoutineDraftState): boolean {
   return routineEventTriggered(draft);
+}
+
+/** The words as the api takes them, or the reason they cannot be saved. */
+export function eventContainsFromDraft(text: string): { phrases: string[] } | { error: string } {
+  const phrases = [
+    ...new Set(
+      text
+        .split(",")
+        .map((phrase) => phrase.trim())
+        .filter(Boolean),
+    ),
+  ];
+  return RoutineEventContainsSchema.safeParse(phrases).success
+    ? { phrases }
+    : {
+        error: t`Use up to ${ROUTINE_EVENT_CONTAINS_MAX} words or phrases of at most ${ROUTINE_EVENT_PHRASE_MAX_LENGTH} characters each.`,
+      };
 }
 
 /** The change trigger as the editor holds it: free text until saved. */
@@ -170,6 +192,7 @@ export function emptyRoutineDraftState(): RoutineDraftState {
     webhookEnabled: false,
     githubEnabled: false,
     messageProvider: null,
+    eventContains: "",
     runAtLocal: "",
     modelKey: "",
     thinkingLevel: "",
@@ -185,6 +208,7 @@ export function draftStateFromRoutine(routine: Routine): RoutineDraftState {
     webhookEnabled: routine.webhookEnabled,
     githubEnabled: routine.githubEnabled,
     messageProvider: routine.messageProvider,
+    eventContains: routine.eventContains.join(", "),
     runAtLocal: routineNeedsOneShotArm(routine, routine.crons) ? defaultArmRunAtLocal() : "",
     modelKey:
       routine.modelProvider && routine.modelId

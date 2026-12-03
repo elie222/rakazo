@@ -4,7 +4,12 @@ import type { InboundEmail } from "@rakazo/adapters";
 import { INBOUND_EMAIL_MAX_BYTES, readInboundEmail } from "@rakazo/adapters";
 import type { RoutineEmailSenders } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
-import { AttachmentValidationError, sanitizeMessagingLabel } from "@rakazo/core";
+import {
+  AttachmentValidationError,
+  INBOUND_ROUTINE_MAX,
+  routinesStartedBy,
+  sanitizeMessagingLabel,
+} from "@rakazo/core";
 import { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
 import type { EmailAttachment, ThreadEvents } from "@rakazo/db";
 import {
@@ -158,7 +163,7 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
           ? ["domain"]
           : [];
   // Filtered in the query, so routines this sender cannot start never crowd out ones it can.
-  const matched = allowed.length
+  const candidates = allowed.length
     ? await deps.prisma.routine.findMany({
         where: {
           botId: bot.id,
@@ -174,19 +179,33 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
           modelProvider: true,
           modelId: true,
           thinkingLevel: true,
+          eventContains: true,
         },
         orderBy: { updatedAt: "desc" },
-        take: 5,
       })
     : [];
+  // A routine that asks for certain words starts only on mail that has them: narrowed before the
+  // cap for the same reason.
+  const matched = routinesStartedBy(
+    candidates,
+    `${email.from.name} <${sender}>\n${email.subject}\n${email.text}`,
+    INBOUND_ROUTINE_MAX,
+  );
+  // Mail a routine was waiting for, but with none of its words: it starts nothing at all, or a
+  // mailbox rule that forwards everything would still start the bot on every message.
+  const noWords = candidates.length > 0 && matched.length === 0;
   // Without a routine, the owner's own mail to the bot starts it, as a chat message would: only
   // from an address they confirmed, and only sent to the bot, not copied on mail for someone else.
   const ownerMessage =
-    !notOwnerWords && sender === ownerEmail && owner?.emailVerified === true && named(email.to);
+    candidates.length === 0 &&
+    !notOwnerWords &&
+    sender === ownerEmail &&
+    owner?.emailVerified === true &&
+    named(email.to);
   const starts = matched.length > 0 || ownerMessage;
 
   // Every message is saved, whoever sent it: sign-up codes and receipts come from strangers. The
-  // daily cap stops only a flood of mail that starts nothing, never the owner's own.
+  // daily cap stops only a flood of mail that starts nothing, never mail that starts the bot.
   // A signed message replayed or BCC'd to the bot is real mail, but not mail for this bot: its
   // codes and links could be someone else's, so it is saved as unverified.
   // Reading the mail takes a while; a pause that landed meanwhile still defers it.
@@ -203,14 +222,17 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
   if (!saved) return ignored("inbox full");
   if (!starts) {
     // BCC'd mail never starts anything whatever its signature, so it never earns a note either.
-    if (!email.authenticated && sender === ownerEmail && addressed) {
+    // Neither does mail that only lacked a routine's words: its signature kept nothing from starting.
+    if (!noWords && !email.authenticated && sender === ownerEmail && addressed) {
       await noteUnverifiedOwnerMail(
         deps,
         { id: bot.id, spaceId: bot.spaceId, threadId: bot.thread.id },
         target,
       );
     }
-    const reason = (sender === ownerEmail ? notOwnerWords : ineligible) ?? "sender not allowed";
+    const reason = noWords
+      ? "no routine words"
+      : ((sender === ownerEmail ? notOwnerWords : ineligible) ?? "sender not allowed");
     getLogger().info("inbound email saved without a run", {
       reason,
       ...(email.unauthenticatedReason

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { inboundRoutineBlock, inboundRoutinePrompts } from "./inbound-routine.js";
+import {
+  inboundRoutineBlock,
+  inboundRoutinePrompts,
+  routinesStartedBy,
+} from "./inbound-routine.js";
 
 const digest = { name: "Digest", prompt: "Summarize https://status.example.com\n" };
 const triage = { name: "Triage", prompt: "Label the issue" };
@@ -40,5 +44,27 @@ describe("inboundRoutinePrompts", () => {
     ].join("\n");
     expect(inboundRoutinePrompts(task, [triage, digest])).toEqual(["Label the issue"]);
     expect(inboundRoutinePrompts(inboundRoutineBlock(forged), [digest])).toEqual([]);
+  });
+});
+
+describe("routinesStartedBy", () => {
+  const every = { name: "Every", eventContains: [] };
+  const invoices = { name: "Invoices", eventContains: ["invoice", "past due"] };
+
+  it("starts a routine with no words on any event, and one with words only when one is there", () => {
+    expect(routinesStartedBy([every, invoices], "Lunch on Friday?")).toEqual([every]);
+    expect(routinesStartedBy([every, invoices], "Your INVOICE is ready")).toEqual([
+      every,
+      invoices,
+    ]);
+    expect(routinesStartedBy([invoices], "Payment is Past  Due")).toEqual([]);
+    expect(routinesStartedBy([invoices], "Payment is Past Due")).toEqual([invoices]);
+  });
+
+  it("applies the cap to the routines the event starts, not to the ones it skips", () => {
+    const skipped = Array.from({ length: 5 }, () => ({ name: "Alerts", eventContains: ["alert"] }));
+    expect(routinesStartedBy([...skipped, invoices, every], "invoice attached", 1)).toEqual([
+      invoices,
+    ]);
   });
 });

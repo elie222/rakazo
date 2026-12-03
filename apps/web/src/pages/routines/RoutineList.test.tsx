@@ -32,6 +32,7 @@ function routine(index: number): Routine {
     githubEnabled: false,
     messageProvider: null,
     emailSenders: null,
+    eventContains: [],
     modelProvider: null,
     modelId: null,
     thinkingLevel: null,
@@ -147,4 +148,15 @@ it("says until when a routine ends", () => {
   expect(routineTriggerSummary({ ...routine(1), endsAt: `${year}-11-30T23:59:59.999Z` })).toBe(
     "Every day at 9:00 AM, until Nov 30",
   );
+});
+
+it("says which words an event routine waits for", () => {
+  expect(
+    routineTriggerSummary({
+      ...routine(1),
+      crons: [],
+      webhookEnabled: true,
+      eventContains: ["invoice", "past due"],
+    }),
+  ).toBe('When a webhook fires, only when it contains "invoice" or "past due"');
 });

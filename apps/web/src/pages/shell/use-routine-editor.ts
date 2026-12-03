@@ -23,6 +23,7 @@ import type { RoutineDraftState } from "../../lib/routines/routine-draft";
 import {
   draftStateFromRoutine,
   emptyRoutineDraftState,
+  eventContainsFromDraft,
   routineDefaults,
   routineDraftEventTriggered,
   routineNeedsOneShotArm,
@@ -245,6 +246,12 @@ export function useRoutineEditor({
             return;
           }
           const watch = watchResult?.watch ?? null;
+          const eventTriggered = routineDraftEventTriggered(routineDraft);
+          const contains = eventContainsFromDraft(eventTriggered ? routineDraft.eventContains : "");
+          if ("error" in contains) {
+            setRoutineError(contains.error);
+            return;
+          }
           const saveRequest = ++routineSaveRequest.current;
           routineSavePending.current = true;
           setSavingRoutine(true);
@@ -305,6 +312,11 @@ export function useRoutineEditor({
                 githubEnabled: routineDraft.githubEnabled,
                 messageProvider: routineDraft.messageProvider,
                 emailSenders: routineDraft.emailSenders,
+                // Sent only when edited: words set in chat may hold a comma this field would split.
+                ...(eventTriggered &&
+                routineDraft.eventContains !== draftStateFromRoutine(targetRoutine).eventContains
+                  ? { eventContains: contains.phrases }
+                  : {}),
                 watch,
                 ...(routineDraft.inChat !== targetRoutine.inChat
                   ? { inChat: routineDraft.inChat }
@@ -338,6 +350,7 @@ export function useRoutineEditor({
                 githubEnabled: routineDraft.githubEnabled,
                 messageProvider: routineDraft.messageProvider,
                 emailSenders: routineDraft.emailSenders,
+                eventContains: contains.phrases,
                 watch,
                 inChat: routineDraft.inChat,
                 endsAt: routineDraftEndsAt(routineDraft.endsOn, repeats, createTimezone),

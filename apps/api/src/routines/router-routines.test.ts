@@ -419,6 +419,32 @@ describe("routines.update", () => {
     expect(data.active).toBe(false);
   });
 
+  it("keeps the words that limit its events until the last event trigger goes, and refuses them without one", async () => {
+    const limited = {
+      crons: ["0 9 * * *"],
+      active: true,
+      nextRunAt: new Date(Date.now() + 60_000),
+      webhookEnabled: true,
+      eventContains: ["invoice"],
+    };
+    const edit = { active: undefined, runAt: undefined };
+    const renamed = fixture(false, false, limited);
+    expect((await renamed.call({ ...edit, name: "Renamed" })).status).toBe(200);
+    expect(renamed.update.mock.calls[0]![0].data.eventContains).toBeUndefined();
+
+    const unhooked = fixture(false, false, limited);
+    expect((await unhooked.call({ ...edit, webhookEnabled: false })).status).toBe(200);
+    expect(unhooked.update.mock.calls[0]![0].data.eventContains).toEqual([]);
+
+    const scheduled = fixture(false, false, {
+      ...limited,
+      webhookEnabled: false,
+      eventContains: [],
+    });
+    expect((await scheduled.call({ ...edit, eventContains: ["invoice"] })).status).toBe(400);
+    expect(scheduled.update).not.toHaveBeenCalled();
+  });
+
   it("keeps its watch baseline when the owner edits it", async () => {
     const { call, update } = fixture(false);
     expect((await call({ name: "Renamed" })).status).toBe(200);

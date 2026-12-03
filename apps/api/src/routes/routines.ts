@@ -24,7 +24,11 @@ import {
   wakeRun,
 } from "@rakazo/adapters";
 import type { Actor, RoutineWatch } from "@rakazo/contracts";
-import { canonicalPiProviderId, ROUTINE_TRIGGER_REQUIRED } from "@rakazo/contracts";
+import {
+  canonicalPiProviderId,
+  ROUTINE_EVENT_CONTAINS_NEEDS_EVENT,
+  ROUTINE_TRIGGER_REQUIRED,
+} from "@rakazo/contracts";
 import {
   ClientError,
   expandSkillReferencesInPrompt,
@@ -275,6 +279,22 @@ export function routinesRoutes(ctx: RouterContext) {
         if (input.emailSenders && input.emailSenders !== existing.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
+        const eventTriggered = hasRoutineEvents({
+          webhookEnabled,
+          githubEnabled,
+          messageProvider,
+          emailSenders,
+        });
+        if (input.eventContains?.length && !eventTriggered) {
+          throw new ClientError("BAD_REQUEST", ROUTINE_EVENT_CONTAINS_NEEDS_EVENT);
+        }
+        // The condition narrows events, so it goes with the last event trigger: left behind, it
+        // would silently narrow whichever trigger is added next.
+        const eventContains = eventTriggered
+          ? input.eventContains
+          : hasRoutineEvents(existing)
+            ? []
+            : undefined;
         const modelProvider =
           input.modelProvider === undefined ? existing.modelProvider : input.modelProvider;
         const modelId = input.modelId === undefined ? existing.modelId : input.modelId;
@@ -479,6 +499,7 @@ export function routinesRoutes(ctx: RouterContext) {
               githubEnabled: input.githubEnabled,
               messageProvider: input.messageProvider,
               emailSenders: input.emailSenders,
+              eventContains,
               ...(touchesModel ? { modelProvider, modelId, thinkingLevel } : {}),
               // Changing an MCP watch's interval preserves its subscription cursor.
               ...(input.watch === undefined

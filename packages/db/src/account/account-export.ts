@@ -430,6 +430,7 @@ async function* spaceRecords(
       notify: routine.notify,
       inChat: routine.inChat,
       messageProvider: routine.messageProvider,
+      eventContains: routine.eventContains,
       modelProvider: routine.modelProvider,
       modelId: routine.modelId,
       thinkingLevel: routine.thinkingLevel,

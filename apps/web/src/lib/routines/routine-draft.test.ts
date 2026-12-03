@@ -10,6 +10,7 @@ import {
   draftStateFromRoutine,
   emptyRoutineDraftState,
   emptyWatchDraft,
+  eventContainsFromDraft,
   routineDefaults,
   watchFromDraft,
 } from "./routine-draft";
@@ -100,6 +101,7 @@ it("reads whether a routine runs in the chat", () => {
     githubEnabled: false,
     messageProvider: null,
     emailSenders: null,
+    eventContains: [],
     modelProvider: null,
     modelId: null,
     thinkingLevel: null,
@@ -117,4 +119,15 @@ it("reads whether a routine runs in the chat", () => {
 
 it("gives a blank routine core's name and instruction, which native clients save", () => {
   expect(routineDefaults()).toEqual({ name: ROUTINE_DEFAULT_NAME, prompt: ROUTINE_DEFAULT_PROMPT });
+});
+
+it("reads the words an event must contain as a comma list", () => {
+  expect(eventContainsFromDraft(" invoice, past due ,, invoice")).toEqual({
+    phrases: ["invoice", "past due"],
+  });
+  expect(eventContainsFromDraft("")).toEqual({ phrases: [] });
+  expect(eventContainsFromDraft("x".repeat(201))).toHaveProperty("error");
+  expect(
+    eventContainsFromDraft(Array.from({ length: 11 }, (_, index) => `word ${index}`).join(",")),
+  ).toHaveProperty("error");
 });

@@ -43,6 +43,16 @@ export const ROUTINE_TRIGGER_REQUIRED =
 export const RoutineEmailSendersSchema = z.enum(["owner", "domain"]);
 export type RoutineEmailSenders = z.infer<typeof RoutineEmailSendersSchema>;
 
+export const ROUTINE_EVENT_CONTAINS_MAX = 10;
+export const ROUTINE_EVENT_PHRASE_MAX_LENGTH = 200;
+export const ROUTINE_EVENT_CONTAINS_NEEDS_EVENT =
+  "Add a webhook, GitHub, message, or email trigger before limiting which events start it";
+
+/** Words or phrases an event must contain, any one of them, to start the routine. Empty: every event. */
+export const RoutineEventContainsSchema = z
+  .array(z.string().trim().min(1).max(ROUTINE_EVENT_PHRASE_MAX_LENGTH))
+  .max(ROUTINE_EVENT_CONTAINS_MAX);
+
 export const RoutineSchema = z.object({
   id: Id,
   botId: Id,
@@ -64,6 +74,8 @@ export const RoutineSchema = z.object({
     .nullable(),
   /** Null unless mail to the bot's address starts this routine. Absent on older servers. */
   emailSenders: RoutineEmailSendersSchema.nullable().default(null),
+  /** An event starts this routine only when it contains one of these. Absent on older servers. */
+  eventContains: z.array(z.string()).default([]),
   /** Null runs this routine on its bot's model. */
   modelProvider: z.string().nullable(),
   modelId: z.string().nullable(),
@@ -122,6 +134,7 @@ export const CreateRoutineInput = z
       .nullable()
       .default(null),
     emailSenders: RoutineEmailSendersSchema.nullable().default(null),
+    eventContains: RoutineEventContainsSchema.default([]),
     modelProvider: z.string().trim().min(1).max(80).nullable().default(null),
     modelId: z.string().trim().min(1).max(200).nullable().default(null),
     thinkingLevel: ThinkingLevelSchema.nullable().default(null),
@@ -149,6 +162,19 @@ export const CreateRoutineInput = z
         code: "custom",
         message: "A change trigger checks on its own interval; remove the schedule",
         path: ["watch"],
+      });
+    }
+    if (
+      value.eventContains.length > 0 &&
+      !value.webhookEnabled &&
+      !value.githubEnabled &&
+      !value.messageProvider &&
+      !value.emailSenders
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: ROUTINE_EVENT_CONTAINS_NEEDS_EVENT,
+        path: ["eventContains"],
       });
     }
   });

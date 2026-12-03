@@ -27,3 +27,32 @@ export function inboundRoutinePrompts(taskPrompt: string, routines: InboundRouti
     rest = rest.slice(match.block.length);
   }
 }
+
+/** How many routines one inbound delivery starts, newest first. */
+export const INBOUND_ROUTINE_MAX = 5;
+
+/**
+ * The routines an event starts: those with no `eventContains`, and those whose list has a word or
+ * phrase the event's text contains, whatever its capitals. Narrowed before `max` is applied, so
+ * routines the event does not start never crowd out one it does.
+ */
+export function routinesStartedBy<T extends { eventContains: readonly string[] }>(
+  routines: readonly T[],
+  eventText: string,
+  max = Number.POSITIVE_INFINITY,
+): T[] {
+  let text: string | undefined;
+  const started: T[] = [];
+  for (const routine of routines) {
+    if (started.length >= max) break;
+    if (routine.eventContains.length > 0) {
+      text ??= eventText.toLowerCase();
+      const haystack = text;
+      if (!routine.eventContains.some((phrase) => haystack.includes(phrase.toLowerCase()))) {
+        continue;
+      }
+    }
+    started.push(routine);
+  }
+  return started;
+}

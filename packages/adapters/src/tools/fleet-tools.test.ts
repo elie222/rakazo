@@ -1767,6 +1767,7 @@ describe("createChildRoutine", () => {
           githubEnabled: false,
           messageProvider: "slack",
           emailSenders: null,
+          eventContains: [],
         },
       ],
     });

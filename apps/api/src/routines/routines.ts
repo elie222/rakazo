@@ -69,6 +69,7 @@ export function routineRowData(actor: Actor, input: CreateRoutineInput, nextRunA
     githubEnabled: input.githubEnabled,
     messageProvider: input.messageProvider,
     emailSenders: input.emailSenders,
+    eventContains: input.eventContains,
     modelProvider: input.modelProvider,
     modelId: input.modelId,
     thinkingLevel: input.thinkingLevel,
@@ -104,6 +105,7 @@ export function mapRoutine(row: {
   githubEnabled: boolean;
   messageProvider: string | null;
   emailSenders: string | null;
+  eventContains: string[];
   modelProvider: string | null;
   modelId: string | null;
   thinkingLevel: string | null;
@@ -128,6 +130,7 @@ export function mapRoutine(row: {
     githubEnabled: row.githubEnabled,
     messageProvider: row.messageProvider,
     emailSenders: RoutineEmailSendersSchema.safeParse(row.emailSenders).data ?? null,
+    eventContains: row.eventContains,
     modelProvider: row.modelProvider ? canonicalPiProviderId(row.modelProvider) : null,
     modelId: row.modelId ?? null,
     thinkingLevel: (row.thinkingLevel as Routine["thinkingLevel"]) ?? null,

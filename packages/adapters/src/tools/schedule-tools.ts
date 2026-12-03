@@ -1293,6 +1293,7 @@ export async function updateScheduleFromTool(
     githubEnabled: existing.githubEnabled,
     messageProvider: existing.messageProvider,
     emailSenders: RoutineEmailSendersSchema.safeParse(existing.emailSenders).data ?? null,
+    eventContains: existing.eventContains,
   };
   if (input.on !== undefined) {
     const resolved = await routineEventsFor(deps, {

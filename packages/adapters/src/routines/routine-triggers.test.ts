@@ -20,7 +20,7 @@ vi.mock("../secrets/secret-persistence.js", () => ({
 }));
 
 const bot = { id: "bot-1", userId: "owner-1" };
-const none = { webhook: false, git: false, chat: null, email: null };
+const none = { webhook: false, git: false, chat: null, email: null, contains: [] as string[] };
 
 function triggerPrisma(options: { provider?: string; address?: boolean } = {}) {
   return {
@@ -47,7 +47,7 @@ describe("toolEventsFromArg", () => {
 
   it("refuses unknown fields and senders the editor does not offer", () => {
     expect(toolEventsFromArg({ cron: "0 9 * * *" })).toEqual({
-      error: "on takes webhook, git, chat or email, not cron.",
+      error: "on takes webhook, git, chat, email or contains, not cron.",
     });
     expect(toolEventsFromArg({ email: "anyone" })).toEqual({
       error: 'on.email is "owner" or "domain".',
@@ -68,6 +68,27 @@ describe("canonicalToolEvents", () => {
       on: { email: "domain" },
     });
     expect(canonicalToolEvents({ chat: " Slack " })).toEqual({ ok: true, on: { chat: "Slack" } });
+  });
+
+  it("shows the words that limit its events as they are saved", () => {
+    expect(
+      canonicalToolEvents({ webhook: true, contains: [" invoice ", "", "invoice", "past due"] }),
+    ).toEqual({ ok: true, on: { webhook: true, contains: ["invoice", "past due"] } });
+    expect(canonicalToolEvents({ git: true, contains: "release" })).toEqual({
+      ok: true,
+      on: { git: true, contains: ["release"] },
+    });
+    expect(canonicalToolEvents({ webhook: true, contains: [] })).toEqual({
+      ok: true,
+      on: { webhook: true },
+    });
+  });
+
+  it("refuses words with no event to limit, and words the routine could not store", () => {
+    const error = expect.stringContaining("on.contains");
+    expect(canonicalToolEvents({ contains: ["invoice"] })).toEqual({ error });
+    expect(canonicalToolEvents({ webhook: true, contains: ["x".repeat(201)] })).toEqual({ error });
+    expect(canonicalToolEvents({ webhook: true, contains: [7] })).toEqual({ error });
   });
 
   it("keeps an empty object, which removes events on an update, apart from no on at all", () => {
@@ -99,6 +120,7 @@ describe("resolveRoutineEvents", () => {
         githubEnabled: false,
         messageProvider: "slack",
         emailSenders: null,
+        eventContains: [],
       },
     });
     expect(
@@ -149,8 +171,9 @@ describe("routineEventsView", () => {
         githubEnabled: false,
         messageProvider: "slack",
         emailSenders: "domain",
+        eventContains: ["invoice"],
       }),
-    ).toEqual({ webhook: true, chat: "Slack", email: "domain" });
+    ).toEqual({ webhook: true, chat: "Slack", email: "domain", contains: ["invoice"] });
   });
 });
 

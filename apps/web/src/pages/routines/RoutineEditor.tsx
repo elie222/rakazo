@@ -311,6 +311,20 @@ export function RoutineEditor({
               />
             ) : null}
 
+            {routineDraftEventTriggered(draft) ? (
+              <Field>
+                <FieldLabel htmlFor={`${fieldId}-contains`} className="font-normal">
+                  <Trans>Only when the event contains</Trans>
+                </FieldLabel>
+                <Input
+                  id={`${fieldId}-contains`}
+                  value={draft.eventContains}
+                  placeholder={t`invoice, past due`}
+                  onChange={(e) => onChange({ ...draft, eventContains: e.target.value })}
+                />
+              </Field>
+            ) : null}
+
             {repeats ? (
               <Field>
                 <FieldLabel htmlFor={`${fieldId}-ends`} className="font-normal">

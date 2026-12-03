@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { AdapterContext, SecretStore } from "@rakazo/adapter-kit";
 import type { RoutineEmailSenders } from "@rakazo/contracts";
-import { RoutineEmailSendersSchema } from "@rakazo/contracts";
+import { RoutineEmailSendersSchema, RoutineEventContainsSchema } from "@rakazo/contracts";
 import { messagingProviderName, messagingProviderNamed } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { persistPreparedSecret } from "../secrets/secret-persistence.js";
@@ -14,6 +14,8 @@ export type RoutineEvents = {
   githubEnabled: boolean;
   messageProvider: string | null;
   emailSenders: RoutineEmailSenders | null;
+  /** Words or phrases an event must contain, any one of them, to start the routine. */
+  eventContains: string[];
 };
 
 export const NO_ROUTINE_EVENTS: RoutineEvents = {
@@ -21,11 +23,12 @@ export const NO_ROUTINE_EVENTS: RoutineEvents = {
   githubEnabled: false,
   messageProvider: null,
   emailSenders: null,
+  eventContains: [],
 };
 
 type StoredRoutineEvents = Omit<RoutineEvents, "emailSenders"> & { emailSenders: string | null };
 
-export function hasRoutineEvents(events: StoredRoutineEvents): boolean {
+export function hasRoutineEvents(events: Omit<StoredRoutineEvents, "eventContains">): boolean {
   return Boolean(
     events.webhookEnabled || events.githubEnabled || events.messageProvider || events.emailSenders,
   );
@@ -39,6 +42,7 @@ export function routineEventsView(row: StoredRoutineEvents) {
     ...(row.githubEnabled ? { git: true } : {}),
     ...(row.messageProvider ? { chat: messagingProviderName(row.messageProvider) } : {}),
     ...(email ? { email } : {}),
+    ...(row.eventContains.length ? { contains: row.eventContains } : {}),
   };
 }
 
@@ -62,7 +66,20 @@ type ToolEvents = {
   git: boolean;
   chat: string | null;
   email: RoutineEmailSenders | null;
+  contains: string[];
 };
+
+const CONTAINS_ERROR =
+  "on.contains is up to 10 words or phrases, each at most 200 characters, with webhook, git, chat or email.";
+
+/** A tool's `contains` as the routine stores it: trimmed, without blanks or repeats. */
+function toolEventContains(value: unknown): string[] | undefined {
+  if (value === undefined || value === null || value === "") return [];
+  const items = typeof value === "string" ? [value] : value;
+  if (!Array.isArray(items) || items.some((item) => typeof item !== "string")) return undefined;
+  const phrases = [...new Set((items as string[]).map((item) => item.trim()).filter(Boolean))];
+  return RoutineEventContainsSchema.safeParse(phrases).data;
+}
 
 /** Read a tool's `on` object (or its JSON text); blank fields count as absent. */
 export function toolEventsFromArg(
@@ -81,9 +98,11 @@ export function toolEventsFromArg(
   }
   const fields = raw as Record<string, unknown>;
   const unknown = Object.keys(fields).filter(
-    (key) => !["webhook", "git", "chat", "email"].includes(key),
+    (key) => !["webhook", "git", "chat", "email", "contains"].includes(key),
   );
-  if (unknown.length) return { error: `on takes webhook, git, chat or email, not ${unknown[0]}.` };
+  if (unknown.length) {
+    return { error: `on takes webhook, git, chat, email or contains, not ${unknown[0]}.` };
+  }
   const flag = (key: "webhook" | "git") => {
     const field = fields[key];
     if (field === undefined || field === null || field === "") return false;
@@ -109,7 +128,12 @@ export function toolEventsFromArg(
     if (!parsed.success) return { error: 'on.email is "owner" or "domain".' };
     email = parsed.data;
   }
-  return { ok: true, on: { webhook, git, chat, email } };
+  const contains = toolEventContains(fields.contains);
+  // A condition with no event would narrow nothing, so it is refused before any card shows it.
+  if (!contains || (contains.length > 0 && !webhook && !git && !chat && !email)) {
+    return { error: CONTAINS_ERROR };
+  }
+  return { ok: true, on: { webhook, git, chat, email, contains } };
 }
 
 /** A chat app's name is a word or two; anything longer is not one. */
@@ -127,12 +151,13 @@ export function canonicalToolEvents(
   if (value === undefined || value === null || value === "") return { ok: true, on: undefined };
   const parsed = toolEventsFromArg(value);
   if ("error" in parsed) return parsed;
-  const { webhook, git, chat, email } = parsed.on;
+  const { webhook, git, chat, email, contains } = parsed.on;
   const on = {
     ...(webhook ? { webhook: true } : {}),
     ...(git ? { git: true } : {}),
     ...(chat ? { chat } : {}),
     ...(email ? { email } : {}),
+    ...(contains.length ? { contains } : {}),
   };
   return { ok: true, on };
 }
@@ -164,6 +189,7 @@ export async function resolveRoutineEvents(
     githubEnabled: on.git,
     messageProvider: null,
     emailSenders: on.email,
+    eventContains: on.contains,
   };
   if (!on.webhook && !on.git && !on.chat && !on.email) return { ok: true, events };
   if (bot.userId !== userId) {

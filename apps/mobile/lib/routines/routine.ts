@@ -1,6 +1,6 @@
 import { ph, t } from "@lingui/core/macro";
 import type { Routine } from "@rakazo/contracts";
-import { formatCron, formatRoutineEnd } from "@rakazo/core";
+import { formatCron, formatRoutineEnd, quotedEventPhrases } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
 import { dateLocaleForUi, getActiveUiLocale } from "../i18n/i18n";
 
@@ -30,9 +30,11 @@ export function routineTriggerNames(routine: Routine): string[] {
   const web = routineWebTriggers(routine);
   const named = (keys: RoutineWebTrigger[]) =>
     web.filter((trigger) => keys.includes(trigger.key)).map((trigger) => trigger.label);
+  const words = quotedEventPhrases(routine.eventContains, getActiveUiLocale());
   return [
     ...named(["webhookEnabled", "githubEnabled", "messageProvider"]),
     ...(routine.emailSenders ? [t`When an email arrives`] : []),
+    ...(routine.eventContains.length > 0 ? [t`Only when it contains ${words}`] : []),
     ...named(["watch"]),
   ];
 }

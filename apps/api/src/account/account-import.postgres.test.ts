@@ -255,7 +255,8 @@ function sourceRecords(): AccountExportRecord[] {
       active: true,
       notify: true,
       inChat: false,
-      messageProvider: null,
+      messageProvider: "slack",
+      eventContains: ["invoice"],
       modelProvider: null,
       modelId: null,
       thinkingLevel: null,
@@ -564,9 +565,24 @@ describePostgres("account import (PostgreSQL)", () => {
     expect(
       await system.routine.findFirstOrThrow({
         where: { spaceId },
-        select: { active: true, nextRunAt: true, threadId: true, botId: true },
+        select: {
+          active: true,
+          nextRunAt: true,
+          threadId: true,
+          botId: true,
+          messageProvider: true,
+          eventContains: true,
+        },
       }),
-    ).toEqual({ active: false, nextRunAt: null, threadId: thread.id, botId: child.id });
+    ).toEqual({
+      active: false,
+      nextRunAt: null,
+      threadId: thread.id,
+      botId: child.id,
+      // The chat trigger comes over with the words that limit it.
+      messageProvider: "slack",
+      eventContains: ["invoice"],
+    });
     expect(await system.agentSkill.findFirstOrThrow({ where: { spaceId } })).toMatchObject({
       name: "triage",
       source: "user",
