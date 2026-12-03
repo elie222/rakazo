@@ -43,6 +43,10 @@ import {
   expireComputerControl,
   scheduleComputerControlExpiry,
 } from "../../computers/screens/computer-control.js";
+import {
+  deviceInvocationDue,
+  expireDeviceInvocation,
+} from "../../devices/execution/device-invocations.js";
 import { retryConnectionCleanup } from "../../integrations/connection-cleanup.js";
 import type { ConnectorRegistry } from "../../integrations/connector-registry.js";
 import { pollMediaVideo } from "../../media/media-video-poll.js";
@@ -398,6 +402,17 @@ export function createBackgroundJobHandlers(deps: {
     "approval.expire": spaceWork(run, async (payload) => {
       await expireApprovalCard(deps, payload);
     }),
+    // A settlement, never new work, so a paused Space does not hold it.
+    "device.invocation-expire": asOwner(
+      ({ invocationId }: { invocationId: string }) =>
+        deps.prisma.deviceInvocation.findUnique({ where: { id: invocationId }, select: OWNER }),
+      async ({ invocationId }) => {
+        const due = await deviceInvocationDue(deps.prisma, invocationId);
+        if (!due) return;
+        if (due.getTime() > Date.now()) throw new RetryJobLaterError(due.getTime() - Date.now());
+        await expireDeviceInvocation(deps, invocationId, { cancelBackup: false });
+      },
+    ),
     "call.expire": spaceWork(thread, async (payload) => {
       await settleCallRequest(deps, { ...payload, from: ["ringing"], status: "missed" });
     }),
