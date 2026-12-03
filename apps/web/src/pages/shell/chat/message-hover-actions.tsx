@@ -17,6 +17,7 @@ import {
 import {
   Check,
   Copy,
+  Hash,
   MessageSquareDot,
   MoreHorizontal,
   Reply,
@@ -69,13 +70,20 @@ export function MessageHoverActions({
   if (speakerName && when) groupLabel = t`Message actions, ${speakerName}, ${when}`;
   else if (speakerName) groupLabel = t`Message actions, ${speakerName}`;
   else if (when) groupLabel = t`Message actions, ${when}`;
-  const copied = copiedNow && copiedText === copyableMessageText(message);
+  const copied =
+    copiedNow && (copiedText === copyableMessageText(message) || copiedText === message.id);
 
   function copyMessage() {
     const text = copyableMessageText(message);
     if (!text) return;
     void copy(text).then((ok) => {
       if (ok) setCopiedText(text);
+    });
+  }
+
+  function copyMessageId() {
+    void copy(message.id).then((ok) => {
+      if (ok) setCopiedText(message.id);
     });
   }
 
@@ -171,6 +179,10 @@ export function MessageHoverActions({
             <DropdownMenuItem onClick={copyMessage}>
               <Copy size={14} strokeWidth={1.7} />
               <Trans>Copy</Trans>
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={copyMessageId}>
+              <Hash size={14} strokeWidth={1.7} />
+              <Trans>Copy id</Trans>
             </DropdownMenuItem>
             {speech && !speech.speaking ? (
               <DropdownMenuItem

@@ -1,6 +1,7 @@
 export const messageMenuSymbols = [
   "reply",
   "copy",
+  "copyId",
   "react",
   "quote",
   "speak",
@@ -44,6 +45,7 @@ export function buildMessageContextMenu({
     select: boolean;
     selectMessages?: boolean;
     unread?: boolean;
+    copyId?: boolean;
   };
 }): MessageMenuEntry[] {
   const secondary: MessageMenuEntry[] = [
@@ -51,6 +53,7 @@ export function buildMessageContextMenu({
     ...(include.speak ? [entry("speak", labels.speak)] : []),
     ...(include.select ? [entry("select", labels.select)] : []),
     ...(include.selectMessages ? [entry("selectMessages", labels.selectMessages)] : []),
+    ...(include.copyId ? [entry("copyId", labels.copyId)] : []),
   ];
   return [
     ...(include.reply !== false ? [entry("reply", labels.reply)] : []),

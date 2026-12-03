@@ -97,6 +97,21 @@ it("reports a copied message separately and keeps the same More button usable", 
   expect(menuItem("Copy")).toBeDefined();
 });
 
+it("copies the message id without showing it", async () => {
+  let copiedText = "";
+  stubExecCommand((active) => {
+    copiedText = active instanceof HTMLTextAreaElement ? active.value : "";
+    return true;
+  });
+  const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="More"]');
+  await click(trigger);
+  await click(menuItem("Copy id"));
+
+  expect(copiedText).toBe("m1");
+  expect(container.querySelector('[role="status"]')?.textContent).toBe("Copied");
+  expect(container.textContent).not.toContain("m1");
+});
+
 it("offers the message for manual copying when copying fails", async () => {
   stubExecCommand(() => false);
   await click(document.querySelector<HTMLButtonElement>('button[aria-label="More"]'));
