@@ -1,0 +1,88 @@
+import {
+  createAgentHomeStore,
+  createRunSandbox,
+  GraphileJobPublisher,
+  machineCleanupRecords,
+  PostgresRealtimeFanout,
+  RunJobPublisher,
+  RunStarter,
+} from "@rakazo/adapters";
+import {
+  DELETABLE_COMPUTER_SELECT,
+  deleteUnusedComputer,
+} from "../../computers/computer-deletion.js";
+import type { AdminCommand, AdminContext } from "./admin-command.js";
+import { AdminCommandError } from "./admin-command.js";
+
+export const computerDeleteCommand: AdminCommand = {
+  path: ["computer", "delete"],
+  usage: "<computer-id> [--confirm]",
+  flags: ["confirm"],
+  parse: ([computerId, ...extra], flags) => {
+    if (!computerId || extra.length) return null;
+    return async (context) => {
+      const computer = await context.prisma.computer.findUnique({
+        where: { id: computerId },
+        select: { ...DELETABLE_COMPUTER_SELECT, userId: true, scope: true, state: true },
+      });
+      if (!computer) throw new AdminCommandError("No computer has that id");
+      if (computer.bots.length)
+        throw new AdminCommandError(
+          `${computer.bots.length} bot(s) still use this computer; move them to another first`,
+        );
+      const summary = `${computer.scope} ${computer.kind} computer in Space ${computer.spaceId}, ${computer.state}`;
+      if (!flags.confirm)
+        return {
+          text: `Add --confirm to permanently delete the ${summary}, with its sandbox and saved files.`,
+          json: { computerId, deleted: false },
+        };
+      if (!(await deleteComputer(context, computer)))
+        throw new AdminCommandError("A bot moved onto this computer; nothing was deleted");
+      return { text: "Computer deleted.", json: { computerId, deleted: true } };
+    };
+  },
+};
+
+async function deleteComputer(
+  { env, pool, prisma, secrets, signal, useJobs }: AdminContext,
+  computer: Parameters<typeof deleteUnusedComputer>[1] & { userId: string },
+) {
+  const realtime = new PostgresRealtimeFanout({
+    connectionString: env.realtimeDatabaseUrl,
+    publisher: pool,
+  });
+  const starter = new RunStarter(realtime);
+  const jobs = new RunJobPublisher(prisma, new GraphileJobPublisher(pool, prisma), starter);
+  useJobs?.(jobs);
+  try {
+    const sandbox = await createRunSandbox(env.sandboxProvider, {
+      ...env.sandboxOptions,
+      supervisorUrl: env.sandboxSupervisorUrl,
+      supervisorToken: env.sandboxSupervisorToken,
+      dataDir: env.dataDir,
+      prisma,
+      secrets,
+      unreferencedMachines: machineCleanupRecords(jobs),
+    });
+    return await deleteUnusedComputer(
+      {
+        prisma,
+        sandbox,
+        home: createAgentHomeStore(env.dataDir, prisma, process.env, env.workspaceSaveLimits),
+        dataDir: env.dataDir,
+      },
+      computer,
+      {
+        operationId: "admin.computer.delete",
+        traceId: "admin.computer.delete",
+        spaceId: computer.spaceId,
+        userId: computer.userId,
+        signal,
+      },
+    );
+  } finally {
+    await starter.stop();
+    await jobs.close();
+    await realtime.close();
+  }
+}
