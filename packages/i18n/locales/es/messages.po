@@ -734,6 +734,11 @@ msgstr "{provider} tardó demasiado en responder. Vuelve a intentarlo."
 msgid "{remaining} left"
 msgstr "Quedan {remaining}"
 
+#: apps/mobile/components/thread/products-block.tsx
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "{reviews, plural, one {# review} other {# reviews}}"
+msgstr ""
+
 #: apps/mobile/app/(settings)/account.tsx
 msgid "{runs} runs, {tokens} tokens"
 msgstr "{runs} ejecuciones, {tokens} tokens"
@@ -1007,6 +1012,11 @@ msgstr "Un tablero kanban de tickets en los que pueden trabajar tus bots"
 msgid "A model approves routine actions and asks you about the rest."
 msgstr "Un modelo aprueba las acciones rutinarias y te pregunta por el resto."
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/use-composer-actions.ts
+msgid "A reply can quote up to {MAX_REPLY_QUOTES} passages."
+msgstr ""
+
 #: apps/web/src/pages/shell/host-computer-prompt.tsx
 msgid "A sandbox limits access to your computer for added security. Using {hostLabel} lets bots work with your local files and tools."
 msgstr "Un entorno aislado limita el acceso a tu ordenador para mayor seguridad. Usar {hostLabel} permite a los bots trabajar con tus archivos y herramientas locales."
@@ -1160,6 +1170,11 @@ msgstr "Agregar {name}"
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Add a command to run"
 msgstr "Añade un comando para ejecutar"
+
+#: apps/mobile/components/thread/thread-composer-dock.tsx
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
+msgid "Add a comment"
+msgstr ""
 
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Add a file or folder to watch"
@@ -1551,6 +1566,10 @@ msgstr "Permite que Rakazo use el reconocimiento de voz y el micrófono en Ajust
 #: apps/mobile/lib/thread/thread-voice.ts
 msgid "Allow speech recognition in Settings, or connect a voice provider that transcribes."
 msgstr "Permite el reconocimiento de voz en Ajustes o conecta un proveedor de voz que transcriba."
+
+#: apps/mobile/app/(settings)/this-phone.tsx
+msgid "Allow usage access"
+msgstr ""
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Allow writing"
@@ -2070,6 +2089,7 @@ msgstr "Estudio de avatares"
 #: apps/web/src/pages/auth/AdminDefaultsPage.tsx
 #: apps/web/src/pages/auth/AdminPage.tsx
 #: apps/web/src/pages/auth/Auth.tsx
+#: apps/web/src/pages/ConversationAsksPage.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/NavLinkPage.tsx
 #: apps/web/src/pages/plugins/AdminPluginsPage.tsx
@@ -3137,6 +3157,10 @@ msgstr "Comentar"
 #: apps/web/src/components/pages/PageReviewComments.tsx
 msgid "Comment actions"
 msgstr "Acciones del comentario"
+
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
+msgid "Comment on: {excerpt}"
+msgstr ""
 
 #: apps/mobile/app/page-review.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
@@ -4397,6 +4421,10 @@ msgstr "No se pudo abrir la transcripción"
 msgid "Could not open this PDF."
 msgstr "No se pudo abrir este PDF."
 
+#: apps/mobile/lib/devices/paired-phone.ts
+msgid "Could not pair this phone"
+msgstr ""
+
 #: apps/mobile/app/pages.tsx
 msgid "Could not pin the page."
 msgstr "No se pudo fijar la página."
@@ -4581,6 +4609,7 @@ msgstr "No se pudo ejecutar la rutina"
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/(settings)/memory-note.tsx
 #: apps/mobile/app/(settings)/team-conversation.tsx
+#: apps/mobile/app/(settings)/this-phone.tsx
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
@@ -4980,6 +5009,10 @@ msgstr "No se pudo cargar tu billetera"
 msgid "Couldn't refresh. Showing the last loaded messages."
 msgstr "No se pudo actualizar. Se muestran los últimos mensajes cargados."
 
+#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
+msgid "Couldn't start generating avatars"
+msgstr ""
+
 #: apps/mobile/app/computer.tsx
 msgid "Couldn't start the computer"
 msgstr "No se pudo iniciar la computadora"
@@ -5172,6 +5205,10 @@ msgstr "Contraseña actual"
 #: apps/mobile/app/paywall.tsx
 msgid "Current plan"
 msgstr "Plan actual"
+
+#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
+msgid "Custom"
+msgstr ""
 
 #: apps/mobile/components/integrations/use-custom-source-form.ts
 msgid "Custom connector"
@@ -6495,6 +6532,10 @@ msgstr "URL de gateway"
 msgid "General"
 msgstr "General"
 
+#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
+msgid "Generate"
+msgstr ""
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
 msgstr "Consigue un mes gratis por cada amigo que empiece una prueba."
@@ -7239,6 +7280,11 @@ msgstr "Ir al más reciente"
 msgid "Jump to latest, new messages"
 msgstr "Ir a lo más reciente, mensajes nuevos"
 
+#. placeholder {0}: excerpt.slice(0, 120)
+#: apps/web/src/pages/shell/chat/chat-context.tsx
+msgid "Jump to quoted message: {0}"
+msgstr ""
+
 #: apps/web/src/pages/shell/chat/chat-context.tsx
 msgid "Jump to replied message: {excerpt}"
 msgstr "Ir al mensaje respondido: {excerpt}"
@@ -7395,6 +7441,10 @@ msgstr "Saliendo…"
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Left"
 msgstr "Izquierda"
+
+#: apps/mobile/app/(settings)/this-phone.tsx
+msgid "Let bots read app usage"
+msgstr ""
 
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 msgid "Let bots use this computer"
@@ -7665,10 +7715,18 @@ msgstr "Modelo principal"
 msgid "Make a copy"
 msgstr "Hacer una copia"
 
+#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
+msgid "Make a matching set of profile pictures for every other bot in this space. Ask me what style I'd like first. Then make one picture per bot, all at once, and show me the set. Once I'm happy, set each one as that bot's picture. Keep them here so I can swap one later."
+msgstr ""
+
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Make admin"
 msgstr "Hacer administrador"
+
+#: apps/web/src/pages/shell/bots/bot-panel.tsx
+msgid "Make four options for your profile picture, all at once, and show them to me. Base them on what you do. When I pick one, set it as your picture."
+msgstr ""
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
@@ -8515,6 +8573,10 @@ msgstr "Página siguiente"
 msgid "Next picture"
 msgstr "Imagen siguiente"
 
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "Next products"
+msgstr ""
+
 #: apps/mobile/app/routine.tsx
 #: packages/i18n/src/routine-approval.ts
 msgid "Next run"
@@ -8896,6 +8958,10 @@ msgstr "No funciona"
 #: apps/web/src/components/integrations/McpServerHealthLine.tsx
 msgid "Not working"
 msgstr "No funciona"
+
+#: apps/web/src/pages/ConversationAsksPage.tsx
+msgid "Nothing is waiting on you here."
+msgstr ""
 
 #: apps/mobile/app/(settings)/memory.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
@@ -9568,6 +9634,7 @@ msgstr "Token de acceso personal"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
+#: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Phone"
@@ -9584,6 +9651,12 @@ msgstr "Llamada telefónica"
 #: apps/web/src/pages/shell/chat/chat-shared.ts
 msgid "Photo"
 msgstr "Foto"
+
+#. placeholder {0}: index + 1
+#. placeholder {1}: photos.length
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "Photo {0} of {1}"
+msgstr ""
 
 #: apps/mobile/lib/thread/send/thread-attachments.ts
 msgid "Photo library"
@@ -9755,6 +9828,10 @@ msgstr "Página anterior"
 msgid "Previous picture"
 msgstr "Imagen anterior"
 
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "Previous products"
+msgstr ""
+
 #: apps/web/src/pages/settings/SettingsOverlay.tsx
 msgid "Previous settings sections"
 msgstr "Secciones de configuración anteriores"
@@ -9801,6 +9878,10 @@ msgstr "Espacio de trabajo privado con sus propios bots y grupos."
 #: packages/i18n/src/plugin-catalog.ts
 msgid "Productivity"
 msgstr "Productividad"
+
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "Products"
+msgstr ""
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/components/thread/header/chat-header-title.tsx
@@ -9898,6 +9979,11 @@ msgstr "Citar"
 msgid "Quote selection"
 msgstr "Citar selección"
 
+#: apps/web/src/pages/shell/chat/chat-context.tsx
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
+msgid "Quotes"
+msgstr ""
+
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/app/bot-settings.tsx
@@ -9925,6 +10011,12 @@ msgstr "rakazo-shared y los ID que empiezan con bot- están reservados para Raka
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Rate Rakazo"
 msgstr "Valorar Rakazo"
+
+#. placeholder {0}: number.format(rating)
+#: apps/mobile/components/thread/products-block.tsx
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "Rated {0} out of 5"
+msgstr ""
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
@@ -10247,6 +10339,7 @@ msgstr "Quitar"
 
 #. placeholder {0}: attachment.file.name
 #. placeholder {0}: device.name
+#. placeholder {0}: phone.name
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Remove {0}"
@@ -10313,6 +10406,10 @@ msgstr "¿Quitar {secretName}? Los bots ya no podrán usarlo."
 msgid "Remove {site}"
 msgstr "Quitar {site}"
 
+#: apps/mobile/lib/devices/paired-phone.ts
+msgid "Remove a phone before adding another"
+msgstr ""
+
 #: apps/mobile/app/page-share.tsx
 msgid "Remove access"
 msgstr "Quitar acceso"
@@ -10364,6 +10461,10 @@ msgstr "Quitar activador de mensajes"
 #: apps/mobile/app/bot-settings.tsx
 msgid "Remove photo"
 msgstr "Quitar foto"
+
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
+msgid "Remove quote: {excerpt}"
+msgstr ""
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/pages/routines/RoutineSchedule.tsx
@@ -11663,6 +11764,11 @@ msgstr "Mostrar notificaciones"
 msgid "Show password"
 msgstr "Mostrar contraseña"
 
+#: apps/mobile/components/thread/products-block.tsx
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "Show photos"
+msgstr ""
+
 #: apps/mobile/components/bots/bot-member-picker.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "Show selected"
@@ -12603,6 +12709,7 @@ msgid "The selected memory provider is not available in this build."
 msgstr "El proveedor de memoria seleccionado no está disponible en esta build."
 
 #: apps/mobile/lib/api/api.ts
+#: apps/mobile/lib/devices/paired-phone.ts
 msgid "The server changed while starting the request"
 msgstr "El servidor cambió al iniciar la solicitud"
 
@@ -12786,6 +12893,10 @@ msgstr "El límite de solicitud de esta conexión es demasiado bajo. Elige otro 
 msgid "This conversation is too long for the model. Retrying won't help. Start a new chat or shorten your message."
 msgstr "Esta conversación es demasiado larga para el modelo. Volver a intentarlo no servirá. Inicia un chat nuevo o acorta tu mensaje."
 
+#: apps/web/src/pages/ConversationAsksPage.tsx
+msgid "This conversation isn't available."
+msgstr ""
+
 #. placeholder {0}: pendingDelete.versionCount
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "This deletes all {0} versions of this artifact. This can't be undone."
@@ -12938,6 +13049,12 @@ msgstr "Esto elimina de forma permanente tu cuenta, bots, conversaciones, memori
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "This permanently removes every message and stops current work. The chat remains available."
 msgstr "Esto elimina de forma permanente todos los mensajes y detiene el trabajo actual. El chat sigue disponible."
+
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/mobile/app/(settings)/account.tsx
+#: apps/mobile/app/(settings)/this-phone.tsx
+msgid "This phone"
+msgstr ""
 
 #: apps/mobile/lib/bots/bot-lifecycle.ts
 msgid "This removes every message and stops current work. The bot, computer, memory, and routines are kept."

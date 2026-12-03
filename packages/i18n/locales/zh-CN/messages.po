@@ -734,6 +734,11 @@ msgstr "{provider}响应超时。请重试。"
 msgid "{remaining} left"
 msgstr "剩余 {remaining}"
 
+#: apps/mobile/components/thread/products-block.tsx
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "{reviews, plural, one {# review} other {# reviews}}"
+msgstr ""
+
 #: apps/mobile/app/(settings)/account.tsx
 msgid "{runs} runs, {tokens} tokens"
 msgstr "{runs} 次运行，{tokens} 个 token"
@@ -1007,6 +1012,11 @@ msgstr "以看板形式管理 Bot 可处理的工单"
 msgid "A model approves routine actions and asks you about the rest."
 msgstr "由模型批准常规操作，其余操作会询问你。"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/use-composer-actions.ts
+msgid "A reply can quote up to {MAX_REPLY_QUOTES} passages."
+msgstr ""
+
 #: apps/web/src/pages/shell/host-computer-prompt.tsx
 msgid "A sandbox limits access to your computer for added security. Using {hostLabel} lets bots work with your local files and tools."
 msgstr "沙盒会限制对你电脑的访问，以提高安全性。使用 {hostLabel} 可让 Bot 使用你的本地文件和工具。"
@@ -1160,6 +1170,11 @@ msgstr "添加 {name}"
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Add a command to run"
 msgstr "添加要运行的命令"
+
+#: apps/mobile/components/thread/thread-composer-dock.tsx
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
+msgid "Add a comment"
+msgstr ""
 
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Add a file or folder to watch"
@@ -1551,6 +1566,10 @@ msgstr "请在系统设置中允许 Rakazo 使用语音识别和麦克风。"
 #: apps/mobile/lib/thread/thread-voice.ts
 msgid "Allow speech recognition in Settings, or connect a voice provider that transcribes."
 msgstr "请在设置中允许语音识别，或连接支持转写的语音服务。"
+
+#: apps/mobile/app/(settings)/this-phone.tsx
+msgid "Allow usage access"
+msgstr ""
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Allow writing"
@@ -2070,6 +2089,7 @@ msgstr "头像工作室"
 #: apps/web/src/pages/auth/AdminDefaultsPage.tsx
 #: apps/web/src/pages/auth/AdminPage.tsx
 #: apps/web/src/pages/auth/Auth.tsx
+#: apps/web/src/pages/ConversationAsksPage.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/NavLinkPage.tsx
 #: apps/web/src/pages/plugins/AdminPluginsPage.tsx
@@ -3137,6 +3157,10 @@ msgstr "评论"
 #: apps/web/src/components/pages/PageReviewComments.tsx
 msgid "Comment actions"
 msgstr "评论操作"
+
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
+msgid "Comment on: {excerpt}"
+msgstr ""
 
 #: apps/mobile/app/page-review.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
@@ -4397,6 +4421,10 @@ msgstr "无法打开文字记录"
 msgid "Could not open this PDF."
 msgstr "无法打开此 PDF。"
 
+#: apps/mobile/lib/devices/paired-phone.ts
+msgid "Could not pair this phone"
+msgstr ""
+
 #: apps/mobile/app/pages.tsx
 msgid "Could not pin the page."
 msgstr "无法置顶页面。"
@@ -4581,6 +4609,7 @@ msgstr "无法运行例行任务"
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/(settings)/memory-note.tsx
 #: apps/mobile/app/(settings)/team-conversation.tsx
+#: apps/mobile/app/(settings)/this-phone.tsx
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
@@ -4980,6 +5009,10 @@ msgstr "无法加载钱包"
 msgid "Couldn't refresh. Showing the last loaded messages."
 msgstr "无法刷新。正在显示上次加载的消息。"
 
+#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
+msgid "Couldn't start generating avatars"
+msgstr ""
+
 #: apps/mobile/app/computer.tsx
 msgid "Couldn't start the computer"
 msgstr "无法启动电脑"
@@ -5172,6 +5205,10 @@ msgstr "当前密码"
 #: apps/mobile/app/paywall.tsx
 msgid "Current plan"
 msgstr "当前方案"
+
+#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
+msgid "Custom"
+msgstr ""
 
 #: apps/mobile/components/integrations/use-custom-source-form.ts
 msgid "Custom connector"
@@ -6495,6 +6532,10 @@ msgstr "网关 URL"
 msgid "General"
 msgstr "通用"
 
+#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
+msgid "Generate"
+msgstr ""
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
 msgstr "每有一位朋友开始试用，你就能获得一个月免费。"
@@ -7239,6 +7280,11 @@ msgstr "跳到最新"
 msgid "Jump to latest, new messages"
 msgstr "跳到最新，有新消息"
 
+#. placeholder {0}: excerpt.slice(0, 120)
+#: apps/web/src/pages/shell/chat/chat-context.tsx
+msgid "Jump to quoted message: {0}"
+msgstr ""
+
 #: apps/web/src/pages/shell/chat/chat-context.tsx
 msgid "Jump to replied message: {excerpt}"
 msgstr "跳转到回复的消息：{excerpt}"
@@ -7395,6 +7441,10 @@ msgstr "正在离开…"
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Left"
 msgstr "向左"
+
+#: apps/mobile/app/(settings)/this-phone.tsx
+msgid "Let bots read app usage"
+msgstr ""
 
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 msgid "Let bots use this computer"
@@ -7665,10 +7715,18 @@ msgstr "主模型"
 msgid "Make a copy"
 msgstr "创建副本"
 
+#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
+msgid "Make a matching set of profile pictures for every other bot in this space. Ask me what style I'd like first. Then make one picture per bot, all at once, and show me the set. Once I'm happy, set each one as that bot's picture. Keep them here so I can swap one later."
+msgstr ""
+
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Make admin"
 msgstr "设为管理员"
+
+#: apps/web/src/pages/shell/bots/bot-panel.tsx
+msgid "Make four options for your profile picture, all at once, and show them to me. Base them on what you do. When I pick one, set it as your picture."
+msgstr ""
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
@@ -8515,6 +8573,10 @@ msgstr "下一页"
 msgid "Next picture"
 msgstr "下一张图片"
 
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "Next products"
+msgstr ""
+
 #: apps/mobile/app/routine.tsx
 #: packages/i18n/src/routine-approval.ts
 msgid "Next run"
@@ -8896,6 +8958,10 @@ msgstr "无法正常工作"
 #: apps/web/src/components/integrations/McpServerHealthLine.tsx
 msgid "Not working"
 msgstr "无法正常工作"
+
+#: apps/web/src/pages/ConversationAsksPage.tsx
+msgid "Nothing is waiting on you here."
+msgstr ""
 
 #: apps/mobile/app/(settings)/memory.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
@@ -9568,6 +9634,7 @@ msgstr "个人访问令牌"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
+#: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Phone"
@@ -9584,6 +9651,12 @@ msgstr "电话"
 #: apps/web/src/pages/shell/chat/chat-shared.ts
 msgid "Photo"
 msgstr "照片"
+
+#. placeholder {0}: index + 1
+#. placeholder {1}: photos.length
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "Photo {0} of {1}"
+msgstr ""
 
 #: apps/mobile/lib/thread/send/thread-attachments.ts
 msgid "Photo library"
@@ -9755,6 +9828,10 @@ msgstr "上一页"
 msgid "Previous picture"
 msgstr "上一张图片"
 
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "Previous products"
+msgstr ""
+
 #: apps/web/src/pages/settings/SettingsOverlay.tsx
 msgid "Previous settings sections"
 msgstr "上一组设置项"
@@ -9801,6 +9878,10 @@ msgstr "独立的空间，有自己的 Bot 和群组。"
 #: packages/i18n/src/plugin-catalog.ts
 msgid "Productivity"
 msgstr "效率"
+
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "Products"
+msgstr ""
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/components/thread/header/chat-header-title.tsx
@@ -9898,6 +9979,11 @@ msgstr "引用"
 msgid "Quote selection"
 msgstr "引用所选内容"
 
+#: apps/web/src/pages/shell/chat/chat-context.tsx
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
+msgid "Quotes"
+msgstr ""
+
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/app/bot-settings.tsx
@@ -9925,6 +10011,12 @@ msgstr "rakazo-shared 和以 bot- 开头的 ID 保留给 Rakazo 使用。"
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Rate Rakazo"
 msgstr "为 Rakazo 评分"
+
+#. placeholder {0}: number.format(rating)
+#: apps/mobile/components/thread/products-block.tsx
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "Rated {0} out of 5"
+msgstr ""
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
@@ -10247,6 +10339,7 @@ msgstr "移除"
 
 #. placeholder {0}: attachment.file.name
 #. placeholder {0}: device.name
+#. placeholder {0}: phone.name
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Remove {0}"
@@ -10313,6 +10406,10 @@ msgstr "要移除 {secretName} 吗？Bot 将无法再使用它。"
 msgid "Remove {site}"
 msgstr "移除 {site}"
 
+#: apps/mobile/lib/devices/paired-phone.ts
+msgid "Remove a phone before adding another"
+msgstr ""
+
 #: apps/mobile/app/page-share.tsx
 msgid "Remove access"
 msgstr "移除访问权限"
@@ -10364,6 +10461,10 @@ msgstr "移除消息触发器"
 #: apps/mobile/app/bot-settings.tsx
 msgid "Remove photo"
 msgstr "移除照片"
+
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
+msgid "Remove quote: {excerpt}"
+msgstr ""
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/pages/routines/RoutineSchedule.tsx
@@ -11663,6 +11764,11 @@ msgstr "显示通知"
 msgid "Show password"
 msgstr "显示密码"
 
+#: apps/mobile/components/thread/products-block.tsx
+#: apps/web/src/pages/shell/chat/products-block.tsx
+msgid "Show photos"
+msgstr ""
+
 #: apps/mobile/components/bots/bot-member-picker.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "Show selected"
@@ -12603,6 +12709,7 @@ msgid "The selected memory provider is not available in this build."
 msgstr "所选记忆提供商在此构建中不可用。"
 
 #: apps/mobile/lib/api/api.ts
+#: apps/mobile/lib/devices/paired-phone.ts
 msgid "The server changed while starting the request"
 msgstr "请求开始时服务器已更改"
 
@@ -12786,6 +12893,10 @@ msgstr "此连接的请求限额过低。请选择其他模型。"
 msgid "This conversation is too long for the model. Retrying won't help. Start a new chat or shorten your message."
 msgstr "此对话对模型来说太长了。重试无济于事。请开始新的聊天或缩短你的消息。"
 
+#: apps/web/src/pages/ConversationAsksPage.tsx
+msgid "This conversation isn't available."
+msgstr ""
+
 #. placeholder {0}: pendingDelete.versionCount
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "This deletes all {0} versions of this artifact. This can't be undone."
@@ -12938,6 +13049,12 @@ msgstr "这将永久删除你的账户、Bot、对话、记忆、文件和已保
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "This permanently removes every message and stops current work. The chat remains available."
 msgstr "将永久删除全部消息并停止当前工作。聊天仍可使用。"
+
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/mobile/app/(settings)/account.tsx
+#: apps/mobile/app/(settings)/this-phone.tsx
+msgid "This phone"
+msgstr ""
 
 #: apps/mobile/lib/bots/bot-lifecycle.ts
 msgid "This removes every message and stops current work. The bot, computer, memory, and routines are kept."
