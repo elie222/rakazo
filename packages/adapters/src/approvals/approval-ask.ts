@@ -252,7 +252,7 @@ export function buildApprovalAskBlock(
     kind: "ask",
     approvalEffectId: effectId,
     text: truncate(
-      redactSecrets(toolName === "create_space" ? `${summary}?` : `Allow ${summary}?`, secrets),
+      redactSecrets(approvalAskTitle(toolName, summary, fetchSite, secrets), secrets),
       MAX_APPROVAL_SUMMARY_LENGTH,
     ),
     detail: safeDetail ? truncate(safeDetail, MAX_APPROVAL_DETAIL_LENGTH) : undefined,
@@ -278,6 +278,18 @@ export function buildApprovalAskBlock(
               { id: "deny", label: "Deny" },
             ],
   };
+}
+
+/** A fetch card leads with the tool and the site. Other cards keep the allow question. */
+function approvalAskTitle(
+  toolName: string,
+  summary: string,
+  fetchSite: string | undefined,
+  secrets: string[],
+): string {
+  if (toolName === "create_space") return `${summary}?`;
+  if (fetchSite) return `${readableToolName(redactSecrets(toolName, secrets))} ${fetchSite}?`;
+  return `Allow ${summary}?`;
 }
 
 function webFetchSite(toolName: string, args: Record<string, unknown>): string | undefined {

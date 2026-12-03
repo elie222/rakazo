@@ -135,6 +135,7 @@ export async function createRunContext(
     initialOutsideText,
     replaysOutsideContent,
     searchResultUrls,
+    connectorResultUrls,
     strategicBuiltins,
     tools,
     trustLoaders,
@@ -245,7 +246,7 @@ export async function createRunContext(
       connectedPlugins,
       approvedReplays: approvedEffectReplays,
     },
-    trust: { ...trustLoaders, searchResultUrls },
+    trust: { ...trustLoaders, searchResultUrls, connectorResultUrls },
     memory: {
       semantic: semanticMemory,
       scope: memoryScope,

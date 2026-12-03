@@ -594,6 +594,26 @@ describe("approval card arguments", () => {
     expect(text).not.toContain("secret_token");
   });
 
+  it("names a fetch by the tool and the site, with the action first", () => {
+    const block = buildApprovalAskBlock(
+      "effect-1",
+      "web_fetch",
+      { url: "https://t1.example-attachments.com/file.png?token=temp" },
+      [],
+      { reviewReason: "Allow sends this link only to example-attachments.com." },
+    );
+    expect(block).toMatchObject({
+      kind: "ask",
+      text: "Web fetch example-attachments.com?",
+      site: "example-attachments.com",
+    });
+    if (block.kind !== "ask") throw new Error("expected ask block");
+    expect(block.detail?.startsWith("Allow sends this link only to example-attachments.com.")).toBe(
+      true,
+    );
+    expect(block.text.startsWith("Allow ")).toBe(false);
+  });
+
   it("still shows a fetch URL when a secret matches an argument name", () => {
     const block = buildApprovalAskBlock(
       "effect-1",

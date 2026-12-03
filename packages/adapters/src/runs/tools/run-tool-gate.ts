@@ -204,6 +204,7 @@ export async function gateToolCall(
           site: fetchSite,
           trusted:
             ctx.trust.searchResultUrls.has(fetchUrl) ||
+            ctx.trust.connectorResultUrls.has(fetchUrl) ||
             (name === "web_fetch" && RAKAZO_DOCS_URLS.includes(fetchUrl)) ||
             (await ctx.trust.loadTrustedSites()).has(fetchSite),
           rules: await ctx.trust.loadApprovalRules(),
@@ -286,10 +287,13 @@ export async function gateToolCall(
       pageSite !== undefined &&
       outboundSiteGate({
         site: pageSite,
-        // A search result's exact URL may be opened, as it may be fetched, but what the bot types
-        // or uploads there goes to a page outside content chose.
+        // A search result's exact URL, or a connector URL on that connector's own site, may be
+        // opened, as it may be fetched, but what the bot types or uploads there goes to a page
+        // outside content chose.
         trusted:
-          (opensPage && ctx.trust.searchResultUrls.has(pageUrl)) ||
+          (opensPage &&
+            (ctx.trust.searchResultUrls.has(pageUrl) ||
+              ctx.trust.connectorResultUrls.has(pageUrl))) ||
           (await ctx.trust.loadTrustedSites()).has(pageSite),
         rules: await ctx.trust.loadApprovalRules(),
       }) === "allow",
@@ -696,8 +700,9 @@ export async function gateToolCall(
   if (name === "open_path" || name === "launch_app" || name === "computer_act" || name === "shell")
     ctx.state.pageUrlUncertain = true;
   // Past the gate: this destination is now one the run was given. A search result's exact
-  // URL trusts only that URL, never the rest of its site, and a URL Auto Review passed (judged on
-  // what that URL carries) trusts nothing beyond itself: the site's next URL is judged again.
+  // URL, and a connector URL on that connector's own site, trust only that URL, never the rest
+  // of its site. A URL Auto Review passed (judged on what that URL carries) trusts nothing
+  // beyond itself: the site's next URL is judged again.
   if (fetchSite && siteGate === "new" && !passedByReview)
     (await ctx.trust.loadTrustedSites()).add(fetchSite);
   if (viaConnector) {

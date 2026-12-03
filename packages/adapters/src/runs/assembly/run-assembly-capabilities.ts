@@ -847,6 +847,7 @@ export async function selectRunTools(
   // Outbound destinations this run may reach without asking. See outboundSiteGate and
   // connectorReadRequiresApproval; approvals from earlier attempts are read back from effects.
   const searchResultUrls = new Set<string>();
+  const connectorResultUrls = new Set<string>();
   // The task keeps the event note from when the run fired, even if the routine changes later.
   const hasMcpEventInput =
     run.trigger === "routine" && task.prompt.includes(ROUTINE_MCP_EVENT_NOTE_START);
@@ -896,6 +897,7 @@ export async function selectRunTools(
     connectorTools,
     trustLoaders,
     searchResultUrls,
+    connectorResultUrls,
     initiallyTainted,
     replaysOutsideContent,
     initialOutsideText,

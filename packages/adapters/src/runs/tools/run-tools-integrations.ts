@@ -23,6 +23,7 @@ import {
   showNarrationStatus,
 } from "../lifecycle/run-progress.js";
 import { modelCreditBillingEnabled } from "../turn/run-model.js";
+import { rememberConnectorResultUrls } from "./connector-result-urls.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { toolAskFor } from "./run-tool-questions.js";
 import { connectorFileReader } from "./run-tools-files.js";
@@ -58,6 +59,8 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
       }
       if (event.type === "result") {
         result = event.data;
+        // A download link the connector just handed back, on its own host, is not a new site.
+        rememberConnectorResultUrls(ctx, call, event.data);
         const logIds = collectLogIds(event.data);
         for (const logId of logIds) {
           await deps.events.append({
