@@ -33,6 +33,7 @@ export type MobileBot = Pick<
   | "computerMode"
   | "modelProvider"
   | "modelId"
+  | "modelCredentialId"
   | "thinkingLevel"
   | "autoSpeak"
   | "fleetManagement"

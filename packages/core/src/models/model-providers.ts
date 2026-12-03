@@ -140,6 +140,8 @@ const DEEPSEEK_DISPLAY_MODEL_IDS: Record<string, string> = {
 };
 
 export type ConnectedModelChoice = {
+  /** The one connection this row runs on, when its provider has several. */
+  credentialId?: string;
   preserveModelOrder?: boolean;
   key: string;
   provider: string;
@@ -161,6 +163,8 @@ type CatalogModelRef = {
   auth?: ModelCatalogEntry["auth"];
   placeholder?: boolean;
   images?: boolean;
+  /** The connections that serve the model, when not every connection of its provider does. */
+  credentialIds?: readonly string[];
 };
 
 type CredentialModelRef = {
@@ -193,16 +197,29 @@ function canonicalApiModelId(provider: string, modelId: string): string | undefi
   return canonical;
 }
 
-export function modelOptionKey(provider: string, modelId: string): string {
-  return `${canonicalPiProviderId(provider)}::${modelId}`;
+const CONNECTION_KEY_SEPARATOR = "@@";
+
+/** A model's picker key; with `credentialId`, the model on that one connection. */
+export function modelOptionKey(
+  provider: string,
+  modelId: string,
+  credentialId?: string | null,
+): string {
+  const key = `${canonicalPiProviderId(provider)}::${modelId}`;
+  return credentialId ? `${key}${CONNECTION_KEY_SEPARATOR}${credentialId}` : key;
 }
 
-export function parseModelOptionKey(key: string): { provider: string; modelId: string } | null {
+export function parseModelOptionKey(
+  key: string,
+): { provider: string; modelId: string; credentialId?: string } | null {
   const separator = key.indexOf("::");
   if (separator <= 0) return null;
+  const rest = key.slice(separator + 2);
+  const connection = rest.match(/^(.+)@@([\w-]+)$/);
   return {
     provider: canonicalPiProviderId(key.slice(0, separator)),
-    modelId: key.slice(separator + 2),
+    modelId: connection?.[1] ?? rest,
+    ...(connection?.[2] ? { credentialId: connection[2] } : {}),
   };
 }
 
@@ -348,8 +365,25 @@ export function connectedModelChoices(
     models.push(entry);
     modelsByProvider.set(provider, models);
   }
+  const connectionCount = new Map<string, number>();
   for (const credential of credentials) {
-    const providerModels = modelsByProvider.get(canonicalPiProviderId(credential.provider)) ?? [];
+    const provider = canonicalPiProviderId(credential.provider);
+    connectionCount.set(provider, (connectionCount.get(provider) ?? 0) + 1);
+  }
+  // Several connections of one provider each list their models, so a pick names the connection.
+  const ownRows = (credential: CredentialModelRef) =>
+    Boolean(credential.id) &&
+    credential.provider !== OPENAI_COMPATIBLE_PROVIDER_ID &&
+    (connectionCount.get(canonicalPiProviderId(credential.provider)) ?? 0) > 1;
+  for (const credential of credentials) {
+    const providerModels = (
+      modelsByProvider.get(canonicalPiProviderId(credential.provider)) ?? []
+    ).filter(
+      (entry) =>
+        !ownRows(credential) ||
+        !entry.credentialIds ||
+        entry.credentialIds.includes(credential.id!),
+    );
     const raw = credential.modelId?.trim() ?? "";
     const resolved = raw ? resolveSelectableModelId(providerModels, credential.provider, raw) : "";
     const resolvedInCatalog = providerModels.some(
@@ -373,7 +407,15 @@ export function connectedModelChoices(
         : raw && !resolvedInCatalog
           ? [freeFormChoice(credential, resolved || raw)]
           : catalogChoices(providerModels, credential.preserveModelOrder);
-    choices.push(...next);
+    choices.push(
+      ...(ownRows(credential)
+        ? next.map((choice) => ({
+            ...choice,
+            credentialId: credential.id!,
+            key: modelOptionKey(choice.provider, choice.modelId, credential.id),
+          }))
+        : next),
+    );
   }
   const unique = (choice: ConnectedModelChoice) => {
     if (seen.has(choice.key)) return false;
@@ -384,7 +426,7 @@ export function connectedModelChoices(
     const models = modelsByProvider.get(canonicalPiProviderId(choice.provider)) ?? [];
     const exact = models.find((entry) => entry.id === choice.modelId);
     const entry = exact ?? models[0];
-    if (!entry?.subscriptionName) return choice;
+    if (!entry || (!entry.subscriptionName && !choice.credentialId)) return choice;
     const serving = connectionForModelChoice(credentials, choice);
     const { connectionName: providerLabel } = modelConnectionNames(entry, serving);
     return {
@@ -402,6 +444,7 @@ export function connectedModelChoices(
 }
 
 export type ChatModelChoice = {
+  credentialId?: string;
   preserveModelOrder?: boolean;
   key: string;
   label: string;

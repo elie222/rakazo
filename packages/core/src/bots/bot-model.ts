@@ -1,14 +1,27 @@
 import type { ModelCatalogEntry, ModelCredential, ThinkingLevel } from "@rakazo/contracts";
 import { modelMark } from "../models/model-marks.js";
+import type { ConnectedModelChoice } from "../models/model-providers.js";
 import {
   chatModelChoices,
   connectedModelChoices,
+  connectionForModelChoice,
   credentialForModel,
   modelOptionKey,
   parseModelOptionKey,
   resolveSelectableModelId,
 } from "../models/model-providers.js";
 import { modelDefaultThinkingLevel, modelThinkingLevels } from "../models/model-settings-form.js";
+
+/** The picker key of a bot's own model, with the connection it was pinned to; "" when it has none. */
+export function botModelKey(bot: {
+  modelProvider?: string | null;
+  modelId?: string | null;
+  modelCredentialId?: string | null;
+}) {
+  return bot.modelProvider && bot.modelId
+    ? modelOptionKey(bot.modelProvider, bot.modelId, bot.modelCredentialId)
+    : "";
+}
 
 type SpaceDefault = { defaultProvider: string | null; defaultModel: string | null };
 
@@ -28,29 +41,38 @@ export function botModelState({
   me: SpaceDefault | null;
   modelKey: string;
 }) {
+  const connected = connectedModelChoices(credentials, catalog);
   const stored = modelKey ? parseModelOptionKey(modelKey) : null;
   const selectedModel = stored
     ? {
         provider: stored.provider,
         modelId: resolveSelectableModelId(catalog, stored.provider, stored.modelId),
+        credentialId: stored.credentialId ?? null,
       }
     : null;
   const selectedModelKey = selectedModel
-    ? modelOptionKey(selectedModel.provider, selectedModel.modelId)
+    ? connectionRowKey(
+        connected,
+        credentials,
+        selectedModel.provider,
+        selectedModel.modelId,
+        stored?.credentialId,
+      )
     : "";
   const defaultEntry = me?.defaultModel
     ? catalogEntry(catalog, me.defaultProvider, me.defaultModel)
     : undefined;
   const defaultModelKey =
     me?.defaultProvider && me.defaultModel
-      ? modelOptionKey(
+      ? connectionRowKey(
+          connected,
+          credentials,
           me.defaultProvider,
           resolveSelectableModelId(catalog, me.defaultProvider, me.defaultModel),
         )
       : "";
   // The model in effect: the bot's, or the Space default's while it follows it.
   const shownKey = selectedModelKey || defaultModelKey;
-  const connected = connectedModelChoices(credentials, catalog);
   // The Space default's model is always listed, so a pinned bot can go back to following it.
   const choices = chatModelChoices(connected, defaultModelKey, {
     label: shortModelName(defaultEntry?.label),
@@ -88,7 +110,10 @@ export function botModelState({
             resolveSelectableModelId(catalog, item.provider, item.id) === modelId,
         )
       : undefined;
-  const credential = credentialForModel(credentials, provider, modelId);
+  const pinned = parseModelOptionKey(shownKey)?.credentialId;
+  const credential = pinned
+    ? credentials.find((entry) => entry.id === pinned)
+    : credentialForModel(credentials, provider, modelId);
   const onLevels = modelThinkingLevels(credential, entry, modelId).filter(
     (level) => level !== "off",
   );
@@ -116,6 +141,27 @@ export function botModelState({
   };
 }
 
+/**
+ * The row a saved model shows as. Where a provider lists a row per connection, a model saved
+ * without one, or on a connection this member does not have, shows on the connection that
+ * would run it.
+ */
+function connectionRowKey(
+  connected: readonly ConnectedModelChoice[],
+  credentials: readonly ModelCredential[],
+  provider: string,
+  modelId: string,
+  credentialId?: string,
+) {
+  const pinned = modelOptionKey(provider, modelId, credentialId);
+  if (connected.some((choice) => choice.key === pinned)) return pinned;
+  const plain = modelOptionKey(provider, modelId);
+  if (connected.some((choice) => choice.key === plain)) return plain;
+  const serving = connectionForModelChoice(credentials, { provider, modelId });
+  const served = modelOptionKey(provider, modelId, serving?.id);
+  return connected.some((choice) => choice.key === served) ? served : plain;
+}
+
 function catalogEntry(
   catalog: readonly ModelCatalogEntry[],
   provider: string | null | undefined,
@@ -139,6 +185,7 @@ export function botModelPick(key: string) {
   return {
     modelProvider: model?.provider ?? null,
     modelId: model?.modelId ?? null,
+    modelCredentialId: model?.credentialId ?? null,
     thinkingLevel: null,
   };
 }

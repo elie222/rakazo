@@ -442,14 +442,28 @@ export function botsRoutes(ctx: RouterContext) {
           });
           if (!section) throw new IsolationError();
         }
+        const provider =
+          input.modelProvider !== undefined ? input.modelProvider : existing.modelProvider;
+        const model = input.modelId !== undefined ? input.modelId : existing.modelId;
+        // Settings resend the saved model, which keeps its connection; a new model drops it.
+        const modelCredentialId =
+          input.modelCredentialId !== undefined
+            ? input.modelCredentialId
+            : provider === existing.modelProvider && model === existing.modelId
+              ? existing.modelCredentialId
+              : null;
         const modelChange = await validateBotModelChange(botModelValidation(context.actor), {
           userId: context.actor.userId,
           spaceId: context.actor.spaceId,
-          provider:
-            input.modelProvider !== undefined ? input.modelProvider : existing.modelProvider,
-          model: input.modelId !== undefined ? input.modelId : existing.modelId,
+          provider,
+          model,
           thinkingLevel: input.thinkingLevel,
-          current: { provider: existing.modelProvider, model: existing.modelId },
+          credentialId: modelCredentialId,
+          current: {
+            provider: existing.modelProvider,
+            model: existing.modelId,
+            credentialId: existing.modelCredentialId,
+          },
         });
         if (!modelChange.ok) throw new ORPCError("BAD_REQUEST", { message: modelChange.error });
         const thinkingLevel = input.thinkingLevel;
@@ -490,8 +504,8 @@ export function botsRoutes(ctx: RouterContext) {
             sectionId: input.sectionId,
             voiceId: input.voiceId,
             autoSpeak: input.autoSpeak,
-            ...(input.modelProvider !== undefined
-              ? { modelProvider: input.modelProvider, modelId: input.modelId ?? null }
+            ...(input.modelProvider !== undefined || input.modelCredentialId !== undefined
+              ? { modelProvider: provider, modelId: model, modelCredentialId }
               : {}),
             ...(input.thinkingLevel !== undefined ? { thinkingLevel } : {}),
             ...(input.teamChatAmbientEnabled !== undefined

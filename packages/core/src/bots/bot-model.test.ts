@@ -116,9 +116,38 @@ describe("botModelState", () => {
     expect(botModelPick("acme::fast")).toEqual({
       modelProvider: "acme",
       modelId: "fast",
+      modelCredentialId: null,
       thinkingLevel: null,
     });
-    expect(botModelPick("")).toEqual({ modelProvider: null, modelId: null, thinkingLevel: null });
+    expect(botModelPick("acme::fast@@sub")).toMatchObject({ modelCredentialId: "sub" });
+    expect(botModelPick("")).toEqual({
+      modelProvider: null,
+      modelId: null,
+      modelCredentialId: null,
+      thinkingLevel: null,
+    });
+  });
+
+  it("lists a provider's models once per connection and shows a model saved without one on the connection that runs it", () => {
+    const state = botModelState({
+      credentials: [
+        { id: "key", provider: "acme", label: "Work", preferenceRank: 0 },
+        { id: "sub", provider: "acme", label: "Home", preferenceRank: 1 },
+      ] as unknown as ModelCredential[],
+      catalog,
+      me,
+      modelKey: "acme::plain",
+    });
+    expect(state.choices.map((choice) => choice.key)).toEqual([
+      "acme::fast@@key",
+      "acme::plain@@key",
+      "acme::fast@@sub",
+      "acme::plain@@sub",
+    ]);
+    expect(new Set(state.choices.map((choice) => choice.providerLabel)).size).toBe(2);
+    expect(state.selectedModelKey).toBe("acme::plain@@key");
+    expect(state.savedModelKey("acme::fast@@key")).toBe("");
+    expect(state.savedModelKey("acme::fast@@sub")).toBe("acme::fast@@sub");
   });
 
   it("marks the model with its maker's mark, through a router too", () => {

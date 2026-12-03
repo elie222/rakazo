@@ -1225,6 +1225,23 @@ describe("bot model auth on save", () => {
     );
   });
 
+  it("refuses running the bot's model on a connection the member does not have", async () => {
+    const { botUpdate, handler } = saveDeps({ modelId: luna, preferences: () => null });
+
+    const response = await call(handler, "bots/update", {
+      botId: "bot-1",
+      modelProvider: "openai-codex",
+      modelId: luna,
+      modelCredentialId: "someone-elses",
+    });
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      json: expect.objectContaining({ message: "Connect that model provider first" }),
+    });
+    expect(botUpdate).not.toHaveBeenCalled();
+  });
+
   it("undoes a chat-made settings change only while it still holds", async () => {
     const { botUpdate, handler } = saveDeps({ modelId: luna, preferences: () => null });
     const undo = { botId: "bot-1", autoSpeak: false, expectedSettings: { autoSpeak: true } };

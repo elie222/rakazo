@@ -40,6 +40,10 @@ export async function commitBotUpdate(
   },
   appendEvent: AppendEvent = appendEventInTransaction,
 ): Promise<{ id: string; name: string; description: string } | null> {
+  // A model change drops the old model's connection unless it names a new one.
+  if (options.data.modelProvider !== undefined && options.data.modelCredentialId === undefined) {
+    options = { ...options, data: { ...options.data, modelCredentialId: null } };
+  }
   if (typeof options.data.name === "string") {
     options = {
       ...options,
