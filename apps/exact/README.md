@@ -52,7 +52,11 @@ PDF, Markdown, text or HTML in a sandboxed frame, switches between its versions,
 saved (shared on a phone) or deleted. With the board on in Labs, Account settings open the Board:
 kanban columns side by side on a window and sections on a phone, or a table. A ticket's menu moves it
 to another column; a ticket opens with its title, description, owner, status, priority and comments,
-and a new one is created from the board.
+and a new one is created from the board. A run's alert shows as the system's notification unless its
+chat is open in front, and opens that chat when tapped. The app's icon counts the unread chats of
+every Space that are not snoozed. A `rakazo-exact://` link in the web's shape (`/app/<bot>`,
+`/app/g/<group>`, `/app?settings=<section>`, each with an optional `space`) opens that chat or
+settings pane.
 
 ## Layout
 
@@ -188,6 +192,6 @@ The Exact alpha builds with its own toolchain and is outside Rakazo's production
 
 ## Not here yet
 
-Voice and calls, meetings, push notifications, signing in or adding a passkey (an iPhone app may use one only for a domain that names it), sign-in providers on the web build (its page cannot receive the app's return link), billing,
+Voice and calls, meetings, push notifications while the app is closed, signing in or adding a passkey (an iPhone app may use one only for a domain that names it), sign-in providers on the web build (its page cannot receive the app's return link), billing,
 translations, Android and Windows. In a transcript: charts, MCP app views, computer cards and the import checklist are not drawn, and a page card shows no preview. A page's own reply, ask, copy and link buttons do nothing here. A file to send is at most
 2.9 MB, since it travels inside one request and a native request holds 4 MiB.

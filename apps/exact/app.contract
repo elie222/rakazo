@@ -1,7 +1,7 @@
 // The root file: the routes, who is signed in, and the signed-in app's navigation.
 use Page, Viewport, Session, Reply, Time, Chat, BotAvatar from "./src/shapes.contract"
 use SignInOptions, SignInReply, SessionCheck, ProviderStart from "./src/auth/shapes.contract"
-use Inbox, Signals, ArchivedChats from "./src/inbox/shapes.contract"
+use Inbox, Signals, ArchivedChats, Alert from "./src/inbox/shapes.contract"
 use Created from "./src/bots/shapes.contract"
 use TemplateCreated from "./src/templates/shapes.contract"
 use SignIn from "./src/auth/sign-in.contract"
@@ -10,7 +10,7 @@ use ThreadScreen, ThreadPane from "./src/thread/thread.contract"
 use RightPanel from "./src/panel/right-panel.contract"
 use RoutinesScreen from "./src/routines/routine-list.contract"
 use RoutineScreen, RoutineForm from "./src/routines/routine.contract"
-use SettingsScreen from "./src/settings/settings.contract"
+use SettingsScreen, panes from "./src/settings/settings.contract"
 use BotSettings from "./src/bots/bot-settings.contract"
 use NewBot from "./src/bots/new-bot.contract"
 use NewGroup, GroupSettings from "./src/groups/group-form.contract"
@@ -33,6 +33,7 @@ use ReferralScreen from "./src/billing/referral.contract"
 use SpaceInviteScreen, OrganizationInviteScreen, RedeemScreen from "./src/invites/invites.contract"
 use BoardScreen from "./src/board/board.contract"
 use TicketScreen from "./src/board/ticket.contract"
+use showNotification, setAppBadge, clearAppBadge from "@exact/notifications"
 
 routes nav
   inbox "/"
@@ -72,11 +73,20 @@ routes nav
     board "/board"
     ticket "/ticket/:id"
     newTicket "/new-ticket"
+    linkHome "/app"
+    linkBot "/app/:id"
+    linkGroup "/app/g/:id"
+    linkExternal "/app/c/:id"
 
 // A link that opens an invite, an invitation or a code, which waits for a sign-in when there is none.
 fn inviteLink(url: string): bool = url.startsWith("/invite/") or url.startsWith("/join/") or url.startsWith("/redeem")
 
 fn chatOf(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", at=0, faces=[], more="", pinned=false, sectionId="", wake=0, woke=false) }
+
+// The web's address of an alert's chat. A notification opens it as any link does.
+fn alertLink(a: Alert): string = (a.externalConversationId != "" ? path("linkExternal", a.externalConversationId) : a.groupId != "" ? path("linkGroup", a.groupId) : path("linkBot", a.botId)) + `?space=${encodeURIComponent(a.spaceId)}`
+// The settings pane a web `?settings=` section opens, or the chats for none.
+fn settingsLink(section: string, space: string): string = section == "" ? "/" : section == "space" and space != "" ? path("spaceSettings", space) : section == "confirmations" ? path("settingsPane", "approvals") : panes().map(p => p.id).includes(section) ? path("settingsPane", section) : "/settings"
 
 // The root holds the routes: who is signed in decides between the sign-in screen and the app,
 // and the app is the chat list and what it pushes. A wide window shows the list beside the chat.
@@ -237,13 +247,14 @@ component App
     change(returnedToSignIn)
   action returnedToSignIn
     picked = ""
+    shownAlert = 0
     if settingsWindow
       close()
     else if top(nav).name != "inbox"
-      if inviteLink(top(nav).url)
+      if inviteLink(top(nav).url) or linkOpen
         heldLink = top(nav).url
       nav = go(nav, "/")
-  // An invite link that came before a sign-in opens once signed in.
+  // A link that came before sign-in opens once signed in.
   state heldLink = ""
   task openHeld when session.signedIn and heldLink != "" key=heldLink
     after(1, openHeldLink)
@@ -254,6 +265,80 @@ component App
     picked = ""
     send spaceChosen = chooseSpace(id)
     nav = go(nav, "/")
+  // Each alert shows as the system's notification unless its chat is open in front, one at a
+  // time when several arrive together. Only the main window shows them, and one older than a
+  // minute is a kept answer from an earlier launch.
+  state shownAlert = 0
+  task notifyAlert when page.name == "main" and session.signedIn and signals.alerts > shownAlert key=`${shownAlert}:${signals.alerts}`
+    after(1, showNextAlert)
+  action showNextAlert
+    match first(signals.recent.filter(a => a.seq > shownAlert))
+      case some(a)
+        shownAlert = a.seq
+        showAlert(a)
+      case none
+        shownAlert = signals.alerts
+  action showAlert(a: Alert)
+    let chatId = a.groupId != "" ? a.groupId : a.botId
+    let open = a.externalConversationId == "" and (nativeBar ? top(nav).name == "chat" and top(nav).params.id == chatId : top(nav).name == "inbox" and picked == chatId)
+    if not (open and page.hasFocus) and time.epochAtZero + performanceNow() - a.at < 60000
+      showNotification(title=a.title, body=a.body, tag=`${a.threadId}:${a.kind}`,
+        silent=(not session.sounds or a.kind == "completion"), navigate=alertLink(a))
+  // The app's icon counts the unread chats not snoozed in every Space, as the desktop app's Dock does.
+  derive unreadChats = session.signedIn ? inbox.chats.filter(c => c.unread and (c.wake == 0 or c.woke)).length + inbox.otherUnread : 0
+  task badge when page.name == "main" key=unreadChats
+    change(showBadge)
+  action showBadge
+    if unreadChats > 0
+      setAppBadge(contents=unreadChats)
+    else
+      clearAppBadge()
+  // A link in the web's shape (`/app/<bot>`, `/app/g/<group>`, `/app?settings=<section>`, each
+  // with an optional `space`) opens what it names here, in its Space. Signed out, it waits for the
+  // sign-in.
+  // A chat a link names in another Space, opened once the app has moved there.
+  state linkedKind = ""
+  state linkedChat = ""
+  state linkedSpace = ""
+  derive linkOpen = top(nav).name == "linkHome" or top(nav).name == "linkBot" or top(nav).name == "linkGroup" or top(nav).name == "linkExternal"
+  task openLink when linkOpen and not pending(session) and not pending(inbox) key=top(nav).id
+    after(1, followLink)
+  action followLink
+    let at = top(nav)
+    let space = searchParam(at, "space")
+    let target = space == "" ? inbox.spaceId : space
+    linkedChat = ""
+    if not session.signedIn
+      heldLink = at.url
+      nav = go(nav, "/")
+    else if at.name == "linkExternal"
+      // Team-chat approvals use the server's web page, as on mobile.
+      openURL(session.server + path("linkExternal", at.params.id) + `?space=${encodeURIComponent(target)}`)
+      nav = go(nav, "/")
+    else
+      let kind = at.name == "linkGroup" ? "group" : "bot"
+      if at.name == "linkHome"
+        nav = go(nav, settingsLink(searchParam(at, "settings"), target))
+      else if target != inbox.spaceId
+        nav = go(nav, "/")
+        linkedKind = kind
+        linkedChat = at.params.id
+        linkedSpace = target
+      else
+        openLinked(kind, at.params.id)
+      if target != inbox.spaceId
+        picked = ""
+        routineBot = ""
+        send spaceChosen = chooseSpace(target)
+  // A chat no longer listed (deleted, archived, or not this account's) leaves the chat list showing.
+  action openLinked(kind: string, id: string)
+    if chatOf(inbox.chats, id).name == ""
+      nav = go(nav, "/")
+    else if nativeBar
+      nav = top(nav).name == "inbox" ? push(nav, path("chat", kind, id)) : replace(nav, path("chat", kind, id))
+    else
+      nav = go(nav, "/")
+      pick(id)
   action chooseScheme(s: string)
     scheme = s
     setScheme(s)
@@ -607,6 +692,10 @@ component App
   action afterChooseSpace
     routineBot = ""
     again()
+    // A Space the account can no longer enter, or a screen opened meanwhile, keeps the chat closed.
+    if linkedChat != "" and inbox.spaceId == linkedSpace and top(nav).name == "inbox" and picked == ""
+      openLinked(linkedKind, linkedChat)
+    linkedChat = ""
 
   view
     main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow interactive-widget="resizes-content"
