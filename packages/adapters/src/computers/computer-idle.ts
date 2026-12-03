@@ -10,6 +10,7 @@ import {
   isSandboxProviderOutage,
   runJobKey,
   SandboxDiskTooLargeError,
+  SandboxProviderAccountError,
   SandboxRateLimitError,
   SandboxUnavailableError,
   SandboxUnresponsiveError,
@@ -894,26 +895,36 @@ export async function announceUnsavedHome(
   );
 }
 
-/** The machine itself does not answer or cannot start, as opposed to a provider rate limit. */
+/**
+ * The machine itself does not answer or cannot start, as opposed to a provider rate limit or a
+ * provider account only the operator can fix.
+ */
 function isUnreachableComputer(error: unknown): boolean {
-  return error instanceof SandboxUnresponsiveError || error instanceof SandboxUnavailableError;
+  return (
+    (error instanceof SandboxUnresponsiveError &&
+      !(error instanceof SandboxProviderAccountError)) ||
+    error instanceof SandboxUnavailableError
+  );
 }
 
-/** A failure that waiting is not expected to fix, unlike a rate limit or a save still running. */
+/**
+ * A failure that waiting is not expected to fix, unlike a rate limit or a save still running,
+ * and that the owner can act on, unlike a provider account only the operator can fix.
+ */
 function cannotStop(error: unknown): boolean {
   return isUnreachableComputer(error) || !sleepDeferReason(error);
 }
 
 /**
- * A computer past its limit that still cannot be stopped keeps running until someone acts, so
- * its bots' threads say so once per running stretch and it is reported on every failed check.
+ * A computer past its limit that still cannot be saved and stopped keeps running until someone
+ * acts, so its bots' threads say so once per running stretch and every failed check reports it.
  */
 async function reportStuckComputer(
   deps: { prisma: PrismaClient; events: ThreadEvents },
   computer: { id: string; kind: string; spaceId: string; runningSince: Date | null },
   error: unknown,
 ): Promise<void> {
-  getLogger().error("computer.stop_failed", error, {
+  getLogger().error("computer.stuck", error, {
     "computer.id": computer.id,
     provider: computer.kind,
   });
@@ -921,7 +932,7 @@ async function reportStuckComputer(
     deps,
     computer,
     `computer-stuck:${computer.id}:${computer.runningSince?.toISOString() ?? ""}`,
-    "The computer is not responding and could not be stopped. Recover it to start again from its last save.",
+    "The computer could not be saved and stopped, so it is still running. Recover it to start again from its last save.",
   );
 }
 

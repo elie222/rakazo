@@ -1271,10 +1271,21 @@ describe("maximum active lifetime", () => {
     expect(harness.computer.state).toBe("running");
     expect(harness.prisma.message.create).toHaveBeenCalledOnce();
     expect(
-      sink.events.filter(
-        (event) => event.level === "error" && event.message === "computer.stop_failed",
-      ),
+      sink.events.filter((event) => event.level === "error" && event.message === "computer.stuck"),
     ).toHaveLength(2);
+  });
+
+  it("leaves a stop its provider account refused past the limit to the operator", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    const harness = idleHarness({ billsWhileRunning: true, runningSince: longAgo });
+    harness.sandbox.stop.mockRejectedValue(new SandboxProviderAccountError());
+
+    await sleepComputerIfIdle(harness.deps, harness.computer.id);
+
+    expect(harness.sandbox.stop).toHaveBeenCalledOnce();
+    expect(harness.prisma.message.create).not.toHaveBeenCalled();
+    expect(sink.events.some((event) => event.message === "computer.stuck")).toBe(false);
   });
 
   it("still waits for background work within the limit", async () => {
