@@ -132,18 +132,20 @@ component LiveComputerFrame
   state failedUrl = ""
   derive canControl = frame.loaded and not pending(frame) and not failed(frame) and frame.leaseId == leaseId and frame.url != "" and frame.url != failedUrl and frame.externalUrl == ""
   mutation connection as shape ScreenConnection then reportFailure
-  action failedToOpen
-    failedUrl = frame.url
+  action markFailed(url: string)
+    if url == frame.url
+      failedUrl = url
+  action receive(url: string, message: string)
+    if url == frame.url
+      send connection = screenConnection(url, message)
+  action reportFailure
+    if match connection { case some(result) => result.ended and result.url == frame.url, case none => false }
+      failedUrl = frame.url
   action changeControl
     if leaseId != ""
       handBack()
     else
       takeControl()
-  action hear(message: string)
-    send connection = screenConnection(frame.url, message)
-  action reportFailure
-    if match connection { case some(result) => result.ended and result.url == frame.url, case none => false }
-      failedUrl = frame.url
   action openInBrowser
     openURL(frame.externalUrl)
     back()
@@ -162,10 +164,8 @@ component LiveComputerFrame
         SmallButton(label="Open in browser", height=26, inset=12, font="-exact-subheadline", fill="background",
           busy=false, press=openInBrowser, testId="computer-live-external")
       else if frame.loaded
-        column width="100%" flex=1 min-height=0 role=(leaseId == "" ? "img" : "group") aria-label="Live computer screen" testId="computer-live-frame"
-          iframe id="live-computer-frame" src=frame.url sandbox="allow-scripts allow-pointer-lock" title="Live computer screen"
-            width="100%" height="100%" border="none" pointer-events=(leaseId == "" ? "none" : "auto") inert=(leaseId == "") tabindex=(leaseId == "" ? -1 : 0)
-            message=hear navigateerror=failedToOpen
+        for url in [frame.url] key=url
+          LiveScreen(url=url, readOnly=(leaseId == ""), receive=receive, fail=markFailed)
       else
         progress aria-label="Loading live screen"
       if leaseId != "" or (canControl and not handingBack)
@@ -173,3 +173,19 @@ component LiveComputerFrame
           SmallButton(label=(leaseId != "" ? "Hand back" : moveControl ? "Move control here" : "Take control"), height=22, inset=9,
             font="-exact-subheadline", fill="transparent", busy=takingControl, press=changeControl,
             testId="computer-control")
+
+component LiveScreen
+  props
+    url: string
+    readOnly: bool
+    receive: action
+    fail: action
+  action failedToOpen
+    fail(url)
+  action hear(message: string)
+    receive(url, message)
+  view
+    column width="100%" flex=1 min-height=0 role=(readOnly ? "img" : "group") aria-label="Live computer screen" testId="computer-live-frame"
+      iframe id="live-computer-frame" src=url sandbox="allow-scripts allow-pointer-lock" title="Live computer screen"
+        width="100%" height="100%" border="none" pointer-events=(readOnly ? "none" : "auto") inert=readOnly tabindex=(readOnly ? -1 : 0)
+        message=hear navigateerror=failedToOpen
