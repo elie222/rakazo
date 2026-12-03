@@ -59,6 +59,22 @@ vi.mock("../../components/pages/PageBlockCard", () => ({
   ),
 }));
 
+vi.mock("../../components/messages/ArtifactFileCard", async () => {
+  const { useContext } = await import("react");
+  const { FilePreviewPanelContext } = await import("../../lib/pages/file-preview-panel");
+  return {
+    ArtifactFileCard: ({ name }: { name: string }) => (
+      <span
+        data-testid="peer-file"
+        data-opens-in-panel={useContext(FilePreviewPanelContext) !== null}
+      >
+        {name}
+      </span>
+    ),
+  };
+});
+
+import { FilePreviewPanelContext } from "../../lib/pages/file-preview-panel";
 import { spaceQueries } from "../../lib/query/query";
 import { PeerMessagesOverlay } from "./PeerMessagesOverlay";
 
@@ -89,7 +105,11 @@ function exchange(count: number) {
   }));
 }
 
-async function open(onClose = () => undefined, cachedHistory?: ReturnType<typeof exchange>) {
+async function open(
+  onClose = () => undefined,
+  cachedHistory?: ReturnType<typeof exchange>,
+  openInPanel: ((file: unknown) => void) | null = null,
+) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
   document.body.append(container);
@@ -109,15 +129,17 @@ async function open(onClose = () => undefined, cachedHistory?: ReturnType<typeof
   await act(async () =>
     root?.render(
       <QueryClientProvider client={client}>
-        <PeerMessagesOverlay
-          botId="chief"
-          botName="Chief"
-          botColor="blue"
-          peerBotId="peer"
-          peerBotName="Researcher"
-          peerBotColor="green"
-          onClose={onClose}
-        />
+        <FilePreviewPanelContext.Provider value={openInPanel}>
+          <PeerMessagesOverlay
+            botId="chief"
+            botName="Chief"
+            botColor="blue"
+            peerBotId="peer"
+            peerBotName="Researcher"
+            peerBotColor="green"
+            onClose={onClose}
+          />
+        </FilePreviewPanelContext.Provider>
       </QueryClientProvider>,
     ),
   );
@@ -250,4 +272,40 @@ it("shows chart-only and page-only replies and marks older page cards", async ()
     ["New page", "false"],
   ]);
   expect(transcript.textContent).toContain("Latest report");
+});
+
+it("opens a file in its own preview, not the side panel behind the transcript", async () => {
+  api.messages.mockResolvedValue({
+    messages: [
+      {
+        id: "wake",
+        role: "bot",
+        runId: "run",
+        createdAt: "1",
+        blocks: [
+          { kind: "bot_message_received", fromBotId: "peer", fromBotName: "Peer", text: "Send it" },
+        ],
+      },
+      {
+        id: "file",
+        role: "bot",
+        runId: "run",
+        createdAt: "2",
+        blocks: [
+          {
+            kind: "file",
+            artifactId: "artifact",
+            name: "report.xlsx",
+            mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            size: 10,
+          },
+        ],
+      },
+    ],
+    olderCursor: null,
+  });
+  const { transcript } = await open(undefined, undefined, vi.fn());
+  const file = transcript.querySelector('[data-testid="peer-file"]');
+  expect(file?.textContent).toBe("report.xlsx");
+  expect(file?.getAttribute("data-opens-in-panel")).toBe("false");
 });

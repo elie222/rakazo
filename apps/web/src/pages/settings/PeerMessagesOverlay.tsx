@@ -24,6 +24,7 @@ import { PageBlockCard } from "../../components/pages/PageBlockCard";
 import { WindowChrome } from "../../components/WindowChrome";
 import { TRANSCRIPT_CONTENT_PADDING } from "../../lib/chat/transcript-layout";
 import { transcriptIsNearEnd } from "../../lib/chat/transcript-scroll";
+import { FilePreviewPanelContext } from "../../lib/pages/file-preview-panel";
 import { desktopBridge, windowChromeKind } from "../../lib/platform/desktop";
 import { useSpaceQueries } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
@@ -98,157 +99,164 @@ export function PeerMessagesOverlay({
   );
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <DialogContent
-        data-testid="peer-conversation-view"
-        showCloseButton={false}
-        className="inset-0 top-0 left-0 flex h-full w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none bg-background p-0 text-foreground ring-0 sm:max-w-none"
+    // The side panel sits behind this full-screen dialog, so its file cards open their own preview.
+    <FilePreviewPanelContext.Provider value={null}>
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
       >
-        {/* macOS keeps its native window controls on the physical left. */}
-        <div
-          dir={chromeKind === "darwin" ? "ltr" : undefined}
-          className={`app-drag grid items-center gap-4 border-b border-sidebar-border px-[18px] py-3.5 ${
-            hasWindowChrome
-              ? "grid-cols-[72px_minmax(0,1fr)_72px]"
-              : "grid-cols-[1.75rem_minmax(0,1fr)_1.75rem]"
-          }`}
+        <DialogContent
+          data-testid="peer-conversation-view"
+          showCloseButton={false}
+          className="inset-0 top-0 left-0 flex h-full w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none bg-background p-0 text-foreground ring-0 sm:max-w-none"
         >
-          <div>{hasWindowChrome ? <WindowChrome /> : null}</div>
-          <DialogTitle
-            className="flex min-w-0 max-w-full items-center justify-self-center gap-2 rounded-full bg-muted px-4 py-2 text-body-sm font-medium"
-            dir="auto"
-          >
-            <BotAvatar avatarSet={botAvatarSet} color={botColor} identity={botId} size={20} />
-            <span className="truncate" style={{ color: botColor }}>
-              {botName}
-            </span>
-            <span className="text-muted-foreground" aria-hidden="true">
-              ⇄
-            </span>
-            <BotAvatar
-              avatarSet={peerBotAvatarSet}
-              color={peerBotColor}
-              identity={peerBotId}
-              size={20}
-            />
-            <span className="truncate" style={{ color: peerBotColor }}>
-              {peerBotName}
-            </span>
-          </DialogTitle>
-          <DialogClose
-            aria-label={t`Close`}
-            render={
-              <Button variant="ghost" size="icon-sm" className="app-no-drag justify-self-end" />
-            }
-          >
-            <XIcon />
-          </DialogClose>
-        </div>
-
-        {history.data !== undefined && history.isError && !history.isFetching ? (
+          {/* macOS keeps its native window controls on the physical left. */}
           <div
-            role="alert"
-            className="flex items-center justify-center gap-2 px-4 pt-3 text-body-sm text-destructive"
+            dir={chromeKind === "darwin" ? "ltr" : undefined}
+            className={`app-drag grid items-center gap-4 border-b border-sidebar-border px-[18px] py-3.5 ${
+              hasWindowChrome
+                ? "grid-cols-[72px_minmax(0,1fr)_72px]"
+                : "grid-cols-[1.75rem_minmax(0,1fr)_1.75rem]"
+            }`}
           >
-            <Trans>Could not load this chat.</Trans>
-            <Button variant="link" size="xs" onClick={() => void history.refetch()}>
-              <Trans>Retry now</Trans>
-            </Button>
+            <div>{hasWindowChrome ? <WindowChrome /> : null}</div>
+            <DialogTitle
+              className="flex min-w-0 max-w-full items-center justify-self-center gap-2 rounded-full bg-muted px-4 py-2 text-body-sm font-medium"
+              dir="auto"
+            >
+              <BotAvatar avatarSet={botAvatarSet} color={botColor} identity={botId} size={20} />
+              <span className="truncate" style={{ color: botColor }}>
+                {botName}
+              </span>
+              <span className="text-muted-foreground" aria-hidden="true">
+                ⇄
+              </span>
+              <BotAvatar
+                avatarSet={peerBotAvatarSet}
+                color={peerBotColor}
+                identity={peerBotId}
+                size={20}
+              />
+              <span className="truncate" style={{ color: peerBotColor }}>
+                {peerBotName}
+              </span>
+            </DialogTitle>
+            <DialogClose
+              aria-label={t`Close`}
+              render={
+                <Button variant="ghost" size="icon-sm" className="app-no-drag justify-self-end" />
+              }
+            >
+              <XIcon />
+            </DialogClose>
           </div>
-        ) : null}
-        {!historyReady ? (
-          <div className="grid flex-1 place-items-center px-8 text-center text-body text-muted-foreground/80">
-            <Spinner aria-label={t`Loading…`} />
-          </div>
-        ) : historyFailed ? (
-          <div className="grid flex-1 place-items-center px-8 text-center text-body text-muted-foreground/80">
-            <div className="flex flex-col items-center gap-3">
+
+          {history.data !== undefined && history.isError && !history.isFetching ? (
+            <div
+              role="alert"
+              className="flex items-center justify-center gap-2 px-4 pt-3 text-body-sm text-destructive"
+            >
               <Trans>Could not load this chat.</Trans>
-              <Button variant="outline" size="sm" onClick={() => void history.refetch()}>
+              <Button variant="link" size="xs" onClick={() => void history.refetch()}>
                 <Trans>Retry now</Trans>
               </Button>
             </div>
-          </div>
-        ) : !conversation || conversation.messages.length === 0 ? (
-          <div className="grid flex-1 place-items-center px-8 text-center text-body text-muted-foreground/80">
-            <Trans>No messages with {peerBotName} yet.</Trans>
-          </div>
-        ) : (
-          <div
-            ref={attachTranscript}
-            data-testid="peer-conversation-transcript"
-            onScroll={(event) => {
-              followingEnd.current = transcriptIsNearEnd(event.currentTarget);
-            }}
-            className={`rk-scroll flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto py-5 md:py-6 ${TRANSCRIPT_CONTENT_PADDING}`}
-          >
-            {conversation.messages.map((peerMessage, index) => {
-              const sent = peerMessage.direction === "sent";
-              return (
-                <div
-                  key={`${peerMessage.messageId}-${index}`}
-                  className={`flex ${sent ? "justify-end" : "justify-start"}`}
-                >
+          ) : null}
+          {!historyReady ? (
+            <div className="grid flex-1 place-items-center px-8 text-center text-body text-muted-foreground/80">
+              <Spinner aria-label={t`Loading…`} />
+            </div>
+          ) : historyFailed ? (
+            <div className="grid flex-1 place-items-center px-8 text-center text-body text-muted-foreground/80">
+              <div className="flex flex-col items-center gap-3">
+                <Trans>Could not load this chat.</Trans>
+                <Button variant="outline" size="sm" onClick={() => void history.refetch()}>
+                  <Trans>Retry now</Trans>
+                </Button>
+              </div>
+            </div>
+          ) : !conversation || conversation.messages.length === 0 ? (
+            <div className="grid flex-1 place-items-center px-8 text-center text-body text-muted-foreground/80">
+              <Trans>No messages with {peerBotName} yet.</Trans>
+            </div>
+          ) : (
+            <div
+              ref={attachTranscript}
+              data-testid="peer-conversation-transcript"
+              onScroll={(event) => {
+                followingEnd.current = transcriptIsNearEnd(event.currentTarget);
+              }}
+              className={`rk-scroll flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto py-5 md:py-6 ${TRANSCRIPT_CONTENT_PADDING}`}
+            >
+              {conversation.messages.map((peerMessage, index) => {
+                const sent = peerMessage.direction === "sent";
+                return (
                   <div
-                    className={`${peerMessage.blocks?.some((block) => block.kind === "page" || block.kind === "chart") ? "w-[552px]" : ""} max-w-[80%] rounded-2xl px-4 py-2.5 ${
-                      sent ? "bg-accent" : "bg-muted"
-                    }`}
+                    key={`${peerMessage.messageId}-${index}`}
+                    className={`flex ${sent ? "justify-end" : "justify-start"}`}
                   >
                     <div
-                      className="mb-1 text-label font-medium"
-                      style={{ color: sent ? botColor : peerBotColor }}
-                      dir="auto"
+                      className={`${peerMessage.blocks?.some((block) => block.kind === "page" || block.kind === "chart") ? "w-[552px]" : ""} max-w-[80%] rounded-2xl px-4 py-2.5 ${
+                        sent ? "bg-accent" : "bg-muted"
+                      }`}
                     >
-                      {sent ? botName : peerBotName}
-                    </div>
-                    <div className="text-body-lg leading-[1.5] text-foreground/90" dir="auto">
-                      <ChatMarkdown>{peerMessage.text}</ChatMarkdown>
-                      {peerMessage.blocks?.map((block, index) =>
-                        block.kind === "image" ? (
-                          <ArtifactImage
-                            key={index}
-                            target={{ botId }}
-                            artifactId={block.artifactId}
-                            name={block.name}
-                          />
-                        ) : block.kind === "file" ? (
-                          <ArtifactFileCard
-                            key={index}
-                            target={{ botId }}
-                            artifactId={block.artifactId}
-                            name={block.name}
-                            mimeType={block.mimeType}
-                            size={block.size}
-                          />
-                        ) : block.kind === "chart" ? (
-                          <ChartBlockView
-                            key={index}
-                            name={block.name}
-                            spec={block.spec}
-                            data={block.data}
-                          />
-                        ) : block.kind === "page" ? (
-                          <PageBlockCard
-                            key={index}
-                            block={block}
-                            onOpen={onClose}
-                            updated={pageCardSuperseded(newestPages, peerMessage.messageId, block)}
-                          />
-                        ) : null,
-                      )}
+                      <div
+                        className="mb-1 text-label font-medium"
+                        style={{ color: sent ? botColor : peerBotColor }}
+                        dir="auto"
+                      >
+                        {sent ? botName : peerBotName}
+                      </div>
+                      <div className="text-body-lg leading-[1.5] text-foreground/90" dir="auto">
+                        <ChatMarkdown>{peerMessage.text}</ChatMarkdown>
+                        {peerMessage.blocks?.map((block, index) =>
+                          block.kind === "image" ? (
+                            <ArtifactImage
+                              key={index}
+                              target={{ botId }}
+                              artifactId={block.artifactId}
+                              name={block.name}
+                            />
+                          ) : block.kind === "file" ? (
+                            <ArtifactFileCard
+                              key={index}
+                              target={{ botId }}
+                              artifactId={block.artifactId}
+                              name={block.name}
+                              mimeType={block.mimeType}
+                              size={block.size}
+                            />
+                          ) : block.kind === "chart" ? (
+                            <ChartBlockView
+                              key={index}
+                              name={block.name}
+                              spec={block.spec}
+                              data={block.data}
+                            />
+                          ) : block.kind === "page" ? (
+                            <PageBlockCard
+                              key={index}
+                              block={block}
+                              onOpen={onClose}
+                              updated={pageCardSuperseded(
+                                newestPages,
+                                peerMessage.messageId,
+                                block,
+                              )}
+                            />
+                          ) : null,
+                        )}
+                      </div>
                     </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
+                );
+              })}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+    </FilePreviewPanelContext.Provider>
   );
 }
