@@ -46,17 +46,14 @@ component UsagePane
       clearModel()
   action clearSpace
     selectSpace("")
+    clearModel()
   action selectRange(value: string)
     range = value
-    bot = ""
-    clearModel()
   action selectSpace(value: string)
     space = value
     bot = ""
-    clearModel()
   action selectBot(value: string)
     bot = value
-    clearModel()
   action clearModel
     modelKey = ""
     provider = ""

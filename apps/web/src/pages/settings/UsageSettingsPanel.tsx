@@ -1,6 +1,12 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { ModelCatalogEntry, UsageBreakdownBot, UsageDateRange } from "@rakazo/contracts";
-import { usageModelKey, usageModelLabels } from "@rakazo/core/usage-model-labels";
+import type { UsageBreakdownBot, UsageDateRange } from "@rakazo/contracts";
+import {
+  usageBotLabel,
+  usageFormatters,
+  usageModelCatalog,
+  usageModelKey,
+  usageModelLabels,
+} from "@rakazo/core/usage-model-labels";
 import {
   Field,
   FieldLabel,
@@ -57,17 +63,9 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
   });
 
   const catalogQuery = useQuery(queries.models.list.queryOptions());
-  // Image and video models are not chat models, so their names come from the media lists.
   const { data: media } = useQuery(queries.models.media.queryOptions({ input: {} }));
   const catalog = useMemo(
-    () => [
-      ...(catalogQuery.data ?? NO_CATALOG),
-      ...(media ? [...media.image.options, ...media.video.options] : []).map((option) => ({
-        provider: option.provider,
-        id: option.modelId,
-        label: option.label,
-      })),
-    ],
+    () => usageModelCatalog(catalogQuery.data, media),
     [catalogQuery.data, media],
   );
   const fallbackLabel =
@@ -77,11 +75,11 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
         ? t`Model name unavailable`
         : t`Loading model name…`;
 
-  const count = new Intl.NumberFormat(i18n.locale);
-  const usd = new Intl.NumberFormat(i18n.locale, { style: "currency", currency: "USD" });
-  const number = (value: number | null | undefined) => (value == null ? "—" : count.format(value));
-  const cost = (value: number | null | undefined) =>
-    value == null ? "—" : value > 0 && value < 0.01 ? `<${usd.format(0.01)}` : usd.format(value);
+  const {
+    count: number,
+    cost,
+    date: dayLabel,
+  } = usageFormatters(i18n.locale, data?.overTimeUnit ?? "day");
 
   const ranges: { id: UsageDateRange; label: string }[] = [
     { id: "today", label: t`Today` },
@@ -96,7 +94,6 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
   const models = fresh?.models ?? [];
   const routines = fresh?.routines?.some((row) => row.id) ? fresh.routines : [];
   const overTime = fresh?.overTime ?? [];
-  const monthly = fresh?.overTimeUnit === "month";
   const totals = fresh?.totals;
   const modelLabels = usageModelLabels(data?.modelOptions ?? [], catalog, fallbackLabel);
   const modelOptions = data ? modelLabels.options : selectedModel ? [selectedModel] : [];
@@ -109,13 +106,6 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
   }, [data, isPlaceholderData, botId, modelKey, modelOptions]);
 
   const maxTokens = Math.max(1, ...overTime.map((p) => p.totalTokens ?? 0));
-  const dayLabel = (date: string) =>
-    new Date(`${date}T00:00:00Z`).toLocaleDateString(
-      i18n.locale,
-      monthly
-        ? { month: "short", year: "numeric", timeZone: "UTC" }
-        : { month: "short", day: "numeric", timeZone: "UTC" },
-    );
   const every = overTime.length <= 8;
   const axisPoints = every ? overTime : [overTime.at(0), overTime.at(-1)].filter((p) => p != null);
 
@@ -160,12 +150,7 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
               { value: "all", label: t`All bots` },
               ...bots.map((bot) => ({
                 value: bot.id,
-                label:
-                  bot.name == null
-                    ? t`Deleted bot`
-                    : bot.deleted
-                      ? t`${bot.name} (deleted)`
-                      : bot.name,
+                label: usageBotLabel(bot, t`Deleted bot`, (name) => t`${name} (deleted)`),
               })),
             ]}
           />
@@ -396,5 +381,3 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
     </div>
   );
 }
-
-const NO_CATALOG: ModelCatalogEntry[] = [];

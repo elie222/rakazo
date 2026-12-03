@@ -1,39 +1,14 @@
-import type { UsageBreakdown, UsageBreakdownInput, UsageDateRange } from "@rakazo/contracts";
-import { usageModelKey, usageModelLabels } from "@rakazo/core/usage-model-labels";
+import type { UsageBreakdownInput, UsageDateRange } from "@rakazo/contracts";
+import {
+  usageBotLabel,
+  usageFormatters,
+  usageModelCatalog,
+  usageModelKey,
+  usageModelLabels,
+} from "@rakazo/core/usage-model-labels";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import type { Result, Sources } from "../../app.contract.d.ts";
+import type { Sources } from "../../app.contract.d.ts";
 import { rethrowBake, rpc } from "../api/client.ts";
-
-type Report = Result<"usageReport">;
-
-const counts = new Intl.NumberFormat("en-US");
-const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
-const days = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-const months = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  year: "numeric",
-  timeZone: "UTC",
-});
-
-function count(value: number | null | undefined): string {
-  return value == null ? "—" : counts.format(value);
-}
-
-function cost(value: number | null | undefined): string {
-  if (value == null) return "—";
-  return value > 0 && value < 0.01 ? `<${usd.format(0.01)}` : usd.format(value);
-}
-
-function historyOf({ overTime, overTimeUnit }: UsageBreakdown): Report["history"] {
-  const dates = overTimeUnit === "month" ? months : days;
-  return overTime.map((point) => ({
-    key: point.date,
-    label: dates.format(new Date(`${point.date}T00:00:00Z`)),
-    detail: "",
-    count: `${count(point.totalTokens)} tokens`,
-    cost: cost(point.costUsd),
-  }));
-}
 
 export const usageSources: Pick<Sources, "usageNames" | "usageReport"> = {
   usageNames: async ([request, options, models], store) => {
@@ -42,17 +17,9 @@ export const usageSources: Pick<Sources, "usageNames" | "usageReport"> = {
       bestEffort("read usage chat model names", rpc(store, "models/list", undefined)),
       bestEffort("read usage media model names", rpc(store, "models/media", {})),
     ]);
-    const catalog = [
-      ...(chat ?? []),
-      ...(media ? [...media.image.options, ...media.video.options] : []).map((option) => ({
-        provider: option.provider,
-        id: option.modelId,
-        label: option.label,
-      })),
-    ];
     const names = usageModelLabels(
       options,
-      catalog,
+      usageModelCatalog(chat, media),
       chat ? "Unlisted model" : "Model name unavailable",
     );
     return {
@@ -80,6 +47,7 @@ export const usageSources: Pick<Sources, "usageNames" | "usageReport"> = {
     };
     try {
       const report = await rpc(store, "usage/breakdown", input);
+      const { count, cost, date } = usageFormatters("en-US", report.overTimeUnit);
       return {
         selection,
         loaded: true,
@@ -90,7 +58,7 @@ export const usageSources: Pick<Sources, "usageNames" | "usageReport"> = {
         cost: cost(report.totals.costUsd),
         bots: report.bots.map((bot) => ({
           key: bot.id,
-          label: bot.name ? `${bot.name}${bot.deleted ? " (deleted)" : ""}` : "Deleted bot",
+          label: usageBotLabel(bot, "Deleted bot", (name) => `${name} (deleted)`),
         })),
         modelOptions: report.modelOptions.map((option) => ({
           ...option,
@@ -112,7 +80,13 @@ export const usageSources: Pick<Sources, "usageNames" | "usageReport"> = {
               cost: cost(row.costUsd),
             }))
           : [],
-        history: historyOf(report),
+        history: report.overTime.map((point) => ({
+          key: point.date,
+          label: date(point.date),
+          detail: "",
+          count: `${count(point.totalTokens)} tokens`,
+          cost: cost(point.costUsd),
+        })),
       };
     } catch (error) {
       rethrowBake(error);

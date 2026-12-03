@@ -70,3 +70,21 @@ test "Usage totals are visible while model names are loading"
   clock +2000
   clock data
   expect text "usage-model-row-label" == "Alpha Swift"
+
+test "Changing dates keeps an available model filter"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/usage"
+  clock data
+  clock settle
+  tap "usage-filters"
+  type "usage-model" "[\"alpha\",\"model-1\"]"
+  clock data
+  clock settle
+  type "usage-range" "7d"
+  clock data
+  clock settle
+  expect tree has "usage-clear"
