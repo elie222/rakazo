@@ -190,6 +190,13 @@ export function AuthPage({
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ email: email.trim(), password, token: setupToken }),
         });
+        if (response.status === 409) {
+          setCapturedSetupToken(null);
+          setPassword("");
+          setReset({ ...reset, firstAccountSetup: false });
+          navigate(`/sign-in${nextQuery}`, { replace: true });
+          return;
+        }
         if (!response.ok) {
           const problem =
             response.status === 400 &&
@@ -199,11 +206,9 @@ export function AuthPage({
           setError(
             response.status === 403
               ? t`This setup link is invalid or expired. Get a new one from your server.`
-              : response.status === 409
-                ? t`Setup is complete. Open the sign-in page to continue.`
-                : response.status === 429
-                  ? t`Setup is busy. Try again shortly.`
-                  : authErrorText(problem, t`Could not create your account`),
+              : response.status === 429
+                ? t`Setup is busy. Try again shortly.`
+                : authErrorText(problem, t`Could not create your account`),
           );
           return;
         }

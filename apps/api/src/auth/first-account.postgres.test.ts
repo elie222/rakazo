@@ -13,6 +13,7 @@ const webOrigin = "http://127.0.0.1:5173";
 const password = "fake-owner-password-123";
 const account = { email: "first@example.test", password };
 const otherEmail = "second@example.test";
+const messagingEmail = "msg-fixture@messaging.invalid";
 
 describe.skipIf(!databaseUrl)("first-account setup", () => {
   let dataDir: string | undefined;
@@ -45,7 +46,7 @@ describe.skipIf(!databaseUrl)("first-account setup", () => {
     vi.unstubAllGlobals();
     await runAsSystem("reset first-account fixtures", async () => {
       await handles.prisma.user.deleteMany({
-        where: { email: { in: [account.email, otherEmail] } },
+        where: { email: { in: [account.email, otherEmail, messagingEmail] } },
       });
       await handles.prisma.deploymentSettings.update({
         where: { id: "default" },
@@ -120,6 +121,15 @@ describe.skipIf(!databaseUrl)("first-account setup", () => {
       }),
     );
     expect(await issueFirstAccountLink(handles.prisma, webOrigin)).toBeNull();
+  });
+
+  it("allows setup when only an internal messaging identity exists", async () => {
+    await runAsSystem("add a messaging identity to the setup fixture", () =>
+      handles.prisma.user.create({
+        data: { id: "first-account-messaging-fixture", name: "Fixture", email: messagingEmail },
+      }),
+    );
+    expect((await claim(await issueToken())).status).toBe(204);
   });
 
   it("rejects reserved email addresses without consuming the link", async () => {

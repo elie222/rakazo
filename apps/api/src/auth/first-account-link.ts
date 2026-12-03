@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { MESSAGING_EMAIL_SUFFIX } from "@rakazo/core";
 import type { Db, Prisma } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 
@@ -17,7 +18,12 @@ export function firstAccountAvailable(
       where: { id: "default" },
       select: { firstAccountCreatedAt: true },
     });
-    return !settings.firstAccountCreatedAt && !(await db.user.findFirst({ select: { id: true } }));
+    if (settings.firstAccountCreatedAt) return false;
+    const account = await db.user.findFirst({
+      where: { NOT: { email: { endsWith: MESSAGING_EMAIL_SUFFIX, mode: "insensitive" } } },
+      select: { id: true },
+    });
+    return !account;
   });
 }
 

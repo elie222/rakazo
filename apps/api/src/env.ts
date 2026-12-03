@@ -38,6 +38,7 @@ import {
   parseEnvFlag,
   phoneCallSettings,
   SIGNUPS_ENABLED_VALUES,
+  signupsOpen,
   uploadSizeFromEnv,
 } from "@rakazo/core";
 import {
@@ -275,7 +276,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
   const firstAccountSetup = source.RAKAZO_FIRST_ACCOUNT_SETUP === "true";
   if (
     firstAccountSetup &&
-    (signupsEnabled !== "false" || !passwordAuth || source.RAKAZO_DESKTOP_STACK_TOKEN)
+    (signupsOpen(signupsEnabled) || !passwordAuth || source.RAKAZO_DESKTOP_STACK_TOKEN)
   ) {
     throw new Error(
       "RAKAZO_FIRST_ACCOUNT_SETUP requires password sign-in and closed signups on a self-hosted server",

@@ -1,19 +1,19 @@
 import { expect, test } from "@playwright/test";
 import { captureScreenshot } from "../helpers/helpers";
 
+const setupCapabilities = {
+  passwordAuth: true,
+  sso: null,
+  passwordReset: false,
+  resetUrl: null,
+  registrationOpen: false,
+  firstAccountSetup: true,
+};
+
 test.beforeEach(async ({ page }) => {
   await page.route("**/api/auth/get-session**", (route) => route.fulfill({ json: null }));
   await page.route("**/api/auth/capabilities", (route) =>
-    route.fulfill({
-      json: {
-        passwordAuth: true,
-        sso: null,
-        passwordReset: false,
-        resetUrl: null,
-        registrationOpen: false,
-        firstAccountSetup: true,
-      },
-    }),
+    route.fulfill({ json: setupCapabilities }),
   );
 });
 
@@ -51,4 +51,28 @@ test("the setup form offers to correct a likely email typo before submitting", a
     page.getByRole("button", { name: "Create account" }).click(),
   ]);
   expect(request.postDataJSON()).toMatchObject({ email: "setup-example@gmail.com" });
+});
+
+test("a setup form opened before another claim redirects to sign-in", async ({
+  page,
+}, testInfo) => {
+  let setupComplete = false;
+  await page.route("**/api/auth/capabilities", (route) =>
+    setupComplete
+      ? route.fulfill({
+          json: { ...setupCapabilities, firstAccountSetup: false },
+        })
+      : route.fallback(),
+  );
+  await page.route("**/api/auth/first-account", (route) => {
+    setupComplete = true;
+    return route.fulfill({ status: 409 });
+  });
+  await page.goto("/sign-up#setup=example");
+  await page.getByLabel("Email").fill("setup@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("fake-owner-password-123");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page).toHaveURL(/\/sign-in$/);
+  await expect(page.getByRole("heading", { name: "Sign in to Rakazo" })).toBeVisible();
+  await captureScreenshot(page, testInfo, "first-account-completed-sign-in");
 });
