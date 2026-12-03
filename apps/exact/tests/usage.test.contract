@@ -37,3 +37,19 @@ test "Changing the range reads new totals"
   type "usage-range" "7d"
   clock data
   expect text "usage-runs" == "2"
+
+test "A model filter clears when the report stops offering it"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/usage"
+  clock data
+  clock settle
+  tap "usage-filters"
+  answer fetch "https://rakazo.test/rpc/usage/breakdown" with 200 {"json":{"range":"30d","totals":{"runs":0,"totalTokens":0,"costUsd":0},"bots":[],"modelOptions":[],"models":[],"routines":[],"overTimeUnit":"day","overTime":[]}}
+  type "usage-model" "[\"alpha\",\"model-1\"]"
+  clock data
+  clock settle
+  expect tree missing "usage-clear"

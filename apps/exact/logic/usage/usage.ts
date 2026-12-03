@@ -1,7 +1,7 @@
 import type { UsageBreakdown, UsageBreakdownInput, UsageDateRange } from "@rakazo/contracts";
 import { usageModelKey, usageModelLabels } from "@rakazo/core/usage-model-labels";
 import type { Result, Sources } from "../../app.contract.d.ts";
-import { rethrowBake, rpc } from "../api/client.ts";
+import { ApiError, rethrowBake, rpc } from "../api/client.ts";
 
 type Report = Result<"usageReport">;
 
@@ -34,6 +34,16 @@ function historyOf({ overTime, overTimeUnit }: UsageBreakdown): Report["history"
   }));
 }
 
+function catalogUnavailable(catalog: string, error: unknown): null {
+  rethrowBake(error);
+  console.warn(
+    "Could not read model names for Usage.",
+    catalog,
+    error instanceof ApiError ? error.status : "network",
+  );
+  return null;
+}
+
 export const usageSources: Pick<Sources, "usageReport"> = {
   usageReport: async ([selection, range, spaceId, botId, provider, model], store) => {
     const input: UsageBreakdownInput = {
@@ -45,14 +55,12 @@ export const usageSources: Pick<Sources, "usageReport"> = {
     try {
       const [report, chat, media] = await Promise.all([
         rpc(store, "usage/breakdown", input),
-        rpc(store, "models/list", undefined).catch((error: unknown) => {
-          rethrowBake(error);
-          return null;
-        }),
-        rpc(store, "models/media", {}).catch((error: unknown) => {
-          rethrowBake(error);
-          return null;
-        }),
+        rpc(store, "models/list", undefined).catch((error: unknown) =>
+          catalogUnavailable("chat", error),
+        ),
+        rpc(store, "models/media", {}).catch((error: unknown) =>
+          catalogUnavailable("media", error),
+        ),
       ]);
       const catalog = [
         ...(chat ?? []),

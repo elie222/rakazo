@@ -23,6 +23,15 @@ component UsagePane
   derive selection = `${range}:${spaceId}:${selectedBot}:${selectedModel}`
   resource usage = usageReport(selection, range, spaceId, selectedBot, (spaceAvailable ? provider : ""), (spaceAvailable ? model : "")) with revision + modelRevision as shape UsageReport else empty()
   derive ready = usage.loaded and usage.selection == selection and not pending(usage)
+  derive missingBot = selectedBot != "" and not usage.bots.map(b => b.key).includes(selectedBot)
+  derive missingModel = selectedModel != "" and not usage.modelOptions.map(m => m.key).includes(selectedModel)
+  task clearUnavailable when ready and usage.error == "" and (missingBot or missingModel) key=selection
+    after(1, clearUnavailableFilters)
+  action clearUnavailableFilters
+    if missingBot
+      bot = ""
+    if missingModel
+      clearModel()
   action clearSpace
     selectSpace("")
   action selectRange(value: string)
