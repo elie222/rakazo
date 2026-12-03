@@ -17,6 +17,7 @@ vi.mock("../../../components/credential-providers/LoginBotSettings", () => ({
 }));
 vi.mock("../../../lib/query/rpc", () => {
   const rpc = {
+    botAvatars: { generation: vi.fn(async () => ({ available: false })) },
     voice: { voices: vi.fn(async () => []) },
     models: { credentials: vi.fn(async () => []), list: vi.fn(async () => []) },
     me: vi.fn(async () => ({})),

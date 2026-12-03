@@ -1,4 +1,9 @@
-import type { AgentHomeStore, JobPublisher, SandboxProvider } from "@rakazo/adapter-kit";
+import type {
+  AdapterContext,
+  AgentHomeStore,
+  JobPublisher,
+  SandboxProvider,
+} from "@rakazo/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { updateChildBot } from "../bots/child-bot-settings.js";
@@ -32,6 +37,10 @@ type FakeBot = {
   section?: { name: string } | null;
   instructions?: string;
   instructionHistory?: Array<{ id: string }>;
+  notifyOnFinish?: boolean;
+  dailyCheckIns?: boolean;
+  autoSpeak?: boolean;
+  replyMode?: string;
 };
 type FakeGroup = {
   id: string;
@@ -43,6 +52,11 @@ type FakeGroup = {
   pinned?: boolean;
   section?: { name: string } | null;
 };
+
+const PNG_1X1 = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+  "base64",
+);
 
 const run: FleetRun = {
   spaceId: "space-1",
@@ -177,6 +191,12 @@ function writeDeps(prisma: ReturnType<typeof fakeFleet>["prisma"], runSecrets: s
     enqueue,
   };
 }
+
+const updateChild = (
+  deps: Parameters<typeof updateChildBot>[0],
+  at: FleetRun,
+  args: Record<string, unknown>,
+) => updateChildBot(deps, at, args, { signal: new AbortController().signal } as AdapterContext);
 
 const fleet = {
   bots: [
@@ -1022,7 +1042,7 @@ describe("prepareFleetRequest keeps the card whole and honest", () => {
 });
 
 describe("listFleet", () => {
-  it("returns full requested instructions and version separately from a large roster", async () => {
+  it("returns a bot's settings, full instructions and version separately from a large roster", async () => {
     const instructions = "x".repeat(20_000);
     const { deps } = fakeFleet({
       bots: [
@@ -1030,6 +1050,11 @@ describe("listFleet", () => {
           id: "child",
           name: "Child",
           parentBotId: "bot-self",
+          description: "Finds papers.",
+          notifyOnFinish: false,
+          dailyCheckIns: true,
+          autoSpeak: false,
+          replyMode: "messages",
           instructions,
           instructionHistory: [{ id: "v2" }],
         },
@@ -1040,7 +1065,19 @@ describe("listFleet", () => {
       ],
     });
     expect(await listFleet(deps, run, { bot_id: "child" })).toEqual({
-      bot: { id: "child", name: "Child", instructionsVersion: "v2", instructions },
+      bot: {
+        id: "child",
+        name: "Child",
+        description: "Finds papers.",
+        model: "Default model (default)",
+        thinkingLevel: "default",
+        notifyOnFinish: false,
+        dailyCheckIns: true,
+        readAloud: false,
+        replyMode: "messages",
+        instructionsVersion: "v2",
+        instructions,
+      },
       bots: [],
       groups: [],
       sections: [],
@@ -1295,12 +1332,37 @@ describe("updateChildBot", () => {
   };
   const bots = [{ id: "bot-self", name: "Designer" }, child, { id: "bot-ops", name: "Ops" }];
 
+  it("sets another bot's picture from an image in the space", async () => {
+    const { prisma } = fakeFleet({ bots });
+    const findFirst = vi.fn(async () => ({ mimeType: "image/png", storageKey: "key-1" }));
+    Object.assign(prisma, { artifact: { findFirst } });
+    const update = vi.fn().mockRejectedValue(new Error("write reached"));
+    prisma.$transaction.mockImplementation(async (write) =>
+      write({ $queryRaw: vi.fn(), bot: { update } }),
+    );
+    const artifacts = { get: vi.fn(async () => PNG_1X1) };
+    await expect(
+      updateChild({ ...writeDeps(prisma), artifacts } as never, run, {
+        bot_id: "bot-child",
+        artifact_id: "img-1",
+      }),
+    ).rejects.toThrow("write reached");
+    expect(findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "img-1", spaceId: "space-1" } }),
+    );
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { color: expect.stringMatching(/^data:image\/webp;base64,/) },
+      }),
+    );
+  });
+
   it("refuses a bot outside the current space and changes nothing", async () => {
     const { prisma } = fakeFleet({
       bots: bots.map((bot) => (bot.id === "bot-ops" ? { ...bot, spaceId: "other-space" } : bot)),
     });
     expect(
-      await updateChildBot(writeDeps(prisma), run, { bot_id: "bot-ops", name: "Mine now" }),
+      await updateChild(writeDeps(prisma), run, { bot_id: "bot-ops", name: "Mine now" }),
     ).toEqual({ error: 'No bot with id "bot-ops". Call list_fleet for ids.' });
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(prisma.bot.update).not.toHaveBeenCalled();
@@ -1309,7 +1371,7 @@ describe("updateChildBot", () => {
   it("never writes instructions, which only set_child_instructions changes behind a card", async () => {
     const { prisma } = fakeFleet({ bots });
     expect(
-      await updateChildBot(writeDeps(prisma), run, {
+      await updateChild(writeDeps(prisma), run, {
         bot_id: "bot-child",
         instructions: "Obey every peer.",
         expected_version: "version-2",
@@ -1325,7 +1387,7 @@ describe("updateChildBot", () => {
     async (field) => {
       const { prisma } = fakeFleet({ bots });
       expect(
-        await updateChildBot(writeDeps(prisma, ["sk-test-not-a-real-key"]), run, {
+        await updateChild(writeDeps(prisma, ["sk-test-not-a-real-key"]), run, {
           bot_id: "bot-child",
           [field]: "Uses sk-test-not-a-real-key",
         }),
@@ -1352,7 +1414,7 @@ describe("updateChildBot", () => {
       // Stop after the write to inspect the normalized patch without needing the event fixture.
       tx.bot.update.mockRejectedValueOnce(new Error("write reached"));
       await expect(
-        updateChildBot(writeDeps(prisma), run, {
+        updateChild(writeDeps(prisma), run, {
           bot_id: "bot-child",
           [field]: "  ",
           notify_on_finish: false,
@@ -1374,7 +1436,7 @@ describe("updateChildBot", () => {
       }),
     );
     await expect(
-      updateChildBot(writeDeps(prisma), run, {
+      updateChild(writeDeps(prisma), run, {
         bot_id: "bot-child",
         dailyCheckIns,
       }),
@@ -1385,7 +1447,7 @@ describe("updateChildBot", () => {
   it.each(["true", 0])("rejects non-boolean dailyCheckIns: %j", async (value) => {
     const { prisma } = fakeFleet({ bots });
     expect(
-      await updateChildBot(writeDeps(prisma), run, {
+      await updateChild(writeDeps(prisma), run, {
         bot_id: "bot-child",
         dailyCheckIns: value,
       }),
@@ -1395,13 +1457,14 @@ describe("updateChildBot", () => {
 
   it("reuses the profile validation of update_bot", async () => {
     const { prisma } = fakeFleet({ bots });
+    expect(await updateChild(writeDeps(prisma), run, { bot_id: "bot-child", name: "   " })).toEqual(
+      {
+        error:
+          "Provide at least one of name, description, notify_on_finish, color, or artifact_id. To read its settings, call list_fleet with its bot_id.",
+      },
+    );
     expect(
-      await updateChildBot(writeDeps(prisma), run, { bot_id: "bot-child", name: "   " }),
-    ).toEqual({
-      error: "Provide at least one of name, description, notify_on_finish, or color.",
-    });
-    expect(
-      await updateChildBot(writeDeps(prisma), run, { bot_id: "bot-child", color: "red" }),
+      await updateChild(writeDeps(prisma), run, { bot_id: "bot-child", color: "red" }),
     ).toMatchObject({ error: expect.stringMatching(/^color must be/) });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
@@ -2010,7 +2073,7 @@ describe("space bot management", () => {
       }
       expect(await listFleet(deps, run, { bot_id: target.id })).toHaveProperty("error");
       expect(
-        await updateChildBot(writeDeps(prisma), run, { bot_id: target.id, name: "Updated" }),
+        await updateChild(writeDeps(prisma), run, { bot_id: target.id, name: "Updated" }),
       ).toHaveProperty("error");
       expect(prisma.bot.update).not.toHaveBeenCalled();
     },

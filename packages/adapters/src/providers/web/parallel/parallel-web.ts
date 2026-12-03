@@ -10,6 +10,7 @@ import { z } from "zod";
 import { combineSignals } from "../../../integrations/connector-safety.js";
 import type { RemoteTransportDependencies } from "../../../mcp/remote-mcp.js";
 import { callRemoteMcpTool } from "../../../mcp/remote-mcp.js";
+import { rethrowWebProviderBusy } from "../../../web/web-fetch-fallback.js";
 import {
   clampMaxChars,
   clampMaxResults,
@@ -174,7 +175,7 @@ export class ParallelWebProvider implements WebProvider {
               .map((error) => ({ error_type: error.error_type.slice(0, 1_000) })),
           };
         },
-      ),
+      ).catch(rethrowWebProviderBusy),
       signal,
     );
     const response = responseSchema.safeParse(raw);

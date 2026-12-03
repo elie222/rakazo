@@ -944,6 +944,10 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
           active={active}
           peerBot={view.resolveBot}
           openNewSpace={() => dialogs.setNewSpaceOpen(true)}
+          onOpenBot={(bot) => {
+            openCreatedBot(bot);
+            void bestEffort("refresh bots after opening one", refreshBots());
+          }}
         />
       </Suspense>
 
