@@ -12,7 +12,7 @@ export function modelConnectionUrl(webOrigin: string): string {
   return url.href;
 }
 
-// compat-shim(after v0.17.0): plan starts now queue the model-credit mail; this one only fills
+// compat-shim(after v0.18.0): plan starts now queue the model-credit mail; this one only fills
 // jobs the previous release queued.
 export function modelConnectionEmail(
   user: { email: string; name: string },

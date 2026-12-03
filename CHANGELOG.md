@@ -6,6 +6,62 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-03
+
+### Security
+
+- Postgres prefers the hybrid post-quantum key exchange (X25519MLKEM768) for every client that supports it, and classical clients still connect. Hosts set up with `harden-host.sh` get age 1.3.2, which can encrypt backups to post-quantum keys. See [backups](docs/self-host-backups.md).
+- Updated `ws`, `minimatch` and `tar` to releases that fix their published advisories.
+
+### Added
+
+- Keep a bot's website logins in your own password manager instead of the Vault. Pair a small gateway running next to it, and a login bot fills those logins on the right site without the password reaching the model. Off unless the operator sets `RAKAZO_CREDENTIAL_PROVIDER_ORIGINS`. See [external credentials](docs/external-credentials.md).
+- Ask a bot how much time you spent in an app today on a paired Android phone. Turn on "Let bots read app usage" under "This phone" in the Android app's settings.
+- Self-hosted servers can use Brave, Exa, Octen or their own SearXNG instance for bots' web search by setting `WEB_PROVIDER`. DuckDuckGo stays the default. See [integrations](docs/self-host-integrations.md).
+- Self-hosted servers can raise how much a bot keeps in its memory with `RAKAZO_BOT_MEMORY_MAX_KB` (4 KB when unset).
+- A day after someone starts an own-key plan without connecting a model, they get a one-time model credit so they can try their bots first.
+- The admin page warns when the server is two weeks or more behind the newest release, with a link to the upgrade guide.
+- The self-host diagnostics report shows job queue health and the last day's failed runs by kind of failure.
+- Chat accepts `.log` files as attachments.
+
+### Changed
+
+- Bots open the files they send or make before saying a task is done, and say plainly when one is missing or holds the wrong thing.
+- Bots try the work before asking questions, and no longer pause a chat on a choice card just to offer more help.
+- A bot asked to check a site at `localhost` opens it on its own computer.
+- `read_file` returns a long text file in parts instead of refusing it, and history search returns more matches per page.
+- A bot loading a connected tool from its catalog sees the tool's full description, so calls that depend on instructions late in the description no longer fail.
+- Remote MCP tools can return several images to the model even when together they pass the 1 MB result limit.
+- `python` works on every bot computer, not only `python3`.
+- A device-code sign-in to a model subscription keeps waiting after you leave the screen, so approving on another device still connects it.
+- A computer can be updated or recovered while its bot only waits for an answer to a question.
+- The built-in Parallel search and page reader use Parallel's current MCP server. The setting is unchanged.
+
+### Fixed
+
+- A cloud computer that stopped answering, or a Boat computer with a file its backup could not read, no longer stays running and counting hours after it goes idle.
+- A computer whose run was cancelled while it was being set up is stopped instead of being left running.
+- Self-hosted Docker servers keep starting bot computers after Docker's network address pools run out.
+- Bots no longer report "Your computer is not connected" on Compose installs where the API sits on several networks.
+- The worker reports unhealthy and restarts when its job runner stays down, instead of looking healthy with no jobs running.
+- Model requests and outside connections give each server address two seconds to answer, which fixes "Connect Timeout Error" and missing tool sources on links that are slow to wake, such as Wi-Fi.
+- A routine's `message_user` update appears in the chat instead of vanishing when the run finishes.
+- Auto Review counts what the owner types into a bot's question card as their request.
+- Bots woken by webhooks, emails or app events no longer claim work is done without doing it after many deliveries in a row.
+- A routine turned back on after failures no longer reports the old failure if it is later turned off by hand.
+- Long replies in team chats and from delegated bots are split to fit each messaging app's limit.
+- Renaming, reconfiguring or disconnecting a model updates other open apps right away.
+- Imported bots that use an MCP server shared across Spaces no longer report missing credentials.
+- Accounts with an unverified email can verify it from the credit redeem page and collect the credits there.
+- Tapping a notification for the chat already open on mobile refreshes it.
+- `rakazo task --wait` reconnects through brief server errors instead of exiting.
+- `space-transfer` no longer runs out of memory reading a bundle quickly, and a rehearsal skips a stored file deleted during the export.
+
+### Self-host upgrade notes
+
+- Postgres restarts once on the first deploy because its TLS settings changed.
+- To encrypt backups to post-quantum keys, generate a new key with `age-keygen -pq` and keep the old identity until its snapshots expire. Age refuses to mix post-quantum and classic recipients.
+
 ## [0.18.0] - 2026-12-02
 
 ### Security
