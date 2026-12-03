@@ -56,6 +56,7 @@ test "a page title the search starts with leads the command menu" on web, macos
   clock data
   type "home" key "Meta+k"
   type "command-search" "quarter"
+  clock +300
   clock data
   expect tree has "command-page:p1"
   type "command-search" key "Enter"
@@ -99,7 +100,7 @@ test "the shortcuts list opens from its chord and from the command menu" on web,
   expect tree missing "command-search"
   expect tree has "keyboard-shortcuts-done"
 
-test "the command menu opens a settings pane and switches the appearance" on web, macos
+test "the command menu switches the appearance and marks the one chosen" on web, macos
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"
@@ -112,6 +113,14 @@ test "the command menu opens a settings pane and switches the appearance" on web
   type "command-search" "appearance"
   expect tree has "command-check-action:appearance-dark"
   expect tree missing "command-check-action:appearance-system"
+
+test "the command menu opens a settings pane" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" key "Meta+k"
   type "command-search" "settings: memory"
   type "command-search" key "Enter"
   clock data

@@ -45,8 +45,14 @@ component Commands
   state query = ""
   state cursor = 0
   state openedAt = 0
-  resource pages = commandPages(open, inbox.spaceId, query) as shape CommandPages else empty()
   derive needle = query.trim().toLowerCase()
+  // The server is asked for pages once typing pauses, as the list's search asks.
+  state asked = ""
+  task askLater when open and needle != asked key=needle
+    after(200, askNow)
+  action askNow
+    asked = needle
+  resource pages = commandPages(open, inbox.spaceId, asked) as shape CommandPages else empty()
   derive order = chatOrder(inbox)
   derive chatRows = order.filter(c => needle == "" or `${c.name} ${c.preview}`.toLowerCase().includes(needle)).map(c => MenuItem(key=`chat:${c.id}`, kind="chat", id=c.id, label=c.name, detail=c.preview, icon="", checked=false, chat=c))
   // Without a search only the latest few pages show, so the actions stay in reach. With one, titles
@@ -64,6 +70,7 @@ component Commands
 
   action openMenu
     query = ""
+    asked = ""
     cursor = 0
     openedAt = time.epochAtZero + performanceNow()
     open = true
