@@ -36,6 +36,7 @@ import {
   ComputerCommandSchema,
   foldComputerCommands,
 } from "@rakazo/contracts";
+import { COMPUTER_SCREEN_PATH } from "@rakazo/contracts/content-security-policy";
 import { ACTIVE_RUN_STATUSES, ClientError, computerUsingRuns, scrollDirection } from "@rakazo/core";
 import { addScreenProxyCapability } from "@rakazo/core/node/screen-capability";
 import type { ComputerRunEnd } from "@rakazo/db";
@@ -715,7 +716,7 @@ export function computerRoutes(ctx: RouterContext) {
         }
         const computer = bot.computer;
         // Everyone in the Space can watch; only the person holding control can drive it.
-        const holder = holdsComputerControl(computer, bot.id, context.actor);
+        const holder = !input.viewOnly && holdsComputerControl(computer, bot.id, context.actor);
         const session = await deps.sandbox
           .connectScreen(
             await wakeableComputerRef(deps.prisma, computer),
@@ -735,22 +736,35 @@ export function computerRoutes(ctx: RouterContext) {
         if (!session?.url) return { url: null };
         if (!input.preview) scheduleComputerSleep(deps.jobs, bot.computer.id);
         const viewUrl = withViewOnly(session.url, !holder);
+        const url = addScreenProxyCapability(
+          viewUrl,
+          deps.env.screenProxySecret,
+          deps.env.webOrigin,
+          {
+            botId: bot.id,
+            computerId: computer.id,
+            botGeneration: bot.screenGeneration,
+            computerGeneration: computer.screenGeneration,
+            controlLeaseId: computer.controlLeaseId,
+          },
+          undefined,
+          session.headers,
+          session.tunnel,
+        );
+        let externalUrl: string | undefined;
+        // The web viewer serves its own SDK and only allows same-origin framing. The fragment
+        // carries the one-use login without sending it in the request for the viewer itself.
+        if (input.viewOnly && session.singleUseSignIn && url === viewUrl && URL.canParse(viewUrl)) {
+          const issued = new URL(viewUrl);
+          if (issued.protocol !== "http:" && issued.protocol !== "https:") {
+            const viewer = new URL(COMPUTER_SCREEN_PATH, deps.env.webOrigin);
+            viewer.hash = issued.searchParams.toString();
+            externalUrl = viewer.toString();
+          }
+        }
         return {
-          url: addScreenProxyCapability(
-            viewUrl,
-            deps.env.screenProxySecret,
-            deps.env.webOrigin,
-            {
-              botId: bot.id,
-              computerId: computer.id,
-              botGeneration: bot.screenGeneration,
-              computerGeneration: computer.screenGeneration,
-              controlLeaseId: computer.controlLeaseId,
-            },
-            undefined,
-            session.headers,
-            session.tunnel,
-          ),
+          url,
+          externalUrl,
           // The view is part of what a screen shows: taking or releasing control changes it.
           ...(session.singleUseSignIn
             ? {

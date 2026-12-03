@@ -54,3 +54,64 @@ test "A failed refresh replaces a stale computer preview with Retry"
   clock data
   clock settle
   expect tree has "computer-start"
+
+test "Live view opens from the computer preview"
+  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"state":"running","screenAvailable":true}}
+  answer fetch "https://rakazo.test/rpc/computer/preview" with 200 {"json":{"image":null}}
+  answer fetch "https://rakazo.test/rpc/computer/screenUrl" with 200 {"json":{"url":"https://screen.rakazo.test/novnc/session/view/test-screen/embed.html"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1/computer"
+  clock data
+  clock settle
+  tap "computer-live"
+  clock data
+  clock settle
+  expect tree has "computer-live-frame"
+  tap "computer-live"
+  clock data
+  clock settle
+  expect tree missing "computer-live-frame"
+
+test "Live view can retry an unavailable screen"
+  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"state":"running","screenAvailable":true}}
+  answer fetch "https://rakazo.test/rpc/computer/preview" with 200 {"json":{"image":null}}
+  answer fetch "https://rakazo.test/rpc/computer/screenUrl" with 200 {"json":{"url":null}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1/computer"
+  clock data
+  clock settle
+  tap "computer-live"
+  clock data
+  clock settle
+  expect tree has "computer-live-retry"
+  answer fetch "https://rakazo.test/rpc/computer/screenUrl" with 200 {"json":{"url":"https://screen.rakazo.test/novnc/session/view/test-screen/embed.html"}}
+  tap "computer-live-retry"
+  clock data
+  clock settle
+  expect tree has "computer-live-frame"
+
+test "A top-level live viewer offers to open the browser"
+  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"state":"running","screenAvailable":true}}
+  answer fetch "https://rakazo.test/rpc/computer/preview" with 200 {"json":{"image":null}}
+  answer fetch "https://rakazo.test/rpc/computer/screenUrl" with 200 {"json":{"url":"embedded-screen://desktop?code=fake","externalUrl":"https://screen.rakazo.test/computer-screen/screen.html#code=fake&view_only=true"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1/computer"
+  clock data
+  clock settle
+  tap "computer-live"
+  clock data
+  clock settle
+  expect tree has "computer-live-external"
+  expect tree missing "computer-live-frame"

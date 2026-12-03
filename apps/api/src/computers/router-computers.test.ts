@@ -47,7 +47,8 @@ describe("computer screen url", () => {
   const callScreenUrl = async (
     connectScreen: () => Promise<unknown>,
     updateMany = vi.fn().mockResolvedValue({ count: 1 }),
-    input: { preview?: boolean } = {},
+    input: { preview?: boolean; viewOnly?: boolean } = {},
+    holdingControl = false,
   ) => {
     const enqueue = vi.fn().mockResolvedValue(undefined);
     const endRun = vi.fn().mockResolvedValue(1);
@@ -57,7 +58,16 @@ describe("computer screen url", () => {
           id: "bot-1",
           screenGeneration: 2,
           thread: { id: "thread-1" },
-          computer: computerRow,
+          computer: holdingControl
+            ? {
+                ...computerRow,
+                controlHolder: "user",
+                controlUserId: actor.userId,
+                controlBotId: "bot-1",
+                controlLeaseId: "lease-1",
+                controlLeaseExpiresAt: new Date(Date.now() + 60_000),
+              }
+            : computerRow,
         }),
       },
       computer: { updateMany, findUnique: vi.fn().mockResolvedValue(null) },
@@ -100,6 +110,20 @@ describe("computer screen url", () => {
     expect(preview.enqueue).not.toHaveBeenCalled();
   });
 
+  it("opens a view-only screen even for the person holding control", async () => {
+    const connectScreen = vi.fn(async () => ({ url: "https://screen.example/vnc.html" }));
+    const { response } = await callScreenUrl(connectScreen, undefined, { viewOnly: true }, true);
+    expect(response.status).toBe(200);
+    expect(connectScreen).toHaveBeenCalledWith(
+      expect.anything(),
+      { view: "stream", interactive: false, controlToken: undefined },
+      expect.anything(),
+    );
+    const { json } = await response.json();
+    const url = new URL(json.url);
+    expect(openScreenCapability(url.pathname, "fake-test-secret")?.target.interactive).toBe(false);
+  });
+
   it("issues lifecycle-bound capabilities for managed-provider screens too", async () => {
     const { response } = await callScreenUrl(async () => ({
       url: "https://screen.example/vnc.html?token=fake-token",
@@ -139,6 +163,26 @@ describe("computer screen url", () => {
     await expect(response.json()).resolves.toEqual({
       json: {
         url: "embedded-screen://desktop?code=once&view_only=true",
+        singleUseSignIn: { screen: "desktop-1:view" },
+      },
+    });
+  });
+
+  it("advertises a top-level read-only viewer on the configured web origin", async () => {
+    const { response } = await callScreenUrl(
+      async () => ({
+        url: "embedded-screen://desktop?code=once",
+        singleUseSignIn: { screen: "desktop-1" },
+      }),
+      undefined,
+      { viewOnly: true },
+      true,
+    );
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      json: {
+        url: "embedded-screen://desktop?code=once&view_only=true",
+        externalUrl: "http://127.0.0.1:5173/computer-screen/screen.html#code=once&view_only=true",
         singleUseSignIn: { screen: "desktop-1:view" },
       },
     });
