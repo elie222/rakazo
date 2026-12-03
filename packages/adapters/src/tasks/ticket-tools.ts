@@ -1,4 +1,4 @@
-import type { TicketFieldValue, TicketStatus } from "@rakazo/contracts";
+import type { Ticket, TicketField, TicketFieldValue, TicketStatus } from "@rakazo/contracts";
 import {
   CommentTicketInput,
   CreateTicketInput,
@@ -23,6 +23,11 @@ import {
 } from "@rakazo/db";
 import { TOOL_RESULT_TEXT_LIMIT } from "../runtime/pi/pi-runtime-limits.js";
 import type { TicketChangeNotifier } from "./ticket-changes.js";
+import {
+  describeTicketFields,
+  ticketValuesById,
+  ticketValuesByName,
+} from "./ticket-field-names.js";
 
 type TicketToolDeps = {
   prisma: PrismaClient;
@@ -80,8 +85,11 @@ function resolveFieldValues(
     set.push({ fieldId, ...ticketFieldValueColumns(field.type, parsed.value) });
   }
   if (creating) {
-    const missing = [...byId.values()].find((field) => field.required && !(field.id in input));
-    if (missing) throw new TicketFieldInputError(`${missing.name} is required.`);
+    const missing = [...byId.values()].filter((field) => field.required && !(field.id in input));
+    if (missing.length)
+      throw new TicketFieldInputError(
+        `${missing.map((field) => field.name).join(", ")} ${missing.length === 1 ? "is" : "are"} required.`,
+      );
   }
   return { set, clear };
 }
@@ -156,9 +164,11 @@ function truncateDescription(value: string | null | undefined) {
 function toTicketListItem(
   row: Parameters<typeof toTicketDto>[0],
   ticketPrefix: string,
+  fields: TicketField[],
   useIdRef = false,
 ) {
   const dto = toTicketDto(row, ticketPrefix);
+  const values = ticketValuesByName(fields, dto.fields);
   return {
     id: dto.id,
     ref: useIdRef ? dto.id : dto.ref,
@@ -169,7 +179,12 @@ function toTicketListItem(
     assigneeBotId: dto.assigneeBotId,
     updatedAt: dto.updatedAt,
     ...(dto.archivedAt ? { archivedAt: dto.archivedAt } : {}),
+    ...(Object.keys(values).length ? { fields: values } : {}),
   };
+}
+
+async function loadBoardFields(deps: TicketToolDeps, boardId: string) {
+  return (await listTicketFields(deps.prisma, boardId)).map(toTicketFieldDto);
 }
 
 export async function listBoardTickets(
@@ -195,6 +210,8 @@ export async function listBoardTickets(
     pageCursor = decoded;
   }
   const board = await ensureBoard(deps.prisma, input.spaceId);
+  const fields = await loadBoardFields(deps, board.id);
+  const boardFields = fields.length ? { boardFields: describeTicketFields(fields) } : {};
   const rows = await deps.prisma.ticket.findMany({
     where: {
       spaceId: input.spaceId,
@@ -223,14 +240,16 @@ export async function listBoardTickets(
   const pageLimit = Math.min(rows.length, LIST_TICKETS_LIMIT);
   for (let index = 0; index < pageLimit; index += 1) {
     const row = rows[index]!;
-    let item = toTicketListItem(row, board.ticketPrefix, useIdRef);
+    let item = toTicketListItem(row, board.ticketPrefix, fields, useIdRef);
     let length = serializedTicketsLength + JSON.stringify(item).length + Number(tickets.length > 0);
     // Reserve space for nextCursor whenever another row remains after this one,
     // including when the result budget itself ends the page early.
     const cursorAfter = rows.length > index + 1 ? encodeTicketListCursor(row) : undefined;
-    const envelopeLength = JSON.stringify(
-      cursorAfter ? { tickets: [], nextCursor: cursorAfter } : { tickets: [] },
-    ).length;
+    const envelopeLength = JSON.stringify({
+      ...boardFields,
+      tickets: [],
+      ...(cursorAfter ? { nextCursor: cursorAfter } : {}),
+    }).length;
     if (length + envelopeLength > TOOL_RESULT_TEXT_LIMIT) {
       if (tickets.length > 0) break;
       // An imported board can store an unbounded ticketPrefix; fall back to id,
@@ -244,6 +263,7 @@ export async function listBoardTickets(
     nextCursor = cursorAfter;
   }
   return {
+    ...boardFields,
     tickets,
     ...(nextCursor ? { nextCursor } : {}),
   };
@@ -258,8 +278,11 @@ export async function getTicket(deps: TicketToolDeps, input: { spaceId: string; 
     (await findTicket(deps.prisma, input.spaceId, board, { id: ref }));
   if (!row) return { error: `Ticket ${ref} not found.` };
   const comments = await listTicketComments(deps.prisma, input.spaceId, row.id);
+  const fields = await loadBoardFields(deps, board.id);
+  const ticket = toTicketDto(row, board.ticketPrefix);
   return {
-    ticket: toTicketDto(row, board.ticketPrefix),
+    ...(fields.length ? { boardFields: describeTicketFields(fields) } : {}),
+    ticket: { ...ticket, fields: ticketValuesByName(fields, ticket.fields) },
     comments: comments.map(toTicketCommentDto),
   };
 }
@@ -424,6 +447,50 @@ export async function updateTicket(
     wakeAssignee: result.wakeAssignee,
   });
   return { ticket: toTicketDto(result.row, board.ticketPrefix) };
+}
+
+/**
+ * Models write and read custom field values by name. This translates a write to the ids the shared
+ * create and update take, and the ticket they return back to names.
+ */
+async function writeByFieldName(
+  deps: TicketToolDeps,
+  spaceId: string,
+  named: unknown,
+  keepNull: boolean,
+  write: (
+    byId: Record<string, TicketFieldValue | null> | undefined,
+  ) => Promise<{ ticket: Ticket } | { error: string }>,
+) {
+  const board = await ensureBoard(deps.prisma, spaceId);
+  const fields = await loadBoardFields(deps, board.id);
+  let byId: Record<string, TicketFieldValue | null> | undefined;
+  if (named !== undefined) {
+    const resolved = ticketValuesById(fields, named, keepNull);
+    if ("error" in resolved) return resolved;
+    byId = resolved.values;
+  }
+  const result = await write(byId);
+  if ("error" in result) return result;
+  return { ticket: { ...result.ticket, fields: ticketValuesByName(fields, result.ticket.fields) } };
+}
+
+export async function createTicketWithFieldNames(
+  deps: TicketToolDeps,
+  input: Omit<Parameters<typeof createTicket>[1], "fields"> & { fields?: unknown },
+) {
+  return writeByFieldName(deps, input.spaceId, input.fields, false, (fields) =>
+    createTicket(deps, { ...input, fields }),
+  );
+}
+
+export async function updateTicketWithFieldNames(
+  deps: TicketToolDeps,
+  input: Omit<Parameters<typeof updateTicket>[1], "fields"> & { fields?: unknown },
+) {
+  return writeByFieldName(deps, input.spaceId, input.fields, true, (fields) =>
+    updateTicket(deps, { ...input, fields }),
+  );
 }
 
 export async function commentTicket(

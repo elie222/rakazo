@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { TicketFieldType, TicketFieldValue } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { asSystem, createDb, runAsTenant } from "@rakazo/db";
+import { asSystem, createDb, ensureBoard, findTicket, runAsTenant, toTicketDto } from "@rakazo/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createTicketField,
@@ -9,7 +9,14 @@ import {
   TicketFieldError,
   updateTicketField,
 } from "./ticket-fields.js";
-import { createTicket, getTicket, updateTicket } from "./ticket-tools.js";
+import {
+  createTicket,
+  createTicketWithFieldNames,
+  getTicket,
+  listBoardTickets,
+  updateTicket,
+  updateTicketWithFieldNames,
+} from "./ticket-tools.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres = process.env.VERIFY_DATABASE && databaseUrl ? describe : describe.skip;
@@ -47,11 +54,12 @@ describePostgres("ticket fields (PostgreSQL)", () => {
     );
   const edit = (id: string, fields: Record<string, unknown>) =>
     asUser(() => updateTicket(deps(), { spaceId, userId, botId, id, fields }));
-  const read = async (id: string) => {
-    const result = await asUser(() => getTicket(deps(), { spaceId, ref: id }));
-    if ("error" in result) throw new Error(result.error);
-    return result.ticket;
-  };
+  const read = async (id: string) =>
+    asUser(async () => {
+      const board = await ensureBoard(prisma, spaceId);
+      const row = await findTicket(prisma, spaceId, board, { id });
+      return toTicketDto(row!, board.ticketPrefix);
+    });
   const ticketOf = (result: Awaited<ReturnType<typeof newTicket>>) => {
     if ("error" in result) throw new Error(result.error);
     return result.ticket;
@@ -264,5 +272,39 @@ describePostgres("ticket fields (PostgreSQL)", () => {
         where: { spaceId, fieldValues: { none: { fieldId: field.id } } },
       }),
     ).toBe(0);
+  });
+
+  it("lets a bot write, clear and read a ticket's values by field name", async () => {
+    await newField({ name: "Team", required: true });
+    await newField({ name: "Points", type: "number" });
+    const input = { spaceId, userId, botId };
+    const created = await asUser(() =>
+      createTicketWithFieldNames(deps(), {
+        ...input,
+        title: "Named",
+        fields: { Team: "Core", Points: 2 },
+      }),
+    );
+    if ("error" in created) throw new Error(created.error);
+    expect(created.ticket.fields).toEqual({ Team: "Core", Points: 2 });
+
+    const cleared = await asUser(() =>
+      updateTicketWithFieldNames(deps(), {
+        ...input,
+        id: created.ticket.id,
+        fields: { Points: null },
+      }),
+    );
+    expect(cleared).toHaveProperty("ticket.fields", { Team: "Core" });
+    const listed = await asUser(() => listBoardTickets(deps(), { spaceId }));
+    expect(listed).toMatchObject({
+      boardFields: [
+        { name: "Team", required: true },
+        { name: "Points", type: "number" },
+      ],
+      tickets: [{ fields: { Team: "Core" } }],
+    });
+    const shown = await asUser(() => getTicket(deps(), { spaceId, ref: created.ticket.id }));
+    expect(shown).toMatchObject({ ticket: { fields: { Team: "Core" } } });
   });
 });
