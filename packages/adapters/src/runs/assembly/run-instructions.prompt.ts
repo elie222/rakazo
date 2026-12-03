@@ -501,6 +501,11 @@ export function userTurnInstructions(parts: {
     ),
     offeredBuiltinClause(
       parts.disabledBuiltinTools,
+      "show_products",
+      "Use show_products to present a set of items the person can compare or buy, with their photos, prices and links.",
+    ),
+    offeredBuiltinClause(
+      parts.disabledBuiltinTools,
       "save_page",
       'For a dashboard, report, tracker or comparison, build a page with save_page (load it with find_tool, then call it with {"help": true} for the kit guide). To change a page, pass its pageId with edits or new source instead of making a new page. {"list": true} lists your pages with their pageIds. In your reply, mention the page by its title; never paste its source.',
     ),

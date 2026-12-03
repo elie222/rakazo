@@ -2,14 +2,23 @@ import path from "node:path";
 import type { ComputerFile } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError, SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
+import { ATTACHMENT_MAX_BYTES, ProductItemSchema, ProductsInputSchema } from "@rakazo/contracts";
 import {
+  cloudAgentHttpsUrl,
+  containsSecret,
+  flatProductText,
   inferAttachmentMimeType,
   isBackgroundRunTrigger,
   messageBlockForArtifact,
+  productTextLines,
+  redactSecrets,
+  selectableMessageText,
+  stripDirectionalControls,
 } from "@rakazo/core";
+import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Artifact, Prisma } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { z } from "zod";
 import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
 import {
   generateMediaFromTool,
@@ -29,7 +38,11 @@ import {
   renderPlotFromTool,
 } from "../../tools/workspace-file-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { persistMessageInTransaction, runLeaseFor } from "../assembly/run-messages.js";
+import {
+  persistMessageInTransaction,
+  publishMessage,
+  runLeaseFor,
+} from "../assembly/run-messages.js";
 import { textContentArg } from "../turn/tool-text.js";
 import { readStoppedRunFile } from "./run-stopped-file.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
@@ -161,6 +174,31 @@ async function generateMedia(ctx: RunContext, call: ToolCall) {
   return call.finish(await callMediaTool(ctx, call));
 }
 
+/**
+ * A URL part as written and after each round of percent-decoding (repeated, up to a few rounds).
+ * A malformed escape stays as written without stopping the valid ones around it.
+ */
+function percentDecodings(value: string): string[] {
+  const forms = [value];
+  for (let round = 0; round < 3; round++) {
+    const next = forms[forms.length - 1]!.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+      try {
+        return decodeURIComponent(run);
+      } catch {
+        return run.replace(/%([0-9a-f]{2})/gi, (_, hex: string) =>
+          String.fromCharCode(Number.parseInt(hex, 16)),
+        );
+      }
+    });
+    if (next === forms[forms.length - 1]) break;
+    forms.push(next);
+  }
+  return forms;
+}
+
+const MAX_PRODUCT_URL_LENGTH = 2_048;
+const INVISIBLE_TEXT = /^[\s\p{Default_Ignorable_Code_Point}]*$/u;
+
 /** Workspace files, attachments, plots and generated media. */
 export const fileTools: ToolHandlers = {
   async list_files(ctx, call) {
@@ -209,6 +247,71 @@ export const fileTools: ToolHandlers = {
     const { args, executionId } = call;
     const workspace = runWorkspace(ctx, call);
     return renderPlotFromTool(deps, run, args, executionId, workspace, call.finish);
+  },
+  async show_products({ deps, run, secrets }, call) {
+    const parsed = ProductsInputSchema.safeParse(call.args);
+    if (!parsed.success) return call.finish({ error: z.prettifyError(parsed.error) });
+    // Readers drop directional controls and collapse whitespace, which can rejoin a secret the
+    // supplied text split or change one written verbatim, so redact the text both before and after.
+    const clean = (value: string | undefined) => {
+      const text = flatProductText(value && redactSecrets(value, secrets));
+      // Text of only invisible characters would show as a blank card, so treat it as missing.
+      return text && !INVISIBLE_TEXT.test(text) ? redactSecrets(text, secrets) : undefined;
+    };
+    const redact = (value: string) => redactSecrets(stripDirectionalControls(value), secrets);
+    const safeUrl = (raw: string | undefined) => {
+      if (!raw || redact(raw) !== raw || !cloudAgentHttpsUrl(raw)) return undefined;
+      const url = new URL(raw);
+      // Normalization and percent-decoding can expose a secret that wasn't present verbatim in the
+      // supplied URL.
+      const parts = [url.href, url.host, url.pathname, url.search, url.hash];
+      return parts.flatMap(percentDecodings).every((part) => redact(part) === part) &&
+        url.href.length <= MAX_PRODUCT_URL_LENGTH
+        ? url.href
+        : undefined;
+    };
+    const safeNumber = (value: number | undefined) =>
+      value === undefined || containsSecret(value, secrets) ? undefined : value;
+    const items = parsed.data.items.map(
+      ({ title, price, badge, store, href, images, rating, reviews }) => ({
+        title: clean(title),
+        price: clean(price),
+        badge: clean(badge),
+        store: clean(store),
+        href: safeUrl(href),
+        images: [...new Set(images.flatMap((image) => safeUrl(image) ?? []))],
+        rating: safeNumber(rating),
+        reviews: safeNumber(reviews),
+      }),
+    );
+    // Drop any item cleaning left unusable (no photo, or a field the item schema no longer accepts),
+    // and any whose clean fields still join into a secret in the line text readers show.
+    const usable = items.flatMap((item) => {
+      const checked = ProductItemSchema.safeParse(item);
+      return checked.success &&
+        !containsSecret(productTextLines({ kind: "products", items: [checked.data] }), secrets)
+        ? [checked.data]
+        : [];
+    });
+    const checked = ProductsInputSchema.safeParse({ items: usable });
+    if (!checked.success)
+      return call.finish({
+        error: usable.length
+          ? z.prettifyError(checked.error)
+          : "No product can be shown: each needs a title and a photo at an https address.",
+      });
+    // Readers also join the items (one line each, or titles in a reply preview), which can form
+    // a secret no single item holds.
+    const block = { kind: "products" as const, ...checked.data };
+    if (
+      containsSecret(
+        [selectableMessageText({ blocks: [block] }), messageReplyPreview([block], "bot").text],
+        secrets,
+      )
+    )
+      return call.finish({ error: "These products together contain a secret. Don't show them." });
+    const message = await publishMessage(deps, run, "bot", [block]);
+    return call.finish({ shown: message === null ? 0 : checked.data.items.length });
   },
   async attach_file(ctx, call) {
     const { deps, run, bot } = ctx;

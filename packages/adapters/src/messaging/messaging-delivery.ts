@@ -25,6 +25,7 @@ import {
   nextBotMessageHop,
   pageLink,
   pageLinksAsTitles,
+  productTextLines,
   teamChatResponseText,
 } from "@rakazo/core";
 import type { DatabaseOutage, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -55,6 +56,8 @@ import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { loadBotMessageContext } from "./bot-messages.js";
 import { MessagingSendError } from "./chat-sdk-surface.js";
 import { attributedReply, splitOutboundBody } from "./messaging-platforms.js";
+import type { TeamChatReply } from "./team-chat/team-chat-delivery.js";
+import { loadTeamChatReply } from "./team-chat/team-chat-delivery.js";
 import { resolveMessagingThreadId } from "./team-chat/team-chat-messaging.js";
 
 const SteeringDeliveryProof = z.object({ externalSafe: z.boolean().optional() });
@@ -1282,17 +1285,11 @@ export class MessagingDelivery {
       ),
     };
     const reply =
-      run.status === "completed"
-        ? await this.deps.prisma.message.findFirst({
-            where: { runId: run.id, role: "bot" },
-            orderBy: { seq: "desc" },
-            select: { id: true, blocks: true },
-          })
-        : null;
+      run.status === "completed" ? await loadTeamChatReply(this.deps.prisma, run.id) : undefined;
     const ambient = message.kind === "ambient";
     const body =
       run.status === "completed"
-        ? await this.teamChatReplyText(reply, run, message.externalConversation.provider, ambient)
+        ? this.teamChatReplyText(reply, run, message.externalConversation.provider, ambient)
         : ambient
           ? ""
           : `${run.bot.name} could not complete that request. Open Rakazo for details.`;
@@ -1402,17 +1399,11 @@ export class MessagingDelivery {
     const origin = externalOrigin ?? (await this.findExternalOrigin(run.sourceMessageId));
     if (!origin) return undefined;
     const reply =
-      run.status === "completed"
-        ? await this.deps.prisma.message.findFirst({
-            where: { runId: run.id, role: "bot" },
-            orderBy: { seq: "desc" },
-            select: { id: true, blocks: true },
-          })
-        : null;
+      run.status === "completed" ? await loadTeamChatReply(this.deps.prisma, run.id) : undefined;
     const body =
       run.status === "failed"
         ? `${run.bot.name} could not complete the delegated request. Open Rakazo for details.`
-        : await this.teamChatReplyText(reply, run, origin.externalConversation.provider, true);
+        : this.teamChatReplyText(reply, run, origin.externalConversation.provider, true);
     if (!body) return undefined;
     const lane = {
       identityId: null,
@@ -1461,32 +1452,15 @@ export class MessagingDelivery {
   }
 
   /** A team-chat reply's text with its pages linked where they open, then the cards it does not link. */
-  private async teamChatReplyText(
-    reply: { id: string; blocks: unknown } | null,
-    run: { id: string; spaceId: string; bot: { name: string } },
+  private teamChatReplyText(
+    reply: TeamChatReply | undefined,
+    run: { spaceId: string; bot: { name: string } },
     provider: string,
     allowSilence: boolean,
-  ): Promise<string> {
-    const blocks = reply ? storedMessageBlocks(reply) : [];
+  ): string {
+    const blocks = reply?.blocks ?? [];
     const link = this.pageLink(run.spaceId, this.platformFor(provider));
-    // The run's pages, each once with its newest card, wherever in the run it was shown.
-    const pages = new Map<string, MessageBlock>();
-    const messages = reply
-      ? await this.deps.prisma.message.findMany({
-          where: { runId: run.id, role: "bot" },
-          orderBy: { seq: "asc" },
-          select: { id: true, blocks: true },
-        })
-      : [];
-    for (const message of messages)
-      for (const block of storedMessageBlocks(message))
-        if (block.kind === "page") {
-          pages.delete(block.pageId);
-          pages.set(block.pageId, block);
-        }
-    const cards = extractText([...pages.values()], linkedPageIds([{ blocks }]), {
-      pageLink: link,
-    });
+    const cards = extractText(reply?.pages ?? [], linkedPageIds([{ blocks }]), { pageLink: link });
     // A reply that only shows a page still sends it.
     const text = teamChatResponseText(blocks, run.bot.name, allowSilence || Boolean(cards));
     return [pageLinksAsTitles(text, link), cards].filter(Boolean).join("\n");
@@ -1694,6 +1668,7 @@ function extractText(
       (block: { kind?: unknown; text?: unknown; pageId?: unknown; title?: unknown } | null) => {
         if (block?.kind === "text" && typeof block.text === "string")
           return [pageLinksAsTitles(block.text, options.pageLink)];
+        if (block?.kind === "products") return productTextLines(block);
         if (options.asks && block?.kind === "ask") {
           const ask = chatAppAskText(block as MessageBlock, options.appUrl);
           return ask ? [ask] : [];

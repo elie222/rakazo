@@ -796,6 +796,39 @@ const sendJobs = (t: Setup) =>
   [...t.jobs.scheduled.values()].filter((job) => job.name === "messaging.send");
 
 describe("deliverRun to a 1:1 chat", () => {
+  it("sends products as a plain list with prices and links", async () => {
+    const t = setup();
+    addRun(t.world, {
+      replies: [
+        {
+          id: "m-1",
+          blocks: [
+            {
+              kind: "products",
+              items: [
+                {
+                  title: "Kettle",
+                  price: "$32",
+                  href: "https://shop.example.test/kettle",
+                  images: ["https://images.example.test/photo.png"],
+                },
+                { title: "Mug", images: ["https://images.example.test/photo.png"] },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+    expect(requests(t)).toEqual([
+      {
+        threadId: "sendblue:dm-1",
+        body: "Kettle: $32 (https://shop.example.test/kettle)\nMug",
+        idempotencyKey: "msg:m-1",
+      },
+    ]);
+  });
+
   it("keeps a paused Space's reply recorded with its backup job instead of sending it", async () => {
     const t = setup();
     t.prisma.space.findUnique.mockResolvedValue({ pausedAt: new Date() });
@@ -2104,6 +2137,54 @@ describe("deliverRun for team chat", () => {
     expect(sendJobs(t)).toEqual([]);
   });
 
+  it.each([false, true])(
+    "delivers product cards to a team thread with trailing text: %s",
+    async (trailingText) => {
+      const t = setup();
+      teamChatRun(t.world, {
+        replies: [
+          {
+            id: "m-1",
+            blocks: [
+              {
+                kind: "products",
+                items: [
+                  {
+                    title: "Kettle\nwith lid",
+                    price: "$32",
+                    images: ["https://images.example.test/photo.png"],
+                  },
+                ],
+              },
+            ],
+          },
+          ...(trailingText ? [text("m-2", "It is in stock.")] : []),
+        ],
+      });
+      await t.delivery.deliverRun("run-1");
+      expect(requests(t)).toEqual([
+        {
+          threadId: teamThread,
+          idempotencyKey: "external-message:em-1",
+          body: `Kettle with lid: $32${trailingText ? "\n\nIt is in stock." : ""}`,
+        },
+      ]);
+    },
+  );
+
+  it("splits a long reply into platform-sized parts, sent once in order", async () => {
+    const t = setup();
+    const paragraphs = ["a".repeat(8_000), "b".repeat(8_000)];
+    teamChatRun(t.world, { replies: [text("m-1", paragraphs.join("\n\n"))] });
+    await t.delivery.deliverRun("run-1");
+    await t.delivery.deliverRun("run-1");
+
+    expect(requests(t)).toEqual([
+      { threadId: teamThread, idempotencyKey: "external-message:em-1", body: paragraphs[0] },
+      { threadId: teamThread, idempotencyKey: "external-message:em-1:2", body: paragraphs[1] },
+    ]);
+  });
+
   it("links the reply's pages, and a page it only shows as a card, to where they open", async () => {
     const t = setup({ webOrigin: "https://app.example.test" });
     teamChatRun(t.world, {
@@ -2311,6 +2392,40 @@ describe("delegated team-chat replies", () => {
       expect.objectContaining({ kind: "team", sourceMessageId: "c-msg" }),
     );
     expect(t.sendToThread).toHaveBeenCalledTimes(2);
+  });
+
+  it("relays earlier product cards before the answer, once", async () => {
+    const t = setup();
+    delegationChain(t.world, {
+      replies: [
+        {
+          id: "c-products",
+          blocks: [
+            {
+              kind: "products",
+              items: [
+                {
+                  title: "Flight 1",
+                  price: "$120",
+                  images: ["https://images.example.test/photo.png"],
+                },
+              ],
+            },
+          ],
+        },
+        text("c-msg", "Flight 1 is the cheapest."),
+      ],
+    });
+    await t.delivery.deliverRun("run-c");
+    await t.delivery.deliverRun("run-c");
+
+    expect(requests(t).filter((request) => request.threadId === "slack:C1:1700.1")).toEqual([
+      {
+        threadId: "slack:C1:1700.1",
+        idempotencyKey: "team-chat-run:run-c",
+        body: "Flight 1: $120\n\nFlight 1 is the cheapest.",
+      },
+    ]);
   });
 
   it("splits long delegated replies across outbound messages in the team-chat thread", async () => {
