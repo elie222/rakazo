@@ -2,6 +2,7 @@
 use Reply, Time, Chat from "../shapes.contract"
 use Computer from "./shapes.contract"
 use RoutineList from "../routines/routine-list.contract"
+use PageRows from "../pages/pages.contract"
 use ChatAvatar from "../ui/avatar.contract"
 use SmallButton from "../ui/buttons.contract"
 
@@ -14,6 +15,10 @@ component RightPanel
     time: Time
     routineRevision: number
     openRoutine: action
+    openSaved: action
+    pagesRevision: number
+    openPage: action
+    sharePage: action
   resource computer = computer(botId) with revision as shape Computer else empty()
   state targetRunning = false
   mutation switched as shape Reply refreshes computer
@@ -61,4 +66,8 @@ component RightPanel
               text "Routines" font="-exact-subheadline" color="muted-foreground" flex=1
               SmallButton(label="New routine", height=22, inset=9, font="-exact-subheadline", fill="transparent",
                 busy=false, press=openRoutine, testId="panel-routine-new")
-            RoutineList(botId=botId, revision=routineRevision, time=time)
+            RoutineList(place="panel", botId=botId, revision=routineRevision, open=openSaved)
+          column gap=8
+            text "Pages" font="-exact-subheadline" color="muted-foreground" padding="0 2px"
+            PageRows(place="panel", kind="bot", ownerId=botId, revision=pagesRevision, time=time, open=openPage,
+              share=sharePage)

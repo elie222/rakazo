@@ -6,6 +6,7 @@ import {
   dismissableAskMessageIds,
   groupVoiceChats,
   memberName,
+  messageAuthorName,
   otherAuthor,
   separateAskAnswers,
   timeSeparatorIds,
@@ -141,14 +142,19 @@ export function useThreadRows({
       const parent = message.replyToMessageId
         ? messagesById.get(message.replyToMessageId)
         : undefined;
-      const replyBotId = message.replyPreview?.botId ?? parent?.botId;
-      const replyAuthor =
-        (message.replyPreview?.role ?? parent?.role) === "user"
-          ? (otherAuthor(message.replyPreview?.author ?? parent?.author, userId)?.name ?? t`You`)
-          : (memberName(snap?.members, replyBotId) ??
-            mentionBots.find((bot) => bot.id === replyBotId)?.name ??
-            displayName ??
-            t`Bot`);
+      const replyAuthor = messageAuthorName(
+        {
+          role: message.replyPreview?.role ?? parent?.role,
+          botId: message.replyPreview?.botId ?? parent?.botId,
+          author: message.replyPreview?.author ?? parent?.author,
+        },
+        userId,
+        (replyBotId) =>
+          memberName(snap?.members, replyBotId) ??
+          mentionBots.find((bot) => bot.id === replyBotId)?.name ??
+          displayName,
+        { you: t`You`, bot: t`Bot` },
+      );
       const messageReactions = reactionView.reactions.get(message.id);
       const activityBotId =
         !inGroup && message.role === "bot" && message.id.startsWith("progress:")

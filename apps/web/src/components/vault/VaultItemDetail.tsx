@@ -88,7 +88,6 @@ function addressLines(contact: NonNullable<NonNullable<BotSecretMetadata["previe
  */
 export function VaultItemDetail({
   scope,
-  ownVault,
   item,
   contactTitles,
   busy,
@@ -99,8 +98,6 @@ export function VaultItemDetail({
   onRemove,
 }: {
   scope: SettingsScope;
-  /** An account item seen from a Space that keeps its own vault, whose bots never use it. */
-  ownVault: boolean;
   item: BotSecretMetadata;
   /** Saved contacts' titles by name, for a card's billing address. */
   contactTitles: ReadonlyMap<string, string>;
@@ -116,7 +113,7 @@ export function VaultItemDetail({
 }) {
   const { t } = useLingui();
   const { one } = useVaultKindLabels();
-  const bots = useVaultBots(item.allBots === false && !ownVault, item.botIds);
+  const bots = useVaultBots(item.allBots === false, item.botIds, scope === "account");
   // An item saved under a name the current rules refuse can only be removed.
   const auth: VaultAuth | null =
     item.auth && BotSecretName.safeParse(item.name).success ? item.auth : null;
@@ -353,7 +350,7 @@ export function VaultItemDetail({
         policy: item.policy,
         allBots: item.allBots,
         botIds: item.botIds,
-        unusedHere: ownVault,
+        unusedHere: false,
         chosen: bots === null ? "failed" : bots ? chosen : "loading",
       })
     : "";

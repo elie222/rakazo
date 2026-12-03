@@ -27,7 +27,7 @@ import {
 import type { ComputerMode, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
-  connectionIn,
+  connectionListIn,
   createThreadMessageInTransaction,
   JsonColumnMismatchError,
   listApprovalRules,
@@ -320,7 +320,7 @@ async function toolContext(
   routine: RoutineWatchTarget,
 ): Promise<AdapterContext> {
   const rows = await prisma.connection.findMany({
-    where: connectionIn(routine),
+    where: await connectionListIn(prisma, routine),
     select: {
       id: true,
       connectorId: true,
@@ -865,7 +865,8 @@ export async function validateRoutineWatch(
   assertWatchToolReadOnly(name, declaredRead(tool));
 }
 
-/** A batch runs whatever actions its arguments name, so it is never a declared read. */
+/** A batch or explicit-approval tool is never a declared read. */
 function declaredRead(tool: ConnectorTool): boolean | undefined {
+  if (tool.explicitApproval) return false;
   return tool.batch ? undefined : tool.readOnly;
 }

@@ -188,6 +188,15 @@ describe("attachment helpers", () => {
     expect(inferAttachmentMimeType("notes.md", "application/pdf")).toBe("application/pdf");
   });
 
+  // Browsers report a .log file as an empty type, text/x-log or application/octet-stream, and it was refused.
+  it("accepts .log files as plain text", () => {
+    expect(inferAttachmentMimeType("debug.log", "")).toBe("text/plain");
+    expect(inferAttachmentMimeType("DEBUG.LOG", "text/x-log")).toBe("text/plain");
+    expect(inferAttachmentMimeType("debug.log", "application/octet-stream")).toBe("text/plain");
+    expect(inferAttachmentMimeType("debug.log", "text/plain")).toBe("text/plain");
+    expect(attachmentExtensionForMimeType("text/plain")).toBe(".txt");
+  });
+
   // A Word document written by a bot was refused as an unsupported attachment type.
   it("accepts Word and PowerPoint files, but not macro-enabled or legacy Office formats", () => {
     const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -198,6 +207,18 @@ describe("attachment helpers", () => {
     expect(attachmentExtensionForMimeType(pptx)).toBe(".pptx");
     for (const name of ["macro.docm", "macro.pptm", "old.doc", "old.ppt"])
       expect(inferAttachmentMimeType(name, "")).toBeNull();
+  });
+
+  it("accepts EPUB books by type or by extension", () => {
+    expect(inferAttachmentMimeType("Oranges.epub", "application/epub+zip")).toBe(
+      "application/epub+zip",
+    );
+    expect(inferAttachmentMimeType("Who Knew.EPUB", "")).toBe("application/epub+zip");
+    expect(inferAttachmentMimeType("book.epub", "application/octet-stream")).toBe(
+      "application/epub+zip",
+    );
+    expect(attachmentExtensionForMimeType("application/epub+zip")).toBe(".epub");
+    expect(artifactTypeLabel("application/epub+zip")).toBe("EPUB");
   });
 
   it("stores an Office file under its type's own extension", () => {

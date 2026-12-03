@@ -12,7 +12,7 @@ import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { isCancelledError, useQuery } from "@tanstack/react-query";
 import type { Href } from "expo-router";
-import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -23,10 +23,10 @@ import type {
   ModelConnectIntent,
 } from "../../components/models/model-role-settings";
 import { ModelRoleSettings } from "../../components/models/model-role-settings";
-import { OrganizationModelSettings } from "../../components/models/organization-model-settings";
 import { SpaceBotsModel } from "../../components/settings/space-bots-model";
 import { LoadFailure } from "../../components/ui/load-failure";
 import type { MobileBot, MobileModel, MobileModelCredential } from "../../lib/api/mobile-types";
+import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { useSideInsets } from "../../lib/layout/side-insets";
@@ -123,6 +123,10 @@ export default function Models() {
     },
     [spaceId, target.scope, t],
   );
+
+  // A connection can land while this screen is open, such as a sign-in finished in the browser.
+  const focused = useIsFocused();
+  useSpaceChanges("preferences", () => load(), focused);
 
   useFocusEffect(
     useCallback(() => {
@@ -315,11 +319,6 @@ export default function Models() {
         ) : null}
         {me ? (
           <>
-            <OrganizationModelSettings
-              key={spaceId ?? me.spaceId}
-              spaceId={spaceId ?? me.spaceId}
-              providers={allProviders}
-            />
             <ModelRoleSettings
               {...shared}
               modelRole="main"

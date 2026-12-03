@@ -45,6 +45,20 @@ it("marks the nested MCP server list stale after a capabilities signal", async (
   expect(client.getQueryState(tools)?.isInvalidated).toBe(false);
 });
 
+it("marks the vault and the credential provider reads stale after a vault signal", async () => {
+  const client = new QueryClient();
+  const vault = key("vault", "list");
+  const providers = [["user:user-1", "space:space-1"], {}, "credential-providers", "status"];
+  const bots = key("bots", "list");
+  for (const queryKey of [vault, providers, bots]) client.setQueryData(queryKey, []);
+
+  await spaceChanged("vault", client);
+
+  expect(client.getQueryState(vault)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(providers)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(bots)?.isInvalidated).toBe(false);
+});
+
 it("knows which frames are read changes", () => {
   expect(isReadChangeKind("runs")).toBe(true);
   expect(isReadChangeKind("routines")).toBe(true);

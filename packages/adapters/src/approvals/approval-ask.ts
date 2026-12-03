@@ -15,7 +15,7 @@ import {
   SITE_SENDING_TOOLS,
   sanitizeMessagingLabel,
   sliceWellFormed,
-  toolRequiresExplicitApproval,
+  toolAllowsStandingApproval,
 } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
 import {
@@ -80,7 +80,7 @@ export function buildApprovalAskBlock(
   secrets: string[],
   options?: ApprovalCardOptions,
 ): MessageBlock {
-  const onceOnly = toolRequiresExplicitApproval(toolName) || Boolean(options?.onceOnly);
+  const onceOnly = !toolAllowsStandingApproval(toolName) || Boolean(options?.onceOnly);
   const draft = options?.allowOutgoingDraft
     ? outgoingDraftForApproval(options, args, secrets)
     : undefined;
@@ -390,13 +390,19 @@ function formatApprovalDetail(
     // An unnamed entry keeps its "…" heading, so the card shows the action is unknown.
     const single = entries.length === 1 && entries[0]?.runs === 1 && entries[0].name !== "…";
     // Every action and its destinations first, then each action's long text.
+    const groups: string[] = [];
     const later: string[] = [];
     for (const { name, args: entryArgs, runs } of entries) {
       const { first, last } = shown(entryArgs);
-      lines.push(...(single ? [] : [runs > 1 ? `${name} ×${runs}` : name]), ...first);
-      later.push(...last.map((line) => (single ? line : `${name} ${line}`)));
+      if (single) {
+        lines.push(...first, ...last);
+        continue;
+      }
+      const heading = runs > 1 ? `${name} ×${runs}` : name;
+      groups.push([heading, ...first].join("\n"));
+      if (last.length) later.push([heading, ...last].join("\n"));
     }
-    lines.push(...later);
+    if (groups.length) lines.push([...groups, ...later].join("\n\n"));
   } else {
     const { first, last } = shown(args);
     lines.push(...first, ...last);

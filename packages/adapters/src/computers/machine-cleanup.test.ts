@@ -77,6 +77,29 @@ describe("the cleanup of a machine no computer points at", () => {
     expect(queue.failureCounts()).toEqual([]);
   });
 
+  it("runs the backup job even when the retries end on a 1s fake-clock step", async () => {
+    // Default backoffs (250, 500, 1000ms) with these draws wait 250 + 250 + 500 = 1000ms.
+    const random = vi
+      .spyOn(Math, "random")
+      .mockReturnValueOnce(0)
+      .mockReturnValueOnce(0.999999)
+      .mockReturnValueOnce(0.999999);
+    try {
+      const { queue, records, machines, deleteMachine } = queued([]);
+      await settleMachineCleanup(() =>
+        deleteUnreferencedMachine(records, machine, () =>
+          Promise.reject(new Error("connection reset")),
+        ),
+      );
+      await queue.awaitIdle();
+
+      expect(deleteMachine).toHaveBeenCalledWith(machine, expect.any(AbortSignal));
+      expect(machines.size).toBe(0);
+    } finally {
+      random.mockRestore();
+    }
+  });
+
   it("removes the job when the machine is deleted where it was created", async () => {
     const { queue, records, deleteMachine } = queued([]);
 

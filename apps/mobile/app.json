@@ -126,6 +126,7 @@
       "ru": "./locales/ru.json",
       "th": "./locales/th.json",
       "tr": "./locales/tr.json",
+      "vi": "./locales/vi.json",
       "zh-Hans": "./locales/zh-Hans.json",
       "zh-Hant": "./locales/zh-Hant.json"
     },

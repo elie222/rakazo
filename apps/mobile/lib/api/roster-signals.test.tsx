@@ -4,6 +4,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { queryClient } from "../query/query";
 import { useLiveStream, useRosterSignals, useSpaceChanges } from "./roster-signals";
 
 const streams = vi.hoisted(
@@ -20,7 +21,10 @@ const watch = vi.hoisted(() => ({ invalidateWatchChat: vi.fn() }));
 vi.mock("../notifications/watch-chat", () => watch);
 const computerUpdates = vi.hoisted(() => ({ signalled: vi.fn() }));
 vi.mock("../computers/computer-updates", () => ({ computerUpdates }));
-const organizations = vi.hoisted(() => ({ refreshOrganizationReads: vi.fn() }));
+const organizations = vi.hoisted(() => ({
+  refreshOrganizationReads: vi.fn(),
+  refreshOrganizationUnread: vi.fn(),
+}));
 vi.mock("../spaces/organizations", () => organizations);
 const spaceSelection = vi.hoisted(() => new Set<() => void>());
 vi.mock("./api", () => ({
@@ -170,6 +174,16 @@ describe("useRosterSignals", () => {
     expect(organizations.refreshOrganizationReads).toHaveBeenCalledOnce();
   });
 
+  it("re-reads the vault and its provider logins on a vault signal", async () => {
+    const reads = ["vault/list", "credentialProviders/status", "credentialProviders/logins"];
+    for (const proc of reads) queryClient.setQueryData(["scope", proc, {}], []);
+    await act(async () => root.render(<Stream />));
+    await act(async () => streams[0]!.change("vault"));
+    for (const proc of reads)
+      expect(queryClient.getQueryState(["scope", proc, {}])?.isInvalidated, proc).toBe(true);
+    queryClient.clear();
+  });
+
   it("holds the stream and reads on each change of its own kind", async () => {
     const runs = vi.fn();
     const routines = vi.fn();
@@ -260,6 +274,84 @@ describe("useRosterSignals", () => {
     });
     expect(streams).toHaveLength(2);
     expect(sessionChanges.size).toBe(1);
+  });
+
+  it.each([
+    ["session", sessionChanges],
+    ["Space", spaceSelection],
+  ] as const)("reopens during backoff when the %s changes", async (_kind, changes) => {
+    const read = vi.fn();
+    await act(async () => root.render(<Changes kind="runs" onChange={read} />));
+    const offline = new TypeError("Network request failed");
+    await act(async () => streams[0]!.fail(offline));
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    await act(async () => streams[1]!.fail(offline));
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(streams).toHaveLength(2);
+
+    await act(async () => {
+      for (const listener of changes) listener();
+    });
+    expect(streams).toHaveLength(3);
+    await act(async () => streams[2]!.change("runs"));
+    expect(read).toHaveBeenCalledOnce();
+
+    // The replacement starts its own backoff, and the previous timer never opens a second stream.
+    await act(async () => streams[2]!.fail(offline));
+    await act(() => vi.advanceTimersByTimeAsync(999));
+    expect(streams).toHaveLength(3);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(streams).toHaveLength(4);
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(streams).toHaveLength(4);
+  });
+
+  it("keeps the server's Retry-After when the session changes during the wait", async () => {
+    await act(async () => root.render(<Stream />));
+    const busy = Object.assign(new Error("Service unavailable"), {
+      status: 503,
+      retryAfterMs: 5_000,
+    });
+    await act(async () => streams[0]!.fail(busy));
+    await act(async () => {
+      for (const listener of sessionChanges) listener();
+    });
+    await act(() => vi.advanceTimersByTimeAsync(4_999));
+    expect(streams).toHaveLength(1);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(streams).toHaveLength(2);
+  });
+
+  it("honors a Retry-After received in the same turn as a Space switch", async () => {
+    await act(async () => root.render(<Stream />));
+    await act(async () => {
+      streams[0]!.fail(
+        Object.assign(new Error("Service unavailable"), { status: 503, retryAfterMs: 5_000 }),
+      );
+      for (const listener of spaceSelection) listener();
+    });
+    expect(streams).toHaveLength(1);
+    await act(() => vi.advanceTimersByTimeAsync(4_999));
+    expect(streams).toHaveLength(1);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(streams).toHaveLength(2);
+  });
+
+  it("releases a pending server wait when the last foreground holder leaves", async () => {
+    await act(async () => root.render(<Stream />));
+    await act(async () => {
+      streams[0]!.fail(
+        Object.assign(new Error("Service unavailable"), { status: 503, retryAfterMs: 5_000 }),
+      );
+      for (const listener of spaceSelection) listener();
+    });
+    await act(async () => appState.set("background"));
+    expect(sessionChanges.size).toBe(0);
+    expect(spaceSelection.size).toBe(0);
+    await act(async () => appState.set("active"));
+    expect(streams).toHaveLength(2);
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(streams).toHaveLength(2);
   });
 
   it("stays closed while disabled", async () => {

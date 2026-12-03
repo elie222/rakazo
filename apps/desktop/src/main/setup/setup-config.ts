@@ -30,6 +30,32 @@ export function managedLocalOpenUrl(requestedUrl: string, localWebUrl: string): 
 }
 
 /**
+ * A loopback spelling of the managed origin: the same scheme and effective port on a loopback
+ * host, while the managed origin is loopback too. It is only a candidate. Another server can
+ * listen on another loopback address, so the stack itself must confirm that it answers there.
+ * The managed origin is not its own alias; `managedLocalOpenUrl` matches that exactly.
+ */
+export function isLoopbackAliasOfManagedStack(requestedUrl: string, localWebUrl: string): boolean {
+  const managed = normalizeServerUrl(localWebUrl);
+  const requested = normalizeServerUrl(requestedUrl);
+  if (managed === null || requested === null || requested === managed) return false;
+  const managedUrl = new URL(managed);
+  const targetUrl = new URL(requested);
+  return (
+    targetUrl.protocol === managedUrl.protocol &&
+    effectivePort(targetUrl) === effectivePort(managedUrl) &&
+    isLoopbackHost(targetUrl.hostname) &&
+    isLoopbackHost(managedUrl.hostname)
+  );
+}
+
+/** Explicit port, or the scheme's default when the URL omits one. */
+function effectivePort(url: URL): string {
+  if (url.port !== "") return url.port;
+  return url.protocol === "https:" ? "443" : "80";
+}
+
+/**
  * The private managed-stack token may travel over HTTPS anywhere, or over HTTP
  * only to loopback. Private-network and .local HTTP stay cleartext on a LAN, so
  * they must not receive the token.
@@ -85,8 +111,50 @@ export function parseStoredSetup(raw: string): DesktopSetup | null {
   }
 }
 
-export function serializeSetup(setup: DesktopSetup): string {
-  return `${JSON.stringify(setup, null, 2)}\n`;
+/** How many servers besides the current one the app menu offers to switch back to. */
+export const MAX_SAVED_SERVERS = 5;
+
+/**
+ * The servers used before the current one, most recent first. A file written before the list
+ * existed has none; an entry that is not a usable setup is dropped.
+ */
+export function parseStoredServers(raw: string): DesktopSetup[] {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  const current = parseSetupInput(value);
+  const listed = (value as { servers?: unknown } | null)?.servers;
+  if (current === null || !Array.isArray(listed)) return [];
+  const servers = listed
+    .map(parseSetupInput)
+    .filter((server): server is DesktopSetup => server !== null);
+  return serversAfterSwitch(null, servers, current);
+}
+
+/**
+ * The list after switching from `left` to `entered`: the server left goes first. This computer is
+ * never listed: returning to it may need its stack started, which only setup does.
+ */
+export function serversAfterSwitch(
+  left: DesktopSetup | null,
+  servers: readonly DesktopSetup[],
+  entered: DesktopSetup,
+): DesktopSetup[] {
+  return [...(left === null ? [] : [left]), ...servers]
+    .filter(
+      (server, index, all) =>
+        server.mode === "existing" &&
+        server.serverUrl !== entered.serverUrl &&
+        all.findIndex((other) => other.serverUrl === server.serverUrl) === index,
+    )
+    .slice(0, MAX_SAVED_SERVERS);
+}
+
+export function serializeSetup(setup: DesktopSetup, servers: readonly DesktopSetup[] = []): string {
+  return `${JSON.stringify(servers.length > 0 ? { ...setup, servers } : setup, null, 2)}\n`;
 }
 
 /**

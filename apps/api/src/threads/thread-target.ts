@@ -451,6 +451,8 @@ async function assertImageRecipients(
     botId: string;
     runs: Array<ImageAdmissionRun & { id: string; userId: string }>;
     imageAdmission: Parameters<typeof assertThreadImageInput>[5];
+    /** The quote the send resolved, so image admission picks the run the text itself answers. */
+    replyToMessageId?: string;
   },
 ) {
   if (!attachmentBlocks.some((block) => block.kind === "image")) return;
@@ -465,6 +467,7 @@ async function assertImageRecipients(
       runId: run.id,
       answeredByUserId: actor.userId,
       answer: text ?? "",
+      ...(recipient.replyToMessageId ? { replyToMessageId: recipient.replyToMessageId } : {}),
     });
     if (eligible) answered.push(run);
   }
@@ -684,6 +687,7 @@ export async function sendThreadMessage(
             botId: target.botId,
             runs: activeRuns,
             imageAdmission: deps.imageAdmission,
+            replyToMessageId,
           });
         }
         const blocks = buildUserMessageBlocks(
@@ -907,10 +911,17 @@ export async function sendThreadMessage(
           updatedAt: true,
         },
       });
-      // A plain message while members wait on the user answers the latest question only; a card
-      // that waits for a click stays: typed text cannot answer it.
+      // A plain message while members wait on the sender answers the sender's latest question
+      // only; questions waiting on someone else stay on their cards, and so does a card that
+      // waits for a click, which typed text cannot answer.
       const asking = namesNobody
-        ? latestWaitingRun(await runsWaitingOnText(tx, target.threadId, activeRuns))
+        ? latestWaitingRun(
+            await runsWaitingOnText(
+              tx,
+              target.threadId,
+              activeRuns.filter((run) => run.userId === actor.userId),
+            ),
+          )
         : undefined;
       if (asking) {
         targetBotIds = [asking.botId];
@@ -923,6 +934,7 @@ export async function sendThreadMessage(
             botId,
             runs: activeRuns.filter((run) => run.botId === botId),
             imageAdmission: deps.imageAdmission,
+            replyToMessageId,
           });
         }
       }

@@ -29,7 +29,7 @@ component PrimaryButton
   view
     button press=press disabled=(not enabled) appearance="none" min-height="control.xl" border-radius="radius.card"
       background-color="primary" color="primary-foreground" display="flex" align-items="center"
-      justify-content="center" opacity=(enabled ? 1 : 0.4) testId=testId
+      justify-content="center" opacity=(enabled ? 1 : 0.5) testId=testId
       text label font-weight=600
 
 // A quiet full-width outlined button, for the alternative beside a primary action.
@@ -42,7 +42,7 @@ component SecondaryButton
   view
     button press=press disabled=(not enabled) appearance="none" min-height="control.xl" border-radius="radius.card"
       background-color="transparent" border="1px solid border" color="foreground" display="flex" align-items="center"
-      justify-content="center" opacity=(enabled ? 1 : 0.4) testId=testId
+      justify-content="center" opacity=(enabled ? 1 : 0.5) testId=testId
       :hover
         background-color = "accent"
       text label font-weight=500
@@ -83,3 +83,17 @@ component SmallButton
       :hover
         background-color = "accent"
       text label font=font font-weight=500
+
+// A bare text button, for a link between forms ("Sign up", "Forgot password?").
+component TextButton
+  props
+    label: string
+    enabled: bool
+    press: action
+    testId: string
+  view
+    button press=press disabled=(not enabled) appearance="none" background-color="transparent" color="foreground"
+      padding=0 min-height="control.touch" opacity=(enabled ? 1 : 0.5) testId=testId
+      :hover
+        opacity = 0.7
+      text label font="-exact-subheadline" font-weight=600

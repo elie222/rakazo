@@ -1,0 +1,284 @@
+// Account: the name, how the account signs in (password, passkeys), the sites chat links open
+// without asking, signing out and deleting the account.
+use Session, Reply from "../shapes.contract"
+use Account, Security, Passkeys, Passkey, TrustedSites from "./shapes.contract"
+use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsInput, SettingsButton, SettingsError, ActionRow from "../ui/settings.contract"
+use TextField from "../ui/fields.contract"
+use IconButton from "../ui/buttons.contract"
+
+fn replyError(r: option<Reply>): string = match r { case some(x) => x.error, case none => "" }
+
+component AccountPane
+  props
+    inset: number
+    session: Session
+    signOut: action
+    // The account is gone and this device signed out.
+    deleted: action
+  state draft = ""
+  state editing = false
+  state securityReads = 0
+  resource account = account() as shape Account else empty()
+  resource security = accountSecurity() with securityReads as shape Security else empty()
+  resource passkeys = passkeys() as shape Passkeys else empty()
+  resource trusted = trustedSites() as shape TrustedSites else empty()
+  mutation renamed as shape Reply refreshes account then afterRename
+  // What sign-in read stands in until the account answers.
+  derive known = account.email == "" ? Account(name=session.name, email=session.email) : account
+  derive name = editing ? draft : known.name
+  derive changed = editing and draft.trim() != "" and draft.trim() != known.name
+  derive renameError = replyError(renamed)
+  action rereadSecurity
+    securityReads = securityReads + 1
+  action edit(v: string)
+    draft = v
+    editing = true
+  action save
+    if changed and not pending(renamed)
+      send renamed = renameAccount(draft.trim())
+  action afterRename
+    if renameError == ""
+      editing = false
+  action askSignOut
+    showModal("sign-out")
+  action passkeysChanged
+    refresh passkeys
+  action sitesChanged
+    refresh trusted
+  view
+    SettingsPage(inset=inset, testId="account-pane")
+      SettingsSection(title="")
+        SettingsRow(label="Name", first=true)
+          SettingsInput(value=name, label="Name", limit=80, edit=edit, submit=save, testId="account-name")
+          SettingsButton(label=(pending(renamed) ? "Saving…" : "Save"), kind="primary",
+            enabled=(changed and not pending(renamed)), press=save, testId="account-save")
+        SettingsRow(label="Email", first=false)
+          SettingsValue(value=known.email, testId="account-email")
+      if renameError != "" and not pending(renamed)
+        SettingsError(message=renameError, testId="account-error")
+      if security.password
+        ChangePassword()
+      if passkeys.items.length > 0
+        PasskeyList(items=passkeys.items, changed=passkeysChanged)
+      if trusted.sites.length > 0
+        TrustedSiteList(sites=trusted.sites, changed=sitesChanged)
+      SettingsSection(title="")
+        link href="/shared-pages" display="flex" align-items="center" gap=12 min-height="row.default"
+          padding="8px 16px" color="foreground" text-decoration="none" testId="account-shared-pages"
+          text "Pages shared with you" flex=1
+          image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
+      row
+        SettingsButton(label="Sign out", kind="secondary", enabled=true, press=askSignOut, testId="sign-out")
+      if security.deleteWith != ""
+        DeleteAccount(deleteWith=security.deleteWith, deleted=deleted, refused=rereadSecurity)
+    dialog id="sign-out" role="alertdialog" aria-label="Sign out of Rakazo?"
+      text known.email
+      button press=signOut destructive=true commandfor="sign-out" command="close" testId="sign-out-confirm"
+        text "Sign out"
+      button commandfor="sign-out" command="close"
+        text "Cancel"
+
+component ChangePassword
+  state open = false
+  state current = ""
+  state next = ""
+  state confirmation = ""
+  mutation changed as shape Reply then afterChange
+  derive problem = pending(changed) ? "" : replyError(changed)
+  derive ready = current != "" and next != "" and confirmation != "" and not pending(changed)
+  action show
+    open = true
+  action hide
+    open = false
+    current = ""
+    next = ""
+    confirmation = ""
+  action editCurrent(v: string)
+    current = v
+  action editNext(v: string)
+    next = v
+  action editConfirmation(v: string)
+    confirmation = v
+  action save
+    if ready
+      send changed = changePassword(current, next, confirmation)
+  action afterChange
+    if replyError(changed) == ""
+      hide()
+  view
+    column gap=8
+      SettingsSection(title="")
+        SettingsRow(label="Password", first=true)
+          if not open
+            SettingsButton(label="Change password", kind="secondary", enabled=true, press=show,
+              testId="password-change")
+        if open
+          column padding="0 16px 16px" gap=8
+            TextField(value=current, label="Current password", placeholder="Current password", kind="password",
+              align="start", limit=128, focus=true, disabled=false, edit=editCurrent, submit=save,
+              testId="password-current")
+            TextField(value=next, label="New password", placeholder="New password", kind="password", align="start",
+              limit=128, focus=false, disabled=false, edit=editNext, submit=save, testId="password-new")
+            TextField(value=confirmation, label="Confirm password", placeholder="Confirm password", kind="password",
+              align="start", limit=128, focus=false, disabled=false, edit=editConfirmation, submit=save,
+              testId="password-confirm")
+            row gap=8
+              SettingsButton(label=(pending(changed) ? "Changing…" : "Save"), kind="primary", enabled=ready,
+                press=save, testId="password-save")
+              SettingsButton(label="Cancel", kind="secondary", enabled=(not pending(changed)), press=hide,
+                testId="password-cancel")
+      if open and problem != ""
+        SettingsError(message=problem, testId="password-error")
+
+// The account's passkeys, shown once it has one: renamed or deleted here, added on the web or a phone.
+component PasskeyList
+  props
+    items: Passkey[]
+    changed: action
+  state aimed = ""
+  state aimedName = ""
+  state draft = ""
+  mutation edited as shape Reply then afterEdit
+  derive problem = pending(edited) ? "" : replyError(edited)
+  action afterEdit
+    changed()
+  action askRename(p: Passkey)
+    aimed = p.id
+    aimedName = p.name
+    draft = p.name
+    showModal("passkey-rename")
+  action askDelete(p: Passkey)
+    aimed = p.id
+    aimedName = p.name
+    showModal("passkey-delete")
+  action editDraft(v: string)
+    draft = v
+  action rename
+    if draft.trim() != "" and not pending(edited)
+      send edited = renamePasskey(aimed, draft.trim())
+  action remove
+    if not pending(edited)
+      send edited = deletePasskey(aimed)
+  view
+    column gap=8
+      SettingsSection(title="Passkeys")
+        for p, i in items key=p.id
+          column
+            if i > 0
+              box height=1 background-color="border"
+            row min-height="row.default" padding="8px 8px 8px 16px" gap=8 align-items="center" box-sizing="border-box"
+              testId=`passkey-${p.id}`
+              column flex=1 min-width=0 gap=1
+                text p.name line-clamp=1
+                if p.created != ""
+                  text p.created font="-exact-footnote" color="muted-foreground"
+              IconButton(symbol="symbol:pencil", label=`Rename ${p.name}`, fill="transparent", press=askRename(p),
+                testId=`passkey-rename-${p.id}`)
+              IconButton(symbol="symbol:delete", label=`Delete ${p.name}`, fill="transparent", press=askDelete(p),
+                testId=`passkey-delete-${p.id}`)
+      if problem != ""
+        SettingsError(message=problem, testId="passkey-error")
+    dialog id="passkey-rename" role="alertdialog" aria-label="Rename passkey"
+      text aimedName
+      input value=draft input=editDraft placeholder="Name" aria-label="Name" maxlength=60 testId="passkey-name"
+      button press=rename disabled=(draft.trim() == "") commandfor="passkey-rename" command="close"
+        testId="passkey-rename-save"
+        text "Save"
+      button commandfor="passkey-rename" command="close"
+        text "Cancel"
+    dialog id="passkey-delete" role="alertdialog" aria-label=`Delete ${aimedName}?`
+      text "You can no longer sign in with it."
+      button press=remove destructive=true commandfor="passkey-delete" command="close" testId="passkey-delete-confirm"
+        text "Delete"
+      button commandfor="passkey-delete" command="close"
+        text "Cancel"
+
+// Sites the person chose to open from chat links without asking; shown once there is one.
+component TrustedSiteList
+  props
+    sites: string[]
+    changed: action
+  mutation removed as shape Reply then afterRemove
+  derive problem = pending(removed) ? "" : replyError(removed)
+  action afterRemove
+    changed()
+  action remove(site: string)
+    if not pending(removed)
+      send removed = removeTrustedSite(site)
+  view
+    column gap=8
+      SettingsSection(title="Trusted sites")
+        for s, i in sites key=s
+          column
+            if i > 0
+              box height=1 background-color="border"
+            row min-height="row.default" padding="8px 16px" gap=12 align-items="center" box-sizing="border-box"
+              testId=`trusted-${s}`
+              text s flex=1 min-width=0 overflow-wrap="anywhere"
+              SettingsButton(label="Remove", kind="secondary", enabled=(not pending(removed)), press=remove(s),
+                testId=`trusted-remove-${s}`)
+      if problem != ""
+        SettingsError(message=problem, testId="trusted-error")
+
+// Deleting the account, confirmed with the password, a code sent by email, or a fresh sign-in.
+component DeleteAccount
+  props
+    deleteWith: string
+    deleted: action
+    // A refusal can mean the sign-in that confirmed it has expired.
+    refused: action
+  state open = false
+  state password = ""
+  state code = ""
+  // The request sent last, whose error is the one shown.
+  state lastSent = ""
+  mutation codeSent as shape Reply
+  mutation removed as shape Reply then afterDelete
+  derive sent = match codeSent { case some(r) => r.error == "", case none => false }
+  derive busy = pending(codeSent) or pending(removed)
+  derive problem = busy ? "" : lastSent == "code" ? replyError(codeSent) : replyError(removed)
+  derive ready = not busy and (deleteWith == "password" ? password != "" : deleteWith == "code" ? code.trim() != "" : true)
+  action toggle
+    open = not open
+  action editPassword(v: string)
+    password = v
+  action editCode(v: string)
+    code = v
+  action sendCode
+    if not busy
+      lastSent = "code"
+      send codeSent = requestDeletionCode()
+  action confirm
+    if ready
+      lastSent = "delete"
+      send removed = deleteAccount(password, code)
+  action afterDelete
+    if replyError(removed) == ""
+      deleted()
+    else
+      refused()
+  view
+    column gap=8
+      SettingsSection(title="")
+        ActionRow(label="Delete account", destructive=true, busy=false, first=true, press=toggle,
+          testId="delete-account")
+        if open
+          column padding="0 16px 16px" gap=12
+            text "This permanently deletes your account and data." testId="delete-account-warning"
+            if deleteWith == "password"
+              TextField(value=password, label="Current password", placeholder="Current password", kind="password",
+                align="start", limit=128, focus=true, disabled=false, edit=editPassword, submit=confirm,
+                testId="delete-password")
+            if deleteWith == "code"
+              row
+                SettingsButton(label=(sent ? "Send a new code" : "Send deletion code"), kind="secondary",
+                  enabled=(not busy), press=sendCode, testId="delete-send-code")
+              if sent
+                TextField(value=code, label="Deletion code", placeholder="Deletion code", kind="text", align="start",
+                  limit=64, focus=true, disabled=false, edit=editCode, submit=confirm, testId="delete-code")
+            if deleteWith != "code" or sent
+              row
+                SettingsButton(label=(pending(removed) ? "Deleting…" : "Delete account"), kind="destructive",
+                  enabled=ready, press=confirm, testId="delete-account-confirm")
+      if problem != ""
+        SettingsError(message=problem, testId="delete-account-error")

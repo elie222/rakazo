@@ -66,14 +66,26 @@ export type RawExec = (
 
 /** How long past its own timeout a command's transport waits before giving up on it. */
 const RAW_EXEC_TIMEOUT_GRACE_MS = 10_000;
+// A workspace tar can run far ahead of the reader. 8 MiB absorbs a burst and, per exec,
+// stays far under a 1536 MiB process limit when several execs are in flight. Resume at
+// half of that so the transport is not paused and resumed on every chunk.
+const STDOUT_HIGH_WATER_BYTES = 8 * 1024 * 1024;
+const STDOUT_LOW_WATER_BYTES = STDOUT_HIGH_WATER_BYTES / 2;
 
 /**
  * The events of one raw exec, in the order its transport produced them. Cancellation ends it
  * with exit 130 and the timeout with 124, each after a line on stderr; `onStop` tears the
- * transport down first. The transport calls `close` when the exec is done with.
+ * transport down first. Queued stdout pauses the transport at 8 MiB (`onPressure(true)`) and
+ * resumes it once the reader has taken the queue down to 4 MiB. Stderr, exit and the stop
+ * messages are never refused. `stop` and `close` drop whatever stdout is still queued and
+ * resume a paused transport. The transport calls `close` when the exec is done with.
  */
 export class RawExecChannel {
   private readonly queue: RawExecEvent[] = [];
+  private stdoutBytes = 0;
+  private pressurePaused = false;
+  /** Set once the exec is stopping, so a resumed source cannot refill the queue. */
+  private suppressStdout = false;
   private wake: (() => void) | undefined;
   private ended = false;
   private settle!: () => void;
@@ -90,6 +102,7 @@ export class RawExecChannel {
     private readonly signal: AbortSignal,
     timeoutMs: number,
     private readonly onStop: () => void = () => {},
+    private readonly onPressure: (paused: boolean) => void = () => {},
   ) {
     this.timer = setTimeout(
       () => this.stop(124, `command timed out after ${timeoutMs} ms\n`),
@@ -103,9 +116,20 @@ export class RawExecChannel {
     return this.ended;
   }
 
+  /** Stdout bytes sitting in this exec's queue. Zero after `stop` or `close`. */
+  get queuedStdoutBytes(): number {
+    return this.stdoutBytes;
+  }
+
+  /** True while queued stdout is at or over 8 MiB and the transport has been asked to wait. */
+  get stdoutPaused(): boolean {
+    return this.pressurePaused;
+  }
+
   push(event: RawExecEvent): void {
-    if (this.ended) return;
+    if (this.ended || (event.type === "stdout" && this.suppressStdout)) return;
     this.queue.push(event);
+    if (event.type === "stdout") this.noteStdout(event.data.byteLength);
     this.notify();
   }
 
@@ -123,6 +147,10 @@ export class RawExecChannel {
 
   /** Ends the exec with `code` after writing `message` to stderr. */
   stop(code: number, message: string): void {
+    if (!this.ended) {
+      this.suppressStdout = true;
+      this.dropQueue();
+    }
     this.onStop();
     this.push({ type: "stderr", data: Buffer.from(message) });
     this.finish(code);
@@ -130,21 +158,49 @@ export class RawExecChannel {
 
   /** Yields every event until the exec ends; check `failure` afterwards. */
   async *drain(): AsyncIterable<RawExecEvent> {
-    while (!this.ended || this.queue.length) {
-      if (!this.queue.length) {
+    while (!this.ended || this.queue.length > 0) {
+      const event = this.queue.shift();
+      if (!event) {
         await new Promise<void>((resolve) => {
           this.wake = resolve;
         });
+        continue;
       }
-      while (this.queue.length) yield this.queue.shift()!;
+      if (event.type === "stdout") {
+        this.stdoutBytes -= event.data.byteLength;
+        this.releaseIfDrained();
+      }
+      yield event;
     }
   }
 
   close(): void {
+    this.suppressStdout = true;
     this.ended = true;
+    this.dropQueue();
     clearTimeout(this.timer);
     this.signal.removeEventListener("abort", this.abort);
     this.notify();
+  }
+
+  private noteStdout(bytes: number): void {
+    this.stdoutBytes += bytes;
+    if (this.pressurePaused || this.stdoutBytes < STDOUT_HIGH_WATER_BYTES) return;
+    this.pressurePaused = true;
+    this.onPressure(true);
+  }
+
+  private releaseIfDrained(): void {
+    if (!this.pressurePaused || this.stdoutBytes > STDOUT_LOW_WATER_BYTES) return;
+    this.pressurePaused = false;
+    this.onPressure(false);
+  }
+
+  /** Forgets queued events and lets a paused transport proceed or unwind. */
+  private dropQueue(): void {
+    this.queue.length = 0;
+    this.stdoutBytes = 0;
+    this.releaseIfDrained();
   }
 
   private end() {

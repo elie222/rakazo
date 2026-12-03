@@ -45,9 +45,24 @@ for (const [role, icon] of Object.entries(iconRoles)) {
   if (!__iconData) throw new Error(`Name Lucide's ${icon.lucide} by its current name`);
   const { node } = __iconData;
   const d = node
-    .map(([tag, shape]) => {
-      if (tag !== "path") throw new Error(`Draw Lucide's ${icon.lucide} ${tag} as a path`);
-      return shape.d;
+    .map(([tag, shape], index) => {
+      // A path's first move is absolute even when lowercase, and the points after it stay
+      // relative, so joined after another path it must say both.
+      if (tag === "path")
+        return index === 0
+          ? shape.d
+          : shape.d.replace(/^m\s*(-?[\d.]+)[\s,]*(-?[\d.]+)/, "M$1 $2m0 0");
+      if (tag === "circle") {
+        const [cx, cy, r] = [shape.cx, shape.cy, shape.r].map(Number);
+        return `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`;
+      }
+      if (tag === "line") return `M${shape.x1} ${shape.y1}L${shape.x2} ${shape.y2}`;
+      if (tag === "rect") {
+        const [x, y, w, h] = [shape.x, shape.y, shape.width, shape.height].map(Number);
+        const r = Number(shape.rx ?? 0);
+        return `M${x + r} ${y}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${h - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${2 * r - w}a${r} ${r} 0 0 1 ${-r} ${-r}v${2 * r - h}a${r} ${r} 0 0 1 ${r} ${-r}z`;
+      }
+      throw new Error(`Draw Lucide's ${icon.lucide} ${tag} as a path`);
     })
     .join(" ");
   const name = `${role[0].toUpperCase()}${role.slice(1)}Icon`;
@@ -87,6 +102,19 @@ ${lengths("row", rowHeight).join("\n")}
 ${lengths("radius", radius).join("\n")}
 `,
 );
+// The manifest's launch-screen and web background is the page colour: light at the top level,
+// dark under `color_scheme_dark`. Only those two values are rewritten, so the file keeps its form.
+const manifestText = readFileSync(resolve(app, "app.json"), "utf8");
+const dark = manifestText.indexOf('"color_scheme_dark"');
+const background = /("background_color":\s*")#[0-9a-fA-F]{6}(")/;
+const lightPart = manifestText
+  .slice(0, dark)
+  .replace(background, `$1${lightTokens.background.toLowerCase()}$2`);
+const darkPart = manifestText
+  .slice(dark)
+  .replace(background, `$1${darkTokens.background.toLowerCase()}$2`);
+generate("app.json", lightPart + darkPart);
+
 if (stale.length) {
   console.error(
     `${stale.join(" and ")} differ from @rakazo/ui-tokens: run \`bun run tokens\` in apps/exact`,
