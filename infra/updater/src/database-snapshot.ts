@@ -124,6 +124,8 @@ export async function snapshotDatabase(
     await mkdir(directory, { recursive: true, mode: 0o700 });
     const dumped = await exec(["sh", "-c", DUMP_SCRIPT]);
     if (!dumped.ok) return dumped;
+    // A link left at this name would otherwise redirect the copy.
+    await rm(partial, { force: true });
     const copy = composeCopyArgv(target, `${DATABASE_SERVICE}:${CONTAINER_DUMP}`, partial);
     const copied = await run(copy.command, copy.args, options);
     if (!copied.ok) return copied;
@@ -135,8 +137,10 @@ export async function snapshotDatabase(
     const file = retry ? path.posix.join(directory, `${cycle}${RETRY_SUFFIX}.dump`) : first;
     // The marker is in place, whole, before the file it names: a crash between the two can never
     // leave a clean copy outside its cycle, where the next attempt's retention would delete it.
+    // `wx` never follows a link planted at this name: it fails rather than write through one.
     const marker = path.posix.join(directory, CYCLE_MARKER);
-    await writeFile(`${marker}${PARTIAL_FILE}`, `${cycle}\n`, { mode: 0o600 });
+    await rm(`${marker}${PARTIAL_FILE}`, { force: true });
+    await writeFile(`${marker}${PARTIAL_FILE}`, `${cycle}\n`, { mode: 0o600, flag: "wx" });
     await rename(`${marker}${PARTIAL_FILE}`, marker);
     await rename(partial, file);
     await prune(directory, config.databaseSnapshots, cycle);

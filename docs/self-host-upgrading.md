@@ -428,9 +428,10 @@ hand instead, delete `backups/pre-update/.in-progress` so the next update starts
 
 The dump is a `pg_dump` custom-format file of the Compose `postgres` service, with owners and
 privileges, written inside that container first and then copied out, so it needs free space for
-about two copies. Leave the setting at `0` when the database runs outside this Compose stack. It
-is a way back from one update, not a backup: it covers the database only, not the bot homes and
-files in the application data volume, and it never leaves the server, so keep the
+about two copies on the disk the live database uses: if that disk fills, Postgres stops too.
+Leave the setting at `0` when the database runs outside this Compose stack. It is a way back
+from one update, not a backup: it covers the database only, not the bot homes and files in the
+application data volume, and it never leaves the server, so keep the
 [scheduled backups](./self-host-backups.md) too. It holds everything in the database, account
 details included, unencrypted: protect the directory as you would a backup.
 
