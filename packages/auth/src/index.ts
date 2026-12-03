@@ -81,6 +81,7 @@ import { encryptStoredOAuthTokens, openIdToken, sealIdToken } from "./token-stor
 export { agentImportEmail } from "./agent-import-email.js";
 export type { VerifiedApiKey } from "./api-keys.js";
 export { API_KEY_PREFIX } from "./api-keys.js";
+export { checkBreachedPassword } from "./breached-password.js";
 export type { DirectoryAccountChange } from "./directory.js";
 export { createDirectory } from "./directory.js";
 export {
