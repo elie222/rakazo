@@ -436,8 +436,7 @@ export const areas = [
         web: ["panel:routines"],
         mobile: ["routines"],
         exact: ["src/panel/right-panel.contract", "route:botRoutines"],
-        status: "partial",
-        gap: "A running routine's row shows no Running state or Stop.",
+        status: "done",
       },
       {
         id: "routine-editor",
