@@ -186,6 +186,12 @@ dbTests("plan choice funnel", () => {
     provider.setStatus(customer, "past_due");
     await service.sync(customer);
     await service.sync(customer);
+    // The snapshot confirms payment, but its earlier paid invoices are temporarily unavailable.
+    Object.assign(provider, {
+      firstPaymentAt: async () => {
+        throw new Error("Invoice history unavailable");
+      },
+    });
     provider.pay(customer);
     await service.sync(customer);
     await service.sync(customer);
@@ -199,7 +205,7 @@ dbTests("plan choice funnel", () => {
     expect(events.slice(before).filter((event) => event.name !== "checkout_opened")).toEqual([
       { name: "subscription_started", ...terms, trial: true },
       { name: "trial_ended", ...terms, converted: false, outcome: "payment_failed" },
-      { name: "subscription_first_paid", ...terms },
+      { name: "subscription_first_paid", ...terms, paymentDateEstimated: true },
       { name: "payment_recovered", ...terms },
     ]);
   });
