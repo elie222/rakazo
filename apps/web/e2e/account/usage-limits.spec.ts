@@ -301,12 +301,11 @@ test("account menu shows the usage hint and Usage shows allowances and credits o
   await expect(settings.getByRole("cell", { name: /Claude Sonnet 4.5/ })).toContainText(
     "Anthropic",
   );
-  const unlisted = settings.getByRole("cell", { name: "Unlisted model", exact: true });
+  const unlisted = settings.getByRole("cell", { name: "opaque-legacy-id", exact: true });
   await expect(unlisted).toBeVisible();
   await expect(settings.getByRole("row").filter({ hasText: "Gemini 2.5 Flash Image" })).toHaveText(
     /Google: Gemini 2\.5 Flash ImageOpenRouter6—{3}\$0\.24/,
   );
-  await expect(settings).not.toContainText("opaque-legacy-id");
   await unlisted.scrollIntoViewIfNeeded();
   await captureScreenshot(page, testInfo, "usage-model-labels");
   const routineUsage = settings.getByRole("table").filter({

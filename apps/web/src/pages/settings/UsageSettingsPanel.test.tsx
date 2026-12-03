@@ -37,6 +37,14 @@ const catalog = vi.hoisted(() => ({
   entries: [] as { provider: string; id: string; label: string; providerName?: string }[] | Error,
   imageModels: [] as Array<{ provider: string; modelId: string; label: string }>,
 }));
+const connections = vi.hoisted(() => ({
+  list: [] as Array<{
+    provider: string;
+    label: string;
+    modelId?: string;
+    enabledModelIds?: string[];
+  }>,
+}));
 
 vi.mock("../../lib/query/query", async (importOriginal) => ({
   ...(await importOriginal<typeof QueryModule>()),
@@ -73,6 +81,12 @@ vi.mock("../../lib/query/query", async (importOriginal) => ({
             },
             video: { options: [], selected: null },
           }),
+        }),
+      },
+      credentials: {
+        queryOptions: () => ({
+          queryKey: ["models-credentials"],
+          queryFn: async () => connections.list,
         }),
       },
     },
@@ -138,11 +152,13 @@ async function renderPanel(
   entries: typeof catalog.entries = [],
   imageModels: typeof catalog.imageModels = [],
   usage = usageFor,
+  credentials: typeof connections.list = [],
 ) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   breakdown.fetch.mockReset();
   catalog.entries = entries;
   catalog.imageModels = imageModels;
+  connections.list = credentials;
   breakdown.fetch.mockImplementation(async (input: Input) => usage(input));
   const container = document.createElement("div");
   document.body.append(container);
@@ -246,25 +262,21 @@ it("shows every bot's usage first, then narrows it by bot, model and date range"
       [...panel.container.querySelectorAll("tbody tr")].map((row) =>
         [...row.querySelectorAll("td")].map((cell) => cell.textContent),
       ),
-    ).toEqual([["2. Unlisted model", "3", "399", "250", "1", "$0.04"]]);
+    ).toEqual([["m1", "3", "399", "250", "1", "$0.04"]]);
 
     await panel.choose("Bot", "Alpha");
     expect(breakdown.fetch).toHaveBeenLastCalledWith({ range: "30d", botId: "bot-a" });
     expect(panel.totals()).toEqual(["2", "400", "$0.04"]);
 
     // The model list keeps every model, and a provider id with a colon survives the round trip.
-    await panel.choose("Model", "2. Unlisted model");
+    await panel.choose("Model", "m1");
     expect(breakdown.fetch).toHaveBeenLastCalledWith({
       range: "30d",
       botId: "bot-a",
       provider: "p:1",
       model: "m1",
     });
-    expect(await panel.options("Model")).toEqual([
-      "All models",
-      "2. Unlisted model",
-      "1. Unlisted model",
-    ]);
+    expect(await panel.options("Model")).toEqual(["All models", "m1", "m2"]);
 
     await panel.pick("7 days");
     expect(breakdown.fetch).toHaveBeenLastCalledWith({
@@ -354,11 +366,11 @@ it("says the request failed instead of showing zero spend", async () => {
   const panel = await renderPanel();
   try {
     await panel.choose("Bot", "Alpha");
-    await panel.choose("Model", "2. Unlisted model");
+    await panel.choose("Model", "m1");
     breakdown.fetch.mockRejectedValue(new Error("offline"));
     await panel.pick("Today");
     expect(panel.chosen("Bot")).toBe("Alpha");
-    expect(panel.chosen("Model")).toBe("2. Unlisted model");
+    expect(panel.chosen("Model")).toBe("m1");
     expect(panel.totals()).toEqual(["—", "—", "—"]);
     expect(panel.container.textContent).toContain("Could not load usage.");
     expect(panel.container.textContent).not.toContain("No usage for this selection.");
@@ -381,9 +393,9 @@ it("tells apart a model name that two providers share", async () => {
     await panel.pick("7 days");
     expect(await panel.options("Model")).toEqual([
       "All models",
-      "1. Unlisted model",
-      "3. Unlisted model",
-      "2. Unlisted model",
+      "1. shared",
+      "3. shared",
+      "2. solo",
     ]);
   } finally {
     await panel.unmount();
@@ -450,21 +462,21 @@ it("names models and providers by their labels, and hides identifiers when none 
       [...panel.container.querySelectorAll("tbody tr")].map(
         (row) => row.querySelector("td")?.textContent,
       ),
-    ).toEqual(["5. GPT-6 LunaChatGPT", "4. Unlisted model"]);
+    ).toEqual(["5. GPT-6 LunaChatGPT", "4. my-model"]);
     expect(await panel.options("Model")).toEqual([
       "All models",
       "5. GPT-6 Luna",
       "1. Shared Model (Alpha AI)",
       "2. Shared Model (Alpha AI)",
       "3. Shared Model (Beta AI)",
-      "4. Unlisted model",
+      "4. my-model",
     ]);
   } finally {
     await panel.unmount();
   }
 });
 
-it("distinguishes a failed catalog read from an unlisted model", async () => {
+it("distinguishes a failed catalog read from an unknown model", async () => {
   const panel = await renderPanel(new Error("catalog offline"));
   try {
     expect(panel.container.textContent).toContain("Model name unavailable");
@@ -513,7 +525,7 @@ it("uses stable matching references for table rows and colliding final filter la
   }
 });
 
-it("keeps a known provider name when the recorded model is no longer listed", async () => {
+it("keeps a known provider name and shows the recorded model id when it is no longer listed", async () => {
   const panel = await renderPanel([
     { provider: "alpha", id: "current", label: "Current model", providerName: "Alpha AI" },
   ]);
@@ -525,10 +537,10 @@ it("keeps a known provider name when the recorded model is no longer listed", as
     }));
     await panel.pick("7 days");
     expect(panel.container.querySelector("tbody tr td")?.textContent).toBe(
-      "Unlisted modelAlpha AI",
+      "retired-opaque-idAlpha AI",
     );
-    expect(panel.container.textContent).not.toContain("retired-opaque-id");
-    expect(await panel.options("Model")).toEqual(["All models", "Unlisted model"]);
+    expect(panel.container.textContent).toContain("retired-opaque-id");
+    expect(await panel.options("Model")).toEqual(["All models", "retired-opaque-id"]);
   } finally {
     await panel.unmount();
   }
@@ -549,7 +561,7 @@ it("names an image model from the member's media models", async () => {
   }
 });
 
-it("keeps cached catalog names and unlisted labels after a failed refresh", async () => {
+it("keeps cached catalog names and raw model ids after a failed refresh", async () => {
   const panel = await renderPanel([
     { provider: "p:1", id: "m1", label: "Known model", providerName: "Known provider" },
   ]);
@@ -568,9 +580,51 @@ it("keeps cached catalog names and unlisted labels after a failed refresh", asyn
       [...panel.container.querySelectorAll("tbody tr")].map(
         (row) => row.querySelector("td")?.textContent,
       ),
-    ).toEqual(["Known modelKnown provider", "Unlisted model"]);
-    expect(await panel.options("Model")).toEqual(["All models", "Known model", "Unlisted model"]);
+    ).toEqual(["Known modelKnown provider", "m2"]);
+    expect(await panel.options("Model")).toEqual(["All models", "Known model", "m2"]);
     expect(panel.container.textContent).not.toContain("Model name unavailable");
+  } finally {
+    await panel.unmount();
+  }
+});
+
+it("names a compatible endpoint's model by the connection the member renamed", async () => {
+  const panel = await renderPanel(
+    [
+      {
+        provider: "openai-compatible",
+        id: "catalog-model",
+        label: "Catalog model",
+        providerName: "OpenAI-compatible",
+      },
+    ],
+    [],
+    (input) => ({
+      ...usageFor(input),
+      modelOptions: [{ provider: "openai-compatible", model: "compatible-model" }],
+      models: [
+        {
+          provider: "openai-compatible",
+          model: "compatible-model",
+          ...point(2, 200, 0.01),
+          cachedTokens: 0,
+        },
+      ],
+    }),
+    [
+      {
+        provider: "openai-compatible",
+        label: "Home gateway",
+        enabledModelIds: ["compatible-model"],
+      },
+    ],
+  );
+  try {
+    expect(
+      [...panel.container.querySelectorAll("tbody tr")].map(
+        (row) => row.querySelector("td")?.textContent,
+      ),
+    ).toEqual(["compatible-modelOpenAI-compatible (Home gateway)"]);
   } finally {
     await panel.unmount();
   }
