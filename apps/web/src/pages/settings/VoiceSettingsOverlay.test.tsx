@@ -51,10 +51,13 @@ vi.mock("@lingui/react/macro", () => {
       (value === 1 ? one : other).replace("#", String(value)),
   };
 });
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("@rakazo/ui-web", async (importOriginal) => {
-  const { Disclosure, OptionSelect, Switch, useCopyText } = await importOriginal<typeof UiWeb>();
+  const { Disclosure, Label, OptionSelect, Switch, useCopyText } =
+    await importOriginal<typeof UiWeb>();
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
+    toast,
     Spinner: (props: ComponentProps<"svg">) => <svg role="status" {...props} />,
     Button: ({
       variant: _variant,
@@ -73,6 +76,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
     Input: (props: ComponentProps<"input">) => <input {...props} />,
     OptionSelect,
     Switch,
+    Label,
     useCopyText,
   };
 });

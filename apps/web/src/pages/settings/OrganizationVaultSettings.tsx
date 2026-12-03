@@ -7,14 +7,18 @@ import {
   FieldLabel,
   Input,
   SectionHeading,
+  Spinner,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
+import { Notice } from "../../components/Notice";
+import { SettingsGroup } from "../../components/settings/SettingsRows";
 import { passwordManagerIgnore } from "../../components/vault/password-manager-ignore";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 
 export function OrganizationVaultSettings({ onBack }: { onBack: () => void }) {
+  const { t } = useLingui();
   const options = useSpaceQueries().organizations.vault.settings.queryOptions();
   const settings = useQuery({ ...options, refetchOnWindowFocus: true });
   const [adding, setAdding] = useState(false);
@@ -27,6 +31,7 @@ export function OrganizationVaultSettings({ onBack }: { onBack: () => void }) {
       setAdding(false);
       setSelected(login.id);
     },
+    failed: t`Something went wrong. Try again.`,
   });
   const id = useId();
 
@@ -35,39 +40,39 @@ export function OrganizationVaultSettings({ onBack }: { onBack: () => void }) {
       <Button variant="ghost" onClick={onBack}>
         <Trans>Back</Trans>
       </Button>
-      <SectionHeading>
+      <SectionHeading variant="heading">
         <Trans>Shared logins</Trans>
       </SectionHeading>
-      {settings.isError && <p role="alert">{errorText(settings.error)}</p>}
-      {settings.isPending && (
-        <p role="status">
-          <Trans>Loading…</Trans>
-        </p>
-      )}
-      {settings.data?.logins.map((login) => (
-        <div key={login.id} className="rounded-lg border p-3">
-          <button
-            type="button"
-            className="flex w-full items-center justify-between gap-4 text-start"
-            aria-expanded={selected === login.id}
-            onClick={() => setSelected(selected === login.id ? null : login.id)}
-          >
-            <span>{login.name}</span>
-            <span className="text-body-sm text-muted-foreground">
-              {login.hasSession ? <Trans>Session saved</Trans> : <Trans>No session</Trans>}
-            </span>
-          </button>
-          {selected === login.id && (
-            <LoginActions
-              key={JSON.stringify(login.botIds)}
-              login={login}
-              agents={settings.data.agents}
-              signInAvailable={settings.data.signInAvailable}
-              stale={options.queryKey}
-            />
-          )}
-        </div>
-      ))}
+      {settings.isError && <Notice tone="error">{errorText(settings.error)}</Notice>}
+      {settings.isPending && <Spinner aria-label={t`Loading…`} />}
+      {settings.data?.logins.length ? (
+        <SettingsGroup as="ul">
+          {settings.data.logins.map((login) => (
+            <li key={login.id} className="px-4 py-3">
+              <button
+                type="button"
+                className="flex w-full items-center justify-between gap-4 text-start"
+                aria-expanded={selected === login.id}
+                onClick={() => setSelected(selected === login.id ? null : login.id)}
+              >
+                <span>{login.name}</span>
+                <span className="text-body-sm text-muted-foreground">
+                  {login.hasSession ? <Trans>Session saved</Trans> : <Trans>No session</Trans>}
+                </span>
+              </button>
+              {selected === login.id && (
+                <LoginActions
+                  key={JSON.stringify(login.botIds)}
+                  login={login}
+                  agents={settings.data.agents}
+                  signInAvailable={settings.data.signInAvailable}
+                  stale={options.queryKey}
+                />
+              )}
+            </li>
+          ))}
+        </SettingsGroup>
+      ) : null}
       {adding ? (
         <form
           onSubmit={(event) => {
@@ -89,7 +94,6 @@ export function OrganizationVaultSettings({ onBack }: { onBack: () => void }) {
               </FieldLabel>
               <Input id={`${id}-site`} name="origin" type="url" maxLength={2048} required />
             </Field>
-            {create.error && <p role="alert">{errorText(create.error)}</p>}
             <div className="flex gap-2">
               <Button type="submit" disabled={create.pending}>
                 <Trans>Add login</Trans>
@@ -102,7 +106,7 @@ export function OrganizationVaultSettings({ onBack }: { onBack: () => void }) {
         </form>
       ) : settings.data?.signInAvailable ? (
         <Button
-          variant="outline"
+          variant="secondary"
           onClick={() => {
             create.reset();
             setAdding(true);
@@ -164,6 +168,7 @@ function LoginActions({
     },
     stale: [stale],
     onSaved: () => setEditing(null),
+    failed: t`Something went wrong. Try again.`,
   });
   const fields = [
     { name: "url", label: t`Sign-in page`, type: "url", defaultValue: login.origin },
@@ -236,7 +241,6 @@ function LoginActions({
                 <Trans>Delete this shared login and its session?</Trans>
               </p>
             )}
-            {save.error && <p role="alert">{errorText(save.error)}</p>}
             <div className="flex gap-2">
               <Button
                 type="submit"
@@ -262,7 +266,7 @@ function LoginActions({
       ) : (
         <div className="flex flex-wrap gap-2">
           {signInAvailable && (
-            <Button variant="outline" onClick={() => edit("signIn")}>
+            <Button variant="secondary" onClick={() => edit("signIn")}>
               <Trans>Sign in</Trans>
             </Button>
           )}

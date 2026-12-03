@@ -73,6 +73,14 @@ describe("normalizeRunError", () => {
   beforeEach(() => {
     vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-01T00:00:00Z"));
   });
+  it("summarizes a run that lost authorization from its originating conversation", () => {
+    const message = "The originating conversation no longer authorizes this task.";
+    expect(normalizeRunError(userRunError(new Error(message)))).toEqual({
+      summary: message,
+      details: message,
+    });
+  });
+
   it("summarizes the weekly OpenRouter key limit without exposing diagnostics", () => {
     const details =
       '403: {"message":"Key limit exceeded (weekly limit). Manage it using https://openrouter.ai/workspaces/default/keys/<long hash> $20.05 of $20.00 used; resets 2026-10-12T00:00:00.000Z.","code":403,"metadata":{"limit_source":"openrouter_key_limit"}}';

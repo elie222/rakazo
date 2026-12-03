@@ -19,7 +19,10 @@ vi.mock("@lingui/react/macro", () => ({
   }),
   Trans: ({ children }: { children: ReactNode }) => children,
 }));
+const toastError = vi.hoisted(() => vi.fn());
 vi.mock("@rakazo/ui-web", () => ({
+  SectionHeading: ({ children }: { children?: ReactNode }) => <h3>{children}</h3>,
+  toast: { error: toastError },
   Button: ({
     variant: _variant,
     size: _size,
@@ -197,12 +200,12 @@ it("turns this computer on and off through the desktop app only", async () => {
 
 it("reports a failed removal", async () => {
   vi.mocked(listUserDevices).mockResolvedValue(listed([laptop]));
-  vi.mocked(removeUserDevice).mockRejectedValue(new Error("offline"));
+  vi.mocked(removeUserDevice).mockRejectedValue(new Error("Device is busy"));
   await renderSettings();
   await act(async () =>
     host.querySelector<HTMLButtonElement>('[aria-label="Remove Laptop"]')?.click(),
   );
-  expect(host.querySelector('[role="alert"]')?.textContent).toBe("Could not remove");
+  expect(toastError).toHaveBeenCalledWith("Device is busy");
   // The removal may still have happened, so the list is read again.
   await vi.waitFor(() => expect(vi.mocked(listUserDevices).mock.calls.length).toBeGreaterThan(1));
 });
@@ -228,7 +231,7 @@ it("stays off and reports it when turning this computer on fails", async () => {
   await act(async () => toggle.click());
   expect(device.setAllowed).toHaveBeenCalledWith(true);
   expect(toggle.checked).toBe(false);
-  expect(host.querySelector('[role="alert"]')?.textContent).toBe("Could not change");
+  expect(toastError).toHaveBeenCalledWith("Could not pair this computer");
 });
 
 it("turns this computer on and off for the app-managed local server", async () => {
@@ -306,7 +309,7 @@ it("keeps the local switch when a later profile read fails", async () => {
   await act(flush);
   const toggle = host.querySelector<HTMLInputElement>('[data-testid="this-computer-toggle"]');
   expect(toggle?.checked).toBe(true);
-  expect(host.querySelector('[role="alert"]')?.textContent).toBe("Could not change");
+  expect(toastError).toHaveBeenCalledWith("Local server is unavailable");
 });
 
 it("explains that plain HTTP does not pair this computer", async () => {

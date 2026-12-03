@@ -10,6 +10,11 @@
       "development": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./user-device-client": {
+      "types": "./src/devices/user-device-client.ts",
+      "development": "./src/devices/user-device-client.ts",
+      "default": "./src/devices/user-device-client.ts"
+    },
     "./user-error": {
       "types": "./src/primitives/user-error.ts",
       "development": "./src/primitives/user-error.ts",
@@ -29,6 +34,16 @@
       "types": "./src/runs/action-approval.ts",
       "development": "./src/runs/action-approval.ts",
       "default": "./src/runs/action-approval.ts"
+    },
+    "./usage-model-labels": {
+      "types": "./src/billing/usage-model-labels.ts",
+      "development": "./src/billing/usage-model-labels.ts",
+      "default": "./src/billing/usage-model-labels.ts"
+    },
+    "./subscription": {
+      "types": "./src/billing/subscription.ts",
+      "development": "./src/billing/subscription.ts",
+      "default": "./src/billing/subscription.ts"
     },
     "./spending": {
       "types": "./src/billing/spending.ts",

@@ -54,6 +54,8 @@ const SCOPE = "rakazo-shared";
 const TYPES_ONLY = { contracts: "contracts/src/index" };
 const CODE = {
   "network-host": "contracts/src/clients/network-host",
+  computer: "contracts/src/computers/computer",
+  "user-device-client": "core/src/devices/user-device-client",
   groups: "contracts/src/spaces/groups",
   "bot-email": "contracts/src/bots/bot-email",
   "bot-memory": "contracts/src/bots/bot-memory",
@@ -83,6 +85,11 @@ const CODE = {
   organizations: "core/src/account/organizations",
   "action-approval": "core/src/runs/action-approval",
   spending: "core/src/billing/spending",
+  "usage-model-labels": "core/src/billing/usage-model-labels",
+  "best-effort": "logging/src/best-effort",
+  "console-logger": "logging/src/console-logger",
+  subscription: "core/src/billing/subscription",
+  billing: "contracts/src/billing/billing",
   search: "core/src/primitives/search",
   "bot-templates": "core/src/bots/bot-templates",
   "open-work-list": "core/src/bots/open-work-list",

@@ -135,7 +135,7 @@ Tailwind's default text sizes are removed. Use the scale:
 | `text-display`  | 32 / 40     | Onboarding and empty-state heroes           |
 
 Use `SectionHeading` (`heading`, `title`, `label` variants) for section names instead of
-styling an `h3` by hand. Mobile uses `typeScale` in iOS points (body 17/22) and caps dynamic
+styling an `h3` by hand (`no-hand-styled-headings` check). Mobile uses `typeScale` in iOS points (body 17/22) and caps dynamic
 type at `MAX_FONT_SCALE`.
 
 ## Spacing and layout
@@ -274,11 +274,17 @@ as an alarm. On ordinary pages:
 | Agree or select in a form                              | `Checkbox`                      | Switch                               |
 | Confirm a destructive action                           | `AlertDialog` (`ConfirmDialog`) | `Dialog`                             |
 | Transient result                                       | `toast` (sonner)                | Inline banner                        |
+| A save or action that failed                           | `useSave({ failed })` toast     | Red text under the button            |
 | A status or failure that stays until something changes | `Notice`                        | Bare coloured text                   |
+| A field whose value is invalid                         | `FieldError` under the field    | Bare coloured text                   |
 | Nothing here yet                                       | `Empty`                         | Custom text block                    |
 
 A save or other finished action confirms with `toast.success` ("Saved"), never an inline
-checkmark beside the button. `SuccessPop` is only for AI moments in chat, such as a setup card
+checkmark beside the button. A failed one is a toast too: pass `failed` to `useSave` (or call
+`toast.error(errorText(error, fallback))` outside it), which shows the server's reason when it has
+one for the user. Keep a failure on screen only when it stays true until something changes: a
+read that failed or a misconfigured provider is a `Notice`, an invalid field a `FieldError`
+(`no-hand-error-text` check). `SuccessPop` is only for AI moments in chat, such as a setup card
 that finished.
 
 ### Segmented control
@@ -316,18 +322,28 @@ render with `role="alert"` and the others with `role="status"`. Put it next to w
 
 ### Settings
 
-Settings screens use `SettingsGroup` (titled, bordered list) and `SettingsRow` (label then
-control, wrapping when narrow) from `apps/web/src/components/settings/SettingsRows.tsx`, inside
-`SETTINGS_CONTENT_WIDTH`.
+Settings screens build from `apps/web/src/components/settings/SettingsRows.tsx`, inside
+`SETTINGS_CONTENT_WIDTH`, and hand-build no bordered surface (`settings-surfaces` check):
 
+| Component            | Use                                                                                            |
+| -------------------- | ---------------------------------------------------------------------------------------------- |
+| `SettingsGroup`      | A titled, bordered list of rows; `as="ul"` or `"ol"` when its children are items               |
+| `SettingsRow`        | Label and description, control beside them, wrapping when narrow; `labelFor` names the control |
+| `SettingsSwitchRow`  | A setting that is on or off, with its label and description wired to the switch                |
+| `SettingsListRow`    | A row that opens a page of its own, with a chevron                                             |
+| `SettingsCard`       | A bordered block of content that is not rows: a plan, a usage summary                          |
+| `SettingsPageHeader` | The top of a page opened in place of a list, with Back                                         |
+
+- A group's title is `SectionHeading` `heading`, drawn by `SettingsGroup`. Every group in Settings
+  uses it; `label` is only for a quiet label inside a card.
 - Prefer rows (label left, control right) to a stacked form. A setting's longer setup (an API
   key, server fields, sign-in) goes inside its row's children, under the label.
 - Selects in a row get a fixed width (`w-56`) so rows line up. Switches sit at the end of the row.
-- A list with an add action gets a section header: `SectionHeading` (`heading` variant) on the
-  left, a `secondary` button with a `Plus` icon on the right, on the page edge. The list
-  sits below, in a `SettingsGroup` or a muted card (`rounded-xl bg-muted/50`). Approvals (Rules),
-  Vault (Items) and Memory (Memory provider) follow this. When a heading would only repeat the
-  page title, pass the button as the group's `action` with no `title`, as Spaces does.
+- Icon-only buttons in rows and lists are `size="icon"` (`settings-icon-button-size` check).
+- A list with an add action passes a `secondary` button with a `Plus` icon as the group's
+  `action`, beside its `title`. When a heading would only repeat the page title, pass the button
+  with no `title`, as Spaces does. Approvals, Vault and Memory keep their lists in a muted card
+  (`rounded-xl bg-muted/50`) under the same header.
 - A record opened from a muted-card list shows its fields in the same card, so it looks the same
   open as in the list.
 
