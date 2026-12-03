@@ -23,15 +23,17 @@ function CustomAvatarsItem({ onOpenBot }: { onOpenBot: (bot: Bot) => void }) {
   const queries = useSpaceQueries();
   const available = useQuery(queries.botAvatars.generation.queryOptions()).data?.available;
   const request = useSave({
-    save: (_, rpc) => rpc.botAvatars.createDesigner(),
-    onSaved: (bot) => {
+    save: async (_, rpc) => {
+      const bot = await rpc.botAvatars.createDesigner();
+      // Saved here, not on the open, so the request is waiting even if the screen closed meanwhile.
       replaceComposerDraft(
         composerDraftKey({ botId: bot.id }),
         t`Make a matching set of profile pictures for every other bot in this space. Ask me what style I'd like first. Then make one picture per bot, all at once, and show me the set. Once I'm happy, set each one as that bot's picture. Keep them here so I can swap one later.`,
         [],
       );
-      onOpenBot(bot);
+      return bot;
     },
+    onSaved: onOpenBot,
     onFailed: (error) => toast.error(errorText(error, t`Couldn't start generating avatars`)),
     closesScreen: true,
   });
