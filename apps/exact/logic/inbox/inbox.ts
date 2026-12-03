@@ -14,16 +14,29 @@ type Space = SpaceNavigation["spaces"][number];
 
 /**
  * What the app's one signal stream last said, for the resource that holds it open. `seq` counts
- * roster signals; every other field counts the Space change signals of that name, so a screen
+ * roster signals; every other field counts the signals of that name, so a screen
  * re-reads on the one it cares about without opening a stream of its own.
  */
-const QUIET = { seq: 0, computerUpdates: 0, integrations: 0, routines: 0 };
+const QUIET = {
+  seq: 0,
+  computerUpdates: 0,
+  integrations: 0,
+  routines: 0,
+  organizations: 0,
+  pages: 0,
+};
 let signals = QUIET;
 
 type SpaceChange = Exclude<keyof typeof QUIET, "seq">;
 
 function isSpaceChange(kind: unknown): kind is SpaceChange {
-  return kind === "computerUpdates" || kind === "integrations" || kind === "routines";
+  return (
+    kind === "computerUpdates" ||
+    kind === "integrations" ||
+    kind === "routines" ||
+    kind === "organizations" ||
+    kind === "pages"
+  );
 }
 
 export function forgetInbox(): void {
@@ -37,7 +50,7 @@ type Member = Space["groups"][number]["members"][number];
 const OFFSET = { start: 0, center: 0.5, end: 1 } as const;
 
 /** A group's members as one avatar, placed as the other clients place them. */
-function groupFaces(members: readonly Member[]): Pick<Chat, "faces" | "more"> {
+export function groupFaces(members: readonly Member[]): Pick<Chat, "faces" | "more"> {
   const { scale, shown, more } = groupAvatarLayout(members);
   return {
     faces: shown.map(({ member, slot }) => ({

@@ -15,6 +15,7 @@ import {
   withTransactionRetry,
 } from "../database/transaction-retry.js";
 import { HOLDS_CHAT } from "../runs/chat-holding-runs.js";
+import { spacePaused } from "../spaces/space-pause.js";
 import { appendEventInTransaction } from "./events.js";
 import { mayBeChannelMessage, readMessageBlocks, storedMessageBlocks } from "./message-blocks.js";
 import { createThreadMessageInTransaction } from "./messages.js";
@@ -312,12 +313,14 @@ export async function settleFailedRunSteering(
 /**
  * Queue one follow-up when this bot still has unclaimed steering and no live run. A Space being
  * deleted gets it too: its messages were accepted, and the executor holds the run until the
- * deletion ends or is called off.
+ * deletion ends or is called off. A paused Space starts no runs, so its steering waits for the
+ * next turn after it resumes.
  */
 export async function createPendingSteeringRun(
   tx: Prisma.TransactionClient,
   input: { spaceId: string; threadId: string; botId: string },
 ): Promise<string | null> {
+  if (await spacePaused(tx, input.spaceId)) return null;
   const active = await tx.run.findFirst({
     where: {
       threadId: input.threadId,

@@ -89,6 +89,14 @@ function input(overrides: Partial<DiagnosticsInput> = {}): DiagnosticsInput {
         createdAt: new Date("2026-10-02T00:00:00Z"),
       },
     ],
+    jobQueue: {
+      dueUnclaimed: 0,
+      oldestDueSeconds: null,
+      lockedOverAnHour: 0,
+      failedPermanentlyLastDay: 0,
+    },
+    failedRunsLastDay: 0,
+    runFailures: [],
     ...overrides,
   };
 }
@@ -171,6 +179,41 @@ describe("diagnostics report", () => {
     const down = renderDiagnostics(input({ database: { reachable: false } }));
     expect(down).toContain("- Connection: failed");
     expect(down).not.toContain("### Bots");
+  });
+});
+
+describe("job queue and failed runs", () => {
+  it("shows how long due jobs have waited unclaimed", () => {
+    const report = renderDiagnostics(
+      input({
+        jobQueue: {
+          dueUnclaimed: 312,
+          oldestDueSeconds: 2 * 86_400 + 3 * 3600 + 59,
+          lockedOverAnHour: 1,
+          failedPermanentlyLastDay: 4,
+        },
+      }),
+    );
+    expect(report).toContain("- Due and unclaimed: 312");
+    expect(report).toContain("- Oldest due job waiting: 2d 3h");
+  });
+
+  it("counts failed runs by kind and provider status, busiest first", () => {
+    const report = renderDiagnostics(
+      input({
+        failedRunsLastDay: 5,
+        runFailures: [
+          { kind: "auth", status: 401 },
+          { kind: "rate", status: 429 },
+          { kind: "rate", status: 429 },
+          {},
+        ],
+      }),
+    );
+    expect(report).toContain("- Grouped: latest 4");
+    expect(report).toMatch(
+      /\| rate \| 429 \| 2 \|\n\| auth \| 401 \| 1 \|\n\| unclassified \| - \| 1 \|/,
+    );
   });
 });
 

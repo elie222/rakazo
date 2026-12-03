@@ -1,8 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 import { isRetryableError, reconcileRefreshedThread } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { useFocusEffect } from "expo-router";
 import type { Dispatch, RefObject, SetStateAction } from "react";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { rpc, selectedSpaceId } from "../api/api";
 import { mobileThreadRefreshResult } from "../api/mobile-types";
 import { currentSessionGeneration } from "../api/session";
@@ -17,6 +18,7 @@ import {
   savedChatTarget,
   writeSavedThread,
 } from "../inbox/saved-chats";
+import { onNotificationThreadOpened } from "../notifications/notification-open";
 import { onConversationCleared } from "./conversation-cleared";
 import { threadRefreshDelayMs } from "./refresh";
 import type { ThreadListScroll } from "./scroll/thread-list-scroll";
@@ -225,6 +227,21 @@ export function useThreadSync({
     refreshMentionBots,
     markReadIfVisible,
   });
+
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+
+  // Tapping a notification for the chat already on screen keeps its route key without remounting
+  // or firing a focus cycle; refresh it directly so the announced message appears immediately.
+  useEffect(() => {
+    if (!botId && !groupId) return;
+    return onNotificationThreadOpened((target) => {
+      if (groupId ? target.groupId !== groupId : target.botId !== botId) return;
+      if (!jumpScrollTarget.current && !expandedHistoryThread.current) {
+        void bestEffort("refresh notification-opened thread", refreshRef.current());
+      }
+    });
+  }, [botId, groupId]);
 
   useEffect(() => () => pendingSave.current?.(), [botId, groupId]);
 

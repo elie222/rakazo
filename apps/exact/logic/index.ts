@@ -1,17 +1,42 @@
 import type { Answer, Overlay, Sources } from "../app.contract.d.ts";
+import { appDetailSources } from "./apps/app-detail.ts";
 import { appsSources } from "./apps/apps.ts";
+import { mcpServerSources } from "./apps/mcp-servers.ts";
+import { ownedSources } from "./apps/owned.ts";
+import { pluginSources } from "./apps/plugins.ts";
 import { sessionSources } from "./auth/session.ts";
 import { botModelSources } from "./bots/bot-model.ts";
 import { botSettingsSources } from "./bots/bot-settings.ts";
 import { newBotSources } from "./bots/new-bot.ts";
+import { groupSources } from "./groups/groups.ts";
+import { archivedSources } from "./inbox/archived.ts";
 import { inboxSources } from "./inbox/inbox.ts";
-import { inboxOverlay, organizeSources } from "./inbox/organize.ts";
+import { archivedOverlay, inboxOverlay, organizeSources } from "./inbox/organize.ts";
+import { searchSources } from "./inbox/search.ts";
+import { memorySources } from "./knowledge/memory.ts";
+import { openWorkSources } from "./knowledge/open-work.ts";
+import { skillSources } from "./knowledge/skills.ts";
+import { connectionSources } from "./models/connection.ts";
+import { modelOptionsSources } from "./models/model-options.ts";
+import { modelsSources } from "./models/models.ts";
+import { organizationSources } from "./organizations/organizations.ts";
+import { pageViewSources } from "./pages/page-view.ts";
+import { pagesSources } from "./pages/pages.ts";
 import { panelSources } from "./panel/panel.ts";
+import { routineInboundSources } from "./routines/routine-inbound.ts";
+import { routineRunSources } from "./routines/routine-runs.ts";
 import { routineSources } from "./routines/routines.ts";
+import { accountSources } from "./settings/account.ts";
+import { approvalSources } from "./settings/approvals.ts";
+import { generalSources } from "./settings/general.ts";
 import { settingsSources } from "./settings/settings.ts";
+import { spaceSources } from "./spaces/spaces.ts";
+import { templateSources } from "./templates/templates.ts";
 import { draftSources } from "./thread/drafts.ts";
 import { mentionSources } from "./thread/mentions.ts";
 import { threadOverlay, threadSources } from "./thread/thread.ts";
+import { vaultSources } from "./vault/vault.ts";
+import { vaultImportSources } from "./vault/vault-import.ts";
 
 // A person names their own server at run time, so any HTTPS host is allowed, and plain HTTP only
 // to this machine (a local server in development). The kept names are KEPT's, in api/client.ts.
@@ -40,20 +65,47 @@ const sources: Sources = {
   ...sessionSources,
   ...inboxSources,
   ...organizeSources,
+  ...archivedSources,
+  ...searchSources,
   ...newBotSources,
+  ...groupSources,
   ...threadSources,
   ...mentionSources,
   ...draftSources,
   ...panelSources,
   ...routineSources,
+  ...routineInboundSources,
+  ...routineRunSources,
   ...appsSources,
+  ...appDetailSources,
+  ...ownedSources,
+  ...mcpServerSources,
+  ...pluginSources,
   ...settingsSources,
+  ...spaceSources,
+  ...organizationSources,
+  ...approvalSources,
+  ...accountSources,
+  ...generalSources,
   ...botSettingsSources,
   ...botModelSources,
+  ...skillSources,
+  ...memorySources,
+  ...openWorkSources,
+  ...templateSources,
+  ...modelsSources,
+  ...connectionSources,
+  ...modelOptionsSources,
+  ...pagesSources,
+  ...pageViewSources,
+  ...vaultSources,
+  ...vaultImportSources,
 };
 
 export const answer: Answer = (source, args, store, storage, native) =>
   sources[source](args, store, storage, native);
 
 export const overlay: Overlay = (source, args, answer, writes) =>
-  threadOverlay(source, args, answer, writes) ?? inboxOverlay(source, args, answer, writes);
+  threadOverlay(source, args, answer, writes) ??
+  inboxOverlay(source, args, answer, writes) ??
+  archivedOverlay(source, args, answer, writes);

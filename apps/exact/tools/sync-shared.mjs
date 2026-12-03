@@ -6,13 +6,35 @@
 //   avatar-art.js     the still bot avatar, group avatar and chat colours of `@rakazo/core`, with avatar-art.d.ts
 //   app-catalog.js    the app catalog's ordering, state and naming of `@rakazo/core`, with app-catalog.d.ts
 //   thread-cards.js   how `@rakazo/core` reads questions, tool work, failed runs, message actions and replies, with thread-cards.d.ts
-//   routine-presets.js  the routine schedule presets of `@rakazo/core`, with routine-presets.d.ts
+//   routine-presets.js  the routine schedules, drafts and run history of `@rakazo/core`, with routine-presets.d.ts
 //   bot-model.js     a bot's model and thinking choices from `@rakazo/core`, with bot-model.d.ts
 //   model-providers.js how `@rakazo/core` groups model choices by provider, with model-providers.d.ts
+//   model-connection-form.js, model-settings-form.js, model-role-settings.js, model-probe.js,
+//   model-oauth.js, model-connection-error.js  the model connection, model settings, model role
+//                    and subscription sign-in helpers of `@rakazo/core`, each with its .d.ts
+//   model-backups.js, openai-compatible-ui.js, model-connections.js, model-provider.js  how `@rakazo/contracts` names
+//                    model choices and connections and reads hosted OpenAI-compatible presets
 //   signup-policy.js  whether a sign-up of `@rakazo/core` waits for the person to confirm their email, with signup-policy.d.ts
 //   chat-snooze.js   when a snoozed chat wakes and the snooze presets of `@rakazo/core`, with chat-snooze.d.ts
 //   bot-sections.js  how `@rakazo/core` groups a chat list into pinned chats and sections, with bot-sections.d.ts
+//   organizations.js who may manage an organization, and who an address typed into a Space's invite is, from `@rakazo/core`
+//   action-approval.js the approval rule labels, choices and effects of `@rakazo/core`, with action-approval.d.ts
+//   spending.js      how `@rakazo/core` reads and shows a spending limit's amount, with spending.d.ts
+//   search.js        how `@rakazo/core` keys, dedupes and previews Space search results, with search.d.ts
+//   bot-templates.js the apps a bot template works with, from `@rakazo/core`, with bot-templates.d.ts
+//   open-work-list.js which of a bot's open work its settings show, from `@rakazo/core`, with open-work-list.d.ts
+//   artifact-sandbox.js, review.js, page-links.js  how `@rakazo/core` builds a page's sandboxed document and
+//                    reads what it posts, a page review's comments, and which page card is the newest
+//   ui-locale.js     the app languages `@rakazo/core` names for language pickers, with ui-locale.d.ts
+//   device-timezone.js how `@rakazo/core` reads and compares the device's timezone, with device-timezone.d.ts
+//   password-policy.js the password length limits of `@rakazo/core`, with password-policy.d.ts
+//   labs.js          the Labs features an account opts into, from `@rakazo/contracts`
+//   vault.js         the Vault's bot access, save and import rules of `@rakazo/core`, with vault.d.ts
 //   network-host.js  the server address validation from `@rakazo/contracts`
+//   groups.js        a group's member limits and default name from `@rakazo/contracts`
+//   bot-email.js     how `@rakazo/contracts` suggests and checks a bot's email address name
+//   bot-memory.js    which of a bot's memory notes `@rakazo/contracts` counts as empty or deletable
+//   vault-items.js, vault-import.js, bot-secrets.js  the Vault's kinds, CSV import and saved values from `@rakazo/contracts`
 //   contracts.d.ts    the types of `@rakazo/contracts` (types only: import them with `import type`)
 // Every declaration points into types.d.ts, where each source module is one ambient module.
 // Run it with `bun run shared` after a change under packages/contracts or packages/core.
@@ -29,6 +51,12 @@ const SCOPE = "rakazo-shared";
 const TYPES_ONLY = { contracts: "contracts/src/index" };
 const CODE = {
   "network-host": "contracts/src/clients/network-host",
+  groups: "contracts/src/spaces/groups",
+  "bot-email": "contracts/src/bots/bot-email",
+  "bot-memory": "contracts/src/bots/bot-memory",
+  "bot-secrets": "contracts/src/bots/bot-secrets",
+  "vault-items": "contracts/src/integrations/vault-items",
+  "vault-import": "contracts/src/integrations/vault-import",
   "live-thread": "core/src/threads/live-thread",
   "avatar-art": "core/src/avatars/avatar-art",
   "app-catalog": "core/src/integrations/app-catalog",
@@ -36,9 +64,33 @@ const CODE = {
   "routine-presets": "core/src/routines/routine-presets",
   "bot-model": "core/src/bots/bot-model",
   "model-providers": "core/src/models/model-providers",
+  "model-connection-form": "core/src/models/model-connection-form",
+  "model-settings-form": "core/src/models/model-settings-form",
+  "model-role-settings": "core/src/models/model-role-settings",
+  "model-probe": "core/src/models/model-probe",
+  "model-oauth": "core/src/models/model-oauth",
+  "model-connection-error": "core/src/models/model-connection-error",
+  "model-backups": "contracts/src/models/model-backups",
+  "openai-compatible-ui": "contracts/src/models/openai-compatible-ui",
+  "model-connections": "contracts/src/models/model-connections",
+  "model-provider": "contracts/src/models/model-provider",
   "signup-policy": "core/src/account/signup-policy",
   "chat-snooze": "core/src/threads/chat-snooze",
   "bot-sections": "core/src/bots/bot-sections",
+  organizations: "core/src/account/organizations",
+  "action-approval": "core/src/runs/action-approval",
+  spending: "core/src/billing/spending",
+  search: "core/src/primitives/search",
+  "bot-templates": "core/src/bots/bot-templates",
+  "open-work-list": "core/src/bots/open-work-list",
+  "artifact-sandbox": "core/src/computers/artifact-sandbox",
+  review: "core/src/pages/review",
+  "page-links": "core/src/messages/page-links",
+  "ui-locale": "core/src/locale/ui-locale",
+  "device-timezone": "core/src/locale/device-timezone",
+  "password-policy": "core/src/account/password-policy",
+  labs: "contracts/src/labs",
+  vault: "core/src/integrations/vault",
 };
 const ENTRIES = { ...TYPES_ONLY, ...CODE };
 
@@ -58,7 +110,8 @@ for (const file of globSync("{contracts,core}/src/**/*.d.ts", { cwd: packages })
 /** The ambient module a specifier written in `from` names, or the specifier itself for an installed package. */
 function moduleId(from, specifier) {
   if (specifier === "@rakazo/contracts") return `${SCOPE}/${ENTRIES.contracts}`;
-  if (specifier === "@rakazo/contracts/network-host") return `${SCOPE}/${CODE["network-host"]}`;
+  const contractsEntry = specifier.match(/^@rakazo\/contracts\/(.+)$/)?.[1];
+  if (contractsEntry && CODE[contractsEntry]) return `${SCOPE}/${CODE[contractsEntry]}`;
   if (!specifier.startsWith(".")) return specifier;
   return `${SCOPE}/${posix.join(posix.dirname(from), specifier).replace(/\.(js|ts)$/, "")}`;
 }

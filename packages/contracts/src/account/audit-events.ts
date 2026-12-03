@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { hasNoNulByte, NO_NUL_MESSAGE } from "../ids.js";
 import { SecurityEventMetadataSchema } from "./security-events.js";
 
 export const AUDIT_ACTOR_TYPES = ["user", "bot", "system"] as const;
@@ -36,10 +37,7 @@ export const AuditEventSchema = z.object({
 export type AuditEvent = z.infer<typeof AuditEventSchema>;
 
 /** Postgres stores no NUL byte in text, so a filter or cursor holding one can match no event. */
-const FilterText = z
-  .string()
-  .max(128)
-  .refine((value) => !value.includes("\u0000"), "Must not contain a NUL byte");
+const FilterText = z.string().max(128).refine(hasNoNulByte, NO_NUL_MESSAGE);
 
 export const AuditEventFilterSchema = z.object({
   from: z.string().datetime({ offset: true }).optional(),

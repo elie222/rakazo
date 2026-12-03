@@ -1,6 +1,6 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
-import { BOT_MEMORY_MAX_BYTES } from "@rakazo/contracts";
 import { byteLength, unescapePromptData } from "@rakazo/core";
+import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
 import type { z } from "zod";
 import type { RememberInputSchema } from "../tools/builtin-conversation.tool-definition.js";
 import { withoutSavedDate } from "./memory-expiry.js";
@@ -55,7 +55,7 @@ type EntryRange = { start: number; end: number };
 export function editMemory(
   existing: string,
   operations: readonly MemoryOperation[],
-  maxBytes = BOT_MEMORY_MAX_BYTES,
+  maxBytes = botMemoryMaxBytes(),
 ): MemoryEdit {
   let content = existing;
   for (const [index, operation] of operations.entries()) {
@@ -79,7 +79,7 @@ export function editMemory(
 
 function applyOperation(current: string, operation: MemoryOperation): MemoryEdit {
   // The prompt shows memory escaped, so a model copying from it sends the escaped text.
-  const fact = unescapePromptData(operation.content ?? "")
+  const fact = unescapePromptData(operation.action === "remove" ? "" : operation.content)
     .trim()
     .replace(/\r\n/g, "\n");
   if (operation.action === "add") {
@@ -89,9 +89,7 @@ function applyOperation(current: string, operation: MemoryOperation): MemoryEdit
   }
   if (operation.action === "replace" && !fact)
     return { error: "replace needs content. Use remove to drop an entry.", entries: [] };
-  const target = unescapePromptData(operation.old_text ?? "")
-    .trim()
-    .replace(/\r\n/g, "\n");
+  const target = unescapePromptData(operation.old_text).trim().replace(/\r\n/g, "\n");
   if (!target) return { error: `${operation.action} needs old_text.`, entries: [] };
   const lines = current.replace(/\r\n/g, "\n").split("\n");
   const found = findEntries(lines, target);

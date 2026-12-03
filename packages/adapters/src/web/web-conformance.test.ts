@@ -1,5 +1,5 @@
 import type { AdapterContext, WebProvider } from "@rakazo/adapter-kit";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeWebProvider } from "../providers/web/fake/fake-web.js";
 import { KeenableWebProvider } from "../providers/web/keenable/keenable-web.js";
 import { keenableMcpFixture } from "../providers/web/keenable/keenable-web.test-support.js";
@@ -9,6 +9,10 @@ import {
 } from "../providers/web/keyless-http/keyless-http-web.js";
 import { ParallelWebProvider } from "../providers/web/parallel/parallel-web.js";
 import { parallelMcpFixture } from "../providers/web/parallel/parallel-web.test-support.js";
+
+import { createWebProvider } from "./web-provider-factory.js";
+
+afterEach(() => vi.unstubAllEnvs());
 
 const ctx: AdapterContext = {
   operationId: "1",
@@ -47,6 +51,70 @@ describe("web provider conformance", () => {
   it("holds for Keenable through the real MCP transport (offline)", async () => {
     await assertWebConformance(new KeenableWebProvider(keenableMcpFixture().network));
   });
+  const source = { url: "https://example.test/page", title: "Source" };
+  const snippet = "Useful evidence";
+  it.each([
+    {
+      provider: "brave",
+      url: "https://api.search.brave.com/res/v1/llm/context",
+      keyHeader: "X-Subscription-Token",
+      body: { q: "q", maximum_number_of_urls: 3 },
+      response: { grounding: { generic: [{ ...source, snippets: [snippet] }] } },
+    },
+    {
+      provider: "exa",
+      url: "https://api.exa.ai/search",
+      keyHeader: "X-API-Key",
+      body: { query: "q", type: "auto", numResults: 3, contents: { highlights: true } },
+      response: { results: [{ ...source, highlights: [snippet] }] },
+    },
+    {
+      provider: "octen",
+      url: "https://api.octen.ai/search",
+      keyHeader: "X-API-Key",
+      body: { query: "q", count: 3 },
+      response: { code: 0, data: { results: [{ ...source, highlight: snippet }] } },
+    },
+    {
+      provider: "searxng",
+      url: "http://searxng.test/search?q=q&format=json",
+      keyHeader: undefined,
+      body: undefined,
+      response: { results: [{ ...source, content: snippet }] },
+    },
+  ])("holds for $provider with local page reading (offline)", async (fixture) => {
+    vi.stubEnv("WEB_SEARCH_API_KEY", "synthetic-key");
+    vi.stubEnv("WEB_SEARCH_URL", "http://searxng.test/search");
+    const fetchMock: typeof fetch = async (input, init) => {
+      const request = new Request(input, init);
+      if (request.url === source.url) {
+        expect(request.headers.has("x-subscription-token")).toBe(false);
+        expect(request.headers.has("x-api-key")).toBe(false);
+        return new Response("<html><title>Page</title><body>Useful page text</body></html>", {
+          headers: { "Content-Type": "text/html" },
+        });
+      }
+      expect(request.url).toBe(fixture.url);
+      expect(request.redirect).toBe("error");
+      if (fixture.keyHeader) {
+        expect(request.headers.get(fixture.keyHeader)).toBe("synthetic-key");
+        expect(await request.json()).toEqual(fixture.body);
+      } else {
+        expect(request.method).toBe("GET");
+      }
+      return Response.json(fixture.response);
+    };
+    const provider = createWebProvider(fixture.provider, {
+      fetch: fetchMock,
+      resolveHostname: publicResolver,
+    });
+    expect(provider.describe().id).toBe(fixture.provider);
+    await assertWebConformance(provider);
+    expect(await provider.search({ query: "q", maxResults: 3 }, ctx)).toEqual([
+      { ...source, snippet },
+    ]);
+  });
+
   it("holds for fake (offline)", async () => {
     const fake = new FakeWebProvider();
     fake.searchHits = [{ title: "Hit", url: "https://example.test/page", snippet: "…" }];

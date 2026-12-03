@@ -1,8 +1,9 @@
 // One row of a transcript: a day stamp, a bubble, a note, a card, or the bot at work.
 use Time from "../shapes.contract"
 use Row from "./shapes.contract"
-use AskCard, StepsLine, TableCard from "./cards.contract"
+use AskCard, StepsLine, TableCard, PageCard from "./cards.contract"
 use PictureRow, FileRow from "./attachments.contract"
+use DraftCard, HelperCard, CloudCard, UndoCard, ConnectCard, PeerChip from "./rich-cards.contract"
 use Avatar from "../ui/avatar.contract"
 
 component Message
@@ -18,6 +19,8 @@ component Message
     // Whether the pointer or keyboard focus is on this message, which shows its actions beside it, and
     // whether this host has a pointer, whose bubbles leave room for them.
     hovered: bool
+    // A search or find landed here, so the row is marked for a moment.
+    marked: bool
     pointer: bool
     hoverMessage: action
     focusMessage: action
@@ -25,13 +28,19 @@ component Message
     replyTo: action
     viewPicture: action
     openFile: action
+    openPage: action
     // Whether files are shared rather than saved, whether one is on its way to this device, and which.
     shares: bool
     nativeSwitch: bool
     filesBusy: bool
     fetchingFile: string
+    // The card whose sign-in is open in the browser; a card's sign-in, and a bot-to-bot exchange opened.
+    signing: string
+    signIn: action
+    openPeer: action
   view
-    column padding="2px 20px" align-items="center"
+    column padding="2px 20px" align-items="center" background-color=(marked ? "accent" : "transparent")
+      testId=(marked ? "marked-row" : "")
       // A wide window keeps the transcript a readable column, the composer's width.
       column width="100%" max-width="60rem"
         if row.reply != ""
@@ -59,6 +68,26 @@ component Message
         else if row.kind == "note"
           text row.text align-self="center" margin="4px 0" font="-exact-footnote" color="muted-foreground"
             text-align="center" testId=`message-${row.id}`
+        else if row.kind == "peer"
+          PeerChip(row=row, openPeer=openPeer)
+        else if row.kind == "draft" or row.kind == "helper" or row.kind == "cloud" or row.kind == "undo" or row.kind == "connect" or row.kind == "server"
+          row align-items="center" gap=6 hover=hoverMessage(row.messageId)
+            focusin=focusMessage(row.messageId, true) focusout=focusMessage(row.messageId, false)
+            contextmenu=aimMessage(row.messageId, row.copy, row.reactable) contextPopover=(row.messageId == "" ? "" : "message-menu")
+            column flex-shrink=1 min-width=0 width=(row.kind == "draft" ? "36rem" : row.kind == "helper" or row.kind == "server" or row.kind == "connect" ? "27.5rem" : "auto")
+              max-width=(pointer and row.messageId != "" ? "calc(100% - 96px)" : "100%")
+              if row.kind == "draft"
+                DraftCard(row=row, busy=busy, answer=answer)
+              else if row.kind == "helper"
+                HelperCard(row=row, open=open, busy=busy, toggle=toggle, answer=answer)
+              else if row.kind == "cloud"
+                CloudCard(row=row)
+              else if row.kind == "undo"
+                UndoCard(row=row, busy=busy, answer=answer)
+              else
+                ConnectCard(row=row, busy=busy, signing=(signing == row.id), answer=answer, signIn=signIn)
+            if pointer and row.messageId != ""
+              MessageActions(row=row, shown=hovered, aimMessage=aimMessage, replyTo=replyTo)
         else if row.kind == "ask" or row.kind == "form" or row.kind == "steps" or row.kind == "table"
           // A message of cards alone carries its actions on its first card.
           row align-items="center" gap=6 hover=hoverMessage(row.messageId)
@@ -93,6 +122,13 @@ component Message
               FileRow(row=row, shares=shares, busy=filesBusy, fetching=(filesBusy and fetchingFile == row.artifactId),
                 openFile=openFile)
             if pointer and row.messageId != "" and not row.mine
+              MessageActions(row=row, shown=hovered, aimMessage=aimMessage, replyTo=replyTo)
+        else if row.kind == "page"
+          row align-items="center" gap=6 hover=hoverMessage(row.messageId)
+            focusin=focusMessage(row.messageId, true) focusout=focusMessage(row.messageId, false)
+            contextmenu=aimMessage(row.messageId, row.copy, row.reactable) contextPopover=(row.messageId == "" ? "" : "message-menu")
+            PageCard(row=row, openPage=openPage)
+            if pointer and row.messageId != ""
               MessageActions(row=row, shown=hovered, aimMessage=aimMessage, replyTo=replyTo)
         else if row.kind == "working"
           row gap=8 align-items="center" align-self="flex-start" margin="3px 0" padding="8px 14px" border-radius="radius.bubble"

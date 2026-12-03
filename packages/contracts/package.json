@@ -21,10 +21,50 @@
       "development": "./src/clients/client-build.ts",
       "default": "./src/clients/client-build.ts"
     },
+    "./bot-email": {
+      "types": "./src/bots/bot-email.ts",
+      "development": "./src/bots/bot-email.ts",
+      "default": "./src/bots/bot-email.ts"
+    },
+    "./bot-memory": {
+      "types": "./src/bots/bot-memory.ts",
+      "development": "./src/bots/bot-memory.ts",
+      "default": "./src/bots/bot-memory.ts"
+    },
     "./network-host": {
       "types": "./src/clients/network-host.ts",
       "development": "./src/clients/network-host.ts",
       "default": "./src/clients/network-host.ts"
+    },
+    "./groups": {
+      "types": "./src/spaces/groups.ts",
+      "development": "./src/spaces/groups.ts",
+      "default": "./src/spaces/groups.ts"
+    },
+    "./model-backups": {
+      "types": "./src/models/model-backups.ts",
+      "development": "./src/models/model-backups.ts",
+      "default": "./src/models/model-backups.ts"
+    },
+    "./openai-compatible-ui": {
+      "types": "./src/models/openai-compatible-ui.ts",
+      "development": "./src/models/openai-compatible-ui.ts",
+      "default": "./src/models/openai-compatible-ui.ts"
+    },
+    "./model-connections": {
+      "types": "./src/models/model-connections.ts",
+      "development": "./src/models/model-connections.ts",
+      "default": "./src/models/model-connections.ts"
+    },
+    "./model-provider": {
+      "types": "./src/models/model-provider.ts",
+      "development": "./src/models/model-provider.ts",
+      "default": "./src/models/model-provider.ts"
+    },
+    "./labs": {
+      "types": "./src/labs.ts",
+      "development": "./src/labs.ts",
+      "default": "./src/labs.ts"
     },
     "./user-devices": {
       "types": "./src/devices/user-devices.ts",
@@ -40,6 +80,21 @@
       "types": "./src/clients/content-security-policy.ts",
       "development": "./src/clients/content-security-policy.ts",
       "default": "./src/clients/content-security-policy.ts"
+    },
+    "./bot-secrets": {
+      "types": "./src/bots/bot-secrets.ts",
+      "development": "./src/bots/bot-secrets.ts",
+      "default": "./src/bots/bot-secrets.ts"
+    },
+    "./vault-items": {
+      "types": "./src/integrations/vault-items.ts",
+      "development": "./src/integrations/vault-items.ts",
+      "default": "./src/integrations/vault-items.ts"
+    },
+    "./vault-import": {
+      "types": "./src/integrations/vault-import.ts",
+      "development": "./src/integrations/vault-import.ts",
+      "default": "./src/integrations/vault-import.ts"
     }
   },
   "scripts": {

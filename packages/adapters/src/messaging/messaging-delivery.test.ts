@@ -347,7 +347,13 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
         return { ...message };
       }),
     },
+    space: {
+      findUnique: vi.fn(async (): Promise<{ pausedAt: Date | null }> => ({ pausedAt: null })),
+    },
     thread: {
+      findUnique: vi.fn(async ({ where }: { where: Where }) =>
+        copy(world.threads.find((thread) => matches(thread, where))),
+      ),
       findFirst: vi.fn(async ({ where }: { where: Where }) =>
         copy(world.threads.find((thread) => matches(thread, where))),
       ),
@@ -790,6 +796,20 @@ const sendJobs = (t: Setup) =>
   [...t.jobs.scheduled.values()].filter((job) => job.name === "messaging.send");
 
 describe("deliverRun to a 1:1 chat", () => {
+  it("keeps a paused Space's reply recorded with its backup job instead of sending it", async () => {
+    const t = setup();
+    t.prisma.space.findUnique.mockResolvedValue({ pausedAt: new Date() });
+    addRun(t.world, { replies: [text("m-1", "Hello from your bot")] });
+
+    await t.delivery.deliverRun("run-1");
+
+    expect(requests(t)).toEqual([]);
+    expect(t.world.outbound).toEqual([
+      expect.objectContaining({ idempotencyKey: "msg:m-1", status: "pending" }),
+    ]);
+    expect(t.jobs.cancelIn).not.toHaveBeenCalled();
+  });
+
   it("sends a chat run's reply to its owner's conversation and settles its jobs", async () => {
     const t = setup();
     addRun(t.world, { replies: [text("m-1", "Hello from your bot")] });
@@ -2100,6 +2120,23 @@ describe("deliverRun for team chat", () => {
     expect(t.world.externalMessages[0]!.status).toBe("delivered");
   });
 
+  it("splits long team-chat replies across outbound messages", async () => {
+    const t = setup();
+    const longReply = `${"a".repeat(2_500)}\n\n${"b".repeat(2_500)}`;
+    teamChatRun(t.world, {
+      replies: [text("m-1", longReply)],
+    });
+    t.world.externalMessages[0]!.externalConversation.provider = "telegram";
+    await t.delivery.deliverRun("run-1");
+
+    expect(t.world.outbound.map((row) => row.idempotencyKey)).toEqual([
+      "external-message:em-1",
+      "external-message:em-1:2",
+    ]);
+    expect(bodies(t)).toEqual(["a".repeat(2_500), "b".repeat(2_500)]);
+    expect(t.sendToThread).toHaveBeenCalledTimes(2);
+  });
+
   it("records nothing when another process already answered the message", async () => {
     const t = setup();
     teamChatRun(t.world, {
@@ -2199,6 +2236,21 @@ describe("delegated team-chat replies", () => {
       expect.objectContaining({ kind: "team", sourceMessageId: "c-msg" }),
     );
     expect(t.sendToThread).toHaveBeenCalledTimes(2);
+  });
+
+  it("splits long delegated replies across outbound messages in the team-chat thread", async () => {
+    const t = setup();
+    const longReply = `${"a".repeat(2_500)}\n\n${"b".repeat(2_500)}`;
+    delegationChain(t.world, { replies: [text("c-msg", longReply)] });
+    t.world.externalMessages[0]!.externalConversation.provider = "telegram";
+    await t.delivery.deliverRun("run-c");
+
+    const teamRows = t.world.outbound.filter((row) => row.kind === "team");
+    expect(teamRows.map((row) => row.idempotencyKey)).toEqual([
+      "team-chat-run:run-c",
+      "team-chat-run:run-c:2",
+    ]);
+    expect(teamRows.map((row) => row.body)).toEqual(["a".repeat(2_500), "b".repeat(2_500)]);
   });
 
   it("answers in the thread the chain started in after many bot-to-bot hops", async () => {

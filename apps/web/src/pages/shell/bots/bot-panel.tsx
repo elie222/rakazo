@@ -17,6 +17,7 @@ import {
   DropdownMenuTrigger,
   Input,
   SectionHeading,
+  toast,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, Plus, X } from "lucide-react";
@@ -24,11 +25,12 @@ import type { ComponentProps, ReactNode } from "react";
 import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { BotEmailAddressField } from "../../../components/BotEmailAddressField";
 import { ComputerHomeVersions } from "../../../components/computers/ComputerHomeVersions";
+import { LoginBotSettings } from "../../../components/credential-providers/LoginBotSettings";
 import { ErrorBoundary, SectionLoadFailed } from "../../../components/ErrorBoundary";
 import { PagesList } from "../../../components/pages/PagesList";
 import { botProfilePatch } from "../../../lib/bots/bot-profile-patch";
 import { lazyComponent } from "../../../lib/platform/preload-recovery";
-import { useSpaceQueries } from "../../../lib/query/query";
+import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { errorText } from "../../../lib/query/user-error";
 import { ROUTINE_PREVIEW_COUNT, RoutineList } from "../../routines/RoutineList";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
@@ -494,6 +496,13 @@ export function BotSettings({
   }, [advancedSnapshot]);
 
   const email = useQuery(queries.bots.emailAddress.queryOptions({ input: { botId: bot.id } })).data;
+  const canGenerateAvatar = useQuery(queries.botAvatars.generation.queryOptions()).data?.available;
+  const askForPictures = useSave({
+    save: (_, rpc) => rpc.botAvatars.requestOptions({ botId: bot.id }),
+    onSaved: () => onClose?.(),
+    onFailed: (error) => toast.error(errorText(error, t`Couldn't ask for pictures`)),
+    closesScreen: true,
+  });
   const routineCount = routines?.routines.length ?? 0;
   const headerButtons = (
     <Button variant="floating" size="icon" aria-label={t`Close panel`} onClick={onClose}>
@@ -561,6 +570,7 @@ export function BotSettings({
               identity={bot.id}
               status={bot.status}
               size={76}
+              onGenerate={canGenerateAvatar ? () => askForPictures.run() : undefined}
               avatarSet={avatarSet}
               onChange={(newColor, nextAvatarSet) => {
                 setColor(newColor);
@@ -743,6 +753,7 @@ export function BotSettings({
                 />
               ) : null}
             </SettingsCard>
+            <LoginBotSettings botId={bot.id} />
             <InstructionSettings key={bot.id} bot={bot} />
             <ErrorBoundary fallback={<SectionLoadFailed />}>
               <Suspense fallback={null}>

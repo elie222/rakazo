@@ -359,20 +359,51 @@ export function effectiveComputerSize(stored: string, allowed: readonly Computer
   return allowed.includes(size) ? size : (allowed.at(-1) ?? "standard");
 }
 
-/** The size the computer starts at next: its own choice, within its organization's plan. */
+/**
+ * The size a computer is set to, before plan limits: a size chosen for it alone before sizes
+ * were set per account (anything but Standard), else its Space's, else its owner's.
+ */
+export function chosenComputerSize(computer: {
+  size: string;
+  spaceSize: string | null | undefined;
+  ownerSize: string | null | undefined;
+}): string {
+  if (computer.size !== "standard") return computer.size;
+  return computer.spaceSize ?? computer.ownerSize ?? "standard";
+}
+
+/** The size the computer starts at next: the size chosen for it, within its organization's plan. */
 export async function planComputerSize(
-  prisma: Pick<PrismaClient, "computer">,
+  prisma: Pick<PrismaClient, "computer" | "user">,
   computerId: string,
 ): Promise<ComputerSize> {
   const computer = await prisma.computer.findUnique({
     where: { id: computerId },
     select: {
       size: true,
-      space: { select: { organization: { select: COMPUTER_SIZE_PLAN_SELECT } } },
+      userId: true,
+      space: {
+        select: {
+          computerSize: true,
+          organization: { select: COMPUTER_SIZE_PLAN_SELECT },
+        },
+      },
     },
   });
   if (!computer) return "standard";
-  return effectiveComputerSize(computer.size, allowedComputerSizes(computer.space.organization));
+  const owner =
+    computer.size === "standard" && computer.space.computerSize === null
+      ? await prisma.user.findUnique({
+          where: { id: computer.userId },
+          select: { computerSize: true },
+        })
+      : null;
+  const chosen = chosenComputerSize({
+    size: computer.size,
+    spaceSize: computer.space.computerSize,
+    ownerSize: owner?.computerSize,
+  });
+  return effectiveComputerSize(chosen, allowedComputerSizes(computer.space.organization));
 }
 
 /** Months between two UTC calendar months, without rounding partial months. */

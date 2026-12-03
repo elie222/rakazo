@@ -165,6 +165,15 @@ services:
 Then change `SANDBOX_COMPUTER_EGRESS` from `open` to `restricted` in `.env` and recreate the
 supervisor. Docker Desktop has not been tested this way.
 
+## Network address space
+
+Each computer gets its own Docker network so computers cannot reach each other. Docker's default
+address pools hold about 31 networks for the whole host, shared with every other project on it.
+Once they run out, the supervisor gives each new computer network a /26 from
+`SANDBOX_COMPUTER_SUBNETS` (default `10.213.0.0/16`, room for 1,024 computers). Docker does not
+check these subnets against your LAN or VPN routes, so if `10.213.0.0/16` is in use there, set a
+range that is free and recreate the supervisor.
+
 ## IPv6 for computers
 
 Computer networks are created with IPv6 in open egress mode (Docker Engine 27+): Docker

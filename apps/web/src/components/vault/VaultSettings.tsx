@@ -16,7 +16,7 @@ import {
 } from "@rakazo/contracts";
 import { vaultBotsChoosable } from "@rakazo/core";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
-import { vaultBotsNote, vaultOwnSpaceNote, vaultSaveNotice } from "@rakazo/i18n/vault";
+import { vaultSaveNotice } from "@rakazo/i18n/vault";
 import {
   Button,
   DropdownMenu,
@@ -34,7 +34,12 @@ import { useSpaceQueries } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorCode, errorText } from "../../lib/query/user-error";
 import { useIdentityConfirmation } from "../account/ConfirmIdentityDialog";
-import { useOwnSpaces } from "../integrations/space-availability";
+import { CredentialProvidersSection } from "../credential-providers/CredentialProvidersSection";
+import {
+  ProviderLoginMenuItems,
+  ProviderLoginSource,
+  useProviderLoginPages,
+} from "../credential-providers/ProviderLogins";
 import { BotEmailAddresses } from "./BotEmailAddresses";
 import { useVaultKindLabels, useVaultSubtitle, VaultTile } from "./kinds";
 import { VaultImportPage } from "./VaultImport";
@@ -46,11 +51,20 @@ export { REVEAL_MS } from "./VaultItemDetail";
 
 /** Filters and search appear only once a vault holds enough to need them. */
 const SEARCH_FROM = 8;
+
+function vaultSearchKey(value: string): string {
+  // Lowercasing can create new composable sequences, so normalize again afterward.
+  return value.normalize("NFC").toLowerCase().normalize("NFC");
+}
+
 const REVEAL_CANCELLED = new Error("Reveal cancelled");
 
 type Editing = { kind: VaultKind; mode: "new" | "edit"; initial?: VaultEditorInitial };
 
-/** The items in the account's vault, or in the bound Space's own once it customizes them. */
+/**
+ * The items in the account's vault, whose bots are chosen across every Space that uses it, or in
+ * the bound Space's own once it customizes them.
+ */
 export function VaultSettings({
   scope,
   onBusyChange,
@@ -62,22 +76,11 @@ export function VaultSettings({
   const rpc = useSpaceRpc();
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
-  const list = queries.vault.list.queryOptions({ input: { scope } });
+  const everySpace = scope === "account";
+  const list = queries.vault.list.queryOptions({
+    input: { scope, ...(everySpace ? { everySpace } : {}) },
+  });
   const listQuery = useQuery({ ...list, refetchOnMount: "always" });
-  // Bots are chosen in the Space they're in, and a Space with its own vault never uses the
-  // account's.
-  const overrides = useQuery({
-    ...queries.spaceSettings.overrides.queryOptions(),
-    enabled: scope === "account",
-  });
-  const otherSpaces = useOwnSpaces().length > 1;
-  const ownVault = scope === "account" && Boolean(overrides.data?.includes("credentials"));
-  // Until that's known, an account item offers no bots, so no choice is saved the Space can't use.
-  const noBots = ownVault || (scope === "account" && !overrides.isSuccess);
-  const botsNote = vaultBotsNote({
-    ownVault,
-    otherSpaces: scope === "account" && !noBots && otherSpaces,
-  });
   const items = listQuery.data;
   const { one, many } = useVaultKindLabels();
   const subtitle = useVaultSubtitle();
@@ -85,6 +88,7 @@ export function VaultSettings({
   const [search, setSearch] = useState("");
   const [opened, setOpened] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
+  const [providerNew, setProviderNew] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
@@ -116,6 +120,7 @@ export function VaultSettings({
     let saved: BotSecretMetadata;
     const input = {
       scope,
+      ...(everySpace ? { everySpace } : {}),
       destination: result.destination,
       ...(result.value !== undefined ? { value: result.value } : {}),
       ...(result.title !== undefined ? { title: result.title } : {}),
@@ -268,23 +273,31 @@ export function VaultSettings({
   const kindsShown = VAULT_KINDS.filter((kind) => counts.has(kind));
   const activeFilter = filter !== "all" && counts.has(filter) ? filter : "all";
   const searching = (items?.length ?? 0) >= SEARCH_FROM;
-  const needle = searching ? search.trim().toLowerCase() : "";
+  const needle = searching ? vaultSearchKey(search.trim()) : "";
   const shown = (items ?? []).filter(
     (item) =>
       (activeFilter === "all" || (item.auth && vaultKind(item.auth.type) === activeFilter)) &&
       (!needle ||
         [item.title, subtitle(item), item.origin, item.name].some((text) =>
-          text.toLowerCase().includes(needle),
+          vaultSearchKey(text).includes(needle),
         )),
   );
   const openedItem = items?.find((item) => item.name === opened);
+  // Provider logins open, and are added, on their own pages in the list's place
+  const providerPage = useProviderLoginPages({
+    scope,
+    opened: openedItem,
+    adding: providerNew,
+    busy,
+    error: detailError,
+    onClose: closeItem,
+    onRemove: remove,
+    onAdded: () => setProviderNew(null),
+    onSaved: refresh,
+  });
+  if (providerPage) return <section data-testid="vault">{providerPage}</section>;
 
-  // Bots are offered once it's known this Space can use them, even in an editor already open.
-  const editingInitial = editing?.initial && {
-    ...editing.initial,
-    access: noBots ? undefined : editing.initial.access,
-    ...(editing.initial.access ? { botsNote } : {}),
-  };
+  const editingInitial = editing?.initial && { ...editing.initial, everySpace };
   // An item or form takes the list's place in this panel instead of opening a dialog over Settings.
   if (editing)
     return (
@@ -341,7 +354,6 @@ export function VaultSettings({
         <VaultItemDetail
           key={openedItem.name}
           scope={scope}
-          ownVault={ownVault}
           item={openedItem}
           contactTitles={new Map(contacts.map((contact) => [contact.name, contact.title]))}
           busy={busy}
@@ -357,7 +369,7 @@ export function VaultSettings({
 
   return (
     <section data-testid="vault" className="space-y-3">
-      <div className="flex items-center justify-between gap-3 px-3.5">
+      <div className="flex items-center justify-between gap-3">
         <SectionHeading variant="heading">
           <Trans>Items</Trans>
         </SectionHeading>
@@ -381,6 +393,7 @@ export function VaultSettings({
                   <VaultTile kind={kind} title="" className="size-5 rounded-none bg-transparent" />
                   {one[kind]}
                 </DropdownMenuItem>
+                {kind === "login" ? <ProviderLoginMenuItems onPick={setProviderNew} /> : null}
               </Fragment>
             ))}
             <DropdownMenuSeparator />
@@ -447,11 +460,6 @@ export function VaultSettings({
           ) : null}
         </div>
       ) : null}
-      {ownVault ? (
-        <p data-testid="vault-own-space-note" className="text-body-sm text-muted-foreground">
-          {vaultOwnSpaceNote()}
-        </p>
-      ) : null}
       {listQuery.isError ? (
         <p className="text-body-sm text-destructive">
           <Trans>Could not load credentials.</Trans>
@@ -494,6 +502,7 @@ export function VaultSettings({
                         </Trans>
                       </span>
                     )}
+                    <ProviderLoginSource scope={scope} name={item.name} />
                   </span>
                   <ChevronRight className="size-4 shrink-0 text-faint-foreground rtl:rotate-180" />
                 </button>
@@ -511,6 +520,7 @@ export function VaultSettings({
           {error}
         </p>
       ) : null}
+      <CredentialProvidersSection scope={scope} />
       {scope === "account" ? <BotEmailAddresses /> : null}
       {identityDialog}
     </section>
