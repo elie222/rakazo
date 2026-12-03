@@ -38,6 +38,7 @@ const EXPECTED: Record<KnownSandboxKind, Row> = {
   boat: [true, true, false, false, LARGE_SCREEN, "never", true, false, true, true, undefined, true],
   boxd: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
   instabox: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, undefined, true],
+  floo: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
   railway: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
   digitalocean: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
   kubernetes: [true, true, false, false, DEFAULT_SCREEN, "optional", true, false],

@@ -32,6 +32,24 @@ describe("resolveSandboxProvider", () => {
     expect(resolveSandboxProvider({ ...wuying, WUYING_MCP_TOKEN: " " })).toBe("none");
   });
 
+  it("selects floo only with a configured key and reads its computer settings", () => {
+    expect(resolveSandboxProvider({ SANDBOX_PROVIDER: "floo" })).toBe("none");
+    const env = {
+      SANDBOX_PROVIDER: "floo",
+      FLOO_API_KEY: "test-key",
+      FLOO_ORG_ID: "test-org",
+      FLOO_COMPUTER_APP: "scheduled-reports",
+      FLOO_COMPUTER_KEEP_WARM: "5",
+    };
+    expect(resolveSandboxProvider(env)).toBe("floo");
+    expect(sandboxProviderOptionsFromEnv(env)).toMatchObject({
+      flooApiKey: "test-key",
+      flooOrgId: "test-org",
+      flooComputerApp: "scheduled-reports",
+      flooComputerKeepWarm: 5,
+    });
+  });
+
   it("loads Novita credentials and the shared template setting", () => {
     const env = {
       SANDBOX_PROVIDER: "novita",

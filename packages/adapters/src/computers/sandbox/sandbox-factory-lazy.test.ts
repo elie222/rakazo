@@ -28,6 +28,9 @@ vi.mock("@boxd-sh/sdk", () => {
 vi.mock("@insforge/instabox-sdk", () => {
   throw new Error("instabox SDK loaded on default path");
 });
+vi.mock("floo-sandbox", () => {
+  throw new Error("floo SDK loaded on default path");
+});
 vi.mock("@daytona/sdk", () => {
   throw new Error("Daytona SDK loaded on default path");
 });

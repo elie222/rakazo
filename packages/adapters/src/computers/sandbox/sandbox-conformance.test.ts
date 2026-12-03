@@ -17,6 +17,7 @@ import { emulatedDockerSupervisor } from "../../providers/computer/docker/docker
 import { E2BSandboxProvider } from "../../providers/computer/e2b/e2b-sandbox.js";
 import { emulatedExe } from "../../providers/computer/exe/exe-sandbox.test-support.js";
 import { FakeSandboxProvider } from "../../providers/computer/fake/fake-sandbox.js";
+import { emulatedFloo } from "../../providers/computer/floo/floo-sandbox.test-support.js";
 import { emulatedIncus } from "../../providers/computer/incus/incus-sandbox.test-support.js";
 import { emulatedInstabox } from "../../providers/computer/instabox/instabox-sandbox.test-support.js";
 import { emulatedKubernetes } from "../../providers/computer/kubernetes/kubernetes-sandbox.test-support.js";
@@ -89,6 +90,7 @@ const fixtures: Record<KnownSandboxKind, SandboxConformanceFixture> = {
   boxd: { provider: () => fakeBoxdProvider(), workspace: true, unsetEnv: true },
   novita: { provider: () => emulatedNovita().provider(), workspace: true, unsetEnv: true },
   instabox: { provider: () => emulatedInstabox().provider(), workspace: true, unsetEnv: true },
+  floo: { provider: () => emulatedFloo().provider, workspace: true, unsetEnv: true },
   desktop: {
     provider: () => new DesktopSandboxProvider({ root: temporaryRoot() }),
     workspace: true,
