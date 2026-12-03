@@ -115,3 +115,34 @@ test "A top-level live viewer offers to open the browser"
   clock settle
   expect tree has "computer-live-external"
   expect tree missing "computer-live-frame"
+
+test "The live computer can be taken over and handed back"
+  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"state":"running","screenAvailable":true}}
+  answer fetch "https://rakazo.test/rpc/computer/preview" with 200 {"json":{"image":null}}
+  answer fetch "https://rakazo.test/rpc/computer/screenUrl" with 200 {"json":{"url":"https://screen.rakazo.test/novnc/session/view/test-screen/embed.html"}}
+  answer fetch "https://rakazo.test/rpc/computer/takeover" with 200 {"json":{"leaseId":"lease-one","expiresAt":"2026-01-01T09:00:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/computer/release" with 200 {"json":{"ok":true}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1/computer"
+  clock data
+  clock settle
+  tap "computer-live"
+  clock data
+  clock settle
+  expect text "computer-control" == "Take control"
+  answer fetch "https://rakazo.test/rpc/computer/screenUrl" with 200 {"json":{"url":"https://screen.rakazo.test/novnc/session/control/test-screen/embed.html"}}
+  tap "computer-control"
+  clock data
+  clock settle
+  expect text "computer-control" == "Hand back"
+  expect tree has "computer-live-frame"
+  answer fetch "https://rakazo.test/rpc/computer/screenUrl" with 200 {"json":{"url":"https://screen.rakazo.test/novnc/session/view/test-screen/embed.html"}}
+  tap "computer-control"
+  clock data
+  clock settle
+  expect text "computer-control" == "Take control"
+  expect tree has "computer-live-frame"

@@ -1,5 +1,5 @@
 import type { Result, Sources } from "../../app.contract.d.ts";
-import { reply, rpc } from "../api/client.ts";
+import { ApiError, reply, rpc } from "../api/client.ts";
 
 type Computer = Result<"computer">;
 
@@ -21,7 +21,14 @@ function screenWebUrl(value: string | null | undefined): string {
 
 export const panelSources: Pick<
   Sources,
-  "computer" | "liveComputerScreen" | "screenConnection" | "startComputer" | "stopComputer"
+  | "computer"
+  | "liveComputerScreen"
+  | "screenConnection"
+  | "takeLiveComputerControl"
+  | "releaseLiveComputerControl"
+  | "pulseLiveComputerControl"
+  | "startComputer"
+  | "stopComputer"
 > = {
   // The bot's computer: its state, and a still of its screen while it runs.
   computer: async ([botId], store): Promise<Computer> => {
@@ -38,26 +45,56 @@ export const panelSources: Pick<
     };
   },
 
-  liveComputerScreen: async ([botId, spaceId], store) => {
+  liveComputerScreen: async ([botId, spaceId, leaseId], store) => {
     const screen = await rpc(
       store,
       "computer/screenUrl",
-      { botId, preview: true, viewOnly: true },
+      { botId, preview: !leaseId, viewOnly: !leaseId, controlLeaseId: leaseId || undefined },
       { space: spaceId },
     );
     return {
       loaded: true,
+      leaseId,
       url: screenWebUrl(screen.url),
       externalUrl: screenWebUrl(screen.externalUrl),
     };
   },
 
-  screenConnection: ([message]) => {
+  screenConnection: ([url, message]) => {
     try {
       const state: unknown = JSON.parse(message)?.rakazoScreen;
-      return { ended: state === "failed" || state === "disconnected" };
+      return { url, ended: state === "failed" || state === "disconnected" };
     } catch {
-      return { ended: false };
+      return { url, ended: false };
+    }
+  },
+
+  takeLiveComputerControl: async ([botId, spaceId], store) => {
+    let leaseId = "";
+    const { error } = await reply(async () => {
+      const control = await rpc(store, "computer/takeover", { botId }, { space: spaceId });
+      leaseId = control.leaseId;
+    });
+    return { botId, spaceId, leaseId, error };
+  },
+
+  releaseLiveComputerControl: ([botId, spaceId, leaseId], store) =>
+    reply(async () => {
+      await rpc(store, "computer/release", { botId, leaseId }, { space: spaceId });
+    }),
+
+  pulseLiveComputerControl: async ([botId, spaceId, leaseId], store) => {
+    try {
+      await rpc(
+        store,
+        "computer/heartbeat",
+        { botId, controlLeaseId: leaseId },
+        { space: spaceId },
+      );
+      return { leaseId, ended: false };
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) return { leaseId, ended: true };
+      throw error;
     }
   },
 

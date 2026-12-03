@@ -47,7 +47,7 @@ describe("computer screen url", () => {
   const callScreenUrl = async (
     connectScreen: () => Promise<unknown>,
     updateMany = vi.fn().mockResolvedValue({ count: 1 }),
-    input: { preview?: boolean; viewOnly?: boolean } = {},
+    input: { preview?: boolean; viewOnly?: boolean; controlLeaseId?: string } = {},
     holdingControl = false,
   ) => {
     const enqueue = vi.fn().mockResolvedValue(undefined);
@@ -122,6 +122,34 @@ describe("computer screen url", () => {
     const { json } = await response.json();
     const url = new URL(json.url);
     expect(openScreenCapability(url.pathname, "fake-test-secret")?.target.interactive).toBe(false);
+  });
+
+  it("rejects a screen request from an earlier control lease", async () => {
+    const connectScreen = vi.fn(async () => ({ url: "https://screen.example/vnc.html" }));
+    const { response } = await callScreenUrl(
+      connectScreen,
+      undefined,
+      { controlLeaseId: "old-lease" },
+      true,
+    );
+    expect(response.status).toBe(409);
+    expect(connectScreen).not.toHaveBeenCalled();
+  });
+
+  it("opens an interactive screen for the matching control lease", async () => {
+    const connectScreen = vi.fn(async () => ({ url: "https://screen.example/vnc.html" }));
+    const { response } = await callScreenUrl(
+      connectScreen,
+      undefined,
+      { controlLeaseId: "lease-1" },
+      true,
+    );
+    expect(response.status).toBe(200);
+    expect(connectScreen).toHaveBeenCalledWith(
+      expect.anything(),
+      { view: "stream", interactive: true, controlToken: "lease-1" },
+      expect.anything(),
+    );
   });
 
   it("issues lifecycle-bound capabilities for managed-provider screens too", async () => {
