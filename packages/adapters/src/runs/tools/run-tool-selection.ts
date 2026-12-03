@@ -286,9 +286,12 @@ export function selectBuiltinToolsForRun(options: {
           !tool.name.startsWith("scratchpad_") &&
           !tool.name.startsWith("ticket_"))),
   );
-  const routed = offered.some((tool) => tool.name === "create_child_routine")
-    ? offered.map((tool) => (tool.name === "schedule_create" ? scheduleCreateWithTeammates : tool))
-    : offered;
+  const routed =
+    options.hasTeammates !== false && offered.some((tool) => tool.name === "create_child_routine")
+      ? offered.map((tool) =>
+          tool.name === "schedule_create" ? scheduleCreateWithTeammates : tool,
+        )
+      : offered;
   return withShellScreenTool(routed);
 }
 

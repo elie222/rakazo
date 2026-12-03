@@ -149,8 +149,8 @@ describe("selectBuiltinToolsForRun", () => {
     expect(shellFor(false, false)).not.toContain("open a display");
   });
 
-  it("names create_child_routine in schedule_create only when the run is offered it", () => {
-    const scheduleFor = (fleetManagement: boolean) =>
+  it("names create_child_routine in schedule_create only for a run with teammates offered it", () => {
+    const scheduleFor = (fleetManagement: boolean, hasTeammates = true) =>
       selectBuiltinToolsForRun({
         graphicalToolsAllowed: true,
         groupId: null,
@@ -158,9 +158,11 @@ describe("selectBuiltinToolsForRun", () => {
         semanticMemoryEnabled: false,
         messagingChannelRun: false,
         fleetManagement,
+        hasTeammates,
       }).find((tool) => tool.name === "schedule_create")?.description;
 
     expect(scheduleFor(true)).toContain("create_child_routine");
     expect(scheduleFor(false)).not.toContain("create_child_routine");
+    expect(scheduleFor(true, false)).not.toContain("create_child_routine");
   });
 });
