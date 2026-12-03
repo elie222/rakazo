@@ -107,10 +107,12 @@ export const approvalSources: Pick<
 > = {
   approvalSettings: async ([spaceId], store) => {
     const { scope, options } = approvalTarget(spaceId);
-    if (
-      spaceId &&
-      !(await rpc(store, "spaceSettings/overrides", undefined, options)).includes("confirmations")
-    ) {
+    const [settings, effective, accountRules] = await Promise.all([
+      rpc(store, "autoReview/get", { scope }, options),
+      spaceId ? rpc(store, "approvalRules/effective", {}, options) : null,
+      spaceId ? null : rpc(store, "approvalRules/list", { scope }, options),
+    ]);
+    if (effective?.target.scope === "account") {
       return {
         loaded: true,
         spaceInherited: true,
@@ -121,20 +123,18 @@ export const approvalSources: Pick<
         choices: [],
       };
     }
-    const [settings, rules] = await Promise.all([
-      rpc(store, "autoReview/get", { scope }, options),
-      rpc(store, "approvalRules/list", { scope }, options),
-    ]);
+    const rules = effective?.rules ?? accountRules ?? [];
+    const mode = effective?.mode ?? settings.mode;
     return {
       loaded: true,
       spaceInherited: false,
-      mode: settings.mode,
+      mode,
       autoAvailable: settings.checkerAvailable,
-      detail: modeDetail(settings.mode, settings.checkerAvailable),
+      detail: modeDetail(mode, settings.checkerAvailable),
       groups: APPROVAL_RULE_EFFECTS.map((effect) => ({
         effect,
         title: GROUP_TITLES[effect],
-        applies: approvalRuleApplies(settings.mode, effect),
+        applies: approvalRuleApplies(mode, effect),
         rules: rules
           .filter((rule) => rule.effect === effect)
           .map((rule) => ({
@@ -161,8 +161,8 @@ export const approvalSources: Pick<
     reply(async () => {
       const next = MODES.find((candidate) => candidate === mode);
       if (!next) return;
-      const { scope, options } = approvalTarget(spaceId);
-      await rpc(store, "autoReview/set", { scope, mode: next }, options);
+      const { scope, options, expectedTarget } = approvalTarget(spaceId);
+      await rpc(store, "autoReview/set", { scope, expectedTarget, mode: next }, options);
     }),
 
   // Saving replaces any other rule on the same match, so the list is read again after it.
