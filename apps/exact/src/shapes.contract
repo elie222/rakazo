@@ -108,3 +108,7 @@ shape InviteSent
 shape SpaceGone
   error: string
   spaceId: string
+
+// One line of a Markdown table: the first is its header.
+shape RowLine
+  cells: string[]

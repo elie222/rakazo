@@ -4,6 +4,7 @@ import { appsSources } from "./apps/apps.ts";
 import { mcpServerSources } from "./apps/mcp-servers.ts";
 import { ownedSources } from "./apps/owned.ts";
 import { pluginSources } from "./apps/plugins.ts";
+import { artifactSources } from "./artifacts/artifacts.ts";
 import { sessionSources } from "./auth/session.ts";
 import { botModelSources } from "./bots/bot-model.ts";
 import { botSettingsSources } from "./bots/bot-settings.ts";
@@ -96,6 +97,7 @@ const sources: Sources = {
   ...modelOptionsSources,
   ...pagesSources,
   ...pageViewSources,
+  ...artifactSources,
 };
 
 export const answer: Answer = (source, args, store, storage, native) =>

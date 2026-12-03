@@ -34,7 +34,7 @@ export function pictureAt(artifactId: string): string {
   return kept.get(artifactId) ?? "";
 }
 
-function toBytes(base64: string): Uint8Array {
+export function toBytes(base64: string): Uint8Array {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let at = 0; at < binary.length; at += 1) bytes[at] = binary.charCodeAt(at);
@@ -178,23 +178,31 @@ export async function keepFile(
 }
 
 /**
- * Keeps text made for this session, such as an export, as a file to save or share, and answers
- * where it is, or "" when the session ended meanwhile.
+ * Keeps bytes made for this session, such as an export or a file to preview, as a file to show,
+ * save or share, and answers where it is, or "" when the session ended meanwhile.
  */
-export async function keepMadeFile(
+export async function keepMadeBytes(
   storage: Storage,
   key: string,
   name: string,
-  make: () => Promise<string>,
+  make: () => Promise<Uint8Array>,
 ): Promise<string> {
   const folder = `${FILES}/${key}`;
   const path = `${folder}/${fileName(name)}`;
   // Taken before the file is made, so one made for a session that ended meanwhile is not kept.
   const generation = cacheGeneration;
-  const text = await make();
-  return (await writeToCache(storage, folder, path, new TextEncoder().encode(text), generation))
-    ? path
-    : "";
+  const bytes = await make();
+  return (await writeToCache(storage, folder, path, bytes, generation)) ? path : "";
+}
+
+/** Keeps text made for this session as a file, as `keepMadeBytes` does. */
+export function keepMadeFile(
+  storage: Storage,
+  key: string,
+  name: string,
+  make: () => Promise<string>,
+): Promise<string> {
+  return keepMadeBytes(storage, key, name, async () => new TextEncoder().encode(await make()));
 }
 
 type PickedFile = { path: string; name: string; type: string };

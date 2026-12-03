@@ -42,14 +42,17 @@ where each opens, is renamed, pinned, shared or deleted; a page card in a chat o
 shows in a sandboxed frame that keeps what its reader typed. Its sharing is only you, people added
 by email, or anyone with the link; its review takes comments on its sections, which are resolved,
 turned into a revision the bot drafts, previewed and published. Account settings list the pages
-shared with you.
+shared with you. Artifacts, from Account settings or a bot's settings, lists the Space's files,
+searched and filtered by bot, by who made them and by date; a file shows as a picture, a video, a
+PDF, Markdown, text or HTML in a sandboxed frame, switches between its versions, and is copied,
+saved (shared on a phone) or deleted.
 
 ## Layout
 
 | Path               | What lives there                                                                                                                                                                                                                                                                                                                     |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `app.contract`     | The navigation shell: the routes, who is signed in, the chat list's data and the chat a window shows. Exact requires the routes, and everything that navigates, in this file.                                                                                                                                                        |
-| `src/<feature>/`   | Screens, written in Contract, one folder per feature: `auth`, `inbox`, `thread`, `panel`, `routines`, `apps`, `bots`, `groups`, `spaces`, `organizations`, `knowledge` (skills, memory, open work), `pages`, `templates`, `models`, `settings`.                                                                                      |
+| `src/<feature>/`   | Screens, written in Contract, one folder per feature: `auth`, `inbox`, `thread`, `panel`, `routines`, `apps`, `bots`, `groups`, `spaces`, `organizations`, `knowledge` (skills, memory, open work), `pages`, `artifacts`, `templates`, `models`, `settings`.                                                                                      |
 | `src/ui/`          | The component library, one component per job: `avatar` (the drawn bot face), `buttons`, `fields`, `settings` (the cards settings are built from), `sheet` (a sheet's size) and `icons` (generated: the icons Exact's symbols lack, drawn from Lucide). Screens compose these with the platform's own bars, sheets, lists and alerts. |
 | `app.ts`           | The data module's entry. It only re-exports from `logic/`.                                                                                                                                                                                                                                                                           |
 | `logic/<feature>/` | The data module, in TypeScript, with the same feature folders as `src/`. `api/` is the transport (RPC calls, auth routes, live streams) and `common/` holds what more than one feature uses.                                                                                                                                         |
@@ -79,7 +82,7 @@ shared with you.
 ## Shared code
 
 The app shares server address validation, a bot's email address names, which memory notes are empty or deletable, a group's member limits and default name, the Labs features, and types from `@rakazo/contracts` and the entries of
-`@rakazo/core`, so it behaves as the other clients do: `live-thread` folds thread events, `thread-cards` reads questions (and what answers them), tool work,
+`@rakazo/core`, so it behaves as the other clients do: `live-thread` folds thread events, `thread-cards` reads questions (and what answers them), tool work, how a file is labelled and previewed,
 files and failed runs, what a message offers (copy, reply, reactions), who a reply names, a chat's preview line and the bots a message names, `avatar-art` draws bot avatars, group avatars and chat colours,
 `app-catalog` orders the app catalog, tells what is connected and holds the server, plugin and source rules Connect apps shares, `routine-presets` holds the
 routine schedule presets, drafts, copies and run history the web's editor uses, `search` keys, dedupes and previews the Space search's results, `bot-sections` groups the chat list into pinned

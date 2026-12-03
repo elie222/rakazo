@@ -24,6 +24,7 @@ const QUIET = {
   routines: 0,
   organizations: 0,
   pages: 0,
+  artifacts: 0,
 };
 let signals = QUIET;
 
@@ -35,12 +36,22 @@ function isSpaceChange(kind: unknown): kind is SpaceChange {
     kind === "integrations" ||
     kind === "routines" ||
     kind === "organizations" ||
-    kind === "pages"
+    kind === "pages" ||
+    kind === "artifacts"
   );
+}
+
+/** The current Space's chats by id, as the inbox last read them. */
+let chatNames = new Map<string, string>();
+
+/** A chat's name as the inbox last read it, or "" for one it has not listed. */
+export function chatName(id: string): string {
+  return chatNames.get(id) ?? "";
 }
 
 export function forgetInbox(): void {
   signals = QUIET;
+  chatNames = new Map();
 }
 
 const PREVIEW_WORDS = 40;
@@ -171,6 +182,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
     const navigation = await readNavigation(store);
     const current = navigation.spaces.find((space) => space.id === navigation.current.id);
     const listed = current ? chats(current, Date.now()) : [];
+    chatNames = new Map(listed.map((chat) => [chat.id, chat.name]));
     const sections = (current?.botSections ?? []).map(({ id, name }) => ({ id, name }));
     const kept = keptChats(store)[navigation.current.id] ?? "";
     return {

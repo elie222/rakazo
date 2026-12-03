@@ -17,6 +17,7 @@ import {
   rpc,
   serverBase,
 } from "../api/client.ts";
+import { forgetArtifacts } from "../artifacts/artifacts.ts";
 import { forgetInbox } from "../inbox/inbox.ts";
 import { forgetPictures } from "../thread/attachments.ts";
 import { forgetDrafts } from "../thread/drafts.ts";
@@ -75,6 +76,7 @@ export async function forgetSession(store: Store, storage: Storage): Promise<voi
   store.forget(KEPT.chats);
   forgetInbox();
   forgetThreads();
+  forgetArtifacts();
   await forgetPictures(storage);
   await forgetDrafts(storage);
 }
