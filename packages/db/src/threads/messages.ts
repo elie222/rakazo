@@ -103,6 +103,7 @@ export async function loadRunHistoryMessages(
           }`
       ).map(({ id }) => id)
     : undefined;
+  const recentLimit = limit > 0 ? limit + (routine?.ownerMessages ?? 0) : 0;
   const recentWhere = {
     threadId: run.threadId,
     ...(readableIds ? { id: { in: readableIds } } : {}),
@@ -126,14 +127,14 @@ export async function loadRunHistoryMessages(
     ? await prisma.message.findMany({
         where: recentWhere,
         orderBy: { seq: "desc" },
-        take: readableIds?.length ?? limit,
+        take: recentLimit,
         select: HISTORY_MESSAGE_SELECT(run.botId),
       })
     : (
         await prisma.message.findMany({
           where: recentWhere,
           orderBy: { seq: "desc" },
-          take: readableIds?.length ?? limit,
+          take: recentLimit,
           select: HISTORY_MESSAGE_SELECT_BASE(run.botId),
         })
       ).map((message) => ({ ...message, toolHistory: null as string | null }));
