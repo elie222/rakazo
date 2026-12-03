@@ -37,6 +37,7 @@ export async function grantModelCredit(
       }))
         ? "already-granted"
         : "ineligible";
+    await tx.$queryRaw`SELECT "organizationId" FROM billing_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
     const organization = await tx.organization.findUnique({
       where: { id: organizationId },
       select: {
@@ -79,9 +80,25 @@ export async function grantModelCredit(
   });
 }
 
+/** Whether an own-key organization has some of its grant left to spend. */
+export async function holdsUnspentCreditGrant(
+  prisma: PrismaClient,
+  organizationId: string,
+): Promise<boolean> {
+  const grant = await prisma.modelCreditLot.findFirst({
+    where: {
+      id: modelCreditGrantId(organizationId),
+      availableMicros: { gt: 0n },
+      account: { mode: "byok" },
+    },
+    select: { id: true },
+  });
+  return grant !== null;
+}
+
 /**
- * Records the first spend of an organization's grant. True for exactly one caller, once a call
- * has drawn on it.
+ * Records the first spend of an organization's grant. True for exactly one caller, once a settled
+ * call has kept some of it: a reservation can reach the grant and hand it all back on settlement.
  */
 export async function claimFirstGrantSpend(
   prisma: PrismaClient,
@@ -91,8 +108,12 @@ export async function claimFirstGrantSpend(
     UPDATE model_credit_accounts SET "grantSpentAt" = now()
     WHERE "organizationId" = ${organizationId} AND "grantSpentAt" IS NULL
       AND EXISTS (
-        SELECT 1 FROM model_credit_lots
-        WHERE id = ${modelCreditGrantId(organizationId)} AND "usedMicros" > 0
+        SELECT 1 FROM model_credit_lots l
+        JOIN model_credit_entries e
+          ON e."organizationId" = l."organizationId" AND e."createdAt" >= l."createdAt"
+        WHERE l.id = ${modelCreditGrantId(organizationId)} AND l."usedMicros" > 0
+          AND NOT e.pending AND e."amountMicros" < 0
+          AND e.allocations @> jsonb_build_array(jsonb_build_object('lotId', l.id))
       )`;
   return claimed === 1;
 }

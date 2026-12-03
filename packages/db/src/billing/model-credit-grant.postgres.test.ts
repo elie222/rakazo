@@ -5,9 +5,15 @@ import { asSystem } from "../database/row-security.js";
 import {
   claimFirstGrantSpend,
   grantModelCredit,
+  holdsUnspentCreditGrant,
   modelCreditGrantId,
 } from "./model-credit-grant.js";
-import { creditAccount, reserveModelCredits } from "./model-credits.js";
+import {
+  creditAccount,
+  reconcileCreditPurchase,
+  reserveModelCredits,
+  settleModelCredits,
+} from "./model-credits.js";
 
 const dbTests = process.env.VERIFY_DATABASE && process.env.DATABASE_URL ? describe : describe.skip;
 dbTests("model credit grant", () => {
@@ -147,16 +153,34 @@ dbTests("model credit grant", () => {
     expect(await grantModelCredit(prisma, demoted)).toBe("ineligible");
   });
 
-  it("records the grant's first spend once", async () => {
+  it("records the grant's first spend once a settled call keeps some of it", async () => {
     const target = await ownKeyPlan("spend");
     await grantModelCredit(prisma, target);
     expect(await claimFirstGrantSpend(prisma, target.organizationId)).toBe(false);
-    await reserveModelCredits(prisma, target.organizationId, 0.05);
+    const reservation = await reserveModelCredits(prisma, target.organizationId, 0.05);
+    expect(await claimFirstGrantSpend(prisma, target.organizationId)).toBe(false);
+    await settleModelCredits(prisma, reservation, 0.05);
     const claims = await Promise.all([
       claimFirstGrantSpend(prisma, target.organizationId),
       claimFirstGrantSpend(prisma, target.organizationId),
     ]);
     expect(claims.sort()).toEqual([false, true]);
     expect(await balance(target.organizationId)).toBe(1_950_000n);
+  });
+
+  it("finds a grant only while some of it is left, not other credit an own-key plan kept", async () => {
+    const target = await ownKeyPlan("unspent");
+    await reconcileCreditPurchase(prisma, target.organizationId, {
+      id: `${target.organizationId}-purchase`,
+      amountCents: 500,
+    });
+    expect(await holdsUnspentCreditGrant(prisma, target.organizationId)).toBe(false);
+    await grantModelCredit(prisma, target);
+    expect(await holdsUnspentCreditGrant(prisma, target.organizationId)).toBe(true);
+    await prisma.modelCreditLot.update({
+      where: { id: modelCreditGrantId(target.organizationId) },
+      data: { availableMicros: 0n, usedMicros: 2_000_000n },
+    });
+    expect(await holdsUnspentCreditGrant(prisma, target.organizationId)).toBe(false);
   });
 });

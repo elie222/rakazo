@@ -33,7 +33,7 @@ import type { RunMediaSources } from "../../media/media-sources.js";
 import { approvedModelCreditOffering } from "../../model-credits/offerings.js";
 import { resolveDeploymentModel } from "../../models/deployment-model.js";
 import {
-  memberOnOwnKeyPlan,
+  memberHoldsUnspentCreditGrant,
   ORGANIZATION_MODEL_CONNECTION_PREFIX,
   selectConfiguredModel,
 } from "../../models/model-roles.js";
@@ -114,8 +114,9 @@ export async function startTurnModel(
   const defaults = {
     settings,
     deployment: runDeployment,
-    ownKeyPlan:
-      (await modelCreditBillingEnabled(deps)) && (await memberOnOwnKeyPlan(deps.prisma, run)),
+    unspentCreditGrant:
+      (await modelCreditBillingEnabled(deps)) &&
+      (await memberHoldsUnspentCreditGrant(deps.prisma, run)),
   };
   const runtimeFallback = runtimeFallbackModel(deps.runtime);
   const pinError =

@@ -513,11 +513,11 @@ it("runs an own-key plan's credit on the cheapest offering, and on the deploymen
     modelId: "frontier-model",
   });
   expect(
-    deploymentModelRole("main", { ...deploymentDefaults, env, ownKeyPlan: true }).primary,
+    deploymentModelRole("main", { ...deploymentDefaults, env, unspentCreditGrant: true }).primary,
   ).toEqual({ provider: "approved-provider", modelId: "small-model" });
-  expect(deploymentModelRole("main", { ...deploymentDefaults, env: {}, ownKeyPlan: true })).toEqual(
-    deploymentModelRole("main", { ...deploymentDefaults, env: {} }),
-  );
+  expect(
+    deploymentModelRole("main", { ...deploymentDefaults, env: {}, unspentCreditGrant: true }),
+  ).toEqual(deploymentModelRole("main", { ...deploymentDefaults, env: {} }));
 });
 
 it("skips a cheaper offering whose provider the deployment does not allow", () => {
@@ -540,6 +540,6 @@ it("skips a cheaper offering whose provider the deployment does not allow", () =
     }),
   };
   expect(
-    deploymentModelRole("main", { ...deploymentDefaults, env, ownKeyPlan: true }).primary,
+    deploymentModelRole("main", { ...deploymentDefaults, env, unspentCreditGrant: true }).primary,
   ).toEqual({ provider: "allowed-provider", modelId: "mid-model" });
 });

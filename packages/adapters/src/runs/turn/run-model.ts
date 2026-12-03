@@ -51,7 +51,7 @@ import {
   modelProviderAllowlist,
 } from "../../models/model-provider-allowlist.js";
 import {
-  memberOnOwnKeyPlan,
+  memberHoldsUnspentCreditGrant,
   ORGANIZATION_MODEL_CONNECTION_PREFIX,
   resolveMemberMainModel,
   selectConfiguredModel,
@@ -131,7 +131,8 @@ export async function fleetPrepareDeps(
           defaults: {
             settings,
             deployment: deps.deploymentModelConfigured ? resolveDeploymentModel() : null,
-            ownKeyPlan: Boolean(hostedProvider) && (await memberOnOwnKeyPlan(deps.prisma, scope)),
+            unspentCreditGrant:
+              Boolean(hostedProvider) && (await memberHoldsUnspentCreditGrant(deps.prisma, scope)),
           },
         });
         return { provider: selected.provider ?? null, model: selected.id ?? null };
@@ -760,8 +761,9 @@ export async function resolveRunModel(
     defaults: {
       settings,
       deployment: deps.deploymentModelConfigured ? resolveDeploymentModel() : null,
-      ownKeyPlan:
-        (await modelCreditBillingEnabled(deps)) && (await memberOnOwnKeyPlan(deps.prisma, scope)),
+      unspentCreditGrant:
+        (await modelCreditBillingEnabled(deps)) &&
+        (await memberHoldsUnspentCreditGrant(deps.prisma, scope)),
     },
   });
   const { credential, thinkingLevel } = selected;

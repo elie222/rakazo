@@ -41,13 +41,13 @@ describe("hosted model credit gate", () => {
     vi.mocked(creditAccount).mockResolvedValue({ mode: "byok", balanceMicros: 1n } as never);
     await expect(hostedModelCreditObserver({} as never, scope)).resolves.toBeDefined();
   });
-  it("reports the first spend of a grant once a call has cost something", async () => {
+  it("reports the first spend of a grant once a later call finds it settled", async () => {
     vi.mocked(creditAccount).mockResolvedValue({
       mode: "byok",
       balanceMicros: 2_000_000n,
       grantSpentAt: null,
     } as never);
-    vi.mocked(claimFirstGrantSpend).mockResolvedValue(true);
+    vi.mocked(claimFirstGrantSpend).mockResolvedValueOnce(false).mockResolvedValue(true);
     const capture = vi.fn();
     const observer = await hostedModelCreditObserver({} as never, scope, {
       capture,
@@ -59,7 +59,9 @@ describe("hosted model credit gate", () => {
     expect(claimFirstGrantSpend).not.toHaveBeenCalled();
     await observer.afterCall("reservation-2", { ...usage, costUsd: 0.01 });
     await observer.afterCall("reservation-3", { ...usage, costUsd: 0.01 });
-    expect(claimFirstGrantSpend).toHaveBeenCalledTimes(1);
+    expect(capture).toHaveBeenCalledOnce();
+    await observer.afterCall("reservation-4", { ...usage, costUsd: 0.01 });
+    expect(claimFirstGrantSpend).toHaveBeenCalledTimes(2);
     expect(capture).toHaveBeenCalledExactlyOnceWith("user-1", { name: "model_credit_grant_spent" });
   });
   it("requires a reservation before a funded-mode account may use the server key", async () => {

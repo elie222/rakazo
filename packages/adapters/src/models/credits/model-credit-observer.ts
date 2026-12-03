@@ -97,16 +97,13 @@ export async function hostedModelCreditObserver(
       const priced = offering ? offeringUsage(offering, receipt) : receipt;
       await recordModelCreditReceipt(prisma, reservationId, priced);
       if (offering) snapshots.delete(reservationId);
-      // Checked once settled, so a call stopped before it started spends nothing here.
+      // A call settles after this, so its grant spend is claimed by a later call.
       if (grantUnspent && (priced?.costUsd ?? 0) > 0) {
-        grantUnspent = false;
-        if (
-          await bestEffort(
-            "record the first credit grant spend",
-            claimFirstGrantSpend(prisma, membership.organizationId),
-          )
-        )
-          analytics?.capture(scope.userId, { name: "model_credit_grant_spent" });
+        grantUnspent = !(await bestEffort(
+          "record the first credit grant spend",
+          claimFirstGrantSpend(prisma, membership.organizationId),
+        ));
+        if (!grantUnspent) analytics?.capture(scope.userId, { name: "model_credit_grant_spent" });
       }
       return priced ?? undefined;
     },
