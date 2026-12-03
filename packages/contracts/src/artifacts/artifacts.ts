@@ -20,6 +20,7 @@ export const ArtifactVersionSchema = z.object({
   id: Id,
   version: z.number().int(),
   name: z.string(),
+  mimeType: z.string(),
   createdAt: z.string(),
 });
 

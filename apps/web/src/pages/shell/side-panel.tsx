@@ -95,11 +95,7 @@ export function ShellSidePanel({
     >
       {open && panel === "file" && openedFile ? (
         <div className="flex h-full min-h-0 w-full flex-col">
-          <OpenedFilePreview
-            key={openedFile.artifactId}
-            file={openedFile}
-            onClose={() => setPanel(null)}
-          />
+          <OpenedFilePreview file={openedFile} onClose={() => setPanel(null)} />
         </div>
       ) : open ? (
         <div className="rk-scroll h-full w-full overflow-y-auto px-5 pt-3.5 pb-[17px]">

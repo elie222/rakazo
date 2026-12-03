@@ -569,6 +569,7 @@ export async function listArtifactVersions(
     id: row.id,
     version: row.version,
     name: row.name,
+    mimeType: row.mimeType,
     createdAt: row.createdAt.toISOString(),
   }));
 }
