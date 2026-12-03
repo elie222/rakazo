@@ -18,10 +18,11 @@ use AccountPane from "./account.contract"
 use GeneralPane, LabsPane, AiSharingPane from "./general.contract"
 use UsagePane from "../usage/usage.contract"
 use BillingPane from "../billing/billing.contract"
+use ComputersPane from "../computers/computers.contract"
 use VaultPane from "../vault/vault.contract"
-use CardIcon, VaultIcon from "../ui/icons.contract"
+use CardIcon, SystemIcon, VaultIcon from "../ui/icons.contract"
 
-fn panes(): Pane[] = [Pane(id="account", title="Account", symbol="symbol:person"), Pane(id="models", title="Models", symbol="symbol:sparkles"), Pane(id="general", title="General", symbol="symbol:settings"), Pane(id="approvals", title="Approvals", symbol="symbol:lock"), Pane(id="vault", title="Vault", symbol=""), Pane(id="skills", title="Skills", symbol="symbol:book"), Pane(id="memory", title="Memory", symbol="symbol:bookmark"), Pane(id="spaces", title="Spaces", symbol="symbol:layers"), Pane(id="organization", title="Organization", symbol="symbol:people"), Pane(id="ai-data-sharing", title="AI data sharing", symbol="symbol:info"), Pane(id="usage", title="Usage", symbol="symbol:activity"), Pane(id="billing", title="Billing", symbol=""), Pane(id="labs", title="Labs", symbol="symbol:package"), Pane(id="server", title="Server", symbol="symbol:globe")]
+fn panes(): Pane[] = [Pane(id="account", title="Account", symbol="symbol:person"), Pane(id="models", title="Models", symbol="symbol:sparkles"), Pane(id="general", title="General", symbol="symbol:settings"), Pane(id="approvals", title="Approvals", symbol="symbol:lock"), Pane(id="vault", title="Vault", symbol=""), Pane(id="skills", title="Skills", symbol="symbol:book"), Pane(id="memory", title="Memory", symbol="symbol:bookmark"), Pane(id="spaces", title="Spaces", symbol="symbol:layers"), Pane(id="organization", title="Organization", symbol="symbol:people"), Pane(id="ai-data-sharing", title="AI data sharing", symbol="symbol:info"), Pane(id="computers", title="Computers", symbol=""), Pane(id="usage", title="Usage", symbol="symbol:activity"), Pane(id="billing", title="Billing", symbol=""), Pane(id="labs", title="Labs", symbol="symbol:package"), Pane(id="server", title="Server", symbol="symbol:globe")]
 
 fn visiblePanes(billing: bool): Pane[] = panes().filter(p => p.id != "billing" or billing)
 
@@ -136,6 +137,8 @@ component SettingsScreen
                   row width=24 justify-content="center" flex-shrink=0
                     if p.id == "billing"
                       CardIcon(size=17, ink="muted-foreground")
+                    else if p.id == "computers"
+                      SystemIcon(size=17, ink="muted-foreground")
                     else if p.id == "vault"
                       VaultIcon(size=17, ink="muted-foreground")
                     else
@@ -196,6 +199,8 @@ component SectionList
           row width=20 justify-content="center" flex-shrink=0
             if p.id == "billing"
               CardIcon(size=16, ink=(p.id == shown ? "foreground" : "muted-foreground"))
+            else if p.id == "computers"
+              SystemIcon(size=16, ink=(p.id == shown ? "foreground" : "muted-foreground"))
             else if p.id == "vault"
               VaultIcon(size=16, ink=(p.id == shown ? "foreground" : "muted-foreground"))
             else
@@ -263,6 +268,8 @@ component PaneBody
       UsagePane(inset=inset, spaces=spaces, revision=usageRevision, modelRevision=modelsRevision)
     else if pane == "billing" and session.billingEnabled
       BillingPane(inset=inset, spaceId=spaceId, revision=revision)
+    else if pane == "computers"
+      ComputersPane(inset=inset, billing=session.billingEnabled, revision=revision, go=go)
     else if pane == "server"
       ServerPane(inset=inset)
     else

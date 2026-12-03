@@ -1,0 +1,100 @@
+use Reply from "../shapes.contract"
+use AccountComputerSize, PairedComputers, PairedComputer from "./shapes.contract"
+use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsError from "../ui/settings.contract"
+use TextButton from "../ui/buttons.contract"
+use NextIcon from "../ui/icons.contract"
+
+component ComputersPane
+  props
+    inset: number
+    billing: bool
+    revision: number
+    go: action
+  resource cloud = accountComputerSize() with revision as shape AccountComputerSize else empty()
+  resource paired = pairedComputers() with revision as shape PairedComputers else empty()
+  mutation resized as shape Reply then afterResize
+  mutation removed as shape Reply then afterRemove
+  state aimedId = ""
+  state aimedName = ""
+  state removedIds: string[] = []
+  derive sizeError = match resized { case some(r) => r.error, case none => "" }
+  derive removeError = match removed { case some(r) => r.error, case none => "" }
+  derive kept = paired.devices.filter(d => not removedIds.includes(d.id))
+  action retry
+    if failed(cloud)
+      refresh cloud
+    if failed(paired)
+      refresh paired
+  action chooseSize(id: string)
+    let choice = first(cloud.options.filter(o => o.id == id))
+    if match choice { case some(o) => o.upgrade, case none => false }
+      showModal("computer-size-upgrade")
+    else if not pending(resized)
+      send resized = saveAccountComputerSize(id)
+  action afterResize
+    if sizeError == ""
+      refresh cloud
+  action seePlans
+    go(path("settingsPane", "billing"))
+  action askRemove(device: PairedComputer)
+    aimedId = device.id
+    aimedName = device.name
+    showModal("remove-paired-computer")
+  action remove
+    if not pending(removed)
+      send removed = removePairedComputer(aimedId)
+  action afterRemove
+    if removeError == ""
+      removedIds = removedIds.concat([aimedId])
+      refresh paired
+  view
+    SettingsPage(inset=inset, testId="computers-pane")
+      if cloud.available
+        SettingsSection(title="")
+          SettingsRow(label="Computer size", first=true)
+            if cloud.canManage
+              select aria-label="Computer size" value=cloud.size change=chooseSize disabled=(pending(resized) or pending(cloud))
+                testId="computer-size"
+                for choice in cloud.options key=choice.id
+                  option choice.label value=choice.id
+            else
+              SettingsValue(value=cloud.label, testId="computer-size-value")
+        if sizeError != ""
+          SettingsError(message=sizeError, testId="computer-size-error")
+      if kept.length > 0
+        SettingsSection(title=(cloud.available ? "Paired computers" : ""))
+          for device, i in kept key=device.id
+            column
+              if i > 0
+                box height=1 background-color="border"
+              button press=askRemove(device) disabled=pending(removed) aria-label=`Manage ${device.name}, ${device.connected ? "Connected" : "Offline"}`
+                appearance="none" display="flex" align-items="center" gap=8 min-height="row.default" padding="8px 16px"
+                box-sizing="border-box" background-color="transparent" color="foreground"
+                testId=`paired-computer-${device.id}`
+                :active
+                  background-color="secondary"
+                text device.name flex=1 min-width=0 text-align="start" line-clamp=1
+                text (device.connected ? "Connected" : "Offline") color="muted-foreground"
+                NextIcon(size=14, ink="muted-foreground")
+      else if paired.loaded and cloud.loaded and not cloud.available and not failed(paired) and not failed(cloud)
+        text "No paired computers" color="muted-foreground" role="status"
+      if removeError != ""
+        SettingsError(message="Could not remove the computer.", testId="paired-computer-error")
+      if failed(cloud) or failed(paired)
+        SettingsError(message="Could not load computers.", testId="computers-load-error")
+        TextButton(label="Retry", enabled=true, press=retry, testId="computers-retry")
+      else if not paired.loaded or not cloud.loaded
+        progress aria-label="Loading"
+    dialog id="computer-size-upgrade" role="alertdialog" aria-label="Upgrade for this computer size"
+      text "Your plan does not include this size." testId="computer-size-upgrade-message"
+      if billing
+        button press=seePlans commandfor="computer-size-upgrade" command="close"
+          text "See plans"
+      button commandfor="computer-size-upgrade" command="close"
+        text "Close"
+    dialog id="remove-paired-computer" role="alertdialog" aria-label=`Remove ${aimedName}?`
+      text "This computer will stop running bots for your account."
+      button press=remove destructive=true commandfor="remove-paired-computer" command="close" testId="paired-computer-remove"
+        text "Remove"
+      button commandfor="remove-paired-computer" command="close"
+        text "Cancel"

@@ -286,7 +286,7 @@ component RowBody
           TemplateIcon(size=16, ink="muted-foreground")
         else if row.icon == "keyboard"
           KeyboardIcon(size=16, ink="muted-foreground")
-        else if row.icon == "system"
+        else if row.icon == "system" or row.icon == "computers"
           SystemIcon(size=16, ink="muted-foreground")
         else if row.icon == "light"
           LightIcon(size=16, ink="muted-foreground")
