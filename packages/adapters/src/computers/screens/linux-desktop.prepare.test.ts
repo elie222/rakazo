@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -236,6 +237,50 @@ describe("provider desktop preparation", () => {
       rmSync(bin, { recursive: true, force: true });
     }
   });
+
+  it.each([
+    { hasPython: false, linked: true },
+    { hasPython: true, linked: false },
+  ])(
+    "links python to python3 only when the image has no python ($hasPython)",
+    ({ hasPython, linked }) => {
+      const bin = mkdtempSync(path.join(tmpdir(), "rakazo-prepare-"));
+      try {
+        const fakes: Record<string, string> = {
+          id: "#!/bin/sh\necho 1000\n",
+          // Only the link runs as root here; browser policy writes go through `sh` and are skipped.
+          sudo: '#!/bin/sh\n[ "$1" = -n ] && shift\n[ "$1" = sh ] && exit 0\nexec "$@"\n',
+          ln: '#!/bin/sh\nexec /bin/ln "$@"\n',
+        };
+        for (const tool of DESKTOP_TOOLS) fakes[tool] = "#!/bin/sh\n";
+        if (hasPython) fakes.python = "#!/bin/sh\n";
+        for (const [name, script] of Object.entries(fakes)) {
+          writeFileSync(path.join(bin, name), script);
+          chmodSync(path.join(bin, name), 0o755);
+        }
+        mkdirSync(path.join(bin, "novnc"));
+        const fontPath = path.join(bin, "NotoColorEmoji.ttf");
+        writeFileSync(fontPath, "");
+        const link = path.join(bin, "usr-local-bin-python");
+        const prepare = withNoVncIn(
+          PREPARE_LINUX_DESKTOP.replaceAll(
+            "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
+            fontPath,
+          ).replaceAll("/usr/local/bin/python", link),
+          bin,
+        );
+        const result = spawnSync("/bin/sh", ["-c", prepare], {
+          env: { PATH: bin },
+          encoding: "utf8",
+        });
+        expect(result.status, result.stderr).toBe(0);
+        expect(existsSync(link)).toBe(linked);
+        if (linked) expect(readlinkSync(link)).toBe(path.join(bin, "python3"));
+      } finally {
+        rmSync(bin, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("retries the package-list refresh while its lock is busy, then gives up", () => {
     const bin = mkdtempSync(path.join(tmpdir(), "rakazo-prepare-"));
