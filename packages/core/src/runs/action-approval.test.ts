@@ -80,6 +80,17 @@ describe("toolRequiresApproval", () => {
     ).toBe("allow");
   });
 
+  it("does not let an allow rule for a retired skill tool allow the tool that replaced it", () => {
+    for (const retired of ["skill_create", "skill_update"]) {
+      expect(
+        resolveActionApprovalForTools({
+          tools: [{ name: "skill_manage" }],
+          rules: [{ effect: "always_allow", matchKind: "tool", matchValue: retired }],
+        }).source,
+      ).toBe("default");
+    }
+  });
+
   it("requires approval for consequential builtins and connector writes", () => {
     expect(toolRequiresApproval("destination.write", true)).toBe(true);
     expect(toolRequiresApproval("secret_request", false)).toBe(true);

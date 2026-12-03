@@ -564,7 +564,10 @@ function ruleMatches(
     case "site":
       return site === value;
     case "tool":
-      return canonicalBuiltinToolName(toolName.toLowerCase()) === canonicalBuiltinToolName(value);
+      // A retired tool did only part of what replaced it, so its allow rule allows none of it.
+      return rule.effect === "always_allow"
+        ? toolName.toLowerCase() === value
+        : canonicalBuiltinToolName(toolName.toLowerCase()) === canonicalBuiltinToolName(value);
     case "connector":
       return connectorKind.toLowerCase() === value;
     case "category":
