@@ -10,7 +10,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { LocalAgentHomeStore } from "@rakazo/adapters";
 import type { AccountExportRecord, Actor } from "@rakazo/contracts";
-import { PAGE_SOURCE_MAX_BYTES } from "@rakazo/contracts";
+import { PAGE_SOURCE_MAX_BYTES, TICKET_FIELDS_MAX } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { asSystem, createDb, createOrganizationForUser } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -289,6 +289,15 @@ function sourceRecords(): AccountExportRecord[] {
     },
     { type: "board", id: "src-board", name: "Board", ticketPrefix: "ADA" },
     {
+      type: "ticket_field",
+      id: "src-field",
+      name: "Team",
+      fieldType: "text",
+      required: true,
+      choices: ["Core", "Web"],
+      createdAt: at,
+    },
+    {
       type: "ticket",
       id: "src-ticket",
       number: 3,
@@ -302,6 +311,7 @@ function sourceRecords(): AccountExportRecord[] {
       createdAt: at,
       updatedAt: at,
       completedAt: null,
+      fields: [{ fieldId: "src-field", value: "Web" }],
     },
     {
       type: "ticket_comment",
@@ -595,7 +605,7 @@ describePostgres("account import (PostgreSQL)", () => {
     });
     const board = await system.board.findUniqueOrThrow({
       where: { spaceId },
-      include: { tickets: { include: { comments: true } } },
+      include: { tickets: { include: { comments: true, fieldValues: true } }, fields: true },
     });
     expect(board.nextNumber).toBe(4);
     expect(board.tickets[0]).toMatchObject({
@@ -603,6 +613,10 @@ describePostgres("account import (PostgreSQL)", () => {
       createdByUserId: userId,
     });
     expect(board.tickets[0]!.comments[0]).toMatchObject({ authorUserId: userId, body: "On it" });
+    expect(board.fields).toMatchObject([{ name: "Team", type: "text", required: true }]);
+    expect(board.tickets[0]!.fieldValues).toMatchObject([
+      { fieldId: board.fields[0]!.id, textValue: "Web" },
+    ]);
   });
 
   it("imports the same archive twice as two independent copies", async () => {
@@ -805,6 +819,49 @@ describePostgres("account import (PostgreSQL)", () => {
       pageRecords([1, 1]).map((record, index) =>
         record.type === "page_version" ? { ...record, id: `src-page-copy-${index}` } : record,
       ),
+    ]) {
+      await expect(runImport(archive(records))).rejects.toBeInstanceOf(AccountImportError);
+      expect(await ownedSpaceIds()).toEqual(before);
+    }
+  });
+
+  it("refuses ticket fields that break the field rules, leaving nothing behind", async () => {
+    const before = await ownedSpaceIds();
+    const withField = (changes: Record<string, unknown>) =>
+      sourceRecords().map((record) =>
+        record.type === "ticket_field" ? { ...record, ...changes } : record,
+      ) as AccountExportRecord[];
+    const extraFields = (count: number): AccountExportRecord[] => [
+      ...sourceRecords(),
+      ...Array.from({ length: count }, (_, index) => ({
+        type: "ticket_field" as const,
+        id: `src-extra-${index}`,
+        name: `Extra ${index}`,
+        fieldType: "number" as const,
+        required: false,
+        choices: [],
+        createdAt: at,
+      })),
+    ];
+    const withValues = (fields: Array<{ fieldId: string; value: string }>) =>
+      sourceRecords().map((record) =>
+        record.type === "ticket" ? { ...record, fields } : record,
+      ) as AccountExportRecord[];
+    for (const records of [
+      withField({ fieldType: "number" }),
+      withField({ name: "Te\u0000am" }),
+      withField({ choices: ["Core", "Core"] }),
+      extraFields(TICKET_FIELDS_MAX),
+      extraFields(1).map((record) =>
+        record.type === "ticket_field" && record.id === "src-extra-0"
+          ? { ...record, name: "Team" }
+          : record,
+      ),
+      withValues([
+        { fieldId: "src-field", value: "Web" },
+        { fieldId: "src-field", value: "Core" },
+      ]),
+      withValues([{ fieldId: "src-field", value: "Mobile" }]),
     ]) {
       await expect(runImport(archive(records))).rejects.toBeInstanceOf(AccountImportError);
       expect(await ownedSpaceIds()).toEqual(before);
