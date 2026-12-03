@@ -41,7 +41,7 @@ export function botModelState({
   me: SpaceDefault | null;
   modelKey: string;
 }) {
-  const connected = connectedModelChoices(credentials, catalog);
+  const connected = connectedModelChoices(credentials, catalog, { byConnection: true });
   const stored = modelKey ? parseModelOptionKey(modelKey) : null;
   const selectedModel = stored
     ? {

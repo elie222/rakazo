@@ -119,7 +119,11 @@ describe("botModelState", () => {
       modelCredentialId: null,
       thinkingLevel: null,
     });
-    expect(botModelPick("acme::fast@@sub")).toMatchObject({ modelCredentialId: "sub" });
+    expect(botModelPick("acme@sub::fast")).toMatchObject({ modelCredentialId: "sub" });
+    expect(botModelPick("acme::lab@@foo")).toMatchObject({
+      modelId: "lab@@foo",
+      modelCredentialId: null,
+    });
     expect(botModelPick("")).toEqual({
       modelProvider: null,
       modelId: null,
@@ -139,15 +143,15 @@ describe("botModelState", () => {
       modelKey: "acme::plain",
     });
     expect(state.choices.map((choice) => choice.key)).toEqual([
-      "acme::fast@@key",
-      "acme::plain@@key",
-      "acme::fast@@sub",
-      "acme::plain@@sub",
+      "acme@key::fast",
+      "acme@key::plain",
+      "acme@sub::fast",
+      "acme@sub::plain",
     ]);
     expect(new Set(state.choices.map((choice) => choice.providerLabel)).size).toBe(2);
-    expect(state.selectedModelKey).toBe("acme::plain@@key");
-    expect(state.savedModelKey("acme::fast@@key")).toBe("");
-    expect(state.savedModelKey("acme::fast@@sub")).toBe("acme::fast@@sub");
+    expect(state.selectedModelKey).toBe("acme@key::plain");
+    expect(state.savedModelKey("acme@key::fast")).toBe("");
+    expect(state.savedModelKey("acme@sub::fast")).toBe("acme@sub::fast");
   });
 
   it("marks the model with its maker's mark, through a router too", () => {

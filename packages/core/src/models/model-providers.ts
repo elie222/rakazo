@@ -197,16 +197,17 @@ function canonicalApiModelId(provider: string, modelId: string): string | undefi
   return canonical;
 }
 
-const CONNECTION_KEY_SEPARATOR = "@@";
-
-/** A model's picker key; with `credentialId`, the model on that one connection. */
+/**
+ * A model's picker key; with `credentialId`, the model on that one connection. The connection
+ * rides with the provider, which never holds "@", so any model id stays whole.
+ */
 export function modelOptionKey(
   provider: string,
   modelId: string,
   credentialId?: string | null,
 ): string {
-  const key = `${canonicalPiProviderId(provider)}::${modelId}`;
-  return credentialId ? `${key}${CONNECTION_KEY_SEPARATOR}${credentialId}` : key;
+  const connection = credentialId ? `@${credentialId}` : "";
+  return `${canonicalPiProviderId(provider)}${connection}::${modelId}`;
 }
 
 export function parseModelOptionKey(
@@ -214,12 +215,11 @@ export function parseModelOptionKey(
 ): { provider: string; modelId: string; credentialId?: string } | null {
   const separator = key.indexOf("::");
   if (separator <= 0) return null;
-  const rest = key.slice(separator + 2);
-  const connection = rest.match(/^(.+)@@([\w-]+)$/);
+  const [provider = "", credentialId] = key.slice(0, separator).split("@");
   return {
-    provider: canonicalPiProviderId(key.slice(0, separator)),
-    modelId: connection?.[1] ?? rest,
-    ...(connection?.[2] ? { credentialId: connection[2] } : {}),
+    provider: canonicalPiProviderId(provider),
+    modelId: key.slice(separator + 2),
+    ...(credentialId ? { credentialId } : {}),
   };
 }
 
@@ -354,6 +354,8 @@ export function connectionForModelChoice<C extends CredentialModelRef>(
 export function connectedModelChoices(
   credentials: readonly CredentialModelRef[],
   catalog: readonly CatalogModelRef[],
+  /** List a provider's models once per connection when it has several, as a bot can pin one. */
+  options: { byConnection?: boolean } = {},
 ): ConnectedModelChoice[] {
   const choices: ConnectedModelChoice[] = [];
   const seen = new Set<string>();
@@ -372,6 +374,7 @@ export function connectedModelChoices(
   }
   // Several connections of one provider each list their models, so a pick names the connection.
   const ownRows = (credential: CredentialModelRef) =>
+    options.byConnection === true &&
     Boolean(credential.id) &&
     credential.provider !== OPENAI_COMPATIBLE_PROVIDER_ID &&
     (connectionCount.get(canonicalPiProviderId(credential.provider)) ?? 0) > 1;
