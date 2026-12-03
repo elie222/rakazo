@@ -35,3 +35,21 @@ must be observed and tested before extending its allowlist.
 
 Refusing a tool notification after it occurs is only a protocol tripwire. It does
 not undo an action. Accordingly this slice intentionally has no selectable runtime.
+
+## Offline compatibility probe: 0.172.0
+
+A local probe used the official Linux CLI, disposable profiles and fake Responses
+endpoints with synthetic bearer values. With the default environment selected,
+`thread/start` failed in this runner's Linux sandbox helper before the fake API
+received a request. Explicitly supplying `environments: []` on both start requests
+let the probe advance. Two concurrent text turns each reached their configured
+route with the matching bearer and model; a third route returned a synthetic quota
+error and its turn failed.
+
+The wire probe did **not** satisfy the text-only gate. Even with empty environments
+and `dynamicTools: []`, all three outgoing requests advertised built-in tools,
+including command execution and web search. The fake endpoint returned only text
+or an error and never requested a tool call. The CLI also emitted notifications
+outside this mapper's allowlist, including `thread/status/changed`. The probe
+inspected raw protocol events; it did not pass through this mapper, prove OS
+isolation, contact live inference, or change the historical compatibility target.
