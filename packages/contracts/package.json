@@ -95,6 +95,16 @@
       "types": "./src/integrations/vault-import.ts",
       "development": "./src/integrations/vault-import.ts",
       "default": "./src/integrations/vault-import.ts"
+    },
+    "./auth": {
+      "types": "./src/account/auth.ts",
+      "development": "./src/account/auth.ts",
+      "default": "./src/account/auth.ts"
+    },
+    "./signup-survey": {
+      "types": "./src/account/signup-survey.ts",
+      "development": "./src/account/signup-survey.ts",
+      "default": "./src/account/signup-survey.ts"
     }
   },
   "scripts": {

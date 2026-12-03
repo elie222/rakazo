@@ -228,6 +228,7 @@ export function describeToolActivity(
   if (toolName === "attach_file") return `Attaching ${detail(record.path)}`;
   if (toolName === "open_path") return `Opening ${detail(record.path)}`;
   if (toolName === "render_plot") return "Rendering a chart";
+  if (toolName === "show_products") return "Showing products";
   if (toolName === "save_page") {
     if (record.help === true) return "Reading the page kit reference";
     return record.list === true ? "Checking your pages" : "Writing the page code";

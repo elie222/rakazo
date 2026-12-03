@@ -592,7 +592,7 @@ describe("mutating tool effect idempotency keys", () => {
     await f.run();
 
     expect(f.memoryCommit).not.toHaveBeenCalled();
-    expect(f.results[0]).toEqual({ ok: true });
+    expect(f.results[0]).toMatchObject({ ok: true, alreadySaved: ["The client is Combient."] });
   });
 
   it("re-reads and appends again when another save wins the race", async () => {

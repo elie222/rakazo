@@ -9,10 +9,10 @@ import {
 } from "@rakazo/contracts";
 import {
   botLookState,
+  botModelKey,
   botModelState,
   DEFAULT_BOT_AVATAR_COLOR,
   MODEL_SEARCH_THRESHOLD,
-  modelOptionKey,
 } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
@@ -168,9 +168,7 @@ function BotSettings() {
     follow(setColor, (from) => from.color);
     follow(setAvatarSet, (from) => resolveBotAvatarSet(from.avatarSet));
     follow(setComputerMode, (from) => from.computerMode);
-    follow(setModelKey, (from) =>
-      from.modelProvider && from.modelId ? modelOptionKey(from.modelProvider, from.modelId) : "",
-    );
+    follow(setModelKey, botModelKey);
     follow<string>(setThinkingLevel, (from) => from.thinkingLevel ?? "");
     follow(setAutoSpeak, (from) => from.autoSpeak);
     setChanged(
@@ -339,6 +337,7 @@ function BotSettings() {
         avatarSet?: BotAvatarSet;
         modelProvider?: string | null;
         modelId?: string | null;
+        modelCredentialId?: string | null;
         thinkingLevel?: ThinkingLevel | null;
         autoSpeak?: boolean;
       } = { botId };
@@ -351,11 +350,13 @@ function BotSettings() {
       if (avatarSet !== resolveBotAvatarSet(bot.avatarSet)) update.avatarSet = avatarSet;
       const modelChanged =
         (selected?.provider ?? null) !== (bot.modelProvider ?? null) ||
-        (selected?.modelId ?? null) !== (bot.modelId ?? null);
+        (selected?.modelId ?? null) !== (bot.modelId ?? null) ||
+        (selected?.credentialId ?? null) !== (bot.modelCredentialId ?? null);
       const thinkingChanged = (thinkingLevel || null) !== (bot.thinkingLevel ?? null);
       if (modelChanged) {
         update.modelProvider = selected?.provider ?? null;
         update.modelId = selected?.modelId ?? null;
+        update.modelCredentialId = selected?.credentialId ?? null;
       }
       if (modelMetaReady && (modelChanged || thinkingChanged)) {
         update.thinkingLevel = thinkingOptions.length
@@ -416,6 +417,7 @@ function BotSettings() {
       autoSpeak !== bot.autoSpeak ||
       (selectedModel?.provider ?? null) !== (bot.modelProvider ?? null) ||
       (selectedModel?.modelId ?? null) !== (bot.modelId ?? null) ||
+      (selectedModel?.credentialId ?? null) !== (bot.modelCredentialId ?? null) ||
       (thinkingLevel || null) !== (bot.thinkingLevel ?? null));
 
   const hasVoiceMenu = !voiceError && voices.length > 1;

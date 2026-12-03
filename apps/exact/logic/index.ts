@@ -5,6 +5,7 @@ import { mcpServerSources } from "./apps/mcp-servers.ts";
 import { ownedSources } from "./apps/owned.ts";
 import { pluginSources } from "./apps/plugins.ts";
 import { sessionSources } from "./auth/session.ts";
+import { referralSources } from "./billing/referral.ts";
 import { botModelSources } from "./bots/bot-model.ts";
 import { botSettingsSources } from "./bots/bot-settings.ts";
 import { newBotSources } from "./bots/new-bot.ts";
@@ -15,12 +16,14 @@ import { archivedSources } from "./inbox/archived.ts";
 import { inboxSources } from "./inbox/inbox.ts";
 import { archivedOverlay, inboxOverlay, organizeSources } from "./inbox/organize.ts";
 import { searchSources } from "./inbox/search.ts";
+import { inviteSources } from "./invites/invites.ts";
 import { memorySources } from "./knowledge/memory.ts";
 import { openWorkSources } from "./knowledge/open-work.ts";
 import { skillSources } from "./knowledge/skills.ts";
 import { connectionSources } from "./models/connection.ts";
 import { modelOptionsSources } from "./models/model-options.ts";
 import { modelsSources } from "./models/models.ts";
+import { onboardingSources } from "./onboarding/onboarding.ts";
 import { organizationSources } from "./organizations/organizations.ts";
 import { pageViewSources } from "./pages/page-view.ts";
 import { pagesSources } from "./pages/pages.ts";
@@ -61,11 +64,14 @@ export const grants = [
   "secret.keep session.profile",
   "secret.keep session.space",
   "secret.keep session.chats",
+  "secret.keep session.provider-sign-in",
 ].join("\n");
 
 const sources: Sources = {
   ...sessionSources,
+  ...referralSources,
   ...inboxSources,
+  ...inviteSources,
   ...organizeSources,
   ...archivedSources,
   ...searchSources,
@@ -87,6 +93,7 @@ const sources: Sources = {
   ...settingsSources,
   ...spaceSources,
   ...organizationSources,
+  ...onboardingSources,
   ...approvalSources,
   ...accountSources,
   ...generalSources,

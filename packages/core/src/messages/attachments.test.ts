@@ -23,6 +23,25 @@ import {
 } from "./attachments.js";
 
 describe("attachment helpers", () => {
+  it("records the products, prices and stores in turn history", () => {
+    expect(
+      blocksToAgentHistoryText([
+        {
+          kind: "products",
+          items: [
+            {
+              title: "Kettle\nwith lid",
+              price: "$32",
+              store: "Shop\tWest",
+              images: ["https://images.example.test/photo.png"],
+            },
+            { title: "Mug", images: ["https://images.example.test/photo.png"] },
+          ],
+        },
+      ]),
+    ).toBe("[products: Kettle with lid: $32 (Shop West); Mug]");
+  });
+
   it("keeps the stored feedback receipt in both history formats", () => {
     const receipt = {
       kind: "feedback_receipt",

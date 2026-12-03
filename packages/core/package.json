@@ -294,6 +294,11 @@
       "types": "./src/integrations/vault.ts",
       "development": "./src/integrations/vault.ts",
       "default": "./src/integrations/vault.ts"
+    },
+    "./first-bot": {
+      "types": "./src/account/first-bot.ts",
+      "development": "./src/account/first-bot.ts",
+      "default": "./src/account/first-bot.ts"
     }
   },
   "scripts": {
