@@ -68,8 +68,7 @@ export function editMemory(
       const which = operations.length > 1 ? `Operation ${index + 1}: ` : "";
       return { ...result, error: `${which}${result.error} Nothing was saved.` };
     }
-    if (operation.action === "add" && result.content === content)
-      alreadySaved.push(unescapePromptData(operation.content).trim());
+    alreadySaved.push(...(result.alreadySaved ?? []));
     content = result.content;
   }
   const bytes = byteLength(content);
@@ -97,9 +96,9 @@ function applyOperation(current: string, operation: MemoryOperation): MemoryEdit
     .trim()
     .replace(/\r\n/g, "\n");
   if (operation.action === "add") {
-    return fact
-      ? { content: appendMemoryFact(current, fact) }
-      : { error: "add needs content.", entries: [] };
+    if (!fact) return { error: "add needs content.", entries: [] };
+    const content = appendMemoryFact(current, fact);
+    return content === current ? { content, alreadySaved: [fact] } : { content };
   }
   if (operation.action === "replace" && !fact)
     return { error: "replace needs content. Use remove to drop an entry.", entries: [] };
