@@ -89,10 +89,7 @@ export const inviteSources: Pick<
   },
 
   acceptSpaceInvite: ([token], store) =>
-    joined(
-      () => rpc(store, "spaces/invites/accept", { token }, NO_SPACE),
-      invitationReason,
-    ),
+    joined(() => rpc(store, "spaces/invites/accept", { token }, NO_SPACE), invitationReason),
 
   organizationInvitation: async ([invitationId], store) => {
     try {
