@@ -1,4 +1,5 @@
 import { imageGenerationAvailable } from "@rakazo/adapters";
+import { bestEffort } from "@rakazo/logging";
 import {
   AVATAR_DESIGNER_NAME,
   AVATAR_OPTIONS_REQUEST,
@@ -9,7 +10,7 @@ import type { RouterContext } from "./context.js";
 
 /** Picture requests are chat messages, so the bot's own image tools price and charge them. */
 export function botAvatarRoutes(ctx: RouterContext) {
-  const { deps, authed, repos, codexCatalog } = ctx;
+  const { deps, authed, repos, codexCatalog, removeBot } = ctx;
   const sources = {
     prisma: deps.prisma,
     secretStore: deps.secrets,
@@ -29,7 +30,15 @@ export function botAvatarRoutes(ctx: RouterContext) {
           instructions: "",
           notifyOnFinish: true,
         });
-        await ask(context.actor, bot.id, AVATAR_SET_REQUEST);
+        try {
+          await ask(context.actor, bot.id, AVATAR_SET_REQUEST);
+        } catch (error) {
+          await bestEffort(
+            "remove an avatar designer that could not start",
+            removeBot(context.actor, bot.id, { deleteMemories: true }),
+          );
+          throw error;
+        }
         return bot;
       }),
       requestOptions: authed.botAvatars.requestOptions.handler(async ({ context, input }) => {

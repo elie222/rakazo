@@ -10,11 +10,12 @@ import type {
 } from "@rakazo/adapter-kit";
 import { MediaGenerationError } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
-import { asSystem, clearThread, createDb, runAsSystem, runAsTenant } from "@rakazo/db";
+import { asSystem, chargeMedia, clearThread, createDb, runAsSystem, runAsTenant } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createArtifactStore } from "../storage/artifact-store-factory.js";
 import { FakeMediaGenerationProvider } from "./media-generation-provider.js";
 import { generateMediaFromTool } from "./media-generation-tools.js";
+import { queuedMediaMicros } from "./media-queued.js";
 import type { MediaSourceRecord } from "./media-sources.js";
 import {
   MEDIA_POLL_DEADLINE_MS,
@@ -455,6 +456,38 @@ describePostgres("background video delivery (PostgreSQL)", () => {
     expect((await h.job(image.id)).status).toBe("media_polling");
     expect(await h.messages()).toHaveLength(0);
     expect(await h.wakes()).toHaveLength(0);
+  });
+
+  it("holds an image's price on the balance until it is charged", async () => {
+    const h = await setup();
+    const image = await runAsSystem("test fixture", () =>
+      prisma.externalEffect.create({
+        data: {
+          spaceId: h.user.id,
+          runId: h.user.run.id,
+          kind: "media_generation_job",
+          idempotencyKey: `media:${h.user.run.id}:0`,
+          status: "media_submitting",
+          request: {
+            tool: "generate_image",
+            prompt: "a lighthouse",
+            executionId: "image",
+            charge: { organizationId: h.user.id, micros: 40_000 },
+          },
+          result: { provider: h.media.id },
+        },
+      }),
+    );
+    expect(await queuedMediaMicros(prisma, h.user.id)).toBe(40_000);
+    await prisma.$transaction((tx) =>
+      chargeMedia(tx, {
+        organizationId: h.user.id,
+        source: `media:${image.id}`,
+        kind: "image",
+        amountMicros: 40_000,
+      }),
+    );
+    expect(await queuedMediaMicros(prisma, h.user.id)).toBe(0);
   });
 
   it("still delivers when the turn that asked was stopped or closed", async () => {
