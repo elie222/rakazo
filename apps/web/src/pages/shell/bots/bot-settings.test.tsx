@@ -10,6 +10,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { subscribeComposerOffer } from "../../../lib/composer/composer-draft";
 
 vi.mock("../../../lib/query/rpc", () => {
   const rpc = {
@@ -494,12 +495,13 @@ it("omits projected identity values on unrelated saves but commits explicit inli
   expect(onSave.mock.calls[1]?.[0]).toMatchObject({ name: "SupportBot2026" });
 });
 
-it("closes the panel once the bot is asked for picture options", async () => {
+it("puts the picture request in the chat's composer and closes the panel", async () => {
   const { rpc } = (await import("../../../lib/query/rpc")) as unknown as {
     rpc: { botAvatars: Record<string, ReturnType<typeof vi.fn>> };
   };
   rpc.botAvatars.generation!.mockResolvedValueOnce({ available: true });
-  rpc.botAvatars.requestOptions = vi.fn(async () => undefined);
+  const offered = vi.fn();
+  const unsubscribe = subscribeComposerOffer(`bot:${bot.id}`, offered);
   const onClose = vi.fn();
   await act(async () => {
     root.render(
@@ -521,6 +523,7 @@ it("closes the panel once the bot is asked for picture options", async () => {
   );
   await act(async () => generate!.click());
   await act(flush);
-  expect(rpc.botAvatars.requestOptions).toHaveBeenCalledWith({ botId: bot.id });
+  unsubscribe();
+  expect(offered).toHaveBeenCalledWith(expect.stringContaining("profile picture"));
   expect(onClose).toHaveBeenCalled();
 });
