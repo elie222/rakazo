@@ -274,7 +274,7 @@ msgstr "{botCount, plural, other {ลบ {name} และบอท # ตัว�
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
 msgid "{busyBotName} is using it"
-msgstr ""
+msgstr "{busyBotName} กำลังใช้งานอยู่"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "{calls} calls, {tokens} tokens"
@@ -407,7 +407,7 @@ msgstr "ฟรี {days} วัน จากนั้น {price} / ปี ยก
 
 #: apps/web/src/pages/auth/AdminPage.tsx
 msgid "{daysBehind, plural, one {This server is # day behind {latestRelease}.} other {This server is # days behind {latestRelease}.}}"
-msgstr ""
+msgstr "{daysBehind, plural, other {เซิร์ฟเวอร์นี้ตามหลัง {latestRelease} อยู่ # วัน}}"
 
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
@@ -570,7 +570,7 @@ msgstr "{name}, เปิด"
 
 #: apps/mobile/components/inbox/organization-menu.tsx
 msgid "{name}, unread chats in another organization"
-msgstr ""
+msgstr "{name} มีแชทที่ยังไม่ได้อ่านในองค์กรอื่น"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "{name}’s computer"
@@ -5111,7 +5111,7 @@ msgstr "ข้อมูลรับรอง"
 #: apps/mobile/components/vault/credential-provider-vault.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Credential providers"
-msgstr ""
+msgstr "ผู้ให้บริการข้อมูลรับรอง"
 
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "Credentials are encrypted and never sent to the model."
@@ -5809,7 +5809,7 @@ msgstr "เสร็จสิ้น"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Done clears what you copied from the clipboard."
-msgstr ""
+msgstr "การกดเสร็จสิ้นจะล้างสิ่งที่คุณคัดลอกออกจากคลิปบอร์ด"
 
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Down"
@@ -6039,7 +6039,7 @@ msgstr "ป้อนแต่ละเว็บไซต์เป็นที่
 
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Enter the code sent to {email}"
-msgstr ""
+msgstr "ป้อนรหัสที่ส่งไปยัง {email}"
 
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Enter this code at {host}"
@@ -6703,7 +6703,7 @@ msgstr "ซ่อนอยู่"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Hidden from the bot"
-msgstr ""
+msgstr "ซ่อนจากบอท"
 
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 msgid "Hide"
@@ -6811,7 +6811,7 @@ msgstr "วิธีรู้ว่าได้ผล"
 
 #: apps/web/src/pages/auth/AdminPage.tsx
 msgid "How to upgrade"
-msgstr ""
+msgstr "วิธีอัปเกรด"
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -7155,7 +7155,7 @@ msgstr "อาจถูกลบไปแล้ว หรือเป็นข�
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Item"
-msgstr ""
+msgstr "รายการ"
 
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "Items"
@@ -7185,7 +7185,7 @@ msgstr "ลิงก์จะใช้งานไม่ได้อีก แ�
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Its logins stop filling. Also run your provider's unpair command."
-msgstr ""
+msgstr "ล็อกอินของผู้ให้บริการนี้จะไม่ถูกกรอกอีก ให้รันคำสั่งยกเลิกการจับคู่ของผู้ให้บริการด้วย"
 
 #: apps/web/src/components/pages/PagesList.tsx
 msgid "Its shared link stops working and its cards in chat show it as deleted. This can't be undone."
@@ -7341,7 +7341,7 @@ msgstr "ตรวจสอบล่าสุด {checkedAt}: ไม่มีก�
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Last synced {synced}"
-msgstr ""
+msgstr "ซิงค์ล่าสุด {synced}"
 
 #: apps/web/src/components/account/SocialSignInButtons.tsx
 msgid "Last used"
@@ -7604,13 +7604,13 @@ msgstr "ล็อกอิน"
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
 msgid "Login bot"
-msgstr ""
+msgstr "บอทล็อกอิน"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/credential-provider-vault.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Login from {label}"
-msgstr ""
+msgstr "ล็อกอินจาก {label}"
 
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/web/src/components/vault/kinds.tsx
@@ -7672,7 +7672,7 @@ msgstr "ตั้งเป็นสมาชิก"
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
 msgid "Make this a login bot"
-msgstr ""
+msgstr "ตั้งเป็นบอทล็อกอิน"
 
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Manage"
@@ -8315,7 +8315,7 @@ msgstr "ต้องป้อนข้อมูล"
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
 msgid "Needs its own Private computer in a Space you don't share, and no run in progress."
-msgstr ""
+msgstr "ต้องมีคอมพิวเตอร์ส่วนตัวของตัวเองในสเปซที่คุณไม่ได้แชร์ และต้องไม่มีงานที่กำลังรันอยู่"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-catalog.ts
@@ -8583,7 +8583,7 @@ msgstr "ยังไม่มีการใช้ชั่วโมงคอม
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "No items yet."
-msgstr ""
+msgstr "ยังไม่มีรายการ"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
@@ -8791,7 +8791,7 @@ msgstr "ไม่ได้เพิ่ม: {list}"
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Not available here"
-msgstr ""
+msgstr "ใช้ที่นี่ไม่ได้"
 
 #: apps/web/src/components/integrations/McpServerHealthLine.tsx
 msgid "Not checked yet"
@@ -8805,7 +8805,7 @@ msgstr "ไม่ได้เชื่อมต่อ"
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Not connected"
-msgstr ""
+msgstr "ยังไม่ได้เชื่อมต่อ"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Not imported"
@@ -8986,7 +8986,7 @@ msgstr "วันที่ {day} เวลา {time}"
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
 msgid "On since {since}"
-msgstr ""
+msgstr "เปิดตั้งแต่ {since}"
 
 #: packages/i18n/src/cron.ts
 msgid "on the 1st at {time}"
@@ -9418,7 +9418,7 @@ msgstr "เพจที่กลุ่มนี้สร้างให้จะ
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Pair"
-msgstr ""
+msgstr "จับคู่"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
@@ -9501,7 +9501,7 @@ msgstr "วางข้อความตอบกลับ"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Paste this into your provider's pairing command. It won't be shown again."
-msgstr ""
+msgstr "วางข้อความนี้ในคำสั่งจับคู่ของผู้ให้บริการ ข้อความนี้จะไม่แสดงอีก"
 
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -10155,7 +10155,7 @@ msgstr "รีเฟรชเครดิต"
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Refresh items"
-msgstr ""
+msgstr "รีเฟรชรายการ"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Refresh view"
@@ -11334,7 +11334,7 @@ msgstr "ส่ง <0>{code}</0> ไปที่ <1>{address}</1> จาก {app}
 
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
-msgstr ""
+msgstr "ส่งรหัสใหม่"
 
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Send answer"
@@ -11432,7 +11432,7 @@ msgstr "เซิร์ฟเวอร์: {title}"
 
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Server: {title}, unread chats in another organization"
-msgstr ""
+msgstr "เซิร์ฟเวอร์: {title} มีแชทที่ยังไม่ได้อ่านในองค์กรอื่น"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
@@ -12914,7 +12914,7 @@ msgstr "หน้านี้ไม่พร้อมใช้งาน"
 
 #: packages/i18n/src/page-review.ts
 msgid "This page may not be shared with your account, or the link may be outdated. Ask the sender to check your access and the link."
-msgstr ""
+msgstr "หน้านี้อาจไม่ได้แชร์กับบัญชีของคุณ หรือลิงก์อาจล้าสมัย ให้ผู้ส่งตรวจสอบสิทธิ์เข้าถึงของคุณและลิงก์"
 
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
@@ -13011,7 +13011,7 @@ msgstr "เทมเพลตนี้เพิ่งอัปเดต ให�
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
 msgid "This turns off its shell, file-writing, desktop and image tools, and deletes the files on its computer. Credential providers then fill logins on it."
-msgstr ""
+msgstr "การดำเนินการนี้จะปิดเครื่องมือเชลล์ การเขียนไฟล์ เดสก์ท็อป และรูปภาพของบอท และลบไฟล์บนคอมพิวเตอร์ของบอท จากนั้นผู้ให้บริการข้อมูลรับรองจะกรอกล็อกอินบนคอมพิวเตอร์นั้น"
 
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "This week"
@@ -13836,7 +13836,7 @@ msgstr "ดูบทถอดเสียง: {platform}, {time}"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Visible to the bot"
-msgstr ""
+msgstr "บอทมองเห็นได้"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
@@ -13883,7 +13883,7 @@ msgstr "กำลังรอให้คุณเข้าสู่ระบบ
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Waiting for your provider"
-msgstr ""
+msgstr "กำลังรอผู้ให้บริการของคุณ"
 
 #: apps/web/src/lib/chat/roster-status.ts
 msgid "Waiting in line…"
@@ -14352,7 +14352,7 @@ msgstr "แผนของคุณไม่รวมขนาดนี้"
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Your provider hasn't paired yet. Run the pairing command, then try again."
-msgstr ""
+msgstr "ผู้ให้บริการของคุณยังไม่ได้จับคู่ ให้รันคำสั่งจับคู่ แล้วลองอีกครั้ง"
 
 #: apps/mobile/lib/settings/ai-consent.ts
 msgid "Your recordings and the text you play are sent for transcription and speech."

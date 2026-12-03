@@ -280,7 +280,7 @@ msgstr "{botCount, plural, one {{name} और उसका # बॉट हटा
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
 msgid "{busyBotName} is using it"
-msgstr ""
+msgstr "{busyBotName} इसका उपयोग कर रहा है"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "{calls} calls, {tokens} tokens"
@@ -413,7 +413,7 @@ msgstr "{days} दिन मुफ़्त, फिर {price} / वर्ष।
 
 #: apps/web/src/pages/auth/AdminPage.tsx
 msgid "{daysBehind, plural, one {This server is # day behind {latestRelease}.} other {This server is # days behind {latestRelease}.}}"
-msgstr ""
+msgstr "{daysBehind, plural, one {यह सर्वर {latestRelease} से # दिन पीछे है।} other {यह सर्वर {latestRelease} से # दिन पीछे है।}}"
 
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
@@ -576,7 +576,7 @@ msgstr "{name}, चालू"
 
 #: apps/mobile/components/inbox/organization-menu.tsx
 msgid "{name}, unread chats in another organization"
-msgstr ""
+msgstr "{name}, दूसरे संगठन में अपठित चैट"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "{name}’s computer"
@@ -5117,7 +5117,7 @@ msgstr "क्रेडेंशियल"
 #: apps/mobile/components/vault/credential-provider-vault.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Credential providers"
-msgstr ""
+msgstr "क्रेडेंशियल प्रोवाइडर"
 
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "Credentials are encrypted and never sent to the model."
@@ -5815,7 +5815,7 @@ msgstr "पूर्ण"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Done clears what you copied from the clipboard."
-msgstr ""
+msgstr "\"पूर्ण\" क्लिपबोर्ड से आपकी कॉपी की गई चीज़ हटा देता है।"
 
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Down"
@@ -6045,7 +6045,7 @@ msgstr "हर साइट को ऐसे HTTPS पते के रूप �
 
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Enter the code sent to {email}"
-msgstr ""
+msgstr "{email} पर भेजा गया कोड दर्ज करें"
 
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Enter this code at {host}"
@@ -6709,7 +6709,7 @@ msgstr "छिपा हुआ"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Hidden from the bot"
-msgstr ""
+msgstr "बॉट से छिपा हुआ"
 
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 msgid "Hide"
@@ -6817,7 +6817,7 @@ msgstr "कैसे पता करें कि यह काम कर ग�
 
 #: apps/web/src/pages/auth/AdminPage.tsx
 msgid "How to upgrade"
-msgstr ""
+msgstr "अपग्रेड कैसे करें"
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -7161,7 +7161,7 @@ msgstr "हो सकता है इसे हटा दिया गया �
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Item"
-msgstr ""
+msgstr "आइटम"
 
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "Items"
@@ -7191,7 +7191,7 @@ msgstr "इसका लिंक काम करना बंद कर दे
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Its logins stop filling. Also run your provider's unpair command."
-msgstr ""
+msgstr "इसके लॉगिन भरना बंद हो जाएंगे। अपने प्रोवाइडर का अनपेयर कमांड भी चलाएं।"
 
 #: apps/web/src/components/pages/PagesList.tsx
 msgid "Its shared link stops working and its cards in chat show it as deleted. This can't be undone."
@@ -7347,7 +7347,7 @@ msgstr "पिछली जाँच {checkedAt}: कोई बदलाव न�
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Last synced {synced}"
-msgstr ""
+msgstr "आख़िरी बार सिंक {synced}"
 
 #: apps/web/src/components/account/SocialSignInButtons.tsx
 msgid "Last used"
@@ -7610,13 +7610,13 @@ msgstr "लॉगिन"
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
 msgid "Login bot"
-msgstr ""
+msgstr "लॉगिन बॉट"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/credential-provider-vault.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Login from {label}"
-msgstr ""
+msgstr "{label} से लॉगिन"
 
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/web/src/components/vault/kinds.tsx
@@ -7678,7 +7678,7 @@ msgstr "सदस्य बनाएँ"
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
 msgid "Make this a login bot"
-msgstr ""
+msgstr "इसे लॉगिन बॉट बनाएं"
 
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Manage"
@@ -8321,7 +8321,7 @@ msgstr "इनपुट चाहिए"
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
 msgid "Needs its own Private computer in a Space you don't share, and no run in progress."
-msgstr ""
+msgstr "इसके लिए ऐसे कार्यस्थान में इसका अपना निजी कंप्यूटर चाहिए जिसे आप साझा नहीं करते, और कोई रन जारी नहीं होना चाहिए।"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-catalog.ts
@@ -8589,7 +8589,7 @@ msgstr "अभी तक कोई कंप्यूटर घंटा इस�
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "No items yet."
-msgstr ""
+msgstr "अभी कोई आइटम नहीं।"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
@@ -8797,7 +8797,7 @@ msgstr "नहीं जोड़े गए: {list}"
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Not available here"
-msgstr ""
+msgstr "यहां उपलब्ध नहीं"
 
 #: apps/web/src/components/integrations/McpServerHealthLine.tsx
 msgid "Not checked yet"
@@ -8811,7 +8811,7 @@ msgstr "कनेक्ट नहीं है"
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Not connected"
-msgstr ""
+msgstr "कनेक्ट नहीं है"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Not imported"
@@ -8992,7 +8992,7 @@ msgstr "{day} तारीख को {time} पर"
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
 msgid "On since {since}"
-msgstr ""
+msgstr "{since} से चालू"
 
 #: packages/i18n/src/cron.ts
 msgid "on the 1st at {time}"
@@ -9424,7 +9424,7 @@ msgstr "यह समूह आपके लिए जो पेज बनात
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Pair"
-msgstr ""
+msgstr "पेयर करें"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
@@ -9507,7 +9507,7 @@ msgstr "जवाब पेस्ट करें"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Paste this into your provider's pairing command. It won't be shown again."
-msgstr ""
+msgstr "इसे अपने प्रोवाइडर के पेयरिंग कमांड में पेस्ट करें। यह दोबारा नहीं दिखाया जाएगा।"
 
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -10161,7 +10161,7 @@ msgstr "क्रेडिट रीफ़्रेश करें"
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Refresh items"
-msgstr ""
+msgstr "आइटम रीफ़्रेश करें"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Refresh view"
@@ -11340,7 +11340,7 @@ msgstr "10 मिनट के अंदर {app} से <1>{address}</1> पर
 
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
-msgstr ""
+msgstr "नया कोड भेजें"
 
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Send answer"
@@ -11438,7 +11438,7 @@ msgstr "सर्वर: {title}"
 
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Server: {title}, unread chats in another organization"
-msgstr ""
+msgstr "सर्वर: {title}, दूसरे संगठन में अपठित चैट"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
@@ -12920,7 +12920,7 @@ msgstr "यह पेज उपलब्ध नहीं है"
 
 #: packages/i18n/src/page-review.ts
 msgid "This page may not be shared with your account, or the link may be outdated. Ask the sender to check your access and the link."
-msgstr ""
+msgstr "हो सकता है यह पेज आपके खाते के साथ साझा न किया गया हो, या लिंक पुराना हो। भेजने वाले से अपनी पहुंच और लिंक जांचने को कहें।"
 
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
@@ -13017,7 +13017,7 @@ msgstr "यह टेम्पलेट अभी-अभी अपडेट ह�
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
 msgid "This turns off its shell, file-writing, desktop and image tools, and deletes the files on its computer. Credential providers then fill logins on it."
-msgstr ""
+msgstr "इससे इसके शेल, फ़ाइल-लेखन, डेस्कटॉप और इमेज टूल बंद हो जाते हैं, और इसके कंप्यूटर की फ़ाइलें डिलीट हो जाती हैं। इसके बाद क्रेडेंशियल प्रोवाइडर इस पर लॉगिन भरते हैं।"
 
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "This week"
@@ -13842,7 +13842,7 @@ msgstr "ट्रांसक्रिप्ट देखें: {platform}, {ti
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Visible to the bot"
-msgstr ""
+msgstr "बॉट को दिखाई देता है"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
@@ -13889,7 +13889,7 @@ msgstr "आपके साइन इन करने की प्रतीक�
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Waiting for your provider"
-msgstr ""
+msgstr "आपके प्रोवाइडर की प्रतीक्षा"
 
 #: apps/web/src/lib/chat/roster-status.ts
 msgid "Waiting in line…"
@@ -14358,7 +14358,7 @@ msgstr "आपके प्लान में यह साइज़ शाम�
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Your provider hasn't paired yet. Run the pairing command, then try again."
-msgstr ""
+msgstr "आपका प्रोवाइडर अभी पेयर नहीं हुआ है। पेयरिंग कमांड चलाएं, फिर दोबारा कोशिश करें।"
 
 #: apps/mobile/lib/settings/ai-consent.ts
 msgid "Your recordings and the text you play are sent for transcription and speech."

@@ -280,7 +280,7 @@ msgstr "{botCount, plural, one {Usunąć {name} i # bota w tej przestrzeni?} few
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
 msgid "{busyBotName} is using it"
-msgstr ""
+msgstr "Korzysta z niego {busyBotName}"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "{calls} calls, {tokens} tokens"
@@ -413,7 +413,7 @@ msgstr "{days} dni bezpłatnie, potem {price} / rok. Anuluj w dowolnym momencie.
 
 #: apps/web/src/pages/auth/AdminPage.tsx
 msgid "{daysBehind, plural, one {This server is # day behind {latestRelease}.} other {This server is # days behind {latestRelease}.}}"
-msgstr ""
+msgstr "{daysBehind, plural, one {Ten serwer ma # dzień opóźnienia względem {latestRelease}.} few {Ten serwer ma # dni opóźnienia względem {latestRelease}.} many {Ten serwer ma # dni opóźnienia względem {latestRelease}.} other {Ten serwer ma # dnia opóźnienia względem {latestRelease}.}}"
 
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
@@ -576,7 +576,7 @@ msgstr "{name}, włączone"
 
 #: apps/mobile/components/inbox/organization-menu.tsx
 msgid "{name}, unread chats in another organization"
-msgstr ""
+msgstr "{name}, nieprzeczytane czaty w innej organizacji"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "{name}’s computer"
@@ -5117,7 +5117,7 @@ msgstr "Dane uwierzytelniające"
 #: apps/mobile/components/vault/credential-provider-vault.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Credential providers"
-msgstr ""
+msgstr "Dostawcy danych uwierzytelniających"
 
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "Credentials are encrypted and never sent to the model."
@@ -5815,7 +5815,7 @@ msgstr "Gotowe"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Done clears what you copied from the clipboard."
-msgstr ""
+msgstr "Przycisk Gotowe usuwa ze schowka to, co skopiowano."
 
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Down"
@@ -6045,7 +6045,7 @@ msgstr "Wpisz każdą witrynę jako adres HTTPS, dla którego można zapisać lo
 
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Enter the code sent to {email}"
-msgstr ""
+msgstr "Wpisz kod wysłany na adres {email}"
 
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Enter this code at {host}"
@@ -6709,7 +6709,7 @@ msgstr "Ukryte"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Hidden from the bot"
-msgstr ""
+msgstr "Ukryte przed botem"
 
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 msgid "Hide"
@@ -6817,7 +6817,7 @@ msgstr "Jak sprawdzić, że zadziałało"
 
 #: apps/web/src/pages/auth/AdminPage.tsx
 msgid "How to upgrade"
-msgstr ""
+msgstr "Jak zaktualizować"
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -7161,7 +7161,7 @@ msgstr "Mogła zostać usunięta lub należy do kogoś innego."
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Item"
-msgstr ""
+msgstr "Element"
 
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "Items"
@@ -7191,7 +7191,7 @@ msgstr "Link przestanie działać. Tej operacji nie można cofnąć."
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Its logins stop filling. Also run your provider's unpair command."
-msgstr ""
+msgstr "Jego loginy przestaną być wypełniane. Uruchom też polecenie rozparowania u swojego dostawcy."
 
 #: apps/web/src/components/pages/PagesList.tsx
 msgid "Its shared link stops working and its cards in chat show it as deleted. This can't be undone."
@@ -7347,7 +7347,7 @@ msgstr "Ostatnie sprawdzenie {checkedAt}: bez zmian"
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Last synced {synced}"
-msgstr ""
+msgstr "Ostatnia synchronizacja: {synced}"
 
 #: apps/web/src/components/account/SocialSignInButtons.tsx
 msgid "Last used"
@@ -7610,13 +7610,13 @@ msgstr "Login"
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
 msgid "Login bot"
-msgstr ""
+msgstr "Bot logowania"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/credential-provider-vault.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Login from {label}"
-msgstr ""
+msgstr "Login z {label}"
 
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/web/src/components/vault/kinds.tsx
@@ -7678,7 +7678,7 @@ msgstr "Ustaw jako członka"
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
 msgid "Make this a login bot"
-msgstr ""
+msgstr "Ustaw jako bot logowania"
 
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Manage"
@@ -8321,7 +8321,7 @@ msgstr "Wymaga danych"
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
 msgid "Needs its own Private computer in a Space you don't share, and no run in progress."
-msgstr ""
+msgstr "Wymaga własnego komputera prywatnego w przestrzeni, której nie udostępniasz, i braku trwającego uruchomienia."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-catalog.ts
@@ -8589,7 +8589,7 @@ msgstr "Nie wykorzystano jeszcze godzin pracy komputera"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "No items yet."
-msgstr ""
+msgstr "Nie ma jeszcze elementów."
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
@@ -8797,7 +8797,7 @@ msgstr "Nie dodano: {list}"
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Not available here"
-msgstr ""
+msgstr "Niedostępne tutaj"
 
 #: apps/web/src/components/integrations/McpServerHealthLine.tsx
 msgid "Not checked yet"
@@ -8811,7 +8811,7 @@ msgstr "Nie połączono"
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Not connected"
-msgstr ""
+msgstr "Nie połączono"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Not imported"
@@ -8992,7 +8992,7 @@ msgstr "dnia {day} o {time}"
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
 msgid "On since {since}"
-msgstr ""
+msgstr "Włączony od {since}"
 
 #: packages/i18n/src/cron.ts
 msgid "on the 1st at {time}"
@@ -9424,7 +9424,7 @@ msgstr "Tutaj pojawią się strony tworzone dla Ciebie przez tę grupę. Poproś
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Pair"
-msgstr ""
+msgstr "Sparuj"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
@@ -9507,7 +9507,7 @@ msgstr "Wklej odpowiedź"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Paste this into your provider's pairing command. It won't be shown again."
-msgstr ""
+msgstr "Wklej to do polecenia parowania swojego dostawcy. Nie zostanie pokazane ponownie."
 
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -10161,7 +10161,7 @@ msgstr "Odśwież środki"
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Refresh items"
-msgstr ""
+msgstr "Odśwież elementy"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Refresh view"
@@ -11340,7 +11340,7 @@ msgstr "Wyślij <0>{code}</0> na <1>{address}</1> z aplikacji {app} w ciągu 10 
 
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
-msgstr ""
+msgstr "Wyślij nowy kod"
 
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Send answer"
@@ -11438,7 +11438,7 @@ msgstr "Serwer: {title}"
 
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Server: {title}, unread chats in another organization"
-msgstr ""
+msgstr "Serwer: {title}, nieprzeczytane czaty w innej organizacji"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
@@ -12920,7 +12920,7 @@ msgstr "Ta strona jest niedostępna"
 
 #: packages/i18n/src/page-review.ts
 msgid "This page may not be shared with your account, or the link may be outdated. Ask the sender to check your access and the link."
-msgstr ""
+msgstr "Ta strona może nie być udostępniona Twojemu kontu albo link może być nieaktualny. Poproś nadawcę o sprawdzenie Twojego dostępu i linku."
 
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
@@ -13017,7 +13017,7 @@ msgstr "Ten szablon został właśnie zaktualizowany. Sprawdź go ponownie."
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
 msgid "This turns off its shell, file-writing, desktop and image tools, and deletes the files on its computer. Credential providers then fill logins on it."
-msgstr ""
+msgstr "Wyłącza to jego narzędzia powłoki, zapisu plików, pulpitu i obrazów oraz usuwa pliki z jego komputera. Następnie dostawcy danych uwierzytelniających wypełniają na nim loginy."
 
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "This week"
@@ -13842,7 +13842,7 @@ msgstr "Pokaż transkrypcję: {platform}, {time}"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Visible to the bot"
-msgstr ""
+msgstr "Widoczne dla bota"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
@@ -13889,7 +13889,7 @@ msgstr "Czekamy, aż się zalogujesz. Kod wygaśnie za około {minutes} min."
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Waiting for your provider"
-msgstr ""
+msgstr "Oczekiwanie na dostawcę"
 
 #: apps/web/src/lib/chat/roster-status.ts
 msgid "Waiting in line…"
@@ -14358,7 +14358,7 @@ msgstr "Twój plan nie obejmuje tego rozmiaru."
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Your provider hasn't paired yet. Run the pairing command, then try again."
-msgstr ""
+msgstr "Twój dostawca nie jest jeszcze sparowany. Uruchom polecenie parowania i spróbuj ponownie."
 
 #: apps/mobile/lib/settings/ai-consent.ts
 msgid "Your recordings and the text you play are sent for transcription and speech."

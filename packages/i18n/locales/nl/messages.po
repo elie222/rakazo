@@ -280,7 +280,7 @@ msgstr "{botCount, plural, one {{name} en de # bot verwijderen?} other {{name} e
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
 msgid "{busyBotName} is using it"
-msgstr ""
+msgstr "{busyBotName} gebruikt het"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "{calls} calls, {tokens} tokens"
@@ -413,7 +413,7 @@ msgstr "{days} dagen gratis, daarna {price} per jaar. Altijd opzegbaar."
 
 #: apps/web/src/pages/auth/AdminPage.tsx
 msgid "{daysBehind, plural, one {This server is # day behind {latestRelease}.} other {This server is # days behind {latestRelease}.}}"
-msgstr ""
+msgstr "{daysBehind, plural, one {Deze server loopt # dag achter op {latestRelease}.} other {Deze server loopt # dagen achter op {latestRelease}.}}"
 
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
@@ -576,7 +576,7 @@ msgstr "{name}, aan"
 
 #: apps/mobile/components/inbox/organization-menu.tsx
 msgid "{name}, unread chats in another organization"
-msgstr ""
+msgstr "{name}, ongelezen chats in een andere organisatie"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "{name}’s computer"
@@ -5117,7 +5117,7 @@ msgstr "Gegeven"
 #: apps/mobile/components/vault/credential-provider-vault.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Credential providers"
-msgstr ""
+msgstr "Aanbieders van inloggegevens"
 
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "Credentials are encrypted and never sent to the model."
@@ -5815,7 +5815,7 @@ msgstr "Klaar"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Done clears what you copied from the clipboard."
-msgstr ""
+msgstr "“Klaar” wist wat je naar het klembord hebt gekopieerd."
 
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Down"
@@ -6045,7 +6045,7 @@ msgstr "Voer elke site in als een HTTPS-adres waarvoor een login kan worden opge
 
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Enter the code sent to {email}"
-msgstr ""
+msgstr "Voer de code in die naar {email} is gestuurd"
 
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Enter this code at {host}"
@@ -6709,7 +6709,7 @@ msgstr "Verborgen"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Hidden from the bot"
-msgstr ""
+msgstr "Verborgen voor de bot"
 
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 msgid "Hide"
@@ -6817,7 +6817,7 @@ msgstr "Hoe je weet dat het gelukt is"
 
 #: apps/web/src/pages/auth/AdminPage.tsx
 msgid "How to upgrade"
-msgstr ""
+msgstr "Zo upgrade je"
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -7161,7 +7161,7 @@ msgstr "Misschien is hij verwijderd, of is hij van iemand anders."
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Item"
-msgstr ""
+msgstr "Item"
 
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "Items"
@@ -7191,7 +7191,7 @@ msgstr "De link werkt dan niet meer. Dit kan niet ongedaan worden gemaakt."
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Its logins stop filling. Also run your provider's unpair command."
-msgstr ""
+msgstr "De logins ervan worden niet meer ingevuld. Voer ook het ontkoppelcommando van je aanbieder uit."
 
 #: apps/web/src/components/pages/PagesList.tsx
 msgid "Its shared link stops working and its cards in chat show it as deleted. This can't be undone."
@@ -7347,7 +7347,7 @@ msgstr "Laatste controle {checkedAt}: geen wijzigingen"
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Last synced {synced}"
-msgstr ""
+msgstr "Laatst gesynchroniseerd {synced}"
 
 #: apps/web/src/components/account/SocialSignInButtons.tsx
 msgid "Last used"
@@ -7610,13 +7610,13 @@ msgstr "Login"
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
 msgid "Login bot"
-msgstr ""
+msgstr "Loginbot"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/credential-provider-vault.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Login from {label}"
-msgstr ""
+msgstr "Login van {label}"
 
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/web/src/components/vault/kinds.tsx
@@ -7678,7 +7678,7 @@ msgstr "Lid maken"
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
 msgid "Make this a login bot"
-msgstr ""
+msgstr "Maak hier een loginbot van"
 
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Manage"
@@ -8321,7 +8321,7 @@ msgstr "Heeft invoer nodig"
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
 msgid "Needs its own Private computer in a Space you don't share, and no run in progress."
-msgstr ""
+msgstr "Heeft een eigen privécomputer nodig in een Space die je niet deelt, en geen lopende run."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-catalog.ts
@@ -8589,7 +8589,7 @@ msgstr "Nog geen computeruren gebruikt"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "No items yet."
-msgstr ""
+msgstr "Nog geen items."
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
@@ -8797,7 +8797,7 @@ msgstr "Niet toegevoegd: {list}"
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Not available here"
-msgstr ""
+msgstr "Hier niet beschikbaar"
 
 #: apps/web/src/components/integrations/McpServerHealthLine.tsx
 msgid "Not checked yet"
@@ -8811,7 +8811,7 @@ msgstr "Niet gekoppeld"
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Not connected"
-msgstr ""
+msgstr "Niet gekoppeld"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Not imported"
@@ -8992,7 +8992,7 @@ msgstr "op dag {day} om {time}"
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
 msgid "On since {since}"
-msgstr ""
+msgstr "Aan sinds {since}"
 
 #: packages/i18n/src/cron.ts
 msgid "on the 1st at {time}"
@@ -9424,7 +9424,7 @@ msgstr "Pagina's die deze groep voor je maakt, verschijnen hier. Vraag om een da
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Pair"
-msgstr ""
+msgstr "Koppelen"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
@@ -9507,7 +9507,7 @@ msgstr "Plak het antwoord"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Paste this into your provider's pairing command. It won't be shown again."
-msgstr ""
+msgstr "Plak dit in het koppelcommando van je aanbieder. Het wordt niet opnieuw getoond."
 
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -10161,7 +10161,7 @@ msgstr "Tegoed vernieuwen"
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Refresh items"
-msgstr ""
+msgstr "Items vernieuwen"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Refresh view"
@@ -11340,7 +11340,7 @@ msgstr "Stuur <0>{code}</0> binnen 10 minuten vanuit {app} naar <1>{address}</1>
 
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
-msgstr ""
+msgstr "Nieuwe code versturen"
 
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Send answer"
@@ -11438,7 +11438,7 @@ msgstr "Server: {title}"
 
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Server: {title}, unread chats in another organization"
-msgstr ""
+msgstr "Server: {title}, ongelezen chats in een andere organisatie"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
@@ -12920,7 +12920,7 @@ msgstr "Deze pagina is niet beschikbaar"
 
 #: packages/i18n/src/page-review.ts
 msgid "This page may not be shared with your account, or the link may be outdated. Ask the sender to check your access and the link."
-msgstr ""
+msgstr "Deze pagina is mogelijk niet met je account gedeeld, of de link is verouderd. Vraag de afzender om je toegang en de link te controleren."
 
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
@@ -13017,7 +13017,7 @@ msgstr "Dit sjabloon is net bijgewerkt. Bekijk het opnieuw."
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
 msgid "This turns off its shell, file-writing, desktop and image tools, and deletes the files on its computer. Credential providers then fill logins on it."
-msgstr ""
+msgstr "Hiermee worden de shell-, bestandsschrijf-, desktop- en afbeeldingstools uitgeschakeld en de bestanden op de computer verwijderd. Aanbieders van inloggegevens vullen daarna logins in op die computer."
 
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "This week"
@@ -13842,7 +13842,7 @@ msgstr "Transcript bekijken: {platform}, {time}"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Visible to the bot"
-msgstr ""
+msgstr "Zichtbaar voor de bot"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
@@ -13889,7 +13889,7 @@ msgstr "Wachten tot je je aanmeldt. De code verloopt over ongeveer {minutes} min
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Waiting for your provider"
-msgstr ""
+msgstr "Wachten op je aanbieder"
 
 #: apps/web/src/lib/chat/roster-status.ts
 msgid "Waiting in line…"
@@ -14358,7 +14358,7 @@ msgstr "Je abonnement bevat deze grootte niet."
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Your provider hasn't paired yet. Run the pairing command, then try again."
-msgstr ""
+msgstr "Je aanbieder is nog niet gekoppeld. Voer het koppelcommando uit en probeer het daarna opnieuw."
 
 #: apps/mobile/lib/settings/ai-consent.ts
 msgid "Your recordings and the text you play are sent for transcription and speech."

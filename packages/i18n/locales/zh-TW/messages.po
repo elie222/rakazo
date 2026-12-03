@@ -281,7 +281,7 @@ msgstr "{botCount, plural, one {要刪除 {name} 及其 # 個機器人嗎？} ot
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
 msgid "{busyBotName} is using it"
-msgstr ""
+msgstr "{busyBotName} 正在使用"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "{calls} calls, {tokens} tokens"
@@ -414,7 +414,7 @@ msgstr "免費 {days} 天，之後每年 {price}。可隨時取消。"
 
 #: apps/web/src/pages/auth/AdminPage.tsx
 msgid "{daysBehind, plural, one {This server is # day behind {latestRelease}.} other {This server is # days behind {latestRelease}.}}"
-msgstr ""
+msgstr "{daysBehind, plural, other {此伺服器落後 {latestRelease} # 天。}}"
 
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
@@ -577,7 +577,7 @@ msgstr "{name}，開啟"
 
 #: apps/mobile/components/inbox/organization-menu.tsx
 msgid "{name}, unread chats in another organization"
-msgstr ""
+msgstr "{name}，其他組織中有未讀聊天"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "{name}’s computer"
@@ -5118,7 +5118,7 @@ msgstr "憑證"
 #: apps/mobile/components/vault/credential-provider-vault.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Credential providers"
-msgstr ""
+msgstr "憑證供應商"
 
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "Credentials are encrypted and never sent to the model."
@@ -5816,7 +5816,7 @@ msgstr "完成"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Done clears what you copied from the clipboard."
-msgstr ""
+msgstr "點選「完成」會從剪貼簿清除你複製的內容。"
 
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Down"
@@ -6046,7 +6046,7 @@ msgstr "請將每個網站填寫為可儲存登入資訊的 HTTPS 網址。"
 
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Enter the code sent to {email}"
-msgstr ""
+msgstr "輸入傳送到 {email} 的驗證碼"
 
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Enter this code at {host}"
@@ -6710,7 +6710,7 @@ msgstr "隱藏"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Hidden from the bot"
-msgstr ""
+msgstr "對機器人隱藏"
 
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 msgid "Hide"
@@ -6818,7 +6818,7 @@ msgstr "如何確認成功"
 
 #: apps/web/src/pages/auth/AdminPage.tsx
 msgid "How to upgrade"
-msgstr ""
+msgstr "如何升級"
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -7162,7 +7162,7 @@ msgstr "它可能已被刪除，或屬於其他人。"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Item"
-msgstr ""
+msgstr "項目"
 
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "Items"
@@ -7192,7 +7192,7 @@ msgstr "它的連結將失效。此動作無法復原。"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Its logins stop filling. Also run your provider's unpair command."
-msgstr ""
+msgstr "其登入資訊將停止自動填入。另請執行供應商的取消配對指令。"
 
 #: apps/web/src/components/pages/PagesList.tsx
 msgid "Its shared link stops working and its cards in chat show it as deleted. This can't be undone."
@@ -7348,7 +7348,7 @@ msgstr "上次檢查 {checkedAt}：無變更"
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Last synced {synced}"
-msgstr ""
+msgstr "上次同步：{synced}"
 
 #: apps/web/src/components/account/SocialSignInButtons.tsx
 msgid "Last used"
@@ -7611,13 +7611,13 @@ msgstr "登入資訊"
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
 msgid "Login bot"
-msgstr ""
+msgstr "登入機器人"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/credential-provider-vault.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Login from {label}"
-msgstr ""
+msgstr "來自 {label} 的登入資訊"
 
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/web/src/components/vault/kinds.tsx
@@ -7679,7 +7679,7 @@ msgstr "設為成員"
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
 msgid "Make this a login bot"
-msgstr ""
+msgstr "設為登入機器人"
 
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Manage"
@@ -8322,7 +8322,7 @@ msgstr "需要輸入"
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
 msgid "Needs its own Private computer in a Space you don't share, and no run in progress."
-msgstr ""
+msgstr "需要在你未共用的空間中擁有自己的私人電腦，且沒有正在進行的執行。"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-catalog.ts
@@ -8590,7 +8590,7 @@ msgstr "尚未使用電腦時數"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "No items yet."
-msgstr ""
+msgstr "還沒有項目。"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
@@ -8798,7 +8798,7 @@ msgstr "未新增：{list}"
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Not available here"
-msgstr ""
+msgstr "此處無法使用"
 
 #: apps/web/src/components/integrations/McpServerHealthLine.tsx
 msgid "Not checked yet"
@@ -8812,7 +8812,7 @@ msgstr "未連線"
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Not connected"
-msgstr ""
+msgstr "未連線"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Not imported"
@@ -8993,7 +8993,7 @@ msgstr "{day} 日 {time}"
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
 msgid "On since {since}"
-msgstr ""
+msgstr "自 {since} 起開啟"
 
 #: packages/i18n/src/cron.ts
 msgid "on the 1st at {time}"
@@ -9425,7 +9425,7 @@ msgstr "此群組為你建立的頁面會顯示在這裡。請它做一個儀表
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Pair"
-msgstr ""
+msgstr "配對"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
@@ -9508,7 +9508,7 @@ msgstr "貼上回覆"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Paste this into your provider's pairing command. It won't be shown again."
-msgstr ""
+msgstr "將此內容貼到供應商的配對指令中。它不會再次顯示。"
 
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -10162,7 +10162,7 @@ msgstr "重新整理額度"
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Refresh items"
-msgstr ""
+msgstr "重新整理項目"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Refresh view"
@@ -11341,7 +11341,7 @@ msgstr "請在 10 分鐘內從 {app} 將 <0>{code}</0> 傳送到 <1>{address}</1
 
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
-msgstr ""
+msgstr "傳送新驗證碼"
 
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Send answer"
@@ -11439,7 +11439,7 @@ msgstr "伺服器：{title}"
 
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Server: {title}, unread chats in another organization"
-msgstr ""
+msgstr "伺服器：{title}，其他組織中有未讀聊天"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
@@ -12921,7 +12921,7 @@ msgstr "此頁面無法使用"
 
 #: packages/i18n/src/page-review.ts
 msgid "This page may not be shared with your account, or the link may be outdated. Ask the sender to check your access and the link."
-msgstr ""
+msgstr "此頁面可能未與你的帳號分享，或連結可能已過期。請傳送者檢查你的存取權限和連結。"
 
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
@@ -13018,7 +13018,7 @@ msgstr "此範本剛剛更新，請重新查看。"
 #: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/web/src/components/credential-providers/LoginBotSettings.tsx
 msgid "This turns off its shell, file-writing, desktop and image tools, and deletes the files on its computer. Credential providers then fill logins on it."
-msgstr ""
+msgstr "這會關閉它的 Shell、檔案寫入、桌面和影像工具，並刪除其電腦上的檔案。之後憑證供應商會在其上填入登入資訊。"
 
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "This week"
@@ -13843,7 +13843,7 @@ msgstr "檢視文字紀錄：{platform}，{time}"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Visible to the bot"
-msgstr ""
+msgstr "對機器人可見"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
@@ -13890,7 +13890,7 @@ msgstr "正在等待你登入。驗證碼約 {minutes} 分鐘後過期。"
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Waiting for your provider"
-msgstr ""
+msgstr "正在等待你的供應商"
 
 #: apps/web/src/lib/chat/roster-status.ts
 msgid "Waiting in line…"
@@ -14359,7 +14359,7 @@ msgstr "你的方案不包含此規格。"
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Your provider hasn't paired yet. Run the pairing command, then try again."
-msgstr ""
+msgstr "你的供應商尚未配對。請執行配對指令，然後再試一次。"
 
 #: apps/mobile/lib/settings/ai-consent.ts
 msgid "Your recordings and the text you play are sent for transcription and speech."
