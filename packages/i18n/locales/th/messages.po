@@ -8805,7 +8805,7 @@ msgstr "ไม่ได้เชื่อมต่อ"
 #: apps/mobile/lib/vault/credential-providers.ts
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Not connected"
-msgstr "ยังไม่ได้เชื่อมต่อ"
+msgstr "ไม่ได้เชื่อมต่อ"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Not imported"
