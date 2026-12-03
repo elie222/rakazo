@@ -1,5 +1,7 @@
+import { SpaceChangeKind } from "@rakazo/contracts";
 import { flush } from "@rakazo/core/test-async";
 import { describe, expect, it } from "vitest";
+import { followSpaceChanges } from "../spaces/space-changes.js";
 import { createBoardEvents } from "./board-live.js";
 
 function fakeFanout() {
@@ -42,4 +44,16 @@ describe("createBoardEvents", () => {
     const events = createBoardEvents();
     await expect(events.notify("space-1")).resolves.toBeUndefined();
   });
+});
+
+it("signals a board change to the Space's app-wide stream", async () => {
+  const fanout = fakeFanout();
+  const changes = followSpaceChanges(fanout as never, "space-1")[Symbol.asyncIterator]();
+  // The first pass yields every kind once, as on connect.
+  for (let i = 0; i < SpaceChangeKind.options.length; i += 1) await changes.next();
+  const next = changes.next();
+  await flush();
+  await createBoardEvents(fanout as never).notify("space-1", { ticketId: "ticket-1" });
+  expect((await next).value).toBe("board");
+  await changes.return?.(undefined);
 });

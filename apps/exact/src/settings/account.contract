@@ -4,6 +4,7 @@ use Session, Reply from "../shapes.contract"
 use Account, Security, Passkeys, Passkey, TrustedSites from "./shapes.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsInput, SettingsButton, SettingsError, ActionRow from "../ui/settings.contract"
 use TextField from "../ui/fields.contract"
+use BoardOn from "../board/shapes.contract"
 use IconButton from "../ui/buttons.contract"
 
 fn replyError(r: option<Reply>): string = match r { case some(x) => x.error, case none => "" }
@@ -22,6 +23,7 @@ component AccountPane
   resource security = accountSecurity() with securityReads as shape Security else empty()
   resource passkeys = passkeys() as shape Passkeys else empty()
   resource trusted = trustedSites() as shape TrustedSites else empty()
+  resource board = boardOn() as shape BoardOn else empty()
   mutation renamed as shape Reply refreshes account then afterRename
   // What sign-in read stands in until the account answers.
   derive known = account.email == "" ? Account(name=session.name, email=session.email) : account
@@ -67,6 +69,12 @@ component AccountPane
           padding="8px 16px" color="foreground" text-decoration="none" testId="account-artifacts"
           text "Artifacts" flex=1
           image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
+        if board.on
+          box height=1 background-color="border"
+          link href="/board" display="flex" align-items="center" gap=12 min-height="row.default"
+            padding="8px 16px" color="foreground" text-decoration="none" testId="account-board"
+            text "Board" flex=1
+            image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
         box height=1 background-color="border"
         link href="/shared-pages" display="flex" align-items="center" gap=12 min-height="row.default"
           padding="8px 16px" color="foreground" text-decoration="none" testId="account-shared-pages"

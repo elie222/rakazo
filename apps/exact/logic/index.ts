@@ -6,6 +6,7 @@ import { ownedSources } from "./apps/owned.ts";
 import { pluginSources } from "./apps/plugins.ts";
 import { sessionSources } from "./auth/session.ts";
 import { referralSources } from "./billing/referral.ts";
+import { boardSources } from "./board/board.ts";
 import { botModelSources } from "./bots/bot-model.ts";
 import { botSettingsSources } from "./bots/bot-settings.ts";
 import { newBotSources } from "./bots/new-bot.ts";
@@ -109,6 +110,7 @@ const sources: Sources = {
   ...pagesSources,
   ...pageViewSources,
   ...artifactSources,
+  ...boardSources,
   ...vaultSources,
   ...vaultImportSources,
 };
