@@ -58,9 +58,12 @@ export function RedeemPage() {
     if (!code.trim()) return;
     redeem.run({ code: code.trim(), ...(verifying ? { otp: value } : {}) });
   };
-  const error = [redeem.error, sendOtp.error].find(
-    (failure) => failure && errorCode(failure) !== UNVERIFIED,
-  );
+  // Without email codes (an SSO-only server) the refusal itself is the answer.
+  const error = verifying
+    ? (redeem.error ?? sendOtp.error)
+    : redeem.error && (errorCode(redeem.error) !== UNVERIFIED || sendOtp.error)
+      ? redeem.error
+      : null;
 
   if (added !== null)
     return (
@@ -127,6 +130,20 @@ export function RedeemPage() {
           className={cn(submitClass, "mt-6")}
         >
           <Trans>Redeem</Trans>
+        </Button>
+        <Button
+          type="button"
+          variant="link"
+          size="sm"
+          disabled={sendOtp.pending}
+          className="mt-3 text-muted-foreground"
+          onClick={() => {
+            setOtp("");
+            redeem.reset();
+            sendOtp.run();
+          }}
+        >
+          <Trans>Send a new code</Trans>
         </Button>
       </AuthFrame>
     );
