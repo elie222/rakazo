@@ -34,14 +34,20 @@ export const messagingSources: Pick<
     const bots =
       status.linkableBots ??
       (await rpc(store, "spaces/list", {}, options)).spaces.flatMap((space) =>
-        space.bots.map((bot) => ({ id: bot.id, name: bot.name, spaceName: space.name })),
+        space.bots.map((bot) => ({
+          id: bot.id,
+          name: bot.name,
+          spaceId: space.id,
+          spaceName: space.name,
+        })),
       );
-    const showSpaces = new Set(bots.map((bot) => bot.spaceName)).size > 1;
+    const showSpaces = new Set(bots.map((bot) => bot.spaceId)).size > 1;
     const names = new Map(bots.map((bot) => [bot.id, bot.name]));
     const optionsForLink = bots
       .filter((bot) => !claimedBots.has(bot.id))
       .map((bot) => ({
         id: bot.id,
+        spaceId: bot.spaceId,
         name: showSpaces ? `${bot.name} · ${bot.spaceName}` : bot.name,
       }));
     const apps = [
@@ -57,12 +63,15 @@ export const messagingSources: Pick<
       linkedBots: [...claimedBots],
       apps: apps.map((provider) => {
         const installations = saved.installations.filter((row) => row.provider === provider);
+        const workspaceOnly =
+          installProviders.includes(provider) && !linkProviders.includes(provider);
         return {
           id: provider,
           name: appName(provider),
           address: status.addresses?.[provider] ?? "",
           installable: installable.includes(provider),
           workspaceDms: providers.includes(provider),
+          workspaceOnly,
           linkable:
             linkProviders.includes(provider) ||
             (saved.personalLinkAvailable === true &&
@@ -74,6 +83,7 @@ export const messagingSources: Pick<
               id: row.id,
               label: [row.address, row.botName].filter(Boolean).join(" · "),
               botId: row.botId,
+              workspaceSpaceId: row.workspaceSpaceId ?? (workspaceOnly ? spaceId : ""),
             })),
           installations: installations.map((row) => ({
             id: row.id,
@@ -81,6 +91,7 @@ export const messagingSources: Pick<
               .filter(Boolean)
               .join(" · "),
             botId: row.botId,
+            workspaceSpaceId: spaceId,
           })),
         };
       }),

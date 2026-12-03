@@ -70,10 +70,15 @@ export function messagingRoutes(ctx: RouterContext) {
                   ...ownedMessagingBots(userId),
                   id: { notIn: identities.map((identity) => identity.botId) },
                 },
-                select: { id: true, name: true, space: { select: { name: true } } },
+                select: { id: true, name: true, spaceId: true, space: { select: { name: true } } },
                 orderBy: [{ name: "asc" }, { id: "asc" }],
               });
-              return bots.map(({ id, name, space }) => ({ id, name, spaceName: space.name }));
+              return bots.map(({ id, name, spaceId, space }) => ({
+                id,
+                name,
+                spaceId,
+                spaceName: space.name,
+              }));
             })
           : undefined;
         return {
@@ -414,7 +419,14 @@ function acrossChatIdentities<T>(fn: () => Promise<T>): Promise<T> {
 
 async function messagingIdentityDto(
   prisma: PrismaClient,
-  identity: { id: string; provider: string; address: string; botId: string },
+  identity: {
+    id: string;
+    provider: string;
+    address: string;
+    botId: string;
+    installationId: string | null;
+    spaceId: string;
+  },
 ) {
   const bot = await acrossChatIdentities(() =>
     prisma.bot.findUnique({
@@ -428,6 +440,7 @@ async function messagingIdentityDto(
     address: identity.address,
     botId: identity.botId,
     botName: bot?.name ?? "",
+    ...(identity.installationId && { workspaceSpaceId: identity.spaceId }),
   };
 }
 

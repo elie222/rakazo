@@ -7,6 +7,8 @@ export const MessagingLinkedIdentitySchema = z.object({
   address: z.string(),
   botId: Id,
   botName: z.string(),
+  /** Workspace DMs can only reach a bot in the Space the app was connected to. */
+  workspaceSpaceId: Id.optional(),
 });
 
 export const MessagingInstallationSummarySchema = z.object({
@@ -36,7 +38,9 @@ export const MessagingStatusSchema = z.object({
   /** The caller's linked chat apps, one entry per (provider, address). */
   identities: z.array(MessagingLinkedIdentitySchema),
   /** The caller's unlinked bots across their Spaces, when requested. */
-  linkableBots: z.array(z.object({ id: Id, name: z.string(), spaceName: z.string() })).optional(),
+  linkableBots: z
+    .array(z.object({ id: Id, name: z.string(), spaceId: Id, spaceName: z.string() }))
+    .optional(),
 });
 export type MessagingStatus = z.infer<typeof MessagingStatusSchema>;
 

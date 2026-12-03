@@ -4,11 +4,13 @@ use SettingsButton, SettingsError, SettingsPage, SettingsRow, SettingsSection fr
 shape MessagingBot
   id: string
   name: string
+  spaceId: string
 
 shape MessagingIdentity
   id: string
   label: string
   botId: string
+  workspaceSpaceId: string
 
 shape MessagingApp
   id: string
@@ -16,6 +18,7 @@ shape MessagingApp
   address: string
   installable: bool
   workspaceDms: bool
+  workspaceOnly: bool
   linkable: bool
   identities: MessagingIdentity[]
   installations: MessagingIdentity[]
@@ -53,6 +56,8 @@ shape MessagingInstall
   url: string
   error: string
 
+fn linkBots(bots: MessagingBot[], spaceId: string): MessagingBot[] = bots.filter(bot => spaceId == "" or bot.spaceId == spaceId)
+
 component MessagingPane
   props
     inset: number
@@ -67,6 +72,7 @@ component MessagingPane
   state lostFocus = false
   state linkRow = ""
   state linkApp = ""
+  state linkSpace = ""
   state address = ""
   state removeId = ""
   state removeKind = ""
@@ -99,13 +105,15 @@ component MessagingPane
   action clearRedeemedLink
     if codeReady
       clearLink()
-  action beginLink(rowId: string, title: string, to: string)
+  action beginLink(rowId: string, title: string, to: string, eligibleSpace: string)
     if not busy
       linkRow = rowId
       linkApp = title
       address = to
-      if overview.bots.length == 1
-        match first(overview.bots)
+      linkSpace = eligibleSpace
+      let bots = linkBots(overview.bots, eligibleSpace)
+      if bots.length == 1
+        match first(bots)
           case some(bot)
             send issued = issueMessagingCode(spaceId, bot.id, rowId)
           case none
@@ -185,9 +193,9 @@ component MessagingPane
                   press=askRemove("disconnect", installedApp.id, "Disconnect workspace?"), testId=`messaging-disconnect-${installedApp.id}`)
             for identity, i in app.identities key=identity.id
               SettingsRow(label=identity.label, first=(i == 0 and app.installations.length == 0))
-                if app.linkable and overview.bots.length > 0
+                if app.linkable and linkBots(overview.bots, identity.workspaceSpaceId).length > 0
                   SettingsButton(label="Change bot", kind="secondary", enabled=(not busy),
-                    press=beginLink(identity.id, app.name, app.address), testId=`messaging-change-${identity.id}`)
+                    press=beginLink(identity.id, app.name, app.address, identity.workspaceSpaceId), testId=`messaging-change-${identity.id}`)
                 SettingsButton(label="Unlink", kind="secondary", enabled=(not busy),
                   press=askRemove("unlink", identity.id, "Unlink messaging account?"), testId=`messaging-unlink-${identity.id}`)
             if app.installable
@@ -196,8 +204,8 @@ component MessagingPane
                   enabled=(not busy), press=install, testId=`messaging-install-${app.id}`)
             if app.linkable and (app.identities.length == 0 or app.installations.length > 0)
               SettingsRow(label="Personal account", first=(not app.installable and app.installations.length == 0 and app.identities.length == 0))
-                SettingsButton(label="Link", kind="secondary", enabled=(not busy and overview.bots.length > 0),
-                  press=beginLink(app.id, app.name, app.address), testId=`messaging-link-${app.id}`)
+                SettingsButton(label="Link", kind="secondary", enabled=(not busy and linkBots(overview.bots, (app.workspaceOnly ? spaceId : "")).length > 0),
+                  press=beginLink(app.id, app.name, app.address, (app.workspaceOnly ? spaceId : "")), testId=`messaging-link-${app.id}`)
             if (codeShown or (code.spaceId == spaceId and code.rowId == linkRow and code.error != "")) and (linkRow == app.id or app.identities.map(i => i.id).includes(linkRow) or app.installations.map(i => i.id).includes(linkRow))
               column gap=8 padding="8px 16px 12px"
                 if codeShown
@@ -206,7 +214,7 @@ component MessagingPane
                     text code.code flex=1 user-select="text" testId="messaging-code"
                     SettingsButton(label="Copy code", kind="secondary", enabled=true, press=copyCode, testId="messaging-copy-code")
                   if code.shared
-                    text "Everyone in this Space can read messages sent to the bot through this link." color="muted-foreground" font="-exact-footnote"
+                    text "People in the bot’s Space can read messages sent through this link." color="muted-foreground" font="-exact-footnote"
                 else if code.spaceId == spaceId and code.rowId == linkRow and code.error != ""
                   column padding-top=12
                     SettingsError(message=code.error, testId="messaging-link-error")
@@ -232,7 +240,7 @@ component MessagingPane
         text linkApp role="heading"
         select value="" change=pickBot disabled=busy aria-label="Bot" testId="messaging-bot-picker"
           option "Choose a bot" value=""
-          for bot in overview.bots key=bot.id
+          for bot in linkBots(overview.bots, linkSpace) key=bot.id
             option bot.name value=bot.id
         SettingsButton(label="Cancel", kind="secondary", enabled=true, press=cancelLink, testId="messaging-cancel-link")
     dialog id="remove-messaging" aria-label=removeTitle padding=16 border-radius="radius.sheet"
