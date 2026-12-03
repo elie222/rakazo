@@ -1,3 +1,4 @@
+import { ROUTINE_EVENT_CONTAINS_MAX, ROUTINE_EVENT_PHRASE_MAX_LENGTH } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -89,6 +90,15 @@ describe("canonicalToolEvents", () => {
     expect(canonicalToolEvents({ contains: ["invoice"] })).toEqual({ error });
     expect(canonicalToolEvents({ webhook: true, contains: ["x".repeat(201)] })).toEqual({ error });
     expect(canonicalToolEvents({ webhook: true, contains: [7] })).toEqual({ error });
+  });
+
+  it("states the limits the routine stores words under", () => {
+    const long = "x".repeat(ROUTINE_EVENT_PHRASE_MAX_LENGTH + 1);
+    expect(canonicalToolEvents({ webhook: true, contains: [long] })).toEqual({
+      error: expect.stringContaining(
+        `up to ${ROUTINE_EVENT_CONTAINS_MAX} words or phrases, each at most ${ROUTINE_EVENT_PHRASE_MAX_LENGTH} characters`,
+      ),
+    });
   });
 
   it("keeps an empty object, which removes events on an update, apart from no on at all", () => {

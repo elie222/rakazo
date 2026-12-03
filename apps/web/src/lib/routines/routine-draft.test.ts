@@ -122,12 +122,14 @@ it("gives a blank routine core's name and instruction, which native clients save
 });
 
 it("reads the words an event must contain as a comma list", () => {
-  expect(eventContainsFromDraft(" invoice, past due ,, invoice")).toEqual({
+  const read = (eventContains: string) =>
+    eventContainsFromDraft({ eventContains, savedEventContains: [] });
+  expect(read(" invoice, past due ,, invoice")).toEqual({
     phrases: ["invoice", "past due"],
   });
-  expect(eventContainsFromDraft("")).toEqual({ phrases: [] });
-  expect(eventContainsFromDraft("x".repeat(201))).toHaveProperty("error");
-  expect(
-    eventContainsFromDraft(Array.from({ length: 11 }, (_, index) => `word ${index}`).join(",")),
-  ).toHaveProperty("error");
+  expect(read("")).toEqual({ phrases: [] });
+  expect(read("x".repeat(201))).toHaveProperty("error");
+  expect(read(Array.from({ length: 11 }, (_, index) => `word ${index}`).join(","))).toHaveProperty(
+    "error",
+  );
 });

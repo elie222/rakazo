@@ -247,7 +247,7 @@ export function useRoutineEditor({
           }
           const watch = watchResult?.watch ?? null;
           const eventTriggered = routineDraftEventTriggered(routineDraft);
-          const contains = eventContainsFromDraft(eventTriggered ? routineDraft.eventContains : "");
+          const contains = eventTriggered ? eventContainsFromDraft(routineDraft) : { phrases: [] };
           if ("error" in contains) {
             setRoutineError(contains.error);
             return;
@@ -313,8 +313,7 @@ export function useRoutineEditor({
                 messageProvider: routineDraft.messageProvider,
                 emailSenders: routineDraft.emailSenders,
                 // Sent only when edited: words set in chat may hold a comma this field would split.
-                ...(eventTriggered &&
-                routineDraft.eventContains !== draftStateFromRoutine(targetRoutine).eventContains
+                ...(eventTriggered && contains.phrases !== routineDraft.savedEventContains
                   ? { eventContains: contains.phrases }
                   : {}),
                 watch,

@@ -44,6 +44,8 @@ export type RoutineDraftState = RoutineDraft & {
   messageProvider: string | null;
   /** Comma-separated words or phrases; see Routine.eventContains. */
   eventContains: string;
+  /** The words the draft was opened with, kept whole while the field is untouched. */
+  savedEventContains: string[];
   runAtLocal: string;
   /** Empty runs this routine on the bot's model. */
   modelKey: string;
@@ -60,8 +62,17 @@ export function routineDraftEventTriggered(draft: RoutineDraftState): boolean {
   return routineEventTriggered(draft);
 }
 
-/** The words as the api takes them, or the reason they cannot be saved. */
-export function eventContainsFromDraft(text: string): { phrases: string[] } | { error: string } {
+/**
+ * The words as the api takes them, or the reason they cannot be saved. Untouched, they are the saved
+ * ones, which a phrase set in chat with a comma in it would not survive splitting into.
+ */
+export function eventContainsFromDraft(
+  draft: Pick<RoutineDraftState, "eventContains" | "savedEventContains">,
+): { phrases: string[] } | { error: string } {
+  if (draft.eventContains === draft.savedEventContains.join(", ")) {
+    return { phrases: draft.savedEventContains };
+  }
+  const text = draft.eventContains;
   const phrases = [
     ...new Set(
       text
@@ -193,6 +204,7 @@ export function emptyRoutineDraftState(): RoutineDraftState {
     githubEnabled: false,
     messageProvider: null,
     eventContains: "",
+    savedEventContains: [],
     runAtLocal: "",
     modelKey: "",
     thinkingLevel: "",
@@ -209,6 +221,7 @@ export function draftStateFromRoutine(routine: Routine): RoutineDraftState {
     githubEnabled: routine.githubEnabled,
     messageProvider: routine.messageProvider,
     eventContains: routine.eventContains.join(", "),
+    savedEventContains: routine.eventContains,
     runAtLocal: routineNeedsOneShotArm(routine, routine.crons) ? defaultArmRunAtLocal() : "",
     modelKey:
       routine.modelProvider && routine.modelId

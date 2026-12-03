@@ -1,7 +1,12 @@
 import { randomBytes } from "node:crypto";
 import type { AdapterContext, SecretStore } from "@rakazo/adapter-kit";
 import type { RoutineEmailSenders } from "@rakazo/contracts";
-import { RoutineEmailSendersSchema, RoutineEventContainsSchema } from "@rakazo/contracts";
+import {
+  ROUTINE_EVENT_CONTAINS_MAX,
+  ROUTINE_EVENT_PHRASE_MAX_LENGTH,
+  RoutineEmailSendersSchema,
+  RoutineEventContainsSchema,
+} from "@rakazo/contracts";
 import { messagingProviderName, messagingProviderNamed } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { persistPreparedSecret } from "../secrets/secret-persistence.js";
@@ -69,8 +74,7 @@ type ToolEvents = {
   contains: string[];
 };
 
-const CONTAINS_ERROR =
-  "on.contains is up to 10 words or phrases, each at most 200 characters, with webhook, git, chat or email.";
+const CONTAINS_ERROR = `on.contains is up to ${ROUTINE_EVENT_CONTAINS_MAX} words or phrases, each at most ${ROUTINE_EVENT_PHRASE_MAX_LENGTH} characters, with webhook, git, chat or email.`;
 
 /** A tool's `contains` as the routine stores it: trimmed, without blanks or repeats. */
 function toolEventContains(value: unknown): string[] | undefined {

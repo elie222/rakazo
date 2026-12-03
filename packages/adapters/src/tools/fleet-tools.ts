@@ -18,6 +18,7 @@ import {
   CARD_TITLE_ESCAPED_CHARACTERS,
   messagingProviderNamed,
   ONCE_ROUTINE_CRON,
+  quotedEventPhrases,
   redactSecrets,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -393,9 +394,7 @@ async function prepareChildRoutine(
         `Starts on ${Object.entries(sources)
           .map(([key, value]) => (value === true ? key : `${key} ${value}`))
           .join(", ")}${
-          contains
-            ? `, only when it contains ${contains.map((phrase) => `"${phrase}"`).join(" or ")}`
-            : ""
+          contains ? `, only when it contains ${quotedEventPhrases(contains, "en")}` : ""
         }`,
       ]
     : [];

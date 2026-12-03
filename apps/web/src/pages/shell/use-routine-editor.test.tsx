@@ -369,3 +369,26 @@ it("saves none of the typed words on a routine that no event starts", async () =
   });
   expect(create).toHaveBeenCalledWith(expect.objectContaining({ eventContains: [] }));
 });
+
+it("keeps whole the words set in chat when another field is saved or the routine copied", async () => {
+  const eventContains = [
+    "Hello, world",
+    ...Array.from({ length: 9 }, (_, index) => `word ${index}`),
+  ];
+  const chat = { ...routine, crons: [], messageProvider: "slack", eventContains };
+  update.mockResolvedValue(chat);
+  create.mockResolvedValue({ ...chat, id: "routine-2", active: false });
+  act(() => editor.editRoutine(chat));
+  act(() => editor.editorProps!.onChange({ ...editor.editorProps!.draft, name: "Renamed" }));
+  await act(async () => {
+    await editor.editorProps!.onSave();
+  });
+  expect(editor.editorProps!.error).toBeNull();
+  expect(update).toHaveBeenCalledTimes(1);
+
+  act(() => editor.editorProps!.onCopy());
+  await act(async () => {
+    await editor.editorProps!.onSave();
+  });
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ eventContains }));
+});

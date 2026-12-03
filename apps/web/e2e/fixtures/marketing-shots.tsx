@@ -171,6 +171,7 @@ function RoutineShot() {
     messageProvider: null,
     emailSenders: null,
     eventContains: "",
+    savedEventContains: [],
     active: true,
     timezone: null,
     endsOn: "",
