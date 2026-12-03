@@ -471,7 +471,7 @@ describe("inbound email route", () => {
     expect(sendUserMessage).not.toHaveBeenCalled();
   });
 
-  it("drops mail for a bot in a paused Space without reading or saving it", async () => {
+  it("asks the relay to retry mail for a bot in a paused Space, without reading or saving it", async () => {
     const { post, saveEmail, sendUserMessage, readEmail } = setup({
       bot: {
         id: "bot-1",
@@ -483,7 +483,9 @@ describe("inbound email route", () => {
       },
     });
 
-    expect(await (await post()).json()).toEqual({ ok: true, ignored: "space paused" });
+    const response = await post();
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "Try again later" });
     expect(readEmail).not.toHaveBeenCalled();
     expect(saveEmail).not.toHaveBeenCalled();
     expect(sendUserMessage).not.toHaveBeenCalled();
