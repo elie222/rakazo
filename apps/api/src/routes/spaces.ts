@@ -366,11 +366,11 @@ function spaceNavigationDto(
   avatarFiles = false,
 ): Promise<SpaceNavigation> {
   return runAsSystem("space navigation across the member's Spaces", () =>
-    memberSpaceNavigation(deps, actor, repos, groupRepos),
-  ).then((navigation) => (avatarFiles ? withAvatarFiles(navigation) : navigation));
+    memberSpaceNavigation(deps, actor, repos, groupRepos, avatarFiles),
+  );
 }
 
-function withAvatarFiles(navigation: SpaceNavigation): SpaceNavigation {
+function withAvatarFiles(navigation: SpaceNavigation, pausedSpaces: Set<string>): SpaceNavigation {
   function roster<
     T extends {
       id: string;
@@ -378,6 +378,8 @@ function withAvatarFiles(navigation: SpaceNavigation): SpaceNavigation {
       groups: SpaceNavigation["spaces"][number]["groups"];
     },
   >(space: T): T {
+    // The roster remains readable in a paused Space, but its avatar file route is closed.
+    if (pausedSpaces.has(space.id)) return space;
     return {
       ...space,
       bots: space.bots.map((bot) => ({
@@ -405,6 +407,7 @@ async function memberSpaceNavigation(
   actor: Actor,
   repos: ReturnType<typeof createRepos>,
   groupRepos: ReturnType<typeof createGroupRepos>,
+  avatarFiles: boolean,
 ): Promise<SpaceNavigation> {
   // The member's own organization, plus every Space shared with them from someone else's.
   const organizationId = await homeOrganizationId(deps.prisma, actor);
@@ -421,6 +424,7 @@ async function memberSpaceNavigation(
           name: true,
           isDefault: true,
           deletingAt: true,
+          pausedAt: true,
         },
       },
     },
@@ -499,7 +503,7 @@ async function memberSpaceNavigation(
   // Only an account with nothing in sight is worth the wider look at its own Spaces.
   const firstBotDue = spacesWithContent.size === 0 && !(await hasChatHistory(deps.prisma, actor));
 
-  return {
+  const navigation: SpaceNavigation = {
     firstBotDue,
     current: {
       id: actor.spaceId,
@@ -568,6 +572,11 @@ async function memberSpaceNavigation(
       };
     }),
   };
+  if (!avatarFiles) return navigation;
+  const pausedSpaces = new Set(
+    memberships.filter(({ space }) => space.pausedAt).map(({ spaceId }) => spaceId),
+  );
+  return withAvatarFiles(navigation, pausedSpaces);
 }
 
 function partitionBySpace<T extends { spaceId: string }>(rows: T[]): Map<string, T[]> {

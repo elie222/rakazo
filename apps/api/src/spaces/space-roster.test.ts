@@ -11,7 +11,7 @@ const actor: Actor = {
   isDeploymentOwner: false,
 };
 
-function spaceWithPhotoAvatars() {
+function spaceWithPhotoAvatars(pausedAt: Date | null = null) {
   const createdAt = new Date("2026-08-19T00:00:00Z");
   const color = `data:image/png;base64,${"abcd".repeat(4000)}`;
   const instructionHistory = Array.from({ length: 20 }, (_, index) => ({
@@ -59,6 +59,7 @@ function spaceWithPhotoAvatars() {
                 name: "Home",
                 isDefault: true,
                 deletingAt: null,
+                pausedAt,
               },
             },
           ])
@@ -127,4 +128,11 @@ it("replaces inline photos with versioned files for roster clients that request 
     roster.current.bots.map((bot) => bot.color),
   );
   expect(roster.current.bots).toHaveLength(bots.length);
+});
+
+it("keeps photos inline for a paused Space when the roster client requests avatar files", async () => {
+  const { call, color } = spaceWithPhotoAvatars(new Date("2026-08-20T00:00:00Z"));
+  const roster = await call<SpaceNavigation>("spaces/list", { avatarFiles: true });
+  expect(roster.current.bots[0]?.color).toBe(color);
+  expect(roster.spaces[0]?.bots[0]?.color).toBe(color);
 });
