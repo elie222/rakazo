@@ -11,6 +11,11 @@
       "default": "./src/index.ts"
     },
     "./local-settings": "./src/clients/local-settings.js",
+    "./agent-import": {
+      "types": "./src/integrations/agent-import.ts",
+      "development": "./src/integrations/agent-import.ts",
+      "default": "./src/integrations/agent-import.ts"
+    },
     "./mcp-paths": {
       "types": "./src/bot-access/mcp-paths.ts",
       "development": "./src/bot-access/mcp-paths.ts",
