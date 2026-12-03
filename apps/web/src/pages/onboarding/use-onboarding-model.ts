@@ -10,6 +10,7 @@ import {
 import { connectionFormFields, pickCatalogModelId, popularModelProvidersFirst } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { useMemo, useState } from "react";
+import { useBilling } from "../../components/billing/SubscriptionGate";
 import { useCopyText } from "../../lib/copy-text";
 import type { ModelCatalogEntry } from "../../lib/models/model-auth";
 import { useModelOAuthSignIn } from "../../lib/models/use-model-oauth-signin";
@@ -53,6 +54,7 @@ export function useOnboardingModel({
   onConnected: () => void;
 }) {
   const { t } = useLingui();
+  const billing = useBilling();
   const [providerAuth, setProviderAuth] = useState<ProviderAuth | undefined>();
   const [credits, setCredits] = useState(false);
   const [manualModelId, setManualModelId] = useState(false);
@@ -267,7 +269,10 @@ export function useOnboardingModel({
     setError(null);
     try {
       await rpc.billing.selectFunding({ funding: "credits", surface: analyticsSurface() });
-      window.location.assign("/onboarding");
+      // With no credits yet, the choice is only made by buying some, and a member who already
+      // has a plan never meets the paywall that would offer them.
+      if (billing.status && !billing.status.balanceUsd) billing.showPlans();
+      else window.location.assign("/onboarding");
     } catch {
       setError(t`Could not open billing`);
     }
