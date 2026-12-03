@@ -442,7 +442,7 @@ export async function buildTurnPrompt(
         userTimeZone,
         previousMessageAt(historyMessages, currentTurnMessage?.id),
       ),
-      ownerStartedRun && run.trigger !== "routine"
+      ownerStartedRun && run.trigger !== "routine" && run.trigger !== "helper"
         ? unknownTimeZoneInstruction(userTimeZone)
         : undefined,
     ]
