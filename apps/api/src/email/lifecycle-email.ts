@@ -32,7 +32,7 @@ const TEMPLATES: Record<
     locale: string,
   ) => Promise<TransactionalEmail>
 > = {
-  // compat-shim(after v0.17.0): no longer scheduled.
+  // compat-shim(after v0.18.0): no longer scheduled.
   "model-connection": modelConnectionEmail,
   "model-credit": modelCreditEmail,
   "agent-import": agentImportEmail,

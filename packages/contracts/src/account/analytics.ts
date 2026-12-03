@@ -140,7 +140,7 @@ export type AnalyticsPersonProperties = z.infer<typeof AnalyticsPersonProperties
  * other, and each at most once per person.
  */
 export const LIFECYCLE_EMAIL_KINDS = [
-  // compat-shim(after v0.17.0): plan starts now queue model-credit; kept for queued jobs.
+  // compat-shim(after v0.18.0): plan starts now queue model-credit; kept for queued jobs.
   "model-connection",
   "model-credit",
   "agent-import",
