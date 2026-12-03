@@ -1857,6 +1857,31 @@ describe("userTurnInstructions", () => {
     expect(text).toContain("Always put the complete final answer in your normal reply.");
   });
 
+  it("points standing rules to instructions only when update_bot is offered", () => {
+    const text = (disabled: string[]) =>
+      userTurnInstructions({
+        ...base,
+        groupContext: undefined,
+        messagingContext: undefined,
+        redactedMemoryContext: undefined,
+        redactedScratchpadContext: undefined,
+        hasHistoricalContext: false,
+        agentEnvironmentInstruction: undefined,
+        botDirectory: undefined,
+        pluginLine: undefined,
+        agentSkillsLine: undefined,
+        taughtSkillsLine: undefined,
+        disabledBuiltinTools: new Set(disabled),
+      })
+        .filter(Boolean)
+        .join("\n");
+    const rule = "goes in your instructions instead";
+    expect(text([])).toContain(rule);
+    const withoutUpdateBot = text(["update_bot"]);
+    expect(withoutUpdateBot).toContain("with remember in the same turn");
+    expect(withoutUpdateBot).not.toContain(rule);
+  });
+
   it("keeps the reaction silence rule when message_user is off", () => {
     const text = userTurnInstructions({
       ...base,
