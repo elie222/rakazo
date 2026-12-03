@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import type { ExperimentCatalog } from "@rakazo/contracts";
+import type { ProductAnalytics } from "@rakazo/adapter-kit";
+import type { AnalyticsEvent, ExperimentCatalog } from "@rakazo/contracts";
 import { EXPERIMENTS } from "@rakazo/contracts";
 
 /** `runningKeys` is the deployment's `EXPERIMENTS` setting: comma-separated keys. Unknown keys are ignored. */
@@ -27,4 +28,37 @@ export function createExperiments<C extends ExperimentCatalog = typeof EXPERIMEN
     return live.has(key) ? { [key]: variant(key, subjectId) } : undefined;
   }
   return { running: (key: Key) => live.has(key), variant, tags };
+}
+
+export type Experiments = ReturnType<typeof createExperiments<typeof EXPERIMENTS>>;
+
+const surveyOrderEvents = new Set<AnalyticsEvent["name"]>([
+  "account_created",
+  "screen_viewed",
+  "signup_survey_answered",
+  "checkout_opened",
+  "subscription_started",
+  "subscription_first_paid",
+  "run_completed",
+]);
+
+/** Use the account assignment even when billing syncs or a worker finishes the run later. */
+export function addExperimentTags(
+  analytics: ProductAnalytics | undefined,
+  experiments: Experiments,
+): ProductAnalytics | undefined {
+  if (!analytics || !experiments.running("signup-survey-order")) return analytics;
+  return {
+    ...analytics,
+    capture(userId, event, identity, tags) {
+      // Outcomes join to this signup cohort. Accounts outside it are never enrolled by an outcome.
+      const eligibleSignup =
+        event.name !== "account_created" || event.surface === "web" || event.surface === "desktop";
+      const orderTags =
+        eligibleSignup && surveyOrderEvents.has(event.name)
+          ? experiments.tags("signup-survey-order", userId)
+          : undefined;
+      analytics.capture(userId, event, identity, orderTags ? { ...tags, ...orderTags } : tags);
+    },
+  };
 }
