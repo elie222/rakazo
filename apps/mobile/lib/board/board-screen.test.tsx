@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import type { Ticket } from "@rakazo/contracts";
+import type { Ticket, TicketField } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { EffectCallback, ReactNode } from "react";
 import { act, createElement, useEffect } from "react";
@@ -37,6 +37,8 @@ vi.mock("../api/roster-signals", () => ({
   },
 }));
 vi.mock("../settings/back-to-settings", () => ({ useBackToSettings: () => undefined }));
+vi.mock("../i18n/i18n", () => ({ useDateLocale: () => "en-US" }));
+vi.mock("../../components/board/board-options-menu", () => ({ BoardOptionsMenu: () => null }));
 vi.mock("expo-router", () => ({
   useFocusEffect: (effect: EffectCallback) => useEffect(effect, [effect]),
   useIsFocused: () => true,
@@ -79,7 +81,7 @@ vi.mock("./board-list", () => ({
     onMove,
     onRefresh,
   }: {
-    sections: { tickets: Ticket[] }[];
+    sections: { title: string; tickets: Ticket[] }[];
     error: string;
     moving?: boolean;
     onMove: (ticket: Ticket, status: "done") => void;
@@ -88,11 +90,12 @@ vi.mock("./board-list", () => ({
     createElement(
       "div",
       null,
-      sections.flatMap((section) =>
-        section.tickets.map((ticket) =>
+      sections.flatMap((section) => [
+        createElement("h2", { key: section.title }, section.title),
+        ...section.tickets.map((ticket) =>
           createElement("span", { key: ticket.id }, `${ticket.title} ${ticket.status}`),
         ),
-      ),
+      ]),
       createElement(
         "button",
         {
@@ -142,12 +145,41 @@ it("keeps an older server's board tickets out of the archive view", async () => 
   await render();
   await vi.waitFor(() => expect(host.textContent).toContain("Example ticket"));
 
-  header.mock.lastCall?.[0].action.onPress();
-  const choices = alert.mock.lastCall?.[2] as { text: string; onPress: () => void }[];
-  await act(async () => choices.find((choice) => choice.text === "Archived")?.onPress());
+  await act(async () => header.mock.lastCall?.[0].action.onSelect("scope:archived"));
 
   await vi.waitFor(() => expect(host.textContent).toContain("No matching tickets"));
   expect(host.textContent).not.toContain("Example ticket");
+});
+
+const project: TicketField = {
+  id: "project",
+  boardId: "board-1",
+  name: "Project",
+  type: "text",
+  required: false,
+  choices: [],
+};
+const menuItems = () =>
+  header.mock.lastCall?.[0].action.items as { id: string; label: string; selected: boolean }[];
+
+it("groups the board into lanes by the fields picked in the header menu, in the order picked", async () => {
+  rpc.mockResolvedValue({
+    tickets: [{ ...ticket, fields: { project: "Apollo" } }],
+    fields: [project],
+  });
+  await render();
+  await vi.waitFor(() => expect(host.textContent).toContain("Example ticket"));
+  expect(menuItems().find((item) => item.id === "group:project")).toMatchObject({
+    label: "Group by Project",
+    selected: false,
+  });
+
+  await act(async () => header.mock.lastCall?.[0].action.onSelect("group:project"));
+  expect(host.querySelector("h2")?.textContent).toBe("Apollo");
+  expect(menuItems().find((item) => item.id === "group:project")?.selected).toBe(true);
+
+  await act(async () => header.mock.lastCall?.[0].action.onSelect("group:project"));
+  expect(host.querySelector("h2")?.textContent).toBe("To do");
 });
 
 it("retries a failed first load without leaving the screen", async () => {

@@ -89,9 +89,10 @@ it("lets the Android ticket button open its menu without moving until a status i
     await act(async () =>
       root.render(
         <BoardList
-          sections={[{ status: "todo", tickets: [first, second] }]}
+          sections={[{ key: "todo", title: "To do", showStatus: false, tickets: [first, second] }]}
           error=""
           refreshFailures={0}
+          summary={(ticket) => (ticket === second ? "Project: Apollo" : "")}
           onMove={onMove}
           onArchive={vi.fn()}
           onRefresh={onRefresh}
@@ -101,7 +102,7 @@ it("lets the Android ticket button open its menu without moving until a status i
     const buttons = [...host.querySelectorAll<HTMLButtonElement>('button[role="button"]')];
     expect(buttons.map((button) => button.textContent)).toEqual([
       "First ticketRZ-1",
-      "Second ticketRZ-2",
+      "Second ticketRZ-2\nProject: Apollo",
     ]);
     expect(host.querySelector('[role="menu"]')).toBeNull();
     await act(async () => buttons[1]?.click());

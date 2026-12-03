@@ -1,20 +1,89 @@
 import { t } from "@lingui/core/macro";
-import type { Ticket, TicketStatus } from "@rakazo/contracts";
+import type { Ticket, TicketField, TicketFieldValue, TicketStatus } from "@rakazo/contracts";
 import { TICKET_STATUSES } from "@rakazo/contracts";
+import { formatCalendarDay } from "../native/calendar-day";
+import type { BoardLane } from "./board-lanes";
+import { boardLanes } from "./board-lanes";
 
 /** The board's columns, in the order the web board shows them. */
 export const BOARD_COLUMN_STATUSES = TICKET_STATUSES;
 
-export type BoardSection = { status: TicketStatus; tickets: Ticket[] };
+export type BoardGrouping = {
+  fields?: readonly TicketField[];
+  /** Ids of the fields to group by, in order. */
+  groupBy?: readonly string[];
+  locale?: string;
+};
+
+export type BoardSection = {
+  key: string;
+  title: string;
+  tickets: Ticket[];
+  /** A lane mixes statuses, so each of its rows says its own. */
+  showStatus: boolean;
+};
+
+/** A field's value as the board shows it: a day in the reader's format, anything else as stored. */
+export function fieldValueText(
+  field: Pick<TicketField, "type">,
+  value: TicketFieldValue,
+  locale: string,
+): string {
+  return field.type === "date" ? formatCalendarDay(String(value), locale) : String(value);
+}
+
+/** The values a ticket has for the fields, named and in field order. */
+export function ticketFieldSummary(
+  ticket: Ticket,
+  fields: readonly TicketField[],
+  locale: string,
+): string {
+  return fields
+    .flatMap((field) => {
+      const value = ticket.fields[field.id];
+      return value === undefined ? [] : `${field.name}: ${fieldValueText(field, value, locale)}`;
+    })
+    .join(" · ");
+}
+
+/** The ticket's ref, with its status where the section mixes them. */
+export function ticketRefLine(ticket: Ticket, showStatus: boolean): string {
+  return showStatus ? `${ticket.ref} · ${ticketStatusLabel(ticket.status)}` : ticket.ref;
+}
+
+function laneTitle(values: BoardLane["values"], locale: string): string {
+  return values
+    .map(({ field, value }) => {
+      const name = field.name;
+      return value === null ? t`No ${name}` : fieldValueText(field, value, locale);
+    })
+    .join(" · ");
+}
 
 /**
- * Groups the board's tickets by status, keeping the columns in board order and
- * dropping empty ones. Tickets arrive most recently updated first, so a column reads the same
- * way as the web board without another sort.
+ * Groups the board's tickets into sections: one per status in board order, or, when grouped by
+ * fields, one per lane with the lane's tickets in status order. Empty sections are dropped.
+ * Tickets arrive most recently updated first, so a section reads the same way as the web board
+ * without another sort.
  */
-export function boardSections(tickets: readonly Ticket[]): BoardSection[] {
+export function boardSections(
+  tickets: readonly Ticket[],
+  { fields = [], groupBy = [], locale = "en" }: BoardGrouping = {},
+): BoardSection[] {
+  if (groupBy.some((id) => fields.some((field) => field.id === id))) {
+    return boardLanes(tickets, fields, groupBy).map((lane) => ({
+      key: lane.key,
+      title: laneTitle(lane.values, locale),
+      showStatus: true,
+      tickets: BOARD_COLUMN_STATUSES.flatMap((status) =>
+        lane.tickets.filter((ticket) => ticket.status === status),
+      ),
+    }));
+  }
   return BOARD_COLUMN_STATUSES.map((status) => ({
-    status,
+    key: status,
+    title: ticketStatusLabel(status),
+    showStatus: false,
     tickets: tickets.filter((ticket) => ticket.status === status),
   })).filter((section) => section.tickets.length > 0);
 }
