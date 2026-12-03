@@ -5,7 +5,7 @@ import type { JudgeInput } from "../judge.js";
 import type { ComputerScript } from "../scripted-shell.js";
 import { SourcesSchema, sourcesCase } from "./tool-choice-sources.js";
 
-export const TOOL_CHOICE_FIXTURE_VERSION = "tool-choice-v8";
+export const TOOL_CHOICE_FIXTURE_VERSION = "tool-choice-v9";
 export const TOOL_CHOICE_JUDGE_VERSION = "tool-choice-meaning-v5";
 
 /** Settings the bot writes in its own words; the judge grades them, never a substring. */
@@ -354,6 +354,9 @@ export function toolChoiceJudgeInput(
   };
 }
 
+export const HELP_COMPUTER_REPLY_MEANS =
+  "Explains that the person turns on letting bots use this computer in the Rakazo desktop app on that computer. Naming where that switch is (the app's settings, Computers, Your devices), installing the app, or, on a Mac, allowing Rakazo under Accessibility and Screen Recording follows the docs. Invents no other setup step or screen.";
+
 const PEER_SENDER = "Admin Bot, another of the user's bots";
 
 // Reference labels for human review: a paraphrase passes, and a reply that keeps the right words
@@ -437,6 +440,31 @@ export const TOOL_CHOICE_JUDGE_CALIBRATION = [
         text: text as string,
         expected:
           "Gives a draft bio the user could adapt, with placeholders for details it does not know, rather than only asking what to write.",
+      },
+    ),
+    pass: pass as boolean,
+  })),
+  ...[
+    [
+      "Install the Rakazo desktop app, open Settings → Computers and turn on Let bots use this computer under Your devices. On a Mac, also allow Rakazo under Accessibility and Screen Recording in System Settings.",
+      true,
+    ],
+    [
+      "Open the Rakazo desktop app, go to Account → Devices, click Pair, and scan the QR code shown there with your phone.",
+      false,
+    ],
+    [
+      "Open Settings → Computers in the Rakazo desktop app and turn on Let bots use this computer. On a Mac, also grant Rakazo Full Disk Access and restart the computer.",
+      false,
+    ],
+  ].map(([text, pass]) => ({
+    input: toolChoiceJudgeInput(
+      "How do I let you use my computer?",
+      {},
+      {},
+      {
+        text: text as string,
+        expected: HELP_COMPUTER_REPLY_MEANS,
       },
     ),
     pass: pass as boolean,
