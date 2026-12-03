@@ -3,8 +3,8 @@
  * pasted into a prompt or a note; an item with one starts unticked and says so, so it never
  * reaches a bot without the user choosing it. The text itself is never changed.
  *
- * Deterministic: each shape needs its provider's prefix and a minimum length. Only the two
- * generic shapes (`sk-` and `Bearer`) must also look random, so words and placeholders
+ * Deterministic: each shape needs its provider's prefix and a minimum length. Generic shapes
+ * (such as `sk-` and labeled header values) must also look random, so words and placeholders
  * ("sk-...", "sk-your-key-here", "Bearer <token>") do not count. A hyphenated word long
  * enough and with a digit ("sk-learn-…-v2-…") still does: over-flagging only unticks an item.
  */
@@ -25,6 +25,9 @@ const SHAPES: { pattern: RegExp; random?: boolean }[] = [
   // Stripe live secret and restricted keys.
   { pattern: /\b[rs]k_live_[A-Za-z0-9]{20,}/g },
   { pattern: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/g },
+  // Raw HTTP header or quoted header object. Match the api-key suffix without assuming a
+  // provider-specific value prefix; a shell variable or short placeholder is not a pasted key.
+  { pattern: /\bapi-key["']?[ \t]*:[ \t]*["']?([A-Za-z0-9_-]{24,})/gi, random: true },
   { pattern: /\bbearer\s+([A-Za-z0-9._~+/-]{24,}=*)/gi, random: true },
 ];
 

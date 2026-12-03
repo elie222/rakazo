@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { looksLikeCredential } from "./credentials.js";
 import { parseAgentImport } from "./index.js";
+import { agentImportSelection, agentImportUncheckedByDefault } from "./selection.js";
 
 // Synthetic values, built from parts so no scanner mistakes this file for a leak.
 const body = (length: number) => "Ab3dE5gH7jK9mN1pQ2rS4tU6vW8xY0zA".repeat(4).slice(0, length);
@@ -89,6 +90,24 @@ describe("imported items with key-looking text", () => {
     expect(result.source).toBe("document");
     expect(result.instructions.map((item) => item.containsKey)).toEqual([true]);
   });
+});
+
+it("leaves imported notes with an opaque API-key header unselected", () => {
+  const key = body(40);
+  const result = parseAgentImport([
+    { path: "workspace/SOUL.md", content: "Use x-goog-api-key: $GEMINI_API_KEY.\n" },
+    { path: "workspace/MEMORY.md", content: `Copied header: "X-Goog-Api-Key": "${key}"\n` },
+  ]);
+  if ("error" in result) throw new Error(result.error);
+
+  const unchecked = new Set(agentImportUncheckedByDefault(result));
+  expect(
+    agentImportSelection(result, { unchecked, destinations: {}, modelUsable: false }),
+  ).toMatchObject({
+    instructions: result.instructions.map(({ id }) => id),
+    memory: [],
+  });
+  expect(result.memory.map(({ containsKey }) => containsKey)).toEqual([true]);
 });
 
 describe("a key only in a title", () => {
