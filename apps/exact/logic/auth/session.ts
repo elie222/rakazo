@@ -3,6 +3,11 @@ import type {
   SignupAttribution,
   SIGNUP_SURFACE_HEADER as SignupSurfaceHeader,
 } from "@rakazo/contracts";
+import {
+  EXACT_SIGN_IN_CALLBACK_URL,
+  signInProviderGroups,
+  signInProviders,
+} from "@rakazo/contracts/auth";
 import { signupRequiresEmailVerification } from "@rakazo/core/signup-policy";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
 import {
@@ -74,6 +79,7 @@ export async function forgetSession(store: Store, storage: Storage): Promise<voi
   store.forget(KEPT.profile);
   store.forget(KEPT.space);
   store.forget(KEPT.chats);
+  store.forget(KEPT.providerSignIn);
   forgetInbox();
   forgetThreads();
   forgetArtifacts();
@@ -93,7 +99,7 @@ async function startSession(
   store: Store,
   storage: Storage,
   base: string,
-  route: "sign-in/email" | "sign-up/email",
+  route: "sign-in/email" | "sign-up/email" | "sign-in/email-otp",
   body: Record<string, string>,
   headers?: Record<string, string>,
 ): Promise<boolean> {
@@ -104,14 +110,73 @@ async function startSession(
     { base, token: null, headers },
   );
   if (route === "sign-up/email" && signupRequiresEmailVerification(answer.body)) return false;
+  await keepSession(store, storage, base, issuedToken(answer));
+  return true;
+}
+
+/** The session token a sign-in answered with: its header, or the body of an older server. */
+export function issuedToken(answer: {
+  body: { token?: string | null };
+  headers: Headers;
+}): string | null | undefined {
   const header = answer.headers.get("set-auth-token");
-  const token = header ? decodeURIComponent(header) : answer.body.token;
+  return header ? decodeURIComponent(header) : answer.body.token;
+}
+
+async function keepSession(
+  store: Store,
+  storage: Storage,
+  base: string,
+  token: string | null | undefined,
+): Promise<void> {
   if (!token) throw new Refusal("The server did not start a session.");
   await forgetSession(store, storage);
   store.set(KEPT.server, base);
   store.set(KEPT.token, token);
-  return true;
 }
+
+type StartedSignIn = { attempt: string; server: string; verifier: string };
+
+/** The provider sign-in this app started, kept so a relaunch during it still finishes it. */
+function startedSignIn(store: Store): StartedSignIn | null {
+  try {
+    const kept = JSON.parse(store.get(KEPT.providerSignIn) ?? "null");
+    return typeof kept?.attempt === "string" &&
+      typeof kept?.server === "string" &&
+      typeof kept?.verifier === "string"
+      ? kept
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+const base64url = (bytes: Uint8Array) =>
+  btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+
+/** The secret only this app holds, and the hash of it the server keeps until the return. */
+async function signInProof(): Promise<{ verifier: string; challenge: string }> {
+  const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  return { verifier, challenge: base64url(new Uint8Array(digest)) };
+}
+
+function parsedUrl(text: string, base?: string): URL | null {
+  try {
+    return new URL(text, base);
+  } catch {
+    return null;
+  }
+}
+
+const SIGN_IN_ERRORS: Record<string, string> = {
+  access_denied: "Sign-in was cancelled.",
+  signup_disabled: "This server does not allow new accounts.",
+  account_not_linked: "Sign in with your password first, then link this account in settings.",
+};
 
 // Exact bundles only types from @rakazo/contracts; typing the literal against it keeps them in step.
 const SIGNUP_SURFACE_HEADER: typeof SignupSurfaceHeader = "x-rakazo-signup-surface";
@@ -152,6 +217,10 @@ export const sessionSources: Pick<
   | "session"
   | "checkSession"
   | "signInOptions"
+  | "startProviderSignIn"
+  | "finishProviderSignIn"
+  | "sendSignInCode"
+  | "signInWithCode"
   | "signIn"
   | "signInDemo"
   | "signUp"
@@ -195,19 +264,131 @@ export const sessionSources: Pick<
   },
 
   signInOptions: async ([server], store) => {
-    const none = { demo: false, signUp: false, reset: false };
+    const none = {
+      demo: false,
+      signUp: false,
+      reset: false,
+      password: true,
+      emailCode: false,
+      providers: [],
+      secondary: [],
+    };
     try {
       const { body } = await capabilities(store, server);
+      const { primary, secondary } = signInProviderGroups(signInProviders(body));
+      const row = ({ id, name }: { id: string; name: string }) => ({ id, name });
       return {
         demo: body.demoAccount != null,
         signUp: body.passwordAuth && body.registrationOpen !== false,
         reset: body.passwordAuth && body.passwordReset && body.resetUrl != null,
+        password: body.passwordAuth,
+        emailCode: body.passwordAuth && body.emailCode === true,
+        providers: primary.map(row),
+        secondary: secondary.map(row),
       };
     } catch (error) {
       if (!(error instanceof Refusal)) reportAuthFailure("Sign-in options unavailable.", error);
       return none;
     }
   },
+
+  // The server starts the provider's sign-in, and its authorization proxy opens it in the browser
+  // with the state cookie the browser lacks. The provider returns to the app's own scheme.
+  startProviderSignIn: async ([server, provider, platform], store) => {
+    let url = "";
+    const { error } = await reply(async () => {
+      const base = normalizeServer(server);
+      if (!base) throw new Refusal("Enter your server’s address.");
+      // Any app can open the return link, so it carries an attempt only this one knows, and a
+      // code the server exchanges only for the verifier behind this challenge.
+      const attempt = crypto.randomUUID();
+      const { verifier, challenge } = await signInProof();
+      const callbackURL = `${EXACT_SIGN_IN_CALLBACK_URL}?${new URLSearchParams({ attempt, challenge })}`;
+      const { body, headers } = await auth<{ url?: string }>(
+        store,
+        "sign-in/social",
+        {
+          method: "POST",
+          body: { provider, callbackURL, errorCallbackURL: callbackURL, disableRedirect: true },
+        },
+        {
+          base,
+          token: null,
+          headers: {
+            "x-skip-oauth-proxy": "true",
+            [SIGNUP_SURFACE_HEADER]: signupSurface(platform),
+          },
+        },
+      );
+      const authorization = parsedUrl(body.url ?? "");
+      if (authorization?.protocol !== "https:" || !authorization.searchParams.get("state"))
+        throw new Refusal("Could not continue.");
+      const params = new URLSearchParams({ authorizationURL: authorization.href });
+      const state = headers
+        .get("set-cookie")
+        ?.match(/(?:^|,\s*)(?:__Secure-)?better-auth\.oauth_state=([^;,]*)/)?.[1];
+      if (state) params.set("oauthState", decodeURIComponent(state));
+      store.set(KEPT.providerSignIn, JSON.stringify({ attempt, server: base, verifier }));
+      url = `${base}/api/auth/expo-authorization-proxy?${params}`;
+    });
+    return { error, url };
+  },
+
+  finishProviderSignIn: ([location], store, storage) =>
+    entered(async () => {
+      const params = parsedUrl(location, "app:/")?.searchParams ?? new URLSearchParams();
+      const failure = params.get("error");
+      if (failure) throw new Refusal(SIGN_IN_ERRORS[failure] ?? "Could not sign in.");
+      const started = startedSignIn(store);
+      // A link this app did not start must not spend the attempt of a sign-in still under way.
+      if (!started || params.get("attempt") !== started.attempt)
+        throw new Refusal("Sign-in did not return a session.");
+      store.forget(KEPT.providerSignIn);
+      const code = params.get("code");
+      if (!code) throw new Refusal("Sign-in did not return a session.");
+      const base = started.server;
+      const { body } = await auth<{ token?: string }>(
+        store,
+        "exact-sign-in/exchange",
+        { method: "POST", body: { code, verifier: started.verifier } },
+        { base, token: null },
+      );
+      const token = body.token;
+      await keepSession(store, storage, base, token);
+      return true;
+    }),
+
+  sendSignInCode: ([server, email], store) =>
+    reply(async () => {
+      const base = normalizeServer(server);
+      if (!base) throw new Refusal("Enter your server’s address.");
+      await auth(
+        store,
+        "email-otp/send-verification-otp",
+        { method: "POST", body: { email: email.trim(), type: "sign-in" } },
+        { base, token: null },
+      );
+    }),
+
+  // A code also creates the account, named as a sign-up names it.
+  signInWithCode: ([server, email, code, name, creating, platform], store, storage) =>
+    entered(async () => {
+      const base = normalizeServer(server);
+      if (!base) throw new Refusal("Enter your server’s address.");
+      const address = email.trim();
+      return startSession(
+        store,
+        storage,
+        base,
+        "sign-in/email-otp",
+        {
+          email: address,
+          otp: code.trim(),
+          ...(creating ? { name: name.trim() || address.split("@")[0] || "User" } : {}),
+        },
+        { [SIGNUP_SURFACE_HEADER]: signupSurface(platform) },
+      );
+    }),
 
   signIn: ([server, email, password], store, storage) =>
     entered(async () => {

@@ -40,6 +40,7 @@
     "../../../packages/core/src/locale/ui-locale.ts",
     "../../../packages/core/src/locale/device-timezone.ts",
     "../../../packages/core/src/account/password-policy.ts",
+    "../../../packages/core/src/account/first-bot.ts",
     "../../../packages/contracts/src/labs.ts",
     "../../../packages/core/src/integrations/vault.ts",
     "../../../packages/contracts/src/index.ts"

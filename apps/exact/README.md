@@ -6,8 +6,10 @@ TypeScript.
 One source builds a native iOS app, a native macOS app and a web app. It talks to the same API as
 the other clients.
 
-This is a first version. It covers the core: sign in to a server (or create an account there, or
-ask for a password reset email), the chats of a Space, a chat's
+This is a first version. It covers the core: sign in to a server (with email and a password or an emailed code, or a
+sign-in provider the server lists, or create an account there, or ask for a password reset email),
+a new account's welcome (the signup survey, a first model, then its first bot), opening invite,
+invitation and credit code links, sharing an invite-a-friend link, the chats of a Space, a chat's
 transcript kept current by the live event stream, sending a message (typing `@` names a bot, and each chat keeps its own unsent draft), stopping a run, creating a
 bot (named, or from a template) or a group chat, connecting model providers and choosing the models each purpose runs, switching Space and signing out. Connect apps lists the catalog, what the person
 added and the plugins they can install. An app's page renames, removes and adds accounts (for the
@@ -181,6 +183,6 @@ The Exact alpha builds with its own toolchain and is outside Rakazo's production
 
 ## Not here yet
 
-Voice and calls, meetings, push notifications, signing in or adding a passkey, single sign-on, billing,
+Voice and calls, meetings, push notifications, signing in or adding a passkey (an iPhone app may use one only for a domain that names it), sign-in providers on the web build (its page cannot receive the app's return link), billing,
 translations, Android and Windows. In a transcript: charts, MCP app views, computer cards and the import checklist are not drawn, and a page card shows no preview. A page's own reply, ask, copy and link buttons do nothing here. A file to send is at most
 2.9 MB, since it travels inside one request and a native request holds 4 MiB.
