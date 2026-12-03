@@ -959,7 +959,7 @@ describe("schedule tool persistence", () => {
             timezone: "UTC",
             active: false,
             nextRunAt: null,
-            failurePausedAt: new Date("2030-01-01T09:00:00.000Z"),
+            failurePaused: true,
           },
         ]),
       },
