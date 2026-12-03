@@ -42,6 +42,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["meetings", "transcript"],
   ],
   artifacts: [["artifacts", "listSpace"]],
+  messagePins: [["threads", "pins"]],
   // The web board follows its own board stream.
   board: [],
   vault: [["vault", "list"]],

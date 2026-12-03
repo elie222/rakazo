@@ -983,6 +983,7 @@ class AccountImporter implements ArchiveSink {
         botId: space.optional(record.botId),
         replyToMessageId: space.optional(record.replyToMessageId),
         replyQuote: record.replyQuote,
+        pinnedAt: record.pinnedAt ? new Date(record.pinnedAt) : undefined,
         // A quote whose message did not come across keeps its id, as after that message was deleted.
         ...(record.replyQuotes
           ? {

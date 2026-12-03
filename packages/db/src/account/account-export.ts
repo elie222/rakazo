@@ -290,14 +290,16 @@ async function* spaceRecords(
             replyToMessageId: true,
             replyQuote: true,
             replyQuotes: true,
+            pinnedAt: true,
             createdAt: true,
           },
         });
-        for (const { replyQuotes, ...message } of messages)
+        for (const { replyQuotes, pinnedAt, ...message } of messages)
           yield {
             type: "message",
             ...message,
             ...exportedReplyQuotes(message.id, replyQuotes),
+            ...(pinnedAt ? { pinnedAt: iso(pinnedAt) } : {}),
             blocks: json(message.blocks),
             threadId: thread.id,
             botId: ownBot(message.botId),
