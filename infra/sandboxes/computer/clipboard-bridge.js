@@ -171,22 +171,22 @@ export function attachRemoteClipboardCopy(rfb, options = {}) {
 
 /**
  * @param {{ viewOnly?: boolean, clipboardPasteFrom?: (text: string) => void, sendKey?: Function, _rfbConnectionState?: string }} rfb
- * @param {{ target?: EventTarget }} [options]
+ * @param {{ target?: EventTarget, accepts?: (event: Event) => boolean }} [options]
  * @returns {() => void} detach
  */
 export function attachHostClipboardPaste(rfb, options = {}) {
   const target = options.target ?? globalThis;
   const onKeyDown = (event) => {
-    if (rfb.viewOnly || !isPasteChord(event)) return;
+    if (rfb.viewOnly || options.accepts?.(event) === false || !isPasteChord(event)) return;
     // Keep default so the browser still fires `paste` with clipboardData.
     event.stopPropagation();
   };
   const onKeyUp = (event) => {
-    if (rfb.viewOnly || !isPasteChord(event)) return;
+    if (rfb.viewOnly || options.accepts?.(event) === false || !isPasteChord(event)) return;
     event.stopPropagation();
   };
   const onPaste = (event) => {
-    if (rfb.viewOnly) return;
+    if (rfb.viewOnly || options.accepts?.(event) === false) return;
     const text = clipboardTextFromPaste(event);
     if (!text) return;
     if (!pasteHostText(rfb, text)) return;
