@@ -367,13 +367,11 @@ describe("portable plugin parser", () => {
     ]).flat();
     expect(classifyPluginFiles(manySkills)).toEqual({ hasConnector: false, skillCount: 5 });
     expect(
-      classifyPluginFiles([
-        "plugin.json",
-        "skills/a/SKILL.md",
-        "skills/a/run.sh",
-        "hooks/hooks.json",
-      ]),
-    ).toBe("incomplete");
+      classifyPluginFiles(["plugin.json", "skills/a/SKILL.md", "rules/a.mdc", "hooks/hooks.json"]),
+    ).toEqual({ hasConnector: false, skillCount: 1 });
+    expect(classifyPluginFiles(["plugin.json", "skills/a/SKILL.md", "skills/a/run.sh"])).toBe(
+      "incomplete",
+    );
     const agentSkillCatalog = [
       ".agents/skills/one/SKILL.md",
       ".agents/skills/one/scripts/helper.py",

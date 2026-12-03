@@ -408,6 +408,19 @@ describe("reviewing submissions", () => {
     expect(rows[0]!.status).toBe("approved");
   });
 
+  it("approves a plugin that leaves out editor-only rules", async () => {
+    const { deps, rows } = await submitted();
+    preview.mockResolvedValue({
+      source: { gitUrl: "https://github.com/acme/plugins" },
+      resolvedSha: SHA,
+      mcpServers: [],
+      skills: [{ name: "a" }],
+      skipped: [{ kind: "editor_only", name: "rules/", reason: "Runs only inside an editor" }],
+    });
+    await reviewPluginSubmission(deps, { id: "sub-1", decision: "approve" });
+    expect(rows[0]!.status).toBe("approved");
+  });
+
   it("tells the admin when the repository holds no plugin it can preview", async () => {
     const { deps, rows } = await submitted();
     preview.mockRejectedValue(new Error("No plugin manifest found"));
