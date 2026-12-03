@@ -792,6 +792,7 @@ export async function organizeBot(
       pinned,
       ...(section === null ? { sectionId: null } : {}),
       sourceThreadId: run.threadId,
+      extraLockBotIds: [run.botId],
       guard: (tx) =>
         assertFleetBotAudience(
           tx,
@@ -855,6 +856,7 @@ export async function createFleetGroup(
       name,
       botIds,
       sourceThreadId: run.threadId,
+      extraLockBotIds: [run.botId],
       guard: (tx) => assertFleetBotAudience(tx, run, botIds, { lockSourceGroup: false }),
     });
   } catch (error) {
@@ -890,6 +892,7 @@ export async function updateFleetGroup(
     updated = await createGroupRepos(deps.prisma).updateGroup(actorOf(run), {
       ...parsed.data,
       sourceThreadId: run.threadId,
+      extraLockBotIds: [run.botId],
       guard: (tx) =>
         assertFleetBotAudience(tx, run, parsed.data.botIds ?? [], { lockSourceGroup: false }),
     });

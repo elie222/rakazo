@@ -180,8 +180,8 @@ async function findRecipient(
   const candidates = await deps.prisma.bot.findMany({
     where: {
       spaceId: run.spaceId,
+      userId: run.userId,
       archivedAt: null,
-      ...botVisibleWhere(run.userId),
       ...(recipient.groupId ? { groupMembers: { some: { groupId: recipient.groupId } } } : {}),
     },
     select: { id: true, name: true, computerId: true, computerSwitching: true },

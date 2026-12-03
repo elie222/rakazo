@@ -1,5 +1,11 @@
 import { expect, test } from "@playwright/test";
-import { captureScreenshot, completeOnboarding, rpc, signup } from "../helpers/helpers";
+import {
+  captureScreenshot,
+  completeOnboarding,
+  openBotSettings,
+  rpc,
+  signup,
+} from "../helpers/helpers";
 
 test("a bot creator restricts a bot to chosen people and hides it from other Space members", async ({
   browser,
@@ -52,9 +58,9 @@ test("a bot creator restricts a bot to chosen people and hides it from other Spa
   await ownerPage.evaluate((id) => localStorage.setItem("rakazo:space-id", id), space.id);
   await ownerPage.goto(`/app/${bot.id}`);
   await expect(ownerPage.getByPlaceholder("Message Private Bot")).toBeVisible();
-  await ownerPage.getByRole("button", { name: "Bot settings" }).click();
+  await openBotSettings(ownerPage);
   await expect(ownerPage.getByText("Everyone in this Space")).toBeVisible();
-  await ownerPage.getByRole("button", { name: "Change" }).click();
+  await ownerPage.getByTestId("bot-sharing-change").click();
   const dialog = ownerPage.getByTestId("bot-sharing-dialog");
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Chosen people" }).click();

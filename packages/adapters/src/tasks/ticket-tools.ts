@@ -13,7 +13,6 @@ import {
   allocateTicketNumber,
   audienceCovered,
   botReadableTicketsWhere,
-  botVisibleWhere,
   ensureBoard,
   findTicket,
   listTicketComments,
@@ -149,8 +148,8 @@ async function ownBotInSpace(
       where: {
         id: botId,
         spaceId: input.spaceId,
+        userId: input.userId,
         archivedAt: null,
-        ...botVisibleWhere(input.userId),
       },
       select: { id: true },
     }),

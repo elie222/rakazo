@@ -427,6 +427,7 @@ export function createGroupRepos(prisma: PrismaClient) {
         name: string;
         botIds: string[];
         sourceThreadId?: string;
+        extraLockBotIds?: string[];
         guard?: GroupWriteGuard;
       },
     ): Promise<Group> {
@@ -436,13 +437,26 @@ export function createGroupRepos(prisma: PrismaClient) {
             spaceId: actor.spaceId,
             userId: actor.userId,
           });
+          const sourceBotIds: string[] = [...(input.extraLockBotIds ?? [])];
           if (input.sourceThreadId) {
             const source = await tx.thread.findUnique({
               where: { id: input.sourceThreadId },
               select: { groupId: true },
             });
-            if (source?.groupId)
+            if (source?.groupId) {
               await lockSpaceGroup(tx, actor, source.groupId, { viewerUserId: actor.userId });
+              const speakers = await tx.chatGroupMember.findMany({
+                where: { groupId: source.groupId, bot: { archivedAt: null } },
+                select: { botId: true },
+              });
+              sourceBotIds.push(...speakers.map((member) => member.botId));
+            }
+          }
+          const allLockBotIds = [...new Set([...input.botIds, ...sourceBotIds])].sort();
+          if (allLockBotIds.length) {
+            await tx.$queryRaw(
+              Prisma.sql`SELECT id FROM "bots" WHERE id IN (${Prisma.join(allLockBotIds)}) ORDER BY id FOR NO KEY UPDATE`,
+            );
           }
           const members = await assertSpaceBots(tx, actor, input.botIds);
           if (input.guard) await input.guard(tx);
@@ -486,6 +500,7 @@ export function createGroupRepos(prisma: PrismaClient) {
         pinned?: boolean;
         sectionId?: string | null;
         sourceThreadId?: string;
+        extraLockBotIds?: string[];
         guard?: GroupWriteGuard;
       },
     ): Promise<{ group: Group; cancelledRunIds: string[]; computers: RunTeardownTarget[] }> {
@@ -515,10 +530,24 @@ export function createGroupRepos(prisma: PrismaClient) {
             },
           });
           if (!current?.thread) throw new IsolationError();
-          // Lock every bot involved (current, removed, added) in id order before validating or
-          // checking widening, so a concurrent sharing change cannot slip in.
+          const sourceSpeakers = source?.groupId
+            ? (
+                await tx.chatGroupMember.findMany({
+                  where: { groupId: source.groupId, bot: { archivedAt: null } },
+                  select: { botId: true },
+                })
+              ).map((member) => member.botId)
+            : [];
+          // Lock every bot involved (current, removed, added, and chat speakers) in one sorted
+          // pass before validating or checking widening, so a concurrent sharing change cannot
+          // deadlock or slip in.
           const involvedBotIds = [
-            ...new Set([...current.members.map((member) => member.botId), ...(input.botIds ?? [])]),
+            ...new Set([
+              ...current.members.map((member) => member.botId),
+              ...(input.botIds ?? []),
+              ...sourceSpeakers,
+              ...(input.extraLockBotIds ?? []),
+            ]),
           ].sort();
           if (involvedBotIds.length) {
             await tx.$queryRaw(

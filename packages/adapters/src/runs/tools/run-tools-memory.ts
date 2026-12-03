@@ -131,6 +131,12 @@ export const memoryTools: ToolHandlers = {
         ? { ...operation, content: stampMemoryEntry(operation.content, today, operation.until) }
         : operation,
     );
+    if (parsed.data.shared && bot?.access === "selected") {
+      return call.finish({
+        error:
+          "This bot is shared with only chosen people, so it can't write to shared memory. Save to this bot's own memory instead.",
+      });
+    }
     const owner = parsed.data.shared
       ? { scope: "user" as const }
       : { scope: "bot" as const, botId: bot.id };
@@ -177,7 +183,12 @@ export const memoryTools: ToolHandlers = {
     }
   },
   async delete_shared_memory(ctx, call) {
-    const { deps, context } = ctx;
+    const { deps, context, bot } = ctx;
+    if (bot?.access === "selected") {
+      return call.finish({
+        error: "This bot is shared with only chosen people, so it can't change shared memory.",
+      });
+    }
     const path = String(call.args.path ?? "").trim();
     if (!path) return call.finish({ error: "path is required" });
     if (!isDeletableMemoryDocument(path)) {

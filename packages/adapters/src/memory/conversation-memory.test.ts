@@ -204,6 +204,7 @@ function harness(
     messages?: FakeMessage[];
     sourceMessageId?: string;
     memoryScope?: string | null;
+    access?: "space" | "selected";
     defaultScope?: "isolated" | "shared";
     /** The thread was deleted. */
     threadGone?: boolean;
@@ -255,7 +256,12 @@ function harness(
     bot: {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) =>
         where.id === "bot-1"
-          ? { name: "Ada", memoryScope: options.memoryScope ?? null, userId: "user-1" }
+          ? {
+              name: "Ada",
+              memoryScope: options.memoryScope ?? null,
+              access: options.access ?? "space",
+              userId: "user-1",
+            }
           : null,
       ),
       findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => {
@@ -568,6 +574,19 @@ describe("retainRunConversation", () => {
     await retainRunConversation(deps, "run-1");
     expect(provider.retainConversation).toHaveBeenCalledWith(
       expect.objectContaining({ scope: "shared" }),
+      expect.any(Object),
+    );
+  });
+
+  it("forces isolated scope for a selected-access bot even when shared scope is configured", async () => {
+    const { deps, provider } = harness({
+      access: "selected",
+      memoryScope: "shared",
+      defaultScope: "shared",
+    });
+    await retainRunConversation(deps, "run-1");
+    expect(provider.retainConversation).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: "isolated" }),
       expect.any(Object),
     );
   });

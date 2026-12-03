@@ -549,11 +549,7 @@ describe("ticket mutations", () => {
     ).resolves.toEqual({ error: "Unknown bot." });
     for (const [query] of s.prisma.bot.findFirst.mock.calls as unknown as [unknown][]) {
       expect(query).toEqual({
-        where: expect.objectContaining({
-          id: "other-members-bot",
-          spaceId: "ws",
-          archivedAt: null,
-        }),
+        where: { id: "other-members-bot", spaceId: "ws", userId: "user-1", archivedAt: null },
         select: { id: true },
       });
     }

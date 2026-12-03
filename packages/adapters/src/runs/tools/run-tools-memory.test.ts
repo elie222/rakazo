@@ -269,4 +269,39 @@ describe("remember arguments", () => {
     expect(result).toEqual({ error: `operations.0.content: ${replaceNeedsContent}` });
     expect(memory.read).not.toHaveBeenCalled();
   });
+
+  it("refuses writing or deleting shared memory from a selected-access bot", async () => {
+    const memory = { read: vi.fn(), commit: vi.fn(), remove: vi.fn() };
+    const ctx = {
+      deps: { memory, prisma: { user: { findUnique: vi.fn(async () => ({ timezone: "UTC" })) } } },
+      runId: "run-1",
+      bot: { id: "bot-1", access: "selected" },
+      thread: { id: "thread-1" },
+      run: { userId: "user-1" },
+      context: {},
+    } as never;
+
+    await expect(
+      memoryTools.remember!(ctx, {
+        args: { shared: true, operations: [{ action: "add", content: "Private note" }] },
+        finish: (value: unknown) => value,
+      } as never),
+    ).resolves.toEqual({
+      error:
+        "This bot is shared with only chosen people, so it can't write to shared memory. Save to this bot's own memory instead.",
+    });
+
+    await expect(
+      memoryTools.delete_shared_memory!(ctx, {
+        args: { path: "team.md" },
+        finish: (value: unknown) => value,
+      } as never),
+    ).resolves.toEqual({
+      error: "This bot is shared with only chosen people, so it can't change shared memory.",
+    });
+
+    expect(memory.read).not.toHaveBeenCalled();
+    expect(memory.commit).not.toHaveBeenCalled();
+    expect(memory.remove).not.toHaveBeenCalled();
+  });
 });

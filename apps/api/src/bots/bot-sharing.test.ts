@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { switchBotComputer, expireComputerControl, stopCancelledGroupRuns } = vi.hoisted(() => ({
-  switchBotComputer: vi.fn(),
-  expireComputerControl: vi.fn(),
-  stopCancelledGroupRuns: vi.fn(),
-}));
+const { switchBotComputer, expireComputerControl, stopCancelledGroupRuns, wakeRun } = vi.hoisted(
+  () => ({
+    switchBotComputer: vi.fn(),
+    expireComputerControl: vi.fn(),
+    stopCancelledGroupRuns: vi.fn(),
+    wakeRun: vi.fn(),
+  }),
+);
 
 vi.mock("@rakazo/adapters", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@rakazo/adapters")>();
@@ -13,6 +16,7 @@ vi.mock("@rakazo/adapters", async (importOriginal) => {
     switchBotComputer,
     expireComputerControl,
     stopCancelledGroupRuns,
+    wakeRun,
   };
 });
 
@@ -111,12 +115,21 @@ function makeFixture(
   });
 
   const tx = {
-    $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
-      const sql = Array.isArray(strings) ? strings.join("?") : "";
+    $queryRaw: vi.fn(async (query: unknown, ...values: unknown[]) => {
+      const sql = Array.isArray(query)
+        ? query.join("?")
+        : typeof query === "object" && query && "strings" in query
+          ? ((query as { strings: string[] }).strings ?? []).join("?")
+          : "";
+      const params =
+        typeof query === "object" && query && "values" in query
+          ? ((query as { values: unknown[] }).values ?? [])
+          : values;
       if (sql.includes('"space_members"')) {
-        const userId = values[1] as string;
-        const m = spaceMembers.find((member) => member.userId === userId);
-        return m ? [{ role: m.role }] : [];
+        const wanted = new Set(params.slice(1).map(String));
+        return spaceMembers
+          .filter((member) => wanted.has(member.userId))
+          .map((member) => ({ userId: member.userId, role: member.role }));
       }
       return [{ id: bot.id }];
     }),
@@ -159,15 +172,30 @@ function makeFixture(
     },
     routine: { updateMany: routineUpdateMany },
     run: {
+      findFirst: vi.fn(async () => null),
       findMany: vi.fn(async () => options.activeRuns ?? []),
+      findUnique: vi.fn(async () => ({ status: "cancelled" })),
       updateMany: runUpdateMany,
+      updateManyAndReturn: vi.fn(async () => (options.activeRuns ?? []).map((r) => ({ id: r.id }))),
     },
     task: { updateMany: taskUpdateMany },
     computerExecutionLease: { findMany: vi.fn(async () => []) },
     computer: { update: computerUpdate },
-    steeringMessage: { deleteMany: steeringDeleteMany },
+    steeringMessage: {
+      deleteMany: steeringDeleteMany,
+      findFirst: vi.fn(async () => null),
+      findMany: vi.fn(async () => []),
+    },
     approval: { updateMany: vi.fn(async () => ({ count: 0 })) },
-    event: { create: vi.fn(async () => ({ seq: 1 })) },
+    attempt: { updateMany: vi.fn(async () => ({ count: 0 })) },
+    externalEffect: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    secret: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    message: { findMany: vi.fn(async () => []) },
+    space: { findUnique: vi.fn(async () => ({ pausedAt: null })) },
+    event: {
+      create: vi.fn(async () => ({ seq: 4 })),
+      deleteMany: vi.fn(async () => ({ count: 1 })),
+    },
     thread: { update: vi.fn(async () => ({ nextEventSeq: 1 })) },
   };
 
@@ -195,6 +223,7 @@ describe("bot sharing service", () => {
     switchBotComputer.mockResolvedValue(undefined);
     expireComputerControl.mockResolvedValue(undefined);
     stopCancelledGroupRuns.mockResolvedValue(undefined);
+    wakeRun.mockResolvedValue(undefined);
   });
 
   it("hides memberIds from a non-manager who can see the bot", async () => {
@@ -266,6 +295,7 @@ describe("bot sharing service", () => {
       h.bot.computerScope = "dedicated";
     });
     const events = {
+      notify: vi.fn(async () => undefined),
       draftRecordingsOfLease: vi.fn(async () => []),
       publishSpaceChange: vi.fn(async () => undefined),
     };
@@ -361,5 +391,54 @@ describe("bot sharing service", () => {
       },
     });
     expect(result.heldControls).toEqual([{ computerId: "comp-1", leaseId: "lease-bob" }]);
+  });
+
+  it("emits run.cancelled and clears thread.progress for cancelled removed-member runs", async () => {
+    const h = makeFixture({
+      bot: { access: "space" },
+      activeRuns: [
+        {
+          id: "run-bob",
+          taskId: "task-bob",
+          userId: "user-bob",
+          spaceId: "space-1",
+          threadId: "thread-1",
+          botId: "bot-1",
+        } as never,
+      ],
+    });
+    h.tx.run.updateMany.mockResolvedValueOnce({ count: 1 });
+    (h.tx.run as { findMany: ReturnType<typeof vi.fn> }).findMany
+      .mockResolvedValueOnce([
+        {
+          id: "run-bob",
+          taskId: "task-bob",
+          userId: "user-bob",
+          spaceId: "space-1",
+          threadId: "thread-1",
+          botId: "bot-1",
+        },
+      ])
+      .mockResolvedValueOnce([]);
+    (h.tx.thread as { update: ReturnType<typeof vi.fn> }).update.mockResolvedValue({
+      nextEventSeq: 4,
+    });
+
+    const result = await setBotSharing(h.prisma, actor("user-creator"), {
+      botId: "bot-1",
+      mode: "selected",
+      memberIds: ["user-alice"],
+    });
+
+    expect(result.cancelledRunIds).toEqual(["run-bob"]);
+    expect(result.events).toEqual([{ threadId: "thread-1", seq: 4 }]);
+    expect(h.tx.event.deleteMany).toHaveBeenCalledWith({
+      where: { type: "thread.progress", runId: { in: ["run-bob"] } },
+    });
+    expect(h.tx.event.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ type: "run.cancelled", runId: "run-bob" }),
+      }),
+    );
   });
 });
