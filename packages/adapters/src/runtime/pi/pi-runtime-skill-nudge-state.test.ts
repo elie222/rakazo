@@ -50,6 +50,27 @@ describe("skill nudge tracker", () => {
 
     expect(tracker.checkpoint().toolCallsSinceSkill).toBe(9);
   });
+
+  it("does not count a call a pause skipped before it ran", () => {
+    const tracker = new SkillNudgeTracker({ toolCallsSinceSkill: 9, nudgesSent: 0 });
+
+    tracker.started("call", "read_file", {});
+    tracker.ended("call", false, { details: { skipped: true }, terminate: true });
+
+    expect(tracker.checkpoint().toolCallsSinceSkill).toBe(9);
+    expect(tracker.due(true)).toBe(false);
+  });
+
+  it("keeps counting when a write was skipped or waits on approval", () => {
+    const tracker = new SkillNudgeTracker({ toolCallsSinceSkill: 8, nudgesSent: 0 });
+
+    tracker.started("skipped", "skill_update", { name: "Saved" });
+    tracker.ended("skipped", false, { details: { skipped: true }, terminate: true });
+    tracker.started("paused", "skill_update", { name: "Saved" });
+    tracker.ended("paused", false, { details: { approval: "paused" } });
+
+    expect(tracker.checkpoint().toolCallsSinceSkill).toBe(9);
+  });
 });
 
 describe("skill write result", () => {

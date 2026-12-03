@@ -5,14 +5,26 @@ export type SkillNudgeState = {
   nudgesSent: number;
 };
 
+function resultDetails(result: unknown): Record<string, unknown> | undefined {
+  const details = (result as { details?: unknown } | null | undefined)?.details;
+  return details && typeof details === "object" ? (details as Record<string, unknown>) : undefined;
+}
+
+/** A call a pause stopped before it ran. */
+function skipped(result: unknown): boolean {
+  return resultDetails(result)?.skipped === true;
+}
+
 /**
- * Skill tools report a refusal as `{ error }` in their details rather than by throwing, so a
- * successful write is not the same as a completed call.
+ * Skill tools report a refusal as `{ error }` in their details rather than by throwing, and a
+ * write waiting on approval or stopped by a pause has not happened yet, so a successful write is
+ * not the same as a completed call.
  */
 export function skillWriteSucceeded(result: unknown): boolean {
-  const details = (result as { details?: unknown } | null | undefined)?.details;
-  if (!details || typeof details !== "object") return true;
-  const error = (details as { error?: unknown }).error;
+  const details = resultDetails(result);
+  if (!details) return true;
+  if (details.skipped === true || details.approval === "paused") return false;
+  const error = details.error;
   return !(typeof error === "string" && error.trim().length > 0);
 }
 
@@ -51,7 +63,12 @@ export class SkillNudgeTracker {
   ended(toolCallId: string, isError: boolean, result: unknown): void {
     const call = this.#calls.get(toolCallId);
     this.#calls.delete(toolCallId);
-    if (!isError && call) this.#resets(call.name, call.args, result);
+    if (!call) return;
+    if (skipped(result)) {
+      this.#toolCallsSinceSkill = Math.max(0, this.#toolCallsSinceSkill - 1);
+      return;
+    }
+    if (!isError) this.#resets(call.name, call.args, result);
   }
 
   /** A call completed while restoring a paused turn. `counted` excludes the pending call. */
