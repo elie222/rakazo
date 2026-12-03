@@ -1,9 +1,14 @@
 import type { RpcOutput } from "@rakazo/contracts";
 import { withSandboxedArtifactCsp } from "@rakazo/core/page-viewer";
-import { artifactPreviewKind, artifactTypeLabel } from "@rakazo/core/thread-cards";
+import {
+  artifactPreviewKind,
+  artifactTypeLabel,
+  matchesArtifactQuery,
+} from "@rakazo/core/thread-cards";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
-import { ApiError, reply, rethrowBake, rpc } from "../api/client.ts";
+import { ApiError, KEPT, reply, rethrowBake, rpc } from "../api/client.ts";
 import { chatName } from "../inbox/inbox.ts";
+import { isGone } from "../pages/pages.ts";
 import { keepMadeBytes, keepMadeFile, toBytes } from "../thread/attachments.ts";
 import { flattenLists } from "../thread/markdown-lists.ts";
 import { splitTables } from "../thread/markdown-tables.ts";
@@ -17,19 +22,6 @@ const PAGE_SIZE = 60;
 const FILTER_PAGES = 5;
 const DAY_MS = 86_400_000;
 const TRANSFER_TIMEOUT_MS = 60_000;
-
-/** Lowercased for a search, normalized again since lowercasing can make new composed sequences. */
-function searchKey(value: string): string {
-  return value.normalize("NFC").toLowerCase().normalize("NFC");
-}
-
-function matchesQuery(file: Summary, query: string): boolean {
-  const needle = searchKey(query.trim());
-  if (!needle) return true;
-  return (
-    searchKey(file.name).includes(needle) || searchKey(file.description ?? "").includes(needle)
-  );
-}
 
 /**
  * Whether a file was made in the calendar span a filter names, on the person's clock: today, this
@@ -62,8 +54,10 @@ function item(file: Summary): Item {
 }
 
 /**
- * The pages read for one bot and source, so typing a search or changing the date filter reads
- * nothing again. A new signal, or another bot or source, starts over.
+ * The pages read for one Space, bot and source, so typing a search or changing the date filter
+ * reads nothing again. A new signal, or another Space, bot or source, starts over. `asked` is how
+ * many pages the screen last asked for: each one more is a page past those read, which a search
+ * may already have read ahead.
  */
 let listed: {
   key: string;
@@ -71,6 +65,7 @@ let listed: {
   files: Summary[];
   cursor: string | null;
   pages: number;
+  asked: number;
 } | null = null;
 
 async function readPage(store: Store, botId: string, madeBy: string, cursor: string | null) {
@@ -84,13 +79,6 @@ async function readPage(store: Store, botId: string, madeBy: string, cursor: str
 
 /** A file in the list's pages and the one a version picker shows, kept apart from what changes. */
 const shownFiles = new Map<string, Omit<Shown, "versions" | "versionId" | "read" | "gone">>();
-
-function isGone(error: unknown): boolean {
-  return (
-    error instanceof ApiError &&
-    (error.code === "NOT_FOUND" || error.status === 403 || error.status === 401)
-  );
-}
 
 const GONE: Shown = {
   read: true,
@@ -175,15 +163,22 @@ export function forgetArtifacts(): void {
 export const artifactSources: Pick<Sources, "artifactList" | "artifactShown" | "removeArtifact"> = {
   // The files the filters leave of every page read so far, reading on while a filter leaves none.
   artifactList: async ([botId, madeBy, query, when, utcOffset, pages, revision], store) => {
-    const key = `${botId}\n${madeBy}`;
-    let read =
-      listed && listed.key === key && listed.revision === revision
-        ? listed
-        : { key, revision, files: [] as Summary[], cursor: null as string | null, pages: 0 };
-    const wanted = listed?.key === key ? Math.max(pages, listed.pages) : pages;
+    const key = `${store.get(KEPT.space) ?? ""}\n${botId}\n${madeBy}`;
+    const kept = listed && listed.key === key && listed.revision === revision ? listed : null;
+    const wanted = kept ? kept.pages + Math.max(0, pages - kept.asked) : pages;
+    let read = {
+      ...(kept ?? {
+        key,
+        revision,
+        files: [] as Summary[],
+        cursor: null as string | null,
+        pages: 0,
+      }),
+      asked: pages,
+    };
     const now = Date.now();
     const shows = (file: Summary) =>
-      matchesQuery(file, query) && matchesWhen(file.createdAt, when, now, utcOffset);
+      matchesArtifactQuery(file, query) && matchesWhen(file.createdAt, when, now, utcOffset);
     let extra = 0;
     while (
       read.pages === 0 ||
@@ -243,7 +238,7 @@ export const artifactSources: Pick<Sources, "artifactList" | "artifactShown" | "
       try {
         await rpc(store, "artifacts/remove", { artifactId });
       } catch (error) {
-        if (!isGone(error)) throw error;
+        if (!(error instanceof ApiError && error.code === "NOT_FOUND")) throw error;
       }
       if (listed) {
         listed = { ...listed, files: listed.files.filter((file) => file.id !== artifactId) };

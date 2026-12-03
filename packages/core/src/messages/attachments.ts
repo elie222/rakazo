@@ -406,6 +406,24 @@ export function artifactTypeLabel(mimeType: string): string {
   return (slash === -1 ? mimeType : mimeType.slice(slash + 1)).toUpperCase().slice(0, 6);
 }
 
+function artifactSearchKey(value: string): string {
+  // Lowercasing can create new composable sequences, so normalize again afterward.
+  return value.normalize("NFC").toLowerCase().normalize("NFC");
+}
+
+/** Whether a saved file's name or description holds a search, as every client's file list searches. */
+export function matchesArtifactQuery(
+  item: { name: string; description: string | null },
+  query: string,
+): boolean {
+  const needle = artifactSearchKey(query.trim());
+  if (!needle) return true;
+  return (
+    artifactSearchKey(item.name).includes(needle) ||
+    artifactSearchKey(item.description ?? "").includes(needle)
+  );
+}
+
 export function inferAttachmentMimeType(
   name: string,
   reportedType?: string,

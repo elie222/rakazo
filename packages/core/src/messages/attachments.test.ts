@@ -11,6 +11,7 @@ import {
   decodeAttachmentBase64,
   inferAttachmentMimeType,
   isStaticPng,
+  matchesArtifactQuery,
   normalizeVoiceTranscript,
   PNG_ANIMATION_HEADER_BYTES,
   promptTextForAttachments,
@@ -786,5 +787,30 @@ describe("normalizeVoiceTranscript emoji limit", () => {
     const text = normalizeVoiceTranscript(`${"a".repeat(3999)}😀 tail`);
     expect(text).toBe("a".repeat(3999));
     expect(() => encodeURIComponent(text)).not.toThrow();
+  });
+});
+
+describe("matchesArtifactQuery", () => {
+  const item = { name: "Landing page draft.html", description: "Hero + pricing section" };
+
+  it("matches an empty query", () => {
+    expect(matchesArtifactQuery(item, "")).toBe(true);
+    expect(matchesArtifactQuery(item, "   ")).toBe(true);
+  });
+
+  it("matches case-insensitively against the name or description", () => {
+    expect(matchesArtifactQuery(item, "LANDING")).toBe(true);
+    expect(matchesArtifactQuery(item, "pricing")).toBe(true);
+    expect(matchesArtifactQuery(item, "nope")).toBe(false);
+  });
+
+  it("matches accented names whether the query or the name is composed or decomposed", () => {
+    expect(matchesArtifactQuery({ name: "José.md", description: null }, "JOSÉ")).toBe(true);
+    expect(matchesArtifactQuery({ name: "José.md", description: null }, "José")).toBe(true);
+  });
+
+  it("handles a null description", () => {
+    expect(matchesArtifactQuery({ name: "Notes.md", description: null }, "notes")).toBe(true);
+    expect(matchesArtifactQuery({ name: "Notes.md", description: null }, "hero")).toBe(false);
   });
 });

@@ -129,3 +129,22 @@ test "a deleted file says it isn't available" on web
   clock data
   clock settle
   expect tree has "artifact-gone"
+
+test "a delete the server refuses keeps the file and says why" on web
+  size 390x844
+  answer fetch "https://rakazo.test/rpc/artifacts/listSpace" with 200 {"json": {"items": [{"id": "a2", "botId": "b2", "groupId": null, "runId": null, "name": "notes.zip", "description": null, "mimeType": "application/zip", "size": 2, "version": 1, "createdAt": "2026-01-01T08:00:00.000Z", "versionCount": 1}], "nextCursor": null}}
+  answer fetch "https://rakazo.test/rpc/artifacts/remove" with 403 {"json": {"code": "FORBIDDEN", "message": "You can't delete this file."}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/artifacts"
+  clock data
+  clock settle
+  tap "artifact-more-a2"
+  tap "artifact-menu-delete"
+  tap "artifact-delete-confirm"
+  clock data
+  expect tree has "artifact-a2"
+  expect tree has "artifacts-remove-error"

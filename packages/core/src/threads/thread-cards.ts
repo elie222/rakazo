@@ -31,7 +31,7 @@ export {
   toThreadMentionPayload,
 } from "../composer/composer-mentions.js";
 export { secretAnswerRefusal, siteHost } from "../integrations/vault.js";
-export { artifactTypeLabel } from "../messages/attachments.js";
+export { artifactTypeLabel, matchesArtifactQuery } from "../messages/attachments.js";
 export { previewSnippet } from "../messages/markdown-plain.js";
 export { projectMessageReactions } from "../messages/message-reactions.js";
 export {

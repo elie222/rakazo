@@ -3,7 +3,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { Artifact, Bot } from "@rakazo/contracts";
 import { artifactPreviewKind } from "@rakazo/contracts";
-import { artifactTypeLabel } from "@rakazo/core";
+import { artifactTypeLabel, matchesArtifactQuery } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import {
   BotAvatar,
@@ -66,11 +66,6 @@ import { createStoredPreference } from "../../lib/preferences/stored-preference"
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 import { useRedrawAtMidnight } from "../shell/chat/use-redraw-at-midnight";
-
-function artifactSearchKey(value: string): string {
-  // Lowercasing can create new composable sequences, so normalize again afterward.
-  return value.normalize("NFC").toLowerCase().normalize("NFC");
-}
 
 type ViewMode = "grid" | "list";
 type DateFilter = "all" | "today" | "week" | "month";
@@ -185,15 +180,11 @@ export function ArtifactsPage() {
     if (!items) return null;
     const now = new Date();
     const weekStartsOn = dateFilter === "week" ? firstDayOfWeek(locale) : 0;
-    const query = artifactSearchKey(searchQuery.trim());
-    return items.filter((item) => {
-      if (!matchesCalendarDateFilter(item.createdAt, dateFilter, now, weekStartsOn)) return false;
-      if (!query) return true;
-      return (
-        artifactSearchKey(item.name).includes(query) ||
-        artifactSearchKey(item.description ?? "").includes(query)
-      );
-    });
+    return items.filter(
+      (item) =>
+        matchesCalendarDateFilter(item.createdAt, dateFilter, now, weekStartsOn) &&
+        matchesArtifactQuery(item, searchQuery),
+    );
     // `today` is listed so the midnight tick invalidates cached date filters.
   }, [items, searchQuery, dateFilter, today, locale]);
 
