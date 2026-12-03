@@ -55,6 +55,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Accounts with an unverified email can verify it from the credit redeem page and collect the credits there.
 - Tapping a notification for the chat already open on mobile refreshes it.
 - `rakazo task --wait` reconnects through brief server errors instead of exiting.
+- A bot reading a page falls back to a direct fetch when the web provider is rate limited or briefly down.
+- Email to bots in a paused Space is deferred so the sender retries it, instead of being dropped.
 - `space-transfer` no longer runs out of memory reading a bundle quickly, and a rehearsal skips a stored file deleted during the export.
 
 ### Self-host upgrade notes
