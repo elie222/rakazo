@@ -1,7 +1,7 @@
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { AdapterContext, WebFetchProvider, WebProvider } from "@rakazo/adapter-kit";
 import { WebProviderBusyError } from "@rakazo/adapter-kit";
-import { MAX_RETRY_AFTER_MS } from "@rakazo/core";
+import { isRetryableError, MAX_RETRY_AFTER_MS } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { WebHttpError } from "./web-ssrf.js";
 
@@ -11,7 +11,8 @@ export function webProviderBusy(
   status: number | undefined,
   options?: { cause?: unknown; retryAfterMs?: number },
 ): WebProviderBusyError | undefined {
-  if (status === undefined || (status !== 429 && (status < 500 || status >= 600))) return;
+  if (status === undefined || status < 400 || status >= 600 || !isRetryableError({ status }))
+    return;
   return new WebProviderBusyError(
     status === 429
       ? "The web service is rate limited. Try again later."
@@ -43,6 +44,8 @@ export function webWithFetchFallback(
       [primary, direct],
       (provider) => provider.fetch.bind(provider),
       now,
+      false,
+      direct,
     ),
   };
 }
@@ -50,6 +53,7 @@ export function webWithFetchFallback(
 export function webWithProviderFallbacks(
   providers: readonly [WebProvider, ...WebProvider[]],
   readers: readonly [WebFetchProvider, ...WebFetchProvider[]],
+  direct: WebFetchProvider,
   now: () => number = Date.now,
 ): WebProvider {
   return {
@@ -61,7 +65,14 @@ export function webWithProviderFallbacks(
       now,
       true,
     ),
-    fetch: withFallback("fetch", readers, (provider) => provider.fetch.bind(provider), now, true),
+    fetch: withFallback(
+      "fetch",
+      readers,
+      (provider) => provider.fetch.bind(provider),
+      now,
+      true,
+      direct,
+    ),
   };
 }
 
@@ -75,14 +86,16 @@ function withFallback<
   bind: (provider: Provider) => (request: Request, context: AdapterContext) => Promise<Result>,
   now: () => number,
   handleTransientFailures = false,
+  originReader?: Provider,
 ) {
-  const attempts = providers.slice(0, -1).map((provider) => ({
+  const attempts = providers.map((provider) => ({
     id: provider.describe().id,
     run: bind(provider),
+    originReader: provider === originReader,
     busyUntil: 0,
   }));
-  const last = bind(providers.at(-1)!);
   return async (request: Request, context: AdapterContext): Promise<Result> => {
+    let lastError: unknown;
     for (const attempt of attempts) {
       context.signal.throwIfAborted();
       request.signal?.throwIfAborted();
@@ -103,9 +116,10 @@ function withFallback<
           !(handleTransientFailures && error instanceof Error && error.name === "TimeoutError")
         )
           throw error;
-        // A busy page origin does not make the direct reader unavailable for other URLs.
-        if (busy && (operation === "search" || !(error instanceof WebHttpError))) {
-          const waitMs = Math.min(busy.retryAfterMs ?? DEFAULT_BUSY_MS, MAX_RETRY_AFTER_MS);
+        lastError = error;
+        // A slow or busy page origin does not make the direct reader unavailable for other URLs.
+        if (!attempt.originReader) {
+          const waitMs = Math.min(busy?.retryAfterMs ?? DEFAULT_BUSY_MS, MAX_RETRY_AFTER_MS);
           attempt.busyUntil = Math.max(attempt.busyUntil, now() + waitMs);
         }
         getLogger().warn(
@@ -120,6 +134,9 @@ function withFallback<
     }
     context.signal.throwIfAborted();
     request.signal?.throwIfAborted();
-    return last(request, context);
+    if (lastError !== undefined) throw lastError;
+    throw new WebProviderBusyError("All configured web providers are temporarily unavailable.", {
+      retryAfterMs: Math.max(0, Math.min(...attempts.map((attempt) => attempt.busyUntil)) - now()),
+    });
   };
 }

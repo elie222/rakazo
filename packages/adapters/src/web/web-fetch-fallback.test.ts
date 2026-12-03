@@ -133,18 +133,46 @@ describe("web fetch fallback", () => {
       controller.abort(cancelled);
       throw new WebProviderBusyError("busy");
     };
-    const web = webWithProviderFallbacks([first, second], [first, second]);
+    const web = webWithProviderFallbacks([first, second], [first, second], second);
     await expect(web.search({ query: "q", signal: controller.signal }, context)).rejects.toBe(
       cancelled,
     );
     expect(second.search).not.toHaveBeenCalled();
   });
 
-  it("tries the next page reader after a provider-local timeout", async () => {
+  it("skips a timed-out remote page reader until its cooldown expires", async () => {
+    let now = 1_000;
     const { primary, direct } = providers(async () => {
       throw new DOMException("Timed out", "TimeoutError");
     });
-    const web = webWithProviderFallbacks([primary], [primary, direct]);
-    expect(await web.fetch({ url: "https://example.test/page" }, context)).toEqual(page("direct"));
+    const web = webWithProviderFallbacks([primary], [primary, direct], direct, () => now);
+    const request = { url: "https://example.test/page" };
+    expect(await web.fetch(request, context)).toEqual(page("direct"));
+    now += 29_999;
+    expect(await web.fetch(request, context)).toEqual(page("direct"));
+    expect(primary.fetch).toHaveBeenCalledTimes(1);
+    now += 1;
+    await web.fetch(request, context);
+    expect(primary.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("honors the last provider's retry delay when all search providers are busy", async () => {
+    const first = providers(async () => page("first")).primary;
+    const last = providers(async () => page("last")).primary;
+    first.search = vi.fn().mockRejectedValue(new WebProviderBusyError("First is busy"));
+    const rateLimit = new WebProviderBusyError("Last is busy", { retryAfterMs: 12_000 });
+    last.search = vi.fn().mockRejectedValue(rateLimit);
+    let now = 1_000;
+    const web = webWithProviderFallbacks([first, last], [first, last], last, () => now);
+    await expect(web.search({ query: "q" }, context)).rejects.toBe(rateLimit);
+    now += 7_000;
+    await expect(web.search({ query: "q" }, context)).rejects.toMatchObject({
+      retryAfterMs: 5_000,
+    });
+    expect(first.search).toHaveBeenCalledTimes(1);
+    expect(last.search).toHaveBeenCalledTimes(1);
+    now += 5_000;
+    await expect(web.search({ query: "q" }, context)).rejects.toBe(rateLimit);
+    expect(last.search).toHaveBeenCalledTimes(2);
   });
 });

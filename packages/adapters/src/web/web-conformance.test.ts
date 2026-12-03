@@ -68,7 +68,7 @@ describe("web provider conformance", () => {
         const url = new URL(new Request(input, init).url);
         if (url.hostname === "api.search.brave.com") {
           calls.push("brave");
-          return new Response(null, { status: 503 });
+          return new Response(null, { status: 408 });
         }
         if (url.hostname === "html.duckduckgo.com") {
           calls.push("keyless");
