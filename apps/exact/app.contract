@@ -10,7 +10,7 @@ use ThreadScreen, ThreadPane from "./src/thread/thread.contract"
 use RightPanel from "./src/panel/right-panel.contract"
 use RoutinesScreen from "./src/routines/routine-list.contract"
 use RoutineScreen, RoutineForm from "./src/routines/routine.contract"
-use SettingsScreen from "./src/settings/settings.contract"
+use SettingsScreen, panes from "./src/settings/settings.contract"
 use BotSettings from "./src/bots/bot-settings.contract"
 use NewBot from "./src/bots/new-bot.contract"
 use NewGroup, GroupSettings from "./src/groups/group-form.contract"
@@ -76,6 +76,7 @@ routes nav
     linkHome "/app"
     linkBot "/app/:id"
     linkGroup "/app/g/:id"
+    linkExternal "/app/c/:id"
 
 // A link that opens an invite, an invitation or a code, which waits for a sign-in when there is none.
 fn inviteLink(url: string): bool = url.startsWith("/invite/") or url.startsWith("/join/") or url.startsWith("/redeem")
@@ -83,9 +84,9 @@ fn inviteLink(url: string): bool = url.startsWith("/invite/") or url.startsWith(
 fn chatOf(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", at=0, faces=[], more="", pinned=false, sectionId="", wake=0, woke=false) }
 
 // The web's address of an alert's chat. A notification opens it as any link does.
-fn alertLink(a: Alert): string = (a.groupId != "" ? `/app/g/${a.groupId}` : `/app/${a.botId}`) + `?space=${a.spaceId}`
+fn alertLink(a: Alert): string = (a.externalConversationId != "" ? path("linkExternal", a.externalConversationId) : a.groupId != "" ? path("linkGroup", a.groupId) : path("linkBot", a.botId)) + `?space=${encodeURIComponent(a.spaceId)}`
 // The settings pane a web `?settings=` section opens, or the chats for none.
-fn settingsLink(section: string, space: string): string = section == "" ? "/" : section == "space" and space != "" ? `/settings/space/${space}` : section == "confirmations" ? "/settings/approvals" : ["general", "organization", "spaces", "models", "memory", "vault", "labs"].includes(section) ? `/settings/${section}` : "/settings"
+fn settingsLink(section: string, space: string): string = section == "" ? "/" : section == "space" and space != "" ? path("spaceSettings", space) : section == "confirmations" ? path("settingsPane", "approvals") : panes().map(p => p.id).includes(section) ? path("settingsPane", section) : "/settings"
 
 // The root holds the routes: who is signed in decides between the sign-in screen and the app,
 // and the app is the chat list and what it pushes. A wide window shows the list beside the chat.
@@ -279,7 +280,7 @@ component App
         shownAlert = signals.alerts
   action showAlert(a: Alert)
     let chatId = a.groupId != "" ? a.groupId : a.botId
-    let open = nativeBar ? top(nav).name == "chat" and top(nav).params.id == chatId : top(nav).name == "inbox" and picked == chatId
+    let open = a.externalConversationId == "" and (nativeBar ? top(nav).name == "chat" and top(nav).params.id == chatId : top(nav).name == "inbox" and picked == chatId)
     if not (open and page.hasFocus) and time.epochAtZero + performanceNow() - a.at < 60000
       showNotification(title=a.title, body=a.body, tag=`${a.threadId}:${a.kind}`,
         silent=(not session.sounds or a.kind == "completion"), navigate=alertLink(a))
@@ -299,7 +300,7 @@ component App
   state linkedKind = ""
   state linkedChat = ""
   state linkedSpace = ""
-  derive linkOpen = top(nav).name == "linkHome" or top(nav).name == "linkBot" or top(nav).name == "linkGroup"
+  derive linkOpen = top(nav).name == "linkHome" or top(nav).name == "linkBot" or top(nav).name == "linkGroup" or top(nav).name == "linkExternal"
   task openLink when linkOpen and not pending(session) and not pending(inbox) key=top(nav).id
     after(1, followLink)
   action followLink
@@ -309,6 +310,10 @@ component App
     linkedChat = ""
     if not session.signedIn
       heldLink = at.url
+      nav = go(nav, "/")
+    else if at.name == "linkExternal"
+      // Team-chat approvals use the server's web page, as on mobile.
+      openURL(session.server + path("linkExternal", at.params.id) + `?space=${encodeURIComponent(target)}`)
       nav = go(nav, "/")
     else
       let kind = at.name == "linkGroup" ? "group" : "bot"

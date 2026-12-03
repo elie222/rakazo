@@ -53,11 +53,12 @@ shape Alert
   spaceId: string
   botId: string
   groupId: string
+  externalConversationId: string
   threadId: string
 
 // The app's one signal stream. `seq` moves when the chat list may have changed; each other count
 // moves when the server says that part of the Space changed. `alerts` counts alerts, and
-// `recent` holds the last few.
+// `recent` holds alerts from the last minute so bursts can be delivered in order.
 shape Signals
   seq: number
   alerts: number

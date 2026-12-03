@@ -14,9 +14,6 @@ type Chat = Inbox["chats"][number];
 type Space = SpaceNavigation["spaces"][number];
 type Alert = Result<"inboxSignals">["recent"][number];
 
-/** How many alerts the stream keeps for the app to show, should several arrive at once. */
-const RECENT_ALERTS = 5;
-
 const ALERT_KINDS = new Set(["completion", "failure", "help", "takeover"]);
 
 /** A stream frame's alert, or null when it carries none the app can show. */
@@ -33,6 +30,7 @@ function alertOf(value: unknown, seq: number): Alert | null {
     spaceId: text("spaceId"),
     botId: text("botId"),
     groupId: text("groupId"),
+    externalConversationId: text("externalConversationId"),
     threadId: text("threadId"),
   };
   return ALERT_KINDS.has(read.kind) && read.title && read.botId && read.threadId ? read : null;
@@ -284,7 +282,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
               ...signals,
               seq: signals.seq + 1,
               alerts: alert.seq,
-              recent: [...signals.recent, alert].slice(-RECENT_ALERTS),
+              recent: [...signals.recent.filter((prior) => alert.at - prior.at < 60_000), alert],
             };
         } else if (isSpaceChange(event.type))
           signals = { ...signals, [event.type]: signals[event.type] + 1 };

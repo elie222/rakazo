@@ -208,8 +208,9 @@ export const areas = [
         web: ["/app/c/:conversationId"],
         mobile: [],
         mobileGap: "The chat app's link opens the web page in the phone's browser.",
-        exact: [],
-        status: "missing",
+        exact: ["route:linkExternal"],
+        status: "partial",
+        gap: "A notification can open the server's approval page in the browser. No screen in Exact.",
       },
       {
         id: "tool-steps",

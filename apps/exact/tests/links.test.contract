@@ -92,6 +92,17 @@ test "a web settings link opens the matching settings pane" on web, macos
   clock settle
   expect text "settings-title" == "Approvals"
 
+test "a link to a settings pane uses the settings list's pane IDs" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/app?settings=skills"
+  clock data
+  clock settle
+  expect text "settings-title" == "Skills"
+
 test "a link opened while signed out opens its chat after the sign-in" on web, macos
   type "home" "/app/b2"
   clock data
