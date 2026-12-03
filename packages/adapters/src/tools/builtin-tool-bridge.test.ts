@@ -72,12 +72,13 @@ describe("built-in tool bridge", () => {
     // managed bot's routines; update_bot carries the settings its owner can change and says
     // another bot's are read with list_fleet;
     // update_preferences includes the chat model picker and reply streaming; remember takes a
-    // list of operations so one call can make room and add, each with an optional end, and edits
+    // list of operations so one call can make room and add, each with the fields its action needs
+    // and an optional end, and edits
     // the Space's shared memory too, and says what stays out of memory and how to make room
     // without abbreviating; shell says to open the bot's screen when a graphical program
     // finds no display; schedule_create takes an end date for a repeat or watch, so a limited
     // stretch is one routine; find_tool also finds apps and paid services.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(38_379);
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(38_991);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining(["render_plot", "create_space", "generate_secret", "scratchpad_add"]),
     );
