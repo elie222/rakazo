@@ -95,11 +95,11 @@ shape Preferences
   loaded: bool
   botStyle: string
   locale: string
-  locales: Choice[]
+  locales: LabeledChoice[]
   timezone: string
   // Nothing is saved, or the saved zone is not the device's, even as an alias of it.
   deviceZoneDiffers: bool
-  zones: Choice[]
+  zones: LabeledChoice[]
   chatSaved: bool
   modelPicker: bool
   streamReplies: bool

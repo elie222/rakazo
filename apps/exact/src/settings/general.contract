@@ -1,14 +1,15 @@
 // General: how the app looks and behaves for this account; Labs, the features it opts into; and
 // AI data sharing, which services the server may send its data to.
 use Page, Time, Reply from "../shapes.contract"
-use Choice, Preferences, AiSharing, AiRecipient from "./shapes.contract"
+use Preferences, AiSharing, AiRecipient from "./shapes.contract"
+use LabeledChoice from "../shapes.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsError, SwitchRow, ActionRow from "../ui/settings.contract"
 use Switch from "../ui/switch.contract"
 use Segments from "./approvals.contract"
 
-fn schemes(): Choice[] = [Choice(key="system", label="System"), Choice(key="light", label="Light"), Choice(key="dark", label="Dark")]
+fn schemes(): LabeledChoice[] = [LabeledChoice(key="system", label="System"), LabeledChoice(key="light", label="Light"), LabeledChoice(key="dark", label="Dark")]
 
-fn botStyles(): Choice[] = [Choice(key="organic", label="Original"), Choice(key="rakazo", label="Rakazo")]
+fn botStyles(): LabeledChoice[] = [LabeledChoice(key="organic", label="Original"), LabeledChoice(key="rakazo", label="Rakazo")]
 
 fn replyError(r: option<Reply>): string = match r { case some(x) => x.error, case none => "" }
 
