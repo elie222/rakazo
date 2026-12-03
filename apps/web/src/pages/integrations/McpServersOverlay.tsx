@@ -577,6 +577,8 @@ function McpServerTools({ server, toolCount }: { server: McpServer; toolCount: n
     enabled: opened,
     // An edit can change the server's tools, so each opening of the list reads them again.
     staleTime: 0,
+    // A failure is the server's own, and asking again would launch it a second time.
+    retry: false,
   });
   return (
     <Disclosure

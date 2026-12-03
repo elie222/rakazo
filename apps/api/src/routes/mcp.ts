@@ -28,6 +28,7 @@ import {
   serverSecretOwner,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { markExpectedFailure } from "@rakazo/logging/hono";
 import {
   checkMcpSignInCard,
   queueMcpConnectedRun,
@@ -681,11 +682,14 @@ export function mcpRoutes(ctx: RouterContext) {
           if (await mcpAwaitsOAuth(server, actor, await mcpOAuth.summaryFor(server, actor)))
             return [];
           const probe = await probeMcpServer(server, actor, { recordHealth: false });
-          if (!probe.tools)
+          if (!probe.tools) {
+            // The server failing to start or list is its own state, already in the message.
+            markExpectedFailure();
             throw new ClientError(
               "SERVICE_UNAVAILABLE",
               probe.message ?? "Could not check this MCP server",
             );
+          }
           return probe.tools;
         }),
         agents: authed.mcp.servers.agents.handler(async ({ context, input }) => {
