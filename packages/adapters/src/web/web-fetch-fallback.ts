@@ -39,14 +39,10 @@ export function webWithFetchFallback(
   return {
     describe: () => primary.describe(),
     search: primary.search.bind(primary),
-    fetch: withFallback(
-      "fetch",
-      [primary, direct],
-      (provider) => provider.fetch.bind(provider),
+    fetch: withFallback("fetch", [primary, direct], (provider) => provider.fetch.bind(provider), {
       now,
-      false,
-      direct,
-    ),
+      originReader: direct,
+    }),
   };
 }
 
@@ -56,23 +52,18 @@ export function webWithProviderFallbacks(
   direct: WebFetchProvider,
   now: () => number = Date.now,
 ): WebProvider {
+  const providerCooldowns = new Map<object, number>();
   return {
     describe: () => providers[0].describe(),
-    search: withFallback(
-      "search",
-      providers,
-      (provider) => provider.search.bind(provider),
+    search: withFallback("search", providers, (provider) => provider.search.bind(provider), {
       now,
-      true,
-    ),
-    fetch: withFallback(
-      "fetch",
-      readers,
-      (provider) => provider.fetch.bind(provider),
+      providerCooldowns,
+    }),
+    fetch: withFallback("fetch", readers, (provider) => provider.fetch.bind(provider), {
       now,
-      true,
-      direct,
-    ),
+      providerCooldowns,
+      originReader: direct,
+    }),
   };
 }
 
@@ -84,22 +75,34 @@ function withFallback<
   operation: "search" | "fetch",
   providers: readonly [Provider, ...Provider[]],
   bind: (provider: Provider) => (request: Request, context: AdapterContext) => Promise<Result>,
-  now: () => number,
-  handleTransientFailures = false,
-  originReader?: Provider,
+  {
+    now,
+    providerCooldowns,
+    originReader,
+  }: {
+    now: () => number;
+    providerCooldowns?: Map<object, number>;
+    originReader?: Provider;
+  },
 ) {
   const attempts = providers.map((provider) => ({
+    provider,
     id: provider.describe().id,
     run: bind(provider),
     originReader: provider === originReader,
     busyUntil: 0,
   }));
+  const availableAt = (attempt: (typeof attempts)[number]) =>
+    Math.max(
+      attempt.busyUntil,
+      attempt.originReader ? 0 : (providerCooldowns?.get(attempt.provider) ?? 0),
+    );
   return async (request: Request, context: AdapterContext): Promise<Result> => {
     let lastError: unknown;
     for (const attempt of attempts) {
       context.signal.throwIfAborted();
       request.signal?.throwIfAborted();
-      if (now() < attempt.busyUntil) continue;
+      if (now() < availableAt(attempt)) continue;
       try {
         return await attempt.run(request, context);
       } catch (error) {
@@ -108,19 +111,25 @@ function withFallback<
         const busy =
           error instanceof WebProviderBusyError
             ? error
-            : handleTransientFailures && error instanceof WebHttpError
-              ? webProviderBusy(error.status, { retryAfterMs: error.retryAfterMs })
+            : providerCooldowns && error instanceof WebHttpError
+              ? webProviderBusy(error.status, { cause: error, retryAfterMs: error.retryAfterMs })
               : undefined;
         if (
           !busy &&
-          !(handleTransientFailures && error instanceof Error && error.name === "TimeoutError")
+          !(providerCooldowns && error instanceof Error && error.name === "TimeoutError")
         )
           throw error;
-        lastError = error;
+        lastError = busy ?? error;
         // A slow or busy page origin does not make the direct reader unavailable for other URLs.
         if (!attempt.originReader) {
           const waitMs = Math.min(busy?.retryAfterMs ?? DEFAULT_BUSY_MS, MAX_RETRY_AFTER_MS);
-          attempt.busyUntil = Math.max(attempt.busyUntil, now() + waitMs);
+          const busyUntil = Math.max(availableAt(attempt), now() + waitMs);
+          // A service response applies to both operations. A timeout can be specific to one.
+          if (providerCooldowns && error instanceof WebProviderBusyError) {
+            providerCooldowns.set(attempt.provider, busyUntil);
+          } else {
+            attempt.busyUntil = busyUntil;
+          }
         }
         getLogger().warn(
           busy ? `web.${operation}.provider_busy` : `web.${operation}.provider_timeout`,
@@ -136,7 +145,7 @@ function withFallback<
     request.signal?.throwIfAborted();
     if (lastError !== undefined) throw lastError;
     throw new WebProviderBusyError("All configured web providers are temporarily unavailable.", {
-      retryAfterMs: Math.max(0, Math.min(...attempts.map((attempt) => attempt.busyUntil)) - now()),
+      retryAfterMs: Math.max(0, Math.min(...attempts.map(availableAt)) - now()),
     });
   };
 }

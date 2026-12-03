@@ -12,6 +12,7 @@ import {
   webWithFetchFallback,
   webWithProviderFallbacks,
 } from "./web-fetch-fallback.js";
+import { WebHttpError } from "./web-ssrf.js";
 
 const context: AdapterContext = {
   operationId: "operation",
@@ -174,5 +175,31 @@ describe("web fetch fallback", () => {
     now += 5_000;
     await expect(web.search({ query: "q" }, context)).rejects.toBe(rateLimit);
     expect(last.search).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns the retry guidance when a page origin is the last attempt", async () => {
+    const { primary } = providers(async () => {
+      throw new WebProviderBusyError("Busy");
+    });
+    const error = new WebHttpError(429, 8_000);
+    const direct = providers(async () => {
+      throw error;
+    }).primary;
+    const web = webWithProviderFallbacks([primary], [primary, direct], direct);
+    await expect(web.fetch({ url: "https://example.test/page" }, context)).rejects.toMatchObject({
+      code: "WEB_PROVIDER_BUSY",
+      cause: error,
+      retryAfterMs: 8_000,
+    });
+  });
+
+  it("skips the remote reader when the same provider's search is rate limited", async () => {
+    const { primary, direct } = providers(async () => page("remote"));
+    primary.search = vi.fn().mockRejectedValue(new WebProviderBusyError("Rate limited"));
+    const backup = providers(async () => page("backup")).primary;
+    const web = webWithProviderFallbacks([primary, backup], [primary, direct], direct);
+    await web.search({ query: "q" }, context);
+    expect(await web.fetch({ url: "https://example.test/page" }, context)).toEqual(page("direct"));
+    expect(primary.fetch).not.toHaveBeenCalled();
   });
 });
