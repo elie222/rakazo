@@ -81,7 +81,14 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
 }));
 vi.mock("../../space/ScratchpadSection", () => ({ ScratchpadSection: () => null }));
 vi.mock("../../space/KnowledgeSection", () => ({ KnowledgeSection: () => null }));
-vi.mock("./avatar-studio-popover", () => ({ AvatarStudioPopover: () => null }));
+vi.mock("./avatar-studio-popover", () => ({
+  AvatarStudioPopover: ({ onGenerate }: { onGenerate?: () => void }) =>
+    onGenerate ? (
+      <button type="button" onClick={onGenerate}>
+        Generate
+      </button>
+    ) : null,
+}));
 vi.mock("../../../components/pages/PagesList", () => ({ PagesList: () => null }));
 
 import { BotSettings } from "./bot-panel";
@@ -485,4 +492,35 @@ it("omits projected identity values on unrelated saves but commits explicit inli
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
   );
   expect(onSave.mock.calls[1]?.[0]).toMatchObject({ name: "SupportBot2026" });
+});
+
+it("closes the panel once the bot is asked for picture options", async () => {
+  const { rpc } = (await import("../../../lib/query/rpc")) as unknown as {
+    rpc: { botAvatars: Record<string, ReturnType<typeof vi.fn>> };
+  };
+  rpc.botAvatars.generation!.mockResolvedValueOnce({ available: true });
+  rpc.botAvatars.requestOptions = vi.fn(async () => undefined);
+  const onClose = vi.fn();
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <BotSettings
+          focusModel={1}
+          bot={bot}
+          onSave={vi.fn(async () => undefined)}
+          onExport={async () => undefined}
+          onClear={() => undefined}
+          onClose={onClose}
+        />
+      </QueryClientProvider>,
+    );
+  });
+  await act(flush);
+  const generate = [...document.querySelectorAll("button")].find(
+    (button) => button.textContent?.trim() === "Generate",
+  );
+  await act(async () => generate!.click());
+  await act(flush);
+  expect(rpc.botAvatars.requestOptions).toHaveBeenCalledWith({ botId: bot.id });
+  expect(onClose).toHaveBeenCalled();
 });

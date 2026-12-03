@@ -48,6 +48,14 @@ export function savedMediaCharge(effect: Pick<ExternalEffect, "id" | "request">)
   ).charge;
 }
 
+/** An image that failed stops holding its price on the balance. */
+async function failImage(prisma: PrismaClient, id: string) {
+  await prisma.externalEffect.updateMany({
+    where: { id, status: "media_submitting" },
+    data: { status: "media_failed" },
+  });
+}
+
 export async function generateMediaFromTool(options: {
   name: "generate_image" | "generate_video";
   args: Record<string, unknown>;
@@ -232,6 +240,7 @@ export async function generateMediaFromTool(options: {
           where: { id: reservation.id, status: "media_polling" },
           data: { status: "media_pending" },
         });
+      if (!video) await failImage(prisma, reservation.id);
       throw error;
     }
     if (video && "id" in output) {
@@ -312,6 +321,7 @@ export async function generateMediaFromTool(options: {
           where: { id: reservation.id, status: "media_polling", result: { equals: fetched } },
           data: { status: "media_pending" },
         });
+      if (!video) await failImage(prisma, reservation.id);
       throw error;
     }
     await options.publish(attached.block, reservation.id, attached.artifactId);

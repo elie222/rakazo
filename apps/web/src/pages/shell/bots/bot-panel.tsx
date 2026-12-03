@@ -499,7 +499,9 @@ export function BotSettings({
   const canGenerateAvatar = useQuery(queries.botAvatars.generation.queryOptions()).data?.available;
   const askForPictures = useSave({
     save: (_, rpc) => rpc.botAvatars.requestOptions({ botId: bot.id }),
+    onSaved: () => onClose?.(),
     onFailed: (error) => toast.error(errorText(error, t`Couldn't ask for pictures`)),
+    closesScreen: true,
   });
   const routineCount = routines?.routines.length ?? 0;
   const headerButtons = (

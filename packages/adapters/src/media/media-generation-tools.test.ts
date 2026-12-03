@@ -376,6 +376,15 @@ describe("bot media tools", () => {
       data: { status: "media_pending" },
     });
   });
+  it("releases a failed image's hold on the balance", async () => {
+    const { options, provider, externalEffect } = setup();
+    vi.spyOn(provider, "generateImage").mockRejectedValue(new Error("refused"));
+    expect(await generateMediaFromTool(options)).toHaveProperty("error");
+    expect(externalEffect.updateMany).toHaveBeenCalledWith({
+      where: { id: "local-job", status: "media_submitting" },
+      data: { status: "media_failed" },
+    });
+  });
   it("rejects oversized or wrong-MIME adapter output before storage", async () => {
     const { options, provider, attach } = setup();
     vi.spyOn(provider, "generateImage")
