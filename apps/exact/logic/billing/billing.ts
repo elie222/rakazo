@@ -90,7 +90,7 @@ export const billingSources: Pick<
     });
     return { ...result, spaceId };
   },
-  startBillingBrowser: async ([spaceId, action, amount], store) => {
+  startBillingBrowser: async ([spaceId, action, amount, returnToApp], store) => {
     let url = "";
     const { error } = await reply(async () => {
       if (!["manage", "subscribe", "once", "monthly"].includes(action))
@@ -107,6 +107,7 @@ export const billingSources: Pick<
                 {
                   amountCents: ModelCreditAmountSchema.parse(Number(amount)),
                   monthly: action === "monthly",
+                  client: returnToApp && exactHost() === "native" ? "exact" : undefined,
                 },
                 options,
               );

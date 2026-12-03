@@ -75,3 +75,48 @@ test "An existing credit subscription can add a one-time purchase"
   clock data
   expect tree has "welcome-credit-checkout"
   expect text "welcome-credit-cadence" == "One-time credits"
+
+test "Credits remain available while the provider list fails"
+  answer fetch "https://rakazo.test/rpc/models/list" with 500 {"json":{"message":"Unavailable"}}
+  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":"credits","state":"active","hasCustomer":true,"balanceUsd":10,"canManage":true,"creditPurchasesEnabled":true}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  clock settle
+  expect tree has "welcome-model-retry"
+  expect tree has "welcome-credits"
+
+test "A billing read can be retried from model setup"
+  answer fetch "https://rakazo.test/rpc/billing/status" with 500 {"json":{"message":"Unavailable"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  clock settle
+  expect tree has "welcome-credits-retry"
+  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":"credits","state":"active","hasCustomer":true,"balanceUsd":10,"canManage":true,"creditPurchasesEnabled":true}}
+  tap "welcome-credits-retry"
+  clock data
+  clock settle
+  expect tree has "welcome-credits"
+
+test "A checkout return confirms credit funding with the server"
+  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":null,"state":"none","hasCustomer":false,"balanceUsd":0,"canManage":true,"creditPurchasesEnabled":true}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  clock settle
+  expect tree has "welcome-credits"
+  answer fetch "https://rakazo.test/rpc/billing/refresh" with 200 {"json":{"funding":"credits","balanceUsd":30}}
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1","billingEnabled":true,"needsModel":false}}
+  type "home" "/billing-checkout"
+  clock data
+  clock +1
+  clock data
+  clock settle
+  expect tree missing "welcome"

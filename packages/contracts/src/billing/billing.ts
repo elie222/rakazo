@@ -117,10 +117,13 @@ export function creditAmountChoices(current: HeldCreditAmount): HeldCreditAmount
   return offered.includes(current) ? offered : [...offered, current];
 }
 
-/** Where checkout returns: the mobile app's in-app browser instead of the web app. */
-export const BillingClientSchema = z.literal("mobile").optional();
-/** The deep link the API sends a mobile checkout back to; it closes the in-app browser. */
+/** Which native app checkout returns to, when it should leave the browser. */
+export const BillingClientSchema = z.enum(["mobile", "exact"]).optional();
+export type BillingClient = z.infer<typeof BillingClientSchema>;
+
+/** The deep links the API uses to return checkout to each native app. */
 export const MOBILE_BILLING_CALLBACK_URL = "rakazo://billing";
+export const EXACT_BILLING_CALLBACK_URL = "rakazo-exact://billing-checkout";
 
 export const BILLING_CANCELLATION_REASONS = [
   "too_expensive",

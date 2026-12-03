@@ -7,7 +7,7 @@ use LinkRow from "../models/models.contract"
 use ConnectionBody from "../models/connection.contract"
 use BillingSummary from "../billing/shapes.contract"
 use CreditChoice, CreditStep from "./credits.contract"
-use SettingsPage, SettingsSection, SettingsRow, SettingsError from "../ui/settings.contract"
+use SettingsPage, SettingsSection, SettingsRow, SettingsError, ActionRow from "../ui/settings.contract"
 use PrimaryButton, TextButton from "../ui/buttons.contract"
 
 component WelcomeScreen
@@ -126,18 +126,18 @@ component ModelStep
           CreditStep(plan=plan, changed=changed, back=backToList, signOut=signOut)
         case none
           SettingsPage(inset=16, testId="welcome-model")
-            if failed(data) and not data.loaded
-              text "Can’t load models." color="muted-foreground" text-align="center" testId="welcome-model-error"
-              PrimaryButton(label="Retry", enabled=(not pending(data)), press=retry, testId="welcome-model-retry")
-            else if not data.loaded
-              row justify-content="center" padding="48px 0"
-                progress aria-label="Loading"
-            else
-              SettingsSection(title="Connect a model")
+            SettingsSection(title="Connect a model")
+              if failed(data) and not data.loaded
+                ActionRow(label="Retry loading models", destructive=false, busy=pending(data), first=true,
+                  press=retry, testId="welcome-model-retry")
+              else if not data.loaded
+                row justify-content="center" padding="12px 0"
+                  progress aria-label="Loading models"
+              else
                 for p, i in data.providers key=p.key
                   LinkRow(title=p.title, detail="", first=(i == 0), press=choose(p.key), testId=`welcome-connect-${p.key}`)
-                if billingEnabled and spaceId != ""
-                  CreditChoice(spaceId=spaceId, revision=revision, first=(data.providers.length == 0),
-                    choose=chooseCredits)
+              if billingEnabled and spaceId != ""
+                CreditChoice(spaceId=spaceId, revision=revision, first=(data.loaded and data.providers.length == 0),
+                  choose=chooseCredits)
             row justify-content="center"
               TextButton(label="Sign out", enabled=true, press=signOut, testId="welcome-sign-out")
