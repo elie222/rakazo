@@ -38,7 +38,8 @@ cleanup() {
   fi
   rm -rf -- "$STAGE/new"
   if [[ -d "$STAGE/previous" ]]; then
-    rm -f -- "$STAGE/previous/rakazo.sql" "$STAGE/previous/homes.tgz"
+    rm -rf -- "$STAGE/previous/objects"
+    rm -f -- "$STAGE/previous/rakazo.sql" "$STAGE/previous/homes.tgz" "$STAGE/previous/objects.manifest.json"
     rmdir "$STAGE/previous"
   fi
   rmdir "$STAGE"
@@ -53,20 +54,23 @@ if [[ -e "$OUT" ]]; then
   shopt -s dotglob nullglob
   for entry in "$OUT"/*; do
     case "$entry" in
-      "$OUT/rakazo.sql"|"$OUT/homes.tgz") ;;
+      "$OUT/rakazo.sql"|"$OUT/homes.tgz"|"$OUT/objects"|"$OUT/objects.manifest.json") ;;
       *) echo "backup destination contains other files; use a fresh stamp" >&2; exit 1 ;;
     esac
   done
 fi
-for artifact in "$OUT/rakazo.sql" "$OUT/homes.tgz"; do
+for artifact in "$OUT/rakazo.sql" "$OUT/homes.tgz" "$OUT/objects.manifest.json"; do
   [[ ! -L "$artifact" ]] || { echo "backup artifact must not be a symlink" >&2; exit 1; }
   if [[ -e "$artifact" ]]; then
     [[ -f "$artifact" ]] || { echo "backup artifact is not a file" >&2; exit 1; }
   fi
 done
+if [[ -e "$OUT/objects" || -L "$OUT/objects" ]]; then
+  [[ ! -L "$OUT/objects" && -d "$OUT/objects" ]] || { echo "backup objects path must be a directory" >&2; exit 1; }
+fi
 if [[ -d "$OUT" ]]; then
   chmod 700 "$OUT"
-  for artifact in "$OUT"/{rakazo.sql,homes.tgz}; do
+  for artifact in "$OUT"/{rakazo.sql,homes.tgz,objects.manifest.json}; do
     if [[ -f "$artifact" ]]; then chmod 600 "$artifact"; fi
   done
 fi
@@ -78,6 +82,7 @@ else
   [[ ! -L "$ROOT/data" && -d "$ROOT/data" ]] || { echo "data must be a directory, not a symlink" >&2; exit 1; }
   tar -czf "$STAGE/new/homes.tgz" -C "$ROOT" data
 fi
+node "$ROOT/scripts/s3-objects.mjs" backup "$STAGE/new" --dotenv "$ROOT/.env"
 if [[ -d "$OUT" ]]; then mv "$OUT" "$STAGE/previous"; fi
 mv "$STAGE/new" "$OUT"
 echo "Backup written to $OUT"
