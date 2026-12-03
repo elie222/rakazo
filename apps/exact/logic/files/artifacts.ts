@@ -282,6 +282,7 @@ export const artifactSources: Pick<Sources, "artifactList" | "artifactShown" | "
       return {
         ...GONE,
         gone: false,
+        name: versions.find((version) => version.id === selected)?.name ?? "",
         problem:
           error instanceof ApiError && error.code === "UNREACHABLE"
             ? "Can’t reach the server."

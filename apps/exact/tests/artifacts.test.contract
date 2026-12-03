@@ -148,3 +148,20 @@ test "a delete the server refuses keeps the file and says why" on web
   clock data
   expect tree has "artifact-a2"
   expect tree has "artifacts-remove-error"
+
+test "a file whose content fails to load can still be deleted" on web
+  size 390x844
+  answer fetch "https://rakazo.test/rpc/artifacts/listVersions" with 200 {"json": [{"id": "a3", "version": 1, "name": "Broken.pdf", "createdAt": "2026-01-01T09:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/artifacts/getById" with 500 {"json": {"code": "INTERNAL_SERVER_ERROR", "message": "Failed"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/artifact/a3"
+  clock data
+  clock settle
+  expect tree has "artifact-problem"
+  expect text "artifact-title" == "Broken.pdf"
+  expect tree missing "artifact-keep"
+  expect tree has "artifact-delete"

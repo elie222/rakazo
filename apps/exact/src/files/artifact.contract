@@ -52,6 +52,7 @@ component ArtifactScreen
               image "symbol:copy"
           button press=keep aria-label=(shares ? "Share" : "Download") testId="artifact-keep"
             image (shares ? "symbol:share" : "symbol:download")
+        if not shown.gone and shown.versionId != ""
           button press=askDelete disabled=pending(removed) aria-label=`Delete ${shown.name}` testId="artifact-delete"
             image "symbol:delete"
       if shown.versions.length > 1 or shown.description != ""
