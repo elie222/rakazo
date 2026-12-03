@@ -754,6 +754,26 @@ export interface VoiceProvider {
     request: VoiceTranscribeRequest,
     context: AdapterContext,
   ): Promise<{ text: string; usage?: VoiceUsage; providerRequestId?: string }>;
+  /**
+   * Opens a duplex voice session, for providers whose descriptor sets `live`. The session
+   * replaces recognition and synthesis with one bidirectional audio connection, so it is
+   * separate from synthesize and transcribe.
+   */
+  openLive?(
+    request: LiveVoiceRequest,
+    context: AdapterContext,
+  ): Promise<LiveVoiceSession>;
+}
+
+/** Settings for a live voice session: key, voice and model from the generic connection. */
+export interface LiveVoiceRequest {
+  apiKey: string;
+  voiceId: string;
+  /** The connection's speech model, or the provider's default live model. */
+  model?: string;
+  /** Optional persona instruction for the session, set at connect time. */
+  systemInstruction?: string;
+  signal?: AbortSignal;
 }
 
 /**

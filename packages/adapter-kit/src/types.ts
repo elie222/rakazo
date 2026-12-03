@@ -1059,6 +1059,44 @@ export interface VoiceCapabilities {
   transcribe: boolean;
   /** The provider can filter its listed voices by language. */
   languages?: boolean;
+  /**
+   * The provider holds a duplex session: microphone audio streams up and spoken audio
+   * streams back over one connection, with interruption, instead of separate recognition
+   * and synthesis steps. Configured per account like any other voice connection.
+   */
+  live?: boolean;
+}
+
+/** One frame of microphone audio for a live session: mono PCM16 at 16 kHz. */
+export interface LiveVoiceAudioFrame {
+  pcm: Uint8Array;
+  /** Samples per second; live sessions accept 16000. */
+  sampleRate: 16000;
+}
+
+/** One thing that happened in a live session, in the order it happened. */
+export type LiveVoiceEvent =
+  | { kind: "audio"; pcm: Uint8Array; sampleRate: number }
+  | { kind: "inputTranscript"; text: string }
+  | { kind: "outputTranscript"; text: string }
+  | { kind: "interrupted" }
+  | { kind: "turnComplete" }
+  /** The provider will end the session soon, usually at a session-length limit. */
+  | { kind: "closing" }
+  | { kind: "closed"; reason?: string };
+
+/** A live duplex voice session. Close it from either side; events() then finishes. */
+export interface LiveVoiceSession {
+  /** A chunk of microphone audio. Frames must be 16 kHz mono PCM16. */
+  sendAudio(frame: LiveVoiceAudioFrame): void;
+  /** Injects text as if it had been spoken, for hands-free or mixed input. */
+  sendText(text: string): void;
+  /** Signals the end of the user's speech so the provider can answer. */
+  endTurn(): void;
+  /** Stops the provider's speech when the user starts talking over it. */
+  interrupt(): void;
+  close(): void;
+  events(): AsyncGenerator<LiveVoiceEvent, void, undefined>;
 }
 
 export interface VoiceVerifyResult {

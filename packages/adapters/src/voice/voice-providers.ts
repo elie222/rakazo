@@ -1,4 +1,5 @@
 import { cartesiaVoice } from "../providers/voice/cartesia/cartesia-voice.js";
+import { geminiLiveVoice } from "../providers/voice/gemini-live/gemini-live-voice.js";
 import { elevenlabsVoice } from "../providers/voice/elevenlabs/elevenlabs-voice.js";
 import { fishAudioVoice } from "../providers/voice/fish-audio/fish-audio-voice.js";
 import { macOsVoice } from "../providers/voice/macos/macos-voice.js";
@@ -23,6 +24,7 @@ export const voiceProviders = {
   openrouter: openRouterVoice,
   "openai-compatible": openAiCompatibleVoice,
   scripted: scriptedVoice,
+  "gemini-live": geminiLiveVoice,
 } satisfies Record<string, VoiceProviderDefinition>;
 
 /** An id this build has a voice provider for. Outside adapters a provider id is an opaque string. */

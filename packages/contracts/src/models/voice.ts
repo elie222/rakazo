@@ -31,6 +31,8 @@ export const VoiceCatalogEntrySchema = z.object({
   speechModels: z.boolean().optional(),
   /** A voice id can be typed, because a model's voices may be missing from its listing. */
   freeformVoice: z.boolean().optional(),
+  /** The provider can hold a duplex session: microphone audio up, spoken audio back. */
+  live: z.boolean().optional(),
 });
 export type VoiceCatalogEntry = z.infer<typeof VoiceCatalogEntrySchema>;
 

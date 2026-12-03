@@ -1,8 +1,10 @@
+import { EventEmitter } from "node:events";
 import { writeFile } from "node:fs/promises";
 import type { VoiceProvider } from "@rakazo/adapter-kit";
 import { VoiceCatalogEntrySchema } from "@rakazo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CartesiaVoiceProvider } from "../providers/voice/cartesia/cartesia-voice.js";
+import { GeminiLiveVoiceProvider } from "../providers/voice/gemini-live/gemini-live-voice.js";
 import { ElevenLabsVoiceProvider } from "../providers/voice/elevenlabs/elevenlabs-voice.js";
 import { FishAudioVoiceProvider } from "../providers/voice/fish-audio/fish-audio-voice.js";
 import type { SayRunner } from "../providers/voice/macos/macos-voice.js";
@@ -114,10 +116,66 @@ const fakeSay: SayRunner = async (args) => {
   return "";
 };
 
+/** Drives a live session with no network: opens itself and answers a completed turn. */
+class LiveStubSocket extends EventEmitter {
+  readonly sent: string[] = [];
+  private opened = false;
+
+  on(event: string, listener: (...args: any[]) => void): this {
+    super.on(event, listener);
+    if (event === "open" && !this.opened) {
+      this.opened = true;
+      queueMicrotask(() => this.emit("open"));
+    }
+    return this;
+  }
+
+  send(data: string): void {
+    this.sent.push(data);
+    const message = JSON.parse(data);
+    if (message.realtimeInput?.audioStreamEnd) {
+      queueMicrotask(() =>
+        this.emit(
+          "message",
+          JSON.stringify({
+            serverContent: {
+              modelTurn: {
+                parts: [
+                  {
+                    inlineData: {
+                      data: Buffer.from([1, 2, 3, 4]).toString("base64"),
+                      mimeType: "audio/pcm;rate=24000",
+                    },
+                  },
+                ],
+              },
+              turnComplete: true,
+            },
+          }),
+        ),
+      );
+    }
+  }
+
+  close(): void {
+    this.emit("close");
+  }
+}
+
 /** Keyed by every provider id, so a provider without an offline fixture fails typecheck. */
 const fixtures: Record<VoiceProviderId, VoiceConformanceFixture> = {
   macos: { provider: () => new MacOsVoiceProvider(fakeSay, {}), apiKey: "macos" },
   scripted: { provider: () => new ScriptedVoiceProvider(), apiKey: TEST_KEY },
+  "gemini-live": {
+    provider: () => new GeminiLiveVoiceProvider(() => new LiveStubSocket() as never),
+    apiKey: TEST_KEY,
+    routes: {
+      "GET https://generativelanguage.googleapis.com/v1beta/models": {
+        answer: () => Response.json({ models: [] }),
+        query: ["key"],
+      },
+    },
+  },
   elevenlabs: {
     provider: () => new ElevenLabsVoiceProvider(),
     apiKey: TEST_KEY,
