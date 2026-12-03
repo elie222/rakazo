@@ -190,6 +190,7 @@ function accountLanguage(store: Store): Promise<string> {
     (error: unknown) => {
       accountLocale = null;
       rethrowBake(error);
+      console.warn("Could not read the account's language; using the device's.", error);
       return globalThis.navigator?.language ?? "en";
     },
   );
