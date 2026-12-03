@@ -1322,11 +1322,12 @@ export class MessagingDelivery {
     externalMessage: {
       id: string;
       replyThreadId: string | null;
-      externalConversation: { id: string; conversationId: string };
+      externalConversation: { id: string; provider: string; conversationId: string };
     };
   }): Promise<OutboundLane | undefined> {
     const message = run.externalMessage;
     const conversation = message.externalConversation;
+    const outbound = this.platformFor(conversation.provider)?.outbound;
     const threadId = resolveMessagingThreadId(conversation.conversationId, message.replyThreadId);
     const appUrl =
       this.deps.webOrigin &&
@@ -1339,17 +1340,14 @@ export class MessagingDelivery {
     const rows = waiting.flatMap((reply) => {
       const asks = storedMessageBlocks(reply).filter((block) => block.kind === "ask");
       const body = extractText(asks, new Set(), { asks: true, appUrl });
-      return body
-        ? [
-            {
-              idempotencyKey: `external-message:${message.id}:ask:${reply.id}`,
-              kind: "team",
-              threadId,
-              body,
-              sourceMessageId: reply.id,
-            },
-          ]
-        : [];
+      const key = `external-message:${message.id}:ask:${reply.id}`;
+      return (body ? splitOutboundBody(outbound, body) : []).map((part, index) => ({
+        idempotencyKey: index === 0 ? key : `${key}:${index + 1}`,
+        kind: "team",
+        threadId,
+        body: part,
+        sourceMessageId: reply.id,
+      }));
     });
     if (rows.length === 0) return undefined;
     const lane = { identityId: null, threadId };
