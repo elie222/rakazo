@@ -48,6 +48,28 @@ describe("provider compatibility boundaries", () => {
     expect(openai).toBeDefined();
     expect(applyPiModelCompatibility(original).getProvider("openai")).toBe(openai);
   });
+
+  it("fills zero-cost regional Bedrock catalog entries from sibling catalog pricing without synthesizing unlisted IDs", () => {
+    const raw = builtinModels();
+    const provider = raw.getProvider("amazon-bedrock")!;
+    const listed = provider.getModels();
+    const priced = listed.find((m) => m.id === "us.anthropic.claude-sonnet-5-5")!;
+    const zeroedId = "eu.anthropic.claude-sonnet-5-5";
+    const zeroed = {
+      ...priced,
+      id: zeroedId,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    };
+    raw.setProvider({
+      ...provider,
+      getModels: () => [...listed.filter((m) => m.id !== zeroedId), zeroed],
+    });
+    const models = applyPiModelCompatibility(raw);
+    expect(models.getModel("amazon-bedrock", zeroedId)?.cost).toEqual(priced.cost);
+    expect(
+      models.getModel("amazon-bedrock", "ap.anthropic.claude-sonnet-5-5-unlisted"),
+    ).toBeUndefined();
+  });
 });
 
 // Observed: "Unsupported Google thinking level mapping for google/gemini-4-neon: xhigh -> xhigh".
