@@ -45,7 +45,10 @@ export function appendMemoryFact(existing: string, fact: string): string {
 }
 
 type MemoryOperation = z.infer<typeof RememberInputSchema>["operations"][number];
-export type MemoryEdit = { content: string } | { error: string; entries: string[] };
+/** `alreadySaved` lists added facts memory already held, which were left as they were. */
+export type MemoryEdit =
+  | { content: string; alreadySaved?: string[] }
+  | { error: string; entries: string[] };
 type EntryRange = { start: number; end: number };
 
 /**
@@ -58,12 +61,15 @@ export function editMemory(
   maxBytes = botMemoryMaxBytes(),
 ): MemoryEdit {
   let content = existing;
+  const alreadySaved: string[] = [];
   for (const [index, operation] of operations.entries()) {
     const result = applyOperation(content, operation);
     if ("error" in result) {
       const which = operations.length > 1 ? `Operation ${index + 1}: ` : "";
       return { ...result, error: `${which}${result.error} Nothing was saved.` };
     }
+    if (operation.action === "add" && result.content === content)
+      alreadySaved.push(withoutSavedDate(unescapePromptData(operation.content).trim()));
     content = result.content;
   }
   const bytes = byteLength(content);
@@ -74,7 +80,7 @@ export function editMemory(
       entries: entriesOf(existing),
     };
   }
-  return { content };
+  return alreadySaved.length ? { content, alreadySaved } : { content };
 }
 
 function applyOperation(current: string, operation: MemoryOperation): MemoryEdit {

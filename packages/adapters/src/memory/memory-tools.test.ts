@@ -294,6 +294,18 @@ describe("editMemory", () => {
     });
   });
 
+  it("names an added fact memory already had and leaves memory as it was", () => {
+    const saved = "# Memory\n- Lives in London. (saved 2026-03-01)\n";
+    expect(editMemory(saved, [add("- Lives in London. (saved 2026-03-09)")])).toEqual({
+      content: saved,
+      alreadySaved: ["- Lives in London."],
+    });
+    expect(editMemory(saved, [add("- Lives in London."), add("Works at Combient.")])).toEqual({
+      content: `${saved}Works at Combient.\n`,
+      alreadySaved: ["- Lives in London."],
+    });
+  });
+
   it("applies every operation or none", () => {
     const result = editMemory(memory, [add("Works at Combient."), remove("Paris")]);
     expect(result).toMatchObject({
