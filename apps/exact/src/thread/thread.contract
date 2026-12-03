@@ -8,6 +8,7 @@ use RoundAction, SmallButton, IconButton from "../ui/buttons.contract"
 use Message from "./message.contract"
 use ModelMenu from "../ui/model-menu.contract"
 use NextIcon, PreviousIcon from "../ui/icons.contract"
+use DictationButton, DictationView from "./dictation.contract"
 
 // The chat as a route of its own, under the platform's navigation bar (a phone).
 component ThreadScreen
@@ -76,7 +77,13 @@ component ThreadPane
     openInvite: action
     openImport: action
   resource page = exactPage() as shape Page
+  inject
+    dictation: DictationView
   state draft = ""
+  derive ownDictation = dictation.chat == chatKey
+  derive dictationBusy = ownDictation and dictation.busy
+  task receiveWords when ownDictation and dictation.text != "" key=dictation.revision
+    change(addDictation)
   state draftRevision = 0
   resource composer = composerIdentity(kind, id) as shape ComposerIdentity else empty()
   // The bots the `@` word being typed could name.
@@ -194,6 +201,8 @@ component ThreadPane
       mentionedNames = mentionedNames.filter(n => v.includes(`@${n}`))
       draft = v
       changeDraft()
+  action addDictation
+    edit(draft.trim() == "" ? dictation.text : `${draft} ${dictation.text}`)
   action changeDraft
     draftRevision = draftRevision + 1
     mentionIndex = 0
@@ -244,7 +253,7 @@ component ThreadPane
   // The chat the message on its way was sent from.
   state sentChat = ""
   action post
-    if not holdingPrevious and composer.id != "" and (draft.trim() != "" or attachedPaths.length > 0) and not pending(sent)
+    if not holdingPrevious and composer.id != "" and (draft.trim() != "" or attachedPaths.length > 0) and not pending(sent) and not dictationBusy
       let target = replyShown ? replyingId : ""
       sentReplyId = target
       sentChat = chatKey
@@ -717,6 +726,12 @@ component ThreadPane
                     background-color = "accent"
                   Avatar(avatar=o.avatar, initial=o.initial, size=22)
                   text o.name line-clamp=1 min-width=0
+          if ownDictation and dictation.error != ""
+            row gap=8 align-items="center" padding="10px 12px 0"
+              text dictation.error color="destructive" role="alert" font="-exact-footnote" flex=1 testId="dictation-error"
+              if dictation.settings != ""
+                link href=path("settingsPane", dictation.settings) color="link-ink" testId="dictation-settings"
+                  text "Open settings"
           row align-items="flex-end" padding="0 6px"
             column padding="6px 0"
               button press=attach disabled=(pending(sent) or attachedPaths.length >= 4) appearance="none" width=30 height=30
@@ -734,11 +749,13 @@ component ThreadPane
             if kind == "bot" and modelPicker
               ComposerModel(botId=id, revision=revision, settingsTarget=(page.platform == "macos" ? "settings" : "_self"))
             column padding="6px 0"
+              DictationButton(current=ownDictation, enabled=(composer.id != "" and not pending(sent)))
+            column padding="6px 0"
               if showingThread and thread.working and draft.trim() == "" and attachedPaths.length == 0
                 RoundAction(symbol="symbol:stop", label="Stop", enabled=true, tint="", press=stop, testId="stop")
               else
                 RoundAction(symbol="symbol:send", label="Send", tint=shownChat.bubble,
-                  enabled=(composer.id != "" and (draft.trim() != "" or attachedPaths.length > 0) and not pending(sent)), press=post,
+                  enabled=(composer.id != "" and (draft.trim() != "" or attachedPaths.length > 0) and not pending(sent) and not dictationBusy), press=post,
                   testId="send")
 
 // A step of the find bar to the previous or next match.

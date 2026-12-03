@@ -506,8 +506,9 @@ export const areas = [
         name: "Dictate a message",
         web: ["pages/shell/composer/hold-to-talk.tsx"],
         mobile: ["thread"],
-        exact: [],
-        status: "missing",
+        exact: ["src/thread/dictation.contract"],
+        status: "partial",
+        gap: "Exact can record with the microphone and append the server's transcription. On-device dictation and hold-to-talk shortcuts remain.",
       },
       {
         id: "calls",
