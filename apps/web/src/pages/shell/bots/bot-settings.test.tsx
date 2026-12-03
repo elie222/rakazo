@@ -10,6 +10,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setLabs } from "../../../lib/bootstrap";
 import { subscribeComposerOffer } from "../../../lib/composer/composer-draft";
 
 vi.mock("../../../lib/query/rpc", () => {
@@ -236,18 +237,17 @@ describe("BotSettings rarely changed settings", () => {
     }
   });
 
-  it("offers brief updates once the account turns that lab on", async () => {
-    const { rpc } = (await import("../../../lib/query/rpc")) as unknown as {
-      rpc: { me: ReturnType<typeof vi.fn> };
-    };
-    rpc.me.mockResolvedValueOnce({ labs: ["brief_updates"] });
+  it("offers brief updates as soon as the account turns that lab on", async () => {
     const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
     await renderSettings(onSave);
+    expect(container.querySelector('[id$="-brief-updates"]')).toBeNull();
+    await act(async () => setLabs(["brief_updates"]));
     const toggle = container.querySelector<HTMLButtonElement>('[id$="-brief-updates"]')!;
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     await act(async () => toggle.click());
     await flush();
     expect(onSave).toHaveBeenLastCalledWith({ replyMode: "messages" });
+    setLabs([]);
   });
 });
 
