@@ -332,6 +332,7 @@ describe("MCP server health", () => {
         oauth: {
           status: "none",
           clientId: "client-1.apps.example.test",
+          authorizationServer: null,
           credential: true,
           hasBearerToken: false,
         },
@@ -357,6 +358,7 @@ describe("MCP server health", () => {
           oauth: {
             status: "none",
             clientId: "fake-client",
+            authorizationServer: null,
             credential: true,
             hasBearerToken: "secret" in material,
           },
@@ -431,6 +433,7 @@ describe("MCP server health", () => {
         oauth: {
           status: "none",
           clientId: "client-1.apps.example.test",
+          authorizationServer: null,
           credential: true,
           hasBearerToken: false,
         },

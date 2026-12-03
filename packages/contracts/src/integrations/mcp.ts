@@ -301,6 +301,8 @@ export const McpServerSchema = z.object({
   oauthStatus: z.enum(["none", "connected", "reconnect"]),
   /** The pre-registered OAuth client, when one is configured. Its secret is never returned. */
   oauthClientId: z.string().nullable(),
+  /** The authorization server that client is bound to, once it is. */
+  oauthAuthorizationServer: z.string().nullable().optional(),
   health: McpServerHealthSchema,
   enabled: z.boolean(),
   /** Keep this server's tool results whole instead of cutting them to fit context. */

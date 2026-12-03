@@ -590,6 +590,54 @@ it("never shows stored stdio arguments and sends none back when they were not ed
   }
 });
 
+it("keeps a stored OAuth client it shows when the edit leaves it alone", async () => {
+  const server = {
+    id: "srv_3",
+    slug: "mail",
+    name: "mail",
+    description: "",
+    transport: "stdio",
+    endpoint: null,
+    command: "npx",
+    hasArgs: false,
+    envKeys: ["TOKEN"],
+    fileKeys: [],
+    headerKeys: [],
+    oauthStatus: "connected",
+    oauthClientId: "client-placeholder",
+    oauthAuthorizationServer: "https://issuer.example.test/",
+    hasSecret: true,
+    health: { status: "unknown" },
+    enabled: true,
+  } as unknown as McpServer;
+  mocks.list.mockReset().mockResolvedValue([server]);
+  mocks.update.mockReset().mockResolvedValue(server);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(overlay("srv_3")));
+    const advanced = await vi.waitFor(() => {
+      const button = Array.from(host.querySelectorAll("button")).find(
+        (item) => item.textContent === "Advanced",
+      );
+      expect(button).toBeDefined();
+      return button;
+    });
+    await act(async () => advanced?.click());
+    expect(host.querySelector<HTMLInputElement>("#mcp-oauth-client-id")?.value).toBe(
+      "client-placeholder",
+    );
+    const save = Array.from(host.querySelectorAll("button")).find(
+      (item) => item.textContent === "Save",
+    );
+    await act(async () => save?.click());
+    expect(mocks.update).toHaveBeenCalledTimes(1);
+    expect(mocks.update.mock.calls[0]?.[0].config.oauthClient).toBeUndefined();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("reopens with cached servers and refreshes them in the background", async () => {
   mocks.list.mockReset().mockResolvedValue([server("cached")]);
   const host = document.createElement("div");

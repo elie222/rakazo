@@ -1269,6 +1269,7 @@ function conflictsWithBinding(stored: PreRegisteredClient | undefined, flow: OAu
 export type McpOAuthSummary = {
   status: "none" | "connected" | "reconnect";
   clientId: string | null;
+  authorizationServer: string | null;
   /** Whether the stored material holds a credential; a lone generation marker holds none. */
   credential: boolean;
   hasBearerToken: boolean;
@@ -1292,6 +1293,7 @@ function summarize(material: OAuthMaterial): McpOAuthSummary {
   return {
     status,
     clientId: material.oauthClient?.client_id ?? null,
+    authorizationServer: material.oauthClient?.authorization_server ?? null,
     credential: hasCredential(material),
     hasBearerToken: Boolean(material.secret),
   };

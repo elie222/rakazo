@@ -105,6 +105,7 @@ export function mcpServerDto(
         ? "none"
         : oauth.status,
     oauthClientId: oauth.clientId,
+    oauthAuthorizationServer: oauth.authorizationServer,
     enabled: row.enabled,
     verbatimResults: row.verbatimResults ?? false,
     revision: row.revision,
