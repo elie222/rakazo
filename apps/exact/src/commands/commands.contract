@@ -30,6 +30,8 @@ component Commands
     scheme: string
     desktop: bool
     mac: bool
+    // A field the person is typing in, where Mod+Shift and an arrow selects text.
+    typing: bool
     pagesRevision: number
     pick: action
     openNew: action
@@ -45,7 +47,8 @@ component Commands
   state open = false
   state listing = false
   state query = ""
-  state cursor = 0
+  // The highlighted row, by key, so rows arriving above it leave it highlighted.
+  state cursorKey = ""
   state openedAt = 0
   derive needle = query.trim().toLowerCase()
   // The server is asked for pages once typing pauses, as the list's search asks.
@@ -69,11 +72,12 @@ component Commands
   derive chatsFrom = pagesFirst ? pageRows.length : 0
   derive firstPage = rows.map(r => r.kind).indexOf("page")
   derive firstSpace = rows.map(r => r.kind).indexOf("space")
+  derive cursor = max(rows.map(r => r.key).indexOf(cursorKey), 0)
 
   action openMenu
     query = ""
     asked = ""
-    cursor = 0
+    cursorKey = ""
     openedAt = time.epochAtZero + performanceNow()
     open = true
     showModal("command-menu")
@@ -83,9 +87,13 @@ component Commands
     close("command-menu")
   action search(v: string)
     query = v
-    cursor = 0
+    cursorKey = ""
   action move(i: number)
-    cursor = i
+    match rows.at(i)
+      case some(r)
+        cursorKey = r.key
+      case none
+        cursorKey = ""
     scrollIntoView(`command-row-${i}`, block="nearest")
   action menuKey(k: string, e: KeyboardEvent)
     if not e.isComposing and rows.length > 0
@@ -104,7 +112,7 @@ component Commands
         close("command-menu")
         run(r.kind, r.id)
       case none
-        cursor = 0
+        cursorKey = ""
   action run(kind: string, id: string)
     if kind == "chat"
       pick(id)
@@ -124,10 +132,8 @@ component Commands
       openTemplates()
     else if id == "keyboard-shortcuts"
       showShortcuts()
-    else if id == "skills"
-      openSettings("/settings/skills")
-    else if id.startsWith("settings-")
-      openSettings(`/settings/${id.slice(9)}`)
+    else if settingsHref(id) != ""
+      openSettings(settingsHref(id))
     else if id.startsWith("appearance-")
       chooseScheme(id.slice(11))
   action showShortcuts
@@ -148,7 +154,6 @@ component Commands
       case some(c)
         pick(c.id)
       case none
-        cursor = 0
 
   view
     column position="absolute" top=0 left=0 width=1 height=1 overflow="hidden" opacity=0 pointer-events="none"
@@ -161,10 +166,12 @@ component Commands
         testId="shortcut-apps"
       button width=1 height=1 tabindex=-1 press=openSearch aria-label="Search…" aria-keyshortcuts="Mod+Shift+F" -exact-menu="edit"
         testId="shortcut-search"
-      button width=1 height=1 tabindex=-1 press=step(1) aria-label="Next Chat" aria-keyshortcuts=(desktop ? "Control+Tab" : "Mod+Shift+ArrowDown")
-        -exact-menu="go" testId="shortcut-next"
-      button width=1 height=1 tabindex=-1 press=step(-1) aria-label="Previous Chat"
-        aria-keyshortcuts=(desktop ? "Control+Shift+Tab" : "Mod+Shift+ArrowUp") -exact-menu="go" testId="shortcut-previous"
+      // A browser has no Control-Tab to give, so its chords skip the fields they would select text in.
+      if desktop or not typing
+        button width=1 height=1 tabindex=-1 press=step(1) aria-label="Next Chat" aria-keyshortcuts=(desktop ? "Control+Tab" : "Mod+Shift+ArrowDown")
+          -exact-menu="go" testId="shortcut-next"
+        button width=1 height=1 tabindex=-1 press=step(-1) aria-label="Previous Chat"
+          aria-keyshortcuts=(desktop ? "Control+Shift+Tab" : "Mod+Shift+ArrowUp") -exact-menu="go" testId="shortcut-previous"
       button width=1 height=1 tabindex=-1 press=focusComposer aria-label="Focus Message" aria-keyshortcuts="Mod+I" -exact-menu="none"
         testId="shortcut-composer"
       button width=1 height=1 tabindex=-1 press=showShortcuts aria-label="Keyboard Shortcuts" aria-keyshortcuts="Mod+/" -exact-menu="help"
@@ -182,7 +189,7 @@ component Commands
           input id="command-search" type="text" value=query input=search key=menuKey placeholder="Search"
             aria-label="Search" autocapitalize="none" autocorrect="off" spellcheck=false min-height="control.xl"
             padding="0 16px" box-sizing="border-box" border="none" border-bottom="1px solid border" outline="none"
-            background-color="transparent" color="foreground" autofocus=true testId="command-search"
+            background-color="transparent" color="foreground" autofocus=true aria-activedescendant=`command-row-${cursor}` testId="command-search"
           scroll max-height="20rem"
             column padding=6
               if rows.length == 0
@@ -222,7 +229,7 @@ component Commands
               text "Done"
 
 // Where a settings row leads, "" for any other row.
-fn settingsHref(row: MenuItem): string = row.id == "skills" ? "/settings/skills" : row.id.startsWith("settings-") ? `/settings/${row.id.slice(9)}` : ""
+fn settingsHref(id: string): string = id == "skills" ? "/settings/skills" : id.startsWith("settings-") ? `/settings/${id.slice(9)}` : ""
 
 // One row of the menu. A settings row is a link, which on the Mac opens the Settings window.
 component CommandRow
@@ -236,8 +243,8 @@ component CommandRow
     choose: action
     dismiss: action
   view
-    if settingsHref(row) != ""
-      link id=`command-row-${index}` href=settingsHref(row) target=(mac ? "settings" : "_self") press=dismiss
+    if settingsHref(row.id) != ""
+      link id=`command-row-${index}` href=settingsHref(row.id) target=(mac ? "settings" : "_self") press=dismiss
         display="flex" align-items="center" justify-content="flex-start" gap=12 min-height="row.default"
         padding="6px 10px" box-sizing="border-box" border-radius="radius.inset" text-decoration="none"
         background-color=(active ? "secondary" : "transparent") color="foreground" testId=`command-${row.key}`

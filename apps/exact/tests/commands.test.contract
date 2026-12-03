@@ -82,6 +82,20 @@ test "the next and previous chat shortcuts go round the list" on web
   clock data
   expect text "thread-title" == "Standup"
 
+test "the browser's chat-switch chords leave the composer's text selection alone" on web
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" key "Meta+Shift+ArrowDown"
+  clock data
+  type "home" key "Meta+i"
+  expect focused "composer"
+  type "composer" key "Meta+Shift+ArrowDown"
+  clock data
+  expect text "thread-title" == "Research"
+
 test "the shortcuts list opens from its chord and from the command menu" on web, macos
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
