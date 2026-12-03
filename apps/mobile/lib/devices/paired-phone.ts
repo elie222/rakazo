@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import type { DevicePhone } from "@rakazo/contracts";
-import { APP_USAGE_TODAY, USER_DEVICE_PAIR_PATH } from "@rakazo/contracts";
+import { APP_USAGE_TODAY, PAIRING_KEY_TAKEN, USER_DEVICE_PAIR_PATH } from "@rakazo/contracts";
 import { newClientId } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import * as SecureStore from "expo-secure-store";
@@ -119,7 +119,7 @@ function phoneName() {
   return (typeof model === "string" && model.trim() ? model.trim() : "Phone").slice(0, 128);
 }
 
-async function pairThisPhone(): Promise<PhoneCredential> {
+async function pairThisPhone(retried = false): Promise<PhoneCredential> {
   await load();
   const existing = credential();
   if (existing) return existing;
@@ -127,9 +127,12 @@ async function pairThisPhone(): Promise<PhoneCredential> {
   const pairingKey =
     stored?.apiBase === apiBase && !stored.token ? stored.pairingKey : newPairingKey();
   await store({ apiBase, pairingKey });
+  // A sign-out while this request is out clears the pairing, and its answer must not restore it.
+  const generation = writes;
   const { response, body } = await fetchAuthenticatedAccountJson<{
     deviceId?: unknown;
     token?: unknown;
+    code?: unknown;
   }>(
     USER_DEVICE_PAIR_PATH,
     {
@@ -142,6 +145,7 @@ async function pairThisPhone(): Promise<PhoneCredential> {
   if (!response.ok || typeof body.deviceId !== "string" || typeof body.token !== "string") {
     // The key may belong to another sign-in; the next attempt starts a new pairing.
     if (response.status === 401 || response.status === 409) await store(null);
+    if (body.code === PAIRING_KEY_TAKEN && !retried) return pairThisPhone(true);
     throw httpError(
       response.status === 409
         ? t`Remove a phone before adding another`
@@ -149,7 +153,7 @@ async function pairThisPhone(): Promise<PhoneCredential> {
       response,
     );
   }
-  if (currentApiBase() !== apiBase)
+  if (currentApiBase() !== apiBase || writes !== generation)
     throw new Error(t`The server changed while starting the request`);
   await store({ apiBase, pairingKey, deviceId: body.deviceId, token: body.token });
   return { deviceId: body.deviceId, token: body.token };
