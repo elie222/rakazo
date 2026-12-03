@@ -751,6 +751,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["botAvatars/requestSet"],
       ["botAvatars/requestOptions", { botId: "missing-bot" }],
       ["externalConversations/updatePolicy"],
+      ["externalConversations/asks", { externalConversationId: "missing-conversation" }],
+      ["externalConversations/answer"],
       ["agentSecrets/list"],
       ["agentSecrets/put"],
       ["agentSecrets/remove"],

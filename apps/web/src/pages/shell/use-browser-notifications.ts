@@ -32,7 +32,10 @@ type ChatAlertOptions = {
   rpc: Pick<RpcClient, "notifications">;
   activeBotId: RefObject<string | undefined>;
   activeGroupId: RefObject<string | undefined>;
-  openChat: (chat: Pick<ChatAlert, "botId" | "groupId">) => void;
+  openChat: (
+    chat: Pick<ChatAlert, "botId" | "groupId"> &
+      Partial<Pick<ChatAlert, "spaceId" | "externalConversationId">>,
+  ) => void;
   /** The signed-in person, whose own messages never notify them. */
   meId: string | undefined;
   notificationSounds?: boolean;

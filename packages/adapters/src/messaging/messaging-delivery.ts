@@ -15,7 +15,7 @@ import {
   RetryJobLaterError,
 } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import { pageWebAppUrl } from "@rakazo/contracts";
+import { externalConversationAsksPath, pageWebAppUrl } from "@rakazo/contracts";
 import {
   BOT_MESSAGE_MAX_HOPS,
   botMessageHopExhausted,
@@ -398,12 +398,13 @@ export class MessagingDelivery {
           }
         }
       } else if (run.externalMessage) {
-        // Team chat answers once, when the run ends; nothing of it goes to a linked 1:1 chat.
-        if (!options.progress && terminal) {
-          const lane = await this.recordTeamChatReply({
-            ...run,
-            externalMessage: run.externalMessage,
-          });
+        // Team chat answers once, when the run ends, and says what the run waits on in the app
+        // while it waits; nothing of it goes to a linked 1:1 chat.
+        if (!options.progress) {
+          const teamRun = { ...run, externalMessage: run.externalMessage };
+          const lane = terminal
+            ? await this.recordTeamChatReply(teamRun)
+            : await this.recordTeamChatAsks(teamRun);
           if (lane) lanes.push(lane);
         }
       } else if (run.trigger === "messaging") {
@@ -1309,6 +1310,51 @@ export class MessagingDelivery {
       return true;
     });
     return recorded ? lane : undefined;
+  }
+
+  /**
+   * The requests a waiting team-chat run needs its owner to answer, each posted once in the thread
+   * its message came from with where the owner answers it in the app.
+   */
+  private async recordTeamChatAsks(run: {
+    id: string;
+    spaceId: string;
+    externalMessage: {
+      id: string;
+      replyThreadId: string | null;
+      externalConversation: { id: string; conversationId: string };
+    };
+  }): Promise<OutboundLane | undefined> {
+    const message = run.externalMessage;
+    const conversation = message.externalConversation;
+    const threadId = resolveMessagingThreadId(conversation.conversationId, message.replyThreadId);
+    const appUrl =
+      this.deps.webOrigin &&
+      new URL(externalConversationAsksPath(conversation.id, run.spaceId), this.deps.webOrigin).href;
+    const waiting = await this.deps.prisma.message.findMany({
+      where: { runId: run.id, role: "bot" },
+      orderBy: { seq: "asc" },
+      select: { id: true, blocks: true },
+    });
+    const rows = waiting.flatMap((reply) => {
+      const asks = storedMessageBlocks(reply).filter((block) => block.kind === "ask");
+      const body = extractText(asks, new Set(), { asks: true, appUrl });
+      return body
+        ? [
+            {
+              idempotencyKey: `external-message:${message.id}:ask:${reply.id}`,
+              kind: "team",
+              threadId,
+              body,
+              sourceMessageId: reply.id,
+            },
+          ]
+        : [];
+    });
+    if (rows.length === 0) return undefined;
+    const lane = { identityId: null, threadId };
+    await this.deps.prisma.$transaction((tx) => this.recordIn(tx, lane, rows));
+    return lane;
   }
 
   /**

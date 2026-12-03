@@ -101,6 +101,29 @@ export async function loadMessagePage(
   }
 }
 
+/** The thread's messages with a card a waiting run still needs answered, oldest first. */
+export async function loadWaitingAskMessages(
+  prisma: PrismaClient,
+  threadId: string,
+): Promise<ThreadMessage[]> {
+  const runs = await prisma.run.findMany({
+    where: { threadId, status: "waiting_input" },
+    select: { id: true },
+  });
+  if (runs.length === 0) return [];
+  const rows = await prisma.message.findMany({
+    where: { threadId, role: "bot", runId: { in: runs.map((run) => run.id) } },
+    orderBy: { seq: "asc" },
+    include: { replyTo: { select: replySelection } },
+  });
+  return toThreadMessages(
+    prisma,
+    rows.filter((row) =>
+      storedMessageBlocks(row).some((block) => block.kind === "ask" && block.status !== "answered"),
+    ),
+  );
+}
+
 export async function loadAllMessages(
   prisma: PrismaClient,
   threadId: string,

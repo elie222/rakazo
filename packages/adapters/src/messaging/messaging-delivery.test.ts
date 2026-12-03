@@ -166,7 +166,7 @@ function createWorld() {
       kind: string;
       status: string;
       replyThreadId: string | null;
-      externalConversation: { provider?: string; conversationId: string };
+      externalConversation: { id?: string; provider?: string; conversationId: string };
     }>,
     channels: [{ id: "ch-1", provider: "sendblue", threadId: "sendblue:grp-1", name: "Family" }],
     channelMembers: [
@@ -1998,9 +1998,41 @@ describe("deliverRun for team chat", () => {
       kind: input.kind ?? "direct",
       status: input.messageStatus ?? "running",
       replyThreadId: "1700.1",
-      externalConversation: { provider: "slack", conversationId: "slack:C1" },
+      externalConversation: { id: "conv-1", provider: "slack", conversationId: "slack:C1" },
     });
   }
+
+  it("posts a waiting approval once with where its owner answers it, keeping its detail in the app", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    teamChatRun(t.world, {
+      status: "waiting_input",
+      replies: [
+        {
+          id: "ask-1",
+          blocks: [
+            {
+              kind: "ask",
+              text: "Run this command?",
+              detail: "rm -rf ~/projects/old",
+              approvalEffectId: "effect-1",
+              status: "pending",
+            },
+          ],
+        },
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+    await t.delivery.deliverRun("run-1");
+
+    expect(requests(t)).toEqual([
+      {
+        threadId: teamThread,
+        body: "Run this command?\nAnswer in the app: https://app.example.test/app/c/conv-1?space=ws-1",
+        idempotencyKey: "external-message:em-1:ask:ask-1",
+      },
+    ]);
+    expect(t.world.externalMessages[0]!.status).toBe("running");
+  });
 
   it("answers once, in the thread the message came from, and never in the bot's 1:1 chat", async () => {
     const t = setup();
