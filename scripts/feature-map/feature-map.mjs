@@ -277,9 +277,8 @@ export const areas = [
         name: "Pick the model for a chat",
         web: ["pages/shell/composer/composer-model-picker.tsx"],
         mobile: ["chat-model"],
-        exact: ["src/thread/thread.contract"],
-        status: "partial",
-        gap: "Shown once the model picker in chat is turned on, which only another client can do.",
+        exact: ["src/thread/thread.contract", "pane:general"],
+        status: "done",
       },
       {
         id: "clear-export",
@@ -696,8 +695,9 @@ export const areas = [
         web: ["settings:usage"],
         mobile: ["(settings)/account"],
         mobileGap: "Shown on the account screen.",
-        exact: [],
-        status: "missing",
+        exact: ["pane:usage"],
+        status: "partial",
+        gap: "Totals, filters and breakdowns are in Usage. Exact shows history as a list and still needs model subscription allowances.",
       },
       {
         id: "billing",
