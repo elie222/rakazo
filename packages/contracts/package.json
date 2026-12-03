@@ -80,6 +80,21 @@
       "types": "./src/clients/content-security-policy.ts",
       "development": "./src/clients/content-security-policy.ts",
       "default": "./src/clients/content-security-policy.ts"
+    },
+    "./bot-secrets": {
+      "types": "./src/bots/bot-secrets.ts",
+      "development": "./src/bots/bot-secrets.ts",
+      "default": "./src/bots/bot-secrets.ts"
+    },
+    "./vault-items": {
+      "types": "./src/integrations/vault-items.ts",
+      "development": "./src/integrations/vault-items.ts",
+      "default": "./src/integrations/vault-items.ts"
+    },
+    "./vault-import": {
+      "types": "./src/integrations/vault-import.ts",
+      "development": "./src/integrations/vault-import.ts",
+      "default": "./src/integrations/vault-import.ts"
     }
   },
   "scripts": {

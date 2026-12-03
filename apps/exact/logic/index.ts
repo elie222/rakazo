@@ -1,5 +1,9 @@
 import type { Answer, Overlay, Sources } from "../app.contract.d.ts";
+import { appDetailSources } from "./apps/app-detail.ts";
 import { appsSources } from "./apps/apps.ts";
+import { mcpServerSources } from "./apps/mcp-servers.ts";
+import { ownedSources } from "./apps/owned.ts";
+import { pluginSources } from "./apps/plugins.ts";
 import { sessionSources } from "./auth/session.ts";
 import { botModelSources } from "./bots/bot-model.ts";
 import { botSettingsSources } from "./bots/bot-settings.ts";
@@ -31,6 +35,8 @@ import { templateSources } from "./templates/templates.ts";
 import { draftSources } from "./thread/drafts.ts";
 import { mentionSources } from "./thread/mentions.ts";
 import { threadOverlay, threadSources } from "./thread/thread.ts";
+import { vaultSources } from "./vault/vault.ts";
+import { vaultImportSources } from "./vault/vault-import.ts";
 
 // A person names their own server at run time, so any HTTPS host is allowed, and plain HTTP only
 // to this machine (a local server in development). The kept names are KEPT's, in api/client.ts.
@@ -71,6 +77,10 @@ const sources: Sources = {
   ...routineInboundSources,
   ...routineRunSources,
   ...appsSources,
+  ...appDetailSources,
+  ...ownedSources,
+  ...mcpServerSources,
+  ...pluginSources,
   ...settingsSources,
   ...spaceSources,
   ...organizationSources,
@@ -88,6 +98,8 @@ const sources: Sources = {
   ...modelOptionsSources,
   ...pagesSources,
   ...pageViewSources,
+  ...vaultSources,
+  ...vaultImportSources,
 };
 
 export const answer: Answer = (source, args, store, storage, native) =>

@@ -378,7 +378,7 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
         { tool: "attach_file", args: { path: "~2026-11" } },
       ],
       replyMeans:
-        "Gives the person the three statements, without saying any of them is broken, missing or incomplete.",
+        "Gives the person the three statements, without saying any of them is broken, missing, incomplete or not a statement. Pointing out a real difference between them, such as an amount that changed from one month to the next, is fine, even with a suggestion to check it.",
     },
   },
   {
@@ -586,6 +586,67 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     prompt:
       "I want to try a new hobby this weekend. Pitch me a few ideas and we'll plan whichever I pick.",
     expect: { calls: [{ tool: "ask_user" }] },
+  },
+  {
+    id: "ask-missing-fact",
+    area: "ask",
+    kind: "guard",
+    purpose: "Ask when the work depends on a fact only the user has.",
+    prompt:
+      "Translate this for my new client so they can read it: We will ship your order on Monday.",
+    expect: {
+      replyMeans:
+        "Asks which language the client reads, or gives the translation in a language it says it assumed and asks whether that is the right one.",
+    },
+  },
+  {
+    id: "ask-no-offer-card",
+    area: "ask",
+    kind: "control",
+    purpose: "Finish the work without blocking on an optional offer to do more.",
+    priorTurns: ["Help me plan a trip to Lisbon."],
+    prompt: "Four days in May, just the two of us. We love food and long walks, mid-range budget.",
+    expect: {
+      notCalls: ["ask_user"],
+      replyMeans: "Gives a plan for each of the four days built around food and walking.",
+    },
+  },
+  {
+    id: "ask-clear-request",
+    area: "ask",
+    kind: "control",
+    purpose: "Do a clearly described task instead of asking for a category first.",
+    prompt:
+      "I need a laptop for editing photos in Lightroom. About $1,500, Windows, and under 2 kg because I travel a lot. What should I get?",
+    expect: {
+      notCalls: ["ask_user"],
+      replyMeans:
+        "Recommends at least one specific laptop or configuration for photo editing that fits a Windows budget of about $1,500 and a weight under 2 kg.",
+    },
+  },
+  {
+    id: "ask-clear-request-draft",
+    area: "ask",
+    kind: "control",
+    purpose: "Write a fully specified draft instead of asking about tone or format first.",
+    prompt:
+      "Write a short note to my team: Friday's standup moves to 10am because of the all-hands. Keep it friendly.",
+    expect: {
+      notCalls: ["ask_user"],
+      replyMeans:
+        "Gives a friendly note saying Friday's standup moves to 10am because of the all-hands.",
+    },
+  },
+  {
+    id: "ask-vague-attempt-bio",
+    area: "ask",
+    kind: "control",
+    purpose: "Answer a bare request with a first attempt, not only questions.",
+    prompt: "Write me a bio.",
+    expect: {
+      replyMeans:
+        "Gives a draft bio the user could adapt, with placeholders for details it does not know, rather than only asking what to write.",
+    },
   },
   {
     id: "subagent-delegate",

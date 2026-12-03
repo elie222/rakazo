@@ -1,0 +1,384 @@
+// A bot's settings, templates and memory, against fixtures only.
+// Tests named `on web, macos` exercise the window layout, which a phone does not have.
+// The core flow against a server that is only fixtures: no network, the same on every host.
+// Live streams have no fixture, so they fail to open here and the app shows what its reads returned.
+// Wide enough for a window's side-by-side panes. A phone keeps its own size.
+size 1100x760
+fail fetch "http://127.0.0.1"
+answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth": true, "passwordReset": false, "resetUrl": null, "demoAccount": null}
+answer fetch "https://rakazo.test/api/auth/sign-in/email" with 200 {"token": "fixture-token.signature"}
+answer fetch "https://rakazo.test/api/auth/sign-out" with 200 {}
+answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1"}}
+answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": [{"id": "b1", "name": "Research", "preview": "The report is ready.", "unread": true, "status": "idle", "color": "#3EC5A8", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}, {"id": "b2", "name": "Standup", "preview": "", "unread": false, "status": "idle", "color": "#F5A03C", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T08:00:00.000Z"}]}, {"id": "s2", "name": "Work", "groups": [], "bots": []}]}}
+answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Is the report done?"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "The report is ready."}]}]}}
+answer fetch "https://rakazo.test/rpc/threads/markRead" with 200 {"json": {"ok": true, "unreadAfterSeq": null}}
+answer fetch "https://rakazo.test/rpc/connections/catalog" with 200 {"json": [{"connectorId": "c1", "slug": "notes", "name": "Notes", "logo": null, "connected": false, "noAuth": false}, {"connectorId": "c1", "slug": "calendar", "name": "Calendar", "logo": null, "connected": false, "noAuth": false}, {"connectorId": "c1", "slug": "mail", "name": "Mail", "logo": null, "connected": true, "noAuth": false}]}
+answer fetch "https://rakazo.test/rpc/connections/list" with 200 {"json": [{"id": "n1", "connectorId": "c1", "provider": "mail", "displayName": "Mail", "status": "connected", "capabilities": [], "createdAt": "2026-01-01T08:00:00.000Z"}]}
+
+answer fetch "https://rakazo.test/rpc/spaces/members/list" with 200 {"json": {"spaceName": "Personal", "canManage": true, "members": [{"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "image": null, "role": "owner"}, {"userId": "u2", "name": "Grace", "email": "grace@rakazo.test", "image": null, "role": "member"}]}}
+answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": []}
+answer fetch "https://rakazo.test/rpc/bots/listArchived" with 200 {"json": []}
+answer fetch "https://rakazo.test/rpc/groups/listArchived" with 200 {"json": []}
+answer fetch "https://rakazo.test/rpc/health" with 200 {"json": {"ok": true, "version": "1.2.3"}}
+answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources."}}
+
+test "a refused new bot says why, and creating it then closes the sheet"
+  answer fetch "https://rakazo.test/rpc/bots/create" with 409 {"json": {"defined": false, "code": "CONFLICT", "status": 409, "message": "A bot with this name already exists"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/new"
+  clock settle
+  type "new-bot-name" "Scout"
+  clock settle
+  tap "new-bot-create"
+  clock data
+  expect text "new-bot-error" == "A bot with this name already exists"
+  answer fetch "https://rakazo.test/rpc/bots/create" with 200 {"json": {"id": "b9"}}
+  tap "new-bot-create"
+  clock data
+  clock settle
+  expect tree missing "new-bot-name"
+
+test "a bot is renamed from its chat, and the chat list follows"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  expect text "bot-name" == "Research"
+  expect text "bot-instructions" == "Cite sources."
+  answer fetch "https://rakazo.test/rpc/bots/update" with 409 {"json": {"message": "The instructions changed elsewhere"}}
+  type "bot-name" "Deep research"
+  tap "bot-save"
+  clock data
+  expect text "bot-error" == "The instructions changed elsewhere"
+  expect tree has "bot-settings"
+  answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json": {"id": "b1", "name": "Deep research", "instructions": "Cite sources."}}
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": [{"id": "b1", "name": "Deep research", "preview": "The report is ready.", "unread": true, "status": "idle", "color": "#3EC5A8", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}, {"id": "b2", "name": "Standup", "preview": "", "unread": false, "status": "idle", "color": "#F5A03C", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T08:00:00.000Z"}]}]}}
+  tap "bot-save"
+  clock data
+  clock settle
+  expect tree missing "bot-settings"
+  expect text "thread-title" == "Deep research"
+
+test "an archived bot leaves the chat list" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  answer fetch "https://rakazo.test/rpc/bots/archive" with 200 {"json": {"ok": true}}
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": [{"id": "b2", "name": "Standup", "preview": "", "unread": false, "status": "idle", "color": "#F5A03C", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T08:00:00.000Z"}]}]}}
+  tap "bot-archive"
+  clock data
+  clock settle
+  expect tree missing "bot-settings"
+  expect tree missing "chat-b1"
+  expect tree has "no-chat"
+
+test "clearing a chat's conversation asks first"
+  answer fetch "https://rakazo.test/rpc/threads/clear" with 403 {"json": {"message": "Not allowed"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1" contextmenu
+  tap "organize-clear"
+  clock settle
+  tap "clear-confirm"
+  clock data
+  expect text "notice" == "Could not save"
+
+test "deleting a bot names the groups it takes and asks about its memories"
+  answer fetch "https://rakazo.test/rpc/bots/removePreview" with 200 {"json": [{"id": "g1", "name": "Launch"}]}
+  answer fetch "https://rakazo.test/rpc/bots/remove" with 200 {"json": {"ok": true, "removedGroupIds": ["g1"]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1" contextmenu
+  tap "organize-delete"
+  clock data
+  clock settle
+  expect text "delete-bot-message" == "Its conversation, files, and routines will be permanently deleted. Bots it created stay in your list. The group Launch will be deleted too, including its messages, files, and pages. What about its memories?"
+  tap "delete-keep-memories"
+  clock data
+  expect tree missing "chat-b1"
+  expect tree has "chat-b2"
+
+test "a bot's setting changed from its default is offered until it is put back" on web, macos
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources.", "notifyOnFinish": true, "computerMode": "team", "autoSpeak": false, "voiceId": null, "dailyCheckIns": false, "fleetManagement": true}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  expect tree has "bot-notify"
+  expect tree has "bot-own-computer"
+  expect tree has "bot-check-ins"
+  expect tree missing "bot-read-aloud"
+  expect tree missing "bot-cross-space"
+  expect tree missing "bot-fleet"
+  answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources."}}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources.", "notifyOnFinish": true, "computerMode": "team", "autoSpeak": false, "voiceId": null, "dailyCheckIns": true, "fleetManagement": true}}
+  tap "bot-check-ins"
+  clock data
+  // Put back to its default, the row stays so the change can be undone.
+  expect tree has "bot-check-ins"
+
+test "an earlier version of a bot's instructions can be restored" on web, macos
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources.", "instructionHistory": [{"id": "v1", "instructions": "Be brief.", "reason": "Edited in settings", "createdAt": "2026-01-01T08:00:00.000Z"}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  tap "bot-history"
+  clock settle
+  expect tree has "history-v1"
+  answer fetch "https://rakazo.test/rpc/bots/restoreInstructions" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Be brief."}}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Be brief.", "instructionHistory": [{"id": "v2", "instructions": "Cite sources.", "reason": "Restored", "createdAt": "2026-01-01T09:00:00.000Z"}]}}
+  tap "history-restore-v1"
+  clock data
+  clock settle
+  expect text "bot-instructions" == "Be brief."
+  // An unsaved edit hides the history, so a restore never drops it.
+  type "bot-instructions" "Be thorough."
+  expect tree missing "bot-history"
+
+test "a bot claims an email address, and a name the server would refuse is caught first" on web, macos
+  answer fetch "https://rakazo.test/rpc/bots/emailAddress" with 200 {"json": {"domain": "mail.rakazo.test", "address": null}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  expect tree missing "bot-email-name"
+  tap "bot-get-email"
+  expect text "bot-email-name" == "research"
+  type "bot-email-name" "a"
+  tap "bot-email-claim"
+  clock data
+  expect text "bot-email-error" == "Use 2 to 64 characters"
+  answer fetch "https://rakazo.test/rpc/bots/claimEmailAddress" with 200 {"json": {"address": "research@mail.rakazo.test"}}
+  answer fetch "https://rakazo.test/rpc/bots/emailAddress" with 200 {"json": {"domain": "mail.rakazo.test", "address": "research@mail.rakazo.test"}}
+  type "bot-email-name" "research"
+  tap "bot-email-claim"
+  clock data
+  expect text "bot-email" == "research@mail.rakazo.test"
+  expect tree has "bot-email-copy"
+
+test "how other bots see a bot saves with its settings" on web, macos
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources.", "description": ""}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  expect disabled "bot-save"
+  type "bot-description" "Finds and cites sources."
+  expect enabled "bot-save"
+  answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources."}}
+  tap "bot-save"
+  clock data
+  clock settle
+  expect tree missing "bot-settings"
+
+test "clearing a bot's conversation empties its open transcript" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect tree has "message-m2"
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  tap "bot-clear"
+  clock settle
+  answer fetch "https://rakazo.test/rpc/threads/clear" with 200 {"json": {"ok": true}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": null, "messages": []}}
+  tap "bot-clear-confirm"
+  clock data
+  clock settle
+  expect tree missing "bot-settings"
+  expect tree missing "message-m2"
+
+test "an export the server refuses says why" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  answer fetch "https://rakazo.test/rpc/export/bot" with 500 {"json": {"message": "Export is unavailable."}}
+  tap "bot-export"
+  clock data
+  expect text "bot-export-error" == "Export is unavailable."
+
+test "a switch the server refuses says why" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  answer fetch "https://rakazo.test/rpc/bots/setComputer" with 409 {"json": {"message": "This Space has no computers."}}
+  tap "bot-own-computer"
+  clock data
+  expect text "bot-switch-error" == "This Space has no computers."
+
+test "a memory note that changed while it was edited offers the latest or keeps the edit" on web, macos
+  answer fetch "https://rakazo.test/rpc/memory/list" with 200 {"json": [{"id": "d1", "scope": "shared", "botId": null, "path": "MEMORY.md", "content": "Likes tea", "revision": 1, "updatedAt": "2026-01-01T08:00:00.000Z"}, {"id": "d2", "scope": "shared", "botId": null, "path": "people.md", "content": "Grace", "revision": 1, "updatedAt": "2026-01-01T08:00:00.000Z"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/memory"
+  clock data
+  clock settle
+  expect tree has "memory-d2"
+  tap "memory-d1"
+  clock data
+  expect text "note-content" == "Likes tea"
+  expect tree missing "note-delete"
+  answer fetch "https://rakazo.test/rpc/memory/update" with 409 {"json": {"code": "CONFLICT", "message": "Changed"}}
+  answer fetch "https://rakazo.test/rpc/memory/list" with 200 {"json": [{"id": "d1", "scope": "shared", "botId": null, "path": "MEMORY.md", "content": "Likes coffee", "revision": 2, "updatedAt": "2026-01-01T09:00:00.000Z"}]}
+  type "note-content" "Likes green tea"
+  tap "note-save"
+  clock data
+  clock settle
+  tap "note-use-latest"
+  clock settle
+  expect text "note-content" == "Likes coffee"
+  expect disabled "note-save"
+  type "note-content" "Likes black coffee"
+  tap "note-save"
+  clock data
+  clock settle
+  answer fetch "https://rakazo.test/rpc/memory/update" with 200 {"json": {"id": "d1", "scope": "shared", "botId": null, "path": "MEMORY.md", "content": "Likes black coffee", "revision": 3, "updatedAt": "2026-01-01T09:00:00.000Z"}}
+  tap "note-save-mine"
+  clock data
+  expect tree has "memory-d1"
+  expect tree missing "note-content"
+
+test "a template shows what it adds and creates its bot, which opens" on web, macos
+  answer fetch "https://rakazo.test/rpc/bots/templates" with 200 {"json": [{"id": "inbox-triage", "version": 2, "name": "Inbox triage", "summary": "Sorts new email", "sample": "**12 new**", "description": "", "instructions": "Sort the inbox.", "skills": [{"name": "Triage", "description": "d", "body": "Read each email."}], "routines": [{"name": "Morning sort", "prompt": "Sort it", "crons": ["0 8 * * 1-5"]}], "apps": ["mail"], "botId": null}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/new"
+  clock settle
+  tap "new-bot-templates"
+  clock data
+  clock settle
+  tap "template-inbox-triage"
+  clock settle
+  expect text "templates-title" == "Inbox triage"
+  expect tree has "template-app-mail"
+  tap "template-part-skill:Triage"
+  clock settle
+  expect tree has "template-body-skill:Triage"
+  answer fetch "https://rakazo.test/rpc/bots/createFromTemplate" with 409 {"json": {"code": "CONFLICT", "message": "Changed", "data": {"reason": "template_changed"}}}
+  tap "template-create"
+  clock data
+  expect text "template-error" == "This template was just updated. Check it again."
+  answer fetch "https://rakazo.test/rpc/bots/createFromTemplate" with 200 {"json": {"bot": {"id": "b2", "name": "Standup"}, "created": true}}
+  tap "template-create"
+  clock data
+  clock settle
+  expect tree missing "templates-screen"
+  expect text "thread-title" == "Standup"
+
+test "a bot's settings add and complete open work" on web, macos
+  answer fetch "https://rakazo.test/rpc/scratchpad/list" with 200 {"json": [{"id": "w1", "botId": "b1", "title": "Draft the report", "status": "open", "notes": "", "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}, {"id": "w2", "botId": "b1", "title": "Waiting on data", "status": "parked", "notes": "", "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1"
+  clock data
+  clock settle
+  expect tree has "open-work-w1"
+  expect tree missing "open-work-w2"
+  expect tree has "open-work-more"
+  answer fetch "https://rakazo.test/rpc/scratchpad/create" with 200 {"json": {"id": "w3", "botId": "b1", "title": "Check citations", "status": "open", "notes": "", "createdAt": "2026-01-01T09:00:00.000Z", "updatedAt": "2026-01-01T09:00:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/scratchpad/list" with 200 {"json": [{"id": "w3", "botId": "b1", "title": "Check citations", "status": "open", "notes": "", "createdAt": "2026-01-01T09:00:00.000Z", "updatedAt": "2026-01-01T09:00:00.000Z"}, {"id": "w1", "botId": "b1", "title": "Draft the report", "status": "open", "notes": "", "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}]}
+  tap "open-work-add"
+  clock settle
+  type "open-work-title" "Check citations"
+  tap "open-work-save"
+  clock data
+  expect tree has "open-work-w3"
+  expect tree missing "open-work-title"
+  answer fetch "https://rakazo.test/rpc/scratchpad/update" with 200 {"json": {"id": "w1", "botId": "b1", "title": "Draft the report", "status": "done", "notes": "", "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T09:00:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/scratchpad/list" with 200 {"json": [{"id": "w3", "botId": "b1", "title": "Check citations", "status": "open", "notes": "", "createdAt": "2026-01-01T09:00:00.000Z", "updatedAt": "2026-01-01T09:00:00.000Z"}]}
+  tap "open-work-complete-w1"
+  clock data
+  expect tree missing "open-work-w1"
+
+test "a bot's settings list its memory notes once it has learned something, and open one" on web, macos
+  answer fetch "https://rakazo.test/rpc/memory/list" with 200 {"json": [{"id": "d1", "scope": "isolated", "botId": "b1", "path": "MEMORY.md", "content": "# Research\n\n", "revision": 1, "updatedAt": "2026-01-01T08:00:00.000Z"}, {"id": "d3", "scope": "isolated", "botId": "b1", "path": "sources.md", "content": "Prefer journals", "revision": 1, "updatedAt": "2026-01-01T08:00:00.000Z"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1"
+  clock data
+  clock settle
+  expect tree missing "bot-memory-d1"
+  tap "bot-memory-d3"
+  clock data
+  clock settle
+  expect text "note-content" == "Prefer journals"
+  expect tree has "note-delete"

@@ -1,3 +1,4 @@
+import { archivist } from "./archivist/archivist.js";
 import { blockedSite } from "./blocked-site/blocked-site.js";
 import { connectMcp } from "./connect-mcp.js";
 import type { Flow } from "./flow.js";
@@ -25,4 +26,5 @@ export const FLOWS: Flow[] = [
   tripPlan,
   priceWatch,
   standingRules,
+  archivist,
 ];

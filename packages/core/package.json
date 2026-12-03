@@ -289,6 +289,11 @@
       "types": "./src/node/desktop-stack-identity.ts",
       "development": "./src/node/desktop-stack-identity.ts",
       "default": "./src/node/desktop-stack-identity.ts"
+    },
+    "./vault": {
+      "types": "./src/integrations/vault.ts",
+      "development": "./src/integrations/vault.ts",
+      "default": "./src/integrations/vault.ts"
     }
   },
   "scripts": {

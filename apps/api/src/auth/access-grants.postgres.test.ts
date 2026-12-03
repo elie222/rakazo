@@ -88,6 +88,17 @@ dbTests("access grants", () => {
     await expect(service.status(first)).resolves.toMatchObject({ balanceUsd: 10 });
   });
 
+  it("asks an unverified account to verify before it redeems a code", async () => {
+    const code = {
+      code: `VERIFY-${process.pid}-${Date.now()}`,
+      creditCents: 1000,
+      maxClaims: null,
+    };
+    await expect(
+      service.redeemCreditCode(await signUp("redeem-unverified", false), code),
+    ).rejects.toMatchObject({ code: "CREDIT_CODE_EMAIL_UNVERIFIED" });
+  });
+
   it("finishes a redemption that was saved but not applied", async () => {
     const code = { code: `RETRY-${process.pid}-${Date.now()}`, creditCents: 1000, maxClaims: 1 };
     const actor = await signUp("redeem-retry");

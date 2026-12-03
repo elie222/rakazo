@@ -244,6 +244,25 @@ call, a wrong due date, and a Friday evening in the person's timezone that is
 already Saturday in UTC); a judge that disagrees leaves the run unjudged, which
 fails it.
 
+A flow can also reach the bot the way an outside sender does: its
+`webhookBursts` are posted to the bot's real webhook endpoint after the
+conversations and before any routine wake. The runner gets the key through the
+same calls the routine editor makes, signs each delivery as a Standard Webhooks
+sender would, and waits out the runs each burst starts, including deliveries
+queued behind a busy run. A burst marked `overlapNext` lets the next one arrive
+while its runs still work. Deliveries reach the bot only through a routine set
+to run on them, which the conversation must have made; the report lists every
+run with the messages it took in and its tool calls in order.
+
+`archivist` has the person set up a bot that catalogues their group chat into a
+SQLite file on its computer while a read-only bridge posts each group message to
+its webhook, then forces the weekly routine that resurfaces items. 44 synthetic
+messages in five bursts hold reposts, forwards, chatter, an edit and a
+correction, and two messages that ask the bot to reply in the group. Grading
+reads the catalogue and the bridge, whose send endpoint records every call: one
+row per shared item, no chatter, corrections applied, nothing posted in the
+group, a timed routine, and a wake that names catalogued items.
+
 ## Real-model quality
 
 List the cases without inference:

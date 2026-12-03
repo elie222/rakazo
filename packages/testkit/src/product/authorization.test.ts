@@ -294,6 +294,13 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["spaces/list"],
       ["meetingCalendar/status", { botId: "missing-bot" }],
       ["meetingCalendar/upcoming", { botId: "missing-bot" }],
+      ["devices/phone", { deviceToken: "missing-device" }],
+      [
+        "devices/grant",
+        { deviceToken: "missing-device", action: "app_usage.today", granted: true },
+      ],
+      ["devices/claim", { deviceToken: "missing-device" }],
+      ["devices/result", { deviceToken: "missing-device", invocationId: "missing", result: {} }],
       ["meetingCalendar/begin", { botId: "missing-bot", client: "web" }],
       ["meetingCalendar/complete", { code: "fake-code", state: "fake-state" }],
       ["meetingCalendar/select", { botId: "missing-bot", eventId: "missing-event", scope: "once" }],

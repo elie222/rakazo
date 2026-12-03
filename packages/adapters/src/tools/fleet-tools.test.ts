@@ -37,6 +37,10 @@ type FakeBot = {
   section?: { name: string } | null;
   instructions?: string;
   instructionHistory?: Array<{ id: string }>;
+  notifyOnFinish?: boolean;
+  dailyCheckIns?: boolean;
+  autoSpeak?: boolean;
+  replyMode?: string;
 };
 type FakeGroup = {
   id: string;
@@ -1038,7 +1042,7 @@ describe("prepareFleetRequest keeps the card whole and honest", () => {
 });
 
 describe("listFleet", () => {
-  it("returns full requested instructions and version separately from a large roster", async () => {
+  it("returns a bot's settings, full instructions and version separately from a large roster", async () => {
     const instructions = "x".repeat(20_000);
     const { deps } = fakeFleet({
       bots: [
@@ -1046,6 +1050,11 @@ describe("listFleet", () => {
           id: "child",
           name: "Child",
           parentBotId: "bot-self",
+          description: "Finds papers.",
+          notifyOnFinish: false,
+          dailyCheckIns: true,
+          autoSpeak: false,
+          replyMode: "messages",
           instructions,
           instructionHistory: [{ id: "v2" }],
         },
@@ -1056,7 +1065,19 @@ describe("listFleet", () => {
       ],
     });
     expect(await listFleet(deps, run, { bot_id: "child" })).toEqual({
-      bot: { id: "child", name: "Child", instructionsVersion: "v2", instructions },
+      bot: {
+        id: "child",
+        name: "Child",
+        description: "Finds papers.",
+        model: "Default model (default)",
+        thinkingLevel: "default",
+        notifyOnFinish: false,
+        dailyCheckIns: true,
+        readAloud: false,
+        replyMode: "messages",
+        instructionsVersion: "v2",
+        instructions,
+      },
       bots: [],
       groups: [],
       sections: [],
@@ -1439,7 +1460,7 @@ describe("updateChildBot", () => {
     expect(await updateChild(writeDeps(prisma), run, { bot_id: "bot-child", name: "   " })).toEqual(
       {
         error:
-          "Provide at least one of name, description, notify_on_finish, color, or artifact_id.",
+          "Provide at least one of name, description, notify_on_finish, color, or artifact_id. To read its settings, call list_fleet with its bot_id.",
       },
     );
     expect(
