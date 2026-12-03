@@ -36,17 +36,13 @@ body {
   height: var(--h);
   background: var(--island);
   border-radius: 0 0 var(--bottom) var(--bottom);
-  transition-property: width, height, border-radius, filter;
+  transition-property: width, height, border-radius;
   transition-duration: 450ms;
   transition-timing-function: var(--island-ease, cubic-bezier(0.4, 0, 0.2, 1));
 }
 
 .island[hidden] {
   display: none;
-}
-
-.island[data-open="true"] {
-  filter: drop-shadow(0 12px 24px rgb(0 0 0 / 0.35));
 }
 
 .island::before,
