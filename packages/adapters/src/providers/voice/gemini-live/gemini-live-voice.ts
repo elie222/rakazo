@@ -202,7 +202,7 @@ export class GeminiLiveSession implements LiveVoiceSession {
         this.emit({
           kind: "audio",
           pcm: new Uint8Array(Buffer.from(inline.data, "base64")),
-          sampleRate: parsePcmContentType(inline.mimeType ?? inline.mime_type)?.sampleRate ?? 24000,
+          sampleRate: parsePcmContentType(inline.mimeType ?? inline.mime_type ?? "")?.sampleRate ?? 24000,
         });
       }
     }
