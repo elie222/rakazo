@@ -127,6 +127,7 @@ dbTests("plan choice funnel", () => {
       { name: "checkout_opened", plan: "credits", interval: "month", amountCents: 3000 },
       { name: "checkout_opened", ...terms },
       { name: "subscription_started", ...terms, billingCustomerId: customer, trial: true },
+      { name: "subscription_first_paid", ...terms, billingCustomerId: customer },
       {
         name: "trial_ended",
         ...terms,
@@ -136,7 +137,13 @@ dbTests("plan choice funnel", () => {
       },
     ]);
     // The analytics provider deduplicates lifecycle events that concurrent syncs both report.
-    expect(identities).toEqual([undefined, undefined, subscriptionId, subscriptionId]);
+    expect(identities).toEqual([
+      undefined,
+      undefined,
+      subscriptionId,
+      organizationId,
+      subscriptionId,
+    ]);
     expect(people).toEqual([
       [userId, { billingCustomerId: customer }],
       [userId, { billingCustomerId: customer }],
@@ -192,6 +199,7 @@ dbTests("plan choice funnel", () => {
     expect(events.slice(before).filter((event) => event.name !== "checkout_opened")).toEqual([
       { name: "subscription_started", ...terms, trial: true },
       { name: "trial_ended", ...terms, converted: false, outcome: "payment_failed" },
+      { name: "subscription_first_paid", ...terms },
       { name: "payment_recovered", ...terms },
     ]);
   });

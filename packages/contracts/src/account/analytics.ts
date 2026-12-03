@@ -225,6 +225,7 @@ export const AnalyticsEvent = z.discriminatedUnion("name", [
     .strict(),
   z.object({ name: z.literal("checkout_opened"), ...planTerms }).strict(),
   z.object({ name: z.literal("subscription_started"), ...billing, trial: z.boolean() }).strict(),
+  z.object({ name: z.literal("subscription_first_paid"), ...billing }).strict(),
   // Once per trial: converted only when its first charge was paid.
   z
     .object({

@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { createExperiments } from "./experiments.js";
+import { describe, expect, it, vi } from "vitest";
+import { addExperimentTags, createExperiments } from "./experiments.js";
 
 const catalog = { "fixture-test": ["control", "treatment"] } as const;
 
@@ -23,5 +23,22 @@ describe("experiments", () => {
     expect(experiments.tags("fixture-test", "org-1")).toEqual({
       "fixture-test": experiments.variant("fixture-test", "org-1"),
     });
+  });
+
+  it("uses the same assignment for signup and worker run events during the test", () => {
+    const capture = vi.fn();
+    const analytics = { capture, setPersonProperties: vi.fn(), flush: async () => {} };
+    const experiments = createExperiments("signup-survey-order");
+    const tagged = addExperimentTags(analytics, experiments);
+    const signup = { name: "account_created", surface: "web" } as const;
+    const completion = { name: "run_completed", trigger: "user" } as const;
+    const tags = experiments.tags("signup-survey-order", "user-1");
+    tagged?.capture("user-1", signup);
+    tagged?.capture("user-1", completion);
+    expect(capture.mock.calls).toEqual([
+      ["user-1", signup, undefined, tags],
+      ["user-1", completion, undefined, tags],
+    ]);
+    expect(addExperimentTags(analytics, createExperiments(undefined))).toBe(analytics);
   });
 });

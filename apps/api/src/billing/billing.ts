@@ -352,12 +352,19 @@ export function createBillingService(deps: {
     const same = live.subscriptionId === previous.subscriptionId;
     const started = subscriptionStarted(previous, live);
     const outcome = same ? trialOutcome(previous, live) : null;
+    const firstPaidAt = previous.paidAt ? null : live.paidAt;
     const terms = planTerms(live);
-    if (!analytics || !terms || !(started || outcome)) return;
+    if (!analytics || !terms || !(started || outcome || firstPaidAt)) return;
     const owner = await ownerUserId(previous.organizationId);
     if (!owner) return;
     const billing = { ...terms, billingCustomerId: previous.customerId };
     const id = live.subscriptionId;
+    if (firstPaidAt)
+      analytics.capture(
+        owner,
+        { name: "subscription_first_paid", ...billing },
+        { id: previous.organizationId, at: firstPaidAt },
+      );
     if (started)
       analytics.capture(
         owner,
