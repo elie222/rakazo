@@ -29,6 +29,8 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   SectionHeading: (await importOriginal<typeof UiWeb>()).SectionHeading,
   ToggleGroup: (await importOriginal<typeof UiWeb>()).ToggleGroup,
   ToggleGroupItem: (await importOriginal<typeof UiWeb>()).ToggleGroupItem,
+  Spinner: (await importOriginal<typeof UiWeb>()).Spinner,
+  cn: (await importOriginal<typeof UiWeb>()).cn,
 }));
 
 const breakdown = vi.hoisted(() => ({ fetch: vi.fn() }));
@@ -325,7 +327,7 @@ it("does not show the previous selection's numbers while the next one loads", as
     breakdown.fetch.mockImplementation(() => pending.promise);
     await panel.pick("Today");
     expect(panel.totals()).toEqual(["—", "—", "—"]);
-    expect(panel.container.textContent).toContain("Loading usage…");
+    expect(panel.container.querySelector('[aria-label="Loading usage…"]')).not.toBeNull();
     // The filters stay usable from the last result.
     expect(await panel.options("Bot")).toEqual(["All bots", "Alpha", "Old bot (deleted)"]);
     await act(async () => pending.resolve(usageFor({ range: "today" })));

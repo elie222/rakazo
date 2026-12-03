@@ -12,6 +12,7 @@ import {
   FieldLabel,
   OptionSelect,
   SectionHeading,
+  Spinner,
   ToggleGroup,
   ToggleGroupItem,
   Tooltip,
@@ -30,6 +31,8 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { RefObject } from "react";
 import { useEffect, useMemo, useState } from "react";
 import { useOwnSpaces } from "../../components/integrations/space-availability";
+import { Notice } from "../../components/Notice";
+import { SettingsCard } from "../../components/settings/SettingsRows";
 import { useSpaceQueries } from "../../lib/query/query";
 
 export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivElement | null> }) {
@@ -204,17 +207,17 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
           },
           { label: t`Cost`, value: cost(totals?.costUsd) },
         ].map((stat) => (
-          <div key={stat.label} className="rounded-xl border border-border px-4 py-3">
+          <SettingsCard key={stat.label} className="py-3">
             <dt className="text-body-sm text-muted-foreground">{stat.label}</dt>
             <dd className="mt-1 text-heading3 font-medium tabular-nums text-foreground">
               {stat.value}
             </dd>
-          </div>
+          </SettingsCard>
         ))}
       </dl>
 
       {overTime.length > 0 ? (
-        <div className="rounded-xl border border-border px-4 py-3">
+        <SettingsCard className="py-3">
           <SectionHeading variant="label" className="mb-3">
             <Trans>Usage over time</Trans>
           </SectionHeading>
@@ -262,11 +265,11 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
               </span>
             ))}
           </div>
-        </div>
+        </SettingsCard>
       ) : null}
 
       {models.length > 0 ? (
-        <div className="rounded-xl border border-border px-2">
+        <SettingsCard className="px-2 py-0">
           <Table className="text-body">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
@@ -322,15 +325,13 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
               })}
             </TableBody>
           </Table>
-        </div>
+        </SettingsCard>
       ) : isError ? (
-        <p className="text-body-sm text-muted-foreground">
+        <Notice tone="error">
           <Trans>Could not load usage.</Trans>
-        </p>
+        </Notice>
       ) : !fresh ? (
-        <p className="text-body-sm text-muted-foreground">
-          <Trans>Loading usage…</Trans>
-        </p>
+        <Spinner aria-label={t`Loading usage…`} />
       ) : (
         <p className="text-body-sm text-muted-foreground">
           <Trans>No usage for this selection.</Trans>
@@ -338,7 +339,7 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
       )}
 
       {routines.length > 0 ? (
-        <div className="rounded-xl border border-border px-2">
+        <SettingsCard className="px-2 py-0">
           <Table className="text-body">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
@@ -376,7 +377,7 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
               ))}
             </TableBody>
           </Table>
-        </div>
+        </SettingsCard>
       ) : null}
     </div>
   );
