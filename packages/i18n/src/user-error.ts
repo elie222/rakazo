@@ -64,6 +64,7 @@ export function authErrorText(body: unknown, fallback: string): string {
   if (code === "REGISTRATION_CLOSED") return t`Registration is closed`;
   if (code === "EMAIL_NOT_ALLOWED") return t`Email is not allowed to register`;
   if (code === "EMAIL_NOT_AVAILABLE") return t`Email is not available`;
+  if (code === "INVALID_EMAIL") return credentialIssueText("email");
   if (code === "EMAIL_VERIFICATION_REQUIRED" || code === "unable_to_link_account")
     return t`Email verification required`;
   if (code === "REAUTHENTICATION_REQUIRED") return t`Sign in again`;

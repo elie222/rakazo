@@ -83,7 +83,12 @@ export function mountFirstAccount(
       return c.body(null, 400);
     }
     const parsed = firstAccountInput.safeParse(body);
-    if (!parsed.success) return c.body(null, 400);
+    if (!parsed.success) {
+      const { token, email } = z.flattenError(parsed.error).fieldErrors;
+      if (token) return c.body(null, 403);
+      if (email) return c.json({ code: "INVALID_EMAIL" }, 400);
+      return c.body(null, 400);
+    }
 
     return runAsSystem("create the first self-hosted account", async () => {
       const { token, email, password } = parsed.data;

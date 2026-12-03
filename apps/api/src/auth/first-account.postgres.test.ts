@@ -92,6 +92,11 @@ describe.skipIf(!databaseUrl)("first-account setup", () => {
     expect((await claim("A".repeat(43))).status).toBe(403);
   });
 
+  it("refuses a truncated setup token as an invalid link", async () => {
+    const token = await issueToken();
+    expect((await claim(token.slice(0, -1))).status).toBe(403);
+  });
+
   it("expires setup links after fifteen minutes", async () => {
     const token = await issueToken(Date.now() - 15 * 60 * 1000);
     expect((await claim(token)).status).toBe(403);
@@ -137,6 +142,14 @@ describe.skipIf(!databaseUrl)("first-account setup", () => {
     const response = await claim(token, { email: "owner@messaging.invalid", password });
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ code: "EMAIL_NOT_AVAILABLE" });
+    expect((await claim(token)).status).toBe(204);
+  });
+
+  it("identifies an invalid email without consuming the link", async () => {
+    const token = await issueToken();
+    const response = await claim(token, { email: "owner..team@example.test", password });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ code: "INVALID_EMAIL" });
     expect((await claim(token)).status).toBe(204);
   });
 
