@@ -328,4 +328,16 @@ test("the sidebar displays a saved photo from its avatar file", async ({ page },
   await expect(portrait).toBeVisible();
   await expect(portrait).toHaveJSProperty("naturalWidth", 256);
   await captureScreenshot(page, testInfo, "sidebar-avatar-file");
+
+  const avatarFile = "**/api/v1/bot-avatars/**";
+  await page.route(avatarFile, (route) => route.abort("failed"));
+  const failedImage = page.waitForEvent("requestfailed", (request) =>
+    request.url().includes("/api/v1/bot-avatars/"),
+  );
+  await page.reload();
+  await failedImage;
+  const chief = page.getByTestId("bots-sidebar").getByRole("button", { name: /^Chief/ });
+  await expect(chief.locator(".rakazo-organic-avatar, .rakazo-logo-avatar")).toBeVisible();
+  await expect(portrait).toHaveCount(0);
+  await captureScreenshot(page, testInfo, "sidebar-avatar-file-fallback");
 });
