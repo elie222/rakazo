@@ -3,15 +3,16 @@ import type { TicketListScope, TicketStatus } from "@rakazo/contracts";
 import { TICKET_LIST_SCOPES, ticketInScope } from "@rakazo/contracts";
 import { useIsFocused } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator, Alert, Platform, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, StyleSheet, Text, View } from "react-native";
+import { BoardOptionsMenu } from "../components/board/board-options-menu";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { LoadFailure } from "../components/ui/load-failure";
 import { useSpaceChanges } from "../lib/api/roster-signals";
 import { errorText } from "../lib/api/user-error";
-import { boardSections } from "../lib/board/board";
+import { boardSections, ticketFieldSummary } from "../lib/board/board";
 import { BoardList } from "../lib/board/board-list";
+import { useDateLocale } from "../lib/i18n/i18n";
 import { useSideInsets } from "../lib/layout/side-insets";
-import { showIOSActionSheet } from "../lib/native/ios-action-sheet";
 import { native, useThemedStyles } from "../lib/native/native";
 import { useScreenHeader } from "../lib/navigation/screen-header";
 import { queryClient, refreshRpcQueries, rpcQuery, useSave } from "../lib/query/query";
@@ -24,7 +25,9 @@ export default function BoardScreen() {
   const styles = useThemedStyles(createStyles);
   const sideInsets = useSideInsets();
   const [refreshingEmpty, setRefreshingEmpty] = useState(false);
+  const dateLocale = useDateLocale();
   const [scope, setScope] = useState<TicketListScope>("board");
+  const [groupBy, setGroupBy] = useState<string[]>([]);
   const listRead = rpcQuery("tickets/list", scope === "board" ? {} : { scope });
   const list = useScreenQuery(listRead);
   const change = useSave({
@@ -68,35 +71,37 @@ export default function BoardScreen() {
     open: t`Open tickets`,
     archived: t`Archived`,
   };
+  const fields = list.data?.fields ?? [];
+  const grouped = groupBy.filter((id) => fields.some((field) => field.id === id));
   useScreenHeader({
     action: {
-      label: labels[scope],
-      prominence: "secondary",
-      onPress: () => {
-        if (Platform.OS === "ios") {
-          showIOSActionSheet(
-            {
-              title: t`Filter tickets`,
-              options: [...TICKET_LIST_SCOPES.map((value) => labels[value]), t`Cancel`],
-              cancelButtonIndex: TICKET_LIST_SCOPES.length,
-            },
-            (index) => {
-              const next = TICKET_LIST_SCOPES[index];
-              if (next) setScope(next);
-            },
+      kind: "menu",
+      label: t`Board options`,
+      symbol: "line.3.horizontal.decrease",
+      items: [
+        ...TICKET_LIST_SCOPES.map((value) => ({
+          id: `scope:${value}`,
+          label: labels[value],
+          selected: value === scope,
+        })),
+        ...fields.map(({ id, name }) => ({
+          id: `group:${id}`,
+          label: t`Group by ${name}`,
+          selected: grouped.includes(id),
+        })),
+      ],
+      onSelect: (id) => {
+        const nextScope = TICKET_LIST_SCOPES.find((value) => id === `scope:${value}`);
+        const field = fields.find((candidate) => id === `group:${candidate.id}`);
+        if (nextScope) setScope(nextScope);
+        else if (field)
+          setGroupBy(
+            grouped.includes(field.id)
+              ? grouped.filter((item) => item !== field.id)
+              : [...grouped, field.id],
           );
-          return;
-        }
-        Alert.alert(
-          t`Filter tickets`,
-          undefined,
-          TICKET_LIST_SCOPES.map((value) => ({
-            text: labels[value],
-            onPress: () => setScope(value),
-          })),
-          { cancelable: true },
-        );
       },
+      Fallback: BoardOptionsMenu,
     },
   });
   // Older servers ignore the scope, and omit archivedAt on all their tickets.
@@ -138,7 +143,14 @@ export default function BoardScreen() {
   }
   return (
     <BoardList
-      sections={boardSections(tickets)}
+      sections={boardSections(tickets, { fields, groupBy: grouped, locale: dateLocale })}
+      summary={(ticket) =>
+        ticketFieldSummary(
+          ticket,
+          fields.filter((field) => !grouped.includes(field.id)),
+          dateLocale,
+        )
+      }
       error={error}
       refreshFailures={list.errorUpdateCount}
       moving={change.pending}

@@ -17,15 +17,16 @@ import { AccessibilityInfo } from "react-native";
 import { NativeInsetList, useInsetListEdges } from "../../components/native/native-inset-list";
 import { useFloatingHeaderInset } from "../layout/floating-header";
 import { native, useMobileTokens, useResolvedAppearance } from "../native/native";
-import { boardRefreshFailure, ticketStatusLabel } from "./board";
+import { boardRefreshFailure, ticketRefLine, ticketStatusLabel } from "./board";
 import type { BoardListProps } from "./board-list";
 
-/** A SwiftUI inset list: a section per column, and a pull-down menu on each ticket to move it. */
+/** A SwiftUI inset list: a section per column or lane, and a pull-down menu on each ticket to move it. */
 export function BoardList({
   sections,
   error,
   refreshFailures,
   moving = false,
+  summary,
   onMove,
   onArchive,
   onRefresh,
@@ -36,7 +37,7 @@ export function BoardList({
   const tokens = useMobileTokens();
   // Re-rendered with the appearance, so the rows read the new theme's `native` colours.
   useResolvedAppearance();
-  const lastStatus = sections.at(-1)?.status;
+  const lastKey = sections.at(-1)?.key;
   // A failed refresh leaves older tickets on screen, so tell VoiceOver it failed.
   useEffect(() => {
     if (error) AccessibilityInfo.announceForAccessibility(boardRefreshFailure(error));
@@ -64,9 +65,9 @@ export function BoardList({
       ) : null}
       {sections.map((section) => (
         <Section
-          key={section.status}
-          title={ticketStatusLabel(section.status)}
-          footer={section.status === lastStatus ? edges.footer : undefined}
+          key={section.key}
+          title={section.title}
+          footer={section.key === lastKey ? edges.footer : undefined}
         >
           {section.tickets.map((ticket) => (
             <Menu
@@ -87,7 +88,7 @@ export function BoardList({
                       foregroundStyle({ type: "hierarchical", style: "secondary" }),
                     ]}
                   >
-                    {ticket.ref}
+                    {ticketRefLine(ticket, section.showStatus)}
                   </Text>
                   <Text
                     modifiers={[
@@ -98,6 +99,16 @@ export function BoardList({
                   >
                     {ticket.title}
                   </Text>
+                  {summary(ticket) ? (
+                    <Text
+                      modifiers={[
+                        font({ textStyle: "footnote" }),
+                        foregroundStyle({ type: "hierarchical", style: "secondary" }),
+                      ]}
+                    >
+                      {summary(ticket)}
+                    </Text>
+                  ) : null}
                 </VStack>
               }
             >
