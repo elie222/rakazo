@@ -32,7 +32,7 @@ import { useSideInsets } from "../../lib/layout/side-insets";
 import { announceToScreenReader } from "../../lib/native/announce";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
-import { formRead, rpcQuery, useSave } from "../../lib/query/query";
+import { formRead, queryClient, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 
 type Draft = RemoteMcpServerEdit & { access: McpServerAccess };
@@ -69,10 +69,11 @@ function McpServerScreen({ id }: { id: string }) {
   const [edits, setEdits] = useState<Partial<Draft>>({});
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
-  // Listing launches the server, so it waits until someone opens its tools.
+  // Listing launches the server, so it waits until someone opens its tools and reads once.
   const toolsRead = rpcQuery("mcp/servers/tools", { id });
   const tools = useScreenQuery(toolsRead, {
     enabled: toolsOpen,
+    onFocus: false,
     onForeground: false,
   });
   const saved = server ? remoteMcpServerEdit(server) : null;
@@ -109,9 +110,12 @@ function McpServerScreen({ id }: { id: string }) {
       else if (config) await send("mcp/servers/update", { id, config });
       else if (access) await send("mcp/servers/agents", { id, ...access });
     },
-    // A settings change can change the server's tools.
-    stale: [serversRead.queryKey, assignmentsRead.queryKey, toolsRead.queryKey],
-    onSaved: () => setEdits({}),
+    stale: [serversRead.queryKey, assignmentsRead.queryKey],
+    onSaved: () => {
+      // A settings change can change the server's tools; which bots use it cannot.
+      if (configChanged) void queryClient.resetQueries({ queryKey: toolsRead.queryKey });
+      setEdits({});
+    },
     onFailed: (failure) => announceToScreenReader(saveFailure(failure)),
   });
   const test = useSave({
