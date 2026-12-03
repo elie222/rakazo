@@ -79,10 +79,16 @@ function readFileRangeResult(
 ): ReadFileRangeResult | { error: string; path: string; totalLines: number } {
   // A trailing newline ends the last line; it does not start another one.
   const endsWithNewline = text.endsWith("\n");
-  const lines = (endsWithNewline ? text.slice(0, -1) : text).split("\n");
-  const totalLines = lines.length;
+  const body = endsWithNewline ? text.slice(0, -1) : text;
   const offset = positiveIntegerArg(args.offset) ?? 1;
   const limit = positiveIntegerArg(args.limit);
+  // Count lines without splitting, so a long file costs no more memory than one page.
+  let totalLines = 1;
+  let start = 0;
+  for (let at = body.indexOf("\n"); at !== -1; at = body.indexOf("\n", at + 1)) {
+    totalLines += 1;
+    if (totalLines === offset) start = at + 1;
+  }
   if (offset > totalLines) {
     return {
       error: `offset ${offset} is past the end of the file, which has ${totalLines} lines`,
@@ -90,21 +96,24 @@ function readFileRangeResult(
       totalLines,
     };
   }
-  const first = offset - 1;
-  // A line serializes to at least its own length, so lines past the limit can never fit;
-  // stopping there keeps the size search cheap on a long file.
-  let fitting = 0;
-  for (let used = 0; first + fitting < totalLines && used <= TOOL_RESULT_TEXT_LIMIT; fitting += 1) {
-    used += (lines[first + fitting]?.length ?? 0) + 1;
+  // A line serializes to at least its own length, so lines past the limit can never fit.
+  const lines: string[] = [];
+  const cap = Math.min(limit ?? totalLines, totalLines - offset + 1);
+  for (let at = start, used = 0; lines.length < cap && used <= TOOL_RESULT_TEXT_LIMIT; ) {
+    const end = body.indexOf("\n", at);
+    const line = body.slice(at, end === -1 ? body.length : end);
+    lines.push(line);
+    used += line.length + 1;
+    at = end + 1;
   }
-  const wanted = Math.min(limit ?? totalLines - first, totalLines - first, fitting);
+  const wanted = lines.length;
   const rangeResult = (count: number): ReadFileRangeResult => {
     const endLine = offset + count - 1;
-    const body = lines.slice(first, first + count).join("\n");
+    const range = lines.slice(0, count).join("\n");
     return {
       path: filePath,
       // A range that reaches the last line keeps the file's trailing newline, so chunks rejoin exactly.
-      content: endLine === totalLines && endsWithNewline ? `${body}\n` : body,
+      content: endLine === totalLines && endsWithNewline ? `${range}\n` : range,
       totalLines,
       startLine: offset,
       endLine,
@@ -142,7 +151,7 @@ function readFileRangeResult(
       (offset < totalLines ? `; continue with offset: ${offset + 1}` : ""),
   };
   const budget = TOOL_RESULT_TEXT_LIMIT - JSON.stringify({ ...cutBase, content: "" }).length;
-  return { ...cutBase, content: jsonEscapedPrefix(lines[first] ?? "", budget) };
+  return { ...cutBase, content: jsonEscapedPrefix(lines[0] ?? "", budget) };
 }
 
 /** The longest prefix of `text` whose JSON string form fits in `budget` characters. */
