@@ -3,6 +3,19 @@ import { z } from "zod";
 import type { WebhookDelivery } from "./flow.js";
 
 const ClaimSchema = z.object({ steeringIds: z.array(z.string()) });
+const ToolCallSchema = z.object({ name: z.string() });
+
+/** The bot's tool calls in order, each with the run that made it. */
+export const toolCalls = (events: Array<{ id: string; runId: string | null; payload: unknown }>) =>
+  events.map((event) => ({
+    runId: event.runId,
+    name: readJsonColumn(
+      ToolCallSchema,
+      event.payload,
+      { table: "events", column: "payload", id: event.id },
+      "reject",
+    ).name,
+  }));
 
 /**
  * Counts the messages each run answered: the one that started it and any it claimed while

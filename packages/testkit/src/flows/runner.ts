@@ -29,7 +29,7 @@ import type {
   TranscriptEntry,
 } from "./flow.js";
 import { check } from "./flow.js";
-import { runInputs } from "./run-inputs.js";
+import { runInputs, toolCalls } from "./run-events.js";
 import type { PendingAsk, Situation, UserMove } from "./simulated-user.js";
 import { createSimulatedUser, screenStepLog } from "./simulated-user.js";
 import { signedWebhookHeaders, webhookDeliveriesAccepted } from "./webhook-delivery.js";
@@ -683,15 +683,14 @@ export async function runFlow<World>(
       observations.final = await flow.observe(computer, world).catch(() => null);
     }
 
-    const tools = await prisma.event.findMany({
-      where: { botId, type: "agent.tool.called" },
-      orderBy: { seq: "asc" },
-      select: { payload: true, runId: true },
-    });
-    for (const event of tools) {
-      const name = String((event.payload as { name?: string }).name ?? "unknown");
-      result.toolCounts[name] = (result.toolCounts[name] ?? 0) + 1;
-    }
+    const tools = toolCalls(
+      await prisma.event.findMany({
+        where: { botId, type: "agent.tool.called" },
+        orderBy: { seq: "asc" },
+        select: { id: true, payload: true, runId: true },
+      }),
+    );
+    for (const { name } of tools) result.toolCounts[name] = (result.toolCounts[name] ?? 0) + 1;
     result.toolCalls = tools.length;
     const runs = await prisma.run.findMany({
       where: { botId },
@@ -724,9 +723,7 @@ export async function runFlow<World>(
         inputs: inputs(run),
         startedAt: run.startedAt?.toISOString() ?? null,
         completedAt: run.completedAt?.toISOString() ?? null,
-        tools: tools
-          .filter((event) => event.runId === run.id)
-          .map((event) => String((event.payload as { name?: string }).name ?? "unknown")),
+        tools: tools.filter((event) => event.runId === run.id).map((event) => event.name),
       })),
     );
     if (webhook) result.webhook = webhook;
