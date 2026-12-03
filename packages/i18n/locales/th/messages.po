@@ -3087,12 +3087,16 @@ msgstr "คอมพิวเตอร์คลาวด์"
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/web/src/components/account/ConfirmIdentityDialog.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
-#: apps/web/src/pages/auth/Redeem.tsx
 msgid "Code"
 msgstr "รหัส"
 
 #: apps/web/src/components/account/EmailCodeInput.tsx
 msgctxt "email sign-in"
+msgid "Code"
+msgstr "รหัส"
+
+#: apps/web/src/pages/auth/Redeem.tsx
+msgctxt "redeem code"
 msgid "Code"
 msgstr "รหัส"
 

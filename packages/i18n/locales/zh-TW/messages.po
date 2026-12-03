@@ -3094,7 +3094,6 @@ msgstr "雲端電腦"
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/web/src/components/account/ConfirmIdentityDialog.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
-#: apps/web/src/pages/auth/Redeem.tsx
 msgid "Code"
 msgstr "驗證碼"
 
@@ -3102,6 +3101,11 @@ msgstr "驗證碼"
 msgctxt "email sign-in"
 msgid "Code"
 msgstr "驗證碼"
+
+#: apps/web/src/pages/auth/Redeem.tsx
+msgctxt "redeem code"
+msgid "Code"
+msgstr "兌換碼"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
