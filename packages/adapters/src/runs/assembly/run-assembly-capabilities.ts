@@ -34,6 +34,7 @@ import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-d
 import type { RunMediaSources } from "../../media/media-sources.js";
 import { approvedModelCreditOffering } from "../../model-credits/offerings.js";
 import { resolveDeploymentModel } from "../../models/deployment-model.js";
+import { restoredModelsIncludeDeclinedRecipient } from "../../models/model-ai-recipient.js";
 import {
   memberHoldsUnspentCreditGrant,
   ORGANIZATION_MODEL_CONNECTION_PREFIX,
@@ -174,6 +175,13 @@ export async function startTurnModel(
   };
   if (pinnedComputerFailure) {
     await failRunBeforeModel(pinnedComputerFailure, true);
+    return;
+  }
+  if (
+    pinnedComputerModels &&
+    (await restoredModelsIncludeDeclinedRecipient(deps.prisma, run, pinnedComputerModels))
+  ) {
+    await failRunBeforeModel("Review AI data sharing for this model and try again.");
     return;
   }
   if (pinError) {
