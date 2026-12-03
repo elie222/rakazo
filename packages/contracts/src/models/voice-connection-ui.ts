@@ -1,5 +1,4 @@
 import { ConnectionSetupError } from "../integrations/connection-setup-error.js";
-import { OPENAI_COMPATIBLE_PROVIDER_ID } from "./model-connections.js";
 import { normalizeOpenAiCompatibleBaseUrl } from "./openai-compatible-ui.js";
 import type { VoiceCatalogEntry, VoiceCredential } from "./voice.js";
 import { MIN_VOICE_API_KEY_LENGTH } from "./voice.js";
@@ -43,7 +42,10 @@ export function voiceConnectionForm(input: {
         "id" | "keyless" | "serverEndpoint" | "modelConnections" | "modelSignIn"
       >
     | undefined;
-  credential: Pick<VoiceCredential, "hasKey" | "modelCredentialId" | "endpoint"> | undefined;
+  credential:
+    | (Pick<VoiceCredential, "hasKey" | "modelCredentialId"> &
+        Partial<Pick<VoiceCredential, "endpoint">>)
+    | undefined;
   apiKey: string;
   baseUrl: string;
 }): {
@@ -56,9 +58,7 @@ export function voiceConnectionForm(input: {
   modelSignIn: string | undefined;
 } {
   const typedKey = input.apiKey.trim();
-  const serverEndpoint =
-    input.entry?.serverEndpoint ??
-    (input.entry?.id === OPENAI_COMPATIBLE_PROVIDER_ID || Boolean(input.credential?.endpoint));
+  const serverEndpoint = input.entry?.serverEndpoint ?? Boolean(input.credential?.endpoint);
   const minKeyLength = input.entry?.keyless || serverEndpoint ? 0 : MIN_VOICE_API_KEY_LENGTH;
   const canConnect =
     Boolean(input.entry?.keyless) ||

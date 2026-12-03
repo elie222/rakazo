@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { deferred } from "@rakazo/core/test-async";
 import type * as UiWeb from "@rakazo/ui-web";
 import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
@@ -770,6 +771,44 @@ it("shows the new saved voice when preferences change while the pane is open", a
     expect(container.textContent).toContain("Sam");
   } finally {
     otherReader.destroy();
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("reads again when preferences change during the opening read", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const older = deferred<(typeof eleven)[]>();
+  voice.catalog.mockResolvedValue([
+    { id: "elevenlabs", name: "ElevenLabs", description: "", transcribe: true },
+  ]);
+  voice.credentials
+    .mockReturnValueOnce(older.promise)
+    .mockResolvedValue([{ ...eleven, voiceId: "sam" }]);
+  voice.status.mockResolvedValue({ ready: true, provider: "elevenlabs" });
+  voice.voices.mockResolvedValue([
+    { id: "rachel", label: "Rachel" },
+    { id: "sam", label: "Sam" },
+  ]);
+  const client = new QueryClient();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => {
+      root.render(
+        withQueries(
+          <VoiceSettingsOverlay embedded scope="account" onClose={() => undefined} />,
+          client,
+        ),
+      );
+    });
+    expect(voice.credentials).toHaveBeenCalledTimes(1);
+    await act(async () => spaceChanged("preferences", client));
+    await act(async () => older.resolve([eleven]));
+    expect(container.textContent).toContain("Sam");
+  } finally {
     await act(async () => root.unmount());
     container.remove();
     vi.unstubAllGlobals();

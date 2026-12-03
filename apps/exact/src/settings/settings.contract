@@ -48,6 +48,7 @@ component SettingsScreen
     subKey: string
     // Moves when a Models screen changed something, so the lists read again.
     modelsRevision: number
+    voiceRevision: number
     usageRevision: number
     modelsChanged: action
     go: action
@@ -101,7 +102,7 @@ component SettingsScreen
               testId="settings-title"
           PaneBody(pane=shown, inset=32, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
             scheme=scheme, chooseScheme=chooseScheme, done=done, signOut=signOut, moved=moved, renamed=renamed,
-            revision=revision, sub=sub, subId=subId, subKey=subKey, modelsRevision=modelsRevision, usageRevision=usageRevision,
+            revision=revision, sub=sub, subId=subId, subKey=subKey, modelsRevision=modelsRevision, voiceRevision=voiceRevision, usageRevision=usageRevision,
             modelsChanged=modelsChanged, go=go, native=(page.platform == "ios"),
             profileChanged=profileChanged, deleted=deleted)
     else if wide
@@ -118,7 +119,7 @@ component SettingsScreen
           column flex=1 min-width=0 min-height=0
             PaneBody(pane=shown, inset=32, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
               scheme=scheme, chooseScheme=chooseScheme, done=done, signOut=signOut, moved=moved, renamed=renamed,
-              revision=revision, sub=sub, subId=subId, subKey=subKey, modelsRevision=modelsRevision, usageRevision=usageRevision,
+              revision=revision, sub=sub, subId=subId, subKey=subKey, modelsRevision=modelsRevision, voiceRevision=voiceRevision, usageRevision=usageRevision,
               modelsChanged=modelsChanged, go=go, native=(page.platform == "ios"),
               profileChanged=profileChanged, deleted=deleted)
     else if pane == ""
@@ -168,7 +169,7 @@ component SettingsScreen
           text title role="heading" aria-level=2 testId="settings-title"
         PaneBody(pane=shown, inset=16, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
           scheme=scheme, chooseScheme=chooseScheme, done=done, signOut=signOut, moved=moved, renamed=renamed,
-          revision=revision, sub=sub, subId=subId, subKey=subKey, modelsRevision=modelsRevision, usageRevision=usageRevision,
+          revision=revision, sub=sub, subId=subId, subKey=subKey, modelsRevision=modelsRevision, voiceRevision=voiceRevision, usageRevision=usageRevision,
           modelsChanged=modelsChanged, go=go, native=(page.platform == "ios"),
           profileChanged=profileChanged, deleted=deleted)
 
@@ -232,6 +233,7 @@ component PaneBody
     subId: string
     subKey: string
     modelsRevision: number
+    voiceRevision: number
     usageRevision: number
     modelsChanged: action
     go: action
@@ -250,7 +252,7 @@ component PaneBody
     else if pane == "models"
       ModelsPane(inset=inset, revision=modelsRevision, go=go)
     else if pane == "voice"
-      VoicePane(inset=inset, revision=(revision + modelsRevision))
+      VoicePane(inset=inset, revision=(voiceRevision + modelsRevision))
     else if pane == "general"
       GeneralPane(inset=inset, scheme=scheme, chooseScheme=chooseScheme, profileChanged=profileChanged)
     else if pane == "approvals"

@@ -154,6 +154,7 @@ export function VoiceSettingsOverlay({
   };
   const speechModelSave = useRef<string | null>(null);
   const voicesRequest = useRef(0);
+  const readsVersion = useRef(0);
   const [loading, setLoading] = useState(!cached);
   const [pending, setPending] = useState<"connect" | "disconnect" | "voice" | "test" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -242,11 +243,13 @@ export function VoiceSettingsOverlay({
 
   /** After a change (every call but the one on open) it never reuses a read sent before it. */
   async function refresh(nextProvider?: string, { keepForm = false, reuse = false } = {}) {
+    const version = ++readsVersion.current;
     const [nextCatalog, nextCredentials, nextStatus] = await Promise.all([
       fetchFresh(queryClient, queries.voice.catalog.queryOptions(), { reuse }),
       fetchFresh(queryClient, queries.voice.credentials.queryOptions(scoped), { reuse }),
       fetchFresh(queryClient, queries.voice.status.queryOptions(scoped), { reuse }),
     ]);
+    if (version !== readsVersion.current) return;
     const current = providerRef.current;
     const selected = selectedProvider(nextCatalog, [nextProvider, current, nextStatus.provider]);
     setCatalog(nextCatalog);
@@ -286,18 +289,23 @@ export function VoiceSettingsOverlay({
     );
   }
 
-  useEffect(() => {
-    void refresh(undefined, { keepForm: Boolean(cached), reuse: true })
-      .catch((err: unknown) => setError(errorText(err, t`Could not load voice settings`)))
-      .finally(() => setLoading(false));
-  }, []);
-  useEventListener(preferencesChanges, "change", () => {
-    void refresh(undefined, { keepForm: true, reuse: true })
+  function reloadVoice(keepForm: boolean, reuse: boolean) {
+    const read = refresh(undefined, { keepForm, reuse });
+    const version = readsVersion.current;
+    void read
       .catch((err: unknown) => {
-        if (!isCancelledError(err)) setError(errorText(err, t`Could not load voice settings`));
+        if (version === readsVersion.current && !isCancelledError(err))
+          setError(errorText(err, t`Could not load voice settings`));
       })
-      .finally(() => setLoading(false));
-  });
+      .finally(() => {
+        if (version === readsVersion.current) setLoading(false);
+      });
+  }
+
+  useEffect(() => {
+    reloadVoice(Boolean(cached), true);
+  }, []);
+  useEventListener(preferencesChanges, "change", () => reloadVoice(true, false));
 
   const selected = catalog.find((entry) => entry.id === provider) ?? catalog[0];
   const credential = credentials.find((entry) => entry.provider === provider);
@@ -341,7 +349,7 @@ export function VoiceSettingsOverlay({
   const managesConnection = scope === "account" || !credential;
   const keyless = Boolean(selected?.keyless);
   const { linked, canConnect, modelConnections, modelSignIn } = voiceConnectionForm({
-    entry: selected,
+    entry: selected && { ...selected, serverEndpoint: selected.serverEndpoint ?? selfHosted },
     credential,
     apiKey,
     baseUrl,
