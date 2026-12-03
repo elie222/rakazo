@@ -332,6 +332,7 @@ export const fleetTools: ToolHandlers = {
         dailyCheckIns: true,
         modelProvider: true,
         modelId: true,
+        modelCredentialId: true,
         thinkingLevel: true,
         autoSpeak: true,
         voiceId: true,
@@ -404,7 +405,10 @@ export const fleetTools: ToolHandlers = {
           threadId: thread.id,
           botId: bot.id,
           emitBotUpdated: true,
-          expectedSettings: before,
+          expectedSettings:
+            settings.data.modelProvider !== undefined || settings.data.thinkingLevel !== undefined
+              ? { ...before, modelCredentialId: live.modelCredentialId }
+              : before,
           data: { ...settings.data, ...botSettingsData(workSettings.patch) },
         });
       } catch (error) {

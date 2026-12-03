@@ -491,6 +491,7 @@ describe("openai-compatible enabled models", () => {
     name: string;
     modelId: string;
     archived?: boolean;
+    modelCredentialId?: string;
     spaceId?: string;
     userId?: string;
     role?: string;
@@ -530,10 +531,11 @@ describe("openai-compatible enabled models", () => {
             ? pin.modelId === where.modelId
             : !where.modelId?.notIn?.includes(pin.modelId)),
       )
-      .map(({ name, spaceId, modelId, role, position }) => ({
+      .map(({ name, spaceId, modelId, modelCredentialId, role, position }) => ({
         name,
         spaceId,
         modelId,
+        modelCredentialId,
         role,
         position,
       }));
@@ -856,6 +858,29 @@ describe("openai-compatible enabled models", () => {
       ).toBe(200);
     },
   );
+
+  it("refuses removing a model from a bot's named connection even when another account lists it", async () => {
+    const { call, secrets, prisma } = fixture({
+      plaintext: secretText(["m-a", "m-b"]),
+      alternatePlaintext: secretText(["m-b"]),
+      defaultModel: "m-a",
+      bots: [{ name: "Ada", modelId: "m-b", modelCredentialId: "cred-compat" }],
+    });
+    expect(
+      await call("models/connect", {
+        provider: compatible,
+        baseUrl,
+        modelId: "m-a",
+        enabledModelIds: ["m-a"],
+      }),
+    ).toEqual({ status: 400, message: refusal("Ada") });
+    expect(prisma.bot.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({ modelCredentialId: true }),
+      }),
+    );
+    expect(secrets.put).not.toHaveBeenCalled();
+  });
 
   it("does not let an archived bot pinned on a removed id block the save", async () => {
     const { call, secrets } = fixture({

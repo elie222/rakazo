@@ -178,6 +178,12 @@ describe("routine model pin", () => {
     ).toEqual(bot);
   });
 
+  it("uses the bot connection only when the routine follows the bot", () => {
+    const pinnedBot = { ...bot, modelCredentialId: "connection-2" };
+    expect(runModelChoice({ ...bot, modelPinned: true }, pinnedBot)).toEqual(bot);
+    expect(runModelChoice({ ...bot, modelPinned: false }, pinnedBot)).toEqual(pinnedBot);
+  });
+
   it("follows the bot when a routine run only recorded the model an attempt used", () => {
     expect(runModelChoice({ modelPinned: false, ...routine }, bot)).toEqual(bot);
   });
@@ -1458,6 +1464,36 @@ describe("bot model change validation", () => {
       defaultModel: async () => ({ provider: "xai", model: "grok-4.6" }),
     };
   }
+
+  it("honors the worker's endpoint policy when changing a pinned bot's effort", async () => {
+    const provider = "openai-compatible";
+    const model = "fixture-model";
+    const saved = credential(provider, model);
+    const deps = changeDeps({ [provider]: saved });
+    deps.prisma.userModelCredential.findFirst = vi.fn(async () => ({
+      ...saved,
+      userPreferences: [],
+    })) as never;
+    deps.secretStore.load = async () =>
+      serializeModelSecret({
+        kind: "openai_compatible",
+        baseUrl: "http://127.0.0.1:11434/v1",
+        enabledModelIds: [model],
+        reasoning: true,
+      });
+    const request = {
+      ...scope,
+      provider,
+      model,
+      credentialId: saved.id,
+      thinkingLevel: "low",
+      current: { provider, model },
+    };
+    await expect(validateBotModelChange(deps, request)).resolves.toMatchObject({ ok: false });
+    await expect(
+      validateBotModelChange({ ...deps, allowPrivateEndpoint: true }, request),
+    ).resolves.toMatchObject({ ok: true, thinkingLevel: "low" });
+  });
 
   it("rejects a disconnected provider and an unknown model", async () => {
     const deps = changeDeps({ xai: credential("xai", "saved-model") });

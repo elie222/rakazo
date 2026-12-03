@@ -651,6 +651,44 @@ function organizationModel(supportsImages: boolean | null) {
   };
 }
 
+it("admits an image using the named account rather than the automatic account", async () => {
+  const modelId = "fixture-vision-model";
+  const { tx, send } = fixture();
+  tx.bot.findFirst.mockResolvedValue({
+    modelProvider: "openai-compatible",
+    modelId,
+    thinkingLevel: null,
+    modelCredentialId: "named",
+  });
+  tx.userModelCredential.findFirst.mockImplementation(async ({ where }) => {
+    if (where.id !== "named") return null;
+    return {
+      id: "named",
+      secretId: "secret-1",
+      userPreferences: [],
+      provider: "openai-compatible",
+    };
+  });
+  await send({
+    deployment: null,
+    secrets: {
+      load: async () =>
+        JSON.stringify({
+          kind: "openai_compatible",
+          baseUrl: "https://models.example.test",
+          enabledModelIds: [modelId],
+          models: { [modelId]: { images: true } },
+        }),
+    },
+  });
+  expect(tx.userModelCredential.findFirst).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: { id: "named", provider: "openai-compatible", userId: "user-1" },
+    }),
+  );
+  expect(tx.message.create).toHaveBeenCalled();
+});
+
 it("uses the organization image setting without runtime configuration", async () => {
   const prisma = organizationModel(true);
   await expect(

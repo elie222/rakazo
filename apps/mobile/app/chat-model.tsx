@@ -48,6 +48,8 @@ export default function ChatModelScreen() {
         catalog: catalog.data.map(localizeModelEntry),
         me: me.data,
         modelKey: pendingKey ?? savedKey,
+        modelCredentialId:
+          pendingKey === undefined ? (bot.data.modelCredentialId ?? undefined) : undefined,
       })
     : null;
   const choices = state?.choices ?? null;

@@ -103,7 +103,12 @@ export async function aiConsentStatus(
             archivedAt: null,
             ...(botIds ? { id: { in: botIds } } : {}),
           },
-          select: { modelProvider: true, modelId: true, thinkingLevel: true },
+          select: {
+            modelProvider: true,
+            modelId: true,
+            modelCredentialId: true,
+            thinkingLevel: true,
+          },
         })
       : [],
     // An active routine with its own model is another recipient for this bot.
@@ -161,8 +166,30 @@ export async function aiConsentStatus(
     const deployment = deps.env.deploymentModelConfigured
       ? { provider: deps.env.defaultProvider, model: deps.env.defaultModel }
       : null;
-    const selected: Array<SelectedModel & { optional?: boolean }> = await Promise.all(
+    const overrides = await Promise.all(
       (target ? [...bots, ...routines] : [null, ...bots, ...routines]).map(async (override) => {
+        if (
+          override &&
+          "modelCredentialId" in override &&
+          typeof override.modelCredentialId === "string"
+        ) {
+          if (!override.modelProvider || !override.modelId) return null;
+          const credential = await findModelCredentialById(
+            deps.prisma,
+            actor,
+            override.modelCredentialId,
+            override.modelProvider,
+          );
+          // An unavailable pin cannot run. Do not ask for consent to an automatic fallback.
+          if (!credential) return null;
+          return {
+            provider: override.modelProvider,
+            id: override.modelId,
+            credential,
+            connectionId: override.modelCredentialId,
+            thinkingLevel: null,
+          };
+        }
         const overrideCredential =
           override?.modelProvider && override.modelId
             ? await findModelCredential(
@@ -180,6 +207,9 @@ export async function aiConsentStatus(
           defaults: { settings, deployment },
         });
       }),
+    );
+    const selected: Array<SelectedModel & { optional?: boolean }> = overrides.filter(
+      (override) => override !== null,
     );
     // Connected models remain reachable by helpers during a targeted bot run.
     for (const preference of preferences)

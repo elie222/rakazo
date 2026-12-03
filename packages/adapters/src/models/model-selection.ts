@@ -645,6 +645,15 @@ async function loadModelSecret(
   }
 }
 
+/** Chat tools cannot silently replace a named account with automatic funding. */
+export function namedBotConnectionChangeError(
+  bot: { modelCredentialId?: string | null; modelProvider: string | null; modelId: string | null },
+  next: { provider: string | null; model: string | null },
+): string | undefined {
+  if (bot.modelCredentialId && (bot.modelProvider !== next.provider || bot.modelId !== next.model))
+    return "This bot uses a named model connection. Change its model in bot settings.";
+}
+
 export type ConnectedModelResolution = {
   /** The connection a role row is pinned to; nothing else may serve it. */
   credentialId?: string | null;
@@ -777,6 +786,7 @@ export async function hasReadyModelCredential(
 
 export type BotModelChangeDeps = {
   hostedProvider?: string;
+  allowPrivateEndpoint?: boolean;
   prisma: PrismaClient;
   secretStore: Pick<SecretStore, "load">;
   codexCatalog?: CodexLiveCatalog;
@@ -806,13 +816,32 @@ export async function validateBotModelChange(
     provider: string | null;
     model: string | null;
     thinkingLevel?: string | null;
+    credentialId?: string;
+    allowPrivateEndpoint?: boolean;
     current?: { provider: string | null; model: string | null };
   },
 ): Promise<BotModelChangeResult> {
   const scope = { userId: input.userId, spaceId: input.spaceId };
   const { provider, model } = input;
   const changing = provider !== input.current?.provider || model !== input.current?.model;
-  if (changing && provider && model) {
+  if (input.credentialId) {
+    if (!provider || !model) return { ok: false, error: "Choose a bot model first." };
+    if (!modelProviderAllowed(modelProviderAllowlist(), provider)) {
+      return { ok: false, error: MODEL_PROVIDER_NOT_ALLOWED_ERROR };
+    }
+    if (
+      !(await hasReadyModelCredential(deps.prisma, deps.secretStore, scope, provider, model, {
+        credentialId: input.credentialId,
+        codexCatalog: deps.codexCatalog,
+        allowPrivateEndpoint: input.allowPrivateEndpoint ?? deps.allowPrivateEndpoint,
+      }))
+    ) {
+      return {
+        ok: false,
+        error: "This model connection is unavailable or cannot serve this model.",
+      };
+    }
+  } else if (changing && provider && model) {
     if (!modelProviderAllowed(modelProviderAllowlist(), provider)) {
       return { ok: false, error: MODEL_PROVIDER_NOT_ALLOWED_ERROR };
     }
@@ -893,6 +922,7 @@ export async function validateBotModelChange(
         scope,
         effectiveProvider,
         effectiveModelId,
+        { credentialId: input.credentialId },
       );
       if (allowed && !allowed.includes(thinkingLevel)) {
         return { ok: false, error: `Thinking level must be one of: ${allowed.join(", ")}` };
@@ -1078,6 +1108,7 @@ export type ModelChoice = {
   modelProvider: string | null;
   modelId: string | null;
   thinkingLevel: string | null;
+  modelCredentialId?: string | null;
 };
 
 /**
@@ -1093,6 +1124,7 @@ export function runModelChoice(
     return {
       modelProvider: run.modelProvider,
       modelId: run.modelId,
+      // A routine's explicit model is its own configuration, not the bot's current connection.
       thinkingLevel: run.thinkingLevel,
     };
   }
@@ -1100,6 +1132,7 @@ export function runModelChoice(
     modelProvider: bot.modelProvider,
     modelId: bot.modelId,
     thinkingLevel: bot.thinkingLevel,
+    ...(bot.modelCredentialId ? { modelCredentialId: bot.modelCredentialId } : {}),
   };
 }
 

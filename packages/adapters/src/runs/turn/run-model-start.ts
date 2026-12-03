@@ -5,14 +5,16 @@ import { creditOfferingFromConnectionId, modelRoleConnectionId } from "@rakazo/c
 import { MISSING_MODEL_RUN_ERROR, MODEL_ACCESS_REQUIRED_RUN_ERROR } from "@rakazo/core";
 import { memberHasModelAccess } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { aiRecipient } from "../../models/ai-consent.js";
 import { HostedModelCreditsRequiredError } from "../../models/credits/model-credit-observer.js";
 import type { SavedDeploymentModel } from "../../models/deployment-model.js";
-import { withoutDeclinedModels } from "../../models/model-ai-recipient.js";
+import { declinedAiRecipientKeys, withoutDeclinedModels } from "../../models/model-ai-recipient.js";
 import type { DeploymentModelDefaults } from "../../models/model-roles.js";
 import {
   effectiveModelRole,
   ORGANIZATION_MODEL_CONNECTION_PREFIX,
 } from "../../models/model-roles.js";
+import { ModelConnectionGoneError } from "../../models/model-selection.js";
 import { isRetiredModelCredentialError } from "../../runtime/pi/models/pi-oauth.js";
 import type { restoreComputerModels } from "../../runtime/pi/tools/pi-runtime-computer-mode.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
@@ -30,13 +32,13 @@ export function runModelBackups(
   defaults: DeploymentModelDefaults,
   scripted: boolean,
   registerSecrets: (values: string[]) => void,
-  organizationPrimary = false,
+  exactConnection = false,
 ) {
   let backupChoices: Promise<ModelRoleChoice[]> | undefined;
-  // A shared model selection uses organization funding for the entire run.
+  // A named personal connection stays exact; an organization model keeps organization funding.
   const load = () =>
     (backupChoices ??=
-      scripted || organizationPrimary
+      scripted || exactConnection
         ? Promise.resolve([])
         : effectiveModelRole(deps.prisma, run, "main", defaults)
             .then((role) => withoutDeclinedModels(deps, run, role.backups))
@@ -99,10 +101,11 @@ export async function startRunModel(
     connectionId?: string;
     adminSettings?: SavedDeploymentModel | null;
   },
-  pinned: Awaited<ReturnType<typeof restoreComputerModels>>["main"] | undefined,
+  restored: Awaited<ReturnType<typeof restoreComputerModels>> | undefined,
   backups: ReturnType<typeof runModelBackups>,
   registerSecrets: (values: string[]) => void,
 ) {
+  const pinned = restored?.main;
   const modelAccessDenied = async () =>
     (await modelCreditBillingEnabled(deps)) && !(await memberHasModelAccess(deps.prisma, run));
   let start: Awaited<ReturnType<typeof backups.startOnBackup>>;
@@ -160,12 +163,42 @@ export async function startRunModel(
       primaryFailure = {
         message: error instanceof Error ? error.message : "Connect the provider again.",
         accountFailure:
-          error instanceof HostedModelCreditsRequiredError || isRetiredModelCredentialError(error),
+          error instanceof HostedModelCreditsRequiredError ||
+          error instanceof ModelConnectionGoneError ||
+          isRetiredModelCredentialError(error),
       };
       if (!terminal) retryPrimary = error;
     }
   } else if (await modelAccessDenied()) {
     return { failure: { message: MISSING_MODEL_RUN_ERROR, accountFailure: true } };
+  }
+  // A checkpoint keeps both identities, but not the former credential objects. Either model
+  // can receive this turn's data, including after a computer-mode transition.
+  const namedModels = restored
+    ? [restored.main, restored.computer].filter(
+        ({ connectionId }) =>
+          connectionId &&
+          !connectionId.startsWith(ORGANIZATION_MODEL_CONNECTION_PREFIX) &&
+          !creditOfferingFromConnectionId(connectionId),
+      )
+    : start && selected.credential && selected.connectionId === selected.credential.id
+      ? [{ provider: start.provider, baseUrl: start.resolved.baseUrl }]
+      : [];
+  if (namedModels.length) {
+    const declined = await declinedAiRecipientKeys(deps.prisma, run);
+    if (
+      namedModels.some(({ provider, baseUrl }) => {
+        const recipient = aiRecipient({ use: "model", provider, baseUrl });
+        return recipient && declined.has(recipient.key);
+      })
+    ) {
+      return {
+        failure: {
+          message: "Review AI data sharing for this model and try again.",
+          accountFailure: false,
+        },
+      };
+    }
   }
   start ??= await backups.startOnBackup();
   if (!start) {

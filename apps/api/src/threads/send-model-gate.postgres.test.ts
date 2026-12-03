@@ -213,4 +213,65 @@ describe.skipIf(!enabled)("send model gate with a bot's own model (PostgreSQL)",
     expect(await react({ groupId: group.id }, group.thread!.id, beta.id)).toEqual([]);
     expect(await react({ groupId: group.id }, group.thread!.id, botId)).toHaveLength(1);
   });
+
+  it("does not admit an addressed Gemini bot using another bot’s connection after revocation", async () => {
+    const connect = (label: string) =>
+      system.userModelCredential.create({
+        data: { userId: actor.userId, provider: "google", label, secretId: `synthetic-${label}` },
+      });
+    const [alphaConnection, betaConnection] = await Promise.all([
+      connect("Alpha"),
+      connect("Beta"),
+    ]);
+    const model = { modelProvider: "google", modelId: "gemini-4-hydrogen" };
+    await system.bot.update({
+      where: { id: botId },
+      data: { name: "Alpha", ...model, modelCredentialId: alphaConnection.id },
+    });
+    const beta = await system.bot.create({
+      data: {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        name: "Beta",
+        color: "primary",
+        ...model,
+        modelCredentialId: betaConnection.id,
+      },
+    });
+    const group = await system.chatGroup.create({
+      data: {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        name: "Product specialists",
+        members: { create: [{ botId }, { botId: beta.id }] },
+        thread: { create: { spaceId: actor.spaceId, userId: actor.userId } },
+      },
+      include: { thread: true },
+    });
+    const threadId = group.thread!.id;
+    const addressed = (id: string, text: string) =>
+      send({ groupId: group.id, text, mentions: [{ kind: "bot", id }] });
+    const runs = () =>
+      system.run.findMany({ where: { threadId }, select: { id: true, botId: true } });
+
+    expect((await addressed(botId, "帮我整理发布需求")).status).toBe(200);
+    expect((await addressed(beta.id, "帮我核对范围")).status).toBe(200);
+    const before = await runs();
+    expect(before.map((row) => row.botId).sort()).toEqual([botId, beta.id].sort());
+    expect(enqueue).toHaveBeenCalledTimes(2);
+
+    await system.run.updateMany({ where: { threadId }, data: { status: "completed" } });
+    await system.userModelCredential.delete({ where: { id: alphaConnection.id } });
+    enqueue.mockClear();
+    await expectRefused(await addressed(botId, "复核发布时间"));
+    await expectRefused(await send({ botId, text: "复核发布时间" }));
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(await userMessages(threadId)).toBe(2);
+    expect(await runs()).toHaveLength(2);
+
+    expect((await addressed(beta.id, "继续核对范围")).status).toBe(200);
+    const newRuns = (await runs()).filter((row) => !before.some((old) => old.id === row.id));
+    expect(newRuns.map((row) => row.botId)).toEqual([beta.id]);
+    expect(enqueue).toHaveBeenCalledTimes(1);
+  });
 });

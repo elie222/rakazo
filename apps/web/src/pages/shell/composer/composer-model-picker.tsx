@@ -101,6 +101,7 @@ export function ComposerModelPicker({
     catalog: catalog.map(localizeModelEntry),
     me,
     modelKey: pendingModel ?? savedKey,
+    modelCredentialId: modelPending ? undefined : (bot.modelCredentialId ?? undefined),
   });
   // A new model starts on its default level, so the saved one shows only while the model stays.
   const thinking: ThinkingLevel | null = modelPending

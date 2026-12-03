@@ -276,6 +276,25 @@ describe("prepareOwnBotSettings", () => {
     });
   });
 
+  it("asks the owner to change a named connection rather than switching its funding in chat", async () => {
+    expect(
+      await prepareOwnBotSettings(
+        deps({ withCustomServer: true }),
+        scope,
+        {
+          ...bot,
+          modelProvider: "google",
+          modelId: "gemini-3.8-flash",
+          modelCredentialId: "named",
+        },
+        { model: "local-qwen" },
+      ),
+    ).toEqual({
+      error: "This bot uses a named model connection. Change its model in bot settings.",
+    });
+    expect(validate).not.toHaveBeenCalled();
+  });
+
   it("resolves a loose model name and keeps a thinking level the new model supports", async () => {
     const result = await prepareOwnBotSettings(
       deps(),
