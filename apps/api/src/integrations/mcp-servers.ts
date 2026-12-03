@@ -129,6 +129,11 @@ export function mayUsePrivateEndpoint(deps: Pick<RouterDeps, "env">): boolean {
   return deps.env.mcpAllowPrivateEndpoint === true;
 }
 
+/** Plain HTTP endpoints on any host require explicit operator configuration. */
+export function mayUseHttp(deps: Pick<RouterDeps, "env">): boolean {
+  return deps.env.mcpAllowHttp === true;
+}
+
 export function mcpStdioPolicy(deps: Pick<RouterDeps, "env">): McpStdioPolicy {
   return {
     stdioEnabled: deps.env.mcpStdioEnabled,
@@ -164,6 +169,7 @@ export async function assertMcpRemoteEndpoint(
   try {
     await assertSafeRemoteUrl(endpoint, deps.remoteConnectors?.resolveHostname, {
       allowPrivateEndpoint: mayUsePrivateEndpoint(deps),
+      allowHttp: mayUseHttp(deps),
     });
   } catch (error) {
     if (!isHostNotFound(error)) throw error;

@@ -150,6 +150,8 @@ export class InstalledConnectorProvider implements ConnectorProvider {
     private readonly remote: RemoteConnectorDependencies = {},
     /** Instance flag letting every user reach loopback / LAN endpoints. */
     private readonly allowPrivateEndpoint = false,
+    /** Instance flag accepting plain HTTP endpoints on any host. */
+    private readonly allowHttp = false,
   ) {}
 
   /** Decided per request from the install owner's current standing, so an install saved
@@ -158,6 +160,7 @@ export class InstalledConnectorProvider implements ConnectorProvider {
     return {
       ...this.remote,
       allowPrivateEndpoint: this.allowPrivateEndpoint,
+      allowHttp: this.allowHttp,
     };
   }
 
@@ -457,6 +460,8 @@ export async function verifyMcpInstall(input: {
   remote?: RemoteConnectorDependencies;
   /** Loopback / LAN endpoint escape: operator-configured instance flag. */
   allowPrivateEndpoint?: boolean;
+  /** Plain HTTP endpoint escape: operator-configured instance flag. */
+  allowHttp?: boolean;
 }): Promise<{ config: Record<string, unknown>; toolCount: number }> {
   assertNoSensitiveQuery(input.source);
   const config = parseConnectorSetting(McpConfigSchema, input.config);
@@ -469,6 +474,7 @@ export async function verifyMcpInstall(input: {
         headers: connectorHeaders(config, input.credential),
         signal: input.signal,
         allowPrivateEndpoint: input.allowPrivateEndpoint,
+        allowHttp: input.allowHttp,
       }),
     input,
   );
@@ -484,12 +490,18 @@ export async function prepareApiInstall(input: {
   remote?: RemoteConnectorDependencies;
   /** Loopback / LAN endpoint escape: operator-configured instance flag. */
   allowPrivateEndpoint?: boolean;
+  /** Plain HTTP endpoint escape: operator-configured instance flag. */
+  allowHttp?: boolean;
 }): Promise<{ source: string; config: Record<string, unknown>; operationCount: number }> {
   const auth = parseConnectorSetting(AuthSchema, input.config.auth);
   requireCredential(auth, input.credential);
   const headers = parseConnectorSetting(PublicHeadersSchema, input.config.headers);
   assertNoSensitiveQuery(input.source);
-  const remote = { ...input.remote, allowPrivateEndpoint: input.allowPrivateEndpoint };
+  const remote = {
+    ...input.remote,
+    allowPrivateEndpoint: input.allowPrivateEndpoint,
+    allowHttp: input.allowHttp,
+  };
   let source = input.source;
   let operationsValue = input.config.operations;
   if (input.config.openApi === true || input.config.openapi === true) {

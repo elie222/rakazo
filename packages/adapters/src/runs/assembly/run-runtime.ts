@@ -221,6 +221,7 @@ export function createConnectorRuntime(
     secrets,
     network,
     env.mcpAllowPrivateEndpoint,
+    env.mcpAllowHttp,
   );
   const integrationSettings = new IntegrationProviderSettings(prisma, secrets, env.encryptionKey, {
     composio:

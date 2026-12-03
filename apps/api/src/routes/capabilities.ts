@@ -30,7 +30,11 @@ import {
 } from "@rakazo/db";
 import { requireAdmin } from "../auth/admins.js";
 import { searchIntegrationCatalog } from "../integrations/integration-catalog.js";
-import { assertMcpRemoteEndpoint, mayUsePrivateEndpoint } from "../integrations/mcp-servers.js";
+import {
+  assertMcpRemoteEndpoint,
+  mayUseHttp,
+  mayUsePrivateEndpoint,
+} from "../integrations/mcp-servers.js";
 import {
   installConfig,
   installPlugin,
@@ -208,6 +212,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
             signal: context.signal,
             remote: deps.remoteConnectors,
             allowPrivateEndpoint: mayUsePrivateEndpoint(deps),
+            allowHttp: mayUseHttp(deps),
           });
           config = verified.config;
         }
@@ -219,6 +224,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
             signal: context.signal,
             remote: deps.remoteConnectors,
             allowPrivateEndpoint: mayUsePrivateEndpoint(deps),
+            allowHttp: mayUseHttp(deps),
           });
           source = prepared.source;
           config = prepared.config;
@@ -231,6 +237,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
             signal: context.signal,
             remote: deps.remoteConnectors,
             allowPrivateEndpoint: mayUsePrivateEndpoint(deps),
+            allowHttp: mayUseHttp(deps),
           });
           source = prepared.source;
           config = prepared.config;

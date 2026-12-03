@@ -159,12 +159,18 @@ export async function prepareGraphqlInstall(input: {
   remote?: RemoteTransportDependencies;
   /** Loopback / LAN endpoint escape: operator-configured instance flag. */
   allowPrivateEndpoint?: boolean;
+  /** Plain HTTP endpoint escape: operator-configured instance flag. */
+  allowHttp?: boolean;
 }): Promise<{ source: string; config: Record<string, unknown>; operationCount: number }> {
   const auth = parseConnectorSetting(AuthSchema, input.config.auth);
   requireCredential(auth, input.credential);
   const headers = parseConnectorSetting(PublicHeadersSchema, input.config.headers);
   assertNoSensitiveQuery(input.source);
-  const remote = { ...input.remote, allowPrivateEndpoint: input.allowPrivateEndpoint };
+  const remote = {
+    ...input.remote,
+    allowPrivateEndpoint: input.allowPrivateEndpoint,
+    allowHttp: input.allowHttp,
+  };
   const endpoint = new URL(input.source);
   const requestHeaders = graphqlRequestHeaders(endpoint, headers, auth, input.credential);
   const operations = await checkConnectorSource(async () => {
