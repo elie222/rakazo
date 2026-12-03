@@ -1,5 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { toolStepsHistoryText } from "@rakazo/core";
+import { productTextLines, toolStepsHistoryText } from "@rakazo/core";
 import type { Prisma } from "../database/client.js";
 
 function objectBlocks(blocks: Prisma.JsonValue): MessageBlock[] {
@@ -43,7 +43,8 @@ export function historyReadText(blocks: Prisma.JsonValue): string {
   return objectBlocks(blocks)
     .flatMap((block) => {
       const steps = toolSteps(block);
-      return steps.length ? [toolStepsHistoryText(steps, { full: true })] : conversationText(block);
+      if (steps.length) return [toolStepsHistoryText(steps, { full: true })];
+      return block.kind === "products" ? productTextLines(block) : conversationText(block);
     })
     .join("\n");
 }
@@ -61,8 +62,9 @@ export function historyAttachmentBlocks(
 }
 
 /**
- * What history search matches: the message text, its tool steps' labels and notes, and the
- * names of its attachments. Mirrors the expression of messages_history_search_steps_idx.
+ * What history search matches: the message text, its tool steps' labels and notes, the names of
+ * its attachments, and its products' titles, prices and stores. Mirrors the expression of
+ * messages_history_search_products_idx.
  */
 export function historySearchText(blocks: Prisma.JsonValue): string {
   const steps = objectBlocks(blocks).flatMap(toolSteps);
@@ -71,6 +73,7 @@ export function historySearchText(blocks: Prisma.JsonValue): string {
     ...historyAttachmentBlocks(blocks).map((block) => block.name),
     ...steps.map((step) => step.label),
     ...steps.flatMap((step) => (typeof step.note === "string" ? [step.note] : [])),
+    ...objectBlocks(blocks).flatMap((block) => productTextLines(block, { links: false })),
   ]
     .filter(Boolean)
     .join("\n");

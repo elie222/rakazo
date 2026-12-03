@@ -1,5 +1,6 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { canReactToThreadMessage } from "@rakazo/contracts";
+import { isPeerReplyBlock } from "../peers/peer-exchanges.js";
 import { messageReaction } from "./message-reactions.js";
 
 type PresentableMessage = {
@@ -173,15 +174,7 @@ export function foldPeerReplies<T extends PresentableMessage>(
     // A relay is the bot's own reply to the user, so previews show it too.
     if (
       (!includeText && !relayRunIds.has(message.runId)) ||
-      !message.blocks.some(
-        (block) =>
-          block.kind === "text" ||
-          block.kind === "file" ||
-          block.kind === "image" ||
-          block.kind === "chart" ||
-          block.kind === "app" ||
-          block.kind === "page",
-      )
+      !message.blocks.some((block) => isPeerReplyBlock(block) || block.kind === "app")
     )
       return false;
     // Only bot replies fold: a person's answer, steering or reaction in the run stays inline.

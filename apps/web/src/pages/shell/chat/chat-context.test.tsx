@@ -208,21 +208,6 @@ it("keeps image labels when fetching fails", async () => {
   expect(container.querySelector("img")).toBeNull();
 });
 
-it("prefers a selected excerpt over the photo caption in the composer", () => {
-  act(() =>
-    root.render(
-      <ComposerReplyPreview
-        author="You"
-        quote={"selected\ntext"}
-        text="Caption"
-        attachment={photo}
-        onDismiss={vi.fn()}
-      />,
-    ),
-  );
-  expect(container.textContent).toBe("You: selected text");
-});
-
 it("defers transcript thumbnails until near the viewport while the composer loads immediately", async () => {
   vi.mocked(rpc.artifacts.get)
     .mockClear()

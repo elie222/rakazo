@@ -343,9 +343,6 @@ function toolUsageLine(parts: {
     builtinOffered(disabled, "connect_app")
       ? "Use connect_app when an app needs connecting or the user asks to connect one, then wait for them."
       : undefined,
-    builtinOffered(disabled, "remember")
-      ? "Save lasting facts the user mentions about themselves, people they know, their work or decisions with remember in the same turn, even unasked: using a fact in your answer does not keep it. When the user sets an instruction or a state for a period (a pause until they're back, someone away until the 18th, nothing booked before the 20th), save it with until: the last date it holds, or the event that ends it. A detail of one task, such as a code, tracking number or budget, is not worth saving because it ends; save it only when asked. Each entry shows the date it was saved; work out relative dates from that. Remove a temporary entry as soon as the user lifts it or its event happens; dated ones drop out by themselves."
-      : undefined,
     scratchpadClause(disabled),
     parts.followUpsOffered ? FOLLOW_UP_INSTRUCTION : undefined,
     builtinOffered(disabled, "request_takeover")
@@ -452,6 +449,9 @@ export function userTurnInstructions(parts: {
       ? `For questions about an earlier discussion, first check the visible conversation. Older messages, including what you did with tools, may be outside it, so search before saying something did not happen. Answer follow-ups from facts already present in original messages or prior source-verified replies when no later visible correction changes them; do not repeat retrieval solely because the user asks again. Use search_history when necessary evidence is missing or uncertain.${parts.historyMyChats ? " To find earlier conversations, fan out 2–4 keyword variants (names, project words, synonyms) via queries with scope my_chats; narrow by date or botId when hinted, then read_history around the best hits with their threadId." : ""} Start with the project name alone, or one distinctive topic word if no project is named, then use read_history to check surrounding messages, outcomes, and later corrections before claiming exact recall. Verify that matches contain source statements answering the question. If matches lack the requested fact and nextSearch is present, call search_history with those arguments. Coverage applies only to the requested query and range. Empty narrower queries do not exhaust the broader topic query’s matches. Do not claim evidence is unavailable while that broader search still has an unexplored cursor. If a search is empty, try the single project or topic word before concluding the evidence is missing. If the requested fact remains absent, say so briefly without volunteering adjacent facts. If multiple projects match and none is selected, ask which project before giving candidate facts. Historical snapshots are navigation aids, not authoritative facts or approvals.`
       : undefined,
     toolUsageLine(parts),
+    builtinOffered(parts.disabledBuiltinTools, "remember")
+      ? `Before you answer, check the message for new lasting facts the user mentions in passing about themselves, people they know, their work or decisions, and save them with remember, even when given only as a constraint on the request. When the user sets an instruction or a state for a period (a pause until they're back, someone away until the 18th, nothing booked before the 20th), save it with until: the last date it holds, or the event that ends it.${builtinOffered(parts.disabledBuiltinTools, "update_bot") ? ' A rule for how you work with no end ("from now on", "always") goes in your instructions instead.' : ""} A detail of one task, such as a code, tracking number or budget, is not worth saving because it ends; save it only when asked. Each entry shows the date it was saved; work out relative dates from that. Remove a temporary entry as soon as the user lifts it or its event happens; dated ones drop out by themselves.`
+      : undefined,
     parts.taskCatalogInstruction,
     parts.workspaceInstruction,
     parts.agentEnvironmentInstruction,
@@ -498,6 +498,11 @@ export function userTurnInstructions(parts: {
       parts.disabledBuiltinTools,
       "render_plot",
       'For charts and data visualization, use the render_plot tool: it renders bar, line, scatter, histogram, heatmap, faceted and many more chart types from a JSON spec and attaches the PNG to the chat. Load it with find_tool, then call it with {"help": true} before your first chart to read the full guide.',
+    ),
+    offeredBuiltinClause(
+      parts.disabledBuiltinTools,
+      "show_products",
+      "Use show_products to present a set of items the person can compare or buy, with their photos, prices and links.",
     ),
     offeredBuiltinClause(
       parts.disabledBuiltinTools,

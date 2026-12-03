@@ -17,6 +17,7 @@ import { filterImageReturningComputerTools } from "../../models/model-vision.js"
 import { agentConnectionTools, builtinAgentTools } from "../../tools/builtin.tool-definition.js";
 import { shellDescription } from "../../tools/builtin-computer.tool-definition.js";
 import { searchHistoryThisChat } from "../../tools/builtin-memory.tool-definition.js";
+import { scheduleCreateWithTeammates } from "../../tools/builtin-work.tool-definition.js";
 import {
   filterBuiltinToolsForRun,
   filterBuiltinToolsForThread,
@@ -285,7 +286,13 @@ export function selectBuiltinToolsForRun(options: {
           !tool.name.startsWith("scratchpad_") &&
           !tool.name.startsWith("ticket_"))),
   );
-  return withShellScreenTool(offered);
+  const routed =
+    options.hasTeammates !== false && offered.some((tool) => tool.name === "create_child_routine")
+      ? offered.map((tool) =>
+          tool.name === "schedule_create" ? scheduleCreateWithTeammates : tool,
+        )
+      : offered;
+  return withShellScreenTool(routed);
 }
 
 /** Tools that open this bot's own screen, in the order the shell names them. */

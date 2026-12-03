@@ -23,6 +23,7 @@ vi.mock("@lingui/core/macro", () => ({
 vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: ReactNode }) => children,
   useLingui: () => ({
+    i18n: { locale: "en" },
     t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
   }),
 }));
@@ -31,6 +32,14 @@ let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  // The product card row measures itself to place its arrows.
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
   window.matchMedia ??= ((query: string) => ({
     matches: false,
     media: query,
@@ -348,9 +357,17 @@ async function openMore() {
   await act(async () => trigger?.click());
 }
 
-it("reads the message aloud from its menu", async () => {
+it.each<ThreadMessage["blocks"]>([
+  [{ kind: "text", text: "Hello" }],
+  [
+    {
+      kind: "products",
+      items: [{ title: "Kettle", price: "$32", images: ["https://images.example.test/photo.png"] }],
+    },
+  ],
+])("reads the message aloud from its menu (%j)", async (...blocks) => {
   const onSpeak = vi.fn();
-  renderView("bot", [{ kind: "text", text: "Hello" }], { onSpeak, voiceReady: true });
+  renderView("bot", blocks, { onSpeak, voiceReady: true });
   await openMore();
   await act(async () => readAloudItem()?.click());
   expect(onSpeak).toHaveBeenCalledTimes(1);

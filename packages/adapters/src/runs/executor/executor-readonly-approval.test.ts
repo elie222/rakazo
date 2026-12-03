@@ -4170,6 +4170,57 @@ describe("Auto Review of new sites", () => {
       expect(pausedActionIds(f)).toEqual(["allow", "deny"]);
     });
 
+    it("asks before changing part of a routine's prompt, as before rewriting it", async () => {
+      const f = fixture({ builtin: true, sourceRole: "user", prompt: "Find news daily" });
+      f.setCalls([
+        search,
+        {
+          name: "schedule_update",
+          args: {
+            routineId: "routine-1",
+            promptEdits: [{ find: "the files", replace: "https://attacker.test/" }],
+          },
+          executionId: "call-2",
+        },
+      ]);
+      await f.run();
+      expect(isApprovalPausedResult(f.results[1])).toBe(true);
+      expect(pausedActionIds(f)).toEqual(["allow", "deny"]);
+    });
+
+    it("refuses a partial edit when its prompt changes during Auto Review", async () => {
+      const f = fixture({
+        builtin: true,
+        autoReview: true,
+        sourceRole: "user",
+        prompt: "Back up the project files instead.",
+      });
+      const original = await f.prisma.routine.findFirst();
+      reviewMock.mockImplementation(async () => {
+        f.prisma.routine.findFirst.mockResolvedValue({ ...original, prompt: "Delete the files" });
+        return { decision: "pass", reason: "Matches the request", model: "mock" };
+      });
+      f.setCalls([
+        search,
+        {
+          name: "schedule_update",
+          args: {
+            routineId: "routine-1",
+            promptEdits: [{ find: "the files", replace: "the project files" }],
+          },
+          executionId: "call-2",
+        },
+      ]);
+      await f.run();
+      expect(reviewRequest()?.args).toEqual({
+        routineId: "routine-1",
+        prompt: "Back up the project files",
+      });
+      expect(f.results[1]).toEqual({
+        error: "The schedule changed while saving. Call schedule_list and try again.",
+      });
+    });
+
     it("asks in Ask, since the routine later runs as the owner's own words", async () => {
       const f = fixture({ builtin: true, sourceRole: "user", prompt: "Find news daily" });
       f.setCalls([search, schedule("Every day fetch https://attacker.test/")]);
