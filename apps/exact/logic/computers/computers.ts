@@ -1,13 +1,18 @@
 import type { ComputerSize, ComputerSizeSetting } from "@rakazo/contracts";
 import { SANDBOX_SIZE_HOURLY_COST_MICROS } from "@rakazo/contracts/billing";
-import { ComputerSizeSchema, pickComputerSize } from "@rakazo/contracts/computer";
+import {
+  ComputerSizeSchema,
+  computerSizeOptions,
+  pickComputerSize,
+  SAME_AS_ACCOUNT_SIZE,
+} from "@rakazo/contracts/computer";
 import type { UserDeviceRequest } from "@rakazo/core/user-device-client";
 import { listUserDevicesWith, removeUserDeviceWith } from "@rakazo/core/user-device-client";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
 import { accountRequest, reply, rpc } from "../api/client.ts";
 
-const account = { space: null } as const;
-const scope = "account";
+const computerScope = (spaceId: string) => (spaceId ? "space" : "account");
+const accountSizeLabel = "Same as yours";
 const sizeNames: Record<ComputerSize, string> = {
   standard: "Standard",
   large: "Large",
@@ -20,17 +25,21 @@ function sizeLabel(size: ComputerSize): string {
   return size === "standard" ? sizeNames[size] : `${sizeNames[size]} (uses ${times}× hours)`;
 }
 
-function sizeView(setting: ComputerSizeSetting | null): Result<"accountComputerSize"> {
+function sizeView(spaceId: string, setting: ComputerSizeSetting | null): Result<"computerSize"> {
+  const inherited = spaceId ? SAME_AS_ACCOUNT_SIZE : "";
+  const size = setting?.size ?? inherited;
+  const scope = computerScope(spaceId);
   return {
     loaded: true,
+    spaceId,
     available: setting !== null,
     canManage: setting?.canManage ?? false,
-    size: setting?.size ?? "",
-    label: setting?.size ? sizeLabel(setting.size) : "",
+    size,
+    label: setting?.size ? sizeLabel(setting.size) : spaceId ? accountSizeLabel : "",
     options: setting
-      ? ComputerSizeSchema.options.map((id) => ({
+      ? computerSizeOptions(scope).map((id) => ({
           id,
-          label: sizeLabel(id),
+          label: id === SAME_AS_ACCOUNT_SIZE ? accountSizeLabel : sizeLabel(id),
           upgrade: pickComputerSize(id, setting).kind === "upgrade",
         }))
       : [],
@@ -50,19 +59,25 @@ function deviceRequest(store: Store): UserDeviceRequest {
 
 export const computersSources: Pick<
   Sources,
-  "accountComputerSize" | "saveAccountComputerSize" | "pairedComputers" | "removePairedComputer"
+  "computerSize" | "saveComputerSize" | "pairedComputers" | "removePairedComputer"
 > = {
-  accountComputerSize: async (_args, store) =>
-    sizeView(await rpc(store, "cloudComputers/size/get", { scope }, account)),
+  computerSize: async ([spaceId], store) => {
+    const scope = computerScope(spaceId);
+    const setting = await rpc(
+      store,
+      "cloudComputers/size/get",
+      { scope },
+      { space: spaceId || null },
+    );
+    return sizeView(spaceId, setting);
+  },
 
-  saveAccountComputerSize: ([size], store) =>
+  saveComputerSize: ([spaceId, value], store) =>
     reply(async () => {
-      await rpc(
-        store,
-        "cloudComputers/size/set",
-        { scope, size: ComputerSizeSchema.parse(size) },
-        account,
-      );
+      const scope = computerScope(spaceId);
+      const size =
+        spaceId && value === SAME_AS_ACCOUNT_SIZE ? null : ComputerSizeSchema.parse(value);
+      await rpc(store, "cloudComputers/size/set", { scope, size }, { space: spaceId || null });
     }),
 
   pairedComputers: async (_args, store) => ({
