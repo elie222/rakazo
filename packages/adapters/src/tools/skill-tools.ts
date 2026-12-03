@@ -16,6 +16,7 @@ import {
   availableInSpace,
   lockOwner,
   personalOrOrganizationItemIn,
+  personalOrOrganizationItemListIn,
   runAsSystemInTransaction,
   spaceAvailability,
 } from "@rakazo/db";
@@ -172,10 +173,23 @@ export async function signalRenamedRoutines(
   for (const spaceId of spaceIds) await events?.publishSpaceChange?.(spaceId, "routines");
 }
 
+const VISIBLE_SKILL_ORDER = [
+  { organizationId: { sort: "asc", nulls: "first" } },
+  { name: "asc" },
+  { id: "asc" },
+] satisfies Prisma.AgentSkillOrderByWithRelationInput[];
+
 function visibleSkillQuery(owner: SkillOwner) {
   return {
     where: personalOrOrganizationItemIn(owner),
-    orderBy: [{ organizationId: { sort: "asc", nulls: "first" } }, { name: "asc" }, { id: "asc" }],
+    orderBy: VISIBLE_SKILL_ORDER,
+  } satisfies Prisma.AgentSkillFindManyArgs;
+}
+
+async function visibleSkillListQuery(prisma: PrismaClient, owner: SkillOwner) {
+  return {
+    where: await personalOrOrganizationItemListIn(prisma, owner),
+    orderBy: VISIBLE_SKILL_ORDER,
   } satisfies Prisma.AgentSkillFindManyArgs;
 }
 
@@ -184,7 +198,7 @@ async function listVisibleSkillRecords(
   owner: SkillOwner,
 ): Promise<Array<SkillRecord & { id: string }>> {
   const rows = await prisma.agentSkill.findMany({
-    ...visibleSkillQuery(owner),
+    ...(await visibleSkillListQuery(prisma, owner)),
     // Reference files are read one at a time through skill_read, never with the catalog.
     omit: { files: true },
   });
@@ -238,7 +252,7 @@ export async function skillReadFromTool(
   input: { name?: string; skillId?: string; file?: string },
 ): Promise<Record<string, unknown>> {
   const keys = await prisma.agentSkill.findMany({
-    ...visibleSkillQuery(owner),
+    ...(await visibleSkillListQuery(prisma, owner)),
     select: { id: true, name: true },
   });
   // Builtins already have a document. Stored entries have only a name and ID here.
@@ -275,7 +289,7 @@ export async function skillReadFromTool(
   const wanted = input.file?.trim().replace(/^\.\//, "");
   if (wanted) {
     // Only exact stored paths resolve, so no path can reach outside the skill.
-    const text = files[wanted];
+    const text = Object.hasOwn(files, wanted) ? files[wanted] : undefined;
     if (text === undefined) return { error: `No file "${wanted}" in this skill.`, files: paths };
     return { name: skill.name, file: wanted, content: text };
   }

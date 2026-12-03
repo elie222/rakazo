@@ -1,8 +1,9 @@
 import type { ConnectorTool, SemanticMemoryProvider } from "@rakazo/adapter-kit";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import type { ToolCall } from "../runs/tools/run-tool-gate.js";
 import { memoryTools } from "../runs/tools/run-tools-memory.js";
+import { builtinAgentTools } from "../tools/builtin.tool-definition.js";
 import { appendMemoryFact, editMemory, selectMemoryTools } from "./memory-tools.js";
 
 function tool(name: string): ConnectorTool {
@@ -249,6 +250,18 @@ describe("editMemory", () => {
     });
   });
 
+  it("matches old_text and saves content copied from the escaped memory in the prompt", () => {
+    const doc = "- Alert when load > 3 for <api> & <db>\n- Likes tea\n";
+    expect(
+      editMemory(doc, [
+        replace(
+          "load &gt; 3 for &lt;api&gt; &amp; &lt;db&gt;",
+          "- Alert when load &gt; 4 for &lt;api&gt;",
+        ),
+      ]),
+    ).toEqual({ content: "- Alert when load > 4 for <api>\n- Likes tea\n" });
+  });
+
   it("refuses old_text found in more than one different entry", () => {
     expect(editMemory(memory, [replace("- ", "x")])).toEqual({
       error: expect.stringContaining("more than one"),
@@ -302,5 +315,36 @@ describe("editMemory", () => {
   it("lets a save that shrinks oversized memory through", () => {
     const oversized = `${"a".repeat(40)}\n${"b".repeat(40)}\n`;
     expect(editMemory(oversized, [remove("bbb")], 32)).toEqual({ content: `${"a".repeat(40)}\n` });
+  });
+
+  describe("bot memory limit", () => {
+    afterEach(() => vi.unstubAllEnvs());
+    const fiveKilobytes = "x".repeat(5 * 1024);
+    const rememberDescription = () =>
+      builtinAgentTools.find((entry) => entry.name === "remember")?.description;
+
+    it("refuses a save over 4 KB by default", () => {
+      vi.stubEnv("RAKAZO_BOT_MEMORY_MAX_KB", undefined);
+      expect(editMemory("", [add(fiveKilobytes)])).toMatchObject({
+        error: expect.stringContaining("over the 4096-byte limit"),
+      });
+      expect(rememberDescription()).toContain("the 4 KB limit");
+    });
+
+    it("takes RAKAZO_BOT_MEMORY_MAX_KB for saves and the remember description", () => {
+      vi.stubEnv("RAKAZO_BOT_MEMORY_MAX_KB", " 32 ");
+      expect(editMemory("", [add(fiveKilobytes)])).toEqual({ content: `${fiveKilobytes}\n` });
+      expect(editMemory("", [add("x".repeat(33 * 1024))])).toMatchObject({
+        error: expect.stringContaining("over the 32768-byte limit"),
+      });
+      expect(rememberDescription()).toContain("the 32 KB limit");
+    });
+
+    it.each(["0", "-5", "12.5", "lots"])("keeps 4 KB for RAKAZO_BOT_MEMORY_MAX_KB=%j", (value) => {
+      vi.stubEnv("RAKAZO_BOT_MEMORY_MAX_KB", value);
+      expect(editMemory("", [add(fiveKilobytes)])).toMatchObject({
+        error: expect.stringContaining("over the 4096-byte limit"),
+      });
+    });
   });
 });

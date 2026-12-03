@@ -1,0 +1,219 @@
+import type { RpcInput, RpcOutput, RpcPath } from "@rakazo/contracts";
+import { isLoopbackAddress, normalizeServerUrl } from "@rakazo/contracts/network-host";
+import type { Store } from "../../app.contract.d.ts";
+
+/** Names kept in the platform's secret store; each needs a `secret.keep` grant. */
+export const KEPT = {
+  token: "session.token",
+  server: "session.server",
+  profile: "session.profile",
+  space: "session.space",
+  chats: "session.chats",
+} as const;
+
+const DEFAULT_SERVER: string = import.meta.env.RAKAZO_API_URL ?? "http://127.0.0.1:3100";
+const RPC_TIMEOUT_MS = 8_000;
+// The server trusts this origin for native clients, as the mobile app sends it.
+const NATIVE_ORIGIN = "rakazo://";
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code: string,
+    /** The refusal's `data.reason`, for the refusals that name one. */
+    readonly reason = "",
+  ) {
+    super(message);
+  }
+}
+
+export function serverBase(store: Store): string {
+  return store.get(KEPT.server) ?? DEFAULT_SERVER;
+}
+
+/** Require an origin the app's network grants can reach. */
+export function normalizeServer(text: string): string {
+  const base = normalizeServerUrl(text);
+  if (!base) return "";
+  const { protocol, hostname } = new URL(base);
+  if (protocol === "http:" && hostname !== "localhost" && !isLoopbackAddress(hostname)) {
+    throw new Refusal("Use HTTPS for a server outside this device.");
+  }
+  return base;
+}
+
+export function isUnauthorized(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 401;
+}
+
+/** The build bakes first answers with no network; those must fail the bake, not be answered. */
+export function rethrowBake(error: unknown): void {
+  if ((error as { code?: string } | null)?.code === "bake") throw error;
+}
+
+/** A refusal the app itself words, shown to the person as written. */
+export class Refusal extends Error {}
+
+function errorText(error: unknown): string {
+  if (error instanceof ApiError || error instanceof Refusal) return error.message;
+  return "Something went wrong. Try again.";
+}
+
+type Reply = { error: string };
+
+/** A write's outcome as a shaped reply, so the screen that sent it can stay open and say why. */
+export async function reply(work: () => Promise<void>): Promise<Reply> {
+  try {
+    await work();
+    return { error: "" };
+  } catch (error) {
+    rethrowBake(error);
+    return { error: errorText(error) };
+  }
+}
+
+/** Sends an invite, answering with its link (and whether it was emailed) or why it failed. */
+export async function invited(
+  work: () => Promise<{ url: string; emailed: boolean }>,
+): Promise<Reply & { url: string; emailed: boolean }> {
+  let sent = { url: "", emailed: false };
+  const { error } = await reply(async () => {
+    sent = await work();
+  });
+  return { error, ...sent };
+}
+
+type RequestOptions = {
+  base?: string;
+  token?: string | null;
+  space?: string | null;
+  /** For a call that carries a file, which takes longer than the rest. */
+  timeout?: number;
+  headers?: Record<string, string>;
+};
+
+function requestHeaders(store: Store, options: RequestOptions): Record<string, string> {
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  if (exactHost() === "native") headers.origin = NATIVE_ORIGIN;
+  const token = options.token === undefined ? store.get(KEPT.token) : options.token;
+  if (token) headers.authorization = `Bearer ${token}`;
+  const space = options.space === undefined ? store.get(KEPT.space) : options.space;
+  if (space) headers["x-rakazo-space-id"] = space;
+  return { ...headers, ...options.headers };
+}
+
+type ErrorDetail = { message?: unknown; code?: unknown; data?: { reason?: unknown } };
+
+type ErrorBody = ErrorDetail & { json?: ErrorDetail };
+
+async function failure(response: Response): Promise<ApiError> {
+  let body: ErrorBody = {};
+  try {
+    body = (await response.json()) as ErrorBody;
+  } catch {
+    // A proxy's error page has no JSON; the status still says what happened.
+  }
+  const detail = body.json ?? body;
+  const message =
+    typeof detail.message === "string" && detail.message
+      ? detail.message
+      : `The server answered ${response.status}.`;
+  const reason = detail.data?.reason;
+  return new ApiError(
+    message,
+    response.status,
+    typeof detail.code === "string" ? detail.code : "",
+    typeof reason === "string" ? reason : "",
+  );
+}
+
+/** One RPC call: `POST {server}/rpc/<path>` with the `{json}` envelope both ways. */
+export async function rpc<Path extends RpcPath>(
+  store: Store,
+  path: Path,
+  input: RpcInput<Path>,
+  options: RequestOptions = {},
+): Promise<RpcOutput<Path>> {
+  let response: Response;
+  try {
+    response = await fetch(`${options.base ?? serverBase(store)}/rpc/${path}`, {
+      method: "POST",
+      headers: requestHeaders(store, options),
+      body: JSON.stringify({ json: input ?? {} }),
+      exactTimeout: options.timeout ?? RPC_TIMEOUT_MS,
+    });
+  } catch (error) {
+    rethrowBake(error);
+    throw new ApiError("Can’t reach the server.", 0, "UNREACHABLE");
+  }
+  if (!response.ok) throw await failure(response);
+  return ((await response.json()) as { json: RpcOutput<Path> }).json;
+}
+
+/** A Better Auth route: raw JSON both ways, no envelope. */
+export async function auth<Body>(
+  store: Store,
+  route: string,
+  init: { method: "GET" | "POST"; body?: unknown },
+  options: RequestOptions = {},
+): Promise<{ body: Body; headers: Headers }> {
+  let response: Response;
+  try {
+    response = await fetch(`${options.base ?? serverBase(store)}/api/auth/${route}`, {
+      method: init.method,
+      headers: requestHeaders(store, { ...options, space: null }),
+      ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+      exactTimeout: RPC_TIMEOUT_MS,
+    });
+  } catch (error) {
+    rethrowBake(error);
+    throw new ApiError("Can’t reach the server.", 0, "UNREACHABLE");
+  }
+  if (!response.ok) throw await failure(response);
+  return { body: (await response.json()) as Body, headers: response.headers };
+}
+
+export type LiveEnd = { status: number; message: string };
+
+/**
+ * A live RPC stream as a resource's answer. Each server event is folded by `onEvent`, the end of
+ * the stream by `onEnd`, and `value` is what the resource shows after either.
+ */
+export function rpcStream<Path extends RpcPath, Value>(
+  store: Store,
+  path: Path,
+  input: RpcInput<Path>,
+  handlers: {
+    onEvent: (event: Record<string, unknown>) => void;
+    onEnd: (end: LiveEnd) => void;
+    value: () => Value;
+  },
+): Promise<Value> {
+  return fetch(`${serverBase(store)}/rpc/${path}`, {
+    method: "POST",
+    headers: { ...requestHeaders(store, {}), accept: "text/event-stream" },
+    body: JSON.stringify({ json: input ?? {} }),
+    exactStream: (event) => {
+      let json: Record<string, unknown> | undefined;
+      if (typeof event.data === "string" && event.data) {
+        try {
+          json = (JSON.parse(event.data) as { json?: Record<string, unknown> })?.json;
+        } catch {
+          // A frame that is not JSON carries nothing to apply.
+        }
+      }
+      if (event.type === "error") {
+        // A refused HTTP request supplies its status on the event; an oRPC error after the stream
+        // opens carries it inside the payload instead.
+        handlers.onEnd({
+          status: Number(event.status || json?.status || 0),
+          message: String(event.message ?? json?.message ?? ""),
+        });
+      } else if (json && typeof json.type === "string" && json.type !== "heartbeat") {
+        handlers.onEvent(json);
+      }
+      return handlers.value();
+    },
+  });
+}

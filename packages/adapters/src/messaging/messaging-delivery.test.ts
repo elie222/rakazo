@@ -148,6 +148,7 @@ function createWorld() {
     }>,
     runs: [] as Array<{
       id: string;
+      spaceId?: string;
       botId: string;
       threadId: string;
       userId: string;
@@ -165,7 +166,7 @@ function createWorld() {
       kind: string;
       status: string;
       replyThreadId: string | null;
-      externalConversation: { conversationId: string };
+      externalConversation: { provider?: string; conversationId: string };
     }>,
     channels: [{ id: "ch-1", provider: "sendblue", threadId: "sendblue:grp-1", name: "Family" }],
     channelMembers: [
@@ -346,7 +347,13 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
         return { ...message };
       }),
     },
+    space: {
+      findUnique: vi.fn(async (): Promise<{ pausedAt: Date | null }> => ({ pausedAt: null })),
+    },
     thread: {
+      findUnique: vi.fn(async ({ where }: { where: Where }) =>
+        copy(world.threads.find((thread) => matches(thread, where))),
+      ),
       findFirst: vi.fn(async ({ where }: { where: Where }) =>
         copy(world.threads.find((thread) => matches(thread, where))),
       ),
@@ -665,6 +672,7 @@ function addRun(
   });
   world.runs.push({
     id,
+    spaceId: "ws-1",
     botId,
     threadId,
     userId: input.userId ?? "user-1",
@@ -821,6 +829,20 @@ describe("deliverRun to a 1:1 chat", () => {
     ]);
   });
 
+  it("keeps a paused Space's reply recorded with its backup job instead of sending it", async () => {
+    const t = setup();
+    t.prisma.space.findUnique.mockResolvedValue({ pausedAt: new Date() });
+    addRun(t.world, { replies: [text("m-1", "Hello from your bot")] });
+
+    await t.delivery.deliverRun("run-1");
+
+    expect(requests(t)).toEqual([]);
+    expect(t.world.outbound).toEqual([
+      expect.objectContaining({ idempotencyKey: "msg:m-1", status: "pending" }),
+    ]);
+    expect(t.jobs.cancelIn).not.toHaveBeenCalled();
+  });
+
   it("sends a chat run's reply to its owner's conversation and settles its jobs", async () => {
     const t = setup();
     addRun(t.world, { replies: [text("m-1", "Hello from your bot")] });
@@ -871,6 +893,23 @@ describe("deliverRun to a 1:1 chat", () => {
     await t.delivery.deliverRun("run-1");
 
     expect(bodies(t)).toEqual(["I made a Test dashboard for you."]);
+  });
+
+  it("links each page to where it opens in the app when the web origin is set", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    addRun(t.world, {
+      replies: [
+        { id: "m-1", blocks: [{ kind: "page", pageId: "cm1", version: 1, title: "Q3 [draft]" }] },
+        text("m-2", "Also see [Plan](page:cm2), not `[Plan](page:cm2)`."),
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+
+    // Sendblue shows text as written, so a link is the title then the address.
+    expect(bodies(t)).toEqual([
+      "Q3 [draft] (https://app.example.test/page/cm1?space=ws-1)",
+      "Also see Plan (https://app.example.test/page/cm2?space=ws-1), not `[Plan](page:cm2)`.",
+    ]);
   });
 
   it.each([
@@ -1799,6 +1838,18 @@ describe("deliverRun to a group", () => {
     );
   });
 
+  it.each(["```\nnpm test\n```\nAll passed.", "- one\n- two", "| a | b |\n| - | - |\n| 1 | 2 |"])(
+    "puts a Markdown reply that opens with a block under its sender's name: %j",
+    async (reply) => {
+      const t = setup();
+      linkProvider(t.world, TELEGRAM);
+      groupRun(t.world, [text("m-1", reply)]);
+      await t.delivery.deliverRun("run-1");
+
+      expect(bodies(t)).toEqual([`Alice's agent:\n\n${reply}`]);
+    },
+  );
+
   it("orders a run's messages strictly", async () => {
     const t = setup();
     groupRun(t.world, [text("m-1", "checking"), text("m-2", "here is the answer")]);
@@ -1980,7 +2031,7 @@ describe("deliverRun for team chat", () => {
       kind: input.kind ?? "direct",
       status: input.messageStatus ?? "running",
       replyThreadId: "1700.1",
-      externalConversation: { conversationId: "slack:C1" },
+      externalConversation: { provider: "slack", conversationId: "slack:C1" },
     });
   }
 
@@ -2057,6 +2108,56 @@ describe("deliverRun for team chat", () => {
       { threadId: teamThread, idempotencyKey: "external-message:em-1", body: paragraphs[0] },
       { threadId: teamThread, idempotencyKey: "external-message:em-1:2", body: paragraphs[1] },
     ]);
+  });
+
+  it("links the reply's pages, and a page it only shows as a card, to where they open", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    teamChatRun(t.world, {
+      replies: [
+        {
+          id: "m-1",
+          blocks: [
+            { kind: "text", text: "Here is [Plan](page:cm1)." },
+            { kind: "page", pageId: "cm1", version: 1, title: "Plan" },
+            { kind: "page", pageId: "cm2", version: 1, title: "Budget" },
+          ],
+        },
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+
+    expect(bodies(t)).toEqual([
+      "Here is [Plan](https://app.example.test/page/cm1?space=ws-1).\n[Budget](https://app.example.test/page/cm2?space=ws-1)",
+    ]);
+  });
+
+  it("links a page shown earlier in the run that the reply does not name", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    teamChatRun(t.world, {
+      replies: [
+        { id: "m-1", blocks: [{ kind: "page", pageId: "cm1", version: 1, title: "Plan" }] },
+        { id: "m-2", blocks: [{ kind: "page", pageId: "cm1", version: 2, title: "Final plan" }] },
+        text("m-3", "Done."),
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+
+    expect(bodies(t)).toEqual([
+      "Done.\n[Final plan](https://app.example.test/page/cm1?space=ws-1)",
+    ]);
+  });
+
+  it("sends a page an ambient reply only shows as a card", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    teamChatRun(t.world, {
+      kind: "ambient",
+      replies: [
+        { id: "m-1", blocks: [{ kind: "page", pageId: "cm1", version: 1, title: "Q3 [draft]" }] },
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+
+    expect(bodies(t)).toEqual(["[Q3 \\[draft\\]](https://app.example.test/page/cm1?space=ws-1)"]);
   });
 
   it("records nothing for progress or before the run ends", async () => {

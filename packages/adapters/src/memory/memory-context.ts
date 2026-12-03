@@ -2,7 +2,7 @@ import type { AdapterContext, MemorySnapshot, MemoryStore } from "@rakazo/adapte
 import { MEMORY_ARCHIVE_PATH } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging";
 import type { MemoryPromptDocument } from "./memory-context.prompt.js";
-import { AGENT_MEMORY_MAX_BYTES, buildAgentMemoryPrompt } from "./memory-context.prompt.js";
+import { buildAgentMemoryPrompt } from "./memory-context.prompt.js";
 import { splitEndedEntries } from "./memory-expiry.js";
 import { appendMemoryFact } from "./memory-tools.js";
 
@@ -30,10 +30,7 @@ export async function loadAgentMemoryContext(
       ),
     ]);
   }
-  return buildAgentMemoryPrompt(
-    promptDocuments(stored, options.today),
-    options.maxBytes ?? AGENT_MEMORY_MAX_BYTES,
-  ).text;
+  return buildAgentMemoryPrompt(promptDocuments(stored, options.today), options.maxBytes).text;
 }
 
 /**

@@ -55,7 +55,13 @@ import {
   modelSupportsRole,
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@rakazo/contracts";
-import { createGroupRepos, createRepos, recordSecurityEvent, runAsTenant } from "@rakazo/db";
+import {
+  assertSpaceNotPaused,
+  createGroupRepos,
+  createRepos,
+  recordSecurityEvent,
+  runAsTenant,
+} from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { procedureSecurityEvent } from "../auth/security-audit.js";
 import { createAgentImportServices } from "../bots/agent-import-services.js";
@@ -105,6 +111,7 @@ export function createRouterContext(deps: RouterDeps) {
     actor: Actor | null;
     /** The signed-in session, so a push token ends with the session that registered it. */
     sessionId?: string;
+    browserSessionCookie?: string;
     nativeSessionId?: string;
     signal?: AbortSignal;
     /** Re-runs the request's auth so a long-lived stream notices sign-out and revocation. */
@@ -621,15 +628,17 @@ export function createRouterContext(deps: RouterDeps) {
   });
   const agentSkills = createAgentSkillsService(deps.prisma, deps.events);
 
-  const signedIn = os.middleware(async ({ context, next }) => {
+  const signedIn = os.middleware(async ({ context, next, path }) => {
     const actor = context.actor;
     if (!actor) throw new ORPCError("UNAUTHORIZED");
+    // Listing their Spaces stays open, so a member can switch out of a paused one.
+    if (path.join(".") !== "spaces.list") await assertSpaceNotPaused(deps.prisma, actor.spaceId);
     return asTenant(actor, () => next({ context: { ...context, actor } }));
   });
 
   const authed = os.use(signedIn).use(async ({ context, next, path }, input) => {
     const result = await next();
-    const event = procedureSecurityEvent(path, input, context.actor);
+    const event = procedureSecurityEvent(path, input, context.actor, result.output);
     if (event) await recordSecurityEvent(event);
     const rosterChange = rosterChangeFor(path, context.actor, input, result.output);
     if (rosterChange) void deps.events?.publishRosterChange?.(rosterChange);

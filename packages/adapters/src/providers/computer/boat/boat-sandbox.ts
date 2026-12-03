@@ -87,14 +87,14 @@ import {
   shouldSkipPortableWorkspaceFile,
   workspaceSaveFindCommand,
 } from "../../../storage/workspace-save-policy.js";
-import type { BoatSandboxSdk } from "./boat-client.js";
+import type { BoatKey, BoatSandboxSdk } from "./boat-client.js";
 import {
   BOAT_GONE_CHECK_TIMEOUT_MS,
   boatSandboxGone,
   createBoatClient,
   nextPoll,
 } from "./boat-client.js";
-import { BOAT_MACHINE_TYPES, boatComputerSize } from "./boat-computer.js";
+import { BOAT_MACHINE_TYPES, boatComputer, boatComputerSize } from "./boat-computer.js";
 import {
   BoatApiError,
   boatResumeInProgress,
@@ -158,6 +158,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
 
   private readonly client: BoatSandboxSdk;
   protected readonly desktops = new LinuxDesktop({
+    browserVmMemory: boatComputer.capabilities.browserVmMemory,
     environment: async () => ({
       homeDir: "/home/user",
       workspaceDir: BOAT_WORKSPACE,
@@ -236,7 +237,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   private readonly machines: UnreferencedMachineRecords | undefined;
 
   constructor(
-    config: { apiKey: string; apiUrl?: string; unreferencedMachines?: UnreferencedMachineRecords },
+    config: { apiKey: BoatKey; apiUrl?: string; unreferencedMachines?: UnreferencedMachineRecords },
     api?: BoatSandboxSdk,
   ) {
     super();
@@ -667,7 +668,11 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       }
       if (result.exitCode !== 0 || result.timedOut) {
         const failure = new Error(`could not archive Boat workspace (${commandStatus(result)})`);
-        const reason = result.timedOut ? "timed_out" : diskFailure(result.stderr);
+        const reason = result.timedOut
+          ? "timed_out"
+          : result.exitCode === BOAT_LISTING_UNREADABLE
+            ? "unreadable"
+            : diskFailure(result.stderr);
         throw reason ? new WorkspaceSaveFailedError(reason, { cause: failure }) : failure;
       }
       const response = await this.signedDownload(

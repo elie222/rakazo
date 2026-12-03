@@ -36,6 +36,7 @@ import {
 import { ClientError, clampCatalogThinkingLevel } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  accountPreferencesChangesScope,
   appliedModelRole,
   defaultModelCredentialCandidates,
   deleteUnreferencedCredentialSecret,
@@ -51,7 +52,7 @@ import {
   withTransactionRetry,
   writeModelRole,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { markExpectedFailure } from "@rakazo/logging/hono";
 import {
   assertCompatibleDefaultChange,
@@ -156,6 +157,14 @@ export function modelsRoutes(ctx: RouterContext) {
           ...(login.mode ? { flow: signInFlow(login.mode) } : {}),
           ...(login.startedAt ? { durationMs: signInDurationMs(login.startedAt) } : {}),
         });
+        // The app that began the sign-in may have left; its screens read the connection again.
+        await bestEffort(
+          "signal a saved model sign-in",
+          deps.events?.publishSpaceChange?.(
+            accountPreferencesChangesScope(actor.userId),
+            "preferences",
+          ),
+        );
         return saved;
       } catch (error) {
         // The member is told why a save was refused; anything else is reported generically.
@@ -214,6 +223,12 @@ export function modelsRoutes(ctx: RouterContext) {
           role,
           { primary, backups },
         );
+        // The save may have replaced this Space's organization model.
+        if (role === "main" && primary !== undefined)
+          await deps.events?.publishSpaceChange?.(
+            accountPreferencesChangesScope(context.actor.userId),
+            "preferences",
+          );
         return withImageInput(context.actor, role, { ...settings, ...deployment }, reads);
       }),
       media: authed.models.media.handler(async ({ context, input }) => {

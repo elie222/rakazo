@@ -1,6 +1,6 @@
 import { eventIterator, oc } from "@orpc/contract";
 import * as z from "zod";
-import { Id } from "../ids.js";
+import { hasNoNulByte, Id, NO_NUL_MESSAGE } from "../ids.js";
 import { botId } from "../rpc/inputs.js";
 import {
   ARTIFACT_DESCRIPTION_MAX_LENGTH,
@@ -93,7 +93,7 @@ export const artifactsRpc = {
             mimeType: z.string().min(1),
             contentBase64: z.string().min(1),
             /** Unique per upload; a retry with the same nonce returns the artifact it created. */
-            clientNonce: z.string().min(1).max(200).optional(),
+            clientNonce: z.string().min(1).max(200).refine(hasNoNulByte, NO_NUL_MESSAGE).optional(),
           }),
         ),
       )

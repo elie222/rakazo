@@ -297,7 +297,7 @@ async function runTurn({
   // The run's lease runs in a transaction too.
   Object.assign(tx, {
     $queryRaw: vi.fn(async () => []),
-    space: { findUnique: vi.fn(async () => null) },
+    space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     run: prisma.run,
   });
   const finalizeRun = vi.fn(async () => ({ continuationRunId: null }));

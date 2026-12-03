@@ -13,6 +13,16 @@ import {
 import type { PrismaClient } from "@rakazo/db";
 import { runLoginKind } from "@rakazo/db";
 import { z } from "zod";
+import { PROVIDER_FILL_FAILED } from "../../credential-providers/external-login.prompt.js";
+import type {
+  ProviderCode,
+  ProviderFill,
+} from "../../credential-providers/external-login-value.js";
+import {
+  codeFromCredentialProvider,
+  fillFromCredentialProvider,
+  isExternalLoginValueText,
+} from "../../credential-providers/external-login-value.js";
 import {
   isCommandCredential,
   normalizeSecretDestination,
@@ -125,6 +135,10 @@ export async function resolveLoginFill(input: {
   pageUrl?: string;
   /** The current code of the login's authenticator key instead of a field. */
   code?: true;
+  /** The tool call's provider fill, which a credential provider login needs. */
+  external?: ProviderFill;
+  /** The tool call's provider code, which a credential provider login's code needs. */
+  externalCode?: ProviderCode;
 }): Promise<
   | {
       text: string;
@@ -212,8 +226,35 @@ export async function resolveLoginFill(input: {
           "This login changed after the user approved it, so nothing was typed. Call browser_act again to ask them.",
       };
   }
-  const { fields, otp } =
-    runLogin ?? decodeLoginSecret(await openVaultValue(input.prisma, input.secretStore, row!));
+  const plaintext = runLogin ? "" : await openVaultValue(input.prisma, input.secretStore, row!);
+  // A login whose values live with a credential provider has no typed fields or
+  // key: the provider types its fields and makes its codes.
+  if (row && isExternalLoginValueText(plaintext)) {
+    const used = { id: row.id, name: row.name, spaceId: row.spaceId, kind: "login" } as const;
+    const sites = [destination.origin, ...(row.alsoOn ?? [])];
+    if (input.code) {
+      // Stopped as a saved key is, after a site kept asking for its codes.
+      if (row.codesStoppedAt) return { error: LOGIN_CODES_USED_UP };
+      const code = await codeFromCredentialProvider(
+        input,
+        { origin, sites },
+        plaintext,
+        oneTimeCodeRedactions,
+      );
+      if (!code) return { error: PROVIDER_FILL_FAILED };
+      if ("error" in code) return code;
+      return { ...code, sites, used, login: { id: row.id, ciphertext: row.ciphertext } };
+    }
+    const provided = await fillFromCredentialProvider(input, { origin, sites }, plaintext, {
+      findLoginField,
+      loginFillRedactions,
+      passwordRedactionForms,
+    });
+    if (!provided) return { error: PROVIDER_FILL_FAILED };
+    if ("error" in provided) return provided;
+    return { ...provided, sites, used };
+  }
+  const { fields, otp } = runLogin ?? decodeLoginSecret(plaintext);
   const key = input.code && otp ? authenticatorKey(otp) : undefined;
   if (input.code && !key)
     return { error: "This login has no authenticator key. Use request_secret with oneTimeCode." };

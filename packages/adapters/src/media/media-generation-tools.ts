@@ -284,17 +284,17 @@ export async function generateMediaFromTool(options: {
                 },
               }
             : {}),
-          // compat-shim(after v0.15.0): a job the previous release saved names no model to record.
-          ...(options.source.kind === "connection" && options.source.model
+          ...(options.source.kind === "connection"
             ? {
                 spend: {
                   role: video ? "video" : "image",
                   provider: provider.id,
                   model: options.source.model,
-                  // A response that says nothing of cost is counted at the model's saved price.
                   costMicros:
                     output.output.costMicros ??
-                    provider.prices[video ? "videoMicros" : "imageMicros"],
+                    (provider.pricesListed?.[video ? "video" : "image"]
+                      ? provider.prices[video ? "videoMicros" : "imageMicros"]
+                      : undefined),
                   estimated: output.output.costMicros === undefined,
                 },
               }

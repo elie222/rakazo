@@ -22,6 +22,7 @@ import { builtinAgentSkillRecords } from "../../tools/skill-tools.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { buildApprovalContinuation } from "../lifecycle/run-effects.js";
 import { createReplyState } from "../lifecycle/run-progress.js";
+import { offlineUserComputerCalls } from "../tools/run-tools-user-computer.js";
 import { withLatestStepScreenshot, withRecentTurnImages } from "../turn/run-turn-images.js";
 import { missingTurnImagesInstruction } from "../turn/run-turn-images.prompt.js";
 import { checkpointAnswerHistory } from "./checkpoint-answer-history.js";
@@ -37,10 +38,15 @@ import type {
 import type { ThreadHistory, TurnContext } from "./run-assembly-history.js";
 import type { ConnectedRun, RunRecords, SavedTurn } from "./run-assembly-records.js";
 import type { RunContext, RunState } from "./run-context.js";
-import { restoreTurnCheckpointEffects, seedIntroEffectOccurrences } from "./run-context.js";
+import {
+  restoreTurnCheckpointEffects,
+  resumingCheckpointCalls,
+  seedIntroEffectOccurrences,
+} from "./run-context.js";
 import {
   connectedPluginsInstruction,
   taughtSkillsInstruction,
+  userComputerTurnInstruction,
   voiceCallInstruction,
 } from "./run-instructions.prompt.js";
 import { loadSharedSpaceNote } from "./shared-space-note.js";
@@ -90,10 +96,12 @@ export async function createRunContext(
     task,
     thread,
     conversationThread,
+    savedSkills,
   } = parts.records;
   const { connectedPlugins, context, memoryScope, runAbortController, semanticMemory } =
     parts.connected;
-  const { allowSilentEmptyRun, emptyResponseText, groupReplyOptional } = parts.turnContext;
+  const { allowSilentEmptyRun, emptyResponseText, groupReplyOptional, loadsSavedContext } =
+    parts.turnContext;
   const { scripted } = parts.model;
   const {
     computerKind,
@@ -125,6 +133,7 @@ export async function createRunContext(
     initiallyTainted,
     myChatsAllowed,
     initialOutsideText,
+    replaysOutsideContent,
     searchResultUrls,
     strategicBuiltins,
     tools,
@@ -205,6 +214,9 @@ export async function createRunContext(
       peerMessage,
       userComputerOwner: userComputerOwnerId,
       ownerComputerRoutine: parts.records.ownerComputerRoutine,
+      replaysOutsideContent,
+      loadsSavedContext:
+        loadsSavedContext || Boolean(thread.historyCompactionSummary) || savedSkills.length > 0,
     },
     computer: {
       stored: storedComputer,
@@ -292,7 +304,14 @@ export async function buildTurnPrompt(
   } = parts.turnContext;
   const { resolved, runModelId, runModelProvider } = parts.model;
   const { attachedFilesPrompt, modelSeesImages } = parts.computer;
-  const { callEndRun, disabledBuiltinTools, ownerStartedRun, voiceCall } = parts.capabilities;
+  const {
+    callEndRun,
+    disabledBuiltinTools,
+    ownerStartedRun,
+    userComputerConnected,
+    userComputerOwnerId,
+    voiceCall,
+  } = parts.capabilities;
   const { approvedEffects, tools } = parts.tools;
   const { ctx } = parts;
   // A routine with its owner's computer runs the exact text they approved, skills already expanded,
@@ -333,14 +352,22 @@ export async function buildTurnPrompt(
       )}\n\n${taskPrompt}`
     : taskPrompt;
   if (turnCheckpoint) {
+    const model = { provider: runModelProvider, id: runModelId };
+    // Computer tools are offered by what is paired, so a paused call checks its computer is up.
+    const offlineCalls =
+      userComputerOwnerId && deps.userDevices
+        ? await offlineUserComputerCalls(
+            deps.userDevices,
+            userComputerOwnerId,
+            resumingCheckpointCalls(turnCheckpoint, model),
+          )
+        : undefined;
     turnCheckpoint = restoreTurnCheckpointEffects(
       ctx,
       turnCheckpoint,
-      {
-        provider: runModelProvider,
-        id: runModelId,
-      },
+      model,
       savedComputerMode?.mode,
+      offlineCalls,
     );
     if (checkpointModelResolver && !turnCheckpoint)
       throw new Error("Pinned computer mode checkpoint cannot be restored");
@@ -414,6 +441,10 @@ export async function buildTurnPrompt(
       userTimeZone,
       previousMessageAt(historyMessages, currentTurnMessage?.id),
     )}\n</current_time>`,
+    // Per-turn for the same reason: a desktop connecting must not change the cacheable prefix.
+    userComputerConnected === undefined
+      ? undefined
+      : `<user_computer>\n${userComputerTurnInstruction(userComputerConnected)}\n</user_computer>`,
     lateRoutineNote,
     sharedSpaceNote,
   ]
@@ -466,8 +497,9 @@ export async function buildTurnPrompt(
       ? undefined
       : await loadBotGroupDirectory(deps.prisma, run);
   const botDirectory =
-    [renderBotDirectory(parts.tools.teammates), groupDirectory].filter(Boolean).join("\n\n") ||
-    undefined;
+    [renderBotDirectory(parts.tools.teammates, parts.tools.strategicBuiltins), groupDirectory]
+      .filter(Boolean)
+      .join("\n\n") || undefined;
   return {
     pluginLine,
     taughtSkillsLine,

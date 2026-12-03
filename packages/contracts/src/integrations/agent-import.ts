@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { ExportManifestSchema } from "../account/account-export.js";
 import { BOT_DESCRIPTION_MAX_LENGTH, BOT_NAME_MAX_LENGTH } from "../bots/bot.js";
 import { BotAvatarSetSchema, BotAvatarValueSchema } from "../bots/bot-avatar.js";
 import { BOT_TEMPLATE_IMPORT_KEY_PREFIX } from "../bots/bot-template.js";
@@ -13,6 +14,25 @@ export const AGENT_IMPORT_MAX_PATH_LENGTH = 300;
 export const GROK_BOT_EXPORT_PATH = "grok-bot-export.json";
 /** A Bot with many full-text skills writes more than one Markdown file may hold. */
 export const GROK_BOT_EXPORT_MAX_LENGTH = 1_000_000;
+/** The one path a Rakazo bot import sends: the chosen export, without what stays behind. */
+export const RAKAZO_BOT_EXPORT_PATH = "rakazo-bot-export.json";
+const EXPORT_PATHS: ReadonlySet<string> = new Set([GROK_BOT_EXPORT_PATH, RAKAZO_BOT_EXPORT_PATH]);
+
+/**
+ * A bot's Export as an import sends it. Its workspace files and chat history never leave the
+ * device; `leftOut` names which of them the export had.
+ */
+export const RakazoBotImportSchema = ExportManifestSchema.pick({ version: true }).extend({
+  // As many as a create may tick.
+  memory: ExportManifestSchema.shape.memory.max(AGENT_IMPORT_MAX_FILES),
+  routines: ExportManifestSchema.shape.routines.max(AGENT_IMPORT_MAX_FILES),
+  bot: ExportManifestSchema.shape.bot.extend({
+    color: BotAvatarValueSchema.optional().catch(undefined),
+    avatarSet: BotAvatarSetSchema.optional().catch(undefined),
+  }),
+  leftOut: z.array(z.enum(["files", "history"])).max(2),
+});
+export type RakazoBotImport = z.infer<typeof RakazoBotImportSchema>;
 
 /** The only non-Markdown files an import may send, optionally under the chosen folder's name. */
 const AGENT_IMPORT_CONFIG_PATH =
@@ -20,7 +40,7 @@ const AGENT_IMPORT_CONFIG_PATH =
 
 /** A relative Markdown or settings path: no absolute paths, no `..`, no empty segments. */
 export function isAgentImportPath(path: string): boolean {
-  if (path === GROK_BOT_EXPORT_PATH) return true;
+  if (EXPORT_PATHS.has(path)) return true;
   if (!path.toLowerCase().endsWith(".md") && !AGENT_IMPORT_CONFIG_PATH.test(path)) return false;
   if (path.startsWith("/") || path.includes("\\") || path.includes("\0")) return false;
   if (/^[A-Za-z]:/.test(path)) return false;
@@ -40,7 +60,7 @@ export const AgentImportFileSchema = z
     content: z.string().max(GROK_BOT_EXPORT_MAX_LENGTH),
   })
   .superRefine((file, ctx) => {
-    if (file.path !== GROK_BOT_EXPORT_PATH && file.content.length > AGENT_IMPORT_MAX_FILE_LENGTH) {
+    if (!EXPORT_PATHS.has(file.path) && file.content.length > AGENT_IMPORT_MAX_FILE_LENGTH) {
       ctx.addIssue({
         code: "custom",
         path: ["content"],
@@ -70,6 +90,7 @@ export const AgentImportSourceSchema = z.enum([
   "document",
   "template",
   "grok_bot",
+  "rakazo",
 ]);
 export type AgentImportSource = z.infer<typeof AgentImportSourceSchema>;
 
@@ -192,6 +213,8 @@ export const AgentImportSkipReasonSchema = z.enum([
   "reconnect",
   /** Text that looks like it holds a key, with no box to tick it by. */
   "contains_key",
+  /** Kept by the bot it was exported from: a Rakazo bot's workspace files and chat history. */
+  "not_copied",
 ]);
 export type AgentImportSkipReason = z.infer<typeof AgentImportSkipReasonSchema>;
 

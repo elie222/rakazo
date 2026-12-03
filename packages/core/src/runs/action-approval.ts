@@ -68,7 +68,6 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
   "schedule_list",
   "scratchpad_list",
   "search_history",
-  "service_search",
   "skill_read",
   "task_catalog",
   "web_fetch",
@@ -233,6 +232,15 @@ function innerToolSlugs(args: unknown): string[] {
 /** Security-boundary changes cannot be auto-reviewed or permanently allowed. */
 export function toolRequiresExplicitApproval(toolName: string): boolean {
   return EXPLICIT_APPROVAL_BUILTIN_TOOLS.has(toolName);
+}
+
+const MCP_CONTINUATION_RULE_NAME =
+  /^(?:resume|installed\.resume(?:\.\d+)?|(?:installed\.)?installed__[^.]+__resume(?:\.\d+)?|(?:mcp\.)?mcp__[^.]+__resume(?:\.\d+)?)$/;
+
+/** Standing rules store only names, including legacy names from approval cards. */
+export function toolAllowsStandingApproval(toolName: string): boolean {
+  const name = toolName.trim().toLowerCase();
+  return !toolRequiresExplicitApproval(name) && !MCP_CONTINUATION_RULE_NAME.test(name);
 }
 
 /**
@@ -431,9 +439,8 @@ function actionsOf(args: Record<string, unknown>): Record<string, unknown>[] {
  * reach anything; a page opened, or typed or uploaded into, on a site the run was not given
  * (`pageSiteGiven`, see outboundSiteGate); desktop typing or key presses (which can paste), or an
  * app opened with a URI, or products shown with photo or store addresses. Page clicks, pointer
- * moves, scrolling and opening a file or app send nothing the bot chose. Like every taint check it only informs the review; Ask and Never ask treat
- * the call as they treat any other. The predicates are only checked for calls that could send
- * something.
+ * moves, scrolling and opening a file or app send nothing the bot chose. Like every taint check it
+ * only informs the review. The predicates are only checked for calls that could send something.
  */
 export async function ownComputerActionNeedsReview(
   toolName: string,
@@ -473,7 +480,6 @@ function whatCouldSend(
     case "launch_app":
       return String(args.uri ?? "").trim() ? "other" : undefined;
     case "show_products":
-      // Readers load each photo from the address the bot wrote, and a link opens it.
       return productLinks(args).length > 0 ? "other" : undefined;
     default:
       return undefined;
@@ -871,7 +877,7 @@ export function approvalRuleEffectChoices(
   rule: ActionApprovalRule,
 ): ReadonlyArray<ActionApprovalRule["effect"]> {
   if (rule.matchKind === "category") return [];
-  if (rule.matchKind === "tool" && toolRequiresExplicitApproval(rule.matchValue)) {
+  if (rule.matchKind === "tool" && !toolAllowsStandingApproval(rule.matchValue)) {
     return APPROVAL_RULE_EFFECTS.filter((effect) => effect !== "always_allow");
   }
   return APPROVAL_RULE_EFFECTS;

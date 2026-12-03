@@ -52,6 +52,11 @@ export const duckDuckGoHtmlSearchBackend: KeylessHtmlSearchBackend = {
   parse: parseDuckDuckGoResults,
 };
 
+/** Every PDF starts with `%PDF-`, whatever type the server labels it. */
+function isPdf(body: Uint8Array): boolean {
+  return new TextDecoder().decode(body.subarray(0, 5)) === "%PDF-";
+}
+
 /** No API key, no sandbox, no JS execution. */
 export class KeylessHttpWebProvider implements WebProvider {
   private readonly fetchImpl?: typeof globalThis.fetch;
@@ -123,6 +128,7 @@ export class KeylessHttpWebProvider implements WebProvider {
     const mediaType = contentType?.split(";", 1)[0]?.trim().toLowerCase();
     if (mediaType?.startsWith("image/") && mediaType !== "image/svg+xml")
       throw new Error(`${url} is an image in a format that cannot be read (${mediaType}).`);
+    if (isPdf(response.body)) throw new Error(`${url} is a PDF, which cannot be read as text.`);
     const body = decodeWebText(response.body, contentType);
     if (!body.trim()) throw new Error(`Failed to fetch content from ${url}`);
     const extracted =
@@ -215,14 +221,14 @@ async function extractWithReadability(
   }
 }
 
-/** Read visible text before and after removing elements selected by the caller. */
+/** Read text for older message keys, the inbox body, and the delivery prompt. */
 export async function htmlTextWithOmissions(
   html: string,
   omitSelector: string,
-): Promise<{ text: string; filteredText: string }> {
+): Promise<{ originalText: string; text: string; filteredText: string }> {
   const { JSDOM } = await import("jsdom");
   // JSDOM runs no scripts and loads nothing unless asked to.
-  const { document } = new JSDOM(html).window;
+  const { document, HTMLElement, SVGElement } = new JSDOM(html).window;
   for (const element of document.querySelectorAll("head, script, style, template")) {
     element.remove();
   }
@@ -230,11 +236,36 @@ export async function htmlTextWithOmissions(
   for (const element of document.querySelectorAll("p, div, li, tr, h1, h2, h3, h4, h5, h6")) {
     element.append("\n");
   }
+  const originalText = normalizeArticleText(document.body?.textContent ?? "");
+  for (const element of document.querySelectorAll("[hidden], [style]")) {
+    if (!(element instanceof HTMLElement || element instanceof SVGElement)) continue;
+    const { display, visibility, fontSize } = element.style;
+    if (
+      element.hasAttribute("hidden") ||
+      display === "none" ||
+      visibility === "hidden" ||
+      Number.parseFloat(fontSize) === 0
+    ) {
+      element.remove();
+    }
+  }
+  for (const element of document.querySelectorAll("blockquote, hr")) element.append("\n");
+  for (const element of document.querySelectorAll("td, th")) element.append("\t");
+  for (const link of document.querySelectorAll("a[href]")) {
+    const href = link.getAttribute("href")?.trim();
+    if (href && /^https?:\/\//i.test(href) && link.textContent?.trim() !== href) {
+      link.append(` (${href})`);
+    }
+  }
   const text = normalizeArticleText(document.body?.textContent ?? "");
   const omitted = document.querySelectorAll(omitSelector);
-  if (!omitted.length) return { text, filteredText: text };
+  if (!omitted.length) return { originalText, text, filteredText: text };
   for (const element of omitted) element.remove();
-  return { text, filteredText: normalizeArticleText(document.body?.textContent ?? "") };
+  return {
+    originalText,
+    text,
+    filteredText: normalizeArticleText(document.body?.textContent ?? ""),
+  };
 }
 
 // These scans give the same result as the obvious regexes (/<title[^>]*>([\s\S]*?)<\/title>/i,

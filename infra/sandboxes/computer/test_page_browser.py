@@ -1,6 +1,7 @@
 """Offline tests for the page browser: the agent-browser wrapper and the saved-login, card and pay-token steps."""
 import importlib.machinery
 import importlib.util
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -1681,6 +1682,28 @@ class NewTabTest(unittest.TestCase):
         self.assertEqual(result["note"], 'The page showed an alert, now closed. A new tab opened, and page tools now '
                          'read it: "Report pdf" at https://portal.example.test/pdf; the tab before it is still open.')
         self.assertNotIn("note", self.run_call(chromium, reports)[0])
+
+    def guest_memory(self):
+        def read(path, *args, **kwargs):
+            if path == "/proc/meminfo":
+                return StringIO("MemTotal: 8192 kB\nMemAvailable: 2048 kB\n")
+            return open(path, *args, **kwargs)
+        return patch.object(helper, "open", create=True, side_effect=read)
+
+    def test_browser_health_counts_tabs_after_the_call_and_reads_guest_memory(self):
+        with patch.dict(os.environ, {"RAKAZO_BROWSER_VM_MEMORY": "1"}), self.guest_memory():
+            result, _, _ = self.run_call(FakeTabs("original"), {"ok": True}, opens=["new"])
+        self.assertEqual(result["browserHealth"], {
+            "tabCount": 2, "memoryAvailableBytes": 2048 * 1024, "memoryTotalBytes": 8192 * 1024,
+        })
+
+    def test_browser_health_reports_only_memory_if_the_final_tab_list_fails(self):
+        with patch.dict(os.environ, {"RAKAZO_BROWSER_VM_MEMORY": "1"}), self.guest_memory(), \
+                patch.object(helper.Tabs, "end", side_effect=RuntimeError("tab list unavailable")):
+            result, _, _ = self.run_call(FakeTabs("original"), {"ok": False}, opens=["new"])
+        self.assertEqual(result["browserHealth"], {
+            "memoryAvailableBytes": 2048 * 1024, "memoryTotalBytes": 8192 * 1024,
+        })
 
     def test_a_hostile_page_s_sixty_pop_ups_are_closed_and_the_bot_reads_its_own_page(self):
         reports = {"ok": True, "title": "Report", "tree": "", "elements": []}

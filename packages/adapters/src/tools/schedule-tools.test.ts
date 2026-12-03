@@ -1,5 +1,5 @@
 import { routineWakeupJob } from "@rakazo/adapter-kit";
-import { ONCE_ROUTINE_CRON } from "@rakazo/core";
+import { MISSING_MODEL_RUN_ERROR, ONCE_ROUTINE_CRON } from "@rakazo/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ROUTINE_CHAT_TRIGGER_NOTE,
@@ -21,6 +21,16 @@ import {
   scheduleCreateFields,
   updateScheduleFromTool,
 } from "./schedule-tools.js";
+
+// Cleanup of an unheld key is covered against PostgreSQL in webhook-key.postgres.test.ts.
+vi.mock("../secrets/secret-persistence.js", () => ({
+  persistPreparedSecret: (
+    _prisma: unknown,
+    _store: unknown,
+    _written: unknown,
+    commit: () => unknown,
+  ) => commit(),
+}));
 
 const noRoutines = async () => [];
 const impossibleOffsetDates = ["2030-02-30T10:00Z", "2030-04-31T10:00+05:30"];
@@ -934,6 +944,72 @@ describe("schedule tool persistence", () => {
       }),
     );
   });
+
+  it("says how a paused routine's last run failed", async () => {
+    const findFirst = vi.fn(async () => ({ status: "failed", error: MISSING_MODEL_RUN_ERROR }));
+    const prisma = {
+      routine: {
+        findMany: vi.fn(async () => [
+          {
+            id: "routine-1",
+            userId: "user-1",
+            name: "Digest",
+            prompt: "Summarize",
+            crons: ["0 9 * * *"],
+            timezone: "UTC",
+            active: false,
+            nextRunAt: null,
+            failurePaused: true,
+          },
+        ]),
+      },
+      run: { findFirst },
+    } as unknown as Parameters<typeof listSchedulesFromTool>[0]["prisma"];
+    const listed = await listSchedulesFromTool({ prisma }, { spaceId: "ws-1", botId: "bot-1" });
+    expect(listed.routines[0]).toMatchObject({
+      active: false,
+      lastRunError: MISSING_MODEL_RUN_ERROR,
+    });
+    expect(findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ routineId: "routine-1" }) }),
+    );
+  });
+
+  it("names the model a routine was given", async () => {
+    const prisma = {
+      routine: {
+        findMany: vi.fn(async () => [
+          {
+            id: "routine-1",
+            name: "Digest",
+            prompt: "Summarize",
+            crons: ["0 9 * * *"],
+            timezone: "UTC",
+            active: true,
+            nextRunAt: null,
+            modelProvider: "example",
+            modelId: "example-model",
+          },
+          {
+            id: "routine-2",
+            name: "Weekly",
+            prompt: "Summarize",
+            crons: ["0 9 * * 1"],
+            timezone: "UTC",
+            active: true,
+            nextRunAt: null,
+            modelProvider: null,
+            modelId: null,
+          },
+        ]),
+      },
+    } as unknown as Parameters<typeof listSchedulesFromTool>[0]["prisma"];
+    const listed = await listSchedulesFromTool({ prisma }, { spaceId: "ws-1", botId: "bot-1" });
+    expect(listed.routines[0]).toMatchObject({
+      model: { provider: "example", id: "example-model" },
+    });
+    expect(listed.routines[1]).not.toHaveProperty("model");
+  });
 });
 
 describe("schedule_create with a watch", () => {
@@ -949,6 +1025,7 @@ describe("schedule_create with a watch", () => {
       deps: {
         prisma: accountZonePrisma(
           {
+            space: { findFirst: vi.fn(async () => null) },
             connection: { findMany: vi.fn(async () => []) },
             bot: { findFirst: vi.fn(async () => ({ computer: null })) },
             routine: { create, findMany: noRoutines },
@@ -1134,6 +1211,15 @@ describe("scheduleCreateError", () => {
     );
   const named = { name: "Inbox check", prompt: "Summarize what changed" };
   const watch = { kind: "command", command: "ls inbox", everyMinutes: 15 };
+
+  it("rejects creating an MCP event watch through the chat tool", async () => {
+    await expect(
+      check({
+        ...named,
+        watch: { kind: "mcp", mcpEvent: { serverId: "server-1", name: "build.completed" } },
+      }),
+    ).resolves.toMatch(/expected one of.*"files".*"command".*"tool".*"http"/);
+  });
 
   it("names the timing a watch was sent with and where its interval goes", async () => {
     await expect(check({ ...named, every: 15, watch })).resolves.toBe(
@@ -1737,6 +1823,7 @@ describe("changeUserTimezone", () => {
         update: userUpdate,
       },
       bot: { findFirst: async () => ({ computer: null }) },
+      space: { findFirst: vi.fn(async () => null) },
       connection: { findMany: async () => [] },
       routine: {
         create: async ({ data }: { data: Record<string, unknown> }) => {

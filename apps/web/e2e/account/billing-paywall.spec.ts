@@ -9,6 +9,7 @@ import {
 import {
   captureScreenshot,
   completeOnboarding,
+  openEmailSignIn,
   openUserSettings,
   rpc,
   signup,
@@ -398,6 +399,44 @@ test("start a bigger own-key plan billed yearly", async ({ page }, testInfo) => 
   expect(selected).toEqual({ funding: "byok", interval: "year", tier: "pro" });
 });
 
+test("start a trial with the tier and billing period chosen before sign-up", async ({
+  page,
+}, testInfo) => {
+  await page.route("**/api/auth/capabilities", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), billing: true } });
+  });
+  await page.route("**/rpc/me", (route) => enableBilling(route, "me"));
+  await page.route("**/rpc/bootstrap", (route) => enableBilling(route, "bootstrap"));
+  const status = billingStatus({
+    funding: null,
+    byokPriceCents: 1500,
+    byokAnnualPriceCents: 14400,
+    byokTiers: tiers,
+  });
+  await page.route("**/rpc/billing/status", (route) => route.fulfill({ json: { json: status } }));
+  await page.route("**/rpc/billing/selectFunding", (route) =>
+    route.fulfill({ json: { json: { url: new URL("/app?paid", page.url()).href } } }),
+  );
+
+  await page.goto("/app?plans=pro&interval=month");
+  await openEmailSignIn(page);
+  await page.getByPlaceholder("Your name").fill("Demo Customer");
+  await page.getByPlaceholder("Your email address").fill(`pricing-trial-${Date.now()}@rakazo.test`);
+  await page.getByPlaceholder("Password").fill("password12");
+  await page.getByRole("button", { name: "Create account" }).click();
+
+  const plan = page.getByRole("combobox", { name: "Plan" });
+  await expect(plan).toContainText("Pro");
+  await expect(plan).toContainText("$49 / month");
+  await captureScreenshot(page, testInfo, "billing-pricing-trial-selection");
+  const [checkout] = await Promise.all([
+    page.waitForRequest("**/rpc/billing/selectFunding"),
+    page.getByRole("button", { name: "Start 7-day free trial", exact: true }).click(),
+  ]);
+  expect(checkout.postDataJSON().json).toEqual({ funding: "byok", interval: "month", tier: "pro" });
+});
+
 test("an early user whose free period ended can still self-host", async ({ page }, testInfo) => {
   await signup(page, `free-ended-${Date.now()}@rakazo.test`, "password12", "Demo Customer");
   await completeOnboarding(page);
@@ -660,11 +699,12 @@ test("move an own-key plan to a bigger tier", async ({ page }, testInfo) => {
   await captureScreenshot(page, testInfo, "billing-own-key-tiers-yearly");
 });
 
-test("computers settings set each cloud computer's size within the plan", async ({
+test("computers settings set the account's computer size, and a Space can set its own", async ({
   page,
 }, testInfo) => {
   await signup(page, `computer-size-${Date.now()}@rakazo.test`, "password12", "Demo Customer");
   await completeOnboarding(page);
+  await rpc(page, "spaces/create", { name: "Work" });
   await page.route("**/api/auth/capabilities", async (route) => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...(await response.json()), billing: true } });
@@ -687,63 +727,60 @@ test("computers settings set each cloud computer's size within the plan", async 
       },
     }),
   );
-  let computers = {
-    computers: [
-      {
-        id: "computer-team",
-        scope: "team",
-        botName: null,
-        size: "standard",
-        savedSize: "standard",
-      },
-      {
-        id: "computer-private",
-        scope: "dedicated",
-        botName: "Researcher",
-        size: "large",
-        savedSize: "large",
-      },
-    ],
-    available: ["standard", "large"],
-    canManage: true,
-  };
-  await page.route("**/rpc/cloudComputers/list", (route) =>
-    route.fulfill({ json: { json: computers } }),
-  );
+  const available = ["standard", "large"];
+  const sizes: Record<string, string | null> = { account: "standard", space: null };
+  await page.route("**/rpc/cloudComputers/size/get", (route) => {
+    const scope: string = route.request().postDataJSON()?.json?.scope;
+    const size = sizes[scope] ?? null;
+    return route.fulfill({
+      json: { json: { savedSize: size, size, available, canManage: true } },
+    });
+  });
   let sizedTo: unknown = null;
-  await page.route("**/rpc/cloudComputers/setSize", async (route) => {
+  await page.route("**/rpc/cloudComputers/size/set", async (route) => {
     sizedTo = route.request().postDataJSON()?.json;
-    computers = {
-      ...computers,
-      computers: computers.computers.map((computer) =>
-        computer.id === "computer-team"
-          ? { ...computer, size: "large", savedSize: "large" }
-          : computer,
-      ),
-    };
+    const { scope, size } = sizedTo as { scope: string; size: string | null };
+    sizes[scope] = size;
     await route.fulfill({ json: { json: { ok: true } } });
   });
   await page.reload();
   const settings = await openUserSettings(page, "computer");
-  const team = settings.getByRole("combobox", { name: "Size of Team Computer" });
-  await expect(team).toHaveText("Standard");
-  await expect(settings.getByRole("combobox", { name: "Size of Researcher" })).toHaveText(
-    "Large (uses 2× hours)",
-  );
-  await team.click();
+  const accountSize = settings.getByRole("combobox", { name: "Size", exact: true });
+  await expect(accountSize).toHaveText("Standard");
+  await expect(settings.getByText("Team Computer")).toHaveCount(0);
+  await accountSize.click();
   await expect(page.getByRole("option", { name: "Extra large (uses 4× hours)" })).toBeVisible();
   await captureScreenshot(page, testInfo, "computers-cloud-sizes");
   await page.getByRole("option", { name: "Large (uses 2× hours)" }).click();
-  await expect.poll(() => sizedTo).toEqual({ computerId: "computer-team", size: "large" });
-  await expect(team).toHaveText("Large (uses 2× hours)");
-  await expect(settings.getByText("Applies on its next start.")).toBeVisible();
+  await expect.poll(() => sizedTo).toEqual({ scope: "account", size: "large" });
+  await expect(accountSize).toHaveText("Large (uses 2× hours)");
+  await expect(settings.getByText("Applies on next start.")).toBeVisible();
+  await captureScreenshot(page, testInfo, "computers-account-size");
 
-  await team.click();
+  await accountSize.click();
   await page.getByRole("option", { name: "Extra large (uses 4× hours)" }).click();
   await expect(settings.getByText("Your plan does not include this size.")).toBeVisible();
   await captureScreenshot(page, testInfo, "computers-size-upgrade");
   await settings.getByRole("button", { name: "Upgrade" }).click();
   await expect(settings).toHaveAttribute("data-settings-section", "billing");
+
+  // A Space follows the account's size until it chooses its own.
+  await page.goto("/app?settings=spaces");
+  const spaces = page.getByTestId("user-settings");
+  await spaces
+    .getByRole("button", { name: /^Manage / })
+    .first()
+    .click();
+  const overrides = spaces.getByTestId("space-setting-overrides");
+  const spaceSize = overrides.getByRole("combobox", { name: "Computer size" });
+  await expect(spaceSize).toHaveText("Same as yours");
+  await spaceSize.scrollIntoViewIfNeeded();
+  await captureScreenshot(page, testInfo, "space-computer-size-same");
+  await spaceSize.click();
+  await page.getByRole("option", { name: "Large (uses 2× hours)" }).click();
+  await expect.poll(() => sizedTo).toEqual({ scope: "space", size: "large" });
+  await expect(spaceSize).toHaveText("Large (uses 2× hours)");
+  await captureScreenshot(page, testInfo, "space-computer-size");
 });
 
 test("yearly billing shows the monthly computer reset separately from renewal", async ({

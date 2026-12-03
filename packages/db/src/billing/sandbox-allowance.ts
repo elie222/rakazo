@@ -359,20 +359,51 @@ export function effectiveComputerSize(stored: string, allowed: readonly Computer
   return allowed.includes(size) ? size : (allowed.at(-1) ?? "standard");
 }
 
-/** The size the computer starts at next: its own choice, within its organization's plan. */
+/**
+ * The size a computer is set to, before plan limits: a size chosen for it alone before sizes
+ * were set per account (anything but Standard), else its Space's, else its owner's.
+ */
+export function chosenComputerSize(computer: {
+  size: string;
+  spaceSize: string | null | undefined;
+  ownerSize: string | null | undefined;
+}): string {
+  if (computer.size !== "standard") return computer.size;
+  return computer.spaceSize ?? computer.ownerSize ?? "standard";
+}
+
+/** The size the computer starts at next: the size chosen for it, within its organization's plan. */
 export async function planComputerSize(
-  prisma: Pick<PrismaClient, "computer">,
+  prisma: Pick<PrismaClient, "computer" | "user">,
   computerId: string,
 ): Promise<ComputerSize> {
   const computer = await prisma.computer.findUnique({
     where: { id: computerId },
     select: {
       size: true,
-      space: { select: { organization: { select: COMPUTER_SIZE_PLAN_SELECT } } },
+      userId: true,
+      space: {
+        select: {
+          computerSize: true,
+          organization: { select: COMPUTER_SIZE_PLAN_SELECT },
+        },
+      },
     },
   });
   if (!computer) return "standard";
-  return effectiveComputerSize(computer.size, allowedComputerSizes(computer.space.organization));
+  const owner =
+    computer.size === "standard" && computer.space.computerSize === null
+      ? await prisma.user.findUnique({
+          where: { id: computer.userId },
+          select: { computerSize: true },
+        })
+      : null;
+  const chosen = chosenComputerSize({
+    size: computer.size,
+    spaceSize: computer.space.computerSize,
+    ownerSize: owner?.computerSize,
+  });
+  return effectiveComputerSize(chosen, allowedComputerSizes(computer.space.organization));
 }
 
 /** Months between two UTC calendar months, without rounding partial months. */
@@ -401,6 +432,13 @@ function latestMonthlyAnniversary(start: Date, now: Date): Date {
   return anniversary <= now ? anniversary : monthlyAnniversary(start, months - 1);
 }
 
+export type SandboxRunHours = {
+  kind: string;
+  size: string | null;
+  ownConnection: boolean;
+  hours: number;
+};
+
 /**
  * Hours the organization's computers ran between `since` and `now`, by provider kind. A run
  * still open counts up to `now`. Host computers are never recorded.
@@ -410,13 +448,13 @@ export async function sandboxRunHours(
   organizationId: string,
   since: Date,
   now = new Date(),
-): Promise<Array<{ kind: string; size: string | null; hours: number }>> {
+): Promise<SandboxRunHours[]> {
   // The allowance is per organization, so it counts the computers of all its Spaces.
   return runAsSystem("computer allowance across an organization's Spaces", () =>
-    prisma.$queryRaw<Array<{ kind: string; size: string | null; hours: number }>>(Prisma.sql`
-      SELECT "kind", "size", SUM("seconds")::float8 / 3600 AS "hours"
+    prisma.$queryRaw<SandboxRunHours[]>(Prisma.sql`
+      SELECT "kind", "size", "ownConnection", SUM("seconds")::float8 / 3600 AS "hours"
       FROM (${sandboxRunWindow(organizationId, since, now)}) AS runs
-      GROUP BY "kind", "size"`),
+      GROUP BY "kind", "size", "ownConnection"`),
   );
 }
 
@@ -427,18 +465,16 @@ export function sandboxRunHoursByComputer(
   now: Date,
 ) {
   return runAsSystem("computer usage across an organization's Spaces", () =>
-    prisma.$queryRaw<
-      Array<{ computerId: string; kind: string; size: string | null; hours: number }>
-    >(Prisma.sql`
-      SELECT "computerId", "kind", "size", SUM("seconds")::float8 / 3600 AS "hours"
+    prisma.$queryRaw<Array<SandboxRunHours & { computerId: string }>>(Prisma.sql`
+      SELECT "computerId", "kind", "size", "ownConnection", SUM("seconds")::float8 / 3600 AS "hours"
       FROM (${sandboxRunWindow(organizationId, since, now)}) AS runs
-      GROUP BY "computerId", "kind", "size"`),
+      GROUP BY "computerId", "kind", "size", "ownConnection"`),
   );
 }
 
 function sandboxRunWindow(organizationId: string, since: Date, now: Date) {
   return Prisma.sql`
-    SELECT r."computerId", r."kind", r."size", EXTRACT(EPOCH FROM (
+    SELECT r."computerId", r."kind", r."size", r."ownConnection", EXTRACT(EPOCH FROM (
         LEAST(COALESCE(r."endedAt", ${now}::timestamp(3)), ${now}::timestamp(3))
         - GREATEST(r."startedAt", ${since}::timestamp(3))
       )) AS "seconds"

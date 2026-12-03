@@ -216,6 +216,10 @@ export class RunJobPublisher implements JobPublisher, JobQueueOrder {
     return this.background.pendingUntil(queueName, exceptKey);
   }
 
+  lockQueueIn(tx: JobTransaction, queueName: string): Promise<void> {
+    return this.background.lockQueueIn(tx, queueName);
+  }
+
   releaseFollowersIn(tx: JobTransaction, queueName: string, exceptKey?: string): Promise<void> {
     return this.background.releaseFollowersIn(tx, queueName, exceptKey);
   }
@@ -524,5 +528,6 @@ export function withRunWorker(runs: RunWorkerHost, background: JobWorkerHost): J
       const failed = results.slice(0, 2).find((result) => result.status === "rejected");
       if (failed?.status === "rejected") throw failed.reason;
     },
+    jobsDownSince: () => background.jobsDownSince?.(),
   };
 }

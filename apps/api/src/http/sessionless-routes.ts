@@ -41,6 +41,7 @@ export const SESSIONLESS_ROUTES: Readonly<Record<string, string>> = {
   "GET /api/meetings/media/audio-worklet.js": "public: static audio worklet",
   "GET /api/meetings/media/session": "a signed expiring bearer grant scoped to one meeting",
   "POST /api/meetings/media/turn": "a signed expiring bearer grant scoped to one admitted meeting",
+  "POST /api/meetings/media/status": "a signed expiring bearer grant scoped to one meeting",
   "GET /api/meetings/calendar/oauth/callback":
     "a fixed mobile relay or one-time Desktop loopback state; web completion requires the initiating user",
   "GET /api/meetings/calendar/oauth/desktop":
@@ -56,12 +57,18 @@ export const SESSIONLESS_ROUTES: Readonly<Record<string, string>> = {
     "public to anyone holding the page's share link, for a picture its current version shows",
   "GET /api/v1/integration-claims": "public: approved claims, read when the marketing site builds",
   "POST /api/v1/plugin-submissions": "public: anyone may submit a plugin, limited per address",
+  "POST /api/v1/plugin-submissions/preview":
+    "public: reads a public GitHub repository anonymously, limited per address",
   "GET /api/v1/assets/mermaid.js": "public: a script that is the same for every caller",
   "GET /api/v1/assets/page-runtime.js": "public: a script that is the same for every caller",
+  "GET /api/v1/openapi.json": "public: the API's description, the same for every caller",
   "GET /.well-known/apple-app-site-association":
     "public: the apps this domain's passkeys work in, from configuration",
   "GET /.well-known/assetlinks.json":
     "public: the apps this domain's passkeys work in, from configuration",
+  "GET /.well-known/oauth-authorization-server": "public: MCP sign-in server metadata",
+  "GET /.well-known/oauth-protected-resource": "public: MCP resource metadata",
+  "GET /.well-known/oauth-protected-resource/api/mcp": "public: MCP resource metadata",
   "GET /api/monitoring/config": "public: where clients send error reports, from configuration",
   "POST /api/monitoring/tunnel": "public: forwards an error report to the configured project only",
   "POST /api/monitoring/native/:surface/api/0/envelope/":

@@ -25,6 +25,7 @@ import {
   View,
 } from "react-native";
 import { useMobileTokens } from "../../lib/native/native";
+import { NativeActionButton } from "../native/native-action-button";
 import type { MessageActionProps } from "./message-bubble";
 
 const CARD_GAP = 12;
@@ -87,16 +88,16 @@ export function ProductsBlockView({
         ))}
       </ScrollView>
       {held.length > 0 && (
-        <Pressable
-          accessibilityRole="button"
+        <NativeActionButton
+          label={t`Show photos`}
+          prominence="secondary"
+          size="compact"
           onPress={() => {
             for (const src of held) markRemoteImageLoaded(src);
             setRevision((revision) => revision + 1);
           }}
-          style={[styles.showPhotos, { backgroundColor: tokens.secondary }]}
-        >
-          <Text style={[styles.detail, { color: tokens.foreground }]}>{t`Show photos`}</Text>
-        </Pressable>
+          style={styles.showPhotos}
+        />
       )}
     </View>
   );
@@ -281,14 +282,7 @@ function StoreMark({
 
 const styles = StyleSheet.create({
   strip: { flexDirection: "row", gap: CARD_GAP },
-  showPhotos: {
-    alignSelf: "flex-start",
-    marginTop: 8,
-    minHeight: 44,
-    justifyContent: "center",
-    borderRadius: 999,
-    paddingHorizontal: 14,
-  },
+  showPhotos: { marginTop: 8 },
   card: { borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
   photo: { alignItems: "center", justifyContent: "center", padding: 12 },
   photoImage: { width: "100%", height: "100%" },

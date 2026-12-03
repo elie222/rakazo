@@ -1,0 +1,73 @@
+// The chat list as the data module answers it.
+use Chat from "../shapes.contract"
+
+shape SpaceRow
+  id: string
+  name: string
+
+shape ChatSection
+  id: string
+  name: string
+
+// A run of the list under one heading ("" for none). Pinned chats are `tiles`; the snoozed ones
+// are the last group, keyed "snoozed". `sectionId` is the section the heading names, "" for none.
+shape ChatGroup
+  key: string
+  title: string
+  sectionId: string
+  tiles: bool
+  chats: Chat[]
+
+// `chats` is every chat, snoozed ones too, for search and the chat a window shows. `nextWake` is
+// when the next snoozed chat returns, 0 when none is snoozed. `lastChat` is the chat last open in
+// this Space, "" when none is kept or it is gone.
+shape Inbox
+  spaceId: string
+  spaceName: string
+  spaces: SpaceRow[]
+  chats: Chat[]
+  sections: ChatSection[]
+  groups: ChatGroup[]
+  nextWake: number
+  lastChat: string
+
+// The app's one signal stream. `seq` moves when the chat list may have changed; each other count
+// moves when the server says that part of the Space changed.
+shape Signals
+  seq: number
+  ended: bool
+  status: number
+  computerUpdates: number
+  integrations: number
+  routines: number
+  organizations: number
+  pages: number
+
+// The Space's archived bots, then its archived groups.
+shape ArchivedChats
+  chats: Chat[]
+
+// What else deleting a bot takes with it, "" for nothing. `ready` once the server has said.
+shape Removal
+  ready: bool
+  warning: string
+
+// One result of the Space's search. `kind` is the server's ("conversation", "message", "file",
+// "link" or "routine"), `label` names it. `chatKind` and `chatId` are the chat it opens, at
+// `messageId` when it names one, or the bot's routine `routineId`.
+shape SearchHit
+  key: string
+  kind: string
+  label: string
+  title: string
+  preview: string
+  chatKind: string
+  chatId: string
+  messageId: string
+  routineId: string
+
+// What the search for `query` found, or why it could not.
+shape SearchHits
+  query: string
+  hits: SearchHit[]
+  error: string

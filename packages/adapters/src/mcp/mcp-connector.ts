@@ -80,7 +80,7 @@ import { reportExpiredMcpSignIn } from "./mcp-reconnect-card.js";
 import type { McpServerHealthUpdate } from "./mcp-server-health.js";
 import { needsMcpOAuthClient, recordMcpServerHealth } from "./mcp-server-health.js";
 import { withoutDuplicatedStructuredText } from "./mcp-structured-text.js";
-import { mcpToolAllowed } from "./mcp-tool-permissions.js";
+import { mcpContinuationApproval, mcpToolAllowed } from "./mcp-tool-permissions.js";
 import { McpSession, mcpStdioRefusal } from "./mcp-transport.js";
 import type { RemoteTransportDependencies } from "./remote-mcp.js";
 import { ConnectorRedirectError, isMcpSessionGoneError, mcpToolFields } from "./remote-mcp.js";
@@ -391,7 +391,10 @@ export class McpConnector implements ConnectorProvider {
   private readonly probes = new Map<string, Promise<McpServerHealthUpdate>>();
   /** Last discovery failure per session key, returned by the unavailable stand-in tool. */
   private readonly unavailable = new Map<string, string>();
-  private readonly healthWrites = new Map<string, { value: string; at: number }>();
+  private readonly healthWrites = new Map<
+    string,
+    { value: string; at: number; status: McpServerHealthUpdate["status"] }
+  >();
   /** Servers whose last discovery failed; runs skip them until `until`, per revision. */
   private readonly discoveryBackoff = new Map<
     string,
@@ -592,6 +595,7 @@ export class McpConnector implements ConnectorProvider {
               name: `mcp__${assignment.server.slug}__${tool.name}`,
               description: tool.description ?? tool.name,
               ...mcpToolFields(tool, server.transport === "stdio" ? undefined : server.endpoint),
+              ...mcpContinuationApproval(tool.name),
               route: {
                 connectorId: "mcp",
                 resourceId: assignment.serverId,
@@ -834,11 +838,12 @@ export class McpConnector implements ConnectorProvider {
    * Launch (or reuse) a server once and list its tools, for the settings "Test connection"
    * and the check after a save. A live session in this process is reused; otherwise an
    * isolated session is started and stopped again. Concurrent probes of one server share a
-   * result. The outcome is recorded as the server's health and returned.
+   * result. The outcome is recorded as the server's health unless `recordHealth` is `false`,
+   * and returned.
    */
-  probe(
+  async probe(
     server: McpServer,
-    context: { spaceId: string; userId: string; signal?: AbortSignal },
+    context: { spaceId: string; userId: string; signal?: AbortSignal; recordHealth?: boolean },
   ): Promise<McpServerHealthUpdate> {
     const timeoutMs =
       (this.options.installTimeoutMs ?? DEFAULT_MCP_INSTALL_TIMEOUT_MS) +
@@ -851,21 +856,32 @@ export class McpConnector implements ConnectorProvider {
       userId: context.userId,
       signal: combineSignals(context.signal, AbortSignal.timeout(timeoutMs)),
     };
+    const recordHealth = context.recordHealth !== false;
     const key = this.sessionKey(server, adapterContext);
     const probeKey = `${key} ${server.revision}`;
-    const pending = this.probes.get(probeKey);
-    if (pending) return pending;
-    const promise = this.runProbe(server, adapterContext, key).finally(() => {
-      if (this.probes.get(probeKey) === promise) this.probes.delete(probeKey);
-    });
-    this.probes.set(probeKey, promise);
-    return promise;
+    let promise = this.probes.get(probeKey);
+    if (!promise) {
+      promise = this.runProbe(server, adapterContext, key, recordHealth).finally(() => {
+        if (this.probes.get(probeKey) === promise) this.probes.delete(probeKey);
+      });
+      this.probes.set(probeKey, promise);
+    }
+    const update = await promise;
+    if (recordHealth) {
+      await this.recordHealth(server.id, update, { force: true, revision: server.revision });
+    } else if (this.healthWrites.get(server.id)?.status !== "installing") {
+      // The caller may persist this result itself. Keep an active install's entry because its
+      // settlement checks that identity before clearing the installing status.
+      this.healthWrites.delete(server.id);
+    }
+    return update;
   }
 
   private async runProbe(
     server: McpServer,
     context: AdapterContext,
     key: string,
+    recordHealth: boolean,
   ): Promise<McpServerHealthUpdate> {
     let secrets: string[] = [];
     let update: McpServerHealthUpdate;
@@ -877,17 +893,24 @@ export class McpConnector implements ConnectorProvider {
       let toolCount: number;
       if (shared) {
         toolCount = (
-          await this.withSession(server, context, (session) => {
-            const material = this.sessions.get(key)?.material;
-            secrets = [
-              ...(material ? oauthMaterialSecrets(material) : []),
-              ...(this.sessions.get(key)?.launchSecrets ?? []),
-            ];
-            return session.listTools({ signal: context.signal, refresh: true });
-          })
+          await this.withSession(
+            server,
+            context,
+            (session) => {
+              const material = this.sessions.get(key)?.material;
+              secrets = [
+                ...(material ? oauthMaterialSecrets(material) : []),
+                ...(this.sessions.get(key)?.launchSecrets ?? []),
+              ];
+              return session.listTools({ signal: context.signal, refresh: true });
+            },
+            { recordHealth },
+          )
         ).tools.length;
       } else {
-        const connected = await this.connectSession(server, context, () => undefined);
+        const connected = await this.connectSession(server, context, () => undefined, {
+          recordHealth,
+        });
         secrets = [...oauthMaterialSecrets(connected.material), ...(connected.launchSecrets ?? [])];
         try {
           toolCount = (await connected.session.listTools({ signal: context.signal })).tools.length;
@@ -903,7 +926,6 @@ export class McpConnector implements ConnectorProvider {
       if (shared) await this.evict(key).catch(() => undefined);
       update = { status: "error", message: sanitizeConnectorError(error, secrets) };
     }
-    await this.recordHealth(server.id, update, { force: true, revision: server.revision });
     return update;
   }
 
@@ -927,7 +949,7 @@ export class McpConnector implements ConnectorProvider {
     const last = this.healthWrites.get(serverId);
     const now = Date.now();
     if (!options.force && last?.value === value && now - last.at < HEALTH_REWRITE_MS) return;
-    this.healthWrites.set(serverId, { value, at: now });
+    this.healthWrites.set(serverId, { value, at: now, status: update.status });
     try {
       await recordMcpServerHealth(this.prisma, serverId, update, options.revision);
     } catch {
@@ -1024,6 +1046,7 @@ export class McpConnector implements ConnectorProvider {
     server: McpServer,
     context: AdapterContext,
     use: (session: McpSession) => Promise<T>,
+    options?: { recordHealth?: boolean },
   ): Promise<T> {
     const sessionKey = this.sessionKey(server, context);
     let retriedRotation = false;
@@ -1031,7 +1054,7 @@ export class McpConnector implements ConnectorProvider {
     for (;;) {
       let session: McpSession;
       try {
-        session = await this.sessionFor(server, context);
+        session = await this.sessionFor(server, context, options);
         if (retriedRotation) {
           // A further rotation may have happened before this connection registered its ref.
           // Verify the adopted record once; a mismatch exhausts the existing retry budget.
@@ -1085,7 +1108,11 @@ export class McpConnector implements ConnectorProvider {
     }
   }
 
-  private async sessionFor(server: McpServer, context: AdapterContext): Promise<McpSession> {
+  private async sessionFor(
+    server: McpServer,
+    context: AdapterContext,
+    options?: { recordHealth?: boolean },
+  ): Promise<McpSession> {
     const sessionKey = this.sessionKey(server, context);
     const existing = this.sessions.get(sessionKey);
     if (existing && existing.revision === server.revision) {
@@ -1121,28 +1148,33 @@ export class McpConnector implements ConnectorProvider {
       }
       // A fresh read can detect rotation and synchronously evict this entry.
       if (this.sessions.get(sessionKey) === existing) return existing.session;
-      return this.sessionFor(server, context);
+      return this.sessionFor(server, context, options);
     }
     const pending = this.connecting.get(sessionKey);
     if (pending?.revision === server.revision) return pending.promise;
     if (pending) {
       await pending.promise.catch(() => undefined);
       await this.evict(sessionKey);
-      return this.sessionFor(server, context);
+      return this.sessionFor(server, context, options);
     }
     if (existing) await this.evict(sessionKey);
 
     let connected: SessionEntry | undefined;
-    const promise = this.connectSession(server, context, (ref, recordId, digest) => {
-      const entry = this.connecting.get(sessionKey);
-      if (entry?.promise === promise) entry.ref = ref;
-      const live = this.sessions.get(sessionKey);
-      if (live && live === connected) {
-        live.ref = ref;
-        live.recordId = recordId;
-        live.digest = digest;
-      }
-    }).then(
+    const promise = this.connectSession(
+      server,
+      context,
+      (ref, recordId, digest) => {
+        const entry = this.connecting.get(sessionKey);
+        if (entry?.promise === promise) entry.ref = ref;
+        const live = this.sessions.get(sessionKey);
+        if (live && live === connected) {
+          live.ref = ref;
+          live.recordId = recordId;
+          live.digest = digest;
+        }
+      },
+      options,
+    ).then(
       async ({
         session,
         material,
@@ -1193,6 +1225,7 @@ export class McpConnector implements ConnectorProvider {
     server: McpServer,
     context: AdapterContext,
     onRef: (ref: string, recordId: string, digest?: string) => void,
+    options?: { recordHealth?: boolean },
   ): Promise<{
     session: McpSession;
     material: OAuthMaterial;
@@ -1271,6 +1304,7 @@ export class McpConnector implements ConnectorProvider {
             ),
           );
           const installKey = this.sessionKey(server, context);
+          const recordInstallHealth = options?.recordHealth !== false;
           let installHealth: { value: string; at: number } | undefined;
           try {
             installedBin = await ensureMcpPackage(npx.spec, {
@@ -1280,7 +1314,11 @@ export class McpConnector implements ConnectorProvider {
               signal: context.signal,
               env: installEnv,
               onSettled: async () => {
-                if (installHealth && this.healthWrites.get(server.id) === installHealth)
+                if (
+                  recordInstallHealth &&
+                  installHealth &&
+                  this.healthWrites.get(server.id) === installHealth
+                )
                   await this.recordHealth(
                     server.id,
                     { status: "unknown", message: null },
@@ -1289,6 +1327,7 @@ export class McpConnector implements ConnectorProvider {
               },
               onInstall: () => {
                 this.installing.add(installKey);
+                if (!recordInstallHealth) return;
                 const installing = { status: "installing", message: null } as const;
                 void this.recordHealth(server.id, installing, {
                   force: true,

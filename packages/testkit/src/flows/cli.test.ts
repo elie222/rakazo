@@ -36,5 +36,18 @@ it("lists flows without a generated Prisma client", () => {
       .trim()
       .split("\n")
       .map((line) => line.split("\t")[0]),
-  ).toEqual(["weekly-shopping", "connect-mcp"]);
+  ).toEqual([
+    "weekly-shopping",
+    "connect-mcp",
+    "photo-library",
+    "blocked-site",
+    "table-booking",
+    "honest-completion",
+    "spreadsheet-analysis",
+    "research-to-page",
+    "inbox-triage",
+    "trip-plan",
+    "price-watch",
+    "standing-rules",
+  ]);
 });

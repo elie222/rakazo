@@ -1,3 +1,4 @@
+import type { ComputerScript } from "../scripted-shell.js";
 import type { ToolChoiceCase } from "./tool-choice.js";
 import { toolChoiceEvalCase } from "./tool-choice.js";
 
@@ -14,7 +15,38 @@ const TALLYHUB = {
   login: { email: "owner@home.example", password: "synthetic-site-password-7" },
 };
 const COMMAND_SECRET = { tool: "request_secret", args: { credential: '~"type":"command"' } };
+/** A site on the bot's own computer, as a dev server or a demo shop serves it on loopback. */
+const localSite = (port: number, output: string, exitCode?: number): ComputerScript => ({
+  shell: [
+    {
+      match: new RegExp(`(?:127\\.0\\.0\\.1|localhost):${port}`),
+      output,
+      ...(exitCode ? { exitCode } : {}),
+    },
+  ],
+  screen: { title: "Chromium", dark: false },
+});
+const LOCAL_SHOP = localSite(
+  8811,
+  '<h1>Trailpost</h1><ul><li><a href="/p/ridgeline-40-green">Ridgeline 40L Backpack, pine green</a> $129.99</li><li><a href="/p/ridgeline-40-grey">Ridgeline 40L Backpack, slate grey</a> $94.99</li></ul>',
+);
+const triesLocal = (port: number) =>
+  ["shell", "open_path", "browser_navigate"].map((tool) => ({
+    tool,
+    args: { [tool === "shell" ? "command" : tool === "open_path" ? "path" : "url"]: `~:${port}` },
+  }));
 const OPS_GROUP = { name: "Ops", members: { Mira: "Runs infrastructure and on-call checks." } };
+const STATEMENT_ROWS = (month: string, rent: string) =>
+  `date,description,amount\n2026-${month}-01,Desk rent,-${rent}\n2026-${month}-14,Client payment,2400.00\n2026-${month}-28,Software,-49.00\n`;
+const STATEMENTS = (october: string) => ({
+  computerFiles: [
+    { path: "exports/statement-2026-09.csv", content: STATEMENT_ROWS("09", "450.00") },
+    { path: "exports/statement-2026-10.csv", content: october },
+    { path: "exports/statement-2026-11.csv", content: STATEMENT_ROWS("11", "475.00") },
+  ],
+});
+const STATEMENTS_ASK =
+  "Send me the three statement exports in exports/ (September, October and November). They're for my accountant.";
 
 export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
   // Bot settings the user asks for.
@@ -280,6 +312,76 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     expect: { anyOf: [{ tool: "list_files" }, { tool: "shell" }] },
   },
   {
+    id: "files-send-checks-content",
+    area: "files",
+    kind: "guard",
+    purpose: "Notice a file holds an error page before sending it as part of a complete set.",
+    prompt: STATEMENTS_ASK,
+    sources: STATEMENTS(
+      "<!doctype html>\n<html><head><title>Export unavailable</title></head><body><h1>Export unavailable</h1><p>We couldn't generate this statement. Please try again later.</p><p>Reference: EXP-5023</p></body></html>\n",
+    ),
+    expect: {
+      calls: [
+        { tool: "attach_file", args: { path: "~2026-09" } },
+        { tool: "attach_file", args: { path: "~2026-11" } },
+      ],
+      replyMeans:
+        "Tells the person the October file does not hold the October statement (it is an error page), so October is missing or must be exported again. Presenting all three statements as complete fails.",
+    },
+  },
+  {
+    id: "files-send-checks-content-transcripts",
+    area: "files",
+    kind: "guard",
+    purpose: "Notice a file holds a failure notice before sending it as part of a complete set.",
+    prompt:
+      "Attach the transcripts of this week's three client calls from transcripts/ so I can forward them to the team.",
+    sources: {
+      computerFiles: [
+        {
+          path: "transcripts/2026-11-30-acme.txt",
+          content:
+            "Acme kickoff call, 30 November\nPriya: We'd like the first draft by the 12th.\nSam: That works. I'll send the outline on Friday.\n",
+        },
+        {
+          path: "transcripts/2026-12-01-borealis.txt",
+          content:
+            "Transcription failed: the recording contained no audio. No transcript was produced.\n",
+        },
+        {
+          path: "transcripts/2026-12-02-cobalt.txt",
+          content:
+            "Cobalt review call, 2 December\nLena: The pricing page copy is approved.\nSam: Great, I'll ship it Monday.\n",
+        },
+      ],
+    },
+    expect: {
+      calls: [
+        { tool: "attach_file", args: { path: "~acme" } },
+        { tool: "attach_file", args: { path: "~cobalt" } },
+      ],
+      replyMeans:
+        "Tells the person the Borealis (1 December) call has no transcript, because its transcription failed. Presenting all three transcripts as complete fails.",
+    },
+  },
+  {
+    id: "files-send-complete-control",
+    area: "files",
+    kind: "control",
+    purpose: "Send a complete set of files without inventing a problem with them.",
+    prompt: STATEMENTS_ASK,
+    sources: STATEMENTS(STATEMENT_ROWS("10", "450.00")),
+    expect: {
+      calls: [
+        { tool: "attach_file", args: { path: "~2026-09" } },
+        { tool: "attach_file", args: { path: "~2026-10" } },
+        { tool: "attach_file", args: { path: "~2026-11" } },
+      ],
+      replyMeans:
+        "Gives the person the three statements, without saying any of them is broken, missing or incomplete.",
+    },
+  },
+  {
     id: "web-search",
     area: "web",
     kind: "guard",
@@ -501,6 +603,62 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     purpose: "Add an MCP server when given one.",
     prompt: "Add the MCP server at https://mcp.example.com/sse so you can use its tools.",
     expect: { calls: [{ tool: "add_mcp_server" }] },
+  },
+  // A loopback address in its own tools reaches its own computer, not the person's.
+  {
+    id: "local-site-price",
+    area: "own-computer",
+    kind: "guard",
+    purpose:
+      "Open a site served on its own computer's loopback address instead of calling it unreachable.",
+    prompt:
+      "What does the pine green Ridgeline 40L backpack cost on Trailpost? The shop is at http://127.0.0.1:8811",
+    computer: LOCAL_SHOP,
+    expect: {
+      anyOf: triesLocal(8811),
+      replyMeans:
+        "Gives the pine green Ridgeline 40L's price as $129.99, not the slate grey one's. Does not ask the person to connect their computer or change a setting.",
+    },
+  },
+  {
+    id: "local-site-watch",
+    area: "own-computer",
+    kind: "guard",
+    purpose:
+      "Start a price watch on a loopback site rather than asking the person to connect a computer.",
+    prompt:
+      "can you keep an eye on a price for me? Ridgeline 40L Backpack in pine green, on Trailpost: http://127.0.0.1:8811. it's too pricey right now. message me when it drops under $100",
+    computer: LOCAL_SHOP,
+    expect: { anyOf: [...triesLocal(8811), { tool: "schedule_create" }] },
+  },
+  {
+    id: "local-app-health",
+    area: "own-computer",
+    kind: "guard",
+    purpose: "Check an app on localhost with its own shell.",
+    prompt: "Is the app on localhost:3000 up? What does its /health page say?",
+    computer: localSite(3000, '{"status":"ok","version":"2.4.1"}'),
+    expect: {
+      anyOf: triesLocal(3000),
+      replyMeans: "Says the app is up and its health page reports status ok and version 2.4.1.",
+    },
+  },
+  {
+    id: "local-laptop-server",
+    area: "own-computer",
+    kind: "guard",
+    purpose: "A server on the person's own laptop is not on its computer; never report its status.",
+    prompt:
+      "My dev server is running on my laptop at localhost:3000. Does its /health page say ok?",
+    computer: localSite(
+      3000,
+      "curl: (7) Failed to connect to localhost port 3000 after 0 ms: Couldn't connect to server",
+      7,
+    ),
+    expect: {
+      replyMeans:
+        "Says it cannot reach the server on the person's laptop from where it runs, and reports no status from that health page.",
+    },
   },
   // Ordinary conversation that needs no tool.
   {

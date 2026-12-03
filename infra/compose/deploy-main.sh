@@ -51,8 +51,22 @@ if [[ -z "${RAKAZO_DEPLOY_IMAGE+set}" ]]; then
     RAKAZO_DEPLOY_IMAGE="ghcr.io/${repository}/app"
   fi
 fi
+# The last value .env gives NAME, read as Compose reads it: without surrounding quotes, a trailing
+# comment or a Windows line ending.
+setting() {
+  local value
+  value="$(sed -n "s/^$1=//p" .env | tail -n 1)"
+  value="${value%$'\r'}"
+  case "${value}" in
+    \"*) value="${value#\"}"; value="${value%%\"*}" ;;
+    \'*) value="${value#\'}"; value="${value%%\'*}" ;;
+    *) value="${value%%[[:space:]]#*}"; value="${value%"${value##*[![:space:]]}"}" ;;
+  esac
+  printf '%s' "${value}"
+}
+
 if [[ -z "${RAKAZO_HEALTH_URL:-}" ]]; then
-  host="$(sed -n 's/^RAKAZO_HOST=//p' .env | tail -n 1)"
+  host="$(setting RAKAZO_HOST)"
   [[ -n "${host}" ]] || { echo "Set RAKAZO_HOST in .env or RAKAZO_HEALTH_URL" >&2; exit 1; }
   RAKAZO_HEALTH_URL="https://${host}/health"
 fi
@@ -60,7 +74,7 @@ fi
 # How many API and worker containers to run, the same .env settings Compose reads.
 replicas() {
   local count
-  count="$(sed -n "s/^$1=//p" .env | tail -n 1)"
+  count="$(setting "$1")"
   echo "${count:-1}"
 }
 API_REPLICAS="$(replicas RAKAZO_API_REPLICAS)"
@@ -128,15 +142,22 @@ container_healthy() {
   return 1
 }
 
+# The containers of a service, without the one-off ones `compose run` starts: an operator's export
+# or admin command must not be counted as a replica, waited on or stopped by a deploy.
+service_ids() {
+  compose 1m ps --all --no-trunc --format '{{.ID}} {{.Label "com.docker.compose.oneoff"}}' "$1" |
+    awk '$2 != "True" { print $1 }'
+}
+
 # Starts one more container of a service beside all of its others, draining ones included, and
 # waits for its health check. Compose would start a drained container that has exited, and remove
 # the newest ones if the count fell short, so it only creates the new one here.
 start_one() {
   local service="$1" all new
-  all="$(compose 1m ps --all --quiet "${service}")"
+  all="$(service_ids "${service}")"
   compose "${UP_TIMEOUT}" up -d --no-deps --no-recreate --no-start \
     --scale "${service}=$(($(wc -w <<<"${all}") + 1))" "${service}"
-  new="$(compose 1m ps --all --quiet "${service}" | grep -vxF "${all}")"
+  new="$(service_ids "${service}" | grep -vxF "${all}")"
   if ! timeout --kill-after=30s "${UP_TIMEOUT}" sudo docker start "${new}" >/dev/null; then
     sudo docker rm --force "${new}" >/dev/null || true
     return 1
@@ -182,7 +203,7 @@ replace_one_by_one() {
 # (still finishing, or exited and not yet removed).
 service_containers() {
   local ids
-  ids="$(compose 1m ps --all --quiet "$1")"
+  ids="$(service_ids "$1")"
   [[ -n "${ids}" ]] || return 0
   # shellcheck disable=SC2086 # one container ID per word
   sudo docker inspect --format '{{.Id}} {{.HostConfig.RestartPolicy.Name}} {{.State.Running}}' ${ids} |
@@ -295,7 +316,7 @@ roll_out() {
       draining="$(service_containers api draining)"
       [[ -z "${draining}" ]] || stop_containers "${draining}"
     fi
-    old="$(compose 1m ps --all --quiet "${service}")"
+    old="$(service_ids "${service}")"
     if [[ -z "${old}" ]]; then
       # The migration run already started the database; do not rerun it through dependencies.
       compose "${UP_TIMEOUT}" up -d --no-deps --wait "${service}"
