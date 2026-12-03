@@ -82,7 +82,8 @@ members App
             dictationPath = result.path
             send dictationMic = getUserMedia(audio=true)
       case none
-        dictationError = "Could not prepare dictation."
+        if currentDictation and not dictationCanceled
+          dictationError = "Could not prepare dictation."
   action startDictationRecording
     match dictationMic
       case some(stream)

@@ -1,12 +1,22 @@
 import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import type { Sources, Storage } from "../../app.contract.d.ts";
+import type { Sources, Storage, Store } from "../../app.contract.d.ts";
 import { Refusal, reply, rpc, serverRequest } from "../api/client.ts";
 import { toBase64, UPLOAD_MAX_BYTES } from "./attachments.ts";
 
 const CLIPS = "app:/cache/dictation";
 const TRANSCRIPTION_PATH = "/api/voice/transcribe";
 const CLIP_MAX_AGE_MS = 10 * 60_000;
+
+async function transcriptionAllowed(store: Store, spaceId: string): Promise<boolean> {
+  const consent = await rpc(
+    store,
+    "aiConsent/status",
+    { uses: ["voice"], voiceOperation: "transcribe" },
+    { space: spaceId },
+  );
+  return !consent.recipients.some((item) => item.use === "voice" && !item.allowed);
+}
 
 async function removeAbandonedClips(storage: Storage) {
   const cutoff = Date.now() - CLIP_MAX_AGE_MS;
@@ -32,15 +42,12 @@ export const dictationSources: Pick<Sources, "prepareDictation" | "finishDictati
     let settings = "";
     const { error } = await reply(async () => {
       if (!spaceId) throw new Refusal("Open a chat to dictate a message.");
-      const [voice, consent] = await Promise.all([
-        rpc(store, "voice/status", {}, { space: spaceId }),
-        rpc(store, "aiConsent/status", { uses: ["voice"] }, { space: spaceId }),
-      ]);
+      const voice = await rpc(store, "voice/status", {}, { space: spaceId });
       if (!voice.transcribe) {
         settings = "voice";
         throw new Refusal("Connect a transcription provider in Voice settings.");
       }
-      if (consent.recipients.some((item) => item.use === "voice" && !item.allowed)) {
+      if (!(await transcriptionAllowed(store, spaceId))) {
         settings = "ai-data-sharing";
         throw new Refusal(AI_CONSENT_REQUIRED);
       }
@@ -58,13 +65,7 @@ export const dictationSources: Pick<Sources, "prepareDictation" | "finishDictati
         throw new Refusal("Could not read the recording.");
       try {
         if (discard) return;
-        const consent = await rpc(
-          store,
-          "aiConsent/status",
-          { uses: ["voice"] },
-          { space: spaceId },
-        );
-        if (consent.recipients.some((item) => item.use === "voice" && !item.allowed)) {
+        if (!(await transcriptionAllowed(store, spaceId))) {
           settings = "ai-data-sharing";
           throw new Refusal(AI_CONSENT_REQUIRED);
         }

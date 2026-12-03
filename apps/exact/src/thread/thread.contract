@@ -82,7 +82,7 @@ component ThreadPane
   state draft = ""
   derive ownDictation = dictation.chat == chatKey
   derive dictationBusy = ownDictation and dictation.busy
-  task receiveWords when ownDictation and dictation.text != "" key=dictation.revision
+  task receiveWords when ownDictation and dictation.text != "" and draftRestored key=dictation.revision
     change(addDictation)
   state draftRevision = 0
   resource composer = composerIdentity(kind, id) as shape ComposerIdentity else empty()
@@ -98,6 +98,8 @@ component ThreadPane
   // reads its chat's draft afresh, and `openedRevision` tells whether it was typed over meanwhile.
   state visit = 0
   state openedRevision = 0
+  state restoredVisit = 0
+  derive draftRestored = visit > 0 and restoredVisit == visit
   resource storedDraft = composerDraft(kind, id, visit) as shape Draft else empty()
   mutation draftKept as shape Reply queue
   state attempt = 0
@@ -222,6 +224,7 @@ component ThreadPane
       attachedNames = storedDraft.names
       attachedTypes = storedDraft.types
       draftRevision = draftRevision + 1
+    restoredVisit = visit
   // Return or Tab picks the highlighted bot, the arrows move the highlight and Escape closes the list.
   action composerKey(k: string, e: KeyboardEvent)
     if mentioning and not e.isComposing and not e.shiftKey and not e.ctrlKey and not e.metaKey and not e.altKey
@@ -749,7 +752,7 @@ component ThreadPane
             if kind == "bot" and modelPicker
               ComposerModel(botId=id, revision=revision, settingsTarget=(page.platform == "macos" ? "settings" : "_self"))
             column padding="6px 0"
-              DictationButton(current=ownDictation, enabled=(composer.id != "" and not pending(sent)))
+              DictationButton(current=ownDictation, enabled=(composer.id != "" and draftRestored and not pending(sent)))
             column padding="6px 0"
               if showingThread and thread.working and draft.trim() == "" and attachedPaths.length == 0
                 RoundAction(symbol="symbol:stop", label="Stop", enabled=true, tint="", press=stop, testId="stop")
