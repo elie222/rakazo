@@ -22,6 +22,7 @@ import {
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { RefObject } from "react";
 import { useEffect, useMemo, useState } from "react";
+import { useOwnSpaces } from "../../components/integrations/space-availability";
 import { useSpaceQueries } from "../../lib/query/query";
 import { usageModelKey, usageModelLabels } from "./usage-model-labels";
 
@@ -29,6 +30,12 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
   const { t, i18n } = useLingui();
   const queries = useSpaceQueries();
   const [range, setRange] = useState<UsageDateRange>("30d");
+  // Usage is the account's; a Space is picked only to break it down.
+  const spaces = useOwnSpaces();
+  const [selectedSpace, setSelectedSpace] = useState<string | null>(null);
+  // A Space left while this is open goes back to all of them.
+  const spaceId =
+    spaces.length > 1 && spaces.some((space) => space.id === selectedSpace) ? selectedSpace : null;
   const [selectedBot, setSelectedBot] = useState<UsageBreakdownBot | null>(null);
   const [selectedModel, setSelectedModel] = useState<{ key: string; label: string } | null>(null);
   const botId = selectedBot?.id ?? "all";
@@ -36,6 +43,7 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
 
   const input = {
     range,
+    ...(spaceId ? { spaceId } : {}),
     ...(botId !== "all" ? { botId } : {}),
     ...(modelKey !== "all"
       ? (([provider, model]) => ({ provider, model }))(JSON.parse(modelKey) as [string, string])
@@ -86,6 +94,7 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
   const fresh = isPlaceholderData || isError ? undefined : data;
   const bots = data?.bots ?? (selectedBot ? [selectedBot] : []);
   const models = fresh?.models ?? [];
+  const routines = fresh?.routines?.some((row) => row.id) ? fresh.routines : [];
   const overTime = fresh?.overTime ?? [];
   const monthly = fresh?.overTimeUnit === "month";
   const totals = fresh?.totals;
@@ -118,6 +127,26 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
       className="space-y-4 outline-none"
     >
       <div className="flex flex-wrap items-end gap-3">
+        {spaces.length > 1 ? (
+          <Field className="min-w-[180px] flex-1">
+            <FieldLabel>
+              <Trans>Space</Trans>
+            </FieldLabel>
+            <OptionSelect
+              value={spaceId ?? "all"}
+              onValueChange={(id) => {
+                setSelectedSpace(id === "all" ? null : id);
+                setSelectedBot(null);
+              }}
+              aria-label={t`Space`}
+              className="w-fit"
+              options={[
+                { value: "all", label: t`All Spaces` },
+                ...spaces.map((space) => ({ value: space.id, label: space.name })),
+              ]}
+            />
+          </Field>
+        ) : null}
         <Field className="min-w-[180px] flex-1">
           <FieldLabel>
             <Trans>Bot</Trans>
@@ -169,14 +198,11 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
               if (next) setRange(next as UsageDateRange);
             }}
             spacing={1}
-            className="grid grid-cols-4 rounded-lg bg-muted p-1"
+            variant="segmented"
+            className="grid grid-cols-4"
           >
             {ranges.map((r) => (
-              <ToggleGroupItem
-                key={r.id}
-                value={r.id}
-                className="text-body-sm aria-pressed:bg-background aria-pressed:shadow-sm"
-              >
+              <ToggleGroupItem key={r.id} value={r.id}>
                 {r.label}
               </ToggleGroupItem>
             ))}
@@ -325,6 +351,48 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
           <Trans>No usage for this selection.</Trans>
         </p>
       )}
+
+      {routines.length > 0 ? (
+        <div className="rounded-xl border border-border px-2">
+          <Table className="text-body">
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="text-muted-foreground">
+                  <Trans>Routine</Trans>
+                </TableHead>
+                <TableHead className="text-right text-muted-foreground">
+                  <Trans>Runs</Trans>
+                </TableHead>
+                <TableHead className="text-right text-muted-foreground">
+                  <Trans>Tokens</Trans>
+                </TableHead>
+                <TableHead className="text-right text-muted-foreground">
+                  <Trans>Cost</Trans>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {routines.map((row) => (
+                <TableRow key={row.id ?? "none"} className="hover:bg-transparent">
+                  <TableCell>
+                    <div className="text-foreground">
+                      {row.id ? row.name : <Trans>Chats and other work</Trans>}
+                    </div>
+                    {row.botName ? (
+                      <div className="text-label text-muted-foreground">{row.botName}</div>
+                    ) : null}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">{number(row.runs)}</TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {number(row.totalTokens)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">{cost(row.costUsd)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      ) : null}
     </div>
   );
 }

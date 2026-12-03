@@ -142,13 +142,13 @@ metadata, never reset tokens. The inbox route is not registered in test, staging
 
 Rakazo can also send product emails, each with an unsubscribe link: a welcome email after a new
 account first signs in, a referral email when billing referrals are on, and, with billing
-configured, reminders after a plan starts (connect a model, import an agent). This repository
-holds no wording for them, so each one goes out only when you supply its copy, and only with one
-of the providers above.
+configured, mails after a plan starts (a one-time model credit when no model is connected yet,
+import an agent). This repository holds no wording for them, so each one goes out only when you
+supply its copy, and only with one of the providers above.
 
 Copy is a folder with one `<email>.json` file per email (`welcome`, `referral`,
-`model-connection`, `agent-import`). Each file maps an app language (`en`, `de`, `pt-BR`, ...) to
-that email's strings by key:
+`model-connection`, `model-credit`, `agent-import`). Each file maps an app language (`en`, `de`,
+`pt-BR`, ...) to that email's strings by key:
 
 ```json
 {
@@ -348,8 +348,11 @@ token. Native token submission is not supported: the browser flow binds authoriz
 server state and a nonce. The App Store requires an Apple option on a build that offers Google.
 
 Existing accounts connect Google, Apple, or generic OpenID Connect through authenticated
-linking in account settings. Matching provider and account emails never implicitly link them:
+linking in account settings. Matching provider and account emails do not implicitly link them:
 historical provider verification does not prove current control of a mailbox hosted elsewhere.
+The exception is a mailbox the provider hosts (Gmail or the signed-in Workspace domain for Google,
+Apple's own mailboxes and relay addresses for Apple): signing in there joins an existing account
+with the same address once that account's email is verified.
 
 Linking requires the provider's verified email to match the verified Rakazo email. A different
 provider address, including Apple's Hide My Email relay address, cannot be linked to that account.

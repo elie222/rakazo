@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { TimeZoneSchema } from "../account/preferences.js";
-import { Id, ThinkingLevelSchema } from "../ids.js";
+import { Id, IsoDate, ThinkingLevelSchema } from "../ids.js";
 import { RoutineWatchSchema, RoutineWatchStateSchema } from "./routine-watch.js";
 
 /**
@@ -73,6 +73,7 @@ export const RoutineSchema = z.object({
   watchState: RoutineWatchStateSchema.nullable(),
   lastRunAt: z.string().nullable(),
   nextRunAt: z.string().nullable(),
+  endsAt: z.string().nullable().default(null),
   /** Computed by the server; absent on older servers. Not a worker-health diagnosis. */
   scheduleDelayed: z.boolean().optional(),
   createdAt: z.string(),
@@ -81,6 +82,11 @@ export const RoutineSchema = z.object({
    * on or off, run it, copy it or delete it. Absent from servers where any member could change it.
    */
   editable: z.boolean().optional(),
+  /**
+   * Whether the viewer created the routine's bot and may enable its creator-only inbound triggers
+   * (webhook, GitHub, email) when copying or editing routines. Absent from older servers.
+   */
+  canUseInboundTriggers: z.boolean().optional(),
   /**
    * Whose accounts and approval rules its runs use: that member's display name and whether it is
    * the viewer, never an id. Null when that member is no longer in the Space; absent on older servers.
@@ -120,6 +126,7 @@ export const CreateRoutineInput = z
     modelId: z.string().trim().min(1).max(200).nullable().default(null),
     thinkingLevel: ThinkingLevelSchema.nullable().default(null),
     watch: RoutineWatchSchema.nullable().default(null),
+    endsAt: IsoDate.nullable().default(null),
   })
   .superRefine((value, ctx) => {
     routineModelIssues(value, ctx);

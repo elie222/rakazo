@@ -7,7 +7,6 @@ import type {
   WebSearchHit,
   WebSearchRequest,
 } from "@rakazo/adapter-kit";
-import { JSDOM } from "jsdom";
 import { isToolImage } from "../../../media/tool-result-image.js";
 import {
   clampMaxChars,
@@ -33,7 +32,7 @@ const DEFAULT_SEARCH_ENDPOINT = "https://html.duckduckgo.com/html/";
 export type KeylessHtmlSearchBackend = {
   id: string;
   endpoint: string;
-  parse(html: string, maxResults: number): WebSearchHit[];
+  parse(html: string, maxResults: number): Promise<WebSearchHit[]>;
 };
 
 export type KeylessHttpWebOptions = {
@@ -52,6 +51,11 @@ export const duckDuckGoHtmlSearchBackend: KeylessHtmlSearchBackend = {
   endpoint: DEFAULT_SEARCH_ENDPOINT,
   parse: parseDuckDuckGoResults,
 };
+
+/** Every PDF starts with `%PDF-`, whatever type the server labels it. */
+function isPdf(body: Uint8Array): boolean {
+  return new TextDecoder().decode(body.subarray(0, 5)) === "%PDF-";
+}
 
 /** No API key, no sandbox, no JS execution. */
 export class KeylessHttpWebProvider implements WebProvider {
@@ -124,6 +128,7 @@ export class KeylessHttpWebProvider implements WebProvider {
     const mediaType = contentType?.split(";", 1)[0]?.trim().toLowerCase();
     if (mediaType?.startsWith("image/") && mediaType !== "image/svg+xml")
       throw new Error(`${url} is an image in a format that cannot be read (${mediaType}).`);
+    if (isPdf(response.body)) throw new Error(`${url} is a PDF, which cannot be read as text.`);
     const body = decodeWebText(response.body, contentType);
     if (!body.trim()) throw new Error(`Failed to fetch content from ${url}`);
     const extracted =
@@ -132,7 +137,7 @@ export class KeylessHttpWebProvider implements WebProvider {
       mediaType === "application/json" ||
       mediaType?.endsWith("+json")
         ? { title: "Untitled", text: body }
-        : extractReadableText(body, url);
+        : await extractReadableText(body, url);
     return {
       url,
       title: extracted.title,
@@ -141,7 +146,11 @@ export class KeylessHttpWebProvider implements WebProvider {
   }
 }
 
-export function parseDuckDuckGoResults(html: string, maxResults: number): WebSearchHit[] {
+export async function parseDuckDuckGoResults(
+  html: string,
+  maxResults: number,
+): Promise<WebSearchHit[]> {
+  const { JSDOM } = await import("jsdom");
   const dom = new JSDOM(html, { url: DEFAULT_SEARCH_ENDPOINT });
   const document = dom.window.document;
   const results: WebSearchHit[] = [];
@@ -177,8 +186,11 @@ function unwrapDuckDuckGoUrl(rawUrl: string): string {
   }
 }
 
-export function extractReadableText(html: string, url: string): { title: string; text: string } {
-  const readable = extractWithReadability(html, url);
+export async function extractReadableText(
+  html: string,
+  url: string,
+): Promise<{ title: string; text: string }> {
+  const readable = await extractWithReadability(html, url);
   if (readable) return readable;
   return stripHtmlFallback(html);
 }
@@ -187,7 +199,11 @@ export function extractReadableText(html: string, url: string): { title: string;
 // tens of thousands of elements), freezing the server. Bigger pages take the linear fallback.
 const MAX_READABILITY_ELEMENTS = 10_000;
 
-function extractWithReadability(html: string, url: string): { title: string; text: string } | null {
+async function extractWithReadability(
+  html: string,
+  url: string,
+): Promise<{ title: string; text: string } | null> {
+  const { JSDOM } = await import("jsdom");
   try {
     const dom = new JSDOM(html, { url });
     const article = new Readability(dom.window.document, {
@@ -205,13 +221,14 @@ function extractWithReadability(html: string, url: string): { title: string; tex
   }
 }
 
-/** Read visible text before and after removing elements selected by the caller. */
-export function htmlTextWithOmissions(
+/** Read text for older message keys, the inbox body, and the delivery prompt. */
+export async function htmlTextWithOmissions(
   html: string,
   omitSelector: string,
-): { text: string; filteredText: string } {
+): Promise<{ originalText: string; text: string; filteredText: string }> {
+  const { JSDOM } = await import("jsdom");
   // JSDOM runs no scripts and loads nothing unless asked to.
-  const { document } = new JSDOM(html).window;
+  const { document, HTMLElement, SVGElement } = new JSDOM(html).window;
   for (const element of document.querySelectorAll("head, script, style, template")) {
     element.remove();
   }
@@ -219,11 +236,36 @@ export function htmlTextWithOmissions(
   for (const element of document.querySelectorAll("p, div, li, tr, h1, h2, h3, h4, h5, h6")) {
     element.append("\n");
   }
+  const originalText = normalizeArticleText(document.body?.textContent ?? "");
+  for (const element of document.querySelectorAll("[hidden], [style]")) {
+    if (!(element instanceof HTMLElement || element instanceof SVGElement)) continue;
+    const { display, visibility, fontSize } = element.style;
+    if (
+      element.hasAttribute("hidden") ||
+      display === "none" ||
+      visibility === "hidden" ||
+      Number.parseFloat(fontSize) === 0
+    ) {
+      element.remove();
+    }
+  }
+  for (const element of document.querySelectorAll("blockquote, hr")) element.append("\n");
+  for (const element of document.querySelectorAll("td, th")) element.append("\t");
+  for (const link of document.querySelectorAll("a[href]")) {
+    const href = link.getAttribute("href")?.trim();
+    if (href && /^https?:\/\//i.test(href) && link.textContent?.trim() !== href) {
+      link.append(` (${href})`);
+    }
+  }
   const text = normalizeArticleText(document.body?.textContent ?? "");
   const omitted = document.querySelectorAll(omitSelector);
-  if (!omitted.length) return { text, filteredText: text };
+  if (!omitted.length) return { originalText, text, filteredText: text };
   for (const element of omitted) element.remove();
-  return { text, filteredText: normalizeArticleText(document.body?.textContent ?? "") };
+  return {
+    originalText,
+    text,
+    filteredText: normalizeArticleText(document.body?.textContent ?? ""),
+  };
 }
 
 // These scans give the same result as the obvious regexes (/<title[^>]*>([\s\S]*?)<\/title>/i,

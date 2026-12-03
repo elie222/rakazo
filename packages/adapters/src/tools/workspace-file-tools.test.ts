@@ -317,6 +317,79 @@ describe("readFileFromTool ranges", () => {
   });
 });
 
+const LONG_FILE_BYTES = 250_000;
+
+describe("readFileFromTool long files", () => {
+  const longFile = Array.from(
+    { length: 6_000 },
+    (_, index) => `${index + 1} ${"é€😀".repeat(8)}`,
+  ).join("\n");
+
+  it("returns the first part of a file over a few hundred KB with the offset that continues it", async () => {
+    expect(new TextEncoder().encode(longFile).byteLength).toBeGreaterThan(LONG_FILE_BYTES);
+    const { sandbox, workspace } = fileWorkspace(longFile);
+    const result = (await readFileFromTool(sandbox, workspace, {
+      path: "logs/big.log",
+    })) as ReadFileResult;
+    expect(result).toMatchObject({ startLine: 1, totalLines: 6_000 });
+    expect(result.content?.startsWith("1 é€😀")).toBe(true);
+    expect(result.note).toBe(
+      `the file continues; call read_file again with offset: ${result.nextOffset}`,
+    );
+  });
+
+  it("reads the whole file back by following the continuation offsets", async () => {
+    const chunks = await readFileInChunks(longFile);
+    expect(chunks.map((chunk) => chunk.content).join("\n")).toBe(longFile);
+  });
+
+  it("reads from an offset beyond the first window and honours a limit there", async () => {
+    const { sandbox, workspace } = fileWorkspace(longFile);
+    const result = (await readFileFromTool(sandbox, workspace, {
+      path: "logs/big.log",
+      offset: 5_000,
+      limit: 2,
+    })) as ReadFileResult;
+    expect(result).toEqual({
+      path: "logs/big.log",
+      content: `5000 ${"é€😀".repeat(8)}\n5001 ${"é€😀".repeat(8)}`,
+      totalLines: 6_000,
+      startLine: 5_000,
+      endLine: 5_001,
+      nextOffset: 5_002,
+      note: "the file continues; call read_file again with offset: 5002",
+    });
+  });
+
+  it("cuts a very long line without splitting a character", async () => {
+    const line = "€".repeat(LONG_FILE_BYTES);
+    const { sandbox, workspace } = fileWorkspace(`${line}\nnext\n`);
+    const result = (await readFileFromTool(sandbox, workspace, {
+      path: "logs/one-line.log",
+    })) as ReadFileResult;
+    expect(result.content).toMatch(/^€+$/);
+    expect(result).toMatchObject({ totalLines: 2, nextOffset: 2 });
+    expect(
+      await readFileFromTool(sandbox, workspace, { path: "logs/one-line.log", offset: 2 }),
+    ).toEqual({
+      path: "logs/one-line.log",
+      content: "next\n",
+      totalLines: 2,
+      startLine: 2,
+      endLine: 2,
+    });
+  });
+
+  it("reports an offset past the end of a long file", async () => {
+    const { sandbox, workspace } = fileWorkspace(`${longFile}\n`);
+    const result = (await readFileFromTool(sandbox, workspace, {
+      path: "logs/big.log",
+      offset: 6_001,
+    })) as ReadFileResult;
+    expect(result.error).toBe("offset 6001 is past the end of the file, which has 6000 lines");
+  });
+});
+
 describe("readFileFromTool size limit", () => {
   function failingWorkspace(error: Error) {
     const { workspace } = fileWorkspace("");
@@ -329,17 +402,17 @@ describe("readFileFromTool size limit", () => {
   }
 
   it("points the model at the shell for a file over the limit, even with a line range", async () => {
-    const { sandbox, workspace } = failingWorkspace(new SandboxFileTooLargeError(1024));
+    const { sandbox, workspace } = failingWorkspace(new SandboxFileTooLargeError(8 * 1024 * 1024));
     expect(
       await readFileFromTool(sandbox, workspace, { path: "logs/huge.log", offset: 1, limit: 50 }),
     ).toEqual({
-      error: "file is over 250 KB; read parts of logs/huge.log with shell (grep, sed -n, tail)",
+      error: "file is over 8 MiB; read parts of logs/huge.log with shell (grep, sed -n, tail)",
       path: "logs/huge.log",
     });
   });
 
   it("names a Team Computer's shared file as the shell reaches it from the bot's home", async () => {
-    const { sandbox, workspace } = failingWorkspace(new SandboxFileTooLargeError(1024));
+    const { sandbox, workspace } = failingWorkspace(new SandboxFileTooLargeError(8 * 1024 * 1024));
     const result = (await readFileFromTool(
       sandbox,
       { ...workspace, computerMode: "team" },
@@ -409,12 +482,13 @@ describe("readFileFromTool images", () => {
     expect(result.details).toMatchObject({ mimeType: "image/png", width: 400, height: 300 });
   });
 
-  it("keeps the text limit for a large file that is not an image", async () => {
-    const { sandbox, workspace } = fileWorkspace("x".repeat(250_001));
-    expect(await readFileFromTool(sandbox, workspace, { path: "logs/big.log" })).toEqual({
-      error: "file is over 250 KB; read parts of logs/big.log with shell (grep, sed -n, tail)",
-      path: "logs/big.log",
-      size: 250_001,
+  it("refuses a large file whose text turns into binary past its first part", async () => {
+    const bytes = new Uint8Array(LONG_FILE_BYTES + 1).fill(0x61);
+    bytes[LONG_FILE_BYTES] = 0xff;
+    const { sandbox, workspace } = fileWorkspace(bytes);
+    expect(await readFileFromTool(sandbox, workspace, { path: "data.bin" })).toEqual({
+      error: "file is not UTF-8 text; use open_path to inspect it",
+      path: "data.bin",
     });
   });
 
@@ -443,11 +517,14 @@ describe("readFileFromTool images", () => {
     });
   });
 
-  it("refuses an image over the image limit", async () => {
+  it("refuses an image over the image limit with a quoted resize command", async () => {
     const { sandbox, workspace } = fileWorkspace(new Uint8Array(TOOL_IMAGE_MAX_BYTES + 1));
     await expect(
-      readFileFromTool(sandbox, workspace, { path: "huge.jpg" }, undefined, true),
-    ).resolves.toEqual({ error: "image is over 10 MB", path: "huge.jpg" });
+      readFileFromTool(sandbox, workspace, { path: "shots/Jo's screen.png" }, undefined, true),
+    ).resolves.toEqual({
+      error: `image is over 10 MB; save a smaller copy with shell (convert 'shots/Jo'"'"'s screen.png' -resize 2000x2000 'shots/Jo'"'"'s screen-small.jpg') and read that`,
+      path: "shots/Jo's screen.png",
+    });
   });
 
   it("still sends other binary files to open_path", async () => {

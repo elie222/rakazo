@@ -5,10 +5,12 @@ vi.mock("@lingui/core/macro", () => ({
 }));
 
 import type { Routine } from "@rakazo/contracts";
+import { ROUTINE_DEFAULT_NAME, ROUTINE_DEFAULT_PROMPT } from "@rakazo/core";
 import {
   draftStateFromRoutine,
   emptyRoutineDraftState,
   emptyWatchDraft,
+  routineDefaults,
   watchFromDraft,
 } from "./routine-draft";
 
@@ -105,9 +107,14 @@ it("reads whether a routine runs in the chat", () => {
     watchState: null,
     lastRunAt: null,
     nextRunAt: null,
+    endsAt: null,
     createdAt: "2026-01-01T00:00:00.000Z",
   };
   expect(emptyRoutineDraftState().inChat).toBe(false);
   expect(draftStateFromRoutine(routine).inChat).toBe(true);
   expect(draftStateFromRoutine({ ...routine, inChat: false }).inChat).toBe(false);
+});
+
+it("gives a blank routine core's name and instruction, which native clients save", () => {
+  expect(routineDefaults()).toEqual({ name: ROUTINE_DEFAULT_NAME, prompt: ROUTINE_DEFAULT_PROMPT });
 });

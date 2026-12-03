@@ -55,6 +55,7 @@ describe("chat delivery while the database is unavailable", () => {
         if (down) throw new Error("timeout exceeded when trying to connect");
         return fn(tx);
       }),
+      messagingIdentity: { findUnique: vi.fn(async () => null) },
     };
     const outage = new DatabaseOutage();
     const sender = delivery(prisma, outage);

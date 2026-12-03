@@ -29,15 +29,19 @@ export function artifactThreadTarget(
   return null;
 }
 
+function searchKey(value: string): string {
+  // Lowercasing can create new composable sequences, so normalize again afterward.
+  return value.normalize("NFC").toLowerCase().normalize("NFC");
+}
+
 /** Client-side search over an already-loaded page, matching the web Artifacts page. */
 export function matchesArtifactQuery(
   item: Pick<Artifact, "name" | "description">,
   query: string,
 ): boolean {
-  const needle = query.trim().toLowerCase();
+  const needle = searchKey(query.trim());
   if (!needle) return true;
   return (
-    item.name.toLowerCase().includes(needle) ||
-    (item.description?.toLowerCase().includes(needle) ?? false)
+    searchKey(item.name).includes(needle) || searchKey(item.description ?? "").includes(needle)
   );
 }

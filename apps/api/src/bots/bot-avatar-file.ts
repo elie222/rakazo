@@ -30,7 +30,7 @@ export function mountBotAvatarFiles(
     if (!userId) return c.body(null, 404, { "cache-control": "no-store" });
     const bot = await runAsTenant({ spaceId, userId }, () =>
       prisma.bot.findFirst({
-        where: { id: botId, spaceId, space: { memberships: { some: { userId } } } },
+        where: { id: botId, spaceId, space: { pausedAt: null, memberships: { some: { userId } } } },
         select: { color: true },
       }),
     );

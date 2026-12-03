@@ -1,16 +1,22 @@
 import { execFileSync } from "node:child_process";
+import { once } from "node:events";
 import { link, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { Exec, V1Pod } from "@kubernetes/client-node";
+import type { Readable } from "node:stream";
+import { PassThrough } from "node:stream";
+import type { V1Pod } from "@kubernetes/client-node";
+import { Exec, KubeConfig } from "@kubernetes/client-node";
 import type { AdapterContext, ComputerRef, ProcessEvent } from "@rakazo/adapter-kit";
 import { shellQuote } from "@rakazo/core/node/desktop-runtime";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
+import { WebSocketServer } from "ws";
 import { encodeTarEntry, TarReader } from "../../../computers/sandbox/exec-computer.js";
 import { isSandboxGoneError } from "../../../computers/sandbox/sandbox-errors.js";
 import { settleMachineCleanup } from "../../../computers/sandbox/sandbox-test-support.js";
+import { ComputerBrowserProvider } from "../../../computers/screens/computer-browser.js";
 import type { KubernetesSandboxSdk } from "./kubernetes-sandbox.js";
 import { KubernetesSandboxProvider } from "./kubernetes-sandbox.js";
 import { providerFor, readyPod } from "./kubernetes-sandbox.test-support.js";
@@ -979,6 +985,23 @@ describe("KubernetesSandboxProvider", () => {
       },
     });
   });
+  it("offers the page tools and runs them on the computer", async () => {
+    // The run offers browser_navigate, browser_snapshot and browser_act only when the sandbox
+    // provider implements pageBrowser; that is also what makes fill_secret reachable.
+    const provider = providerFor();
+    expect(new ComputerBrowserProvider({ sandbox: provider }).describe().capabilities.page).toBe(
+      true,
+    );
+    const desktops = (
+      provider as unknown as {
+        desktops: { pageBrowser: (...args: unknown[]) => Promise<unknown> };
+      }
+    ).desktops;
+    const run = vi.spyOn(desktops, "pageBrowser").mockResolvedValue({ ok: true });
+    const request = { command: "snapshot" as const };
+    await expect(provider.pageBrowser(computer, request, context)).resolves.toEqual({ ok: true });
+    expect(run).toHaveBeenCalledWith(computer, request, context);
+  });
   it("waits for a terminating pod before creating its replacement", async () => {
     const dying = {
       ...readyPod,
@@ -1278,5 +1301,479 @@ describe("KubernetesSandboxProvider", () => {
       expect(del).toHaveBeenCalledTimes(4);
       expect(left).toEqual([{ provider: "kubernetes", machineId: pod }]);
     });
+  });
+});
+
+/** Queued stdout cap of one raw exec. A stalled reader must not hold more than this. */
+const STDOUT_BOUND_BYTES = 8 * 1024 * 1024;
+const STDOUT_CHUNK_BYTES = 1024 * 1024;
+
+function execSocket() {
+  return {
+    close: vi.fn(),
+    pause: vi.fn(),
+    resume: vi.fn(),
+    onclose: null as (() => void) | null,
+    onerror: null as ((event: unknown) => void) | null,
+  };
+}
+
+function asExecSocket(socket: ReturnType<typeof execSocket>): Awaited<ReturnType<Exec["exec"]>> {
+  return socket as unknown as Awaited<ReturnType<Exec["exec"]>>;
+}
+
+/** Writes 1 MiB chunks until the stream asks the caller to wait, then keeps going after `drain`. */
+function writeChunks(
+  stdout: PassThrough,
+  count: number,
+  onWritten: (bytes: number) => void,
+): Promise<void> {
+  return (async () => {
+    for (let index = 0; index < count; index += 1) {
+      const chunk = Buffer.alloc(STDOUT_CHUNK_BYTES);
+      chunk[0] = index;
+      onWritten(chunk.byteLength);
+      if (!stdout.write(chunk)) await once(stdout, "drain");
+    }
+  })();
+}
+
+function takeMarks(data: string, offset: number, marks: number[]): number {
+  let local = 0;
+  let cursor = offset;
+  while (local < data.length) {
+    if (cursor % STDOUT_CHUNK_BYTES === 0) marks.push(data.charCodeAt(local));
+    const step = Math.min(STDOUT_CHUNK_BYTES - (cursor % STDOUT_CHUNK_BYTES), data.length - local);
+    local += step;
+    cursor += step;
+  }
+  return cursor;
+}
+
+class OpenExec extends KubernetesSandboxProvider {
+  run(
+    target: ComputerRef,
+    command: string[],
+    signal: AbortSignal,
+    timeoutMs: number,
+    stdin?: Readable,
+    tty = false,
+  ) {
+    return this.execRaw(target, command, signal, timeoutMs, stdin, tty);
+  }
+}
+
+describe("kubernetes raw exec backpressure", () => {
+  it("kubernetes-export-backpressure", async () => {
+    let stdout: PassThrough | undefined;
+    let written = 0;
+    const socket = execSocket();
+    const gate = deferred();
+    const exec = vi.fn(async (...args: Parameters<Exec["exec"]>) => {
+      const out = args[4];
+      const err = args[5];
+      const status = args[8];
+      if (!(out instanceof PassThrough)) throw new Error("stdout is not a stream");
+      stdout = out;
+      void writeChunks(out, 64, (bytes) => {
+        written += bytes;
+      }).then(() => {
+        err?.write(Buffer.from("tail"));
+        status?.({ status: "Success" });
+      });
+      return asExecSocket(socket);
+    });
+    const marks: number[] = [];
+    let offset = 0;
+    let sawTail = false;
+    let exit = -1;
+    const consuming = (async () => {
+      let stalled = false;
+      for await (const event of providerFor({}, exec).execute(
+        computer,
+        { argv: ["tar"] },
+        context,
+      )) {
+        if (event.type === "exit") exit = event.code;
+        else if (event.type === "stderr") {
+          if (event.data.includes("tail")) sawTail = true;
+        } else {
+          offset = takeMarks(event.data, offset, marks);
+          if (!stalled) {
+            stalled = true;
+            await gate.promise;
+          }
+        }
+      }
+    })();
+    try {
+      await vi.waitFor(() => {
+        expect(stdout?.isPaused()).toBe(true);
+        expect(socket.pause).toHaveBeenCalled();
+      });
+      const stream = stdout;
+      if (!stream) throw new Error("missing stdout");
+      const buffered = stream.readableLength + stream.writableLength;
+      const entered = written - buffered;
+      // The reader may already hold the first chunk. Everything else the stream has
+      // emitted is still queued, and a paused stream keeps the rest out of the queue.
+      expect(buffered).toBeGreaterThan(0);
+      expect(entered).toBeGreaterThanOrEqual(STDOUT_BOUND_BYTES - 2 * STDOUT_CHUNK_BYTES);
+      expect(entered).toBeLessThanOrEqual(STDOUT_BOUND_BYTES);
+      expect(stream.isPaused()).toBe(true);
+      expect(offset).toBeGreaterThan(0);
+      expect(offset).toBeLessThanOrEqual(STDOUT_BOUND_BYTES);
+      expect(socket.resume).not.toHaveBeenCalled();
+    } finally {
+      gate.resolve();
+    }
+    await consuming;
+    expect(offset).toBe(64 * STDOUT_CHUNK_BYTES);
+    expect(marks).toEqual(Array.from({ length: 64 }, (_, index) => index));
+    expect(sawTail).toBe(true);
+    expect(exit).toBe(0);
+    expect(socket.resume).toHaveBeenCalled();
+  });
+
+  it("releases a paused exec when the reader throws", async () => {
+    let stdout: PassThrough | undefined;
+    const socket = execSocket();
+    const exec = vi.fn(async (...args: Parameters<Exec["exec"]>) => {
+      const out = args[4];
+      if (!(out instanceof PassThrough)) throw new Error("stdout is not a stream");
+      stdout = out;
+      void writeChunks(out, 16, () => {});
+      return asExecSocket(socket);
+    });
+    const consuming = (async () => {
+      for await (const event of providerFor({}, exec).execute(
+        computer,
+        { argv: ["tar"] },
+        context,
+      )) {
+        if (event.type === "stdout") throw new Error("reader failed");
+      }
+    })();
+    await expect(consuming).rejects.toThrow("reader failed");
+    expect(socket.pause).toHaveBeenCalled();
+    expect(socket.resume).toHaveBeenCalled();
+    expect(socket.close).toHaveBeenCalled();
+    expect(stdout?.destroyed).toBe(true);
+  });
+
+  it.each([
+    ["abort", 130, "command aborted\n"],
+    ["timeout", 124, "command timed out after 1000 ms\n"],
+  ] as const)("stops a paused exec on %s", async (mode, code, message) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const controller = new AbortController();
+      const socket = execSocket();
+      const exec = vi.fn(async (...args: Parameters<Exec["exec"]>) => {
+        const out = args[4];
+        if (!(out instanceof PassThrough)) throw new Error("stdout is not a stream");
+        const chunk = Buffer.alloc(STDOUT_CHUNK_BYTES, 1);
+        for (let index = 0; index < 16; index += 1) out.write(chunk);
+        return asExecSocket(socket);
+      });
+      const events: ProcessEvent[] = [];
+      for await (const event of providerFor({}, exec).execute(
+        computer,
+        { argv: ["sleep", "30"], timeoutMs: 1_000 },
+        { ...context, signal: controller.signal },
+      )) {
+        events.push(event);
+        if (event.type === "stdout") {
+          if (mode === "abort") controller.abort();
+          else await vi.advanceTimersByTimeAsync(11_000);
+        }
+      }
+      expect(events.map((event) => event.type)).toEqual(["stdout", "stderr", "exit"]);
+      expect(events[1]).toEqual({ type: "stderr", data: message });
+      expect(events[2]).toEqual({ type: "exit", code });
+      expect(socket.pause).toHaveBeenCalled();
+      expect(socket.resume).toHaveBeenCalled();
+      expect(socket.close).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("accepts stderr and the exit code while stdout is paused", async () => {
+    let stdout: PassThrough | undefined;
+    const statusGate = deferred();
+    const socket = execSocket();
+    const exec = vi.fn(async (...args: Parameters<Exec["exec"]>) => {
+      const out = args[4];
+      const err = args[5];
+      const status = args[8];
+      if (!(out instanceof PassThrough)) throw new Error("stdout is not a stream");
+      stdout = out;
+      const chunk = Buffer.alloc(STDOUT_CHUNK_BYTES, 2);
+      for (let index = 0; index < 9; index += 1) out.write(chunk);
+      void statusGate.promise.then(() => {
+        err?.write(Buffer.from("warn"));
+        status?.({
+          status: "Failure",
+          details: { causes: [{ reason: "ExitCode", message: "9" }] },
+        });
+      });
+      return asExecSocket(socket);
+    });
+    const gate = deferred();
+    const events: ProcessEvent[] = [];
+    const consuming = (async () => {
+      let stalled = false;
+      for await (const event of providerFor({}, exec).execute(
+        computer,
+        { argv: ["tar"] },
+        context,
+      )) {
+        events.push(event);
+        if (event.type === "stdout" && !stalled) {
+          stalled = true;
+          await gate.promise;
+        }
+      }
+    })();
+    try {
+      await vi.waitFor(() => expect(stdout?.isPaused()).toBe(true));
+      statusGate.resolve();
+    } finally {
+      gate.resolve();
+    }
+    await consuming;
+    const stdoutBytes = events
+      .filter((event) => event.type === "stdout")
+      .reduce((sum, event) => sum + event.data.length, 0);
+    expect(stdoutBytes).toBe(9 * STDOUT_CHUNK_BYTES);
+    expect(events.some((event) => event.type === "stderr" && event.data === "warn")).toBe(true);
+    expect(events.at(-1)).toEqual({ type: "exit", code: 9 });
+  });
+
+  it.each([false, true])(
+    "does not deadlock when stdin is open and stdout is paused (tty %s)",
+    async (tty) => {
+      const stdin = new PassThrough();
+      const received: Buffer[] = [];
+      const socket = execSocket();
+      const exec = vi.fn(async (...args: Parameters<Exec["exec"]>) => {
+        const out = args[4];
+        const input = args[6];
+        const status = args[8];
+        if (!(out instanceof PassThrough)) throw new Error("stdout is not a stream");
+        input?.on("data", (chunk: Buffer) => received.push(Buffer.from(chunk)));
+        input?.on("end", () => status?.({ status: "Success" }));
+        const chunk = Buffer.alloc(STDOUT_CHUNK_BYTES, 4);
+        for (let index = 0; index < 16; index += 1) out.write(chunk);
+        return asExecSocket(socket);
+      });
+      const provider = new OpenExec(
+        {},
+        {
+          core: {} as KubernetesSandboxSdk["core"],
+          exec: { exec },
+        },
+      );
+      let bytes = 0;
+      const gate = deferred();
+      const consuming = (async () => {
+        let stalled = false;
+        for await (const event of provider.run(
+          computer,
+          ["cat"],
+          context.signal,
+          60_000,
+          stdin,
+          tty,
+        )) {
+          if (event.type !== "stdout") continue;
+          bytes += event.data.byteLength;
+          if (!stalled) {
+            stalled = true;
+            await gate.promise;
+          }
+        }
+      })();
+      try {
+        await vi.waitFor(() => expect(exec).toHaveBeenCalled());
+        const stream = exec.mock.calls[0]?.[4];
+        if (!(stream instanceof PassThrough)) throw new Error("stdout is not a stream");
+        await vi.waitFor(() => expect(stream.isPaused()).toBe(true));
+        expect(stdin.write(Buffer.from("hello"))).toBe(true);
+        stdin.end();
+      } finally {
+        gate.resolve();
+      }
+      await consuming;
+      expect(Buffer.concat(received).toString()).toBe("hello");
+      expect(bytes).toBe(16 * STDOUT_CHUNK_BYTES);
+      expect(socket.resume).toHaveBeenCalled();
+    },
+  );
+
+  it.each(["status-then-close", "close-then-status"] as const)(
+    "delivers buffered stdout when %s arrives while the source is paused",
+    async (order) => {
+      const chunks = 12;
+      const socket = execSocket();
+      let stdout: PassThrough | undefined;
+      let reportStatus: (() => void) | undefined;
+      const exec = vi.fn(async (...args: Parameters<Exec["exec"]>) => {
+        const out = args[4];
+        const status = args[8];
+        if (!(out instanceof PassThrough)) throw new Error("stdout is not a stream");
+        stdout = out;
+        reportStatus = () => status?.({ status: "Success" });
+        return asExecSocket(socket);
+      });
+      const marks: number[] = [];
+      let offset = 0;
+      const events: ProcessEvent[] = [];
+      const gate = deferred();
+      const consuming = (async () => {
+        let stalled = false;
+        for await (const event of providerFor({}, exec).execute(
+          computer,
+          { argv: ["tar"] },
+          context,
+        )) {
+          events.push(event);
+          if (event.type !== "stdout") continue;
+          offset = takeMarks(event.data, offset, marks);
+          if (!stalled) {
+            stalled = true;
+            await gate.promise;
+          }
+        }
+      })();
+      try {
+        await vi.waitFor(() => expect(typeof socket.onclose).toBe("function"));
+        const stream = stdout;
+        const status = reportStatus;
+        if (!stream || !status) throw new Error("missing stdout");
+        for (let index = 0; index < chunks; index += 1) {
+          const chunk = Buffer.alloc(STDOUT_CHUNK_BYTES);
+          chunk[0] = index;
+          stream.write(chunk);
+        }
+        stream.end();
+        if (order === "close-then-status") socket.onclose?.();
+        status();
+        if (order === "status-then-close") socket.onclose?.();
+        await vi.waitFor(() => {
+          expect(stream.isPaused()).toBe(true);
+          expect(offset).toBeGreaterThan(0);
+        });
+        expect(stream.readableLength + stream.writableLength).toBeGreaterThan(0);
+        expect(offset).toBeLessThan(chunks * STDOUT_CHUNK_BYTES);
+        expect(socket.resume).not.toHaveBeenCalled();
+      } finally {
+        gate.resolve();
+      }
+      await consuming;
+      expect(offset).toBe(chunks * STDOUT_CHUNK_BYTES);
+      expect(marks).toEqual(Array.from({ length: chunks }, (_, index) => index));
+      expect(events.at(-1)).toEqual({ type: "exit", code: 0 });
+    },
+  );
+
+  it("aborts while a status is waiting on paused stdout", async () => {
+    const controller = new AbortController();
+    const socket = execSocket();
+    const exec = vi.fn(async (...args: Parameters<Exec["exec"]>) => {
+      const out = args[4];
+      const status = args[8];
+      if (!(out instanceof PassThrough)) throw new Error("stdout is not a stream");
+      const chunk = Buffer.alloc(STDOUT_CHUNK_BYTES, 5);
+      for (let index = 0; index < 12; index += 1) out.write(chunk);
+      out.end();
+      status?.({ status: "Success" });
+      return asExecSocket(socket);
+    });
+    const events: ProcessEvent[] = [];
+    for await (const event of providerFor({}, exec).execute(
+      computer,
+      { argv: ["tar"] },
+      { ...context, signal: controller.signal },
+    )) {
+      events.push(event);
+      if (event.type === "stdout") controller.abort();
+    }
+    expect(events.at(-2)).toEqual({ type: "stderr", data: "command aborted\n" });
+    expect(events.at(-1)).toEqual({ type: "exit", code: 130 });
+  });
+
+  it("delivers a real client-node exec when status follows a paused stdout", async () => {
+    const frameBytes = 4 * 1024;
+    const total = STDOUT_BOUND_BYTES + 8 * 1024;
+    const server = new WebSocketServer({
+      port: 0,
+      handleProtocols: (protocols) =>
+        protocols.has("v5.channel.k8s.io") ? "v5.channel.k8s.io" : false,
+    });
+    await once(server, "listening");
+    const address = server.address();
+    if (address === null || typeof address === "string") throw new Error("missing port");
+    server.on("connection", (socket) => {
+      const payload = Buffer.alloc(frameBytes, 9);
+      for (let sent = 0; sent < total; sent += frameBytes) {
+        const size = Math.min(frameBytes, total - sent);
+        const framed = Buffer.alloc(size + 1);
+        framed[0] = 1;
+        payload.copy(framed, 1, 0, size);
+        socket.send(framed);
+      }
+      const status = Buffer.from(JSON.stringify({ status: "Success" }));
+      const framed = Buffer.alloc(status.length + 1);
+      framed[0] = 3;
+      status.copy(framed, 1);
+      socket.send(framed);
+    });
+    const config = new KubeConfig();
+    config.loadFromClusterAndUser(
+      { name: "local", server: `http://127.0.0.1:${address.port}`, skipTLSVerify: true },
+      { name: "user" },
+    );
+    const client = new Exec(config);
+    let stdout: PassThrough | undefined;
+    const original = client.exec.bind(client);
+    const exec = vi.fn(async (...args: Parameters<Exec["exec"]>) => {
+      const out = args[4];
+      if (out instanceof PassThrough) stdout = out;
+      return original(...args);
+    });
+    const gate = deferred();
+    let bytes = 0;
+    let exit = -1;
+    const consuming = (async () => {
+      let stalled = false;
+      for await (const event of providerFor({}, exec).execute(
+        computer,
+        { argv: ["tar"] },
+        context,
+      )) {
+        if (event.type === "exit") exit = event.code;
+        if (event.type !== "stdout") continue;
+        bytes += event.data.length;
+        if (!stalled) {
+          stalled = true;
+          await gate.promise;
+        }
+      }
+    })();
+    try {
+      await vi.waitFor(() => expect(stdout?.isPaused()).toBe(true));
+      expect(bytes).toBeGreaterThan(0);
+      expect(bytes).toBeLessThanOrEqual(STDOUT_BOUND_BYTES);
+    } finally {
+      gate.resolve();
+      await consuming;
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+    }
+    expect(bytes).toBe(total);
+    expect(exit).toBe(0);
   });
 });

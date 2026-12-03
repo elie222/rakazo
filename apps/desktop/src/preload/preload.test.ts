@@ -8,6 +8,8 @@ function runPreload(
   file: string,
   ipc: { invoke?: unknown; on?: unknown; off?: unknown; sendSync?: unknown } = {},
   platform = "linux",
+  argv: string[] = [],
+  env: Record<string, string> = {},
 ) {
   const invoke =
     (ipc.invoke as ReturnType<typeof vi.fn>) ?? vi.fn(async (channel: string) => ({ channel }));
@@ -20,7 +22,7 @@ function runPreload(
   const source = readFileSync(path.join(import.meta.dirname, file), "utf8");
 
   vm.runInNewContext(source, {
-    process: { platform },
+    process: { platform, argv, env },
     history,
     window: {
       addEventListener: (type: string, listener: (event: { button: number }) => void) =>
@@ -53,6 +55,7 @@ describe("desktop preload bridge", () => {
     expect(globalName).toBe("rakazoDesktop");
     expect(bridge.platform).toBe("linux");
     expect(Object.keys(bridge).sort()).toEqual([
+      "appIcon",
       "badge",
       "clipboard",
       "computer",
@@ -77,6 +80,10 @@ describe("desktop preload bridge", () => {
       "toggleMaximize",
     ]);
     expect(Object.keys(bridge.update).sort()).toEqual(["check", "download", "install", "state"]);
+
+    await bridge.appIcon!.get();
+    await bridge.appIcon!.set("cap");
+    expect(invoke).toHaveBeenCalledWith("desktop.appIcon.set", "cap");
 
     expect(Object.keys(bridge.badge!)).toEqual(["set"]);
     await bridge.badge!.set(7);
@@ -105,6 +112,8 @@ describe("desktop preload bridge", () => {
     await bridge.update.install();
     await bridge.server!.change();
     expect(invoke.mock.calls.map(([channel]) => channel)).toEqual([
+      "desktop.appIcon.get",
+      "desktop.appIcon.set",
       "desktop.badge.set",
       "desktop.clipboard.write",
       "desktop.device.state",
@@ -215,6 +224,19 @@ describe("desktop preload bridge", () => {
     expect(bridge.speech).toBeUndefined();
   });
 
+  it("offers installing pages as apps only to a window main started for it", async () => {
+    const plain = runPreload("preload.cjs", {}, "darwin");
+    expect((plain.exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop])[1].pageApps).toBe(
+      undefined,
+    );
+    const { invoke, exposeInMainWorld } = runPreload("preload.cjs", {}, "darwin", [
+      "--rakazo-page-apps",
+    ]);
+    const [, bridge] = exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop];
+    await bridge.pageApps!.open("app-1");
+    expect(invoke).toHaveBeenCalledWith("desktop.pageApps.open", "app-1");
+  });
+
   it("bridges macOS system speech without leaking the IPC event", async () => {
     const listeners: Array<(event: unknown, payload: unknown) => void> = [];
     const on = vi.fn((_channel: string, handler: (event: unknown, payload: unknown) => void) => {
@@ -263,6 +285,14 @@ describe("mouse side buttons", () => {
 });
 
 describe("setup preload bridge", () => {
+  it("offers This computer everywhere but a Snap", () => {
+    const bridgeFor = (env: Record<string, string>) =>
+      runPreload("setup-preload.cjs", {}, "linux", [], env).exposeInMainWorld.mock
+        .calls[0]?.[1] as RakazoSetup;
+    expect(bridgeFor({}).thisComputer).toBe(true);
+    expect(bridgeFor({ SNAP: "/snap/rakazo/1" }).thisComputer).toBe(false);
+  });
+
   it("exposes only the first-run setup operations", async () => {
     const { invoke, on, exposeInMainWorld } = runPreload("setup-preload.cjs");
 
@@ -279,6 +309,7 @@ describe("setup preload bridge", () => {
       "stack",
       "state",
       "test",
+      "thisComputer",
     ]);
     expect(Object.keys(bridge.stack).sort()).toEqual(["onChange", "start", "state"]);
 

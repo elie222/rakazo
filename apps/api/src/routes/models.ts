@@ -36,6 +36,7 @@ import {
 import { ClientError, clampCatalogThinkingLevel } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  accountPreferencesChangesScope,
   appliedModelRole,
   defaultModelCredentialCandidates,
   deleteUnreferencedCredentialSecret,
@@ -51,9 +52,13 @@ import {
   withTransactionRetry,
   writeModelRole,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { markExpectedFailure } from "@rakazo/logging/hono";
-import { assertCompatibleDefaultChange } from "../bots/model-pins.js";
+import {
+  assertCompatibleDefaultChange,
+  disconnectedModelChoices,
+  modelDisconnectPreview,
+} from "../bots/model-pins.js";
 import { mayUsePrivateEndpoint } from "../integrations/mcp-servers.js";
 import {
   getDeploymentModelSettings,
@@ -76,6 +81,7 @@ import {
   throwIfAborted,
 } from "../models/model-credentials.js";
 import type { RouterContext } from "./context.js";
+import { organizationModelConnectionRoutes } from "./organization-model-connections.js";
 
 /** A secret store outage is answered as one the member waits out; any other failure is unchanged. */
 function secretStoreOutage(error: unknown): unknown {
@@ -151,6 +157,14 @@ export function modelsRoutes(ctx: RouterContext) {
           ...(login.mode ? { flow: signInFlow(login.mode) } : {}),
           ...(login.startedAt ? { durationMs: signInDurationMs(login.startedAt) } : {}),
         });
+        // The app that began the sign-in may have left; its screens read the connection again.
+        await bestEffort(
+          "signal a saved model sign-in",
+          deps.events?.publishSpaceChange?.(
+            accountPreferencesChangesScope(actor.userId),
+            "preferences",
+          ),
+        );
         return saved;
       } catch (error) {
         // The member is told why a save was refused; anything else is reported generically.
@@ -160,6 +174,7 @@ export function modelsRoutes(ctx: RouterContext) {
     };
   return {
     models: {
+      organizationConnections: organizationModelConnectionRoutes(ctx),
       list: authed.models.list.handler(async ({ context }) =>
         withServingConnections(context.actor, await chatCatalog(context.actor)),
       ),
@@ -208,6 +223,12 @@ export function modelsRoutes(ctx: RouterContext) {
           role,
           { primary, backups },
         );
+        // The save may have replaced this Space's organization model.
+        if (role === "main" && primary !== undefined)
+          await deps.events?.publishSpaceChange?.(
+            accountPreferencesChangesScope(context.actor.userId),
+            "preferences",
+          );
         return withImageInput(context.actor, role, { ...settings, ...deployment }, reads);
       }),
       media: authed.models.media.handler(async ({ context, input }) => {
@@ -261,6 +282,10 @@ export function modelsRoutes(ctx: RouterContext) {
           { userId: context.actor.userId, spaceId: context.actor.spaceId },
           "main",
           { backups },
+        );
+        await deps.events?.publishSpaceChange?.(
+          accountPreferencesChangesScope(context.actor.userId),
+          "preferences",
         );
         return { ok: true as const };
       }),
@@ -630,12 +655,20 @@ export function modelsRoutes(ctx: RouterContext) {
         }).catch((error: unknown) => {
           throw secretStoreOutage(error);
         });
+        await deps.events?.publishSpaceChange?.(
+          accountPreferencesChangesScope(context.actor.userId),
+          "preferences",
+        );
         return { ok: true as const };
       }),
       saveModelSettings: authed.models.saveModelSettings.handler(async ({ context, input }) => {
         await saveConnectionModelSettings(deps, context.actor, input).catch((error: unknown) => {
           throw secretStoreOutage(error);
         });
+        await deps.events?.publishSpaceChange?.(
+          accountPreferencesChangesScope(context.actor.userId),
+          "preferences",
+        );
         return { ok: true as const };
       }),
       rename: authed.models.rename.handler(async ({ context, input }) => {
@@ -645,8 +678,15 @@ export function modelsRoutes(ctx: RouterContext) {
         });
         if (renamed.count === 0)
           throw new ORPCError("NOT_FOUND", { message: "Connection not found" });
+        await deps.events?.publishSpaceChange?.(
+          accountPreferencesChangesScope(context.actor.userId),
+          "preferences",
+        );
         return { ok: true as const };
       }),
+      disconnectPreview: authed.models.disconnectPreview.handler(async ({ context, input }) =>
+        modelDisconnectPreview(deps, context.actor, input),
+      ),
       disconnect: authed.models.disconnect.handler(async ({ context, input }) => {
         // Retire pending sign-ins in every space first — the credentials are
         // account-wide, so a finishing OAuth session anywhere could otherwise
@@ -671,15 +711,12 @@ export function modelsRoutes(ctx: RouterContext) {
               if (input.credentialId && existing.length === 0) return;
               const ids = existing.map((row) => row.id);
               const lastConnection = existing.length === connections.length;
-              const roleRows = {
-                userId: context.actor.userId,
+              const roleRows = disconnectedModelChoices(
+                context.actor.userId,
                 provider,
-                OR: [
-                  { credentialId: { in: ids } },
-                  // Legacy rows without a funding pin ran on the provider's last connection.
-                  ...(lastConnection ? [{ credentialId: null, creditOfferingId: null }] : []),
-                ],
-              };
+                ids,
+                lastConnection,
+              );
               // Its models leave every purpose in the account's models and every Space's,
               // like the connection itself; the tenant scope would otherwise limit the
               // Space deletes to the active Space.
@@ -692,7 +729,6 @@ export function modelsRoutes(ctx: RouterContext) {
                 },
               );
               if (existing.length === 0) return;
-              // Credentials are account-wide, so disconnecting removes them from every Space.
               await tx.userModelCredential.deleteMany({
                 where: { userId: context.actor.userId, id: { in: ids } },
               });
@@ -709,6 +745,10 @@ export function modelsRoutes(ctx: RouterContext) {
         );
         (deps.providerCatalog ?? providerCatalogCache).invalidate(
           canonicalPiProviderId(input.provider),
+        );
+        await deps.events?.publishSpaceChange?.(
+          accountPreferencesChangesScope(context.actor.userId),
+          "preferences",
         );
         return { ok: true as const };
       }),

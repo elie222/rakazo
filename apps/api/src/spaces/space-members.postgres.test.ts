@@ -180,6 +180,25 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     expect((await app.request(url, cached)).status).toBe(404);
   });
 
+  it("refuses to revalidate a cached bot avatar in a paused Space", async () => {
+    const owner = await person("paused-avatar-owner");
+    const spaceId = await sharedSpace(owner, "Paused Avatar Space");
+    const color = "data:image/png;base64,iVBORw0KGgo=";
+    const bot = await system.bot.create({
+      data: { userId: owner.id, spaceId, name: "Portrait", color },
+    });
+    const url = rosterAvatarFile(spaceId, bot.id, color);
+    const app = new Hono();
+    mountBotAvatarFiles(app, prisma, async () => owner.id);
+    const image = await app.request(url);
+    expect(image.status).toBe(200);
+
+    await system.space.update({ where: { id: spaceId }, data: { pausedAt: new Date() } });
+    const response = await app.request(url, { headers: { "if-none-match": "*" } });
+    expect(response.status).toBe(404);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
   it("joins a shared space through a single-use link", async () => {
     const owner = await person("owner");
     const invitee = await person("invitee");

@@ -14,6 +14,7 @@ import { availableInSpace, itemSecretIn } from "@rakazo/db";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { readMcpApp } from "../mcp/mcp-app.js";
+import { mcpContinuationApproval } from "../mcp/mcp-tool-permissions.js";
 import type { RemoteTransportDependencies, RemoteUrlPolicy } from "../mcp/remote-mcp.js";
 import {
   assertSafeRemoteUrl,
@@ -261,6 +262,7 @@ export class InstalledConnectorProvider implements ConnectorProvider {
         });
         return tools.map((tool) => ({
           ...tool,
+          ...mcpContinuationApproval(tool.name),
           route: {
             connectorId: "installed",
             resourceId: install.id,

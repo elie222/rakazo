@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   ACTIVE_RUN_STATUSES,
   assertTransition,
+  canRetryRun,
   canTransition,
   helperCardState,
   isActive,
@@ -100,6 +101,10 @@ describe("run state machine", () => {
     expect(canTransition("waiting_takeover", "running")).toBe(false);
   });
 
+  it("allows an interrupted running attempt to return to the queue", () => {
+    expect(canTransition("running", "queued")).toBe(true);
+  });
+
   it("withholds user steering from routine, webhook, creation intro, and peer wake turns", () => {
     expect(isConversationalRun("user")).toBe(true);
     expect(isConversationalRun("follow_up")).toBe(true);
@@ -154,6 +159,23 @@ describe("run state machine", () => {
       }),
       { seed: 42, numRuns: 200 },
     );
+  });
+});
+
+describe("canRetryRun", () => {
+  const failed = { status: "failed", trigger: "user", userId: "u1", retryable: true };
+
+  it("lets the sender retry a failed reply to a typed message", () => {
+    expect(canRetryRun(failed, "u1")).toBe(true);
+  });
+
+  it("refuses other runs, other people, and no one", () => {
+    expect(canRetryRun({ ...failed, status: "completed" }, "u1")).toBe(false);
+    expect(canRetryRun({ ...failed, trigger: "routine" }, "u1")).toBe(false);
+    expect(canRetryRun(failed, "u2")).toBe(false);
+    expect(canRetryRun({ status: "failed", trigger: "user" }, "u1")).toBe(false);
+    expect(canRetryRun(failed, undefined)).toBe(false);
+    expect(canRetryRun(null, "u1")).toBe(false);
   });
 });
 

@@ -64,7 +64,7 @@ export function htmlReport(report: Report, video: string | undefined) {
   const timeline = items
     .map((item) =>
       item.kind === "chat"
-        ? `<div class="msg ${item.entry.from}"><span class="t">${clock(item.at)} ${item.entry.from === "user" ? "Person" : "Bot"}${item.entry.wake ? ` · routine wake ${item.entry.wake}` : ""}</span><div class="bubble">${html(item.entry.text)}</div></div>`
+        ? `<div class="msg ${item.entry.from}"><span class="t">${clock(item.at)} ${item.entry.from === "user" ? "Person" : "Bot"}${item.entry.wake ? ` · routine wake ${item.entry.wake}` : ""}${item.entry.burst ? ` · webhook burst ${item.entry.burst}` : ""}</span><div class="bubble">${html(item.entry.text)}</div></div>`
         : `<figure><span class="t">${clock(item.at)} screen</span><a href="${item.frame.file}"><img loading="lazy" src="${item.frame.file}" alt="Bot screen at ${clock(item.at)}"></a></figure>`,
     )
     .join("\n");

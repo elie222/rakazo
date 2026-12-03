@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 
+const unpausedSpace = { findUnique: async () => null };
+
 const actor: Actor = {
   spaceId: "space-1",
   userId: "user-1",
@@ -29,7 +31,10 @@ describe("notifications.subscribe", () => {
       yield alert;
     });
     const client = createRouterClient(
-      createRouter({ events: { followChatAlerts } } as unknown as RouterDeps),
+      createRouter({
+        prisma: { space: unpausedSpace },
+        events: { followChatAlerts },
+      } as unknown as RouterDeps),
       { context: { actor, signal: controller.signal } },
     );
     try {
@@ -64,7 +69,10 @@ describe("notifications.subscribe", () => {
       yield;
     });
     const client = createRouterClient(
-      createRouter({ events: { followChatAlerts, followRosterChanges } } as unknown as RouterDeps),
+      createRouter({
+        prisma: { space: unpausedSpace },
+        events: { followChatAlerts, followRosterChanges },
+      } as unknown as RouterDeps),
       { context: { actor, signal: controller.signal } },
     );
     try {
@@ -90,7 +98,10 @@ describe("notifications.subscribe", () => {
       yield;
     });
     const client = createRouterClient(
-      createRouter({ events: { followChatAlerts, followRosterChanges } } as unknown as RouterDeps),
+      createRouter({
+        prisma: { space: unpausedSpace },
+        events: { followChatAlerts, followRosterChanges },
+      } as unknown as RouterDeps),
       { context: { actor, signal: controller.signal } },
     );
     try {

@@ -12,6 +12,7 @@ import type {
 import { Message, parseMarkdown } from "chat";
 import type { LarkAdapterConfig } from "./lazy-adapter.js";
 import { LarkAdapterBase } from "./lazy-adapter.js";
+import { larkPostContent } from "./post-content.js";
 import type { LarkTextPart } from "./text-parts.js";
 import { setLarkTextParts } from "./text-parts.js";
 
@@ -260,11 +261,7 @@ export class LarkAdapter extends LarkAdapterBase implements Adapter {
             ? this.renderFormatted(message.ast)
             : null;
     if (markdown) {
-      // Rich text accepts a whole Markdown body as one md block.
-      return {
-        msgType: "post",
-        content: JSON.stringify({ zh_cn: { content: [[{ tag: "md", text: markdown }]] } }),
-      };
+      return { msgType: "post", content: larkPostContent(markdown) };
     }
     const text = typeof message === "string" ? message : "raw" in message ? message.raw : "";
     if (typeof text !== "string" || !text)

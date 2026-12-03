@@ -4,6 +4,8 @@
 
 รัน Rakazo บนเซิร์ฟเวอร์สาธารณะ พร้อม HTTPS อัตโนมัติ โฮสต์ที่ผ่านการ hardening และ deploy แบบไม่มี downtime
 
+สำหรับเซิร์ฟเวอร์ส่วนตัว [ตัวติดตั้งบรรทัดเดียว](./self-host.md#published-images-ไม่ต้อง-checkout) บน VPS ใดก็ได้ที่มี RAM 4 GB หรือ [Railway template](../../infra/railway/README.md) ก็เพียงพอ เมื่อสร้างบัญชีของคุณบนโฮสต์สาธารณะแล้ว ให้ตั้ง `SIGNUPS_ENABLED=false` ([บัญชี](./self-host-accounts.md)) เพื่อไม่ให้คนอื่นสมัครได้ หน้านี้ครอบคลุมการรัน Rakazo สำหรับผู้ใช้จำนวนมาก
+
 สำหรับคลัสเตอร์ node เดียว ดู [การติดตั้ง Kubernetes / k3s](../self-host-kubernetes.md) การวาง login gate แบบใช้ cookie ไว้หน้า deployment ใดก็ตาม ต้องใช้ [screen routing ที่รู้จัก capability](../self-host-kubernetes.md#add-a-login-gate-without-breaking-the-computer) ด้วย เพราะ iframe ของหน้าจออาจไม่มี cookie ชั้นนอกแม้ผู้ใช้ลงชื่อเข้าใช้แล้ว
 
 ## Deploy บน VM เดียวแบบสาธารณะ
@@ -19,7 +21,7 @@ sudo --preserve-env=SSH_CONNECTION DEPLOY_USER=deploy bash infra/compose/harden-
 โฮสต์ production ยังใช้ `infra/compose/docker-daemon.json` เพื่อเปิด live restore, จำกัดขนาด log ของ container บนเครื่อง, ตั้ง no-new-privileges เป็นค่าเริ่มต้น และใช้เส้นทาง NAT ของ kernel แทน userland proxy ของ Docker
 
 1. ชี้ record `A`/`AAAA` เช่น `app.example.com` ไปที่ VM และอนุญาต TCP 80/443 กับ UDP 443 ขาเข้า ถ้าใช้ Cloudflare ให้เปิด proxy พร้อม TLS แบบ **Full (strict)** และคัดลอก `Caddyfile.cloudflare.example` ไปไว้ที่ path ที่ผู้ดูแลควบคุมนอก checkout สาธารณะ ตั้ง `CADDYFILE_PATH` เป็น absolute path นั้น ตัวอย่างจะทิ้ง request ของแอปที่ไม่ได้มาจาก [ช่วง IP ที่ Cloudflare เผยแพร่](https://www.cloudflare.com/ips/) ปรับช่วงเหล่านั้นให้ตรงทุกครั้งที่ Cloudflare ประกาศการเปลี่ยนแปลง Cloudflare Tunnel ใช้แทน listener เว็บสาธารณะได้
-2. clone repository บน VM แล้วสร้าง `.env` ที่ root ด้วยค่าสำหรับ production เท่านั้น อย่างน้อยต้องตั้ง `POSTGRES_PASSWORD`, `BETTER_AUTH_SECRET`, `ENCRYPTION_KEY`, `SCREEN_PROXY_SECRET`, `OPENROUTER_API_KEY`, API key ของ sandbox provider ที่เลือก, `RAKAZO_HOST` และ origin สาธารณะทั้งสาม ตั้ง `RAKAZO_DEPLOY_DIR` เมื่อ checkout ไม่ได้อยู่ที่ค่าเริ่มต้นบน Linux คือ `/srv/rakazo` ใช้ค่าสุ่มที่ปลอดภัยใน URL สำหรับ credential ของฐานข้อมูล ถ้าเปิด profile `updater` ให้ตั้ง `RAKAZO_UPDATER_TOKEN` เฉพาะ (อย่างน้อย 32 ตัวอักษร) ที่ไม่ซ้ำกับ `BETTER_AUTH_SECRET`, `SANDBOX_SUPERVISOR_TOKEN` และ `SCREEN_PROXY_SECRET` ด้วย
+2. clone repository บน VM แล้วสร้าง `.env` ที่ root ด้วยค่าสำหรับ production เท่านั้น อย่างน้อยต้องตั้ง `POSTGRES_PASSWORD`, `POSTGRES_APP_PASSWORD`, `BETTER_AUTH_SECRET`, `ENCRYPTION_KEY`, `SCREEN_PROXY_SECRET`, `OPENROUTER_API_KEY`, API key ของ sandbox provider ที่เลือก, `RAKAZO_HOST` และ origin สาธารณะทั้งสาม ตั้ง `RAKAZO_DEPLOY_DIR` เมื่อ checkout ไม่ได้อยู่ที่ค่าเริ่มต้นบน Linux คือ `/srv/rakazo` ใช้ค่าสุ่มที่ปลอดภัยใน URL สำหรับ credential ของฐานข้อมูล ถ้าเปิด profile `updater` ให้ตั้ง `RAKAZO_UPDATER_TOKEN` เฉพาะ (อย่างน้อย 32 ตัวอักษร) ที่ไม่ซ้ำกับ `BETTER_AUTH_SECRET`, `SANDBOX_SUPERVISOR_TOKEN` และ `SCREEN_PROXY_SECRET` ด้วย
 3. จำกัดการสมัครด้วย allowlist ขณะที่บริการยังเป็นส่วนตัว:
 
 ```env
@@ -45,9 +47,11 @@ RAKAZO_IMAGE_TAG=local
 # RAKAZO_UPDATER_TOKEN=replace-with-32-plus-character-updater-token
 ```
 
-4. build image จาก checkout แล้วสตาร์ท stack จากนั้นตรวจ health endpoint สาธารณะ:
+4. pull image ของฐานข้อมูลและ proxy, build image ของแอปจาก checkout แล้วสตาร์ท stack จากนั้นตรวจ health endpoint สาธารณะ:
 
 ```bash
+docker compose --env-file .env -f infra/compose/docker-compose.prod.yml \
+  pull --ignore-buildable
 docker compose --env-file .env -f infra/compose/docker-compose.prod.yml \
   build --build-arg GIT_SHA="$(git rev-parse HEAD)"
 docker compose --env-file .env -f infra/compose/docker-compose.prod.yml \
@@ -55,7 +59,7 @@ docker compose --env-file .env -f infra/compose/docker-compose.prod.yml \
 curl --fail https://app.example.com/health
 ```
 
-**การ deploy ครั้งแรกให้ build อย่า pull** `RAKAZO_IMAGE_TAG` มาเป็น `local` ซึ่งเป็น tag ที่ไม่มี registry ใดให้บริการ คำสั่งด้านบนจึง build `api`, `worker` และ `web` จาก checkout ที่เพิ่ง clone คำสั่งแบบเลือกเปิดใน [Updater sidecar](./self-host-upgrading.md#updater-sidecar) จะ build `updater` เมื่อจำเป็น
+**การ deploy ครั้งแรกให้ build image ของแอป อย่า pull** `RAKAZO_IMAGE_TAG` มาเป็น `local` ซึ่งเป็น tag ที่ไม่มี registry ใดให้บริการ คำสั่งด้านบนจึง build `api`, `worker` และ `web` จาก checkout ที่เพิ่ง clone คำสั่งแบบเลือกเปิดใน [Updater sidecar](./self-host-upgrading.md#updater-sidecar) จะ build `updater` เมื่อจำเป็น ส่วน `pull --ignore-buildable` ดึงเฉพาะ Postgres และ Caddy ซึ่งไม่ได้ build
 
 `/health` สาธารณะรายงานเพียงว่ายังทำงานอยู่ รายละเอียด runtime, sandbox และ revision อยู่บนพอร์ต API ที่ `/internal/health` ซึ่ง edge ไม่ได้ route ไป:
 
@@ -87,7 +91,7 @@ Caddy หาที่อยู่ของไคลเอนต์ก่อน `
 
 ถ้าจะ deploy จาก CI ให้ติดตั้ง `infra/compose/deploy-launcher.sh` เป็น `/usr/local/sbin/rakazo-deploy-main` และให้ CI ใช้ key ที่จำกัดไว้กับคำสั่งนี้ใน `authorized_keys` ของผู้ใช้ deploy (`restrict,command="/usr/local/sbin/rakazo-deploy-main" ssh-ed25519 …`) CI จะ deploy commit บน main เฉพาะหลัง check ผ่านและ `ci.yml` เผยแพร่ image แล้ว โฮสต์จึงดึง `<RAKAZO_DEPLOY_IMAGE>:sha-<commit>` แทนการ build ข้าง traffic จริง `RAKAZO_DEPLOY_IMAGE` มีค่าเริ่มต้นเป็น `ghcr.io/<owner>/<repo>/app` ของ GitHub repository ที่ checkout ติดตามอยู่ fork จึงดึง image ที่ CI ของตัวเองเผยแพร่ ถ้าการดึงล้มเหลวหรือนานกว่า `RAKAZO_DEPLOY_PULL_TIMEOUT` (ค่าเริ่มต้น `5m`) การ deploy จะบันทึกคำเตือนแล้ว build checkout บนโฮสต์แทน ตั้ง `RAKAZO_DEPLOY_IMAGE=` (ว่าง) เพื่อ build ทุกครั้ง image ของ repository นี้เป็นสาธารณะ โฮสต์จึงไม่ต้องล็อกอิน registry สำหรับ package ของ fork ส่วนตัว ให้ `docker login ghcr.io` ในฐานะ root ด้วย token ที่อ่าน package ได้อย่างเดียว
 
-การ deploy จะสตาร์ท container ใหม่ของ API, เว็บ และ worker ข้างตัวที่ทำงานอยู่ และหยุดตัวเก่าเมื่อตัวใหม่ healthy แล้วเท่านั้น การ deploy จึงไม่ทำให้เว็บล่มหรือแชทหยุดชะงัก จากนั้นรอ `https://$RAKAZO_HOST/health` และ rollback เมื่อล้มเหลวโดยคืน image ที่ container ก่อนหน้าใช้ worker เก่าไม่ถูกหยุด มันทำงานที่กำลังรันอยู่ให้เสร็จได้นานสูงสุด 45 นาที ขณะที่ตัวใหม่รับงานใหม่ และการ deploy จะรอมันก่อนจบ release ก่อนหน้ายังทำงานอยู่หลัง migration รัน migration จึงต้องใช้งานกับมันได้: เพิ่มก่อน แล้วค่อย drop หรือ rename ใน deploy ครั้งถัดไป การ pull, build และ start มีเวลาจำกัด ขั้นที่ค้างจึงทำให้ deploy ล้มเหลวแทนการถือ lock ไว้ deploy ที่พบว่า lock ถูกถืออยู่จะจบด้วยค่าไม่เป็นศูนย์ deploy จะไม่เริ่มถ้าพื้นที่ว่างน้อยกว่า `RAKAZO_DEPLOY_MIN_FREE_GB` (ค่าเริ่มต้น `5`) และหลัง rollout ที่ healthy จะเก็บ app image ปัจจุบันและก่อนหน้าไว้ (ตัวก่อนหน้าติด tag `rakazo-rollback`) ลบ image ที่ไม่มี tag และตัด build cache ที่ build สำรองทิ้งไว้ให้เหลือ `RAKAZO_DEPLOY_BUILD_CACHE_GB` (ค่าเริ่มต้น 8 GB)
+การ deploy จะสตาร์ท container ใหม่ของ API, เว็บ และ worker ข้างตัวที่ทำงานอยู่ทีละตัว และหยุดตัวเก่าที่ถูกแทนที่เมื่อตัวใหม่ healthy แล้วเท่านั้น การ deploy จึงไม่ทำให้เว็บล่มหรือแชทหยุดชะงัก จากนั้นรอ `https://$RAKAZO_HOST/health` และ rollback เมื่อล้มเหลวโดยคืน image ที่ container ก่อนหน้าใช้ worker เก่าไม่ถูกหยุด มันทำงานที่กำลังรันอยู่ให้เสร็จได้นานสูงสุด 45 นาที ขณะที่ตัวใหม่รับงานใหม่ และการ deploy จะรอมันก่อนจบ release ก่อนหน้ายังทำงานอยู่หลัง migration รัน migration จึงต้องใช้งานกับมันได้: เพิ่มก่อน แล้วค่อย drop หรือ rename ใน deploy ครั้งถัดไป การ pull, build และ start มีเวลาจำกัด ขั้นที่ค้างจึงทำให้ deploy ล้มเหลวแทนการถือ lock ไว้ deploy ที่พบว่า lock ถูกถืออยู่จะจบด้วยค่าไม่เป็นศูนย์ deploy จะไม่เริ่มถ้าพื้นที่ว่างน้อยกว่า `RAKAZO_DEPLOY_MIN_FREE_GB` (ค่าเริ่มต้น `5`) และหลัง rollout ที่ healthy จะเก็บ app image ปัจจุบันและก่อนหน้าไว้ (ตัวก่อนหน้าติด tag `rakazo-rollback`) ลบ image ที่ไม่มี tag และตัด build cache ที่ build สำรองทิ้งไว้ให้เหลือ `RAKAZO_DEPLOY_BUILD_CACHE_GB` (ค่าเริ่มต้น 8 GB)
 
 สำหรับ checkout นอก `/srv/rakazo` ให้ใส่ `RAKAZO_DEPLOY_DIR=/absolute/path` (และค่าตั้งใดก็ได้ข้างต้น) ใน `/etc/rakazo/deploy.env` ที่ root เป็นเจ้าของและผู้ใช้ deploy อ่านได้ launcher รัน `infra/compose/deploy-main.sh` จาก `origin/main` การเปลี่ยนแปลงของ deploy จึงมีผลใน deploy ครั้งถัดไป มีเพียงการเปลี่ยนตัว launcher เองที่ต้องรัน `sudo install -m 0755 infra/compose/deploy-launcher.sh /usr/local/sbin/rakazo-deploy-main`
 
