@@ -60,21 +60,30 @@ export function replyTextWithComments(
   return [...comments, text?.trim()].filter(Boolean).join(COMMENT_SEPARATOR);
 }
 
+/** A reply's text without the quote comments `replyTextWithComments` put ahead of it. */
+export function textWithoutQuoteComments(
+  text: string,
+  quotes: readonly ReplyQuote[] | undefined,
+): string {
+  const comments = quotes?.flatMap((quote) => (quote.comment ? [quote.comment] : [])) ?? [];
+  if (!comments.length) return text;
+  const prefix = comments.join(COMMENT_SEPARATOR);
+  if (text === prefix) return "";
+  return text.startsWith(prefix + COMMENT_SEPARATOR)
+    ? text.slice(prefix.length + COMMENT_SEPARATOR.length)
+    : text;
+}
+
 /** A reply's blocks without the quote comments `replyTextWithComments` put in its first text. */
 export function blocksWithoutQuoteComments<T extends MessageBlock>(
   blocks: T[],
   quotes: readonly ReplyQuote[] | undefined,
 ): T[] {
-  const comments = quotes?.flatMap((quote) => (quote.comment ? [quote.comment] : [])) ?? [];
   const first = blocks[0];
-  if (!comments.length || first?.kind !== "text") return blocks;
-  const prefix = comments.join(COMMENT_SEPARATOR);
-  if (first.text === prefix) return blocks.slice(1);
-  if (!first.text.startsWith(prefix + COMMENT_SEPARATOR)) return blocks;
-  return [
-    { ...first, text: first.text.slice(prefix.length + COMMENT_SEPARATOR.length) },
-    ...blocks.slice(1),
-  ];
+  if (first?.kind !== "text") return blocks;
+  const text = textWithoutQuoteComments(first.text, quotes);
+  if (text === first.text) return blocks;
+  return text ? [{ ...first, text }, ...blocks.slice(1)] : blocks.slice(1);
 }
 
 /** The author a live message event carries; updates omit it, so keep the known one. */

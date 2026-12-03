@@ -133,7 +133,7 @@ export async function loadReplyContext(
   prisma: PrismaClient,
   threadId: string,
   sourceMessageId: string | null | undefined,
-): Promise<string | undefined> {
+): Promise<{ note: string; quotes: ReplyQuote[] } | undefined> {
   if (!sourceMessageId) return undefined;
   const selection = { id: true, threadId: true, role: true, botId: true, blocks: true } as const;
   const source = await prisma.message.findFirst({
@@ -146,5 +146,5 @@ export async function loadReplyContext(
       replyTo: { select: selection },
     },
   });
-  return source ? replyContext(source, threadId)?.note : undefined;
+  return source ? replyContext(source, threadId) : undefined;
 }

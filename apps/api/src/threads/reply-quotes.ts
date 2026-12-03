@@ -1,5 +1,5 @@
 import type { ReplyQuote } from "@rakazo/contracts";
-import { replyTextWithComments } from "@rakazo/core";
+import { ClientError, replyTextWithComments } from "@rakazo/core";
 import { deriveMessageQuote } from "@rakazo/core/message-quote";
 import type { Prisma } from "@rakazo/db";
 import { storedMessageBlocks } from "@rakazo/db";
@@ -17,6 +17,7 @@ export async function pickReplyQuotes(
   threadId: string,
   requested: readonly RequestedQuote[],
   text: string | undefined,
+  hasAttachments: boolean,
 ) {
   const rows = await tx.message.findMany({
     where: { id: { in: [...new Set(requested.map((quote) => quote.messageId))] }, threadId },
@@ -43,6 +44,9 @@ export async function pickReplyQuotes(
     else dropped.push(comment);
   }
   const ownText = replyTextWithComments(dropped, text);
+  if (!quotes.length && !ownText && !hasAttachments) {
+    throw new ClientError("BAD_REQUEST", "The quoted passages are no longer in their messages.");
+  }
   return {
     quotes,
     /** What the bot reads as the person's words: the kept quotes' comments reach it beside them. */

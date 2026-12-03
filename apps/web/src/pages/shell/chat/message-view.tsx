@@ -216,9 +216,34 @@ export const MessageView = memo(function MessageView({
     <QuoteWells quotes={message.replyQuotes} own={!author} onJump={onJumpToMessage} />
   ) : null;
   const firstTextIndex = blocks.findIndex((block) => block.kind === "text");
+  const quotesOnly = Boolean(quoteWells) && firstTextIndex === -1;
   const speakerColorDef = useMemo(
     () => resolvePersonaColorDef(message.botId ?? "bot", speakerBot?.color),
     [message.botId, speakerBot?.color],
+  );
+  // Anchored below the speaker and reply line so the rail centers on the bubble itself.
+  // A message with text and attachments anchors it on its first text bubble.
+  const textAnchorIndex = firstTextIndex;
+  const canReadAloud =
+    textAnchorIndex !== -1 || message.blocks.some((block) => block.kind === "feedback_receipt");
+  const hoverAnchorIndex =
+    textAnchorIndex === -1 ? blocks.findIndex((block) => block.kind === "ask") : textAnchorIndex;
+  const peerReceipt = isPeerReceiptBlocks(message.blocks);
+  const hoverActions = peerReceipt ? null : (
+    <MessageHoverActions
+      message={message}
+      side={message.role === "user" ? "start" : "end"}
+      speakerName={speakerName ?? author?.name}
+      onReply={onReply}
+      onMarkUnread={onMarkUnread}
+      markedUnread={markedUnread}
+      onReact={onReact}
+      speech={
+        voiceReady && !isLive && canReadAloud && message.role !== "user"
+          ? { speaking, disabled: callHoldsSpeaker && !speaking, onSpeak: () => onSpeak(message) }
+          : undefined
+      }
+    />
   );
   const messageContext = (
     <>
@@ -244,16 +269,19 @@ export const MessageView = memo(function MessageView({
           {author.name}
         </div>
       ) : null}
-      {quoteWells && firstTextIndex === -1 ? (
+      {quotesOnly ? (
         <div className="flex justify-end">
-          <div
-            data-testid="message-user-bubble"
-            className={cn(
-              "max-w-full rounded-2xl p-2 text-body-lg",
-              author ? "bg-muted text-foreground/90" : "bg-chat-user text-chat-user-foreground",
-            )}
-          >
-            {quoteWells}
+          <div className="relative flex w-fit max-w-full justify-end [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap">
+            <div
+              data-testid="message-user-bubble"
+              className={cn(
+                "max-w-full rounded-2xl p-2 text-body-lg",
+                author ? "bg-muted text-foreground/90" : "bg-chat-user text-chat-user-foreground",
+              )}
+            >
+              {quoteWells}
+            </div>
+            {hoverActions}
           </div>
         </div>
       ) : null}
@@ -274,32 +302,6 @@ export const MessageView = memo(function MessageView({
         onJump={onJumpToMessage}
       />
     </>
-  );
-  // Anchored below the speaker and reply line so the rail centers on the bubble itself.
-  // A message with text and attachments anchors it on its first text bubble.
-  const textAnchorIndex = message.blocks.findIndex((block) => block.kind === "text");
-  const canReadAloud =
-    textAnchorIndex !== -1 || message.blocks.some((block) => block.kind === "feedback_receipt");
-  const hoverAnchorIndex =
-    textAnchorIndex === -1
-      ? message.blocks.findIndex((block) => block.kind === "ask")
-      : textAnchorIndex;
-  const peerReceipt = isPeerReceiptBlocks(message.blocks);
-  const hoverActions = peerReceipt ? null : (
-    <MessageHoverActions
-      message={message}
-      side={message.role === "user" ? "start" : "end"}
-      speakerName={speakerName ?? author?.name}
-      onReply={onReply}
-      onMarkUnread={onMarkUnread}
-      markedUnread={markedUnread}
-      onReact={onReact}
-      speech={
-        voiceReady && !isLive && canReadAloud && message.role !== "user"
-          ? { speaking, disabled: callHoldsSpeaker && !speaking, onSpeak: () => onSpeak(message) }
-          : undefined
-      }
-    />
   );
   if (isNarration) {
     if (visibleNarrationBlocks.length === 0) return null;
@@ -765,7 +767,7 @@ export const MessageView = memo(function MessageView({
           }
           return null;
         })}
-        {hoverAnchorIndex === -1 ? hoverActions : null}
+        {hoverAnchorIndex === -1 && !quotesOnly ? hoverActions : null}
       </div>
       {pageCards}
     </>

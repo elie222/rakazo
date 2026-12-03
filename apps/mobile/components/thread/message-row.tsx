@@ -483,11 +483,9 @@ export const MessageRow = memo(function MessageRow({
           }}
         >
           {message.replyQuotes?.length ? (
-            <QuoteLines
-              quotes={message.replyQuotes}
-              onJump={actions.jump}
-              onLongPress={quotesOnly ? actionProps.onLongPress : undefined}
-            />
+            quotesOnly ? null : (
+              <QuoteLines quotes={message.replyQuotes} onJump={actions.jump} />
+            )
           ) : isPeerReceiptBlocks(message.blocks) ? null : (
             <ReplyLine
               threadTarget={artifactTarget}
@@ -499,16 +497,22 @@ export const MessageRow = memo(function MessageRow({
               onJump={actions.jump}
             />
           )}
-          {quotesOnly ? null : (
-            <MessageContextMenu
-              actions={menu}
-              fullWidth={layout.menuFullWidth}
-              maxWidth={layout.menuMaxWidth}
-              colorScheme={colorScheme}
-              onAction={onMenuAction}
-              onLongPress={actionProps.onLongPress}
-              onDoubleTap={messageHasInlineControls(message.blocks) ? undefined : likeMessage}
-            >
+          <MessageContextMenu
+            actions={menu}
+            fullWidth={layout.menuFullWidth}
+            maxWidth={layout.menuMaxWidth}
+            colorScheme={colorScheme}
+            onAction={onMenuAction}
+            onLongPress={actionProps.onLongPress}
+            onDoubleTap={messageHasInlineControls(message.blocks) ? undefined : likeMessage}
+          >
+            {quotesOnly && message.replyQuotes ? (
+              <QuoteLines
+                quotes={message.replyQuotes}
+                onJump={actions.jump}
+                onLongPress={actionProps.onLongPress}
+              />
+            ) : (
               <ThreadReadOnlyContext.Provider value={readOnly}>
                 <MessageBubble
                   mentions={mentions}
@@ -539,8 +543,8 @@ export const MessageRow = memo(function MessageRow({
                   userBubble={userBubble}
                 />
               </ThreadReadOnlyContext.Provider>
-            </MessageContextMenu>
-          )}
+            )}
+          </MessageContextMenu>
           {displayedReactions.size > 0 ? (
             <View
               style={{

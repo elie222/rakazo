@@ -564,7 +564,13 @@ export async function sendThreadMessage(
       const author = await loadMessageAuthor(tx, actor.userId);
       let routineRuns: Array<{ id: string; status: string }> = [];
       const picked = input.replyQuotes
-        ? await pickReplyQuotes(tx, target.threadId, input.replyQuotes, input.text)
+        ? await pickReplyQuotes(
+            tx,
+            target.threadId,
+            input.replyQuotes,
+            input.text,
+            Boolean(input.artifactIds?.length),
+          )
         : undefined;
       const replyToMessageIdInput = picked
         ? (picked.quotes[0]?.messageId ?? input.replyQuotes?.[0]?.messageId)

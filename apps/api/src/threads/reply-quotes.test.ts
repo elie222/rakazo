@@ -23,6 +23,7 @@ describe("pickReplyQuotes", () => {
         { messageId: "m-2", text: "second one", comment: "Agreed." },
       ],
       "Thanks",
+      false,
     );
     expect(picked.quotes).toEqual([
       { messageId: "m-1", quote: "first passage", comment: "Why?" },
@@ -30,5 +31,11 @@ describe("pickReplyQuotes", () => {
     ]);
     expect(picked.text).toBe("Why?\n\nAgreed.\n\nAnd this?\n\nThanks");
     expect(picked.ownText).toBe("And this?\n\nThanks");
+  });
+
+  it("refuses a send left with nothing once no passage checks out", async () => {
+    await expect(
+      pickReplyQuotes(tx, "thread-1", [{ messageId: "gone", text: "deleted" }], undefined, false),
+    ).rejects.toMatchObject({ kind: "BAD_REQUEST" });
   });
 });

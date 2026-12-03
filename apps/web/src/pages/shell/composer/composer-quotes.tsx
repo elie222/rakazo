@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ThreadMessage } from "@rakazo/contracts";
 import { REPLY_QUOTE_COMMENT_MAX_LENGTH } from "@rakazo/contracts";
-import { Input } from "@rakazo/ui-web";
+import { Button, Input } from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import { useEventListener } from "../../../lib/use-event-listener";
 import type { ArmedQuote } from "./use-composer-actions";
@@ -50,15 +50,16 @@ export function ComposerQuotes({
               <span className="min-w-0 flex-1 truncate text-muted-foreground" dir="auto">
                 <span className="font-medium">{actions.authorOf(quote.message)}</span>: {excerpt}
               </span>
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="icon-xs"
                 aria-label={t`Remove quote: ${excerpt}`}
                 // The last quote going cancels the reply, as the chip's own cancel does.
                 onClick={() => (quotes.length === 1 ? onCancel() : actions.remove(index))}
-                className="shrink-0 text-muted-foreground hover:text-foreground"
+                className="shrink-0 text-muted-foreground"
               >
-                <X size={13} strokeWidth={2} />
-              </button>
+                <X />
+              </Button>
             </div>
             {quotes.length > 1 || quote.comment ? (
               <Input
