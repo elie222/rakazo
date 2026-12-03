@@ -379,18 +379,21 @@ export function connectedModelChoices(
     credential.provider !== OPENAI_COMPATIBLE_PROVIDER_ID &&
     (connectionCount.get(canonicalPiProviderId(credential.provider)) ?? 0) > 1;
   for (const credential of credentials) {
-    const providerModels = (
-      modelsByProvider.get(canonicalPiProviderId(credential.provider)) ?? []
-    ).filter(
+    const allProviderModels =
+      modelsByProvider.get(canonicalPiProviderId(credential.provider)) ?? [];
+    const providerModels = allProviderModels.filter(
       (entry) =>
         !ownRows(credential) ||
         !entry.credentialIds ||
         entry.credentialIds.includes(credential.id!),
     );
     const raw = credential.modelId?.trim() ?? "";
-    const resolved = raw ? resolveSelectableModelId(providerModels, credential.provider, raw) : "";
-    const resolvedInCatalog = providerModels.some(
-      (entry) => resolveSelectableModelId(providerModels, entry.provider, entry.id) === resolved,
+    const resolved = raw
+      ? resolveSelectableModelId(allProviderModels, credential.provider, raw)
+      : "";
+    // A catalog model another connection serves is not this connection's own free-form model.
+    const resolvedInCatalog = allProviderModels.some(
+      (entry) => resolveSelectableModelId(allProviderModels, entry.provider, entry.id) === resolved,
     );
     const enabled = (credential.enabledModelIds ?? []).map((id) => id.trim()).filter(Boolean);
     const next: ConnectedModelChoice[] =

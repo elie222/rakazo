@@ -159,7 +159,12 @@ function connectionRowKey(
   if (connected.some((choice) => choice.key === plain)) return plain;
   const serving = connectionForModelChoice(credentials, { provider, modelId });
   const served = modelOptionKey(provider, modelId, serving?.id);
-  return connected.some((choice) => choice.key === served) ? served : plain;
+  if (connected.some((choice) => choice.key === served)) return served;
+  // The connection that would run it does not list it, so show it on one that does.
+  return (
+    connected.find((choice) => choice.provider === provider && choice.modelId === modelId)?.key ??
+    plain
+  );
 }
 
 function catalogEntry(

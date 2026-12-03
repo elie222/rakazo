@@ -154,6 +154,26 @@ describe("botModelState", () => {
     expect(state.savedModelKey("acme@sub::fast")).toBe("acme@sub::fast");
   });
 
+  it("shows a saved model on a connection that lists it when the usual one does not", () => {
+    const state = botModelState({
+      credentials: [
+        { id: "key", provider: "acme", label: "Work", preferenceRank: 0, modelId: "plain" },
+        { id: "sub", provider: "acme", label: "Home", preferenceRank: 1 },
+      ] as unknown as ModelCredential[],
+      catalog: catalog.map((entry) =>
+        entry.id === "plain" ? { ...entry, credentialIds: ["sub"] } : entry,
+      ),
+      me,
+      modelKey: "acme::plain",
+    });
+    expect(state.choices.map((choice) => choice.key)).toEqual([
+      "acme@key::fast",
+      "acme@sub::fast",
+      "acme@sub::plain",
+    ]);
+    expect(state.selectedModelKey).toBe("acme@sub::plain");
+  });
+
   it("marks the model with its maker's mark, through a router too", () => {
     const routed = botModelState({
       credentials: [{ provider: "router", label: "Router" }] as unknown as ModelCredential[],
