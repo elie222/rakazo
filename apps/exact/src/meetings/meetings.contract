@@ -1,0 +1,112 @@
+use Reply, Time from "../shapes.contract"
+use SettingsPage, SettingsSection, SettingsRow, SettingsButton from "../ui/settings.contract"
+use FormInput from "../models/connection.contract"
+
+shape MeetingRow
+  id: string
+  platform: string
+  status: string
+  createdAt: number
+  transcriptAvailable: bool
+  canLeave: bool
+  error: string
+
+shape Meetings
+  loaded: bool
+  enabled: bool
+  meetings: MeetingRow[]
+
+fn meetingStatus(status: string): string = status == "scheduled" ? "Scheduled" : status == "joining" ? "Joining…" : status == "waiting" ? "Waiting for admission" : status == "joined" ? "In the meeting" : status == "leaving" ? "Leaving…" : status == "processing" ? "Preparing transcript…" : status == "ready" ? "Transcript ready" : status == "failed" ? "Meeting failed" : "Meeting ended"
+
+component MeetingsScreen
+  props
+    entry: Entry
+    botId: string
+    revision: number
+    time: Time
+    back: action
+    openTranscript: action
+  resource list = botMeetings(botId) with revision as shape Meetings else empty()
+  state url = ""
+  mutation joined as shape Reply refreshes list then afterJoin
+  mutation left as shape Reply refreshes list
+  derive busy = pending(joined) or pending(left)
+  derive joinError = match joined { case some(r) => r.error, case none => "" }
+  derive leaveError = match left { case some(r) => r.error, case none => "" }
+  action editUrl(value: string)
+    url = value
+  action join
+    if url.trim() != "" and not busy
+      send joined = joinBotMeeting(botId, url.trim())
+  action afterJoin
+    if joinError == ""
+      url = ""
+  action leave(id: string)
+    if not busy
+      send left = leaveBotMeeting(id)
+  action reload
+    refresh list
+  view
+    column navigationKey=`${entry.id}` navigationScroll="meetings" position="absolute" inset=0
+      background-color="background" testId="meetings-screen"
+      header display="flex" align-items="center" gap=8 padding="8px 16px"
+        button id="back" press=back aria-label="Back"
+          image "symbol:back"
+        text "Meetings" role="heading" aria-level=2 flex=1
+      SettingsPage(inset=16, testId="meetings")
+        if failed(list)
+          row gap=12 align-items="center"
+            text "Could not load meetings." flex=1 role="alert"
+            SettingsButton(label="Retry", kind="secondary", enabled=true, press=reload, testId="meetings-retry")
+        else if not list.loaded
+          progress aria-label="Loading meetings"
+        else
+          if list.enabled
+            column gap=8
+              SettingsSection(title="")
+                SettingsRow(label="Meeting link", first=true)
+                  FormInput(value=url, label="Meeting link", placeholder="https://", kind="url", disabled=busy,
+                    edit=editUrl, submit=join, testId="meeting-link")
+              text "Get permission to record and share the transcript with this Space." color="muted-foreground" font="-exact-footnote"
+              row justify-content="end"
+                SettingsButton(label="Join meeting", kind="primary", enabled=(not busy and url.trim() != ""),
+                  press=join, testId="meeting-join")
+          else
+            text "Meeting joins are unavailable." color="muted-foreground"
+          if joinError != "" and not pending(joined)
+            text joinError role="alert" color="destructive" testId="meeting-join-error"
+          if list.meetings.length == 0
+            text "No recent meetings" color="muted-foreground"
+          else
+            SettingsSection(title="Recent meetings")
+              for meeting, i in list.meetings key=meeting.id
+                if i != 0
+                  box height=1 background-color="border"
+                row gap=12 align-items="center" padding="10px 16px" min-height="row.default" testId=`meeting-${meeting.id}`
+                  column flex=1 min-width=0 gap=2
+                    text meeting.platform font-weight=500
+                    if not meeting.canLeave
+                      text `${formatDate(meeting.createdAt, time.utcOffset, "medium")} ${formatTime(meeting.createdAt, time.utcOffset, "short")}`
+                        color="muted-foreground" font="-exact-footnote"
+                    if meeting.error != ""
+                      text meeting.error color="destructive" font="-exact-footnote"
+                    else if not meeting.transcriptAvailable
+                      text meetingStatus(meeting.status) color="muted-foreground" font="-exact-footnote"
+                  if meeting.transcriptAvailable
+                    SettingsButton(label="View transcript", kind="secondary", enabled=true,
+                      press=openTranscript(meeting.id), testId=`meeting-transcript-${meeting.id}`)
+                  else if meeting.canLeave
+                    SettingsButton(label="Leave meeting", kind="secondary", enabled=(not busy),
+                      press=leave(meeting.id), testId=`meeting-leave-${meeting.id}`)
+          if leaveError != "" and not pending(left)
+            text leaveError role="alert" color="destructive" testId="meeting-leave-error"
+
+members App
+  state transcriptsRemoved = 0
+  action openMeetings(id: string)
+    nav = push(nav, path("botMeetings", id))
+  action openMeetingTranscript(id: string, meeting: string)
+    nav = push(nav, path("meetingTranscript", id, meeting))
+  action meetingTranscriptRemoved
+    transcriptsRemoved = transcriptsRemoved + 1
+    goBack()

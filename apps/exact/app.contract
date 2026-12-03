@@ -11,6 +11,8 @@ use RightPanel from "./src/panel/right-panel.contract"
 use ComputerScreen from "./src/panel/computer.contract"
 use LiveComputerControl, LiveComputerPulse, LiveComputerRelease, PendingHandback from "./src/panel/shapes.contract"
 use RoutinesScreen from "./src/routines/routine-list.contract"
+use MeetingsScreen from "./src/meetings/meetings.contract"
+use MeetingTranscriptScreen from "./src/meetings/transcript.contract"
 use RoutineScreen, RoutineForm from "./src/routines/routine.contract"
 use SettingsScreen, visiblePanes from "./src/settings/settings.contract"
 use BotSettings from "./src/bots/bot-settings.contract"
@@ -29,9 +31,7 @@ use PageReviewScreen, SharedPagesScreen from "./src/pages/page-review.contract"
 use Commands from "./src/commands/commands.contract"
 use ArtifactsScreen from "./src/files/artifacts.contract"
 use ArtifactScreen from "./src/files/artifact.contract"
-use Welcome, ModelFunding from "./src/onboarding/shapes.contract"
 use WelcomeScreen from "./src/onboarding/welcome.contract"
-use Referral from "./src/billing/shapes.contract"
 use ReferralScreen from "./src/billing/referral.contract"
 use SpaceInviteScreen, OrganizationInviteScreen, RedeemScreen from "./src/invites/invites.contract"
 use BoardScreen from "./src/board/board.contract"
@@ -62,6 +62,8 @@ routes nav
     groupSettings "/group/:id"
     botComputer "/bot/:id/computer"
     botRoutines "/bot/:id/routines"
+    botMeetings "/bot/:id/meetings"
+    meetingTranscript "/bot/:id/meetings/:meeting"
     newRoutine "/bot/:id/routines/new"
     routine "/bot/:id/routine/:routine"
     pages "/pages/:kind/:id"
@@ -98,6 +100,8 @@ fn settingsLink(section: string, space: string, billing: bool): string = section
 // The root holds the routes: who is signed in decides between the sign-in screen and the app,
 // and the app is the chat list and what it pushes. A wide window shows the list beside the chat.
 component App
+  members "./src/onboarding/window-onboarding.contract"
+  members "./src/meetings/meetings.contract"
   state server = ""
   state name = ""
   state email = ""
@@ -469,41 +473,6 @@ component App
   action afterRestore
     if match restored { case some(r) => r.error, case none => "" } != ""
       refused()
-  // A new account answers the signup survey, and connects a model when it has none and its first bot
-  // is still to be made, before the chat list shows. Then the server makes that first bot.
-  state welcomeEpoch = 0
-  resource welcome = welcome(session.signedIn) with welcomeEpoch + modelsChanged as shape Welcome else empty()
-  derive welcoming = welcome.loaded and (welcome.survey or (welcome.model and inbox.firstBotDue))
-  action welcomeAnswered
-    welcomeEpoch = welcomeEpoch + 1
-  mutation checkoutFunding as shape ModelFunding then afterCheckoutReturn
-  task finishCheckout when top(nav).name == "billingReturn" and not pending(session) and (not session.signedIn or (not pending(welcome) and not pending(inbox))) key=top(nav).id
-    after(1, takeCheckoutReturn)
-  action takeCheckoutReturn
-    nav = go(nav, "/")
-    if session.signedIn and welcoming and welcome.model and session.billingEnabled and inbox.spaceId != "" and not pending(checkoutFunding)
-      send checkoutFunding = fundFirstModel(inbox.spaceId, true)
-  action afterCheckoutReturn
-    if match checkoutFunding { case some(r) => r.spaceId == inbox.spaceId and r.funded, case none => false }
-      modelsDidChange()
-  mutation firstMade as shape Created refreshes inbox then afterFirstBot
-  task firstBot when session.signedIn and welcome.loaded and not welcoming and inbox.firstBotDue key=inbox.spaceId
-    after(1, askFirstBot)
-  state firstBotSpace = ""
-  action askFirstBot
-    if not pending(firstMade) and inbox.firstBotDue
-      firstBotSpace = inbox.spaceId
-      send firstMade = makeFirstBot(inbox.spaceId)
-  action afterFirstBot
-    let id = match firstMade { case some(r) => firstBotSpace == inbox.spaceId ? r.id : "", case none => "" }
-    if id != "" and nativeBar and top(nav).name == "inbox"
-      nav = push(nav, path("chat", "bot", id))
-    else if id != "" and not nativeBar
-      picked = id
-      send kept = keepChat(inbox.spaceId, id)
-  resource referral = referral(session.signedIn, inbox.spaceId) as shape Referral else empty()
-  action openReferral
-    nav = push(nav, "/invite-a-friend")
   // A copy opens once it exists.
   mutation duplicated as shape Created refreshes inbox then afterDuplicate
   state duplicatingKind = "bot"
@@ -870,7 +839,7 @@ component App
                   ThreadPane(kind=pickedChat.kind, id=pickedChat.id, chat=pickedChat, floatingTitle=true, time=time,
                     modelPicker=session.modelPicker, revision=botsChanged, holdRead=(heldUnread == pickedChat.id),
                     jump=(jumpChat == pickedChat.id ? jumpMessage : ""), jumpKey=jumps, jumped=jumpDone, openPage=openPage,
-                    invite=(referral.url != ""), openInvite=openReferral, openImport=openAgentImport)
+                    invite=(referral.url != ""), openInvite=openReferral, openImport=openAgentImport, meetings=session.meetingsEnabled, openMeetings=openMeetings(pickedChat.id))
                   // A window too narrow for the routine panel hides it, keeping the routine being written.
                   if pickedChat.kind == "bot" and (roomForPanel or routineBot == pickedChat.id)
                     if routineBot == pickedChat.id
@@ -909,7 +878,7 @@ component App
           ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=chatOf(inbox.chats, e.params.id), time=time,
             modelPicker=session.modelPicker, revision=botsChanged, openBot=openBotSettings(e.params.id),
             openGroup=openGroupSettings(e.params.id), openPage=openPage, jump=(jumpChat == e.params.id ? jumpMessage : ""), jumpKey=jumps,
-            jumped=jumpDone, invite=(referral.url != ""), openInvite=openReferral, openImport=openAgentImport)
+            jumped=jumpDone, invite=(referral.url != ""), openInvite=openReferral, openImport=openAgentImport, meetings=session.meetingsEnabled, openMeetings=openMeetings(e.params.id))
         if e.name == "newBot" and session.signedIn
           NewBot(entry=e, busy=pending(created), error=createError, sized=(not nativeBar),
             opening=newBotOpenings, create=create, openTemplates=openTemplates, openImport=openAgentImport, back=goBack)
@@ -968,6 +937,12 @@ component App
             retryHandback=(top(nav).id == e.id and currentHandback.error != ""),
             controlError=(top(nav).id == e.id and currentHandback.error != "" ? currentHandback.error : (takeRoute == `${e.id}` and liveTakeError != "") ? liveTakeError : controlRoute == `${e.id}` ? liveControlError : ""),
             takeControl=takeLiveControl, handBack=handBackLiveControl)
+        if e.name == "botMeetings" and session.signedIn
+          MeetingsScreen(entry=e, botId=e.params.id, revision=signals.seq + signals.meetings + transcriptsRemoved,
+            time=time, back=goBack, openTranscript=openMeetingTranscript(e.params.id))
+        if e.name == "meetingTranscript" and session.signedIn
+          MeetingTranscriptScreen(entry=e, meetingId=e.params.meeting, revision=signals.seq + signals.meetings,
+            back=goBack, removed=meetingTranscriptRemoved)
         if e.name == "botRoutines" and session.signedIn
           RoutinesScreen(entry=e, botId=e.params.id, revision=routineRevision, openNew=openRoutine(e.params.id),
             open=openSavedRoutine(e.params.id), back=goBack)

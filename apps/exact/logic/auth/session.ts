@@ -29,11 +29,15 @@ import { forgetDrafts } from "../thread/drafts.ts";
 import { forgetThreads } from "../thread/thread-store.ts";
 
 type Session = Result<"session">;
-type Profile = Pick<Session, "name" | "email" | "modelPicker" | "sounds" | "billingEnabled">;
+type Profile = Pick<
+  Session,
+  "name" | "email" | "modelPicker" | "sounds" | "billingEnabled" | "meetingsEnabled"
+>;
 type Me = {
   name: string;
   email: string;
   billingEnabled?: boolean;
+  meetingsEnabled?: boolean;
   chatPreferences?: { composerModelPicker: boolean | null; notificationSounds?: boolean | null };
 };
 
@@ -43,6 +47,7 @@ const NO_PROFILE: Profile = {
   modelPicker: false,
   sounds: false,
   billingEnabled: false,
+  meetingsEnabled: false,
 };
 
 function signedOut(store: Store): Session {
@@ -58,6 +63,7 @@ function keptProfile(store: Store): Profile {
       modelPicker: kept.modelPicker === true,
       sounds: kept.sounds === true,
       billingEnabled: kept.billingEnabled === true,
+      meetingsEnabled: kept.meetingsEnabled === true,
     };
   } catch {
     return NO_PROFILE;
@@ -72,6 +78,7 @@ export function profileOf(me: Me): Profile {
     modelPicker: me.chatPreferences?.composerModelPicker === true,
     sounds: me.chatPreferences?.notificationSounds === true,
     billingEnabled: me.billingEnabled === true,
+    meetingsEnabled: me.meetingsEnabled === true,
   };
 }
 
@@ -261,6 +268,7 @@ export const sessionSources: Pick<
           now.email !== kept.email ||
           now.modelPicker !== kept.modelPicker ||
           now.billingEnabled !== kept.billingEnabled ||
+          now.meetingsEnabled !== kept.meetingsEnabled ||
           now.sounds !== kept.sounds,
       };
     } catch (error) {

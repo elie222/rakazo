@@ -1,0 +1,48 @@
+import { canLeaveMeeting } from "@rakazo/contracts";
+import { meetingPlatformNames, transcriptTime } from "@rakazo/core/meeting-display";
+import type { Sources } from "../../app.contract.d.ts";
+import { reply, rpc } from "../api/client.ts";
+
+export const meetingSources: Pick<
+  Sources,
+  | "botMeetings"
+  | "joinBotMeeting"
+  | "leaveBotMeeting"
+  | "meetingTranscript"
+  | "shareMeetingTranscript"
+  | "deleteMeetingTranscript"
+> = {
+  botMeetings: async ([botId], store) => {
+    const list = await rpc(store, "meetings/list", { botId });
+    return {
+      loaded: true,
+      enabled: list.enabled,
+      meetings: list.meetings.map((meeting) => ({
+        ...meeting,
+        platform: meetingPlatformNames[meeting.platform],
+        canLeave: canLeaveMeeting(meeting.status),
+        error: meeting.error ?? "",
+      })),
+    };
+  },
+  joinBotMeeting: ([botId, url], store) =>
+    reply(() => rpc(store, "meetings/join", { botId, url, shareTranscript: true })),
+  leaveBotMeeting: ([id], store) => reply(() => rpc(store, "meetings/leave", { id })),
+  meetingTranscript: async ([id], store) => {
+    const transcript = await rpc(store, "meetings/transcript", { id });
+    return {
+      loaded: true,
+      canShare: transcript.artifactAvailable === false,
+      turns: transcript.turns.map(({ speaker, startMs, text }, index) => ({
+        id: `${startMs}:${index}`,
+        speaker,
+        offset: transcriptTime(startMs),
+        text,
+      })),
+    };
+  },
+  shareMeetingTranscript: ([id], store) =>
+    reply(() => rpc(store, "meetings/shareTranscript", { id })),
+  deleteMeetingTranscript: ([id], store) =>
+    reply(() => rpc(store, "meetings/deleteTranscript", { id })),
+};
