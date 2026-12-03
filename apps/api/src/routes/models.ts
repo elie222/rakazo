@@ -283,6 +283,10 @@ export function modelsRoutes(ctx: RouterContext) {
           "main",
           { backups },
         );
+        await deps.events?.publishSpaceChange?.(
+          accountPreferencesChangesScope(context.actor.userId),
+          "preferences",
+        );
         return { ok: true as const };
       }),
       connect: authed.models.connect.handler(async ({ context, input }) => {
@@ -651,12 +655,20 @@ export function modelsRoutes(ctx: RouterContext) {
         }).catch((error: unknown) => {
           throw secretStoreOutage(error);
         });
+        await deps.events?.publishSpaceChange?.(
+          accountPreferencesChangesScope(context.actor.userId),
+          "preferences",
+        );
         return { ok: true as const };
       }),
       saveModelSettings: authed.models.saveModelSettings.handler(async ({ context, input }) => {
         await saveConnectionModelSettings(deps, context.actor, input).catch((error: unknown) => {
           throw secretStoreOutage(error);
         });
+        await deps.events?.publishSpaceChange?.(
+          accountPreferencesChangesScope(context.actor.userId),
+          "preferences",
+        );
         return { ok: true as const };
       }),
       rename: authed.models.rename.handler(async ({ context, input }) => {
@@ -666,6 +678,10 @@ export function modelsRoutes(ctx: RouterContext) {
         });
         if (renamed.count === 0)
           throw new ORPCError("NOT_FOUND", { message: "Connection not found" });
+        await deps.events?.publishSpaceChange?.(
+          accountPreferencesChangesScope(context.actor.userId),
+          "preferences",
+        );
         return { ok: true as const };
       }),
       disconnectPreview: authed.models.disconnectPreview.handler(async ({ context, input }) =>
@@ -729,6 +745,10 @@ export function modelsRoutes(ctx: RouterContext) {
         );
         (deps.providerCatalog ?? providerCatalogCache).invalidate(
           canonicalPiProviderId(input.provider),
+        );
+        await deps.events?.publishSpaceChange?.(
+          accountPreferencesChangesScope(context.actor.userId),
+          "preferences",
         );
         return { ok: true as const };
       }),

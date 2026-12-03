@@ -139,7 +139,12 @@ export type AnalyticsPersonProperties = z.infer<typeof AnalyticsPersonProperties
  * The mails of a person's lifecycle sequence. One job sends each, no two within a day of each
  * other, and each at most once per person.
  */
-export const LIFECYCLE_EMAIL_KINDS = ["model-connection", "agent-import"] as const;
+export const LIFECYCLE_EMAIL_KINDS = [
+  // compat-shim(after v0.17.0): plan starts now queue model-credit; kept for queued jobs.
+  "model-connection",
+  "model-credit",
+  "agent-import",
+] as const;
 export const LifecycleEmailKind = z.enum(LIFECYCLE_EMAIL_KINDS);
 export type LifecycleEmailKind = z.infer<typeof LifecycleEmailKind>;
 
@@ -238,6 +243,9 @@ export const AnalyticsEvent = z.discriminatedUnion("name", [
   z.object({ name: z.literal("payment_recovered"), ...billing }).strict(),
   // Which lifecycle mail went out; never the address or the person.
   z.object({ name: z.literal("lifecycle_email_sent"), email: LifecycleEmailKind }).strict(),
+  // An own-key plan's owner was given the one-time model credit, and a model call first spent it.
+  z.object({ name: z.literal("model_credit_granted") }).strict(),
+  z.object({ name: z.literal("model_credit_grant_spent") }).strict(),
   // Only the fixed reason; the comment stays in the database.
   z
     .object({

@@ -539,6 +539,14 @@ export function isIpv6NetworkUnavailable(error: unknown): boolean {
   return /ipv6|ip6tables/i.test(String(error));
 }
 
+// Older daemons say "fully subnetted", newer ones name the IPv4 pool.
+export function isAddressPoolExhausted(error: unknown): boolean {
+  return /fully subnetted|available, non-overlapping IPv4 address pool/i.test(String(error));
+}
+
+export const ADDRESS_POOL_EXHAUSTED_MESSAGE =
+  "No address space left for another computer network: every subnet in SANDBOX_COMPUTER_SUBNETS is taken. Set a larger range (see docs/self-host-docker-computers.md)";
+
 /**
  * IPv6 for computer networks, open egress only: Docker 27+ allocates each network
  * its own ULA /64 when no subnet is given and, with ip6tables on by default,
@@ -555,12 +563,14 @@ export function computerNetworkCreateOptions(
   owner: string,
   egress: ComputerEgressMode = "open",
   ipv6 = true,
+  subnet?: string,
 ) {
   return {
     Name: computerNetworkNameFor(botId),
     Driver: "bridge",
     CheckDuplicate: true,
     ...(ipv6 && egress === "open" ? { EnableIPv6: true } : {}),
+    ...(subnet ? { IPAM: { Config: [{ Subnet: subnet }] } } : {}),
     Labels: { "rakazo.computerOwner": owner, "rakazo.botId": botId },
     ...(egress === "restricted"
       ? { Options: { "com.docker.network.bridge.name": computerBridgeNameFor(botId) } }

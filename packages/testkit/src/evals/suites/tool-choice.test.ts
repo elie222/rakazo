@@ -412,12 +412,14 @@ describe("tool-choice grading", () => {
       from: { routine: "Daily digest" },
       teammates: [{ name: "Finance", description: "Books" }],
       wallet: true,
+      shellUnneeded: true,
       expect: {},
     });
     expect(routine.routine).toEqual({ prompt: "Do it.", name: "Daily digest" });
     expect(routine.steps.at(-1)).toEqual({ wakeRoutine: true });
     expect(routine.teammates).toEqual([{ name: "Finance", description: "Books" }]);
     expect(routine.wallet).toBe(true);
+    expect(routine.shellUnneeded).toBe(true);
   });
 
   it("puts a group case's bot in the group with its members, asked in its own chat", () => {

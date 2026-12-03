@@ -97,7 +97,7 @@ export type TrialOptions = {
     site?: SignInSite,
   ) => Promise<EvalApp>;
 };
-const WAITING_STATUSES = ["waiting_input", "waiting_approval", "paused"];
+const WAITING_STATUSES = ["waiting_input", "waiting_approval", "waiting_takeover", "paused"];
 
 /** No coaching retries: scenario setup turns are intentional steps, never repair prompts. */
 export async function runTrial(
