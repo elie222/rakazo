@@ -384,6 +384,12 @@ describe("loadEnv", () => {
       false,
     );
   });
+
+  it("defaults the plain HTTP MCP escape to off", () => {
+    expect(loadEnv(base).mcpAllowHttp).toBe(false);
+    expect(loadEnv({ ...base, MCP_ALLOW_HTTP: "true" }).mcpAllowHttp).toBe(true);
+    expect(loadEnv({ ...base, MCP_ALLOW_HTTP: "1" }).mcpAllowHttp).toBe(false);
+  });
 });
 
 describe("OIDC environment", () => {

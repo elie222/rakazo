@@ -175,6 +175,7 @@ export async function listDefaultVoices(
     prisma: PrismaClient;
     secretStore: Pick<SecretStore, "load" | "put" | "delete" | "isRemote">;
     mcpAllowPrivateEndpoint?: boolean;
+    mcpAllowHttp?: boolean;
   },
   scope: Pick<Actor, "userId" | "spaceId">,
   context: AdapterContext,

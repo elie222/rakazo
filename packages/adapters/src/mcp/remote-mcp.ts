@@ -73,6 +73,8 @@ export { limitRemoteMcpPayload };
 export interface RemoteUrlPolicy {
   /** Deployment-owner escape for loopback / LAN / Docker-network endpoints. Default off. */
   allowPrivateEndpoint?: boolean;
+  /** Deployment-owner escape accepting plain HTTP on any host. Default off. */
+  allowHttp?: boolean;
 }
 
 export interface RemoteTransportDependencies {
@@ -287,7 +289,10 @@ async function withRemoteMcpClient<T>(
   run: McpRun<T>,
   deadlineMs: number | null,
 ): Promise<T> {
-  const policy = { allowPrivateEndpoint: options.allowPrivateEndpoint };
+  const policy = {
+    allowPrivateEndpoint: options.allowPrivateEndpoint,
+    allowHttp: options.allowHttp,
+  };
   const endpoint = await assertSafeRemoteUrl(
     options.endpoint,
     options.resolveHostname ?? resolveHostname,
@@ -485,7 +490,10 @@ export class RemoteMcpSessionCache {
   }
 
   private async connectSession(key: string, options: RemoteMcpOptions): Promise<ScopedMcpSession> {
-    const policy = { allowPrivateEndpoint: options.allowPrivateEndpoint };
+    const policy = {
+      allowPrivateEndpoint: options.allowPrivateEndpoint,
+      allowHttp: options.allowHttp,
+    };
     const endpoint = await assertSafeRemoteUrl(
       options.endpoint,
       options.resolveHostname ?? resolveHostname,
@@ -631,6 +639,9 @@ async function inspectSafeRemoteUrl(
     throw egressRefused(hostname, new ConnectionSetupError("Connector URL targets a private host"));
   // Loopback is a private endpoint too: only the private-endpoint escape reaches it.
   const allowPrivate = policy.allowPrivateEndpoint === true;
+  // The HTTP escape accepts plain HTTP on any host; private hosts still need the private
+  // endpoint escape, which the hint names as the setting that surely lifts that refusal.
+  const allowHttp = policy.allowHttp === true;
   const privateHost = isPrivateRemoteMcpHostname(hostname);
   const literal = literalAddresses(hostname);
   // Name the setting only where it surely lifts the refusal: link-local stays blocked with it on,
@@ -642,12 +653,12 @@ async function inspectSafeRemoteUrl(
     privateHost && settingLifts
       ? " Set MCP_ALLOW_PRIVATE_ENDPOINT=true on the API and worker to allow it."
       : "";
-  if (url.protocol === "http:" && !allowPrivate) {
+  if (url.protocol === "http:" && !allowPrivate && !allowHttp) {
     throw new ConnectionSetupError(
       settingHint ? `Connector URL must use HTTPS.${settingHint}` : "Connector URL must use HTTPS",
     );
   }
-  if (privateHost && !allowPrivate) {
+  if (privateHost && !allowPrivate && !allowHttp) {
     throw egressRefused(
       hostname,
       new ConnectionSetupError(
@@ -664,7 +675,11 @@ async function inspectSafeRemoteUrl(
   } catch (error) {
     throw egressRefused(hostname, error);
   }
-  if (url.protocol === "http:" && addresses.some((entry) => !isNonPublicAddress(entry.address))) {
+  if (
+    url.protocol === "http:" &&
+    !allowHttp &&
+    addresses.some((entry) => !isNonPublicAddress(entry.address))
+  ) {
     throw new ConnectionSetupError("Connector URL must use HTTPS");
   }
   return { url, addresses };
@@ -890,7 +905,7 @@ function assertSafeRemoteAddresses(
 ): void {
   // Loopback stays allowed under the deployment owner's private-endpoint escape.
   if (
-    policy.allowPrivateEndpoint === true &&
+    (policy.allowPrivateEndpoint === true || policy.allowHttp === true) &&
     isLocalhostOrLoopbackIp(hostname.replace(/^\[|\]$/g, ""))
   ) {
     assertLoopbackAddresses(addresses);
@@ -915,7 +930,7 @@ function assertLoopbackAddresses(addresses: ResolvedAddress[]): void {
 }
 
 function assertAllowedAddresses(addresses: ResolvedAddress[], policy: RemoteUrlPolicy): void {
-  if (policy.allowPrivateEndpoint === true) {
+  if (policy.allowPrivateEndpoint === true || policy.allowHttp === true) {
     assertUnmixedAddresses(addresses);
     return;
   }

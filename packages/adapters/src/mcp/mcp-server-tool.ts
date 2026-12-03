@@ -149,6 +149,7 @@ export async function addMcpServerFromTool(
   try {
     await assertSafeRemoteUrl(parsed.endpoint, deps.secretHttp?.resolveHostname, {
       allowPrivateEndpoint: deps.mcpAllowPrivateEndpoint === true,
+      allowHttp: deps.mcpAllowHttp === true,
     });
     assertNoMcpEndpointCredential(parsed.endpoint);
   } catch (error) {

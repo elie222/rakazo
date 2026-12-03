@@ -40,6 +40,23 @@ describe("remote MCP URL policy", () => {
     ).resolves.toEqual(new URL("https://connectors.example.test/mcp"));
   });
 
+  it("accepts plain HTTP on private and public hosts when the HTTP escape is on", async () => {
+    for (const raw of [
+      "http://192.168.1.20:3927/mcp",
+      "http://10.0.0.8/mcp",
+      "http://localhost:3927/mcp",
+      "http://203.0.113.10/mcp",
+      "http://mcp.internal/mcp",
+    ]) {
+      await expect(
+        assertSafeRemoteUrl(raw, publicResolver, { allowHttp: true }),
+      ).resolves.toBeInstanceOf(URL);
+    }
+    await expect(assertSafeRemoteUrl("http://203.0.113.10/mcp", publicResolver)).rejects.toThrow(
+      /^Connector URL must use HTTPS$/,
+    );
+  });
+
   it("blocks private hosts by default", async () => {
     await expect(assertSafeRemoteUrl("https://10.0.0.8/mcp", publicResolver)).rejects.toThrow(
       "Connector URL targets a private host. Set MCP_ALLOW_PRIVATE_ENDPOINT=true on the API and worker to allow it.",

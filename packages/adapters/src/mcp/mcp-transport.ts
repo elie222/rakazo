@@ -47,6 +47,8 @@ export interface McpUrlPolicy {
   allowLocalHttpCredentials?: boolean;
   /** Permit RFC1918 / Docker-network hosts when the operator enabled the escape. */
   allowPrivateEndpoint?: boolean;
+  /** Permit plain HTTP to any host, private or public, when the operator enabled the escape. */
+  allowHttp?: boolean;
   /** Hosts allowed after redirects (redirects are rejected by default). */
   allowedHosts?: readonly string[];
 }
@@ -164,7 +166,8 @@ function validateUrl(raw: string | URL, policy: McpUrlPolicy = {}): URL {
   if (
     url.protocol !== "https:" &&
     !(url.protocol === "http:" && policy.allowHttpLocalhost === true && local) &&
-    !(url.protocol === "http:" && policy.allowPrivateEndpoint === true)
+    !(url.protocol === "http:" && policy.allowPrivateEndpoint === true) &&
+    !(url.protocol === "http:" && policy.allowHttp === true)
   ) {
     throw new Error("MCP remote URL must use HTTPS");
   }
