@@ -6,6 +6,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-03
+
+### Security
+
+- Calls to the API URL a person saves for their own computer provider connection now check the address of every connection and refuse redirects, so a saved URL can no longer be pointed at a private address after it passed the check.
+
+### Added
+
+- Quote several passages in one reply. Pick "Quote" on more than one message and each quote stacks above the message field with its own short comment.
+- Copy and paste text to and from a remote desktop in the built-in viewer.
+- `WEB_PROVIDER` accepts a comma-separated list, and bots' web search and page reads move to the next provider when one fails. See [integrations](docs/self-host-integrations.md).
+- Bots can change part of a routine's instructions without resending the whole prompt.
+
+### Changed
+
+- The Custom bot style and the avatar studio's Generate button put their request in the composer for you to edit and send, instead of sending it.
+- Scheduled routines keep earlier owner decisions in view, and a handoff that needs one more decision shows the finished part alongside the question.
+- Bots save a lasting rule you give them ("from now on", "always") to their instructions instead of their memory.
+- A bot that asks a teammate for help gets the result once, in the teammate's reply, and puts recurring work in a teammate's area on that teammate.
+- The desktop app uses less memory: it loads error reporting only when there is an error to send.
+
 ## [0.19.0] - 2026-12-03
 
 ### Security
