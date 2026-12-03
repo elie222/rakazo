@@ -75,7 +75,7 @@ export const panelSources: Pick<
       const control = await rpc(
         store,
         "computer/takeover",
-        { botId, requireNewLease: true },
+        { botId, replaceOwnLease: true },
         { space: spaceId },
       );
       leaseId = control.leaseId;

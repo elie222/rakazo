@@ -51,20 +51,25 @@ describe("computer screen url", () => {
       preview?: boolean;
       viewOnly?: boolean;
       controlLeaseId?: string;
-      requireNewLease?: boolean;
+      replaceOwnLease?: boolean;
     } = {},
     holdingControl = false,
     route: "screenUrl" | "takeover" = "screenUrl",
   ) => {
     const enqueue = vi.fn().mockResolvedValue(undefined);
     const endRun = vi.fn().mockResolvedValue(1);
+    let active = holdingControl;
+    const releaseUserControl = vi.fn(async () => {
+      active = false;
+      return true;
+    });
     const prisma = {
       bot: {
-        findFirst: vi.fn().mockResolvedValue({
+        findFirst: vi.fn().mockImplementation(async () => ({
           id: "bot-1",
           screenGeneration: 2,
           thread: { id: "thread-1" },
-          computer: holdingControl
+          computer: active
             ? {
                 ...computerRow,
                 controlHolder: "user",
@@ -74,7 +79,7 @@ describe("computer screen url", () => {
                 controlLeaseExpiresAt: new Date(Date.now() + 60_000),
               }
             : computerRow,
-        }),
+        })),
       },
       computer: { updateMany, findUnique: vi.fn().mockResolvedValue(null) },
       $executeRaw: endRun,
@@ -83,7 +88,8 @@ describe("computer screen url", () => {
     const deps = {
       prisma,
       sandbox: { connectScreen },
-      jobs: { enqueue },
+      events: { releaseUserControl, append: vi.fn().mockResolvedValue(undefined) },
+      jobs: { enqueue, cancel: vi.fn().mockResolvedValue(undefined) },
       env: {
         defaultProvider: "fake",
         defaultModel: "fake-model",
@@ -103,7 +109,7 @@ describe("computer screen url", () => {
       }),
       { prefix: "/rpc", context: { actor } },
     );
-    return { response, updateMany, endRun, enqueue };
+    return { response, updateMany, endRun, enqueue, releaseUserControl };
   };
 
   it("pushes back the computer's sleep for a full-window read but not for a preview", async () => {
@@ -142,16 +148,20 @@ describe("computer screen url", () => {
     expect(connectScreen).not.toHaveBeenCalled();
   });
 
-  it("refuses a second page that requires its own lease without renewing the first", async () => {
-    const { response, updateMany } = await callScreenUrl(
+  it("lets a new page replace the same person's lease", async () => {
+    const { response, releaseUserControl } = await callScreenUrl(
       async () => ({ url: "https://screen.example/vnc.html" }),
       undefined,
-      { requireNewLease: true },
+      { replaceOwnLease: true },
       true,
       "takeover",
     );
-    expect(response.status).toBe(409);
-    expect(updateMany).not.toHaveBeenCalled();
+    expect(response.status).toBe(200);
+    expect(releaseUserControl).toHaveBeenCalledWith(
+      expect.objectContaining({ leaseId: "lease-1" }),
+    );
+    const { json } = await response.json();
+    expect(json.leaseId).not.toBe("lease-1");
   });
 
   it("accepts the matching lease on a read-only request without sending input rights", async () => {

@@ -400,11 +400,9 @@ export async function takeComputerControl(
   deps: ControlDeps,
   actor: Actor,
   botId: string,
-  requireNewLease = false,
+  replaceOwnLease = false,
 ): Promise<{ leaseId: string; expiresAt: string }> {
   const renewHeldControl = async (computer: { id: string; controlLeaseId: string | null }) => {
-    if (requireNewLease)
-      throw new ClientError("CONFLICT", "You already control this computer elsewhere.");
     const leaseId = computer.controlLeaseId;
     const expiresAt = controlLeaseExpiresAt();
     if (!leaseId || !(await renewComputerControl(deps, computer.id, leaseId, expiresAt)))
@@ -417,14 +415,14 @@ export async function takeComputerControl(
     throw new ORPCError("BAD_REQUEST", { message: "computer must be running" });
   }
   assertNotAnotherPersonsControl(bot.computer, actor);
-  if (holdsComputerControl(bot.computer, bot.id, actor)) {
+  if (!replaceOwnLease && holdsComputerControl(bot.computer, bot.id, actor)) {
     const renewed = await renewHeldControl(bot.computer);
     if (renewed) return renewed;
     // The lease lapsed or was handed back meanwhile: take control afresh.
     bot = await repos.getBot(actor, botId);
     if (!bot.computer) throw new IsolationError();
   }
-  // This person's control of another bot's screen on a shared computer ends first.
+  // This person's previous screen ends first when moving to another window or another bot.
   if (hasActiveComputerControl(bot.computer) && bot.computer.controlBotId) {
     await releaseComputerControl(deps, actor, bot.computer, bot.computer.controlBotId);
   } else if (bot.computer.controlLeaseId) {
@@ -459,7 +457,7 @@ export async function takeComputerControl(
   if (granted.count !== 1) {
     const current = await deps.prisma.computer.findUniqueOrThrow({ where: { id: computerId } });
     // A second Take control from the holder, such as a double tap, keeps their lease.
-    if (holdsComputerControl(current, bot.id, actor)) {
+    if (!replaceOwnLease && holdsComputerControl(current, bot.id, actor)) {
       const renewed = await renewHeldControl(current);
       if (renewed) return renewed;
     }

@@ -31,3 +31,9 @@ shape LiveComputerPulse
 shape LiveComputerRelease
   leaseId: string
   error: string
+
+shape PendingHandback
+  botId: string
+  spaceId: string
+  leaseId: string
+  error: string
