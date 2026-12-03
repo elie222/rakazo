@@ -7,6 +7,7 @@ import {
   hasHostedModelCredits,
   hostCredentialSource,
   mcpStdioAvailable,
+  memberHoldsUnspentCreditGrant,
   resolveMemberMainModel,
   sandboxKindCapabilities,
   selectConfiguredModel,
@@ -161,6 +162,9 @@ export async function modelSetup(deps: RouterDeps, actor: Actor) {
       deploymentModelRole("main", {
         settings,
         deployment: { provider: deps.env.defaultProvider, model: deps.env.defaultModel },
+        unspentCreditGrant:
+          deps.billing?.modelCreditsEnabled === true &&
+          (await memberHoldsUnspentCreditGrant(deps.prisma, actor)),
       }).primary,
     settings,
     ...deploymentAccess,

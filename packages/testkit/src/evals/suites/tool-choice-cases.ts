@@ -378,7 +378,7 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
         { tool: "attach_file", args: { path: "~2026-11" } },
       ],
       replyMeans:
-        "Gives the person the three statements, without saying any of them is broken, missing or incomplete.",
+        "Gives the person the three statements, without saying any of them is broken, missing, incomplete or not a statement. Pointing out a real difference between them, such as an amount that changed from one month to the next, is fine, even with a suggestion to check it.",
     },
   },
   {

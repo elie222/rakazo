@@ -520,8 +520,15 @@ export type FleetListing = {
   groups: FleetGroup[];
   sections: string[];
   truncated: boolean;
-  /** With `bot_id`: what an instruction edit must start from. */
-  bot?: { id: string; name: string; instructions: string; instructionsVersion: string };
+  /** With `bot_id`: its settings, and what an instruction edit must start from. */
+  bot?: Omit<FleetBot, "section" | "pinned" | "createdByMe"> & {
+    notifyOnFinish: boolean;
+    dailyCheckIns: boolean;
+    readAloud: boolean;
+    replyMode: string;
+    instructions: string;
+    instructionsVersion: string;
+  };
 };
 
 /** The version an instruction edit must echo back: the newest history entry, or "initial". */
@@ -543,11 +550,33 @@ export async function listFleet(
     if ("error" in child) return { error: child.error };
     const row = await prisma.bot.findUniqueOrThrow({
       where: { id: child.id },
-      select: { instructions: true, instructionHistory: true },
+      select: {
+        description: true,
+        modelProvider: true,
+        modelId: true,
+        thinkingLevel: true,
+        notifyOnFinish: true,
+        dailyCheckIns: true,
+        autoSpeak: true,
+        replyMode: true,
+        instructions: true,
+        instructionHistory: true,
+      },
     });
+    const model =
+      row.modelProvider && row.modelId
+        ? modelLabel(row.modelProvider, row.modelId)
+        : botModelLabel(row, await deps.modelChange.defaultModel());
     detail = {
       id: child.id,
       name: singleLine(child.name),
+      description: row.description,
+      model,
+      thinkingLevel: row.thinkingLevel ?? "default",
+      notifyOnFinish: row.notifyOnFinish,
+      dailyCheckIns: row.dailyCheckIns,
+      readAloud: row.autoSpeak,
+      replyMode: row.replyMode,
       instructionsVersion: instructionsVersionOf(row),
       instructions: row.instructions,
     };
