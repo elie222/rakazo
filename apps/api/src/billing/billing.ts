@@ -359,11 +359,15 @@ export function createBillingService(deps: {
     if (!owner) return;
     const billing = { ...terms, billingCustomerId: previous.customerId };
     const id = live.subscriptionId;
-    if (firstPaidAt)
+    const firstPaymentAt =
+      firstPaidAt && provider.firstPaymentAt
+        ? await bestEffort("first subscription payment date", provider.firstPaymentAt(id))
+        : firstPaidAt;
+    if (firstPaymentAt)
       analytics.capture(
         owner,
         { name: "subscription_first_paid", ...billing },
-        { id: previous.organizationId, at: firstPaidAt },
+        { id: previous.organizationId, at: firstPaymentAt },
       );
     if (started)
       analytics.capture(

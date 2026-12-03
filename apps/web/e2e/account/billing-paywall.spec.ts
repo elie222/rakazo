@@ -114,7 +114,7 @@ test("survey-first signup keeps the trial behind the existing questions", async 
   await page.getByRole("button", { name: "Personal", exact: true }).click();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Choose how to use Rakazo" })).toBeVisible();
-  expect(surveyed).toBe(true);
+  await expect.poll(() => surveyed).toBe(true);
 
   await page.reload();
   await expect(page.getByRole("heading", { name: "Choose how to use Rakazo" })).toBeVisible();

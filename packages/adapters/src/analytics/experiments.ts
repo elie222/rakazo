@@ -51,9 +51,13 @@ export function addExperimentTags(
   return {
     ...analytics,
     capture(userId, event, identity, tags) {
-      const orderTags = surveyOrderEvents.has(event.name)
-        ? experiments.tags("signup-survey-order", userId)
-        : undefined;
+      // Outcomes join to this signup cohort. Accounts outside it are never enrolled by an outcome.
+      const eligibleSignup =
+        event.name !== "account_created" || event.surface === "web" || event.surface === "desktop";
+      const orderTags =
+        eligibleSignup && surveyOrderEvents.has(event.name)
+          ? experiments.tags("signup-survey-order", userId)
+          : undefined;
       analytics.capture(userId, event, identity, orderTags ? { ...tags, ...orderTags } : tags);
     },
   };

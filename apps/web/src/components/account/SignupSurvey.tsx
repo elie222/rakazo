@@ -5,6 +5,7 @@ import {
   signupSurveyAsksTeamSize,
   signupSurveyTeamSizeLabel,
 } from "@rakazo/contracts";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Button,
   Input,
@@ -37,12 +38,8 @@ export function SignupSurvey({ onDone }: { onDone: () => void }) {
 
   const queries = useSpaceQueries();
   const survey = useSave<SignupSurveyAnswers>({
-    save: (answers, rpc) => rpc.onboarding.signupSurvey(answers),
+    save: (answers, rpc) => bestEffort("save signup survey", rpc.onboarding.signupSurvey(answers)),
     stale: [queries.me.queryKey(), queries.bootstrap.queryKey({ input: {} })],
-    onSaved: onDone,
-    // Optional answers never prevent someone from continuing.
-    onFailed: onDone,
-    closesScreen: true,
   });
 
   return (
@@ -57,6 +54,7 @@ export function SignupSurvey({ onDone }: { onDone: () => void }) {
             : undefined,
           source: source.trim() || undefined,
         });
+        onDone();
       }}
     >
       <h1 className="text-display font-medium text-foreground">
@@ -128,7 +126,7 @@ export function SignupSurvey({ onDone }: { onDone: () => void }) {
         placeholder={t`Optional`}
         className="mt-2"
       />
-      <Button type="submit" className="mt-8" disabled={survey.pending}>
+      <Button type="submit" className="mt-8">
         <Trans>Continue</Trans>
       </Button>
     </form>
