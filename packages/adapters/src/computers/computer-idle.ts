@@ -20,20 +20,13 @@ import {
 import { COMPUTER_ALLOWANCE_USED_ERROR } from "@rakazo/contracts";
 import { withAbort } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import {
-  appendEventInTransaction,
-  createGroupRepos,
-  createThreadMessageInTransaction,
-  isUniqueViolation,
-  recordComputerRunEnd,
-  recordComputerRunSeen,
-  THREAD_LOCK_TRANSACTION_OPTIONS,
-} from "@rakazo/db";
+import { createGroupRepos, recordComputerRunEnd, recordComputerRunSeen } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { activeCodingAgent } from "../cloud-agents/coding-agent-activity.js";
 import { HomeSaveConflictError } from "../storage/home-object-store.js";
 import { diskUpdate, measureComputerDisk } from "./computer-disk.js";
 import { EXECUTION_LEASE_MS, screenLeaseIdForRun, toComputerRef } from "./computer-lifecycle.js";
+import { postComputerNote, reportStuckComputer } from "./computer-notes.js";
 import { checkpointComputerWorkspace } from "./computer-workspace.js";
 import { sandboxAllowanceUsedUp } from "./sandbox/sandbox-allowance.js";
 import { isSandboxDamagedError, isSandboxGoneError } from "./sandbox/sandbox-errors.js";
@@ -656,12 +649,13 @@ export async function sleepComputerIfIdle(
         reason: sleepDeferReason(error),
       });
     } else {
-      await deps.prisma.computer.updateMany({
+      const kept = await deps.prisma.computer.updateMany({
         where: ownClaim(),
         data: { ...(await disk), state: "running" },
       });
       scheduleComputerSleep(deps.jobs, computerId, undefined, rateLimitEnds(error));
-      if (limitReached && cannotStop(error)) await reportStuckComputer(deps, computer, error);
+      if (kept.count === 1 && limitReached && cannotStop(error))
+        await reportStuckComputer(deps, computer, error);
       if (deferSleep(error, computer)) {
         if (error instanceof WorkspaceTooLargeError)
           await announceUnsavedHome(deps, computer, error);
@@ -724,12 +718,13 @@ export async function sleepComputerIfIdle(
       await stop(true);
     }
   } catch (error) {
-    await deps.prisma.computer.updateMany({
+    const kept = await deps.prisma.computer.updateMany({
       where: ownClaim(),
       data: { ...(await disk), state: "running" },
     });
     scheduleComputerSleep(deps.jobs, computerId, undefined, rateLimitEnds(error));
-    if (limitReached && cannotStop(error)) await reportStuckComputer(deps, computer, error);
+    if (kept.count === 1 && limitReached && cannotStop(error))
+      await reportStuckComputer(deps, computer, error);
     if (deferSleep(error, computer)) {
       if (error instanceof WorkspaceTooLargeError) await announceUnsavedHome(deps, computer, error);
       return;
@@ -913,75 +908,6 @@ function isUnreachableComputer(error: unknown): boolean {
  */
 function cannotStop(error: unknown): boolean {
   return isUnreachableComputer(error) || !sleepDeferReason(error);
-}
-
-/**
- * A computer past its limit that still cannot be saved and stopped keeps running until someone
- * acts, so its bots' threads say so once per running stretch and every failed check reports it.
- */
-async function reportStuckComputer(
-  deps: { prisma: PrismaClient; events: ThreadEvents },
-  computer: { id: string; kind: string; spaceId: string; runningSince: Date | null },
-  error: unknown,
-): Promise<void> {
-  getLogger().error("computer.stuck", error, {
-    "computer.id": computer.id,
-    provider: computer.kind,
-  });
-  await postComputerNote(
-    deps,
-    computer,
-    `computer-stuck:${computer.id}:${computer.runningSince?.toISOString() ?? ""}`,
-    "The computer could not be saved and stopped, so it is still running. Recover it to start again from its last save.",
-  );
-}
-
-/** Posts a system note once per `clientNonce` to the thread of every bot on the computer. */
-async function postComputerNote(
-  deps: { prisma: PrismaClient; events: ThreadEvents },
-  computer: { id: string; spaceId: string },
-  clientNonce: string,
-  text: string,
-): Promise<void> {
-  const blocks = [{ kind: "meta" as const, text }];
-  const bots = await deps.prisma.bot.findMany({
-    where: { computerId: computer.id },
-    select: { id: true, thread: { select: { id: true } } },
-  });
-  for (const bot of bots) {
-    if (!bot.thread) continue;
-    const threadId = bot.thread.id;
-    try {
-      const seq = await deps.prisma.$transaction(async (tx) => {
-        const existing = await tx.message.findUnique({
-          where: { threadId_clientNonce: { threadId, clientNonce } },
-          select: { id: true },
-        });
-        if (existing) return undefined;
-        const message = await createThreadMessageInTransaction(tx, {
-          threadId,
-          botId: bot.id,
-          role: "system",
-          blocks,
-          clientNonce,
-        });
-        const event = await appendEventInTransaction(tx, {
-          spaceId: computer.spaceId,
-          threadId,
-          botId: bot.id,
-          type: "thread.message.created",
-          payload: { messageId: message.id, role: "system", blocks },
-        });
-        return event.seq;
-      }, THREAD_LOCK_TRANSACTION_OPTIONS);
-      if (seq !== undefined) await deps.events.notify(threadId, seq);
-    } catch (cause) {
-      // A competing worker already wrote the same nonce. Other failures are retried next tick.
-      if (!isUniqueViolation(cause)) {
-        getLogger().error("computer.notice_failed", cause);
-      }
-    }
-  }
 }
 
 /** Whether the provider running `computer` keeps its disk when it stops. */

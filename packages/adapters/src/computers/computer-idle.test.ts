@@ -1275,6 +1275,18 @@ describe("maximum active lifetime", () => {
     ).toHaveLength(2);
   });
 
+  it("posts no stuck note when a recovery took the computer during the failed stop", async () => {
+    const harness = idleHarness({ billsWhileRunning: true, runningSince: longAgo });
+    harness.sandbox.stop.mockImplementation(async () => {
+      takeOver(harness);
+      throw new SandboxUnresponsiveError("Boat sandbox did not reach archived");
+    });
+
+    await sleepComputerIfIdle(harness.deps, harness.computer.id);
+
+    expect(harness.prisma.message.create).not.toHaveBeenCalled();
+  });
+
   it("leaves a stop its provider account refused past the limit to the operator", async () => {
     const sink = createTestSink();
     installLogger(createLogger({ service: "test", sinks: [sink] }));
