@@ -68,6 +68,8 @@ const CODE = {
   "live-thread": "core/src/threads/live-thread",
   "avatar-art": "core/src/avatars/avatar-art",
   "app-catalog": "core/src/integrations/app-catalog",
+  "messaging-providers": "core/src/messaging/messaging-providers",
+  "messaging-requests": "core/src/messaging/messaging-requests",
   "thread-cards": "core/src/threads/thread-cards",
   "routine-presets": "core/src/routines/routine-presets",
   "bot-model": "core/src/bots/bot-model",

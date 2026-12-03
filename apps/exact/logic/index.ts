@@ -39,6 +39,7 @@ import { routineSources } from "./routines/routines.ts";
 import { accountSources } from "./settings/account.ts";
 import { approvalSources } from "./settings/approvals.ts";
 import { generalSources } from "./settings/general.ts";
+import { messagingSources } from "./settings/messaging.ts";
 import { settingsSources } from "./settings/settings.ts";
 import { spaceSources } from "./spaces/spaces.ts";
 import { templateSources } from "./templates/templates.ts";
@@ -103,6 +104,7 @@ const sources: Sources = {
   ...mcpServerSources,
   ...pluginSources,
   ...settingsSources,
+  ...messagingSources,
   ...spaceSources,
   ...organizationSources,
   ...onboardingSources,
