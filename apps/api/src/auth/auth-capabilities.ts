@@ -8,7 +8,7 @@ import type { BillingService } from "../billing/billing.js";
 import type { AppEnv } from "../env.js";
 import { nativePasskeys } from "../http/app-association.js";
 import { mountFirstAccount } from "./first-account.js";
-import { firstAccountAvailable } from "./first-account-link.js";
+import { cacheFirstAccountAvailability, firstAccountAvailable } from "./first-account-link.js";
 
 /** `GET /api/auth/capabilities`: the sign-in options this deployment offers. */
 export function mountAuthCapabilities(
@@ -27,6 +27,7 @@ export function mountAuthCapabilities(
     prisma: Db;
   },
 ) {
+  const setupAvailability = cacheFirstAccountAvailability(() => firstAccountAvailable(prisma));
   app.get("/api/auth/capabilities", async (c) => {
     const registrationOpen = env.desktopStackToken
       ? auth.registrationOpen(c.req.raw.headers)
@@ -42,7 +43,7 @@ export function mountAuthCapabilities(
         env.passwordAuth !== false && email ? new URL("/reset-password", env.webOrigin).href : null,
       emailCode: auth.emailCodeSignIn,
       registrationOpen: env.firstAccountSetup ? false : registrationOpen,
-      firstAccountSetup: env.firstAccountSetup ? await firstAccountAvailable(prisma) : undefined,
+      firstAccountSetup: env.firstAccountSetup ? await setupAvailability.read() : undefined,
       billing: Boolean(billing),
       passkeyRpId: auth.passkeyRpId,
       nativePasskeys: nativePasskeys(env, auth.passkeyRpId),
@@ -50,5 +51,5 @@ export function mountAuthCapabilities(
       demoAccount: env.demoAccount ?? null,
     } satisfies AuthCapabilities);
   });
-  mountFirstAccount(app, { env, auth, prisma });
+  mountFirstAccount(app, { env, auth, prisma, onSetupClosed: setupAvailability.close });
 }

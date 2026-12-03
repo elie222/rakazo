@@ -63,7 +63,12 @@ async function claimFirstAccount(
 
 export function mountFirstAccount(
   app: Hono,
-  { env, auth, prisma }: { env: AppEnv; auth: Auth; prisma: Db },
+  {
+    env,
+    auth,
+    prisma,
+    onSetupClosed,
+  }: { env: AppEnv; auth: Auth; prisma: Db; onSetupClosed: () => void },
 ) {
   if (!env.firstAccountSetup) return;
 
@@ -82,7 +87,10 @@ export function mountFirstAccount(
 
     return runAsSystem("create the first self-hosted account", async () => {
       const { token, email, password } = parsed.data;
-      if (!(await firstAccountAvailable(prisma))) return c.body(null, 409);
+      if (!(await firstAccountAvailable(prisma))) {
+        onSetupClosed();
+        return c.body(null, 409);
+      }
       const verification = await prisma.verification.findUnique({
         where: firstAccountTokenWhere(token),
         select: { id: true },
@@ -108,6 +116,7 @@ export function mountFirstAccount(
           },
         );
         if (claim.status === 400) return c.json({ code: claim.code }, 400);
+        if (claim.status === 204 || claim.status === 409) onSetupClosed();
         if (claim.status === 204) {
           await recordSecurityEvent({
             type: "auth.sign_up",

@@ -5,6 +5,32 @@ import { runAsSystem } from "@rakazo/db";
 
 const verificationId = "rakazo:first-account";
 const linkLifetimeMs = 15 * 60 * 1000;
+const availabilityTtlMs = 2_000;
+
+type AvailabilityRead = { value: Promise<boolean>; expiresAt: number };
+
+/** Coalesce public status checks. Account claims and link issuance still read the database. */
+export function cacheFirstAccountAvailability(load: () => Promise<boolean>) {
+  let entry: AvailabilityRead | undefined;
+  return {
+    read() {
+      if (entry && Date.now() < entry.expiresAt) return entry.value;
+      const next: AvailabilityRead = {
+        value: load().then((available) => entry === next && available),
+        expiresAt: Infinity,
+      };
+      entry = next;
+      const expire = () => {
+        next.expiresAt = Date.now() + availabilityTtlMs;
+      };
+      void next.value.then(expire, expire);
+      return next.value;
+    },
+    close() {
+      entry = { value: Promise.resolve(false), expiresAt: Date.now() + availabilityTtlMs };
+    },
+  };
+}
 
 function tokenDigest(token: string): string {
   return createHash("sha256").update(token).digest("hex");
