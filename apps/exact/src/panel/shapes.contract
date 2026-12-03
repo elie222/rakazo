@@ -27,3 +27,7 @@ shape LiveComputerControl
 shape LiveComputerPulse
   leaseId: string
   ended: bool
+
+shape LiveComputerRelease
+  leaseId: string
+  error: string

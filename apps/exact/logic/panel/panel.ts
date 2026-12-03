@@ -78,10 +78,12 @@ export const panelSources: Pick<
     return { botId, spaceId, leaseId, error };
   },
 
-  releaseLiveComputerControl: ([botId, spaceId, leaseId], store) =>
-    reply(async () => {
+  releaseLiveComputerControl: async ([botId, spaceId, leaseId], store) => {
+    const { error } = await reply(async () => {
       await rpc(store, "computer/release", { botId, leaseId }, { space: spaceId });
-    }),
+    });
+    return { leaseId, error };
+  },
 
   pulseLiveComputerControl: async ([botId, spaceId, leaseId], store) => {
     try {

@@ -136,6 +136,22 @@ describe("computer screen url", () => {
     expect(connectScreen).not.toHaveBeenCalled();
   });
 
+  it("accepts the matching lease on a read-only request without sending input rights", async () => {
+    const connectScreen = vi.fn(async () => ({ url: "https://screen.example/vnc.html" }));
+    const { response } = await callScreenUrl(
+      connectScreen,
+      undefined,
+      { controlLeaseId: "lease-1", viewOnly: true },
+      true,
+    );
+    expect(response.status).toBe(200);
+    expect(connectScreen).toHaveBeenCalledWith(
+      expect.anything(),
+      { view: "stream", interactive: false, controlToken: undefined },
+      expect.anything(),
+    );
+  });
+
   it("opens an interactive screen for the matching control lease", async () => {
     const connectScreen = vi.fn(async () => ({ url: "https://screen.example/vnc.html" }));
     const { response } = await callScreenUrl(

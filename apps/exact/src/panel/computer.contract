@@ -12,7 +12,9 @@ component ComputerScreen
     revision: number
     back: action
     leaseId: string
-    controlBusy: bool
+    takingControl: bool
+    handingBack: bool
+    retryHandback: bool
     controlError: string
     takeControl: action
     handBack: action
@@ -26,7 +28,8 @@ component ComputerScreen
       scroll flex=1 min-height=0
         column padding=16 width="100%" max-width="64rem" align-self="center" box-sizing="border-box"
           ComputerPreview(botId=chat.id, chat=chat, revision=revision, expanded=true, expand=back,
-            spaceId=spaceId, active=active, leaseId=leaseId, controlBusy=controlBusy, controlError=controlError,
+            spaceId=spaceId, active=active, leaseId=leaseId, takingControl=takingControl, handingBack=handingBack,
+            retryHandback=retryHandback, controlError=controlError,
             takeControl=takeControl, handBack=handBack)
 
 component ComputerPreview
@@ -37,7 +40,9 @@ component ComputerPreview
     expanded: bool
     expand: action
     leaseId: string
-    controlBusy: bool
+    takingControl: bool
+    handingBack: bool
+    retryHandback: bool
     controlError: string
     takeControl: action
     handBack: action
@@ -72,7 +77,7 @@ component ComputerPreview
             image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
         if expanded and active and spaceId != "" and not failed(computer) and computer.screenAvailable
           SmallButton(label=(live ? "Back to preview" : "Live view"), height=22, inset=9,
-            font="-exact-subheadline", fill="transparent", busy=controlBusy, press=toggleLive, testId="computer-live")
+            font="-exact-subheadline", fill="transparent", busy=takingControl, press=toggleLive, testId="computer-live")
         if not failed(computer) and computer.running
           SmallButton(label="Stop", height=22, inset=9, font="-exact-subheadline", fill="transparent", busy=pending(switched), press=stop, testId="computer-stop")
       column border-radius="radius.card" overflow="hidden" background-color="card" aspect-ratio="16 / 10"
@@ -83,7 +88,7 @@ component ComputerPreview
             busy=pending(computer), press=reload, testId="computer-retry")
         else if live and active and expanded and computer.screenAvailable and spaceId != ""
           LiveComputerFrame(botId=botId, spaceId=spaceId, leaseId=leaseId, back=toggleLive,
-            controlBusy=controlBusy, takeControl=takeControl, handBack=handBack)
+            takingControl=takingControl, handingBack=handingBack, takeControl=takeControl, handBack=handBack)
         else if computer.screen != ""
           image computer.screen alt="The computer’s screen" width="100%" height="100%" object-fit=(expanded ? "contain" : "cover") testId="computer-preview"
         else
@@ -98,8 +103,12 @@ component ComputerPreview
             SmallButton(label=(pending(switched) ? "Waking…" : "Wake"), height=26, inset=12,
               font="-exact-subheadline", fill="background", busy=pending(switched), press=start,
               testId="computer-start")
-      if live and controlError != ""
-        text controlError color="destructive" role="alert" font="-exact-subheadline" testId="computer-control-error"
+      if controlError != "" and (live or retryHandback)
+        row gap=8 align-items="center"
+          text controlError color="destructive" role="alert" font="-exact-subheadline" flex=1 testId="computer-control-error"
+          if retryHandback
+            SmallButton(label="Retry", height=26, inset=12, font="-exact-subheadline", fill="background",
+              busy=false, press=handBack, testId="computer-handback-retry")
       if switchError != "" and computer.running != targetRunning
         text switchError color="destructive" font="-exact-subheadline" padding="0 2px" testId="computer-error"
 
@@ -110,7 +119,8 @@ component LiveComputerFrame
     spaceId: string
     back: action
     leaseId: string
-    controlBusy: bool
+    takingControl: bool
+    handingBack: bool
     takeControl: action
     handBack: action
   resource frame = liveComputerScreen(botId, spaceId, leaseId) as shape LiveComputerScreen else empty()
@@ -153,8 +163,8 @@ component LiveComputerFrame
             message=hear navigateerror=failedToOpen
       else
         progress aria-label="Loading live screen"
-      if leaseId != "" or canControl
+      if leaseId != "" or (canControl and not handingBack)
         row align-self="end" padding="0 8px 6px"
           SmallButton(label=(leaseId != "" ? "Hand back" : "Take control"), height=22, inset=9,
-            font="-exact-subheadline", fill="transparent", busy=controlBusy, press=changeControl,
+            font="-exact-subheadline", fill="transparent", busy=takingControl, press=changeControl,
             testId="computer-control")

@@ -9,7 +9,7 @@ use ChatList, Sidebar from "./src/inbox/chat-list.contract"
 use ThreadScreen, ThreadPane from "./src/thread/thread.contract"
 use RightPanel from "./src/panel/right-panel.contract"
 use ComputerScreen from "./src/panel/computer.contract"
-use LiveComputerControl, LiveComputerPulse from "./src/panel/shapes.contract"
+use LiveComputerControl, LiveComputerPulse, LiveComputerRelease from "./src/panel/shapes.contract"
 use RoutinesScreen from "./src/routines/routine-list.contract"
 use RoutineScreen, RoutineForm from "./src/routines/routine.contract"
 use SettingsScreen, visiblePanes from "./src/settings/settings.contract"
@@ -577,11 +577,13 @@ component App
   state leasedSpace = ""
   state liveLease = ""
   state liveControlError = ""
+  state releaseAttempts = 0
   mutation controlTaken as shape LiveComputerControl then didTakeLiveControl
-  mutation controlReleased as shape Reply then didHandBackLiveControl
+  mutation controlReleased as shape LiveComputerRelease then didHandBackLiveControl
   mutation controlPulse as shape LiveComputerPulse then didPulseLiveControl
   derive currentComputerRoute = top(nav).name == "botComputer" ? `${top(nav).id}` : ""
-  derive keepingControl = session.signedIn and currentComputerRoute == controlRoute and leasedSpace == inbox.spaceId and liveLease != ""
+  derive onControlRoute = session.signedIn and currentComputerRoute == controlRoute and leasedSpace == inbox.spaceId
+  derive keepingControl = onControlRoute and liveLease != "" and releaseAttempts == 0
   action takeLiveControl
     if currentComputerRoute != "" and inbox.spaceId != "" and liveLease == "" and not pending(controlTaken) and not pending(controlReleased)
       controlRoute = currentComputerRoute
@@ -597,22 +599,41 @@ component App
       case none
         liveControlError = ""
   action handBackLiveControl
-    if liveLease != ""
+    if liveLease != "" and not pending(controlReleased)
+      releaseAttempts = releaseAttempts + 1
+      liveControlError = ""
       send controlReleased = releaseLiveComputerControl(leasedBot, leasedSpace, liveLease)
-      liveLease = ""
   action didHandBackLiveControl
-    liveControlError = match controlReleased { case some(result) => result.error, case none => "" }
+    match controlReleased
+      case some(result)
+        if liveLease == result.leaseId
+          liveControlError = result.error
+          if result.error == ""
+            clearLiveControl()
+      case none
+        liveControlError = ""
+  action clearLiveControl
+    liveLease = ""
+    releaseAttempts = 0
+    liveControlError = ""
   // The root survives route changes and late takeover answers, so it can hand back a departed view's lease.
-  task releaseClosedComputer when liveLease != "" and not keepingControl key=liveLease
+  task releaseClosedComputer when liveLease != "" and not onControlRoute and releaseAttempts == 0 key=liveLease
     after(1, handBackLiveControl)
-  task renewLiveControl when keepingControl and page.hasFocus key=liveLease
+  task retryHandback when liveLease != "" and releaseAttempts == 1 and liveControlError != "" key=liveLease
+    after(1000, handBackLiveControl)
+  // With renewals stopped, the server's lease expires even when every release request fails.
+  task forgetExpiredHandback when liveLease != "" and releaseAttempts > 0 key=liveLease
+    after(100000, clearLiveControl)
+  task visibleLiveControl when keepingControl and page.visibilityState == "visible" key=liveLease
+    after(1, pulseLiveControl)
+  task renewLiveControl when keepingControl and page.visibilityState == "visible" key=liveLease
     every(15000, pulseLiveControl)
   action pulseLiveControl
-    if keepingControl and not pending(controlPulse)
+    if keepingControl and page.visibilityState == "visible" and not pending(controlPulse)
       send controlPulse = pulseLiveComputerControl(leasedBot, leasedSpace, liveLease)
   action didPulseLiveControl
     if match controlPulse { case some(pulse) => pulse.ended and pulse.leaseId == liveLease, case none => false }
-      liveLease = ""
+      clearLiveControl()
       liveControlError = "Computer control ended."
 
   action openBotComputer(id: string)
@@ -902,7 +923,8 @@ component App
           ComputerScreen(entry=e, chat=chatOf(inbox.chats, e.params.id), spaceId=inbox.spaceId,
             active=(top(nav).id == e.id), revision=signals.seq + signals.computerUpdates, back=goBack,
             leaseId=(keepingControl and controlRoute == `${e.id}` ? liveLease : ""),
-            controlBusy=(pending(controlTaken) or pending(controlReleased)),
+            takingControl=pending(controlTaken), handingBack=(releaseAttempts > 0),
+            retryHandback=(controlRoute == `${e.id}` and releaseAttempts > 0 and liveControlError != ""),
             controlError=(controlRoute == `${e.id}` ? liveControlError : ""),
             takeControl=takeLiveControl, handBack=handBackLiveControl)
         if e.name == "botRoutines" and session.signedIn
