@@ -96,7 +96,6 @@ vi.mock("../api/session", () => ({
 vi.mock("../notifications/live-notifications", () => ({ afterChatNotifyChange }));
 vi.mock("../artifacts/artifacts", () => ({
   listSpaceArtifacts,
-  matchesArtifactQuery: (item: { name: string }, query: string) => item.name.includes(query),
   removeArtifact,
 }));
 vi.mock("expo-router", () => ({

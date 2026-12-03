@@ -276,6 +276,11 @@ component BotSettings
               padding="8px 16px" color="foreground" text-decoration="none" testId="bot-pages"
               text "Pages" flex=1
               image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
+            box height=1 background-color="border"
+            link href=path("botArtifacts", botId) display="flex" align-items="center" gap=12 min-height="row.default"
+              padding="8px 16px" color="foreground" text-decoration="none" testId="bot-artifacts"
+              text "Artifacts" flex=1
+              image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
           SettingsSection(title="")
             if email.domain != "" and email.address == "" and not claiming
               ActionRow(label="Get an email address", destructive=false, busy=false, first=true, press=startClaim,

@@ -23,6 +23,8 @@ use PagesScreen from "./src/pages/pages.contract"
 use PageScreen from "./src/pages/page-view.contract"
 use PageShareScreen from "./src/pages/page-share.contract"
 use PageReviewScreen, SharedPagesScreen from "./src/pages/page-review.contract"
+use ArtifactsScreen from "./src/files/artifacts.contract"
+use ArtifactScreen from "./src/files/artifact.contract"
 
 routes nav
   inbox "/"
@@ -50,6 +52,9 @@ routes nav
     pageShare "/page/:id/share"
     pageReview "/page/:id/review"
     sharedPages "/shared-pages"
+    artifacts "/artifacts"
+    botArtifacts "/bot/:id/artifacts"
+    artifact "/artifact/:id"
 
 fn chatOf(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", at=0, faces=[], more="", pinned=false, sectionId="", wake=0, woke=false) }
 
@@ -337,7 +342,7 @@ component App
   // A window swaps the settings section shown; a phone pushes it over the list of sections.
   derive inSettings = top(nav).name == "settings" or top(nav).name == "settingsPane" or top(nav).name == "spaceSettings" or top(nav).name == "modelConnection" or top(nav).name == "modelConnect" or top(nav).name == "modelOptions"
   action follow(url: string)
-    nav = url == "/new-space" or url == "/new-organization" or url == "/shared-pages" or url.startsWith("/pages/") ? push(nav, url) : (top(nav).name == "chat" and url.startsWith("/chat/")) or (settingsWide and inSettings and url.startsWith("/settings")) ? replace(nav, url) : go(nav, url)
+    nav = url == "/new-space" or url == "/new-organization" or url == "/shared-pages" or url == "/artifacts" or url.startsWith("/pages/") or (url.startsWith("/bot/") and url.endsWith("/artifacts")) ? push(nav, url) : (top(nav).name == "chat" and url.startsWith("/chat/")) or (settingsWide and inSettings and url.startsWith("/settings")) ? replace(nav, url) : go(nav, url)
   action goBack
     nav = back(nav)
   // Moves when a Models screen changed a connection or a model, so the lists read again.
@@ -364,6 +369,14 @@ component App
     nav = push(nav, path("pageShare", id))
   action openPageReview(id: string)
     nav = push(nav, path("pageReview", id))
+  derive botNames = inbox.bots.map(b => `${b.id} ${b.name}`).join("\n")
+  // Moves when a file is deleted here, so the list reads again before the server's signal.
+  state artifactsChanged = 0
+  derive artifactsRevision = signals.artifacts + artifactsChanged
+  action artifactDidChange
+    artifactsChanged = artifactsChanged + 1
+  action openArtifact(id: string)
+    nav = push(nav, path("artifact", id))
   state routineBot = ""
   state routinesChanged = 0
   derive routineRevision = signals.seq + signals.routines + routinesChanged
@@ -605,6 +618,15 @@ component App
           PageReviewScreen(entry=e, pageId=e.params.id, theme=pageTheme, revision=signals.pages, time=time, back=goBack)
         if e.name == "sharedPages" and session.signedIn
           SharedPagesScreen(entry=e, revision=signals.pages, signedIn=session.signedIn, open=openPageReview, back=goBack)
+        if e.name == "artifacts" and session.signedIn
+          ArtifactsScreen(entry=e, botId="", bots=inbox.bots, botNames=botNames, revision=artifactsRevision,
+            time=time, open=openArtifact, back=goBack)
+        if e.name == "botArtifacts" and session.signedIn
+          ArtifactsScreen(entry=e, botId=e.params.id, bots=inbox.bots, botNames=botNames,
+            revision=artifactsRevision, time=time, open=openArtifact, back=goBack)
+        if e.name == "artifact" and session.signedIn
+          ArtifactScreen(entry=e, artifactId=e.params.id, revision=artifactsRevision, time=time, shares=phone,
+            changed=artifactDidChange, back=goBack)
         if e.name == "apps" and session.signedIn
           AppsScreen(entry=e, signedIn=session.signedIn, spaceId=inbox.spaceId, revision=signals.integrations,
             sized=(not nativeBar), changed=appsDidChange, back=goBack)

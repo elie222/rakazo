@@ -117,7 +117,17 @@ describe("thread message pages", () => {
       const chart = { kind: "chart", name: "Results", spec: {}, data: [] };
       // A page a peer run saved is its reply too.
       const page = { kind: "page", pageId: "page-1", version: 1, title: "Results" };
-      for (const blocks of [[chart], [{ kind: "text", text: "Results" }, chart], [page]]) {
+      for (const blocks of [
+        [chart],
+        [{ kind: "text", text: "Results" }, chart],
+        [page],
+        [
+          {
+            kind: "products",
+            items: [{ title: "Kettle", images: ["https://images.example.test/photo.png"] }],
+          },
+        ],
+      ]) {
         expect(shouldForwardPeerThreadEvent({ type, payload: { blocks } })).toBe(true);
         expect(shouldForwardBackgroundThreadEvent({ type, payload: { blocks } })).toBe(false);
       }
@@ -147,6 +157,16 @@ describe("thread message pages", () => {
         },
         { id: "peer-chart", runId: "run-peer", blocks: [chart] },
         {
+          id: "peer-products",
+          runId: "run-peer",
+          blocks: [
+            {
+              kind: "products",
+              items: [{ title: "Kettle", images: ["https://images.example.test/photo.png"] }],
+            },
+          ],
+        },
+        {
           id: "peer-page",
           runId: "run-peer",
           blocks: [{ kind: "page", pageId: "page-1", version: 1, title: "Results" }],
@@ -154,7 +174,7 @@ describe("thread message pages", () => {
       ].map((row, index) => ({
         ...row,
         threadId: "thread-1",
-        seq: 5 - index,
+        seq: 6 - index,
         role: "bot",
         botId: "bot-1",
         replyToMessageId: null,
@@ -174,14 +194,16 @@ describe("thread message pages", () => {
         },
       } as unknown as PrismaClient;
 
-      const page = await loadMessagePage(prisma, "thread-1", undefined, 5, around);
+      const page = await loadMessagePage(prisma, "thread-1", undefined, 6, around);
 
       expect(page.messages.map((message) => message.id)).toEqual([
         "peer-page",
+        "peer-products",
         "peer-chart",
         "peer-mixed",
       ]);
       expect(page.messages.map((message) => message.blocks)).toEqual([
+        rows[5]?.blocks,
         rows[4]?.blocks,
         rows[3]?.blocks,
         rows[2]?.blocks,

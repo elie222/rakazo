@@ -13,6 +13,7 @@ import { APP_LOCALE_LABELS } from "@rakazo/core/ui-locale";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
 import { KEPT, Refusal, reply, rethrowBake, rpc } from "../api/client.ts";
 import { profileOf } from "../auth/session.ts";
+import { noteAccountLocale } from "../files/artifacts.ts";
 
 type Preferences = Result<"preferences">;
 
@@ -102,7 +103,10 @@ function zoneChoices(saved: string, device: string): Result<"preferences">["zone
 async function update(store: Store, input: RpcInput<"preferences/update">) {
   const token = store.get(KEPT.token);
   const me = await rpc(store, "preferences/update", input, { space: null });
-  if (store.get(KEPT.token) === token) store.set(KEPT.profile, JSON.stringify(profileOf(me)));
+  if (store.get(KEPT.token) === token) {
+    store.set(KEPT.profile, JSON.stringify(profileOf(me)));
+    noteAccountLocale(me.locale);
+  }
   return me;
 }
 
