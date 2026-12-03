@@ -2,7 +2,7 @@ import path from "node:path";
 import type { AdapterContext, ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
 import { isSandboxProviderOutage, SandboxFileTooLargeError } from "@rakazo/adapter-kit";
 import type { ComputerMode } from "@rakazo/contracts";
-import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
+import { ATTACHMENT_MAX_BYTES, attachmentSizeLabel } from "@rakazo/contracts";
 import { inferAttachmentMimeType, redactSecrets } from "@rakazo/core";
 import { PLOT_TOOL_GUIDE, searchChartCatalog } from "@rakazo/core/plot-catalog";
 import { getLogger } from "@rakazo/logging";
@@ -41,8 +41,13 @@ function shellPathOf(computerMode: ComputerMode, botId: string, storedPath: stri
     : storedPath;
 }
 
-function fileTooLarge(computerMode: ComputerMode, botId: string, storedPath: string) {
-  return `file is over ${TOOL_IMAGE_MAX_BYTES / 1024 / 1024} MB; read parts of ${shellPathOf(computerMode, botId, storedPath)} with shell (grep, sed -n, tail)`;
+function fileTooLarge(
+  computerMode: ComputerMode,
+  botId: string,
+  storedPath: string,
+  maxBytes: number,
+) {
+  return `file is over ${attachmentSizeLabel(maxBytes)}; read parts of ${shellPathOf(computerMode, botId, storedPath)} with shell (grep, sed -n, tail)`;
 }
 
 function imageTooLarge(computerMode: ComputerMode, botId: string, storedPath: string) {
@@ -231,13 +236,13 @@ export async function readFileFromTool(
   const { botId, computerMode, computer, context, runSecrets } = workspace;
   const filePath = String(args.path ?? "");
   const storedPath = resolveBotWorkspacePath(computerMode, botId, filePath);
-  // Read up to the picture limit whatever the name: the bytes decide, and text keeps its limit below.
+  // Read up to the picture limit whatever the name: the bytes decide.
   const namedImage = inferAttachmentMimeType(filePath)?.startsWith("image/") === true;
   const maxBytes = TOOL_IMAGE_MAX_BYTES;
-  const tooLarge = () =>
+  const tooLarge = (limit: number) =>
     namedImage
       ? imageTooLarge(computerMode, botId, storedPath)
-      : fileTooLarge(computerMode, botId, storedPath);
+      : fileTooLarge(computerMode, botId, storedPath, limit);
   let bytes: Uint8Array;
   try {
     bytes =
@@ -245,12 +250,13 @@ export async function readFileFromTool(
       (await sandbox.readFile(await computer(), storedPath, context, { maxBytes }));
   } catch (error) {
     if (error instanceof SandboxFileTooLargeError) {
-      return { error: tooLarge(), path: filePath };
+      // A computer can hand over less than asked; name the limit that stopped the read.
+      return { error: tooLarge(Math.min(error.maxBytes, maxBytes)), path: filePath };
     }
     throw error;
   }
   if (bytes.byteLength > maxBytes) {
-    return { error: tooLarge(), path: filePath, size: bytes.byteLength };
+    return { error: tooLarge(maxBytes), path: filePath, size: bytes.byteLength };
   }
   if (isToolImage(bytes)) return imageToolResult(bytes, { path: filePath }, modelSeesImages);
   let decoded: string;

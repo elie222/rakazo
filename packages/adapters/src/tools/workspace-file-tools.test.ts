@@ -402,17 +402,17 @@ describe("readFileFromTool size limit", () => {
   }
 
   it("points the model at the shell for a file over the limit, even with a line range", async () => {
-    const { sandbox, workspace } = failingWorkspace(new SandboxFileTooLargeError(1024));
+    const { sandbox, workspace } = failingWorkspace(new SandboxFileTooLargeError(8 * 1024 * 1024));
     expect(
       await readFileFromTool(sandbox, workspace, { path: "logs/huge.log", offset: 1, limit: 50 }),
     ).toEqual({
-      error: "file is over 10 MB; read parts of logs/huge.log with shell (grep, sed -n, tail)",
+      error: "file is over 8 MiB; read parts of logs/huge.log with shell (grep, sed -n, tail)",
       path: "logs/huge.log",
     });
   });
 
   it("names a Team Computer's shared file as the shell reaches it from the bot's home", async () => {
-    const { sandbox, workspace } = failingWorkspace(new SandboxFileTooLargeError(1024));
+    const { sandbox, workspace } = failingWorkspace(new SandboxFileTooLargeError(8 * 1024 * 1024));
     const result = (await readFileFromTool(
       sandbox,
       { ...workspace, computerMode: "team" },
