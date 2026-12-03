@@ -1,6 +1,6 @@
 import type { ConnectorCall, ConnectorTool } from "@rakazo/adapter-kit";
 import { BOT_INSTRUCTIONS_MAX_LENGTH, BotSecretAuth, OneTimeCodeTarget } from "@rakazo/contracts";
-import { approvalCardExpires, redactSecrets } from "@rakazo/core";
+import { approvalCardExpires, redactSecrets, textEditsGiven } from "@rakazo/core";
 import { runLoginKind } from "@rakazo/db";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import type { TerminatingToolResult } from "../../approvals/approval-effect.js";
@@ -26,6 +26,12 @@ import {
   dropUnchangedOwnBotArgs,
 } from "../../bots/update-bot-patch.js";
 import { validCloudAgentArgs } from "../../cloud-agents/cloud-agent-tools.js";
+import { externalLoginUseRefusal } from "../../credential-providers/external-login-use.js";
+import { resolvePhoneTarget } from "../../devices/tools/phone-app-usage.js";
+import {
+  PHONE_APP_USAGE_TOOL,
+  phoneAppUsageArgs,
+} from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { sanitizeConnectorError } from "../../integrations/connector-safety.js";
 import { paidRequestEffect, restorePaidRequest } from "../../payments/paid-request.js";
 import type { PurchaseApproval, UncheckedPress } from "../../payments/purchase-gate.js";
@@ -106,6 +112,30 @@ export interface ToolRequest {
 }
 
 type ToolError = { error: string };
+
+/**
+ * Why the owner's own device is off in this run even though the run is theirs: a routine whose
+ * permission was turned off or edited mid-run, or a routine or webhook task handed to the run.
+ */
+async function ownerDeviceRefusal(
+  ctx: RunContext,
+  device: "computer" | "phone",
+): Promise<string | undefined> {
+  const { prisma } = ctx.deps;
+  if (ctx.source.ownerComputerRoutine && !(await routineRunUsesOwnerComputer(prisma, ctx.run)))
+    return `This routine no longer has permission to use the user's ${device}.`;
+  const handedOver = await prisma.steeringMessage.findFirst({
+    where: {
+      runId: ctx.runId,
+      claimedAt: { not: null },
+      originTrigger: { in: ["routine", "webhook"] },
+    },
+    select: { id: true, originTrigger: true },
+  });
+  if (!handedOver) return undefined;
+  const joined = handedOver.originTrigger === "webhook" ? "A webhook" : "A routine";
+  return `${joined} joined this run, so the user's ${device} is off until the run ends.`;
+}
 
 /** A prepare-step refusal: a plain error, or a result that ends the turn on a repeat. */
 type PrepareRefusal = ToolError | TerminatingToolResult;
@@ -444,31 +474,21 @@ export async function prepareToolRequest(
       );
     if (isSubagentToolExecution(executionId))
       return refusal("helper_user_computer", "Helpers cannot use the user's computer.");
-    // Turning the switch off or editing the routine mid-run ends its use of the computer.
-    if (
-      ctx.source.ownerComputerRoutine &&
-      !(await routineRunUsesOwnerComputer(deps.prisma, ctx.run))
-    )
-      return refusal(
-        "user_computer_unavailable",
-        "This routine no longer has permission to use the user's computer.",
-      );
-    // Routines and webhooks reach no one's computer, including through a run they were handed to.
-    const handedOver = await deps.prisma.steeringMessage.findFirst({
-      where: {
-        runId: ctx.runId,
-        claimedAt: { not: null },
-        originTrigger: { in: ["routine", "webhook"] },
-      },
-      select: { id: true, originTrigger: true },
-    });
-    if (handedOver)
-      return refusal(
-        "user_computer_unavailable",
-        handedOver.originTrigger === "webhook"
-          ? "A webhook joined this run, so the user's computer is off until the run ends."
-          : "A routine joined this run, so the user's computer is off until the run ends.",
-      );
+    const refused = await ownerDeviceRefusal(ctx, "computer");
+    if (refused) return refusal("user_computer_unavailable", refused);
+  }
+  if (name === PHONE_APP_USAGE_TOOL) {
+    const owner = ctx.source.userComputerOwner;
+    if (!owner || isSubagentToolExecution(executionId))
+      return refusal("phone_unavailable", "The user's phone is not available in this run.");
+    const refused = await ownerDeviceRefusal(ctx, "phone");
+    if (refused) return refusal("phone_unavailable", refused);
+    const input = phoneAppUsageArgs.safeParse(args);
+    if (!input.success) return refusal("phone_args_invalid", input.error.issues[0]!.message);
+    const target = await resolvePhoneTarget(deps.prisma, owner, input.data.phone);
+    if ("error" in target) return refusal("phone_unavailable", target.error);
+    args = { ...input.data, phone: target.deviceId };
+    request.effectRequest = args;
   }
   // The card shows and the effect stores the events in their short form, so padding can't hide one.
   if ((name === "schedule_create" || name === "schedule_update") && "on" in args) {
@@ -532,6 +552,13 @@ export async function prepareToolRequest(
     if (managedRoutines && nextApprovedTool !== name) {
       const target = await resolveBot(deps.prisma, ctx.fleetRun, args);
       if ("error" in target) return refusal("bot_management_request_invalid", target.error);
+      // Whether an edit's text is found would tell a run nobody is watching what another bot's
+      // prompt holds, before any card.
+      if (target.id !== bot.id && unattended && textEditsGiven(args.promptEdits))
+        return refusal(
+          "bot_management_request_invalid",
+          "promptEdits needs a run the owner started. Send the whole prompt instead.",
+        );
       const { bot_id: _id, bot_name: _name, ...rest } = args;
       args = target.id === bot.id ? rest : { ...rest, bot_id: target.id, bot_name: target.name };
     }
@@ -655,6 +682,8 @@ export async function prepareToolRequest(
       return {
         error: "Type a saved card and sign in with a saved login in separate browser_act calls.",
       };
+    const externalRefusal = await externalLoginUseRefusal(ctx, request, args);
+    if (externalRefusal) return externalRefusal;
     // A desktop press has no check on the page right before it, as a browser_act click does: one the user
     // approved goes ahead only while the page still shows what the card did.
     if (name === "computer_act" && approved) {

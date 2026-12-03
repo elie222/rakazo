@@ -46,6 +46,7 @@ import {
   newRemoteMcpClient,
 } from "./mcp-elicitation.js";
 import { limitMcpResponseBody } from "./mcp-response-limit.js";
+import { limitRemoteMcpPayload } from "./mcp-result-limit.js";
 import { withoutDuplicatedStructuredText } from "./mcp-structured-text.js";
 
 const DEFAULT_MAX_MCP_TOOLS = 250;
@@ -65,9 +66,9 @@ export const MCP_HTTP_TIMEOUTS = {
   headersTimeout: MCP_TOOL_MAX_TOTAL_MS + MCP_ANSWER_ALLOWANCE_MS + 60_000,
   bodyTimeout: MCP_TOOL_MAX_TOTAL_MS + MCP_ANSWER_ALLOWANCE_MS + 60_000,
 } as const;
-const MAX_RESULT_BYTES = 1_000_000;
 
 export type { ResolveHostname } from "../network/network-address.js";
+export { limitRemoteMcpPayload };
 
 export interface RemoteUrlPolicy {
   /** Deployment-owner escape for loopback / LAN / Docker-network endpoints. Default off. */
@@ -952,18 +953,6 @@ function assertPublicAddresses(addresses: ResolvedAddress[]): void {
   ) {
     throw new ConnectionSetupError("Connector URL resolves to a private address");
   }
-}
-
-export function limitRemoteMcpPayload(value: unknown): unknown {
-  const serialized = JSON.stringify(value);
-  if (serialized === undefined) return value;
-  if (Buffer.byteLength(serialized, "utf8") <= MAX_RESULT_BYTES) return value;
-  const bytes = Buffer.allocUnsafe(MAX_RESULT_BYTES);
-  const written = bytes.write(serialized, 0, MAX_RESULT_BYTES, "utf8");
-  return {
-    truncated: true,
-    content: bytes.toString("utf8", 0, written),
-  };
 }
 
 /** Whether the server rejected the request because it no longer knows the

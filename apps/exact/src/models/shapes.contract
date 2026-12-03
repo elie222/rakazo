@@ -1,0 +1,145 @@
+use Choice from "../shapes.contract"
+
+// What the Models settings read.
+
+// One model in a purpose's ordered list. `detail` names its connection (and the main model's
+// thinking), `connectionId` the connection it runs on ("" for none), and `modelRef` the route
+// key of its own settings, "" when it has none to set.
+shape RoleRow
+  key: string
+  model: string
+  detail: string
+  connectionId: string
+  modelRef: string
+
+// One purpose's list: the first row runs, the rest take over in order. `primaryKey` is the model
+// chosen to run first, "" while none is and `empty` names what runs instead, before the fallbacks. `options` replace a row, `fallbacks` are the ones not listed yet.
+// `levels` are the thinking levels of the main model ("" first for the default), `thinking` the one saved.
+// `connectable` are the providers with no connection yet, offered after the models.
+shape RoleList
+  role: string
+  title: string
+  empty: string
+  emptyDetail: string
+  primaryKey: string
+  rows: RoleRow[]
+  options: Choice[]
+  fallbacks: Choice[]
+  canAdd: bool
+  thinking: string
+  levels: Choice[]
+  connectable: Choice[]
+
+// The model that makes one kind of media.
+shape MediaPick
+  role: string
+  title: string
+  selectedKey: string
+  selectedTitle: string
+  options: Choice[]
+
+// One connection. `oauth` is a subscription sign-in, `reconnect` one that must sign in again.
+shape ConnectionRow
+  id: string
+  name: string
+  detail: string
+  label: string
+  oauth: bool
+  reconnect: bool
+
+// `first` is an account that has no way to run a model yet: it is offered `providers`, every
+// provider Add provider offers.
+shape ModelsData
+  loaded: bool
+  first: bool
+  roles: RoleList[]
+  media: MediaPick[]
+  connections: ConnectionRow[]
+  providers: Choice[]
+
+// What disconnecting a connection takes with it, asked before it goes.
+shape DisconnectQuestion
+  error: string
+  id: string
+  title: string
+  message: string
+
+// One id a provider needs besides its key, such as an account. Its saved value is the form's
+// field of the same name.
+shape RoutingField
+  key: string
+  label: string
+
+// A connection's own form. `providerKey` names the provider (and a hosted preset) it connects.
+// `compatible` is an OpenAI-compatible server, `preset` one of its hosted services.
+shape ConnectionForm
+  loaded: bool
+  error: string
+  title: string
+  providerKey: string
+  credentialId: string
+  compatible: bool
+  preset: bool
+  baseUrl: string
+  acceptsKey: bool
+  hasKey: bool
+  signIn: bool
+  signInLabel: string
+  setupLabel: string
+  setupUrl: string
+  setupNote: string
+  signInMissing: bool
+  serverNote: string
+  routing: RoutingField[]
+  // A saved connection with no project, which keeps its route until one is given.
+  legacyRoute: bool
+  accountId: string
+  gatewayId: string
+  projectId: string
+  region: string
+  retention: bool
+  retentionOn: bool
+  modelId: string
+  models: Choice[]
+  ownModels: Choice[]
+
+// The models a compatible server lists, for the address and key they were asked with.
+shape Probe
+  asked: string
+  models: string[]
+  error: string
+
+// A save that may have made a connection: `credentialId` is the one saved. `ended` is a
+// sign-in the server stopped, which must start over; `loginId` the sign-in it answers, "" for a key.
+shape Connected
+  error: string
+  credentialId: string
+  ended: bool
+  loginId: string
+
+// A subscription sign-in begun. `mode` is "auth-url" (paste the code the page shows) or
+// "device-code" (type `userCode` on the page); `url` is the page to open.
+shape SignInStart
+  error: string
+  loginId: string
+  mode: string
+  url: string
+  userCode: string
+  expires: number
+
+// One model's own settings on its connection. `capabilities` is a model whose image input and
+// thinking can be set here. `own` says it has settings of its own to reset.
+shape ModelOptions
+  loaded: bool
+  gone: bool
+  title: string
+  contextWindow: string
+  maxTokens: string
+  contextDefault: string
+  maxTokensDefault: string
+  capabilities: bool
+  images: bool
+  maxImages: string
+  thinking: string
+  levels: Choice[]
+  own: bool

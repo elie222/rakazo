@@ -273,8 +273,16 @@ export function browsablePlugins(
 ): { plugins: PluginMarketplaceEntry[]; pluginForApp: Map<string, PluginMarketplaceEntry> } {
   const pluginForApp = new Map<string, PluginMarketplaceEntry>();
   const plugins: PluginMarketplaceEntry[] = [];
+  const appIndex = new Map<string, number>();
+  managed.forEach((app, index) => {
+    for (const key of [brandKey(app.name), brandKey(app.slug)])
+      if (key && !appIndex.has(key)) appIndex.set(key, index);
+  });
   for (const entry of entries) {
-    const app = managedAppFor(entry, managed);
+    const found = [brandKey(entry.displayName), brandKey(entry.name)]
+      .map((key) => (key ? appIndex.get(key) : undefined))
+      .filter((index) => index !== undefined);
+    const app = found.length ? managed[Math.min(...found)] : undefined;
     if (app) {
       if (entry.skillCount && !pluginForApp.has(catalogItemKey(app)))
         pluginForApp.set(catalogItemKey(app), entry);

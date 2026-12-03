@@ -233,19 +233,48 @@ describe("ExeSdkClient", () => {
     expect(scripts.slice(1, -1).every((script) => script.includes(`${input}/000000`))).toBe(true);
   });
 
-  it("uploads large input one bounded part at a time", async () => {
+  it("uploads large input in parts the SDK writes with one request each", async () => {
     const api = fakeApi();
     const client = await ExeSdkClient.create("exe1.token", api.fetch);
+    const data = randomBytes(6 * 1024 * 1024);
     await client.run("rakazo-box", "cat >/tmp/x", {
-      stdin: [randomBytes(6 * 1024 * 1024)],
+      // Chunks that straddle parts.
+      stdin: [data.subarray(0, 100_000), data.subarray(100_000)],
       signal,
       stdout: () => undefined,
       stderr: () => undefined,
     });
-    const scripts = api.requests.map((request) => request.argv[2]!).join("\n");
-    expect(scripts).toContain("/000000");
-    expect(scripts).toContain("/000001");
-    expect(scripts).not.toContain("/000002");
+    const scripts = api.requests.map((request) => request.argv[2]!);
+    // A part too big for one request makes the SDK build and quote one string of all of it.
+    expect(scripts.some((script) => script.includes(".exedev-upload-"))).toBe(false);
+    // sh -c <script> sh <path> <base64 data> <mode> ...
+    const writes = scripts
+      .map((script) => parse(script).map(String))
+      .filter((argv) => /\/rakazo-input-[0-9a-f]{16}\/\d{6}$/.test(argv[4] ?? ""))
+      .sort((a, b) => a[4]!.localeCompare(b[4]!));
+    expect(writes).toHaveLength(Math.ceil(data.byteLength / (40 * 1024)));
+    expect(writes.at(-1)![4]).toMatch(/\/000153$/);
+    expect(Buffer.concat(writes.map((argv) => Buffer.from(argv[5]!, "base64")))).toEqual(data);
+  });
+
+  it("stops uploading input when a part cannot be written", async () => {
+    const api = fakeApi((argv) => {
+      if (argv[2]?.includes("/000003")) return [{ exit_code: 1 }];
+      return {};
+    });
+    const client = await ExeSdkClient.create("exe1.token", api.fetch);
+    await expect(
+      client.run("rakazo-box", "cat >/tmp/x", {
+        stdin: [randomBytes(2 * 1024 * 1024)],
+        signal,
+        stdout: () => undefined,
+        stderr: () => undefined,
+      }),
+    ).rejects.toThrow();
+    const scripts = api.requests.map((request) => request.argv[2]!);
+    expect(scripts.some((script) => script.startsWith("cat "))).toBe(false);
+    expect(scripts.at(-1)).toMatch(/^rm -rf \/var\/tmp\/rakazo-input-[0-9a-f]{16}$/);
+    expect(scripts.filter((script) => /\/\d{6} /.test(script)).length).toBeLessThan(52);
   });
 
   it("runs a script with empty input without uploading anything", async () => {

@@ -15,10 +15,14 @@ const COMMANDS = ["new", "ls", "ssh", "rm"];
  */
 const ISSUED_VM_TOKEN_HOURS = 24;
 /**
- * The API has no standard input, so a command's input goes to files on the VM's disk first, one
- * part at a time, and only one part is ever held in memory.
+ * The API has no standard input, so a command's input goes to files on the VM's disk first, in
+ * parts small enough for the SDK to write each in one request (its limit is 64 KiB of command,
+ * base64 included). A larger part makes the SDK build, quote and split one command string of
+ * the whole part; at megabytes, its quoting regexp can overflow V8's stack.
  */
-const INPUT_PART_BYTES = 4 * 1024 * 1024;
+const INPUT_PART_BYTES = 40 * 1024;
+/** Parts written at once, as the SDK does for one large file; only these are held in memory. */
+const INPUT_PARTS_IN_FLIGHT = 8;
 const INPUT_CLEANUP_MS = 30_000;
 
 export interface ExeVm {
@@ -233,7 +237,7 @@ export function parseKey(value: string): { token: string } | { privateKey: strin
   throw new Error("EXE_SANDBOX_KEY must be an exe.dev API token or an SSH private key");
 }
 
-/** Writes the input as numbered parts `<prefix>.000000` on, in order; resolves to their count. */
+/** Writes the input as numbered parts `<prefix>/000000` on; resolves to their count. */
 async function uploadInput(
   vm: VM,
   prefix: string,
@@ -241,8 +245,13 @@ async function uploadInput(
   signal: AbortSignal,
   onStaged: () => void,
 ): Promise<number> {
+  // The first write to fail stops the others.
+  const stop = new AbortController();
+  const writeSignal = AbortSignal.any([signal, stop.signal]);
+  const writing = new Set<Promise<void>>();
+  let failure: { error: unknown } | undefined;
   let parts = 0;
-  const pending = Buffer.allocUnsafe(INPUT_PART_BYTES);
+  let pending = Buffer.allocUnsafe(INPUT_PART_BYTES);
   let size = 0;
   const flush = async () => {
     if (parts === 0) {
@@ -251,23 +260,44 @@ async function uploadInput(
       onStaged();
     }
     const name = `${prefix}/${String(parts).padStart(6, "0")}`;
-    await vm.writeFile(name, pending.subarray(0, size), { mode: 0o600, signal });
+    const data = pending.subarray(0, size);
+    pending = Buffer.allocUnsafe(INPUT_PART_BYTES);
     parts += 1;
     size = 0;
+    const write: Promise<void> = vm
+      .writeFile(name, data, { mode: 0o600, signal: writeSignal })
+      .catch((error: unknown) => {
+        failure ??= { error };
+        stop.abort(error);
+      })
+      .finally(() => writing.delete(write));
+    writing.add(write);
+    if (writing.size >= INPUT_PARTS_IN_FLIGHT) await Promise.race(writing);
+    if (failure) throw failure.error;
   };
-  for await (const chunk of input) {
-    signal.throwIfAborted();
-    let offset = 0;
-    while (offset < chunk.byteLength) {
-      const length = Math.min(INPUT_PART_BYTES - size, chunk.byteLength - offset);
-      pending.set(chunk.subarray(offset, offset + length), size);
-      offset += length;
-      size += length;
-      if (size === INPUT_PART_BYTES) await flush();
+  try {
+    for await (const chunk of input) {
+      signal.throwIfAborted();
+      let offset = 0;
+      while (offset < chunk.byteLength) {
+        const length = Math.min(INPUT_PART_BYTES - size, chunk.byteLength - offset);
+        pending.set(chunk.subarray(offset, offset + length), size);
+        offset += length;
+        size += length;
+        if (size === INPUT_PART_BYTES) await flush();
+      }
+    }
+    if (size > 0) await flush();
+    await Promise.all(writing);
+    if (failure) throw failure.error;
+    return parts;
+  } finally {
+    // Writes still running when the upload fails end before the caller removes the input.
+    if (writing.size > 0) {
+      stop.abort();
+      await Promise.all(writing);
     }
   }
-  if (size > 0) await flush();
-  return parts;
 }
 
 /**

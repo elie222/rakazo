@@ -2,7 +2,7 @@
 // once it exists, so the chat opens next.
 use BotLook from "./shapes.contract"
 use Avatar from "../ui/avatar.contract"
-use PrimaryButton from "../ui/buttons.contract"
+use PrimaryButton, TextButton from "../ui/buttons.contract"
 use TextField from "../ui/fields.contract"
 
 component NewBot
@@ -15,6 +15,7 @@ component NewBot
     // Moves each time the screen opens, so the look is read again.
     opening: number
     create: action
+    openTemplates: action
     back: action
   state name = ""
   action edit(v: string)
@@ -24,7 +25,7 @@ component NewBot
   resource look = newBotLook(opening) as shape BotLook else empty()
   view
     column navigationKey=`${entry.id}` navigationPresentation="modal" navigationScroll="new-bot-form"
-      position="absolute" inset=0 width=(sized ? 420 : "100%") height=(sized ? 300 : "100%")
+      position="absolute" inset=0 width=(sized ? 420 : "100%") height=(sized ? 340 : "100%")
       background-color="background" testId="new-bot-screen"
       header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
         button id="back" press=back testId="new-bot-cancel"
@@ -43,3 +44,6 @@ component NewBot
             box height=4 flex-shrink=0
             PrimaryButton(label=(busy ? "Creating…" : "Create"), enabled=(name.trim() != "" and look.id != "" and not busy),
               press=submit, testId="new-bot-create")
+            row justify-content="center"
+              TextButton(label="Start from a template", enabled=(not busy), press=openTemplates,
+                testId="new-bot-templates")

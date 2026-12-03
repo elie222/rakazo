@@ -63,11 +63,18 @@ async function follow(signal: AbortSignal) {
             void refreshRpcQueries("autoReview/get");
             void refreshRpcQueries("spaceSettings/overrides");
             void refreshRpcQueries("models/organizationConnections/available");
+            void refreshRpcQueries("models/credentials");
+            void refreshRpcQueries("models/list");
           }
           if (kind === "integrations") {
             void refreshRpcQueries("connections/catalog");
             void refreshRpcQueries("connections/list");
             void refreshRpcQueries("connections/tools");
+          }
+          if (kind === "vault") {
+            void refreshRpcQueries("vault/list");
+            void refreshRpcQueries("credentialProviders/status");
+            void refreshRpcQueries("credentialProviders/logins");
           }
           if (kind === "deploymentModel") {
             void refreshRpcQueries("me");

@@ -176,13 +176,13 @@ metadata, never reset tokens. The inbox route is not registered in test, staging
 
 Rakazo can also send product emails, each with an unsubscribe link: a welcome email after a new
 account first signs in, a referral email when billing referrals are on, and, with billing
-configured, reminders after a plan starts (connect a model, import an agent). This repository
-holds no wording for them, so each one goes out only when you supply its copy, and only with one
-of the providers above.
+configured, mails after a plan starts (a one-time model credit when no model is connected yet,
+import an agent). This repository holds no wording for them, so each one goes out only when you
+supply its copy, and only with one of the providers above.
 
 Copy is a folder with one `<email>.json` file per email (`welcome`, `referral`,
-`model-connection`, `agent-import`). Each file maps an app language (`en`, `de`, `pt-BR`, ...) to
-that email's strings by key:
+`model-connection`, `model-credit`, `agent-import`). Each file maps an app language (`en`, `de`,
+`pt-BR`, ...) to that email's strings by key:
 
 ```json
 {

@@ -451,7 +451,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     meetingCalendar,
   };
   const userDeviceSecret = userDeviceForwardSecret(env.encryptionKey);
-  const address = env.userDeviceForwardOrigin ?? userDeviceInternalAddress(env.apiHost, env.port);
+  const address = await userDeviceInternalAddress(env);
   const userDeviceHub = env.userDevicesEnabled ? new UserDeviceHub({ prisma, address }) : undefined;
   const userDevices = userDeviceHub
     ? new UserDevices({ prisma, forwardSecret: userDeviceSecret, hub: userDeviceHub })
@@ -541,6 +541,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const { runtime, executor, jobHandlers, messagingDelivery, teamChat, pageRevisions } =
     createRunRuntime(runtimeEnv, connectors, {
       billingEnabled: modelCreditsEnabled,
+      analytics,
       mediaGeneration,
       meetingWork: meetingProvider && meetings.work.bind(meetings),
       meetingCalendarSync:
@@ -665,11 +666,11 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       providerId: meetingProvider.describe().id,
       enabled: (spaceId) => meetings.enabled(spaceId),
     });
-
   const routerDeps: RouterDeps = {
     organizationLoginBrowser: await organizationLoginBrowser(env.encryptionKey),
     // The server's own screen is independent of a routine's paired-computer approval.
     userDevices: userDevicesOverride ?? userDevices,
+    mediaGeneration,
     pageRevisions,
     meetings,
     meetingCalendar,

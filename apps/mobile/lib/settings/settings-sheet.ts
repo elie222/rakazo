@@ -38,6 +38,7 @@ const settingsScreens = new Set([
   "spaces",
   "spending-limit",
   "team-conversation",
+  "this-phone",
   "tool-source",
   "vault",
   "voice",

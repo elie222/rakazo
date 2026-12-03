@@ -1,3 +1,4 @@
+export { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
 export * from "./analytics/product-analytics.js";
 export * from "./approvals/auto-review.js";
 export {
@@ -77,6 +78,18 @@ export * from "./computers/screens/computer-support.js";
 export { teamWorkspaceInstruction } from "./computers/screens/computer-support.prompt.js";
 export * from "./computers/screens/computer-tools.js";
 export * from "./computers/sign-in/computer-sign-in.js";
+export * from "./credential-providers/credential-provider-store.js";
+export * from "./credential-providers/external-credentials.js";
+export * from "./credential-providers/external-login-use.js";
+export * from "./credential-providers/external-login-value.js";
+export * from "./credential-providers/provider-logins-sync.js";
+export * from "./credential-providers/strict-login-bot.js";
+export {
+  claimDeviceWork,
+  deviceWorkScope,
+  submitDeviceResult,
+} from "./devices/execution/device-invocations.js";
+export * from "./devices/registry/paired-phones.js";
 export * from "./email/email-emulator.js";
 export * from "./email/email-provider.js";
 export * from "./email/inbound-email.js";
@@ -118,7 +131,7 @@ export { MEETING_TRANSCRIPT_STORAGE_PREFIX } from "./meetings/meeting-transcript
 export * from "./memory/account-memory-provider.js";
 export { purgeClearedConversationMemory } from "./memory/conversation-memory-cleanup.js";
 export { readAgentMemory } from "./memory/memory-context.js";
-export { AGENT_MEMORY_MAX_BYTES, buildAgentMemoryPrompt } from "./memory/memory-context.prompt.js";
+export { agentMemoryMaxBytes, buildAgentMemoryPrompt } from "./memory/memory-context.prompt.js";
 export { latestEndedDate } from "./memory/memory-expiry.js";
 export * from "./memory/memory-provider-factory.js";
 export * from "./messaging/bot-messages.js";
@@ -314,6 +327,7 @@ export * from "./secrets/secrets.js";
 export * from "./secrets/vault/page-share-secrets.js";
 export { listVaultItemUses } from "./secrets/vault/vault-activity.js";
 export {
+  isUnreadableVaultValue,
   migrateVaultValues,
   openSealedVaultValue,
   openVaultValue,
@@ -322,6 +336,7 @@ export {
   vaultItemsUnderOlderKeys,
 } from "./secrets/vault/vault-values.js";
 export * from "./secrets/wrapped-env.js";
+export * from "./server/release-freshness.js";
 export * from "./server/server-foundation.js";
 export * from "./storage/artifact-store-factory.js";
 export * from "./storage/artifacts.js";

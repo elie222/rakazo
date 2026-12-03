@@ -29,7 +29,7 @@ import { NativeActionButton } from "../components/native/native-action-button";
 import { SocialSignInButtons } from "../components/settings/social-sign-in-buttons";
 import { currentApiBase } from "../lib/api/api";
 import { displayApiHost, usesCustomApiBase } from "../lib/api/endpoint";
-import { loadSessionToken } from "../lib/api/session";
+import { settledSessionToken } from "../lib/api/session";
 import { credentialIssueText, errorText } from "../lib/api/user-error";
 import type { PasswordResetCapabilities } from "../lib/auth/api-auth";
 import {
@@ -95,12 +95,18 @@ export default function SignIn() {
     }, []),
   );
 
+  // A switch on the Server screen can bring back a session kept for the server chosen.
   useEffect(() => {
-    void loadSessionToken().then((token) => {
+    let active = true;
+    void settledSessionToken().then((token) => {
+      if (!active) return;
       setHasSession(Boolean(token));
       setReady(true);
     });
-  }, []);
+    return () => {
+      active = false;
+    };
+  }, [apiBase]);
 
   useEffect(() => {
     let active = true;

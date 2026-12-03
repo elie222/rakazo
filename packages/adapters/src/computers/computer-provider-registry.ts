@@ -91,7 +91,7 @@ function settingsProvider(
         const read = env[option]?.read ?? optional;
         verified[option] = value ? read(value, {}) : undefined;
       }
-      return verified as SandboxProviderOptions;
+      return { ...verified, publicUrlsOnly: true } as SandboxProviderOptions;
     },
     ...(verifyConnection ? { verifyConnection } : {}),
   };

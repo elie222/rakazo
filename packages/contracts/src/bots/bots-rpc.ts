@@ -48,6 +48,7 @@ import {
   CreateBotFromTemplateInput,
   CreateBotFromTemplateOutput,
 } from "./bot-template.js";
+import { credentialProvidersContract } from "./external-credentials.js";
 import {
   CreateScratchpadItemInput,
   ScratchpadItemSchema,
@@ -230,6 +231,13 @@ export const botsRpc = {
     remove: oc
       .input(settingsScopeInput.extend({ name: StoredBotSecretName }))
       .output(z.object({ ok: z.literal(true), removed: z.boolean() })),
+  },
+  credentialProviders: credentialProvidersContract,
+  botAvatars: {
+    /** Whether the member's bots can make images. */
+    generation: oc.output(z.object({ available: z.boolean() })),
+    /** Creates a bot, with no intro, that the person asks for a matching picture for every bot in the space. */
+    createDesigner: oc.output(BotSchema),
   },
   /** The vault this Space uses, for apps that predate it. The bot only checks access. */
   botSecrets: {

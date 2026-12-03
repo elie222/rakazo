@@ -568,7 +568,9 @@ describe("account preferences", () => {
   it.each([false, true])("checks work-card support before a token exists (%s)", async (enabled) => {
     const { deps, actor } = preferencesDeps("robot");
     const register = vi.fn().mockResolvedValue(false);
-    deps.workActivities = enabled ? { register, registerStarts: vi.fn() } : undefined;
+    deps.workActivities = enabled
+      ? { register, registerStarts: vi.fn(), endSession: vi.fn() }
+      : undefined;
     const phone = createRouterClient(createRouter(deps), {
       context: { actor, sessionId: "session-phone" } as never,
     });
@@ -641,7 +643,7 @@ describe("account preferences", () => {
     });
   });
 
-  it("ends only the calling session's push registration, keeping another session's", async () => {
+  it("ends only the calling session's push and status card registrations, keeping another session's", async () => {
     const { deps, actor } = preferencesDeps("robot");
     const calls: string[] = [];
     deps.pushTokens = {
@@ -655,17 +657,31 @@ describe("account preferences", () => {
         calls.push(`remove ${userId}`);
       }),
     };
+    deps.workActivities = {
+      register: vi.fn(),
+      registerStarts: vi.fn(),
+      endSession: vi.fn(async (userId: string, sessionId: string) => {
+        calls.push(`endWorkActivities ${userId} ${sessionId}`);
+      }),
+    };
     // A tablet of the same account holds the registration; the phone's session signs out.
     const phone = createRouterClient(createRouter(deps), {
       context: { actor, sessionId: "session-phone" } as never,
     });
     await expect(phone.notifications.unregisterPush()).resolves.toEqual({ ok: true });
-    expect(calls).toEqual([`endSession ${actor.userId} session-phone`]);
+    expect(calls).toEqual([
+      `endSession ${actor.userId} session-phone`,
+      `endWorkActivities ${actor.userId} session-phone`,
+    ]);
 
     // Without a session to end, the account-wide registration is still removed.
     const sessionless = createRouterClient(createRouter(deps), { context: { actor } as never });
     await expect(sessionless.notifications.unregisterPush()).resolves.toEqual({ ok: true });
-    expect(calls).toEqual([`endSession ${actor.userId} session-phone`, `remove ${actor.userId}`]);
+    expect(calls).toEqual([
+      `endSession ${actor.userId} session-phone`,
+      `endWorkActivities ${actor.userId} session-phone`,
+      `remove ${actor.userId}`,
+    ]);
   });
 });
 

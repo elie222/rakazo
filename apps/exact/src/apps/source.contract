@@ -1,0 +1,195 @@
+// Tool sources added by address: one saved source, the form that adds one, and a search of the
+// integration catalog by domain.
+use Reply from "../shapes.contract"
+use ToolSource, CatalogFound, FoundServer, McpAdded from "./shapes.contract"
+use Field from "./mcp-server.contract"
+use AppIcon from "./app-icon.contract"
+use SettingsPage, SettingsSection, SettingsRow, SettingsButton, SettingsError, SettingsValue from "../ui/settings.contract"
+use SmallButton from "../ui/buttons.contract"
+use TextField from "../ui/fields.contract"
+
+fn replyError(r: option<Reply>): string = match r { case some(x) => x.error, case none => "" }
+
+component ToolSourceView
+  props
+    spaceId: string
+    sourceId: string
+    revision: number
+    removed: action
+  resource source = toolSource(spaceId, sourceId) with revision as shape ToolSource else empty()
+  mutation gone as shape Reply then afterRemove
+  derive removeError = replyError(gone)
+  action ask
+    showModal("remove-source")
+  action remove
+    send gone = removeInstall(spaceId, sourceId)
+  action afterRemove
+    if removeError == ""
+      removed()
+  view
+    SettingsPage(inset=20, testId="tool-source")
+      if failed(source) and not source.loaded
+        text "Can’t load this source." color="muted-foreground" testId="tool-source-error"
+      else if not source.loaded
+        row justify-content="center" padding="48px 0"
+          progress aria-label="Loading"
+      else if not source.found
+        text "This source was removed." color="muted-foreground" testId="tool-source-gone"
+      else
+        SettingsSection(title="")
+          SettingsRow(label=source.kind, first=true)
+            SettingsValue(value=source.source, testId="tool-source-address")
+        if removeError != ""
+          SettingsError(message=removeError, testId="tool-source-remove-error")
+        if source.manageable
+          row justify-content="flex-end"
+            SettingsButton(label=(pending(gone) ? "Removing…" : "Remove"), kind="destructive", enabled=(not pending(gone)),
+              press=ask, testId="tool-source-remove")
+      dialog id="remove-source" role="alertdialog"
+        aria-label=(source.everywhere ? "Remove from every space?" : `Remove ${source.name}?`)
+        text "Your bots will no longer have access to it."
+        button press=remove destructive=true commandfor="remove-source" command="close" testId="tool-source-confirm"
+          text "Remove"
+        button commandfor="remove-source" command="close"
+          text "Cancel"
+
+// Adds an OpenAPI or GraphQL source, an MCP server with a key, or a server preset, by address.
+// `kind` is "mcp", "api" or "graphql"; `preset` names a preset, whose address may be fixed.
+component AddSourceView
+  props
+    spaceId: string
+    kind: string
+    preset: string
+    signIn: bool
+    startName: string
+    startUrl: string
+    startAuth: string
+    startHeader: string
+    added: action
+  state name = ""
+  state url = ""
+  state auth = "none"
+  state header = "x-api-key"
+  state credential = ""
+  mutation saved as shape McpAdded then afterAdd
+  derive saveError = match saved { case some(r) => r.error, case none => "" }
+  derive addedId = match saved { case some(r) => r.id, case none => "" }
+  derive canAdd = (preset != "" or url.trim() != "") and (auth != "header" or header.trim() != "") and not pending(saved)
+  task fill when kind != "" key=`${kind}:${preset}:${startUrl}`
+    change(load)
+  action load
+    name = startName
+    url = startUrl
+    auth = signIn ? "none" : startAuth == "" ? (preset != "" ? "bearer" : "none") : startAuth
+    header = startHeader == "" ? "x-api-key" : startHeader
+    credential = ""
+  action editName(v: string)
+    name = v
+  action editUrl(v: string)
+    url = v
+  action pickAuth(v: string)
+    auth = v
+  action editHeader(v: string)
+    header = v
+  action editCredential(v: string)
+    credential = v
+  action add
+    if canAdd
+      send saved = addToolSource(spaceId, kind, name, url, auth, header, credential, preset)
+  action afterAdd
+    if saveError == ""
+      credential = ""
+      added(addedId)
+  view
+    SettingsPage(inset=20, testId="add-source")
+      SettingsSection(title="")
+        Field(label="Name", value=name, placeholder=(kind == "graphql" ? "GraphQL" : kind == "api" ? "OpenAPI" : "Name"),
+          secret=false, first=true, edit=editName, testId="source-name")
+        Field(label="URL", value=url, placeholder="https://", secret=false, first=false, edit=editUrl,
+          testId="source-url")
+        if not signIn
+          SettingsRow(label="Authentication", first=false)
+            select value=auth change=pickAuth aria-label="Authentication" disabled=pending(saved) testId="source-auth"
+              option "None" value="none"
+              option "Bearer token" value="bearer"
+              option "Header" value="header"
+        if auth == "header" and not signIn
+          Field(label="Header", value=header, placeholder="x-api-key", secret=false, first=false, edit=editHeader,
+            testId="source-header")
+        if auth != "none" and not signIn
+          Field(label="Key", value=credential, placeholder="", secret=true, first=false, edit=editCredential,
+            testId="source-credential")
+      if saveError != ""
+        SettingsError(message=saveError, testId="source-error")
+      row justify-content="flex-end"
+        SettingsButton(label=(pending(saved) ? "Adding…" : "Add"), kind="primary", enabled=canAdd, press=add,
+          testId="source-add")
+
+// Finds servers in the integration catalog by domain, or in the public MCP directory.
+component CatalogSearchView
+  props
+    spaceId: string
+    // The words searched; "" until a search is asked for.
+    query: string
+    publicCatalog: bool
+    // Addresses already added, which offer nothing more.
+    endpoints: string[]
+    busy: bool
+    pick: action
+  resource found = catalogSearch(spaceId, query, publicCatalog) as shape CatalogFound else empty()
+  view
+    column gap=4 testId="catalog-search"
+      if pending(found) and query != ""
+        row justify-content="center" padding="16px 0"
+          progress aria-label="Searching"
+      else if found.error != ""
+        text found.error role="alert" color="destructive" font="-exact-subheadline" margin="0 10px"
+          testId="catalog-search-error"
+      else if found.loaded and found.results.length == 0
+        text "No results" role="status" color="muted-foreground" margin="0 10px" testId="catalog-search-none"
+      else
+        for r in found.results key=r.source
+          FoundRow(server=r, added=endpoints.includes(r.source), busy=busy, pick=pick(r.name, r.source, r.kind, r.oauth, r.auth, r.header))
+
+component FoundRow
+  props
+    server: FoundServer
+    added: bool
+    busy: bool
+    pick: action
+  view
+    row padding="8px 10px" gap=12 align-items="center" min-height=54 testId=`found-${server.source}`
+      AppIcon(logo="", initial=server.name.slice(0, 1).toUpperCase(), size=36)
+      column flex=1 min-width=0 gap=1
+        text server.name font-weight=500 line-clamp=1
+        text (server.domain != "" ? server.domain : server.source) font="-exact-subheadline" color="muted-foreground"
+          line-clamp=1
+      if added
+        text "Added" font="-exact-subheadline" color="muted-foreground"
+      else
+        SmallButton(label="Connect", height=28, inset=11, font="-exact-subheadline", fill="transparent", busy=busy,
+          press=pick, testId=`found-connect-${server.source}`)
+
+// The search by domain: its field, and what the catalog finds.
+component DomainSearchView
+  props
+    spaceId: string
+    endpoints: string[]
+    busy: bool
+    pick: action
+  state typed = ""
+  state asked = ""
+  action edit(v: string)
+    typed = v
+  action search
+    asked = typed.trim()
+  view
+    SettingsPage(inset=20, testId="domain-search")
+      row gap=8 align-items="center"
+        column flex=1 min-width=0
+          TextField(value=typed, label="Integration domain", placeholder="github.com", kind="text", align="start",
+            limit=200, focus=true, disabled=false, edit=edit, submit=search, testId="domain-query")
+        SettingsButton(label="Search", kind="secondary", enabled=(typed.trim() != ""), press=search,
+          testId="domain-search-go")
+      if asked != ""
+        CatalogSearchView(spaceId=spaceId, query=asked, publicCatalog=false, endpoints=endpoints, busy=busy, pick=pick)

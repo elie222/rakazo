@@ -17,6 +17,7 @@ import {
   rpc,
   serverBase,
 } from "../api/client.ts";
+import { forgetArtifacts } from "../files/artifacts.ts";
 import { forgetInbox } from "../inbox/inbox.ts";
 import { forgetPictures } from "../thread/attachments.ts";
 import { forgetDrafts } from "../thread/drafts.ts";
@@ -50,7 +51,7 @@ function keptProfile(store: Store): Profile {
 }
 
 /** Who is signed in, and whether they show the model picker in chat, as kept for the next launch. */
-function profileOf(me: Me): Profile {
+export function profileOf(me: Me): Profile {
   return {
     name: me.name,
     email: me.email,
@@ -68,13 +69,14 @@ export async function readProfile(store: Store): Promise<Profile & { userId: str
   return { ...profile, userId: me.userId };
 }
 
-async function forgetSession(store: Store, storage: Storage): Promise<void> {
+export async function forgetSession(store: Store, storage: Storage): Promise<void> {
   store.forget(KEPT.token);
   store.forget(KEPT.profile);
   store.forget(KEPT.space);
   store.forget(KEPT.chats);
   forgetInbox();
   forgetThreads();
+  forgetArtifacts();
   await forgetPictures(storage);
   await forgetDrafts(storage);
 }
@@ -121,7 +123,7 @@ function signupSurface(platform: string): NonNullable<SignupAttribution["surface
   return "web";
 }
 
-async function capabilities(
+export async function capabilities(
   store: Store,
   server: string,
 ): Promise<{ base: string; body: AuthCapabilities }> {

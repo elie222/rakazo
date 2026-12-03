@@ -1,0 +1,88 @@
+// A plugin: what it adds, which of its parts are on, and its connectors once installed.
+use Reply, Page from "../shapes.contract"
+use Plugin from "./shapes.contract"
+use SettingsPage, SettingsSection, SettingsRow, SettingsButton, SettingsError, SettingsValue, NavRow, SwitchRow from "../ui/settings.contract"
+
+fn replyError(r: option<Reply>): string = match r { case some(x) => x.error, case none => "" }
+
+component PluginView
+  props
+    spaceId: string
+    // The source a preview reads, and the install once there is one ("" before).
+    source: string
+    installId: string
+    revision: number
+    openServer: action
+    removed: action
+  resource page = exactPage() as shape Page
+  state saves = 0
+  resource plugin = plugin(spaceId, source, installId) with revision + saves as shape Plugin else empty()
+  mutation changed as shape Reply then afterChange
+  mutation gone as shape Reply then afterRemove
+  derive changeError = replyError(changed) + replyError(gone)
+  derive busy = pending(changed) or pending(gone) or plugin.readOnly
+  derive installed = plugin.installId != ""
+  action setParts(skills: bool, connector: bool)
+    let parts = (skills ? ["skills"] : []).concat(connector ? ["connector"] : [])
+    send changed = setPluginParts(spaceId, source, plugin.installId, parts)
+  action toggleSkills(on: bool)
+    setParts(on, installed ? plugin.connectorOn : false)
+  action toggleConnector(on: bool)
+    setParts(installed ? plugin.skillsOn : false, on)
+  action install
+    setParts(plugin.hasSkills, plugin.hasConnector)
+  action afterChange
+    saves = saves + 1
+  action ask
+    showModal("remove-plugin")
+  action remove
+    send gone = removeInstall(spaceId, plugin.installId)
+  action afterRemove
+    if replyError(gone) == ""
+      removed()
+  view
+    SettingsPage(inset=20, testId="plugin")
+      if failed(plugin) and not plugin.loaded
+        text "Could not load plugin" color="muted-foreground" testId="plugin-load-error"
+      else if not plugin.loaded
+        row justify-content="center" padding="48px 0"
+          progress aria-label="Loading"
+      else if plugin.error != ""
+        text plugin.error role="alert" color="destructive" testId="plugin-error"
+      else
+        if plugin.description != ""
+          text plugin.description color="muted-foreground"
+        if not installed
+          row justify-content="flex-end"
+            SettingsButton(label=(pending(changed) ? "Installing…" : "Install"), kind="primary", enabled=(not busy),
+              press=install, testId="plugin-install")
+        if changeError != ""
+          SettingsError(message=changeError, testId="plugin-change-error")
+        if installed
+          SettingsSection(title="")
+            SwitchRow(label="Skills", first=true, checked=plugin.skillsOn, enabled=(not busy),
+              native=(page.platform == "ios"), toggle=toggleSkills, testId="plugin-skills")
+            SwitchRow(label="Connector", first=false, checked=plugin.connectorOn, enabled=(not busy),
+              native=(page.platform == "ios"), toggle=toggleConnector, testId="plugin-connector")
+          if plugin.connectors.length > 0
+            SettingsSection(title="Connectors")
+              for c, i in plugin.connectors key=c.id
+                NavRow(title=c.name, detail=c.detail, first=(i == 0), press=openServer(c.id), testId=`plugin-server-${c.id}`)
+          if not plugin.readOnly
+            row justify-content="flex-end"
+              SettingsButton(label="Remove", kind="destructive", enabled=(not busy), press=ask, testId="plugin-remove")
+        else
+          if plugin.skills.length > 0
+            SettingsSection(title="Skills")
+              for s, i in plugin.skills key=s
+                SettingsRow(label=s, first=(i == 0))
+          if plugin.servers.length > 0
+            SettingsSection(title="Connectors")
+              for s, i in plugin.servers key=s
+                SettingsRow(label=s, first=(i == 0))
+      dialog id="remove-plugin" role="alertdialog" aria-label=`Remove ${plugin.name}?`
+        text "Your bots will no longer have access to it."
+        button press=remove destructive=true commandfor="remove-plugin" command="close" testId="plugin-remove-confirm"
+          text "Remove"
+        button commandfor="remove-plugin" command="close"
+          text "Cancel"
