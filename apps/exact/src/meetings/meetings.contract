@@ -1,5 +1,5 @@
-use Reply, Time from "../shapes.contract"
-use SettingsPage, SettingsSection, SettingsRow, SettingsButton from "../ui/settings.contract"
+use Page, Reply, Time from "../shapes.contract"
+use SettingsPage, SettingsSection, SettingsRow, SettingsButton, SwitchRow from "../ui/settings.contract"
 use FormInput from "../models/connection.contract"
 
 shape MeetingRow
@@ -27,7 +27,9 @@ component MeetingsScreen
     back: action
     openTranscript: action
   resource list = botMeetings(botId) with revision as shape Meetings else empty()
+  resource page = exactPage() as shape Page
   state url = ""
+  state share = false
   mutation joined as shape Reply refreshes list then afterJoin
   mutation left as shape Reply refreshes list
   derive busy = pending(joined) or pending(left)
@@ -35,12 +37,15 @@ component MeetingsScreen
   derive leaveError = match left { case some(r) => r.error, case none => "" }
   action editUrl(value: string)
     url = value
+  action shareChanged(value: bool)
+    share = value
   action join
     if url.trim() != "" and not busy
-      send joined = joinBotMeeting(botId, url.trim())
+      send joined = joinBotMeeting(botId, url.trim(), share)
   action afterJoin
     if joinError == ""
       url = ""
+      share = false
   action leave(id: string)
     if not busy
       send left = leaveBotMeeting(id)
@@ -67,7 +72,10 @@ component MeetingsScreen
                 SettingsRow(label="Meeting link", first=true)
                   FormInput(value=url, label="Meeting link", placeholder="https://", kind="url", disabled=busy,
                     edit=editUrl, submit=join, testId="meeting-link")
-              text "Get permission to record and share the transcript with this Space." color="muted-foreground" font="-exact-footnote"
+                if url.trim() != ""
+                  SwitchRow(label="Share transcript with this Space", first=false, checked=share, enabled=(not busy),
+                    native=(page.platform == "ios"), toggle=shareChanged, testId="meeting-share")
+              text "Get permission to record." color="muted-foreground" font="-exact-footnote"
               row justify-content="end"
                 SettingsButton(label="Join meeting", kind="primary", enabled=(not busy and url.trim() != ""),
                   press=join, testId="meeting-join")

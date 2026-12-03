@@ -3,6 +3,9 @@ import { meetingPlatformNames, transcriptTime } from "@rakazo/core/meeting-displ
 import type { Sources } from "../../app.contract.d.ts";
 import { reply, rpc } from "../api/client.ts";
 
+// Join and leave may wait for the service's 25-second provider deadline.
+const MEETING_ACTION_TIMEOUT = 30_000;
+
 export const meetingSources: Pick<
   Sources,
   | "botMeetings"
@@ -25,9 +28,17 @@ export const meetingSources: Pick<
       })),
     };
   },
-  joinBotMeeting: ([botId, url], store) =>
-    reply(() => rpc(store, "meetings/join", { botId, url, shareTranscript: true })),
-  leaveBotMeeting: ([id], store) => reply(() => rpc(store, "meetings/leave", { id })),
+  joinBotMeeting: ([botId, url, shareTranscript], store) =>
+    reply(() =>
+      rpc(
+        store,
+        "meetings/join",
+        { botId, url, shareTranscript },
+        { timeout: MEETING_ACTION_TIMEOUT },
+      ),
+    ),
+  leaveBotMeeting: ([id], store) =>
+    reply(() => rpc(store, "meetings/leave", { id }, { timeout: MEETING_ACTION_TIMEOUT })),
   meetingTranscript: async ([id], store) => {
     const transcript = await rpc(store, "meetings/transcript", { id });
     return {
