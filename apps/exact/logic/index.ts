@@ -1,3 +1,4 @@
+import { installConsoleLogger } from "@rakazo/logging/console-logger";
 import type { Answer, Overlay, Sources } from "../app.contract.d.ts";
 import { appDetailSources } from "./apps/app-detail.ts";
 import { appsSources } from "./apps/apps.ts";
@@ -43,6 +44,7 @@ import { templateSources } from "./templates/templates.ts";
 import { draftSources } from "./thread/drafts.ts";
 import { mentionSources } from "./thread/mentions.ts";
 import { threadOverlay, threadSources } from "./thread/thread.ts";
+import { usageSources } from "./usage/usage.ts";
 import { vaultSources } from "./vault/vault.ts";
 import { vaultImportSources } from "./vault/vault-import.ts";
 
@@ -70,6 +72,8 @@ export const grants = [
   "secret.keep session.chats",
   "secret.keep session.provider-sign-in",
 ].join("\n");
+
+installConsoleLogger("exact");
 
 const sources: Sources = {
   ...sessionSources,
@@ -102,6 +106,7 @@ const sources: Sources = {
   ...onboardingSources,
   ...approvalSources,
   ...accountSources,
+  ...usageSources,
   ...generalSources,
   ...botSettingsSources,
   ...botModelSources,

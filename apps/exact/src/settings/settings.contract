@@ -16,12 +16,13 @@ use ConnectionRoute, ConnectionBody from "../models/connection.contract"
 use ModelOptionsRoute, OptionsBody from "../models/model-options.contract"
 use AccountPane from "./account.contract"
 use GeneralPane, LabsPane, AiSharingPane from "./general.contract"
+use UsagePane from "../usage/usage.contract"
 use BillingPane from "../billing/billing.contract"
 use ComputersPane from "../computers/computers.contract"
 use VaultPane from "../vault/vault.contract"
 use CardIcon, SystemIcon, VaultIcon from "../ui/icons.contract"
 
-fn panes(): Pane[] = [Pane(id="account", title="Account", symbol="symbol:person"), Pane(id="models", title="Models", symbol="symbol:sparkles"), Pane(id="general", title="General", symbol="symbol:settings"), Pane(id="approvals", title="Approvals", symbol="symbol:lock"), Pane(id="vault", title="Vault", symbol=""), Pane(id="skills", title="Skills", symbol="symbol:book"), Pane(id="memory", title="Memory", symbol="symbol:bookmark"), Pane(id="spaces", title="Spaces", symbol="symbol:layers"), Pane(id="organization", title="Organization", symbol="symbol:people"), Pane(id="ai-data-sharing", title="AI data sharing", symbol="symbol:info"), Pane(id="computers", title="Computers", symbol=""), Pane(id="billing", title="Billing", symbol=""), Pane(id="labs", title="Labs", symbol="symbol:package"), Pane(id="server", title="Server", symbol="symbol:globe")]
+fn panes(): Pane[] = [Pane(id="account", title="Account", symbol="symbol:person"), Pane(id="models", title="Models", symbol="symbol:sparkles"), Pane(id="general", title="General", symbol="symbol:settings"), Pane(id="approvals", title="Approvals", symbol="symbol:lock"), Pane(id="vault", title="Vault", symbol=""), Pane(id="skills", title="Skills", symbol="symbol:book"), Pane(id="memory", title="Memory", symbol="symbol:bookmark"), Pane(id="spaces", title="Spaces", symbol="symbol:layers"), Pane(id="organization", title="Organization", symbol="symbol:people"), Pane(id="ai-data-sharing", title="AI data sharing", symbol="symbol:info"), Pane(id="computers", title="Computers", symbol=""), Pane(id="usage", title="Usage", symbol="symbol:activity"), Pane(id="billing", title="Billing", symbol=""), Pane(id="labs", title="Labs", symbol="symbol:package"), Pane(id="server", title="Server", symbol="symbol:globe")]
 
 fn visiblePanes(billing: bool): Pane[] = panes().filter(p => p.id != "billing" or billing)
 
@@ -44,6 +45,7 @@ component SettingsScreen
     subKey: string
     // Moves when a Models screen changed something, so the lists read again.
     modelsRevision: number
+    usageRevision: number
     modelsChanged: action
     go: action
     // Sections beside the pane, where there is room for both.
@@ -93,7 +95,7 @@ component SettingsScreen
               testId="settings-title"
           PaneBody(pane=shown, inset=32, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
             scheme=scheme, chooseScheme=chooseScheme, done=done, signOut=signOut, moved=moved, renamed=renamed,
-            revision=revision, sub=sub, subId=subId, subKey=subKey, modelsRevision=modelsRevision,
+            revision=revision, sub=sub, subId=subId, subKey=subKey, modelsRevision=modelsRevision, usageRevision=usageRevision,
             modelsChanged=modelsChanged, go=go, native=(page.platform == "ios"),
             profileChanged=profileChanged, deleted=deleted)
     else if wide
@@ -110,7 +112,7 @@ component SettingsScreen
           column flex=1 min-width=0 min-height=0
             PaneBody(pane=shown, inset=32, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
               scheme=scheme, chooseScheme=chooseScheme, done=done, signOut=signOut, moved=moved, renamed=renamed,
-              revision=revision, sub=sub, subId=subId, subKey=subKey, modelsRevision=modelsRevision,
+              revision=revision, sub=sub, subId=subId, subKey=subKey, modelsRevision=modelsRevision, usageRevision=usageRevision,
               modelsChanged=modelsChanged, go=go, native=(page.platform == "ios"),
               profileChanged=profileChanged, deleted=deleted)
     else if pane == ""
@@ -160,7 +162,7 @@ component SettingsScreen
           text title role="heading" aria-level=2 testId="settings-title"
         PaneBody(pane=shown, inset=16, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
           scheme=scheme, chooseScheme=chooseScheme, done=done, signOut=signOut, moved=moved, renamed=renamed,
-          revision=revision, sub="", subId="", subKey="", modelsRevision=modelsRevision,
+          revision=revision, sub="", subId="", subKey="", modelsRevision=modelsRevision, usageRevision=usageRevision,
           modelsChanged=modelsChanged, go=go, native=(page.platform == "ios"),
           profileChanged=profileChanged, deleted=deleted)
 
@@ -224,6 +226,7 @@ component PaneBody
     subId: string
     subKey: string
     modelsRevision: number
+    usageRevision: number
     modelsChanged: action
     go: action
     native: bool
@@ -261,6 +264,8 @@ component PaneBody
       AiSharingPane(inset=inset)
     else if pane == "labs"
       LabsPane(inset=inset)
+    else if pane == "usage"
+      UsagePane(inset=inset, spaces=spaces, revision=usageRevision, modelRevision=modelsRevision)
     else if pane == "billing" and session.billingEnabled
       BillingPane(inset=inset, spaceId=spaceId, revision=revision)
     else if pane == "computers"

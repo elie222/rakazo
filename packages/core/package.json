@@ -35,6 +35,11 @@
       "development": "./src/runs/action-approval.ts",
       "default": "./src/runs/action-approval.ts"
     },
+    "./usage-model-labels": {
+      "types": "./src/billing/usage-model-labels.ts",
+      "development": "./src/billing/usage-model-labels.ts",
+      "default": "./src/billing/usage-model-labels.ts"
+    },
     "./subscription": {
       "types": "./src/billing/subscription.ts",
       "development": "./src/billing/subscription.ts",
