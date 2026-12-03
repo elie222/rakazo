@@ -274,4 +274,22 @@ describe("desktop monitoring", () => {
       dialog.showErrorBox.mock.invocationCallOrder[0]!,
     );
   });
+
+  it("still shows the error dialog when sending the report fails", async () => {
+    const monitor = await import("./monitoring.js");
+    await monitor.configureDesktopMonitoring(
+      config({ dsn: "https://key@errors.example.com/8" }),
+      options,
+    );
+    sdk.captureException.mockImplementationOnce(() => {
+      throw new Error("capture failed");
+    });
+    const [handler] = process
+      .listeners("uncaughtException")
+      .filter((listener) => !uncaughtListeners.includes(listener));
+    const error = new Error("uncaught");
+    monitor.reportDesktopError(error, "desktop.startup");
+    handler!(error, "uncaughtException");
+    await vi.waitFor(() => expect(dialog.showErrorBox).toHaveBeenCalled());
+  });
 });

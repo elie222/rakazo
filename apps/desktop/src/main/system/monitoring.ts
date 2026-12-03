@@ -77,18 +77,19 @@ function deliver(
   operation: ClientOperation,
   tags?: Record<string, string>,
 ): void {
-  const delivery = (async () => {
-    const Sentry = await bestEffort("desktop.monitoring.load", loadSdk());
-    if (!Sentry) {
+  const send = async () => {
+    const Sentry = await loadSdk().catch((failure: unknown) => {
       loading = undefined;
-      return;
-    }
+      throw failure;
+    });
     if (current !== generation || activeEndpoint === undefined) return;
     activeTransport ??= Sentry.makeElectronTransport({ ...transportOptions!, url: activeEndpoint });
     Sentry.captureException(error, {
       tags: { ...tags, operation, surface: "desktop", "monitoring.connection": current },
     });
-  })();
+  };
+  // Reporting must never fail a product operation, nor keep a fatal error's dialog from showing.
+  const delivery = bestEffort("desktop.monitoring.report", send()).then(() => undefined);
   deliveries.add(delivery);
   void delivery.finally(() => deliveries.delete(delivery));
 }
