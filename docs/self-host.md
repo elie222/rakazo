@@ -263,6 +263,16 @@ again if any are. A stopped run's worker can finish its current step for a few m
 waiting jobs run, and routines that came due while it was paused run once. Both are recorded in
 the audit log.
 
+### Deleting a computer
+
+```sh
+node dist/cli/admin.js computer delete <computer-id> --confirm
+```
+
+`computer delete` permanently removes a cloud computer no bot uses: its sandbox at the provider,
+its saved files and its row. Its usage history stays. It refuses while a bot is still on the
+computer. Omit `--confirm` to preview it.
+
 ### Account deletion and billing
 
 Grant complimentary own-key access with `node dist/cli/admin.js access grant <email> <free-months> [standard|pro|max|ultra]`.
