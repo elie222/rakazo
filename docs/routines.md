@@ -13,6 +13,10 @@ The quickest way is to ask:
 
 The bot creates the routine and reports each run back in the same chat.
 
+To start an existing routine on an event instead of its schedule, ask for that ("run the deploy
+summary when its webhook fires, not every morning"). The bot keeps the routine's instruction, model
+and settings and removes the schedule in the same change, so it never runs both ways.
+
 ## Create or edit one yourself
 
 On web or desktop, click the bot's name at the top of its chat to open the bot panel. In

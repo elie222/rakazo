@@ -2449,27 +2449,27 @@ describe("schedule tools with events", () => {
     expect(result).toMatchObject({ on: { webhook: { contains: ["invoice", "past due"] } } });
   });
 
-  it("replaces a routine's events on update and keeps a routine with a trigger", async () => {
-    const row = {
-      id: "routine-1",
-      spaceId: "ws-1",
-      botId: "bot-1",
-      userId: "user-1",
-      threadId: "thread-1",
-      name: "Deploys",
-      prompt: "Summarize the deploy",
-      crons: [],
-      timezone: "UTC",
-      active: true,
-      watch: null,
-      lastRunAt: null,
-      nextRunAt: null,
-      webhookEnabled: true,
-      githubEnabled: false,
-      messageProvider: null,
-      emailSenders: null,
-      eventFilters: {},
-    };
+  const deployRoutine = {
+    id: "routine-1",
+    spaceId: "ws-1",
+    botId: "bot-1",
+    userId: "user-1",
+    threadId: "thread-1",
+    name: "Deploys",
+    prompt: "Summarize the deploy",
+    crons: [] as string[],
+    timezone: "UTC",
+    active: true,
+    watch: null,
+    lastRunAt: null,
+    nextRunAt: null as Date | null,
+    webhookEnabled: true,
+    githubEnabled: false,
+    messageProvider: null,
+    emailSenders: null,
+    eventFilters: {},
+  };
+  const routineUpdateDeps = (row: typeof deployRoutine) => {
     const { deps } = eventDeps();
     const updateMany = vi.fn(async () => ({ count: 1 }));
     const updateDeps = {
@@ -2480,6 +2480,11 @@ describe("schedule tools with events", () => {
       },
       jobs: { enqueue: vi.fn(), cancel: vi.fn() },
     } as unknown as Parameters<typeof updateScheduleFromTool>[0];
+    return { updateDeps, updateMany };
+  };
+
+  it("replaces a routine's events on update and keeps a routine with a trigger", async () => {
+    const { updateDeps, updateMany } = routineUpdateDeps(deployRoutine);
     const update = (on: unknown) =>
       updateScheduleFromTool(updateDeps, { ...owner, routineId: "routine-1", schedule: {}, on });
 
@@ -2523,6 +2528,38 @@ describe("schedule tools with events", () => {
       on: { git: true },
       changes: { on: { before: { webhook: true }, after: { git: true } } },
     });
+  });
+
+  it("moves a scheduled routine onto an event in one update, keeping what it does", async () => {
+    const scheduled = {
+      ...deployRoutine,
+      crons: ["0 9 * * *"],
+      nextRunAt: new Date(Date.now() + 3_600_000),
+      webhookEnabled: false,
+    };
+    const { updateDeps, updateMany } = routineUpdateDeps(scheduled);
+    const unschedule = (on?: unknown) =>
+      updateScheduleFromTool(updateDeps, {
+        ...owner,
+        routineId: "routine-1",
+        schedule: { cron: "none" },
+        ...(on ? { on } : {}),
+      });
+
+    expect(await unschedule()).toEqual({
+      error: "A routine needs a schedule or an event. Cancel it instead.",
+    });
+    expect(updateMany).not.toHaveBeenCalled();
+    expect(await unschedule({ webhook: true })).toMatchObject({
+      ok: true,
+      crons: [],
+      nextRunAt: null,
+      on: { webhook: true },
+    });
+    const [[{ data }]] = updateMany.mock.calls as unknown as [[{ data: Record<string, unknown> }]];
+    expect(data).toMatchObject({ crons: [], nextRunAt: null, active: true, webhookEnabled: true });
+    expect(data).not.toHaveProperty("prompt");
+    expect(data).not.toHaveProperty("modelProvider");
   });
 
   it("lists a routine's events", async () => {

@@ -1247,7 +1247,8 @@ export async function updateScheduleFromTool(
   let nextRunAt = existing.nextRunAt;
   let carried: Date | null = null;
   const oneShot = isOneShotRoutineCrons(existing.crons);
-  if (retime) {
+  if (input.schedule.cron === "none") [crons, nextRunAt] = [[], null];
+  else if (retime) {
     let timing = input.schedule;
     if (!hasTiming) {
       // startAt or a new timezone alone keeps the current repeat.
