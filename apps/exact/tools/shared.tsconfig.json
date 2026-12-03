@@ -15,6 +15,8 @@
     "../../../packages/core/src/threads/live-thread.ts",
     "../../../packages/core/src/avatars/avatar-art.ts",
     "../../../packages/core/src/integrations/app-catalog.ts",
+    "../../../packages/core/src/messaging/messaging-providers.ts",
+    "../../../packages/core/src/messaging/messaging-requests.ts",
     "../../../packages/core/src/threads/thread-cards.ts",
     "../../../packages/core/src/routines/routine-presets.ts",
     "../../../packages/core/src/bots/bot-model.ts",

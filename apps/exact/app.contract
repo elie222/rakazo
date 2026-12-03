@@ -928,7 +928,7 @@ component App
             wide=settingsWide, windowed=settingsWindow, session=session, spaceId=inbox.spaceId, spaces=inbox.spaces,
             subject=((e.name == "spaceSettings" or e.name == "spaceApprovals") ? e.params.id : ""), scheme=scheme, chooseScheme=chooseScheme,
             done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload,
-            revision=signals.seq + signals.organizations + ((e.name == "spaceApprovals" or e.name == "spaceSettings" or (e.name == "settingsPane" and e.params.pane == "approvals")) ? signals.preferences : 0),
+            revision=signals.seq + signals.organizations + ((e.name == "spaceApprovals" or e.name == "spaceSettings" or (e.name == "settingsPane" and ["approvals", "messaging"].includes(e.params.pane))) ? signals.preferences : 0),
             profileChanged=profileChanged, deleted=afterSignOut)
         if e.name == "newSpace" and session.signedIn
           NewSpace(entry=e, sized=(not nativeBar), done=spaceMade, back=goBack)

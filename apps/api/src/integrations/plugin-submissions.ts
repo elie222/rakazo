@@ -486,9 +486,6 @@ export async function reviewPluginSubmission(
       );
     });
     for (const server of preview.mcpServers) await assertMcpRemoteEndpoint(server.endpoint, deps);
-    if (preview.skipped.some((part) => part.kind !== "unsupported_field")) {
-      throw new ORPCError("BAD_REQUEST", { message: "This plugin would only install in part" });
-    }
     if (!preview.skills.length && !preview.mcpServers.length) {
       throw new ORPCError("BAD_REQUEST", { message: "This plugin has no skills or MCP servers" });
     }

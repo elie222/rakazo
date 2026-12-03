@@ -275,7 +275,9 @@ export const integrationsRpc = {
         .output(z.object({ ok: z.literal(true) })),
       remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
     },
-    status: oc.output(MessagingStatusSchema),
+    status: oc
+      .input(z.object({ includeLinkableBots: z.boolean().optional() }).optional())
+      .output(MessagingStatusSchema),
     link: {
       /** Issue a short-lived code the user sends to the line from a chat app. */
       start: oc.input(z.object({ botId: Id })).output(
