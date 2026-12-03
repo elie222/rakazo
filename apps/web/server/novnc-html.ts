@@ -85,14 +85,14 @@ const syncClipboard = () => {
   if (rfb === active) return;
   detach?.();
   active = rfb;
-  if (!rfb || rfb.viewOnly) return;
+  if (!rfb) return;
   const paste = attachHostClipboardPaste(rfb, {
     accepts: (event) => event.target instanceof HTMLCanvasElement,
   });
-  const copy = attachRemoteClipboardCopy(rfb);
+  const copy = attachRemoteClipboardCopy(rfb, { accepts: () => !rfb.viewOnly });
   // noVNC maps the Mac Command key to a Linux modifier that editors do not use for Copy.
   const copyChord = (event) => {
-    if (!(event.target instanceof HTMLCanvasElement) || !event.metaKey || event.altKey ||
+    if (rfb.viewOnly || !(event.target instanceof HTMLCanvasElement) || !event.metaKey || event.altKey ||
         event.ctrlKey || event.shiftKey || event.code !== "KeyC" || !isRfbConnected(rfb)) return;
     event.preventDefault();
     event.stopImmediatePropagation();

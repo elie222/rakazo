@@ -147,7 +147,7 @@ export function attachMobilePaste(rfb, options = {}) {
  * (ServerCutText). navigator.clipboard.writeText needs a secure context and
  * can be denied without a gesture, so failures are silent.
  * @param {{ addEventListener?: (type: string, listener: (event: object) => void) => void, removeEventListener?: (type: string, listener: (event: object) => void) => void } | null | undefined} rfb
- * @param {{ clipboard?: { writeText?: (text: string) => Promise<void> } | null }} [options]
+ * @param {{ accepts?: () => boolean, clipboard?: { writeText?: (text: string) => Promise<void> } | null }} [options]
  * @returns {() => void} detach
  */
 export function attachRemoteClipboardCopy(rfb, options = {}) {
@@ -156,7 +156,7 @@ export function attachRemoteClipboardCopy(rfb, options = {}) {
   if (!clipboard || typeof clipboard.writeText !== "function") return () => {};
   const onClipboard = async (event) => {
     const text = event?.detail?.text;
-    if (typeof text !== "string") return;
+    if (typeof text !== "string" || options.accepts?.() === false) return;
     try {
       await clipboard.writeText(text);
     } catch {
