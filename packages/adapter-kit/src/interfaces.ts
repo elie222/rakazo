@@ -48,6 +48,7 @@ import type {
   ConnectorEvent,
   ConnectorTool,
   ControlLeaseRef,
+  LiveVoiceSession,
   MemoryCapabilities,
   MemoryCommitRequest,
   MemoryExportRequest,
