@@ -9,7 +9,8 @@ import {
   settleCallRequest,
   wakeRun,
 } from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
+import type { Actor, CardAnswer } from "@rakazo/contracts";
+import { sendHasContent } from "@rakazo/contracts";
 import {
   CALL_CLIENT_NONCE_PREFIX,
   ClientError,
@@ -43,6 +44,7 @@ import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import {
   createThreadRunClassifier,
   loadMessagePage,
+  loadWaitingAskMessages,
   shouldForwardBackgroundThreadEvent,
   shouldForwardPeerThreadEvent,
 } from "../threads/thread-message-pages.js";
@@ -112,6 +114,34 @@ export function threadsRoutes(ctx: RouterContext) {
     startRoutines?: Parameters<typeof sendAsUser>[3],
     nativeSessionId?: string,
   ) => sendAsUser({ ...deps, codexCatalog }, actor, input, startRoutines, nativeSessionId);
+  const answerCard = async (actor: Actor, threadId: string, input: CardAnswer) => {
+    const answered = await deps.events
+      .answerRunInput({
+        spaceId: actor.spaceId,
+        threadId,
+        runId: input.runId,
+        messageId: input.messageId,
+        answeredByUserId: actor.userId,
+        answer: input.answer,
+        clientNonce: input.clientNonce,
+        fields: input.fields,
+        username: input.username,
+        remember: input.remember,
+        dismiss: input.dismiss,
+      })
+      .catch((error: unknown) => {
+        if (error instanceof AnswerTooLongError)
+          throw new ClientError("BAD_REQUEST", error.message);
+        throw error;
+      });
+    if (!answered) {
+      throw new ORPCError("CONFLICT", {
+        message: "This prompt is no longer awaiting an answer",
+      });
+    }
+    await wakeRun(deps.jobs, input.runId);
+    return { ok: true as const };
+  };
   return {
     threads: {
       head: authed.threads.head.handler(async ({ context, input }) => {
@@ -234,7 +264,7 @@ export function threadsRoutes(ctx: RouterContext) {
         };
         let sent: Awaited<ReturnType<typeof send>> | undefined;
         try {
-          if (input.text?.trim() || input.artifactIds?.length) {
+          if (sendHasContent(input)) {
             // A saved message for this nonce is replayed before any of this runs.
             sent = await send(actor, input, startRoutines, context.nativeSessionId);
           } else {
@@ -571,32 +601,7 @@ export function threadsRoutes(ctx: RouterContext) {
       }),
       answer: authed.threads.answer.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
-        const answered = await deps.events
-          .answerRunInput({
-            spaceId: context.actor.spaceId,
-            threadId: target.threadId,
-            runId: input.runId,
-            messageId: input.messageId,
-            answeredByUserId: context.actor.userId,
-            answer: input.answer,
-            clientNonce: input.clientNonce,
-            fields: input.fields,
-            username: input.username,
-            remember: input.remember,
-            dismiss: input.dismiss,
-          })
-          .catch((error: unknown) => {
-            if (error instanceof AnswerTooLongError)
-              throw new ClientError("BAD_REQUEST", error.message);
-            throw error;
-          });
-        if (!answered) {
-          throw new ORPCError("CONFLICT", {
-            message: "This prompt is no longer awaiting an answer",
-          });
-        }
-        await wakeRun(deps.jobs, input.runId);
-        return { ok: true as const };
+        return answerCard(context.actor, target.threadId, input);
       }),
       answerToolQuestion: authed.threads.answerToolQuestion.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
@@ -644,6 +649,20 @@ export function threadsRoutes(ctx: RouterContext) {
           );
         },
       ),
+      asks: authed.externalConversations.asks.handler(async ({ context, input }) => {
+        const { threadId, title } = await createExternalConversationRepos(deps.prisma).ownThread(
+          context.actor,
+          input.externalConversationId,
+        );
+        return { title, messages: await loadWaitingAskMessages(deps.prisma, threadId) };
+      }),
+      answer: authed.externalConversations.answer.handler(async ({ context, input }) => {
+        const { threadId } = await createExternalConversationRepos(deps.prisma).ownThread(
+          context.actor,
+          input.externalConversationId,
+        );
+        return answerCard(context.actor, threadId, input);
+      }),
     },
   };
 }

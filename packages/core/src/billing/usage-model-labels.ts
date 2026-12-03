@@ -1,11 +1,57 @@
-import type { ModelCatalogEntry, UsageBreakdown } from "@rakazo/contracts";
-import { canonicalPiProviderId } from "@rakazo/contracts";
+import type {
+  ModelCatalogEntry,
+  RpcOutput,
+  UsageBreakdown,
+  UsageBreakdownBot,
+} from "@rakazo/contracts";
+import { canonicalPiProviderId } from "@rakazo/contracts/model-provider";
 
 type ModelIdentity = UsageBreakdown["modelOptions"][number];
 type CatalogName = Pick<ModelCatalogEntry, "provider" | "id" | "label" | "providerName">;
 
 export const usageModelKey = ({ provider, model }: ModelIdentity) =>
   JSON.stringify([provider, model]);
+
+export function usageModelCatalog(
+  chat: readonly CatalogName[] | undefined,
+  media: RpcOutput<"models/media"> | undefined,
+): CatalogName[] {
+  // Image and video models have their own catalog.
+  return [
+    ...(chat ?? []),
+    ...(media ? [...media.image.options, ...media.video.options] : []).map((option) => ({
+      provider: option.provider,
+      id: option.modelId,
+      label: option.label,
+    })),
+  ];
+}
+
+export function usageFormatters(locale: string, overTimeUnit: UsageBreakdown["overTimeUnit"]) {
+  const counts = new Intl.NumberFormat(locale);
+  const usd = new Intl.NumberFormat(locale, { style: "currency", currency: "USD" });
+  const dates = new Intl.DateTimeFormat(
+    locale,
+    overTimeUnit === "month"
+      ? { month: "short", year: "numeric", timeZone: "UTC" }
+      : { month: "short", day: "numeric", timeZone: "UTC" },
+  );
+  return {
+    count: (value: number | null | undefined) => (value == null ? "—" : counts.format(value)),
+    cost: (value: number | null | undefined) =>
+      value == null ? "—" : value > 0 && value < 0.01 ? `<${usd.format(0.01)}` : usd.format(value),
+    date: (value: string) => dates.format(new Date(`${value}T00:00:00Z`)),
+  };
+}
+
+export function usageBotLabel(
+  bot: Pick<UsageBreakdownBot, "name" | "deleted">,
+  deletedBot: string,
+  deletedName: (name: string) => string,
+): string {
+  if (!bot.name) return deletedBot;
+  return bot.deleted ? deletedName(bot.name) : bot.name;
+}
 
 export function usageModelLabels(
   models: ModelIdentity[],

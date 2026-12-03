@@ -15,6 +15,7 @@ export const iconRoles = {
   attach: { lucide: "plus", sf: "plus", exact: "add" },
   back: { lucide: "chevron-left", sf: "chevron.left", exact: "back" },
   card: { lucide: "credit-card", sf: "creditcard" },
+  calendarAdd: { lucide: "calendar-plus", sf: "calendar.badge.plus", exact: "calendar" },
   change: { lucide: "activity", sf: "waveform.path.ecg", exact: "activity" },
   check: { lucide: "check", sf: "checkmark", exact: "checkmark" },
   chooser: { lucide: "chevrons-up-down", sf: "chevron.up.chevron.down", exact: "chooser" },
@@ -27,12 +28,19 @@ export const iconRoles = {
   edit: { lucide: "pencil", sf: "pencil", exact: "pencil" },
   email: { lucide: "mail", sf: "envelope", exact: "mail" },
   forward: { lucide: "chevron-right", sf: "chevron.right", exact: "forward-chevron" },
+  /** No Exact symbol draws a gift, so Exact shows a person being added. */
+  gift: { lucide: "gift", sf: "gift", exact: "follow" },
   git: { lucide: "git-branch", sf: "arrow.triangle.branch", exact: "link" },
   hide: { lucide: "eye-off", sf: "eye.slash" },
   history: { lucide: "history", sf: "clock.arrow.circlepath", exact: "history" },
   import: { lucide: "file-up", sf: "square.and.arrow.down" },
-  memory: { lucide: "brain", sf: "brain", exact: "bookmark" },
+  /** No Exact symbol draws a key, so Exact draws Lucide's. */
+  key: { lucide: "key-round", sf: "key" },
+  keyboard: { lucide: "keyboard", sf: "keyboard" },
   labs: { lucide: "flask-conical", sf: "flask", exact: "package" },
+  light: { lucide: "sun", sf: "sun.max" },
+  lock: { lucide: "lock", sf: "lock", exact: "lock" },
+  memory: { lucide: "brain", sf: "brain", exact: "bookmark" },
   message: { lucide: "message-square", sf: "message", exact: "messages" },
   /** No Exact symbol draws a building, so Exact shows its people. */
   organization: { lucide: "building-2", sf: "building.2", exact: "people" },
@@ -60,6 +68,8 @@ export const iconRoles = {
   skill: { lucide: "scroll-text", sf: "scroll", exact: "book" },
   sparkles: { lucide: "sparkles", sf: "sparkles", exact: "sparkles" },
   stop: { lucide: "square", sf: "stop.fill", exact: "stop" },
+  system: { lucide: "monitor", sf: "display" },
+  template: { lucide: "layout-template", sf: "rectangle.3.group" },
   vault: { lucide: "key-round", sf: "key" },
   variable: { lucide: "square-terminal", sf: "terminal" },
 } as const satisfies Record<string, { lucide: string; sf?: string; exact?: string }>;

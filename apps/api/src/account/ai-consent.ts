@@ -103,7 +103,12 @@ export async function aiConsentStatus(
             archivedAt: null,
             ...(botIds ? { id: { in: botIds } } : {}),
           },
-          select: { modelProvider: true, modelId: true, thinkingLevel: true },
+          select: {
+            modelProvider: true,
+            modelId: true,
+            modelCredentialId: true,
+            thinkingLevel: true,
+          },
         })
       : [],
     // An active routine with its own model is another recipient for this bot.
@@ -163,15 +168,27 @@ export async function aiConsentStatus(
       : null;
     const selected: Array<SelectedModel & { optional?: boolean }> = await Promise.all(
       (target ? [...bots, ...routines] : [null, ...bots, ...routines]).map(async (override) => {
+        const pinnedId =
+          override && "modelCredentialId" in override ? override.modelCredentialId : null;
+        const pinned =
+          typeof pinnedId === "string"
+            ? await findModelCredentialById(
+                deps.prisma,
+                actor,
+                pinnedId,
+                override?.modelProvider ?? undefined,
+              )
+            : null;
         const overrideCredential =
-          override?.modelProvider && override.modelId
+          pinned ??
+          (override?.modelProvider && override.modelId
             ? await findModelCredential(
                 deps.prisma,
                 actor,
                 override.modelProvider,
                 override.modelId,
               )
-            : null;
+            : null);
         return selectConfiguredModel({
           override,
           overrideCredential,

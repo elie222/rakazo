@@ -256,9 +256,10 @@ describePostgres("what a run reads of its thread (PostgreSQL)", () => {
       await add("bot", text(`Channel reply ${reply}`), { runId });
     try {
       const read = await runAsTenant({ spaceId, userId }, () =>
-        loadRunHistoryMessages(prisma, routineRun, 2, undefined, {
+        loadRunHistoryMessages(prisma, routineRun, 1, undefined, {
           routineId: "no-routine",
           earlierResults: 0,
+          ownerMessages: 1,
         }),
       );
       expect(read.map((message) => message.id)).toEqual([answer, ask]);

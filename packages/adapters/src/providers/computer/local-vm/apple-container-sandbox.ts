@@ -239,14 +239,20 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
   private async lockDown(name: string, signal: AbortSignal) {
     const gateway = (await this.inspect(name, signal))?.status?.networks?.[0]?.ipv4Gateway;
     if (!gateway) throw new Error(`VM computer ${name} has no network gateway`);
+    // `/`, not the image WORKDIR: /home/rakazo is mode 0700 and uid 0 cannot chdir into it.
     const asRoot = async (args: string[], input?: string) => {
-      const result = await this.cliRun(["exec", "--uid", "0", "--gid", "0", ...args], signal, {
-        allowFailure: true,
-        input,
-      });
+      const result = await this.cliRun(
+        ["exec", "--uid", "0", "--gid", "0", "--workdir", "/", ...args],
+        signal,
+        { allowFailure: true, input },
+      );
       if (result.code !== 0) {
+        const detail = result.stderr.trim() || `exit ${result.code}`;
+        const missingNft = detail.includes("nft: not found");
         throw new Error(
-          `VM computer ${name} could not lock down its network; local-vm needs a computer image with nft: ${result.stderr.trim() || `exit ${result.code}`}`,
+          `VM computer ${name} could not lock down its network${
+            missingNft ? "; local-vm needs a computer image with nft" : ""
+          }: ${detail}`,
         );
       }
     };

@@ -280,13 +280,12 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
           })
         : new InMemoryRealtimeFanout()),
     encryptionKey: env.encryptionKey,
+    runningExperiments: env.experiments,
   });
-  const { prisma, realtime, secrets, analytics, events } = foundation;
+  const { prisma, realtime, secrets, analytics, experiments, events } = foundation;
   const partnerProgram = env.dubApiKey ? createDubPartnerProgram(env.dubApiKey) : undefined;
   const boardEvents = createBoardEvents(realtime);
-
-  const jobKind = env.wakeupDriver;
-  const inMemoryJobs = jobKind === "memory" ? new InMemoryJobQueue() : undefined;
+  const inMemoryJobs = env.wakeupDriver === "memory" ? new InMemoryJobQueue() : undefined;
   // prismaOverride skips createDb, so there is no shared pool; keep a bounded one for jobs.
   let ownedJobPool: Pool | undefined;
   if (!inMemoryJobs && !created.pool) {
@@ -693,6 +692,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
             }),
           },
     analytics,
+    experiments,
     pluginRepoFetcher,
     pluginMarketplaceRead,
     cloudAgent,
@@ -773,7 +773,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       c.header("cache-control", "no-store");
     });
   }
-  mountAuthCapabilities(app, { env, auth, email, billing });
   mountAppAssociation(app, env);
   if (localEmailEmulator && env.nodeEnv === "development") {
     app.get(
@@ -827,6 +826,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         departure,
       ),
   });
+  mountAuthCapabilities(app, { env, auth, email, billing, prisma });
   app.on(["GET", "POST"], "/api/auth/*", async (c) => {
     const path = new URL(c.req.url).pathname.replace("/api/auth", "");
     if (isBlockedAuthPath(path)) {
@@ -934,7 +934,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         messaging: Boolean(messaging),
         email: email?.describe().id ?? null,
         billing: billingProvider?.describe().id ?? null,
-        jobs: jobKind,
+        jobs: env.wakeupDriver,
         realtime: realtime.describe().id,
         secrets: secrets.describe(),
         degraded: secrets.describe().capabilities.degraded ?? false,

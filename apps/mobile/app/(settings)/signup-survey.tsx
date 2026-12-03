@@ -1,6 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
-import type { SignupSurvey as SignupSurveyAnswers } from "@rakazo/contracts";
-import { signupSurveyAsksTeamSize } from "@rakazo/contracts";
+import type { SignupSurvey as SignupSurveyAnswers, SignupSurveyTeamSize } from "@rakazo/contracts";
+import {
+  SIGNUP_SURVEY_TEAM_SIZE_CHOICES,
+  signupSurveyAnswers,
+  signupSurveyAsksTeamSize,
+} from "@rakazo/contracts";
 import { useContext, useState } from "react";
 import {
   KeyboardAvoidingView,
@@ -18,8 +22,6 @@ import {
   useStackedSettings,
 } from "../../components/settings/settings-group";
 import { MenuPickerMenu } from "../../components/ui/menu-picker";
-import type { SignupSurveyTeamSize } from "../../lib/auth/signup-survey";
-import { SIGNUP_SURVEY_TEAM_SIZE_CHOICES, signupSurveyAnswers } from "../../lib/auth/signup-survey";
 import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";

@@ -372,13 +372,18 @@ describe("thread event reduction", () => {
     ]);
   });
 
-  it("keeps streamed text when a feedback receipt arrives mid-reply", () => {
-    const receipt = {
+  it.each([
+    {
       kind: "feedback_receipt",
       reportKind: "bug",
       reportId: "report-1",
       description: "The preview stayed blank.",
-    } as const;
+    } as const,
+    {
+      kind: "products",
+      items: [{ title: "Kettle", images: ["https://images.example.test/photo.png"] }],
+    } as const,
+  ])("keeps streamed text when $kind arrives mid-reply", (receipt) => {
     const before = event({
       type: "thread.progress",
       seq: 4,

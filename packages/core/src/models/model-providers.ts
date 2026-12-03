@@ -71,9 +71,6 @@ export function clampCatalogThinkingLevel(
   return null;
 }
 
-/** The subscriptions a person can sign in with instead of pasting an API key, as they know them. */
-export const MODEL_SUBSCRIPTION_NAMES = ["ChatGPT", "Claude"] as const;
-
 export const POPULAR_MODEL_PROVIDER_IDS = [
   "openai-codex",
   "anthropic",
@@ -140,6 +137,8 @@ const DEEPSEEK_DISPLAY_MODEL_IDS: Record<string, string> = {
 };
 
 export type ConnectedModelChoice = {
+  /** The one connection this row runs on, when its provider has several. */
+  credentialId?: string;
   preserveModelOrder?: boolean;
   key: string;
   provider: string;
@@ -161,6 +160,8 @@ type CatalogModelRef = {
   auth?: ModelCatalogEntry["auth"];
   placeholder?: boolean;
   images?: boolean;
+  /** The connections that serve the model, when not every connection of its provider does. */
+  credentialIds?: readonly string[];
 };
 
 type CredentialModelRef = {
@@ -193,16 +194,29 @@ function canonicalApiModelId(provider: string, modelId: string): string | undefi
   return canonical;
 }
 
-export function modelOptionKey(provider: string, modelId: string): string {
-  return `${canonicalPiProviderId(provider)}::${modelId}`;
+/**
+ * A model's picker key; with `credentialId`, the model on that one connection. The connection
+ * rides with the provider, which never holds "@", so any model id stays whole.
+ */
+export function modelOptionKey(
+  provider: string,
+  modelId: string,
+  credentialId?: string | null,
+): string {
+  const connection = credentialId ? `@${credentialId}` : "";
+  return `${canonicalPiProviderId(provider)}${connection}::${modelId}`;
 }
 
-export function parseModelOptionKey(key: string): { provider: string; modelId: string } | null {
+export function parseModelOptionKey(
+  key: string,
+): { provider: string; modelId: string; credentialId?: string } | null {
   const separator = key.indexOf("::");
   if (separator <= 0) return null;
+  const [provider = "", credentialId] = key.slice(0, separator).split("@");
   return {
-    provider: canonicalPiProviderId(key.slice(0, separator)),
+    provider: canonicalPiProviderId(provider),
     modelId: key.slice(separator + 2),
+    ...(credentialId ? { credentialId } : {}),
   };
 }
 
@@ -337,6 +351,8 @@ export function connectionForModelChoice<C extends CredentialModelRef>(
 export function connectedModelChoices(
   credentials: readonly CredentialModelRef[],
   catalog: readonly CatalogModelRef[],
+  /** List a provider's models once per connection when it has several, as a bot can pin one. */
+  options: { byConnection?: boolean } = {},
 ): ConnectedModelChoice[] {
   const choices: ConnectedModelChoice[] = [];
   const seen = new Set<string>();
@@ -348,12 +364,33 @@ export function connectedModelChoices(
     models.push(entry);
     modelsByProvider.set(provider, models);
   }
+  const connectionCount = new Map<string, number>();
   for (const credential of credentials) {
-    const providerModels = modelsByProvider.get(canonicalPiProviderId(credential.provider)) ?? [];
+    const provider = canonicalPiProviderId(credential.provider);
+    connectionCount.set(provider, (connectionCount.get(provider) ?? 0) + 1);
+  }
+  // Several connections of one provider each list their models, so a pick names the connection.
+  const ownRows = (credential: CredentialModelRef) =>
+    options.byConnection === true &&
+    Boolean(credential.id) &&
+    credential.provider !== OPENAI_COMPATIBLE_PROVIDER_ID &&
+    (connectionCount.get(canonicalPiProviderId(credential.provider)) ?? 0) > 1;
+  for (const credential of credentials) {
+    const allProviderModels =
+      modelsByProvider.get(canonicalPiProviderId(credential.provider)) ?? [];
+    const providerModels = allProviderModels.filter(
+      (entry) =>
+        !ownRows(credential) ||
+        !entry.credentialIds ||
+        entry.credentialIds.includes(credential.id!),
+    );
     const raw = credential.modelId?.trim() ?? "";
-    const resolved = raw ? resolveSelectableModelId(providerModels, credential.provider, raw) : "";
-    const resolvedInCatalog = providerModels.some(
-      (entry) => resolveSelectableModelId(providerModels, entry.provider, entry.id) === resolved,
+    const resolved = raw
+      ? resolveSelectableModelId(allProviderModels, credential.provider, raw)
+      : "";
+    // A catalog model another connection serves is not this connection's own free-form model.
+    const resolvedInCatalog = allProviderModels.some(
+      (entry) => resolveSelectableModelId(allProviderModels, entry.provider, entry.id) === resolved,
     );
     const enabled = (credential.enabledModelIds ?? []).map((id) => id.trim()).filter(Boolean);
     const next: ConnectedModelChoice[] =
@@ -373,7 +410,15 @@ export function connectedModelChoices(
         : raw && !resolvedInCatalog
           ? [freeFormChoice(credential, resolved || raw)]
           : catalogChoices(providerModels, credential.preserveModelOrder);
-    choices.push(...next);
+    choices.push(
+      ...(ownRows(credential)
+        ? next.map((choice) => ({
+            ...choice,
+            credentialId: credential.id!,
+            key: modelOptionKey(choice.provider, choice.modelId, credential.id),
+          }))
+        : next),
+    );
   }
   const unique = (choice: ConnectedModelChoice) => {
     if (seen.has(choice.key)) return false;
@@ -384,7 +429,7 @@ export function connectedModelChoices(
     const models = modelsByProvider.get(canonicalPiProviderId(choice.provider)) ?? [];
     const exact = models.find((entry) => entry.id === choice.modelId);
     const entry = exact ?? models[0];
-    if (!entry?.subscriptionName) return choice;
+    if (!entry || (!entry.subscriptionName && !choice.credentialId)) return choice;
     const serving = connectionForModelChoice(credentials, choice);
     const { connectionName: providerLabel } = modelConnectionNames(entry, serving);
     return {
@@ -402,6 +447,7 @@ export function connectedModelChoices(
 }
 
 export type ChatModelChoice = {
+  credentialId?: string;
   preserveModelOrder?: boolean;
   key: string;
   label: string;

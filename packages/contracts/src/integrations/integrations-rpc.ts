@@ -69,7 +69,7 @@ const McpServerAccessInput = z.object({
   botIds: z.array(Id).max(500).default([]),
 });
 
-const approvalRuleWriteInput = settingsScopeInput.extend({
+const approvalWriteInput = settingsScopeInput.extend({
   /** When supplied, edit only if this copy still applies in the same Space. */
   expectedTarget: EffectiveApprovalTargetSchema.optional(),
 });
@@ -322,7 +322,7 @@ export const integrationsRpc = {
     ),
     set: oc
       .input(
-        approvalRuleWriteInput
+        approvalWriteInput
           .extend({
             effect: z.enum(["always_allow", "require_approval", "deny"]),
             matchKind: z.enum(["tool", "connector", "site", "connection_tool"]),
@@ -336,7 +336,7 @@ export const integrationsRpc = {
       )
       .output(ActionApprovalRuleSchema),
     remove: oc
-      .input(approvalRuleWriteInput.extend({ id: Id }))
+      .input(approvalWriteInput.extend({ id: Id }))
       .output(z.object({ ok: z.literal(true) })),
   },
   /**
@@ -356,7 +356,7 @@ export const integrationsRpc = {
     get: oc.input(settingsScopeInput.optional()).output(ActionAutoReviewSettingsSchema),
     set: oc
       .input(
-        settingsScopeInput.extend({
+        approvalWriteInput.extend({
           mode: ApprovalModeSchema.optional(),
           enabled: z.boolean().optional(),
           skipApprovals: z.boolean().optional(),

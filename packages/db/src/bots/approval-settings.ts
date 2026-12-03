@@ -81,7 +81,7 @@ class ApprovalRulesChangedError extends ClientError {
   }
 }
 
-async function approvalRuleWriteTarget(
+async function approvalWriteTarget(
   tx: ConfirmationsTx,
   scope: Scope,
   requested?: SettingsScope,
@@ -151,7 +151,7 @@ export async function saveApprovalRule(
       "This tool requires approval each time and cannot be always allowed.",
     );
   }
-  const account = (await approvalRuleWriteTarget(tx, scope, requested, expected)) === "account";
+  const account = (await approvalWriteTarget(tx, scope, requested, expected)) === "account";
   const owner = account ? `account:${scope.userId}` : `${scope.spaceId}:${scope.userId}`;
   const value = approvalRuleTargetKey(rule.matchKind, rule.matchValue);
   await tx.$queryRaw(Prisma.sql`
@@ -198,7 +198,7 @@ export async function removeApprovalRule(
   requested?: SettingsScope,
   expected?: EffectiveApprovalTarget,
 ) {
-  const target = await approvalRuleWriteTarget(prisma, scope, requested, expected);
+  const target = await approvalWriteTarget(prisma, scope, requested, expected);
   const { count } =
     target === "account"
       ? await prisma.userActionApprovalRule.deleteMany({ where: { id, userId: scope.userId } })
@@ -232,13 +232,13 @@ export async function saveAutoReviewPreference(
   update: Partial<AutoReviewPreference>,
   defaults: AutoReviewPreference,
   requested?: SettingsScope,
+  expected?: EffectiveApprovalTarget,
 ) {
   const create = {
     enabled: update.enabled ?? defaults.enabled,
     skipApprovals: update.skipApprovals ?? defaults.skipApprovals,
   };
-  await lockSpaceSettings(prisma, scope);
-  if ((await confirmationsTarget(prisma, scope, requested)) === "account") {
+  if ((await approvalWriteTarget(prisma, scope, requested, expected)) === "account") {
     await prisma.userActionAutoReviewPreference.upsert({
       where: { userId: scope.userId },
       create: { userId: scope.userId, ...create },
