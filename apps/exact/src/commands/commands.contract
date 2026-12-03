@@ -30,6 +30,7 @@ component Commands
     scheme: string
     desktop: bool
     mac: bool
+    pagesRevision: number
     pick: action
     openNew: action
     openNewGroup: action
@@ -53,7 +54,7 @@ component Commands
     after(200, askNow)
   action askNow
     asked = needle
-  resource pages = commandPages(open, inbox.spaceId, asked) as shape CommandPages else empty()
+  resource pages = commandPages(open, inbox.spaceId, asked) with pagesRevision as shape CommandPages else empty()
   derive order = chatOrder(inbox)
   derive chatRows = order.filter(c => needle == "" or `${c.name} ${c.preview}`.toLowerCase().includes(needle)).map(c => MenuItem(key=`chat:${c.id}`, kind="chat", id=c.id, label=c.name, detail=c.preview, icon="", checked=false, chat=c))
   // Without a search only the latest few pages show, so the actions stay in reach. With one, titles
