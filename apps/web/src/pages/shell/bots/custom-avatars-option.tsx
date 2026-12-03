@@ -2,24 +2,23 @@ import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import type { Bot } from "@rakazo/contracts";
 import { toast } from "@rakazo/ui-web";
-import { Button } from "@rakazo/ui-web/components/ui/button";
+import { ToggleGroupItem } from "@rakazo/ui-web/components/ui/toggle-group";
 import { useQuery } from "@tanstack/react-query";
-import { Sparkles } from "lucide-react";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { selectedSpaceId } from "../../../lib/query/rpc";
 import { SpaceRpcProvider } from "../../../lib/query/space-rpc";
 import { errorText } from "../../../lib/query/user-error";
 
-/** Opens a new bot that makes a matching picture for every bot in the open Space. */
-export function GenerateAvatarsButton({ onOpenBot }: { onOpenBot: (bot: Bot) => void }) {
+/** The bot style option that opens a new bot to make a matching picture for every bot in the open Space. */
+export function CustomAvatarsOption({ onOpenBot }: { onOpenBot: (bot: Bot) => void }) {
   return (
     <SpaceRpcProvider spaceId={selectedSpaceId()}>
-      <GenerateAvatarsEntry onOpenBot={onOpenBot} />
+      <CustomAvatarsItem onOpenBot={onOpenBot} />
     </SpaceRpcProvider>
   );
 }
 
-function GenerateAvatarsEntry({ onOpenBot }: { onOpenBot: (bot: Bot) => void }) {
+function CustomAvatarsItem({ onOpenBot }: { onOpenBot: (bot: Bot) => void }) {
   const queries = useSpaceQueries();
   const available = useQuery(queries.botAvatars.generation.queryOptions()).data?.available;
   const request = useSave({
@@ -30,16 +29,8 @@ function GenerateAvatarsEntry({ onOpenBot }: { onOpenBot: (bot: Bot) => void }) 
   });
   if (!available) return null;
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      type="button"
-      className="w-full"
-      disabled={request.pending}
-      onClick={() => request.run()}
-    >
-      <Sparkles size={14} />
-      <Trans>Generate avatars</Trans>
-    </Button>
+    <ToggleGroupItem value="custom" disabled={request.pending} onClick={() => request.run()}>
+      <Trans>Custom</Trans>
+    </ToggleGroupItem>
   );
 }
