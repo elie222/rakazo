@@ -103,7 +103,7 @@ it("refreshes subscription names and chat choices when the language changes", ()
   }
 });
 
-it("labels chat choices by the serving credential regardless of list order", () => {
+it("labels each connection's chat choices by that connection, in any list order", () => {
   i18n.load("en", { "Example subscription": "Example subscription" });
   i18n.activate("en");
   const entry = {
@@ -115,44 +115,18 @@ it("labels chat choices by the serving credential regardless of list order", () 
     label: "Model",
     billing: "",
   };
-  const oauth = {
-    id: "oauth",
-    provider: "example",
-    label: "Example",
-    authKind: "oauth",
-    preferenceRank: 1,
-  };
-  const key = {
-    id: "key",
-    provider: "example",
-    label: "Example",
-    authKind: "api_key",
-    preferenceRank: 0,
-    modelId: "model",
-  };
+  const oauth = { id: "oauth", provider: "example", label: "Example", authKind: "oauth" };
+  const key = { id: "key", provider: "example", label: "Example", authKind: "api_key" };
   for (const credentials of [
     [oauth, key],
     [key, oauth],
   ]) {
-    expect(
-      connectedModelChoices(
-        credentials.map((credential) => ({ ...credential, modelId: "model" })),
-        [entry].map(localizeModelEntry),
-      )[0],
-    ).toMatchObject({ providerLabel: "Example", label: "Model (Example)" });
-    expect(connectedModelChoices(credentials, [entry].map(localizeModelEntry))[0]).toMatchObject({
+    const choices = connectedModelChoices(credentials, [entry].map(localizeModelEntry));
+    expect(choices.find((choice) => choice.credentialId === "key")).toMatchObject({
       providerLabel: "Example",
       label: "Model (Example)",
     });
-    expect(
-      connectedModelChoices(
-        credentials.map((credential) => ({
-          ...credential,
-          modelId: credential.id === "oauth" ? "model" : undefined,
-        })),
-        [entry].map(localizeModelEntry),
-      )[0],
-    ).toMatchObject({
+    expect(choices.find((choice) => choice.credentialId === "oauth")).toMatchObject({
       providerLabel: "Example subscription",
       label: "Model (Example subscription)",
     });
