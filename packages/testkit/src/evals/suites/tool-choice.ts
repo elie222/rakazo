@@ -185,6 +185,11 @@ export const ToolChoiceCaseSchema = z
       "group puts the bot in a group but keeps its own chat; only a routine can send its prompt there",
   })
   .refine(
+    ({ from, priorTurns }) =>
+      !(from && "member" in from && priorTurns?.some((turn) => typeof turn !== "string")),
+    { message: "Direct peer history cannot seed a group conversation" },
+  )
+  .refine(
     ({ kind, expect }) =>
       kind === "control" ||
       Boolean(
@@ -588,7 +593,9 @@ export function toolChoiceEvalCase(definition: ToolChoiceCase): EvalCase {
         }
       : {}),
     steps: [
-      ...(parsed.priorTurns ?? []).map((turn) => (typeof turn === "string" ? { ask: turn } : turn)),
+      ...(parsed.priorTurns ?? []).map((turn) =>
+        typeof turn === "string" ? { ask: turn } : { ...turn, setup: true as const },
+      ),
       ...(parsed.clearBeforePrompt ? [{ clear: true as const }] : []),
       finalStep,
     ],
