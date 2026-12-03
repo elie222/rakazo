@@ -81,14 +81,18 @@ import { reportExpiredMcpSignIn } from "./mcp-reconnect-card.js";
 import type { McpServerHealthUpdate } from "./mcp-server-health.js";
 import { needsMcpOAuthClient, recordMcpServerHealth } from "./mcp-server-health.js";
 import { withoutDuplicatedStructuredText } from "./mcp-structured-text.js";
-import { mcpContinuationApproval, mcpToolAllowed } from "./mcp-tool-permissions.js";
+import {
+  mcpContinuationApproval,
+  mcpPermissionTools,
+  mcpToolAllowed,
+} from "./mcp-tool-permissions.js";
 import { McpSession, mcpStdioRefusal } from "./mcp-transport.js";
 import type { RemoteTransportDependencies } from "./remote-mcp.js";
 import { ConnectorRedirectError, isMcpSessionGoneError, mcpToolFields } from "./remote-mcp.js";
 
 /** A probe's health plus, when the server answered, the tools it listed under their approval names. */
 export type McpServerProbe = McpServerHealthUpdate & {
-  tools?: Array<{ name: string; description: string; readOnly?: boolean; approvalKey: string }>;
+  tools?: ReturnType<typeof mcpPermissionTools>;
 };
 
 type SessionEntry = {
@@ -928,22 +932,7 @@ export class McpConnector implements ConnectorProvider {
         status: "ok",
         message: null,
         toolCount: tools.length,
-        tools: tools.flatMap((tool) => {
-          const fields = mcpToolFields(
-            tool,
-            server.transport === "stdio" ? undefined : server.endpoint,
-          );
-          // A batch tool's rules apply to the actions it names, so it gets no setting of its own.
-          if (fields.batch) return [];
-          return [
-            {
-              name: tool.name,
-              description: tool.description ?? tool.name,
-              readOnly: fields.readOnly,
-              approvalKey: `mcp__${server.slug}__${tool.name}`,
-            },
-          ];
-        }),
+        tools: mcpPermissionTools(server, tools),
       };
     } catch (error) {
       // Like discovery: a shared session that cannot list its tools is dropped.

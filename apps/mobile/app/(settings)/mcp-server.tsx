@@ -70,7 +70,8 @@ function McpServerScreen({ id }: { id: string }) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   // Listing launches the server, so it waits until someone opens its tools.
-  const tools = useScreenQuery(rpcQuery("mcp/servers/tools", { id }), {
+  const toolsRead = rpcQuery("mcp/servers/tools", { id });
+  const tools = useScreenQuery(toolsRead, {
     enabled: toolsOpen,
     onForeground: false,
   });
@@ -108,7 +109,8 @@ function McpServerScreen({ id }: { id: string }) {
       else if (config) await send("mcp/servers/update", { id, config });
       else if (access) await send("mcp/servers/agents", { id, ...access });
     },
-    stale: [serversRead.queryKey, assignmentsRead.queryKey],
+    // A settings change can change the server's tools.
+    stale: [serversRead.queryKey, assignmentsRead.queryKey, toolsRead.queryKey],
     onSaved: () => setEdits({}),
     onFailed: (failure) => announceToScreenReader(saveFailure(failure)),
   });
@@ -231,12 +233,14 @@ function McpServerScreen({ id }: { id: string }) {
             </SettingsGroup>
           ) : null}
           {toolCount && toolsOpen ? (
-            tools.error || tools.data?.length === 0 ? (
+            tools.error ? (
               <Text accessibilityRole="alert" style={styles.error}>
                 {t`Could not load permissions`}
               </Text>
             ) : tools.data ? (
-              <ToolPermissions tools={tools.data} slug={server.slug} />
+              tools.data.length > 0 ? (
+                <ToolPermissions tools={tools.data} slug={server.slug} />
+              ) : null
             ) : (
               <ActivityIndicator
                 accessible

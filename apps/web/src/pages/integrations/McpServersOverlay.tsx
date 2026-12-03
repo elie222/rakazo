@@ -393,6 +393,9 @@ export function McpServersOverlay({
     const testing = testingIds.has(server.id);
     const working = server.health.status === "ok" && !testing;
     const canManage = manageable(server);
+    const toolCount = working ? server.health.toolCount : null;
+    // Listing launches the server, which only someone who manages it may do.
+    const listsTools = canManage && Boolean(toolCount);
     return (
       <li
         key={server.id}
@@ -402,9 +405,9 @@ export function McpServersOverlay({
         <div className="min-w-0 flex-1 space-y-0.5">
           <div className="flex items-baseline gap-2">
             <span className="truncate text-body font-medium text-foreground">{server.name}</span>
-            {working && server.health.toolCount !== null && !canManage ? (
+            {toolCount !== null && !listsTools ? (
               <span className="shrink-0 text-label text-muted-foreground">
-                <Plural value={server.health.toolCount} one="# tool" other="# tools" />
+                <Plural value={toolCount} one="# tool" other="# tools" />
               </span>
             ) : null}
             {server.organization ? (
@@ -417,8 +420,8 @@ export function McpServersOverlay({
             {server.endpoint ?? server.command ?? server.slug}
           </p>
           <McpServerHealthLine health={server.health} checking={testing} />
-          {working && server.health.toolCount !== null && canManage ? (
-            <McpServerTools server={server} toolCount={server.health.toolCount} />
+          {listsTools && toolCount ? (
+            <McpServerTools server={server} toolCount={toolCount} />
           ) : null}
         </div>
         {canManage ? (
@@ -572,6 +575,8 @@ function McpServerTools({ server, toolCount }: { server: McpServer; toolCount: n
   const tools = useQuery({
     ...queries.mcp.servers.tools.queryOptions({ input: { id: server.id } }),
     enabled: opened,
+    // An edit can change the server's tools, so each opening of the list reads them again.
+    staleTime: 0,
   });
   return (
     <Disclosure
@@ -583,13 +588,14 @@ function McpServerTools({ server, toolCount }: { server: McpServer; toolCount: n
         if (open) setOpened(true);
       }}
     >
-      {/* A server that lists nothing now has failed since its count was taken. */}
-      {tools.isError || tools.data?.length === 0 ? (
+      {tools.isError ? (
         <p role="alert" className="text-body-sm text-destructive">
           <Trans>Could not load permissions</Trans>
         </p>
       ) : tools.data ? (
-        <ToolPermissions tools={tools.data} slug={server.slug} />
+        tools.data.length > 0 ? (
+          <ToolPermissions tools={tools.data} slug={server.slug} />
+        ) : null
       ) : (
         <Spinner aria-label={t`Loading tool permissions…`} className="text-muted-foreground" />
       )}
