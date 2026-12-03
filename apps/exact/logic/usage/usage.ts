@@ -10,12 +10,19 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Sources } from "../../app.contract.d.ts";
 import { rethrowBake, rpc } from "../api/client.ts";
 
+function readCatalog<T>(label: string, request: Promise<T>): Promise<T | undefined> {
+  return request.catch((error: unknown) => {
+    rethrowBake(error);
+    return bestEffort(label, request);
+  });
+}
+
 export const usageSources: Pick<Sources, "usageNames" | "usageReport"> = {
   usageNames: async ([request, options, models], store) => {
     if (!request) return { request, options: [], models: [] };
     const [chat, media] = await Promise.all([
-      bestEffort("read usage chat model names", rpc(store, "models/list", undefined)),
-      bestEffort("read usage media model names", rpc(store, "models/media", {})),
+      readCatalog("read usage chat model names", rpc(store, "models/list", undefined)),
+      readCatalog("read usage media model names", rpc(store, "models/media", {})),
     ]);
     const names = usageModelLabels(
       options,
