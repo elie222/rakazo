@@ -17,7 +17,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Keep a bot's website logins in your own password manager instead of the Vault. Pair a small gateway running next to it, and a login bot fills those logins on the right site without the password reaching the model. Off unless the operator sets `RAKAZO_CREDENTIAL_PROVIDER_ORIGINS`. See [external credentials](docs/external-credentials.md).
 - Ask a bot how much time you spent in an app today on a paired Android phone. Turn on "Let bots read app usage" under "This phone" in the Android app's settings.
+- Bots can make their own profile pictures. The "Custom" bot style opens an Avatar designer bot that makes a matching set for all your bots, and "Generate" in a bot's avatar studio offers four options of itself.
 - Self-hosted servers can use Brave, Exa, Octen or their own SearXNG instance for bots' web search by setting `WEB_PROVIDER`. DuckDuckGo stays the default. See [integrations](docs/self-host-integrations.md).
+- Operators can delete a cloud computer no bot uses with `admin.js computer delete <computer-id> --confirm`. Without `--confirm` it shows what it would delete.
 - Self-hosted servers can raise how much a bot keeps in its memory with `RAKAZO_BOT_MEMORY_MAX_KB` (4 KB when unset).
 - A day after someone starts an own-key plan without connecting a model, they get a one-time model credit so they can try their bots first.
 - The admin page warns when the server is two weeks or more behind the newest release, with a link to the upgrade guide.
@@ -28,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Bots open the files they send or make before saying a task is done, and say plainly when one is missing or holds the wrong thing.
 - Bots try the work before asking questions, and no longer pause a chat on a choice card just to offer more help.
+- When an account has no time zone saved, bots schedule clock-time reminders in UTC and say so, instead of asking first.
 - A bot asked to check a site at `localhost` opens it on its own computer.
 - `read_file` returns a long text file in parts instead of refusing it, and history search returns more matches per page.
 - A bot loading a connected tool from its catalog sees the tool's full description, so calls that depend on instructions late in the description no longer fail.
