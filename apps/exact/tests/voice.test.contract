@@ -26,3 +26,25 @@ test "A person can use an existing Models connection for voice"
   clock data
   expect text "voice-choice" == "warm"
   expect tree missing "voice-use-connection-existing-model"
+
+test "Another provider's saved voice can become the account default"
+  answer fetch "https://rakazo.test/rpc/voice/catalog" with 200 {"json":[{"id":"speech-fixture","name":"Studio Speech","description":"","transcribe":true},{"id":"alternate-fixture","name":"Alternate Speech","description":"","transcribe":true}]}
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[{"id":"v1","provider":"speech-fixture","hasKey":true,"isDefault":true,"voiceId":"warm","speechModel":"","transcribe":true},{"id":"v2","provider":"alternate-fixture","hasKey":true,"isDefault":false,"voiceId":"clear","speechModel":"","transcribe":true}]}
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"speech-fixture","voiceId":"warm"}}
+  answer fetch "https://rakazo.test/rpc/voice/voices" with 200 {"json":[{"id":"warm","label":"Warm"},{"id":"clear","label":"Clear"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock data
+  clock settle
+  type "voice-provider" "alternate-fixture"
+  clock data
+  expect text "voice-choice" == "clear"
+  answer fetch "https://rakazo.test/rpc/voice/setVoice" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"alternate-fixture","voiceId":"clear"}}
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"alternate-fixture","voiceId":"clear"}}
+  tap "voice-use-saved"
+  clock data
+  expect tree missing "voice-use-saved"

@@ -8,6 +8,7 @@ shape VoiceProvider
   connected: bool
   hasKey: bool
   keyless: bool
+  minKeyLength: number
   freeformVoice: bool
   serverEndpoint: bool
   baseUrl: string
@@ -24,7 +25,7 @@ shape VoiceSettings
 shape VoiceChoices
   items: LabeledChoice[]
 
-fn noProvider(): VoiceProvider = VoiceProvider(id="", name="", connected=false, hasKey=false, keyless=false, freeformVoice=false, serverEndpoint=false, baseUrl="", ttsModel="", sttModel="", voiceId="", connections=[])
+fn noProvider(): VoiceProvider = VoiceProvider(id="", name="", connected=false, hasKey=false, keyless=false, minKeyLength=0, freeformVoice=false, serverEndpoint=false, baseUrl="", ttsModel="", sttModel="", voiceId="", connections=[])
 
 component VoicePane
   props
@@ -45,7 +46,7 @@ component VoicePane
   mutation saved as shape Reply refreshes settings, choices then afterSave
   derive error = match saved { case some(r) => r.error, case none => "" }
   derive busy = pending(saved)
-  derive canConnect = provider.serverEndpoint ? baseUrl.trim() != "" : provider.keyless or apiKey.trim() != ""
+  derive canConnect = provider.id != "" and (provider.serverEndpoint ? baseUrl.trim() != "" : apiKey.trim().length >= provider.minKeyLength)
   action pickProvider(id: string)
     if not busy
       selected = id
@@ -90,6 +91,8 @@ component VoicePane
       send saved = saveVoice(provider.id, id)
   action saveCustomVoice
     pickVoice(customVoice.trim())
+  action activateSavedVoice
+    pickVoice(provider.voiceId)
   action reload
     refresh settings
   action retryVoices
@@ -131,16 +134,19 @@ component VoicePane
                 SettingsButton(label="Retry", kind="secondary", enabled=(not busy), press=retryVoices, testId="voice-choices-retry")
               else if pending(choices)
                 progress aria-label="Loading voices"
-              else if choices.items.length > 0
-                select value=(provider.id == settings.defaultProvider ? provider.voiceId : "") change=pickVoice disabled=busy aria-label="Voice" min-width=0 testId="voice-choice"
-                  if provider.id != settings.defaultProvider or provider.voiceId == ""
+              else if choices.items.length > 0 or provider.voiceId != ""
+                select value=provider.voiceId change=pickVoice disabled=busy aria-label="Voice" min-width=0 testId="voice-choice"
+                  if provider.voiceId == ""
                     option "Choose a voice" value=""
                   else if not choices.items.map(c => c.key).includes(provider.voiceId)
-                    option "Current voice" value=provider.voiceId
+                    option "Saved voice" value=provider.voiceId
                   for c in choices.items key=c.key
                     option c.label value=c.key
               else
                 text "No voices listed" color="muted-foreground"
+              if provider.id != settings.defaultProvider and provider.voiceId != ""
+                SettingsButton(label="Make default", kind="secondary", enabled=(not busy),
+                  press=activateSavedVoice, testId="voice-use-saved")
             if provider.freeformVoice
               SettingsRow(label="Voice ID", first=false)
                 FormInput(value=customVoice, label="Voice ID", placeholder="", kind="text", disabled=busy,

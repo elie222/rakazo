@@ -2,6 +2,7 @@ import { ConnectionSetupError } from "../integrations/connection-setup-error.js"
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "./model-connections.js";
 import { normalizeOpenAiCompatibleBaseUrl } from "./openai-compatible-ui.js";
 import type { VoiceCatalogEntry, VoiceCredential } from "./voice.js";
+import { MIN_VOICE_API_KEY_LENGTH } from "./voice.js";
 
 const CONNECTION_FIELDS = [
   "speechModel",
@@ -52,7 +53,7 @@ export function voiceConnectionForm(input: {
     Boolean(input.entry?.keyless) ||
     (input.entry?.id === OPENAI_COMPATIBLE_PROVIDER_ID
       ? Boolean(input.baseUrl.trim())
-      : typedKey.length >= 8);
+      : typedKey.length >= MIN_VOICE_API_KEY_LENGTH);
   const choices = input.entry?.modelConnections ?? [];
   const bound = input.credential?.modelCredentialId;
   const linked =

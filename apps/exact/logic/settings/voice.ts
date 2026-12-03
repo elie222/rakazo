@@ -1,4 +1,4 @@
-import { voiceConnectionForm } from "@rakazo/contracts";
+import { MIN_VOICE_API_KEY_LENGTH, voiceConnectionForm } from "@rakazo/contracts";
 import type { Sources } from "../../app.contract.d.ts";
 import { reply, rpc } from "../api/client.ts";
 
@@ -17,6 +17,7 @@ export const voiceSources: Pick<
       defaultProvider: status.provider ?? "",
       providers: catalog.map((entry) => {
         const credential = credentials.find((item) => item.provider === entry.id);
+        const serverEndpoint = entry.serverEndpoint ?? Boolean(credential?.endpoint);
         const { modelConnections } = voiceConnectionForm({
           entry,
           credential,
@@ -29,8 +30,9 @@ export const voiceSources: Pick<
           connected: Boolean(credential),
           hasKey: credential?.hasKey ?? false,
           keyless: entry.keyless ?? false,
+          minKeyLength: entry.keyless || serverEndpoint ? 0 : MIN_VOICE_API_KEY_LENGTH,
           freeformVoice: entry.freeformVoice ?? false,
-          serverEndpoint: entry.serverEndpoint ?? false,
+          serverEndpoint,
           baseUrl: credential?.endpoint ?? "",
           ttsModel: credential?.ttsModel ?? "",
           sttModel: credential?.sttModel ?? "",
@@ -55,8 +57,8 @@ export const voiceSources: Pick<
         apiKey,
         modelCredentialId: modelCredentialId || undefined,
         baseUrl: baseUrl || undefined,
-        ttsModel: ttsModel || undefined,
-        sttModel: sttModel || undefined,
+        ttsModel: baseUrl ? ttsModel : undefined,
+        sttModel: baseUrl ? sttModel : undefined,
         scope: "account",
       });
     }),

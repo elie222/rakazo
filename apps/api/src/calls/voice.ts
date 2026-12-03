@@ -18,7 +18,11 @@ import {
   voiceCatalogEntry,
 } from "@rakazo/adapters";
 import type { Actor, SettingsScope, VoiceCredential, VoiceStatus } from "@rakazo/contracts";
-import { ConnectionSetupError, SettingsScopeSchema } from "@rakazo/contracts";
+import {
+  ConnectionSetupError,
+  MIN_VOICE_API_KEY_LENGTH,
+  SettingsScopeSchema,
+} from "@rakazo/contracts";
 import { ClientError, speakable, toUtterances } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -199,7 +203,7 @@ export function voiceCredentialPlaintext(input: {
     if (!key && voiceCatalogEntry(input.provider)?.modelConnection) {
       return modelConnectionVoiceSecret(input.modelCredentialId);
     }
-    if (key.length < 8) {
+    if (key.length < MIN_VOICE_API_KEY_LENGTH) {
       throw new ORPCError("BAD_REQUEST", { message: "Enter an API key." });
     }
     return input.plaintext;

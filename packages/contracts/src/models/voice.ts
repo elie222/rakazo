@@ -2,6 +2,7 @@ import * as z from "zod";
 import { Id } from "../ids.js";
 
 export const MAX_TRANSCRIPTION_VOCABULARY_LENGTH = 500;
+export const MIN_VOICE_API_KEY_LENGTH = 8;
 
 export const VoiceCatalogEntrySchema = z.object({
   id: z.string(),
