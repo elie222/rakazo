@@ -1,0 +1,58 @@
+import type { TicketField, TicketFieldValue } from "@rakazo/contracts";
+import { parseTicketFieldValue } from "@rakazo/contracts";
+
+type ValuesById = Record<string, TicketFieldValue>;
+
+/**
+ * A board's fields as a model reads them: name, type, and only the constraints that apply. Models
+ * work with names, so ids never reach them.
+ */
+export function describeTicketFields(fields: TicketField[]) {
+  return fields.map(({ name, type, required, choices }) => ({
+    name,
+    type,
+    ...(required ? { required } : {}),
+    ...(choices.length ? { choices } : {}),
+  }));
+}
+
+/** Re-keys a ticket's values from field ids to field names, in the board's field order. */
+export function ticketValuesByName(fields: TicketField[], values: ValuesById): ValuesById {
+  return Object.fromEntries(
+    fields.flatMap((field) => (field.id in values ? [[field.name, values[field.id]!]] : [])),
+  );
+}
+
+/**
+ * Re-keys values a model wrote from field names to field ids. A null clears a value on update;
+ * on create it means no value, which a new ticket already has.
+ */
+export function ticketValuesById(
+  fields: TicketField[],
+  named: unknown,
+  keepNull: boolean,
+): { values: Record<string, TicketFieldValue | null> } | { error: string } {
+  if (typeof named !== "object" || named === null || Array.isArray(named))
+    return { error: "fields must be an object keyed by field name." };
+  const byName = new Map(fields.map((field) => [field.name, field]));
+  const values: Record<string, TicketFieldValue | null> = {};
+  for (const [name, value] of Object.entries(named)) {
+    const field = byName.get(name);
+    if (!field)
+      return {
+        error: `Unknown field ${name}. ${
+          fields.length
+            ? `Fields: ${fields.map((f) => f.name).join(", ")}.`
+            : "This board has no fields."
+        }`,
+      };
+    if (value === null) {
+      if (keepNull) values[field.id] = null;
+      continue;
+    }
+    const parsed = parseTicketFieldValue(field, value);
+    if ("error" in parsed) return parsed;
+    values[field.id] = parsed.value;
+  }
+  return { values };
+}

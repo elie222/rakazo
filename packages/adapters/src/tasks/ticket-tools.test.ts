@@ -8,9 +8,11 @@ import { TOOL_RESULT_TEXT_LIMIT } from "../runtime/pi/pi-runtime-limits.js";
 import {
   commentTicket,
   createTicket,
+  createTicketWithFieldNames,
   getTicket,
   listBoardTickets,
   updateTicket,
+  updateTicketWithFieldNames,
 } from "./ticket-tools.js";
 
 const NOW = new Date("2026-01-01T00:00:00.000Z");
@@ -28,7 +30,7 @@ function board(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function boardSpace() {
+function boardSpace(fields: FieldRow[] = []) {
   const row = board();
   return {
     board: {
@@ -38,8 +40,31 @@ function boardSpace() {
       update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({ ...row, ...data })),
     },
     space: { findUnique: vi.fn(async () => ({ name: "Personal" })) },
+    ticketField: { findMany: vi.fn(async () => fields) },
   };
 }
+
+type FieldRow = ReturnType<typeof fieldRow>;
+function fieldRow(name: string, overrides: Record<string, unknown> = {}) {
+  return {
+    id: `f-${name.toLowerCase()}`,
+    boardId: "board-1",
+    spaceId: "ws",
+    name,
+    type: "text",
+    required: false,
+    choices: [] as string[],
+    createdAt: NOW,
+    updatedAt: NOW,
+    ...overrides,
+  };
+}
+const storedValue = (fieldId: string, value: string | number) => ({
+  fieldId,
+  textValue: typeof value === "string" ? value : null,
+  numberValue: typeof value === "number" ? value : null,
+  dateValue: null,
+});
 
 function ticket(overrides: Record<string, unknown> = {}) {
   return {
@@ -320,17 +345,25 @@ describe("ticket tools", () => {
   });
 });
 
-function mutationDeps(initial = ticket()) {
+function mutationDeps(initial = ticket(), fields: FieldRow[] = []) {
   let current = initial;
   const changes = vi.fn(async (_change: { wakeAssignee: boolean }) => {});
   const tx = {
     board: { update: vi.fn(async () => ({ nextNumber: 2 })) },
-    ticketField: { findMany: vi.fn(async () => []) },
+    ticketField: { findMany: vi.fn(async () => fields) },
+    ticketFieldValue: {
+      deleteMany: vi.fn(async () => ({ count: 0 })),
+      createMany: vi.fn(async (_args: { data: Record<string, unknown>[] }) => ({ count: 0 })),
+    },
     ticket: {
       findFirst: vi.fn(async () => current),
       create: vi.fn(
-        async ({ data: { fieldValues: _, ...data } }: { data: Record<string, unknown> }) => {
-          current = ticket(data);
+        async ({
+          data: { fieldValues, ...data },
+        }: {
+          data: { fieldValues: { createMany: { data: unknown[] } } } & Record<string, unknown>;
+        }) => {
+          current = ticket({ ...data, fieldValues: fieldValues.createMany.data });
           return current;
         },
       ),
@@ -352,7 +385,7 @@ function mutationDeps(initial = ticket()) {
     $queryRaw: vi.fn(async () => []),
   };
   const prisma = {
-    ...boardSpace(),
+    ...boardSpace(fields),
     bot: { findFirst: vi.fn(async () => ({ id: "bot-2" })) },
     ticket: tx.ticket,
     ticketComment: { findMany: vi.fn(async () => []) },
@@ -605,5 +638,142 @@ describe("ticket mutations", () => {
       updateTicket(s.deps, { spaceId: "ws", userId: "user-1", id: "t1", ownerBotId: "foreign" }),
     ).resolves.toHaveProperty("error");
     expect(s.prisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("custom ticket fields by name", () => {
+  const team = fieldRow("Team", { required: true, choices: ["Core", "Web"] });
+  const estimate = fieldRow("Estimate", { type: "number" });
+  const due = fieldRow("Due", { type: "date" });
+  const base = { spaceId: "ws", userId: "user-1", botId: "bot-1" };
+
+  it("writes a created ticket's values by field id and returns them by name", async () => {
+    const s = mutationDeps(ticket(), [team, estimate, due]);
+    const result = await createTicketWithFieldNames(s.deps, {
+      ...base,
+      title: "Ship",
+      fields: { Estimate: 3, Team: "Core" },
+    });
+
+    expect(s.tx.ticket.create.mock.calls[0]?.[0].data.fieldValues.createMany.data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ fieldId: team.id, textValue: "Core" }),
+        expect.objectContaining({ fieldId: estimate.id, numberValue: 3 }),
+      ]),
+    );
+    expect(result).toHaveProperty("ticket.fields", { Team: "Core", Estimate: 3 });
+  });
+
+  it("writes an update's values by field id", async () => {
+    const s = mutationDeps(ticket(), [team, estimate, due]);
+    await updateTicketWithFieldNames(s.deps, { ...base, id: "t1", fields: { Due: "2026-02-03" } });
+
+    expect(s.tx.ticketFieldValue.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ fieldId: due.id, ticketId: "t1" })],
+    });
+  });
+
+  it("clears a value with null", async () => {
+    const s = mutationDeps(ticket(), [team, estimate]);
+    await updateTicketWithFieldNames(s.deps, { ...base, id: "t1", fields: { Estimate: null } });
+
+    expect(s.tx.ticketFieldValue.deleteMany).toHaveBeenCalledWith({
+      where: { ticketId: "t1", fieldId: { in: [estimate.id] } },
+    });
+    expect(s.tx.ticketFieldValue.createMany).toHaveBeenCalledWith({ data: [] });
+  });
+
+  it("answers an unknown name with the board's field names and writes nothing", async () => {
+    const s = mutationDeps(ticket(), [team, estimate]);
+    const result = await createTicketWithFieldNames(s.deps, {
+      ...base,
+      title: "Ship",
+      fields: { Squad: "Core" },
+    });
+
+    expect(result).toEqual({ error: "Unknown field Squad. Fields: Team, Estimate." });
+    expect(s.prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("names every required field a new ticket lacks", async () => {
+    const s = mutationDeps(ticket(), [team, fieldRow("Area", { required: true }), estimate]);
+    const result = await createTicketWithFieldNames(s.deps, { ...base, title: "Ship" });
+
+    expect(result).toEqual({ error: "Team, Area are required." });
+  });
+
+  it("reports a bad value by the field's name, not its id", async () => {
+    const s = mutationDeps(ticket(), [estimate]);
+    const result = await updateTicketWithFieldNames(s.deps, {
+      ...base,
+      id: "t1",
+      fields: { Estimate: "soon" },
+    });
+
+    expect(result).toEqual({ error: "Estimate must be a number." });
+  });
+
+  it("lists definitions once and each ticket's values by name", async () => {
+    const withValues = ticket({
+      fieldValues: [storedValue(estimate.id, 2), storedValue(team.id, "Web")],
+    });
+    const prisma = {
+      ...boardSpace([team, estimate]),
+      ticket: { findMany: vi.fn(async () => [withValues, ticket({ id: "t2", number: 2 })]) },
+    };
+
+    const result = (await listBoardTickets({ prisma } as never, { spaceId: "ws" })) as {
+      boardFields: unknown;
+      tickets: { fields?: unknown }[];
+    };
+
+    expect(result.boardFields).toEqual([
+      { name: "Team", type: "text", required: true, choices: ["Core", "Web"] },
+      { name: "Estimate", type: "number" },
+    ]);
+    expect(result.tickets.map((row) => row.fields)).toEqual([
+      { Team: "Web", Estimate: 2 },
+      undefined,
+    ]);
+  });
+
+  it("keeps a page with definitions inside the result budget", async () => {
+    const rows = Array.from({ length: 50 }, (_, index) =>
+      ticket({
+        id: `t${index}`,
+        number: index + 1,
+        description: "x".repeat(200),
+        fieldValues: [storedValue(team.id, "y".repeat(300))],
+      }),
+    );
+    const prisma = {
+      ...boardSpace([fieldRow("Team", { choices: ["z".repeat(100)] })]),
+      ticket: { findMany: vi.fn(async () => rows) },
+    };
+
+    const result = (await listBoardTickets({ prisma } as never, { spaceId: "ws" })) as {
+      tickets: unknown[];
+      nextCursor?: string;
+    };
+
+    expect(JSON.stringify(result).length).toBeLessThanOrEqual(TOOL_RESULT_TEXT_LIMIT);
+    expect(result.tickets.length).toBeLessThan(50);
+    expect(result.nextCursor).toEqual(expect.any(String));
+  });
+
+  it("reads a ticket's values by name beside the board's fields", async () => {
+    const s = mutationDeps(ticket({ fieldValues: [storedValue(estimate.id, 5)] }), [
+      team,
+      estimate,
+    ]);
+    const result = await getTicket(s.deps, { spaceId: "ws", ref: "RAK-1" });
+
+    expect(result).toMatchObject({
+      boardFields: [
+        expect.objectContaining({ name: "Team" }),
+        expect.objectContaining({ name: "Estimate" }),
+      ],
+      ticket: { fields: { Estimate: 5 } },
+    });
   });
 });
