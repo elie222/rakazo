@@ -1,7 +1,8 @@
 // One chat: its transcript, kept current by the server's event stream, over a composer.
 use Reply, Time, Chat, Page, BotModel from "../shapes.contract"
 use EmptyState from "exact:content"
-use Thread, Live, Kept, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker, Draft, Found from "./shapes.contract"
+use Thread, Live, Kept, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker, Draft, Found, PeerChat, CardSignIn, CardCheck from "./shapes.contract"
+use openBrowser, BrowserResult from "@exact/in-app-browser"
 use Avatar, ChatAvatar from "../ui/avatar.contract"
 use RoundAction, SmallButton, IconButton from "../ui/buttons.contract"
 use Message from "./message.contract"
@@ -443,6 +444,56 @@ component ThreadPane
       closeFind()
       preventDefault()
 
+  // An app or server card's sign-in: started here, opened in the browser, then asked after until it
+  // finishes. It stays with the chat it was started in.
+  state signingRow = ""
+  state signingKind = ""
+  state signingId = ""
+  state signingConnection = ""
+  state signChecks = 0
+  mutation cardStarted as shape CardSignIn refreshes thread then afterCardStart
+  mutation cardBrowser as shape BrowserResult then checkCard
+  mutation cardChecked as shape CardCheck refreshes thread then afterCardCheck
+  derive cardError = signingKind != kind or signingId != id ? "" : match cardStarted { case some(r) => r.error, case none => "" } != "" ? match cardStarted { case some(r) => r.error, case none => "" } : match cardChecked { case some(r) => r.error, case none => "" }
+  task cardWait when signingConnection != "" and not pending(cardChecked) key=signChecks
+    after(2000, checkCard)
+  action signIn(rowId: string)
+    if showingThread and not pending(cardStarted) and signingConnection == ""
+      signingRow = rowId
+      signingKind = kind
+      signingId = id
+      send cardStarted = cardSignIn(kind, id, rowId)
+  action afterCardStart
+    let url = match cardStarted { case some(r) => r.url, case none => "" }
+    let connection = match cardStarted { case some(r) => r.connectionId, case none => "" }
+    if url == ""
+      signingRow = ""
+    else
+      signingConnection = connection
+      signChecks = 0
+      send cardBrowser = openBrowser(url=url)
+  action checkCard
+    if signingConnection != "" and not pending(cardChecked)
+      send cardChecked = cardSignedIn(signingKind, signingId, signingRow, signingConnection)
+  action afterCardCheck
+    let status = match cardChecked { case some(r) => r.status, case none => "" }
+    let tries = signChecks + 1
+    signChecks = tries
+    if status != "pending" or tries >= 45
+      signingConnection = ""
+      signingRow = ""
+
+  // A bot-to-bot exchange, opened from its chip to read.
+  state peerId = ""
+  state peerName = ""
+  resource peer = peerChat(kind, id, peerId) as shape PeerChat else empty()
+  action openPeer(botId: string, name: string)
+    peerId = botId
+    peerName = name
+    showModal("peer-chat")
+  action closePeer
+    close("peer-chat")
+
   action toggleSteps(rowId: string)
     openSteps = openSteps.includes(rowId) ? openSteps.filter(o => o != rowId) : openSteps.concat([rowId])
 
@@ -466,7 +517,9 @@ component ThreadPane
             answer=answer, toggle=toggleSteps, hovered=(r.messageId != "" and (r.messageId == hoveredId or r.messageId == focusedId)),
             pointer=(page.platform != "ios"),
             marked=(r.id == marked), hoverMessage=hoverMessage, focusMessage=focusMessage, aimMessage=aimMessage, replyTo=replyTo, viewPicture=viewPicture,
-            openFile=openFile, openPage=openPage, shares=shares, nativeSwitch=(page.platform == "ios"), filesBusy=pending(fetchedFile), fetchingFile=fetchingFile)
+            openFile=openFile, openPage=openPage, shares=shares, nativeSwitch=(page.platform == "ios"), filesBusy=pending(fetchedFile), fetchingFile=fetchingFile,
+            signing=(signingKind == kind and signingId == id and (pending(cardStarted) or signingConnection != "") ? signingRow : ""),
+            signIn=signIn, openPeer=openPeer)
       // One menu for every message: a right click or long press on a bubble, or its More button.
       column id="message-menu" popover="auto" role="menu"
         button press=replyAimed popovertarget="message-menu" popovertargetaction="hide" testId="menu-reply"
@@ -501,6 +554,25 @@ component ThreadPane
           if viewing != ""
             image viewing alt=viewingName max-width="100%" max-height="80vh" object-fit="contain" align-self="center"
               border-radius="radius.card" testId="picture-full"
+      dialog id="peer-chat" aria-label=`${shownChat.name} and ${peerName}` padding=0 border="1px solid border"
+        border-radius="radius.sheet" background-color="background" color="foreground" width="min(36rem, 92vw)"
+        max-height="85vh" box-sizing="border-box" testId="peer-chat"
+        column gap=8 padding=12 min-width=0 max-height="85vh" box-sizing="border-box"
+          row align-items="center" gap=8
+            text `${shownChat.name} and ${peer.name == "" ? peerName : peer.name}` font-weight=600 line-clamp=1 flex=1 min-width=0
+              testId="peer-chat-title"
+            IconButton(symbol="symbol:close", label="Close", fill="transparent", press=closePeer, testId="close-peer-chat")
+          if pending(peer) and peer.lines.length == 0
+            row justify-content="center" padding=24
+              progress aria-label="Loading"
+          else if peer.error != ""
+            Refusal(message=peer.error, testId="peer-chat-error")
+          column gap=6 overflow-y="auto" min-height=0 flex=1 testId="peer-chat-lines"
+            for l in peer.lines key=l.id
+              column align-self=(l.mine ? "flex-end" : "flex-start") max-width="85%" border-radius="radius.bubble"
+                background-color=(l.mine ? "secondary" : "card")
+                text l.text markup="markdown" margin="8px 14px" overflow-wrap="break-word" user-select="text"
+                  color=(l.mine ? "foreground" : "card-foreground") testId=`peer-line-${l.id}`
       if loadFailed and not showingThread
         column position="absolute" inset=0 align-items="center" justify-content="center"
           EmptyState(symbol="symbol:alert", title="Can’t load chat", message="")
@@ -567,6 +639,8 @@ component ThreadPane
           if thread.retryRunId != ""
             SmallButton(label="Retry", height=26, inset=10, font="-exact-footnote", fill="transparent",
               busy=false, press=retry, testId="retry-run")
+      if cardError != "" and not pending(cardStarted) and not pending(cardChecked)
+        Refusal(message=cardError, testId="card-error")
       if answerError != "" and not pending(answered)
         Refusal(message=answerError, testId="answer-error")
       if retryError != "" and not pending(retried)
