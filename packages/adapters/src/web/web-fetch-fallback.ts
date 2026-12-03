@@ -104,7 +104,10 @@ function withFallback<
       request.signal?.throwIfAborted();
       if (now() < availableAt(attempt)) continue;
       try {
-        return await attempt.run(request, context);
+        const result = await attempt.run(request, context);
+        context.signal.throwIfAborted();
+        request.signal?.throwIfAborted();
+        return result;
       } catch (error) {
         context.signal.throwIfAborted();
         request.signal?.throwIfAborted();

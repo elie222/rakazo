@@ -6,6 +6,7 @@ import type {
   WebProvider,
 } from "@rakazo/adapter-kit";
 import { WebProviderBusyError } from "@rakazo/adapter-kit";
+import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import {
   rethrowWebProviderBusy,
@@ -139,6 +140,29 @@ describe("web fetch fallback", () => {
       cancelled,
     );
     expect(second.search).not.toHaveBeenCalled();
+  });
+
+  it("discards a fallback page that finishes after the run is cancelled", async () => {
+    const controller = new AbortController();
+    const started = deferred();
+    const reading = deferred<WebFetchResult>();
+    const { primary } = providers(async () => {
+      throw new WebProviderBusyError("Busy");
+    });
+    const direct = providers(() => {
+      started.resolve();
+      return reading.promise;
+    }).primary;
+    const web = webWithProviderFallbacks([primary], [primary, direct], direct);
+    const pending = web.fetch(
+      { url: "https://example.test/page" },
+      { ...context, signal: controller.signal },
+    );
+    await started.promise;
+    const cancelled = new Error("Run cancelled");
+    controller.abort(cancelled);
+    reading.resolve(page("late content"));
+    await expect(pending).rejects.toBe(cancelled);
   });
 
   it("skips a timed-out remote page reader until its cooldown expires", async () => {
