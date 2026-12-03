@@ -279,7 +279,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   user_devices: { skip: DEVICE, count: OWN },
   user_device_connections: { skip: DEVICE },
   device_grants: { skip: DEVICE },
-  device_invocations: { skip: QUEUED },
+  device_invocations: { skip: QUEUED, ...leftWith(IN_SPACES) },
   scim_connection_bindings: { skip: INSTALL },
   scim_identity_tombstones: { skip: INSTALL, count: OWN },
   scim_subjects: { skip: INSTALL, count: OWN },

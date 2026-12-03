@@ -7,6 +7,9 @@ const rpc = vi.fn();
 const readTodayUsage = vi.fn();
 
 vi.mock("../api/api", () => ({ rpc: (...args: unknown[]) => rpc(...args) }));
+const appState = vi.hoisted(() => ({ currentState: "active" }));
+vi.mock("react-native", () => ({ AppState: appState }));
+vi.mock("../platform/app-foreground", () => ({ useAppActive: () => true }));
 vi.mock("expo-router", () => ({ usePathname: () => "/" }));
 vi.mock("../api/roster-signals", () => ({ useSpaceChanges: vi.fn() }));
 vi.mock("./app-usage", () => ({
@@ -28,6 +31,7 @@ const work = (invocationId: string, actionVersion = 1) => ({
 });
 
 afterEach(() => {
+  appState.currentState = "active";
   rpc.mockReset();
   readTodayUsage.mockReset();
 });
@@ -88,4 +92,10 @@ it("claims once more when a signal arrives during a pull", async () => {
   firstClaim.resolve({ work: [] });
   await first;
   expect(rpc).toHaveBeenCalledTimes(2);
+});
+
+it("claims nothing while the app is in the background", async () => {
+  appState.currentState = "background";
+  await pullDeviceWork();
+  expect(rpc).not.toHaveBeenCalled();
 });

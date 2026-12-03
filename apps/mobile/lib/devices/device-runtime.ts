@@ -3,8 +3,10 @@ import { APP_USAGE_TODAY, DeviceActions } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { usePathname } from "expo-router";
 import { useEffect, useSyncExternalStore } from "react";
+import { AppState } from "react-native";
 import { rpc } from "../api/api";
 import { useSpaceChanges } from "../api/roster-signals";
+import { useAppActive } from "../platform/app-foreground";
 import { appUsageSupported, readTodayUsage } from "./app-usage";
 import {
   loadPhoneCredential,
@@ -51,6 +53,7 @@ let again = false;
  * runs one more, so work queued after the claim is not left waiting for the next signal.
  */
 export function pullDeviceWork(): Promise<void> {
+  if (AppState.currentState !== "active") return Promise.resolve();
   if (running) {
     again = true;
     return running;
@@ -70,9 +73,12 @@ export function pullDeviceWork(): Promise<void> {
 export function useDeviceRuntime(): void {
   const signedIn = usePathname() !== "/sign-in";
   const token = useSyncExternalStore(subscribePhoneCredential, phoneCredentialToken);
-  const enabled = appUsageSupported && signedIn && token !== null;
+  // Work is claimed only while the app is on screen, so a backgrounded app never holds it.
+  const active = useAppActive();
+  const enabled = appUsageSupported && signedIn && token !== null && active;
+  // Each (re)connect signals every kind once, so a reconnect also pulls.
   useSpaceChanges("deviceWork", pullDeviceWork, enabled);
-  // The stream may already be open, so its opening signal came before this phone was paired.
+  // Pairing, signing in or coming back on screen while the stream is already open.
   useEffect(() => {
     if (enabled) void pullDeviceWork();
   }, [enabled]);
