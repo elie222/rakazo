@@ -51,6 +51,46 @@ describe("web provider conformance", () => {
   it("holds for Keenable through the real MCP transport (offline)", async () => {
     await assertWebConformance(new KeenableWebProvider(keenableMcpFixture().network));
   });
+
+  it("tries configured search providers in order when they return temporary errors", async () => {
+    vi.stubEnv("WEB_PROVIDER", " Parallel, brave, keyless ");
+    vi.stubEnv("WEB_SEARCH_API_KEY", "synthetic-key");
+    const calls: string[] = [];
+    const peer = parallelMcpFixture({
+      call: async () => {
+        calls.push("parallel");
+        return new Response(null, { status: 429 });
+      },
+    });
+    const provider = createWebProvider(undefined, {
+      ...peer.network,
+      fetch: async (input, init) => {
+        const url = new URL(new Request(input, init).url);
+        if (url.hostname === "api.search.brave.com") {
+          calls.push("brave");
+          return new Response(null, { status: 408 });
+        }
+        if (url.hostname === "html.duckduckgo.com") {
+          calls.push("keyless");
+          return new Response(
+            '<div class="result"><a class="result__a" href="https://example.test/page">Fallback</a></div>',
+          );
+        }
+        return peer.fetch(input, init);
+      },
+    });
+
+    expect(await provider.search({ query: "q" }, ctx)).toEqual([
+      { url: "https://example.test/page", title: "Fallback", snippet: "" },
+    ]);
+    expect(peer.calls.map((call) => call.name)).toEqual(["web_search"]);
+    expect(calls).toEqual(["parallel", "brave", "keyless"]);
+  });
+
+  it("rejects search providers that would share the same credential", () => {
+    expect(() => createWebProvider("parallel, brave, exa")).toThrow("WEB_SEARCH_API_KEY");
+  });
+
   const source = { url: "https://example.test/page", title: "Source" };
   const snippet = "Useful evidence";
   it.each([
