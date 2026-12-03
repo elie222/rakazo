@@ -1,11 +1,9 @@
-import type { MessageBlock, ReplyQuote } from "@rakazo/contracts";
+import type { MessageBlock, ReplyQuote, ReplyQuoteInput } from "@rakazo/contracts";
 import { ClientError, replyTextWithComments } from "@rakazo/core";
 import { deriveMessageQuote } from "@rakazo/core/message-quote";
 import type { Prisma } from "@rakazo/db";
 import { storedMessageBlocks } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-
-type RequestedQuote = { messageId: string; text: string; comment?: string };
 
 /**
  * The passages a send quotes, each checked against its message in this thread, and the text the
@@ -15,7 +13,7 @@ type RequestedQuote = { messageId: string; text: string; comment?: string };
 export async function pickReplyQuotes(
   tx: Prisma.TransactionClient,
   threadId: string,
-  requested: readonly RequestedQuote[],
+  requested: readonly ReplyQuoteInput[],
   text: string | undefined,
   hasAttachments: boolean,
 ) {

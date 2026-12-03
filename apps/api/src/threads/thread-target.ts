@@ -6,7 +6,13 @@ import type {
   SandboxProvider,
 } from "@rakazo/adapter-kit";
 import { notifyMemberMessage, wakeRun } from "@rakazo/adapters";
-import type { Actor, GroupMember, MessageBlock, ReplyPreview } from "@rakazo/contracts";
+import type {
+  Actor,
+  GroupMember,
+  MessageBlock,
+  ReplyPreview,
+  ReplyQuoteInput,
+} from "@rakazo/contracts";
 import {
   GROUP_MEMBER_MIN,
   MessageBlock as MessageBlockSchema,
@@ -528,7 +534,7 @@ export async function sendThreadMessage(
     mentions?: MentionTargetInput[];
     replyToMessageId?: string;
     replyQuote?: string;
-    replyQuotes?: Array<{ messageId: string; text: string; comment?: string }>;
+    replyQuotes?: ReplyQuoteInput[];
     fromPage?: true;
     clientNonce?: string;
     nativeCalendarSessionId?: string;

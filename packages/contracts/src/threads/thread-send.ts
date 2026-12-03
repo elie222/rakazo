@@ -9,6 +9,14 @@ import {
 } from "./thread.js";
 import { MAX_REPLY_QUOTES, REPLY_QUOTE_COMMENT_MAX_LENGTH } from "./thread-message.js";
 
+/** A passage a send quotes: the picked text, which the server checks against its message. */
+const ReplyQuoteInputSchema = z.object({
+  messageId: Id,
+  text: z.string().trim().min(1).max(REPLY_QUOTE_MAX_LENGTH),
+  comment: z.string().trim().max(REPLY_QUOTE_COMMENT_MAX_LENGTH).optional(),
+});
+export type ReplyQuoteInput = z.infer<typeof ReplyQuoteInputSchema>;
+
 export const threadTarget = z
   .object({
     botId: Id.optional(),
@@ -45,17 +53,7 @@ const threadSendFields = threadTarget.safeExtend({
   replyToMessageId: Id.optional(),
   replyQuote: z.string().trim().min(1).max(REPLY_QUOTE_MAX_LENGTH).optional(),
   /** Passages picked from messages in this chat, in order, each with an optional comment. */
-  replyQuotes: z
-    .array(
-      z.object({
-        messageId: Id,
-        text: z.string().trim().min(1).max(REPLY_QUOTE_MAX_LENGTH),
-        comment: z.string().trim().max(REPLY_QUOTE_COMMENT_MAX_LENGTH).optional(),
-      }),
-    )
-    .min(1)
-    .max(MAX_REPLY_QUOTES)
-    .optional(),
+  replyQuotes: z.array(ReplyQuoteInputSchema).min(1).max(MAX_REPLY_QUOTES).optional(),
   nativeCalendarDeviceKey: NativeCalendarDeviceKey.optional(),
   /** Sent from the open page: a reply to its card that quotes nothing. */
   fromPage: z.literal(true).optional(),
