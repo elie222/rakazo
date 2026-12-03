@@ -10,10 +10,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-rou
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 let account = deferred<unknown>();
-const billing = vi.hoisted(() => ({
-  status: null as { balanceUsd: number } | null,
-  showPlans: vi.fn(),
-}));
+const billing = vi.hoisted(() => ({ showPlans: vi.fn() }));
 
 vi.mock("../../components/billing/SubscriptionGate", () => ({ useBilling: () => billing }));
 
@@ -21,7 +18,10 @@ vi.mock("../../lib/query/rpc", () => ({
   selectedSpaceId: () => null,
   rpc: {
     onboarding: { firstBot: vi.fn() },
-    billing: { selectFunding: vi.fn(async () => ({ ok: true })) },
+    billing: {
+      selectFunding: vi.fn(async () => ({ ok: true })),
+      status: vi.fn(async () => ({ funding: null })),
+    },
     me: vi.fn(() => {
       account = deferred();
       return account.promise;
@@ -183,7 +183,6 @@ it("recovers a failed discovery and searches a long custom endpoint list during 
 });
 
 it("offers the plans when Rakazo credits are chosen with no credits on the account", async () => {
-  billing.status = { balanceUsd: 0 };
   const assign = vi.fn();
   vi.stubGlobal("location", { ...window.location, assign });
   const root = mountRoot();
@@ -213,7 +212,6 @@ it("offers the plans when Rakazo credits are chosen with no credits on the accou
   expect(rpc.billing.selectFunding).toHaveBeenCalledWith({ funding: "credits", surface: "web" });
   expect(billing.showPlans).toHaveBeenCalledOnce();
   expect(assign).not.toHaveBeenCalled();
-  billing.status = null;
 });
 
 it.each([

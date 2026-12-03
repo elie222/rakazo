@@ -54,7 +54,7 @@ export function useOnboardingModel({
   onConnected: () => void;
 }) {
   const { t } = useLingui();
-  const billing = useBilling();
+  const { showPlans } = useBilling();
   const [providerAuth, setProviderAuth] = useState<ProviderAuth | undefined>();
   const [credits, setCredits] = useState(false);
   const [manualModelId, setManualModelId] = useState(false);
@@ -270,9 +270,10 @@ export function useOnboardingModel({
     try {
       await rpc.billing.selectFunding({ funding: "credits", surface: analyticsSurface() });
       // With no credits yet, the choice is only made by buying some, and a member who already
-      // has a plan never meets the paywall that would offer them.
-      if (billing.status && !billing.status.balanceUsd) billing.showPlans();
-      else window.location.assign("/onboarding");
+      // has a plan never meets the paywall that would offer them. Choosing expires lapsed
+      // credits, so only a status read after it says whether any are left.
+      if ((await rpc.billing.status()).funding === "credits") window.location.assign("/onboarding");
+      else showPlans();
     } catch {
       setError(t`Could not open billing`);
     }
