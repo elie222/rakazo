@@ -3,8 +3,9 @@ shape ComputerSizeOption
   label: string
   upgrade: bool
 
-shape AccountComputerSize
+shape ComputerSizeView
   loaded: bool
+  spaceId: string
   available: bool
   canManage: bool
   size: string

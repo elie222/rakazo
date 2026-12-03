@@ -1,8 +1,9 @@
 use Reply from "../shapes.contract"
-use AccountComputerSize, PairedComputers, PairedComputer from "./shapes.contract"
-use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsError from "../ui/settings.contract"
+use ComputerSizeView, PairedComputers, PairedComputer from "./shapes.contract"
+use SettingsPage, SettingsSection, SettingsError from "../ui/settings.contract"
 use TextButton from "../ui/buttons.contract"
 use NextIcon from "../ui/icons.contract"
+use ComputerSizeSetting from "./size.contract"
 
 component ComputersPane
   props
@@ -10,14 +11,12 @@ component ComputersPane
     billing: bool
     revision: number
     go: action
-  resource cloud = accountComputerSize() with revision as shape AccountComputerSize else empty()
+  resource cloud = computerSize("") with revision as shape ComputerSizeView else empty()
   resource paired = pairedComputers() with revision as shape PairedComputers else empty()
-  mutation resized as shape Reply then afterResize
   mutation removed as shape Reply then afterRemove
   state aimedId = ""
   state aimedName = ""
   state removedIds: string[] = []
-  derive sizeError = match resized { case some(r) => r.error, case none => "" }
   derive removeError = match removed { case some(r) => r.error, case none => "" }
   derive kept = paired.devices.filter(d => not removedIds.includes(d.id))
   action retry
@@ -25,17 +24,8 @@ component ComputersPane
       refresh cloud
     if failed(paired)
       refresh paired
-  action chooseSize(id: string)
-    let choice = first(cloud.options.filter(o => o.id == id))
-    if match choice { case some(o) => o.upgrade, case none => false }
-      showModal("computer-size-upgrade")
-    else if not pending(resized)
-      send resized = saveAccountComputerSize(id)
-  action afterResize
-    if sizeError == ""
-      refresh cloud
-  action seePlans
-    go(path("settingsPane", "billing"))
+  action rereadSize
+    refresh cloud
   action askRemove(device: PairedComputer)
     aimedId = device.id
     aimedName = device.name
@@ -50,17 +40,7 @@ component ComputersPane
   view
     SettingsPage(inset=inset, testId="computers-pane")
       if cloud.available
-        SettingsSection(title="")
-          SettingsRow(label="Computer size", first=true)
-            if cloud.canManage
-              select aria-label="Computer size" value=cloud.size change=chooseSize disabled=(pending(resized) or pending(cloud))
-                testId="computer-size"
-                for choice in cloud.options key=choice.id
-                  option choice.label value=choice.id
-            else
-              SettingsValue(value=cloud.label, testId="computer-size-value")
-        if sizeError != ""
-          SettingsError(message=sizeError, testId="computer-size-error")
+        ComputerSizeSetting(cloud=cloud, loading=pending(cloud), billing=billing, go=go, saved=rereadSize)
       if kept.length > 0
         SettingsSection(title=(cloud.available ? "Paired computers" : ""))
           for device, i in kept key=device.id
@@ -85,13 +65,6 @@ component ComputersPane
         TextButton(label="Retry", enabled=true, press=retry, testId="computers-retry")
       else if not paired.loaded or not cloud.loaded
         progress aria-label="Loading"
-    dialog id="computer-size-upgrade" role="alertdialog" aria-label="Upgrade for this computer size"
-      text "Your plan does not include this size." testId="computer-size-upgrade-message"
-      if billing
-        button press=seePlans commandfor="computer-size-upgrade" command="close"
-          text "See plans"
-      button commandfor="computer-size-upgrade" command="close"
-        text "Close"
     dialog id="remove-paired-computer" role="alertdialog" aria-label=`Remove ${aimedName}?`
       text "This computer will stop running bots for your account."
       button press=remove destructive=true commandfor="remove-paired-computer" command="close" testId="paired-computer-remove"

@@ -257,7 +257,7 @@ component PaneBody
       VaultPane(inset=inset, routed=false, leave=done)
     else if pane == "space"
       SpacePane(inset=inset, spaceId=(subject == "" ? spaceId : subject), shownSpaceId=spaceId, lone=(spaces.length == 1), nameChanged=renamed,
-        moved=moved, revision=revision)
+        moved=moved, revision=revision, billing=session.billingEnabled, go=go)
     else if pane == "organization"
       OrganizationPane(inset=inset, spaceId=spaceId, moved=moved, revision=revision)
     else if pane == "ai-data-sharing"

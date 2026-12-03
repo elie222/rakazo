@@ -621,7 +621,7 @@ export const areas = [
         mobile: ["(settings)/space", "space-members"],
         exact: ["route:spaceSettings", "src/spaces/spaces.contract"],
         status: "partial",
-        gap: "Customizing Models, Voice or Vault for a Space only turns it on: those panes are not in Exact yet. No computer size or memory provider for a Space.",
+        gap: "Customizing Models, Voice or Vault for a Space only turns it on: those panes are not in Exact yet. A Space can set its cloud computer size. No memory provider for a Space.",
       },
       {
         id: "models",
