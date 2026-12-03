@@ -3,6 +3,7 @@ import { withSandboxedArtifactCsp } from "@rakazo/core/page-viewer";
 import {
   artifactPreviewKind,
   artifactTypeLabel,
+  attachmentExtensionForMimeType,
   matchesArtifactQuery,
 } from "@rakazo/core/thread-cards";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
@@ -125,12 +126,13 @@ async function showVersion(store: Store, storage: Storage, versionId: string) {
     preview === "markdown" || preview === "text" || preview === "html"
       ? new TextDecoder("utf-8").decode(bytes)
       : "";
-  const file = await keepMadeBytes(
-    storage,
-    `artifact-${versionId}`,
-    artifact.name,
-    async () => bytes,
-  );
+  // Named for its type, so it is shown as what it was labelled whatever name it came with.
+  const extension = attachmentExtensionForMimeType(artifact.mimeType);
+  const name =
+    extension && !artifact.name.toLowerCase().endsWith(extension)
+      ? `${artifact.name}${extension}`
+      : artifact.name;
+  const file = await keepMadeBytes(storage, `artifact-${versionId}`, name, async () => bytes);
   const frame =
     preview === "html" && file
       ? await keepMadeFile(storage, `artifact-${versionId}-frame`, "preview.html", async () =>
@@ -166,7 +168,7 @@ export function forgetArtifacts(): void {
 
 export const artifactSources: Pick<Sources, "artifactList" | "artifactShown" | "removeArtifact"> = {
   // The files the filters leave of every page read so far, reading on while a filter leaves none.
-  artifactList: async ([botId, madeBy, query, when, utcOffset, pages, revision], store) => {
+  artifactList: async ([botId, madeBy, query, when, utcOffset, _names, pages, revision], store) => {
     const reading = session;
     const key = `${store.get(KEPT.space) ?? ""}\n${botId}\n${madeBy}`;
     const kept = listed && listed.key === key && listed.revision === revision ? listed : null;

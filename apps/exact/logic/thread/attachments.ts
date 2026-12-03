@@ -141,10 +141,13 @@ export async function forgetPictures(storage: Storage): Promise<void> {
   if (failures.length > 0) console.warn("Could not clear cached pictures and files.", ...failures);
 }
 
-/** A file's name as a path segment: no folders, and never hidden or empty. */
+/**
+ * A file's name as a path segment: no folders, nothing a file address reads as a query or
+ * fragment, and never hidden or empty.
+ */
 function fileName(name: string): string {
   const plain = name
-    .replace(/[/\\:]/g, "-")
+    .replace(/[/\\:#?%]/g, "-")
     .replace(/^\.+/, "")
     .trim();
   return plain || "File";

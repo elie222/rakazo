@@ -13,6 +13,8 @@ component ArtifactsScreen
     // The bot the list opens filtered to, "" for every bot.
     botId: string
     bots: Chat[]
+    // Every bot's id and name, so the rows' bot names follow a rename or a new Space.
+    botNames: string
     // Moves when the server says files changed.
     revision: number
     time: Time
@@ -26,7 +28,7 @@ component ArtifactsScreen
   state pages = 1
   state aimed = ""
   derive bot = botPick == "" ? botId : botPick == "all" ? "" : botPick
-  resource files = artifactList(bot, madeBy, query, since, time.utcOffset, pages, revision) as shape ArtifactList else empty()
+  resource files = artifactList(bot, madeBy, query, since, time.utcOffset, botNames, pages, revision) as shape ArtifactList else empty()
   mutation removed as shape Reply queue refreshes files
   derive target = artifactNamed(files.items, aimed)
   derive removeError = match removed { case some(r) => r.error, case none => "" }

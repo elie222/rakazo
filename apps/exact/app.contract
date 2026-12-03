@@ -370,6 +370,7 @@ component App
   action openPageReview(id: string)
     nav = push(nav, path("pageReview", id))
   derive botChats = inbox.chats.filter(c => c.kind == "bot")
+  derive botNames = botChats.map(c => `${c.id} ${c.name}`).join("\n")
   // Moves when a file is deleted here, so the list reads again before the server's signal.
   state artifactsChanged = 0
   derive artifactsRevision = signals.artifacts + artifactsChanged
@@ -619,10 +620,10 @@ component App
         if e.name == "sharedPages" and session.signedIn
           SharedPagesScreen(entry=e, revision=signals.pages, signedIn=session.signedIn, open=openPageReview, back=goBack)
         if e.name == "artifacts" and session.signedIn
-          ArtifactsScreen(entry=e, botId="", bots=botChats, revision=artifactsRevision,
+          ArtifactsScreen(entry=e, botId="", bots=botChats, botNames=botNames, revision=artifactsRevision,
             time=time, open=openArtifact, back=goBack)
         if e.name == "botArtifacts" and session.signedIn
-          ArtifactsScreen(entry=e, botId=e.params.id, bots=botChats,
+          ArtifactsScreen(entry=e, botId=e.params.id, bots=botChats, botNames=botNames,
             revision=artifactsRevision, time=time, open=openArtifact, back=goBack)
         if e.name == "artifact" and session.signedIn
           ArtifactScreen(entry=e, artifactId=e.params.id, revision=artifactsRevision, time=time, shares=phone,
