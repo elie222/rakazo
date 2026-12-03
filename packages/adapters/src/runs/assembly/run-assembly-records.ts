@@ -346,6 +346,7 @@ export async function loadRunRecords(
           run,
           modelChoice.modelProvider,
           modelChoice.modelId,
+          { preferredCredentialId: modelChoice.modelCredentialId },
         )
       : null;
   return {

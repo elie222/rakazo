@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { passkeyOfferDismissedKey, shouldOfferPasskey } from "@rakazo/core";
-import { Button } from "@rakazo/ui-web";
+import { Button, toast } from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { authClient } from "../../lib/auth/auth";
@@ -49,9 +49,11 @@ export function PasskeyOffer() {
       close();
       passkeysChanged();
     },
+    onFailed: ({ message }) => {
+      if (message) toast.error(message);
+    },
   });
   const pending = offer.pending;
-  const error = offer.error?.message || null;
   const userId = session?.user.id;
   // Timestamps, so a session refetch with equal dates does not re-check.
   const userCreatedAt = session ? new Date(session.user.createdAt).getTime() : Number.NaN;
@@ -108,11 +110,6 @@ export function PasskeyOffer() {
           <X />
         </Button>
       </div>
-      {error ? (
-        <p role="alert" className="mt-2 text-body-sm text-destructive">
-          {error}
-        </p>
-      ) : null}
       <Button size="sm" className="mt-2" disabled={pending} onClick={() => offer.run()}>
         <Trans>Add passkey</Trans>
       </Button>

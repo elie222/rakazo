@@ -172,7 +172,7 @@ export function MemoryProviderSettings({
   return (
     <>
       {(providers === undefined && providersQuery.isError) || configQuery.isError ? (
-        <div role="alert" className="text-body-sm text-destructive">
+        <Notice tone="error">
           {errorText(configQuery.error ?? providersQuery.error)}
           <Button
             variant="ghost"
@@ -184,7 +184,7 @@ export function MemoryProviderSettings({
           >
             {t`Retry`}
           </Button>
-        </div>
+        </Notice>
       ) : config === undefined || providers === undefined ? (
         <p className="text-body-sm text-muted-foreground">
           <Spinner aria-label={t`Loading memory settings…`} />
@@ -251,7 +251,7 @@ export function MemoryProviderSettings({
                 <div className="mt-5 flex gap-2">
                   {descriptor ? (
                     <Button
-                      variant="outline"
+                      variant="secondary"
                       type="button"
                       disabled={busy}
                       onClick={() => setEditingProvider(true)}
@@ -262,7 +262,7 @@ export function MemoryProviderSettings({
                   {/* A Space disconnects its own by going back to the account's. */}
                   {inSpace ? null : (
                     <Button
-                      variant="outline"
+                      variant="secondary"
                       type="button"
                       disabled={busy}
                       onClick={() => setConfirmingDisconnect(true)}
@@ -324,9 +324,9 @@ export function MemoryProviderSettings({
               />
             </div>
           ) : (
-            <p className="text-body-sm text-destructive">
+            <Notice tone="error">
               <Trans>The selected memory provider is not available in this build.</Trans>
-            </p>
+            </Notice>
           )}
         </section>
       )}

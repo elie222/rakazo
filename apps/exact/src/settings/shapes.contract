@@ -40,6 +40,7 @@ shape RuleChoice
 
 shape Approvals
   loaded: bool
+  spaceInherited: bool
   mode: string
   // Auto needs an approval model.
   autoAvailable: bool

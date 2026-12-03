@@ -23,6 +23,8 @@ vi.mock("@lingui/react/macro", () => ({
 vi.mock("@rakazo/ui-web", () => {
   const Plain = ({ children }: { children?: ReactNode }) => <>{children}</>;
   return {
+    FieldError: ({ children }: { children?: ReactNode }) =>
+      children ? <div role="alert">{children}</div> : null,
     Button: ({ variant: _variant, ...props }: ComponentProps<"button"> & { variant?: string }) => (
       <button {...props} />
     ),

@@ -2522,6 +2522,7 @@ describe("computer resource limits", () => {
     "RAKAZO_COMPUTER_MEMORY",
     "RAKAZO_COMPUTER_CPUS",
     "RAKAZO_COMPUTER_PIDS_LIMIT",
+    "RAKAZO_COMPUTER_SWAP",
   ] as const;
   const saved = new Map<string, string | undefined>();
 
@@ -2571,6 +2572,38 @@ describe("computer resource limits", () => {
     const { HostConfig } = containerCreateOptions(createInput);
     expect(HostConfig.Memory).toBe(1536 * 1024 ** 2);
     expect(HostConfig.MemorySwap).toBe(1536 * 1024 ** 2);
+  });
+
+  it("adds RAKAZO_COMPUTER_SWAP on top of memory", () => {
+    process.env.RAKAZO_COMPUTER_MEMORY = "4g";
+    process.env.RAKAZO_COMPUTER_SWAP = "4g";
+    const { HostConfig } = containerCreateOptions(createInput);
+    expect(HostConfig.Memory).toBe(4 * 1024 ** 3);
+    expect(HostConfig.MemorySwap).toBe(8 * 1024 ** 3);
+  });
+
+  it("reads a blank, 0 or none swap as no swap", () => {
+    for (const value of ["", "0", "none"]) {
+      process.env.RAKAZO_COMPUTER_SWAP = value;
+      const { HostConfig } = containerCreateOptions(createInput);
+      expect(HostConfig.MemorySwap).toBe(HostConfig.Memory);
+    }
+  });
+
+  it("lets swap go uncapped", () => {
+    process.env.RAKAZO_COMPUTER_SWAP = "unlimited";
+    expect(containerCreateOptions(createInput).HostConfig.MemorySwap).toBe(-1);
+  });
+
+  it("leaves swap alone when memory is unlimited", () => {
+    process.env.RAKAZO_COMPUTER_MEMORY = "unlimited";
+    process.env.RAKAZO_COMPUTER_SWAP = "4g";
+    expect(containerCreateOptions(createInput).HostConfig.MemorySwap).toBe(0);
+  });
+
+  it("rejects a malformed swap size", () => {
+    process.env.RAKAZO_COMPUTER_SWAP = "lots";
+    expect(() => containerCreateOptions(createInput)).toThrow(/RAKAZO_COMPUTER_SWAP/);
   });
 
   it("accepts fractional CPUs", () => {

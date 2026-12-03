@@ -1118,6 +1118,7 @@ model DeploymentSettings {
   id                              String   @id @default("default")
   /// Deprecated: retained for rolling-release compatibility; never authorizes app users.
   ownerUserId                     String?
+  firstAccountCreatedAt           DateTime?
   defaultModelProvider            String?
   defaultModelId                  String?
   deploymentModelProvider         String?
@@ -1207,6 +1208,7 @@ model UserModelCredential {
   roleChoices SpaceModelRoleChoice[]
   userPreferences UserModelPreference[]
   userRoleChoices UserModelRoleChoice[]
+  bots        Bot[]
 
   @@unique([id, userId])
   @@index([userId, provider, updatedAt])
@@ -1334,6 +1336,9 @@ model Bot {
   autoSpeak         Boolean           @default(false)
   modelProvider     String?
   modelId           String?
+  /// The connection the bot's model prefers, used when the member running it owns that connection.
+  modelCredentialId String?
+  modelCredential   UserModelCredential? @relation(fields: [modelCredentialId], references: [id], onDelete: SetNull)
   thinkingLevel     String?
   disabledBuiltinTools String[] @default([])
   webhookSecretId   String?
@@ -1372,6 +1377,7 @@ model Bot {
   @@index([sectionId])
   @@index([computerId])
   @@index([parentBotId])
+  @@index([modelCredentialId])
   @@map("bots")
   messagingInstallations MessagingInstallation[]
   messagingInstallSessions MessagingInstallSession[]

@@ -6,6 +6,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-03
+
+### Security
+
+- Calls to the API URL a person saves for their own computer provider connection now check the address of every connection and refuse redirects, so a saved URL can no longer be pointed at a private address after it passed the check.
+
+### Added
+
+- Quote several passages in one reply. Pick "Quote" on more than one message and each quote stacks above the message field with its own short comment.
+- Self-hosters can create the first account in a browser from a short-lived link printed on their server, with public registration closed. Set `RAKAZO_FIRST_ACCOUNT_SETUP=true`. See [first-account setup link](docs/self-host-accounts.md#first-account-setup-link).
+- Bots can show products as cards in the chat, with photo, rating, price and store. Chat apps get the same products as plain text.
+- When you connect the same provider more than once, the bot model picker lists each connection's models separately, and the bot runs on the connection you picked.
+- A bot answering in a Slack channel posts approval requests in the thread with a link where its owner approves or declines.
+- Copy and paste text to and from a remote desktop in the built-in viewer.
+- `WEB_PROVIDER` accepts a comma-separated list, and bots' web search and page reads move to the next provider when one fails. See [integrations](docs/self-host-integrations.md).
+- Bots can change part of a routine's instructions without resending the whole prompt.
+- Docker bot computers can use swap on top of their memory limit with `RAKAZO_COMPUTER_SWAP` (`0`, no swap, when unset). See [Docker computers](docs/self-host-docker-computers.md).
+
+### Changed
+
+- The Custom bot style and the avatar studio's Generate button put their request in the composer for you to edit and send, instead of sending it.
+- Scheduled routines keep earlier owner decisions in view, and a handoff that needs one more decision shows the finished part alongside the question.
+- Bots save a lasting rule you give them ("from now on", "always") to their instructions instead of their memory.
+- Bots save lasting facts you mention in passing, are told when a fact is already in memory, and condense a whole dated history when memory is nearly full.
+- Simplified and Traditional Chinese translations are more consistent and natural.
+- A bot that asks a teammate for help gets the result once, in the teammate's reply, and puts recurring work in a teammate's area on that teammate.
+- The desktop app uses less memory: it loads error reporting only when there is an error to send.
+- Settings screens share one set of headings, lists and switches, and a failed save shows a toast.
+
+### Fixed
+
+- Picking "Rakazo credits" during onboarding with no credits on the account opens the plan choice instead of reloading the same step.
+- A bot can start background helpers after you answer its greeting card.
+- A local-vm computer starts when its home directory is mode 0700.
+- A run whose originating conversation no longer authorizes the task says so instead of showing a generic error.
+
 ## [0.19.0] - 2026-12-03
 
 ### Security

@@ -82,6 +82,8 @@ vi.mock("@rakazo/ui-web", () => {
     DropdownMenuSub: Pass,
     DropdownMenuSubContent: Pass,
     SectionHeading: Pass,
+    cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
+    toast: { error: vi.fn() },
     DropdownMenuTrigger: ({
       children,
       disabled,

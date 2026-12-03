@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -123,6 +123,8 @@ describe("AppleContainerSandboxProvider", () => {
       "0",
       "--gid",
       "0",
+      "--workdir",
+      "/",
       "--interactive",
       name,
       "nft",
@@ -130,7 +132,119 @@ describe("AppleContainerSandboxProvider", () => {
       "-",
     ]);
     expect(apply!.stdin).toBe(localVmFirewall("192.168.70.1"));
-    expect(verify!.argv.slice(-4)).toEqual(["list", "table", "inet", "rakazo"]);
+    expect(verify!.argv).toEqual([
+      "exec",
+      "--uid",
+      "0",
+      "--gid",
+      "0",
+      "--workdir",
+      "/",
+      name,
+      "nft",
+      "list",
+      "table",
+      "inet",
+      "rakazo",
+    ]);
+  });
+
+  it("local-vm-lockdown-workdir-0700", async () => {
+    const fake = fakeCli({}, false, {}, { homeMode: "0700" });
+    const computer = await fake.provider.provision(
+      { botId: "bot-a", homePath: "/unused" },
+      context,
+    );
+    expect(computer).toMatchObject({ botId: "bot-a", kind: "local-vm", fresh: true });
+    const name = computer.providerRef!;
+    const [apply, verify] = firewallCalls(fake.calls());
+    expect(apply!.argv).toEqual([
+      "exec",
+      "--uid",
+      "0",
+      "--gid",
+      "0",
+      "--workdir",
+      "/",
+      "--interactive",
+      name,
+      "nft",
+      "-f",
+      "-",
+    ]);
+    expect(apply!.stdin).toBe(localVmFirewall("192.168.70.1"));
+    expect(verify!.argv).toEqual([
+      "exec",
+      "--uid",
+      "0",
+      "--gid",
+      "0",
+      "--workdir",
+      "/",
+      name,
+      "nft",
+      "list",
+      "table",
+      "inet",
+      "rakazo",
+    ]);
+    expect(fake.vms()[name]).toBeTruthy();
+
+    const denied = spawnSync(
+      fake.cli,
+      ["exec", "--uid", "0", "--gid", "0", "--workdir", "/home/rakazo", name, "nft", "-f", "-"],
+      { encoding: "utf8" },
+    );
+    expect(denied.status).toBe(13);
+    expect(denied.stderr).toContain("failed to change directory to '/home/rakazo'");
+    expect(denied.stderr).toContain('Code=13 "Permission denied"');
+
+    const inherited = spawnSync(
+      fake.cli,
+      ["exec", "--uid", "0", "--gid", "0", name, "nft", "list", "table", "inet", "rakazo"],
+      { encoding: "utf8" },
+    );
+    expect(inherited.status).toBe(13);
+    expect(inherited.stderr).toContain('Code=13 "Permission denied"');
+
+    const imageUser = spawnSync(
+      fake.cli,
+      ["exec", "--uid", "1000", "--workdir", "/home/rakazo", name, "true"],
+      { encoding: "utf8" },
+    );
+    expect(imageUser.status).not.toBe(13);
+    expect(imageUser.stderr ?? "").not.toContain("Permission denied");
+  });
+
+  it("locks down a VM when the image home is mode 0755", async () => {
+    const fake = fakeCli({}, false, {}, { homeMode: "0755" });
+    const computer = await fake.provider.provision(
+      { botId: "bot-a", homePath: "/unused" },
+      context,
+    );
+    expect(computer).toMatchObject({ kind: "local-vm", fresh: true });
+    const [apply, verify] = firewallCalls(fake.calls());
+    for (const argv of [apply!.argv, verify!.argv]) {
+      expect(argv.slice(argv.indexOf("--workdir"), argv.indexOf("--workdir") + 2)).toEqual([
+        "--workdir",
+        "/",
+      ]);
+    }
+    expect(apply!.stdin).toBe(localVmFirewall("192.168.70.1"));
+  });
+
+  it("removes the VM when a root exec cannot change directory", async () => {
+    const chdirDenied =
+      "Error: failed to change directory to '/home/rakazo' ... Code=13 \"Permission denied\"";
+    const fake = fakeCli({}, false, {}, { rootStartError: chdirDenied });
+    const provision = fake.provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
+    await expect(provision).rejects.toThrow(
+      /could not lock down its network: Error: failed to change directory to '\/home\/rakazo'/,
+    );
+    await expect(provision).rejects.not.toThrow(/needs a computer image with nft/);
+    const name = fake.calls().find((call) => call.argv[0] === "run")!.argv[3];
+    expect(fake.vms()).toEqual({});
+    expect(fake.calls().map((call) => call.argv.join(" "))).toContain(`network rm ${name}`);
   });
 
   it.each(["exit", "throw"])(
@@ -245,7 +359,7 @@ describe("AppleContainerSandboxProvider", () => {
       { type: "exit", code: 7 },
     ]);
     const exec = fake.calls().at(-1)!.argv;
-    expect(exec.slice(0, 7)).toEqual([
+    expect(exec.slice(0, 8)).toEqual([
       "exec",
       "--interactive",
       "--uid",
@@ -253,6 +367,7 @@ describe("AppleContainerSandboxProvider", () => {
       "--gid",
       "1000",
       "--workdir",
+      "/home/rakazo",
     ]);
     expect(exec.slice(exec.indexOf("rakazo-1"), exec.indexOf("rakazo-1") + 4)).toEqual([
       "rakazo-1",

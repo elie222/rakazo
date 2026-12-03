@@ -28,13 +28,15 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
   SectionHeading,
+  toast,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, EllipsisIcon, PlusIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
 
-import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
+import { Notice } from "../../components/Notice";
+import { SettingsCard, SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
 import { providerLabel } from "../../lib/integrations/messaging";
 import { useQueryUserId, useSpaceQueries } from "../../lib/query/query";
 import { SpaceRpcProvider, useSpaceRpc } from "../../lib/query/space-rpc";
@@ -160,7 +162,6 @@ export function MessagingSettingsPanel() {
     /** The row whose action issued the code, where it is shown. */
     row: string;
   } | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
   const queries = useSpaceQueries();
   const statusOptions = queries.messaging.status.queryOptions();
@@ -195,7 +196,6 @@ export function MessagingSettingsPanel() {
     spacesQuery,
     installationsQuery,
   ].some((query) => query.isError);
-  const shownError = error ?? (loadFailed ? t`Couldn't load messaging settings` : null);
 
   /** Reads everything again with requests sent after a change. */
   async function refresh() {
@@ -251,13 +251,12 @@ export function MessagingSettingsPanel() {
 
   async function act(action: () => Promise<unknown>) {
     linkGuard.invalidate();
-    setError(null);
     setLinkRequest(null);
     try {
       await action();
       await refresh();
     } catch {
-      setError(t`Couldn't update messaging settings`);
+      toast.error(t`Couldn't update messaging settings`);
     }
   }
 
@@ -319,14 +318,13 @@ export function MessagingSettingsPanel() {
   async function startLink(row: string, provider: string, botId: string) {
     const request = linkGuard.begin();
     if (!request) return;
-    setError(null);
     setLinkRequest(null);
     try {
       const issued = await rpc.messaging.link.start({ botId });
       if (!request.isCurrent()) return;
       setLinkRequest({ ...issued, botId, provider, row });
     } catch {
-      if (request.isCurrent()) setError(t`Couldn't update messaging settings`);
+      if (request.isCurrent()) toast.error(t`Couldn't update messaging settings`);
     } finally {
       request.finish();
     }
@@ -367,7 +365,7 @@ export function MessagingSettingsPanel() {
       return (
         <Button
           size="sm"
-          variant="outline"
+          variant="secondary"
           aria-label={ariaLabel}
           disabled={issuingLink || !only}
           onClick={() => only && void startLink(row, provider, only.id)}
@@ -380,7 +378,7 @@ export function MessagingSettingsPanel() {
       <DropdownMenu>
         <DropdownMenuTrigger
           disabled={issuingLink}
-          render={<Button size="sm" variant="outline" aria-label={ariaLabel} />}
+          render={<Button size="sm" variant="secondary" aria-label={ariaLabel} />}
         >
           {label}
         </DropdownMenuTrigger>
@@ -418,7 +416,14 @@ export function MessagingSettingsPanel() {
     return (
       <DropdownMenu>
         <DropdownMenuTrigger
-          render={<Button size="icon-sm" variant="outline" aria-label={optionsLabel(provider)} />}
+          render={
+            <Button
+              size="icon"
+              variant="ghost"
+              className="text-muted-foreground"
+              aria-label={optionsLabel(provider)}
+            />
+          }
         >
           <EllipsisIcon />
         </DropdownMenuTrigger>
@@ -513,7 +518,7 @@ export function MessagingSettingsPanel() {
 
   return (
     <div data-testid="messaging-settings" className="space-y-8">
-      {shownError ? <p className="text-body-sm text-destructive">{shownError}</p> : null}
+      {loadFailed ? <Notice tone="error">{t`Couldn't load messaging settings`}</Notice> : null}
 
       {hasRequests ? (
         <section>
@@ -598,7 +603,7 @@ export function MessagingSettingsPanel() {
               control={
                 <Button
                   size="sm"
-                  variant="outline"
+                  variant="secondary"
                   aria-label={connectLabel("slack")}
                   onClick={installSlack}
                 >
@@ -737,7 +742,7 @@ function ConversationSettings({
   const bot = bots?.find((candidate) => candidate.id === conversation.botId);
   if (!bot) return null;
   return (
-    <div className="mt-4 rounded-lg border border-border px-3 py-3">
+    <SettingsCard className="mt-4">
       <ExternalConversationSettings
         conversation={conversation}
         bot={bot}
@@ -749,6 +754,6 @@ function ConversationSettings({
           await onSaved();
         }}
       />
-    </div>
+    </SettingsCard>
   );
 }

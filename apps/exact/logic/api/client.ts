@@ -9,6 +9,8 @@ export const KEPT = {
   profile: "session.profile",
   space: "session.space",
   chats: "session.chats",
+  // The provider sign-in this app started, which only its own return may finish.
+  providerSignIn: "session.provider-sign-in",
 } as const;
 
 const DEFAULT_SERVER: string = import.meta.env.RAKAZO_API_URL ?? "http://127.0.0.1:3100";
@@ -151,16 +153,15 @@ export async function rpc<Path extends RpcPath>(
   return ((await response.json()) as { json: RpcOutput<Path> }).json;
 }
 
-/** A Better Auth route: raw JSON both ways, no envelope. */
-export async function auth<Body>(
+/** A raw HTTP route scoped to the signed-in account. */
+export async function accountRequest(
   store: Store,
-  route: string,
-  init: { method: "GET" | "POST"; body?: unknown },
+  path: string,
+  init: { method: "GET" | "POST" | "DELETE"; body?: unknown },
   options: RequestOptions = {},
-): Promise<{ body: Body; headers: Headers }> {
-  let response: Response;
+): Promise<Response> {
   try {
-    response = await fetch(`${options.base ?? serverBase(store)}/api/auth/${route}`, {
+    return await fetch(`${options.base ?? serverBase(store)}${path}`, {
       method: init.method,
       headers: requestHeaders(store, { ...options, space: null }),
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
@@ -170,6 +171,16 @@ export async function auth<Body>(
     rethrowBake(error);
     throw new ApiError("Can’t reach the server.", 0, "UNREACHABLE");
   }
+}
+
+/** A Better Auth route: raw JSON both ways, no envelope. */
+export async function auth<Body>(
+  store: Store,
+  route: string,
+  init: { method: "GET" | "POST"; body?: unknown },
+  options: RequestOptions = {},
+): Promise<{ body: Body; headers: Headers }> {
+  const response = await accountRequest(store, `/api/auth/${route}`, init, options);
   if (!response.ok) throw await failure(response);
   return { body: (await response.json()) as Body, headers: response.headers };
 }
