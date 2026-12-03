@@ -490,6 +490,35 @@ describePostgres("background video delivery (PostgreSQL)", () => {
     expect(await queuedMediaMicros(prisma, h.user.id)).toBe(0);
   });
 
+  it("counts only the image holds made before the one being checked", async () => {
+    const h = await setup();
+    const hold = (slot: number, createdAt: Date) =>
+      runAsSystem("test fixture", () =>
+        prisma.externalEffect.create({
+          data: {
+            spaceId: h.user.id,
+            runId: h.user.run.id,
+            kind: "media_generation_job",
+            idempotencyKey: `media:${h.user.run.id}:image:${slot}`,
+            status: "media_submitting",
+            createdAt,
+            request: {
+              tool: "generate_image",
+              prompt: "a lighthouse",
+              executionId: `image-${slot}`,
+              charge: { organizationId: h.user.id, micros: 40_000 },
+            },
+            result: { provider: h.media.id },
+          },
+        }),
+      );
+    const now = Date.now();
+    await hold(0, new Date(now - 2_000));
+    const middle = await hold(1, new Date(now - 1_000));
+    await hold(2, new Date(now));
+    expect(await queuedMediaMicros(prisma, h.user.id, middle)).toBe(80_000);
+  });
+
   it("still delivers when the turn that asked was stopped or closed", async () => {
     const h = await setup();
     const jobId = await h.submit("cancelled");

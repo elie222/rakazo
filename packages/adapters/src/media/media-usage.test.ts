@@ -72,7 +72,8 @@ describe("hosted media pricing", () => {
 
   it("lets a generation through once its own hold is what uses up the balance", async () => {
     const full = prisma({ billing: true, status: "active", chargedMicros: 1_000_000 });
-    expect(await priceMediaGeneration(full, provider, "space", "image", true)).toEqual({
+    const heldBy = { id: "job", createdAt: new Date() };
+    expect(await priceMediaGeneration(full, provider, "space", "image", heldBy)).toEqual({
       charge: { organizationId: "org", micros: 40_000 },
     });
   });

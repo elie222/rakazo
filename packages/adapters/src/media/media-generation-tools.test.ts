@@ -381,16 +381,29 @@ describe("bot media tools", () => {
     const { options, provider, externalEffect } = setup();
     const generate = vi.spyOn(provider, "generateImage");
     const charge = { organizationId: "org", micros: 40_000 };
-    const price = vi.fn(async (_kind: string, held?: boolean) =>
-      held ? { error: "No balance left." } : { charge },
+    const price = vi.fn(async (_kind: string, heldBy?: unknown) =>
+      heldBy ? { error: "No balance left." } : { charge },
     );
     expect(await generateMediaFromTool({ ...options, price })).toEqual({
       error: "No balance left.",
     });
-    expect(price).toHaveBeenLastCalledWith("image", true);
+    expect(price).toHaveBeenLastCalledWith("image", expect.objectContaining({ id: "local-job" }));
     expect(externalEffect.delete).toHaveBeenCalledWith({ where: { id: "local-job" } });
     expect(generate).not.toHaveBeenCalled();
   });
+  it("backs out an image whose second balance check fails", async () => {
+    const { options, provider, externalEffect } = setup();
+    const generate = vi.spyOn(provider, "generateImage");
+    const charge = { organizationId: "org", micros: 40_000 };
+    const price = vi.fn(async (_kind: string, heldBy?: unknown) => {
+      if (heldBy) throw new Error("database unavailable");
+      return { charge };
+    });
+    expect(await generateMediaFromTool({ ...options, price })).toHaveProperty("error");
+    expect(externalEffect.delete).toHaveBeenCalledWith({ where: { id: "local-job" } });
+    expect(generate).not.toHaveBeenCalled();
+  });
+
   it("releases a failed image's hold on the balance", async () => {
     const { options, provider, externalEffect } = setup();
     vi.spyOn(provider, "generateImage").mockRejectedValue(new Error("refused"));

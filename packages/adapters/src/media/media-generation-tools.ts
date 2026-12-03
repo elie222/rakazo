@@ -11,6 +11,7 @@ import type { ExternalEffect, Prisma, PrismaClient } from "@rakazo/db";
 import { isUniqueViolation, readJsonColumn } from "@rakazo/db";
 import { z } from "zod";
 import { mediaPromptSchema, validateGeneratedMedia } from "./media-generation-provider.js";
+import type { HeldImage } from "./media-queued.js";
 import type { MediaSourceRecord } from "./media-sources.js";
 import type { OwnKeyMediaSpend } from "./media-spend.js";
 import type { MediaCharge } from "./media-usage.js";
@@ -86,7 +87,7 @@ export async function generateMediaFromTool(options: {
   /** Prices a new submission, or refuses it; without one nothing is charged. */
   price?: (
     kind: "image" | "video",
-    held?: boolean,
+    heldBy?: HeldImage,
   ) => Promise<{ charge: MediaCharge | null } | { error: string }>;
 }) {
   const { provider, prisma, context, run, args } = options;
@@ -194,9 +195,14 @@ export async function generateMediaFromTool(options: {
         if (!reservation)
           return { error: `Media generation limit reached (${limit} submissions per run).` };
         if (!video && priced.charge && options.price) {
-          const confirmed = await options.price("image", true);
+          const held = reservation;
+          const release = () => prisma.externalEffect.delete({ where: { id: held.id } });
+          const confirmed = await options.price("image", held).catch(async (error: unknown) => {
+            await release();
+            throw error;
+          });
           if ("error" in confirmed) {
-            await prisma.externalEffect.delete({ where: { id: reservation.id } });
+            await release();
             return { error: confirmed.error };
           }
         }

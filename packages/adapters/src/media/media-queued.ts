@@ -6,6 +6,9 @@ import { MEDIA_POLL_DEADLINE_MS } from "./media-video-poll.js";
 /** An image still being made in its turn holds its price this long, so a crashed turn frees it. */
 const IMAGE_HOLD_MS = 10 * 60_000;
 
+/** An image hold being checked: only holds made before it count, so the first images that fit go ahead. */
+export type HeldImage = { id: string; createdAt: Date };
+
 /**
  * What the organization's generations still in flight will charge once they complete, so they
  * hold their price from submission and images made at once cannot overspend the balance. One
@@ -16,6 +19,7 @@ const IMAGE_HOLD_MS = 10 * 60_000;
 export async function queuedMediaMicros(
   prisma: Pick<PrismaClient, "externalEffect" | "mediaCharge">,
   organizationId: string,
+  heldBy?: HeldImage,
 ): Promise<number> {
   const jobs = await prisma.externalEffect.findMany({
     where: {
@@ -30,7 +34,17 @@ export async function queuedMediaMicros(
         {
           request: { path: ["tool"], equals: "generate_image" },
           status: "media_submitting",
-          createdAt: { gte: new Date(Date.now() - IMAGE_HOLD_MS) },
+          AND: [
+            { createdAt: { gte: new Date(Date.now() - IMAGE_HOLD_MS) } },
+            heldBy
+              ? {
+                  OR: [
+                    { createdAt: { lt: heldBy.createdAt } },
+                    { createdAt: heldBy.createdAt, id: { lte: heldBy.id } },
+                  ],
+                }
+              : {},
+          ],
         },
       ],
     },

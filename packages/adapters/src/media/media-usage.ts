@@ -2,6 +2,7 @@ import type { MediaGenerationProvider } from "@rakazo/adapter-kit";
 import { MEDIA_ALLOWANCE_CENTS } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { mediaAllowancePlan, mediaChargedMicros } from "@rakazo/db";
+import type { HeldImage } from "./media-queued.js";
 import { queuedMediaMicros } from "./media-queued.js";
 import type { MediaSourceDeps, ResolvedMediaSource } from "./media-sources.js";
 import { resolveRunMediaSources } from "./media-sources.js";
@@ -19,27 +20,32 @@ type MediaPrisma = Pick<
  * The organization's media balance this period in micros, with videos still running counted at
  * their price, or null where billing is off and nothing is metered.
  */
-export async function mediaBalance(prisma: MediaPrisma, organizationId: string) {
+export async function mediaBalance(
+  prisma: MediaPrisma,
+  organizationId: string,
+  heldBy?: HeldImage,
+) {
   const plan = await mediaAllowancePlan(prisma, organizationId);
   if (!plan) return null;
   const [charged, queued] = await Promise.all([
     mediaChargedMicros(prisma, organizationId, plan.since),
-    queuedMediaMicros(prisma, organizationId),
+    queuedMediaMicros(prisma, organizationId, heldBy),
   ]);
   return { limitMicros: plan.limitMicros, usedMicros: charged + queued, trial: plan.trial };
 }
 
 /**
  * What a new hosted generation will charge the Space's organization, or why it cannot be
- * submitted. Nothing is charged where billing is off or the provider costs nothing. `held` checks
- * again once its own price already holds the balance, so images started together cannot overspend.
+ * submitted. Nothing is charged where billing is off or the provider costs nothing. `heldBy`
+ * checks again once the image's own price holds the balance, so images started together cannot
+ * overspend.
  */
 export async function priceMediaGeneration(
   prisma: MediaPrisma & Pick<PrismaClient, "space">,
   provider: MediaGenerationProvider,
   spaceId: string,
   kind: "image" | "video",
-  held = false,
+  heldBy?: HeldImage,
 ): Promise<{ charge: MediaCharge | null } | { error: string }> {
   const micros = kind === "video" ? provider.prices.videoMicros : provider.prices.imageMicros;
   if (micros <= 0) return { charge: null };
@@ -48,11 +54,11 @@ export async function priceMediaGeneration(
     select: { organizationId: true },
   });
   if (!space) return { error: MEDIA_REFUSALS.unavailable };
-  const balance = await mediaBalance(prisma, space.organizationId);
+  const balance = await mediaBalance(prisma, space.organizationId, heldBy);
   if (!balance) return { charge: null };
   if (balance.trial) return { error: MEDIA_REFUSALS.trial };
   if (!balance.limitMicros) return { error: MEDIA_REFUSALS.noPlan };
-  if (balance.limitMicros - balance.usedMicros < (held ? 0 : micros))
+  if (balance.limitMicros - balance.usedMicros < (heldBy ? 0 : micros))
     return { error: MEDIA_REFUSALS.balance(kind) };
   return { charge: { organizationId: space.organizationId, micros } };
 }
@@ -68,8 +74,8 @@ export function hostedMediaPrice(
   spaceId: string,
 ) {
   if (source.record.kind !== "hosted") return undefined;
-  return (kind: "image" | "video", held?: boolean) =>
-    priceMediaGeneration(prisma, source.provider, spaceId, kind, held);
+  return (kind: "image" | "video", heldBy?: HeldImage) =>
+    priceMediaGeneration(prisma, source.provider, spaceId, kind, heldBy);
 }
 
 /** Which media the provider offers at a price one monthly balance can pay at least once. */
