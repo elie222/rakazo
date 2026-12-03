@@ -15,6 +15,8 @@ import { hasUnsentSends } from "../thread/send/thread-feedback";
 const server = vi.hoisted(() => ({
   base: "https://one.example.test",
   custom: false,
+  mode: undefined as string | undefined,
+  headers: {} as Record<string, string>,
   options: {} as Record<string, unknown>,
 }));
 const api = vi.hoisted(() => ({
@@ -35,6 +37,7 @@ vi.mock("expo-router", () => ({
       return null;
     },
   },
+  useLocalSearchParams: () => ({ mode: server.mode }),
   useRouter: () => ({ back: vi.fn(), canGoBack: () => false, replace: vi.fn() }),
 }));
 vi.mock("react-native", () => {
@@ -124,7 +127,11 @@ vi.mock("../../components/native/sheet-header", () => ({
   }),
 }));
 vi.mock("../api/api", () => ({ currentApiBase: () => server.base }));
-vi.mock("../api/api-server", () => ({ resetApiBase: api.reset, saveApiBase: api.save }));
+vi.mock("../api/api-server", () => ({
+  forgetSavedServer: saved.remove,
+  resetApiBase: api.reset,
+  saveApiBase: api.save,
+}));
 vi.mock("../api/endpoint", async () => {
   const endpoint = await vi.importActual<typeof Endpoint>("../api/endpoint");
   return {
@@ -139,11 +146,8 @@ vi.mock("../native/native", () => ({
   useMobileTokens: () => ({}),
   useResolvedAppearance: () => "light",
 }));
-vi.mock("../api/saved-servers", () => ({
-  removeSavedServer: saved.remove,
-  savedServers: () => saved.list,
-}));
-vi.mock("../api/server-headers", () => ({ serverHeaders: () => ({}) }));
+vi.mock("../api/saved-servers", () => ({ savedServers: () => saved.list }));
+vi.mock("../api/server-headers", () => ({ serverHeaders: () => server.headers }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../api/user-error", () => ({ errorText: (_: unknown, fallback: string) => fallback }));
 vi.mock("../thread/send/unsent-sends", () => ({ unsentSendsRestored: vi.fn(async () => true) }));
@@ -158,6 +162,8 @@ let container: HTMLDivElement | undefined;
 beforeEach(() => {
   vi.clearAllMocks();
   server.custom = false;
+  server.mode = undefined;
+  server.headers = {};
   saved.list = [];
   saved.remove.mockResolvedValue(true);
   api.probe.mockImplementation(async (draft: string) => ({ ok: true, url: draft }));
@@ -206,6 +212,16 @@ async function pressButton(label: string) {
 function alertButtons(index = 0) {
   return vi.mocked(Alert.alert).mock.calls[index]![2]!;
 }
+
+it("does not send the current server's headers when adding another server", async () => {
+  server.mode = "add";
+  server.headers = { authorization: "fake-current-server-credential" };
+  await renderServer();
+  expect(container?.querySelector("input")?.value).toBe("");
+  await editAddress("https://another.example.test");
+  await pressSave();
+  expect(api.probe).toHaveBeenCalledWith("https://another.example.test", expect.any(Function), {});
+});
 
 it("keeps the address read-only during a pending probe and accepts edits after it fails", async () => {
   const checked = deferred<{ ok: false; error: string }>();

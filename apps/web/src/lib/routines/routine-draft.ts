@@ -6,7 +6,12 @@ import {
   RoutineWatchSchema,
 } from "@rakazo/contracts";
 import type { RoutineDraft } from "@rakazo/core";
-import { draftFromRoutine, emptyRoutineDraft, isOneShotRoutineCrons } from "@rakazo/core";
+import {
+  draftFromRoutine,
+  emptyRoutineDraft,
+  isOneShotRoutineCrons,
+  routineEventTriggered,
+} from "@rakazo/core";
 import { modelOptionKey } from "../models/model-catalog";
 
 /** Core's `ROUTINE_DEFAULT_NAME` and `ROUTINE_DEFAULT_PROMPT`, translated. */
@@ -47,9 +52,7 @@ export type RoutineDraftState = RoutineDraft & {
 
 /** Whether outside events start it (webhook, Git, chat app or email), so it can't use the computer. */
 export function routineDraftEventTriggered(draft: RoutineDraftState): boolean {
-  return Boolean(
-    draft.webhookEnabled || draft.githubEnabled || draft.messageProvider || draft.emailSenders,
-  );
+  return routineEventTriggered(draft);
 }
 
 /** The change trigger as the editor holds it: free text until saved. */

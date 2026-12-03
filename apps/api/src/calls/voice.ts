@@ -393,6 +393,7 @@ export async function resolveVoiceTarget(
 ) {
   let botVoiceId: string | null = null;
   if (input.botId) {
+    if (input.botId.includes("\u0000")) throw new IsolationError();
     const bot = await deps.prisma.bot.findFirst({
       where: { id: input.botId, spaceId: actor.spaceId },
       select: { voiceId: true },

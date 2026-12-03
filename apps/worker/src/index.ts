@@ -218,6 +218,7 @@ async function main() {
     webOrigin: env.webOrigin,
   });
   const { executor, jobHandlers, messagingDelivery, teamChat } = createRunRuntime(env, connectors, {
+    analytics,
     pageRevisionRuntime: new PiAgentRuntime(),
     mediaGeneration,
     meetingWork: meetingProvider && meetings.work.bind(meetings),
@@ -379,7 +380,21 @@ async function main() {
   }
   if (stopping) return;
   reconciler.start();
-  stopHealth = startWorkerHealth(reconciler.lastCompletedAt);
+  // Docker restarts an exited worker but not an unhealthy one. A runner that stays down while the
+  // database answers gets a fresh process; during an outage the runner relaunches by itself, and
+  // a restarted worker would only fail its startup against the same database.
+  stopHealth = startWorkerHealth(
+    {
+      reconciled: reconciler.lastCompletedAt,
+      jobsDownSince: () => jobHost.jobsDownSince?.(),
+    },
+    (downMs) => {
+      if (databaseOutage.unavailable || stopping) return;
+      logger.error("job runner stayed down; exiting", undefined, { "jobs.down_ms": downMs });
+      process.exitCode = 1;
+      void stopNow().finally(() => process.exit(1));
+    },
+  );
 
   logger.info("worker ready", { degraded: secrets.describe().capabilities.degraded ?? false });
 }

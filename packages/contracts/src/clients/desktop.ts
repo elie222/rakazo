@@ -304,6 +304,8 @@ export type DesktopSetupLink = "docker-download";
 export interface RakazoSetup {
   /** Used only to reserve space for native window controls in the local setup UI. */
   platform: string;
+  /** False where the app cannot run its own server, so setup offers only a remote one. */
+  thisComputer: boolean;
   /** The page's language and its translations, keyed by the English text; empty for English. */
   locale: { lang: string; dir: "ltr" | "rtl"; messages: Readonly<Record<string, string>> };
   state: () => Promise<DesktopSetupState>;

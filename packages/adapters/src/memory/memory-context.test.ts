@@ -1,7 +1,7 @@
 import type { AdapterContext, MemorySnapshot, MemoryStore } from "@rakazo/adapter-kit";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadAgentMemoryContext } from "./memory-context.js";
-import { AGENT_MEMORY_MAX_BYTES, buildAgentMemoryPrompt } from "./memory-context.prompt.js";
+import { agentMemoryMaxBytes, buildAgentMemoryPrompt } from "./memory-context.prompt.js";
 
 const context: AdapterContext = {
   operationId: "run-1",
@@ -449,8 +449,20 @@ describe("memory prompt budget", () => {
     });
   });
 
-  it("keeps the shared prompt budget unchanged for callers that pass none", () => {
-    expect(AGENT_MEMORY_MAX_BYTES).toBe(32 * 1024);
+  describe("prompt budget", () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("is 32 KB for callers that pass none", () => {
+      vi.stubEnv("RAKAZO_BOT_MEMORY_MAX_KB", undefined);
+      expect(agentMemoryMaxBytes()).toBe(32 * 1024);
+      expect(buildAgentMemoryPrompt([]).plan.limitBytes).toBe(32 * 1024);
+    });
+
+    it("grows to four times a raised bot memory limit", () => {
+      vi.stubEnv("RAKAZO_BOT_MEMORY_MAX_KB", "32");
+      expect(agentMemoryMaxBytes()).toBe(128 * 1024);
+      expect(buildAgentMemoryPrompt([]).plan.limitBytes).toBe(128 * 1024);
+    });
   });
 });
 

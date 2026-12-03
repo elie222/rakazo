@@ -1,10 +1,12 @@
 import { ORPCError } from "@orpc/server";
+import type { McpServerHealthUpdate } from "@rakazo/adapters";
 import {
   lockMcpOAuthMaterial,
   McpOAuthClientRequiredError,
   persistPreparedSecret,
   recordMcpServerHealth,
   wakeRun,
+  writeMcpServerHealth,
 } from "@rakazo/adapters";
 import type { Actor, McpOAuthClientKind } from "@rakazo/contracts";
 import { MCP_OAUTH_REDIRECT_MISMATCH, McpServerConfigInput } from "@rakazo/contracts";
@@ -16,6 +18,7 @@ import {
   availableInSpace,
   IsolationError,
   isUniqueViolation,
+  lockManagedOrganization,
   lockOwner,
   managedOrganizationId,
   OrganizationAdminRequiredError,
@@ -26,6 +29,7 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
+  checkMcpSignInCard,
   queueMcpConnectedRun,
   resolveMcpApprovalCards,
   revertConnectedMcpApprovals,
@@ -63,7 +67,7 @@ export function mcpRoutes(ctx: RouterContext) {
   /** Gives the bot the server, closing any card that asked for it. */
   async function approveMcpAssignment(
     actor: Actor,
-    input: { botId: string; serverId: string; threadId?: string },
+    input: { botId: string; serverId: string; threadId?: string; messageId?: string },
   ) {
     const row = await resolveMcpApprovalCards(
       onboardingDeps,
@@ -73,6 +77,7 @@ export function mcpRoutes(ctx: RouterContext) {
         serverId: input.serverId,
         status: "connected",
         threadId: input.threadId,
+        messageId: input.messageId,
       },
       async (tx, decision) => {
         if (!decision.assign) throw new IsolationError();
@@ -87,18 +92,22 @@ export function mcpRoutes(ctx: RouterContext) {
           }),
         ]);
         if (!bot || !server) throw new IsolationError();
-        const assignment = await tx.botMcpServer.upsert({
-          where: { botId_serverId: { botId: bot.id, serverId: server.id } },
-          create: {
-            spaceId: actor.spaceId,
-            userId: actor.userId,
-            botId: bot.id,
-            serverId: server.id,
-            allowAllTools: true,
-            allowedTools: [],
-          },
-          update: {},
-        });
+        const owner = { botId: bot.id, serverId: server.id, userId: actor.userId };
+        const assignment = await tx.botMcpServer
+          .upsert({
+            where: { botId_serverId_userId: owner },
+            create: { ...owner, spaceId: actor.spaceId },
+            update: {},
+          })
+          .catch((error: unknown) => {
+            // compat-shim(after v0.18.0): an install upgraded straight from v0.16.0 keeps the
+            // bot-wide unique index until its deferred drop applies on the next deploy.
+            if (!isUniqueViolation(error)) throw error;
+            throw new ClientError(
+              "CONFLICT",
+              "This assignment could not be saved. Try again later.",
+            );
+          });
         const runId =
           input.threadId && decision.resolved
             ? await queueMcpConnectedRun(tx, actor, {
@@ -603,30 +612,59 @@ export function mcpRoutes(ctx: RouterContext) {
           updateMcpServer(context.actor, input, input.access),
         ),
         test: authed.mcp.servers.test.handler(async ({ context, input }) => {
-          const scope = { id: input.id, ...personalOrOrganizationItemIn(context.actor) };
-          const server = await deps.prisma.mcpServer.findFirst({ where: scope });
+          const { actor } = context;
+          const scopeFor = (organizationId: string | null) => ({
+            id: input.id,
+            ...personalOrManagedOrganizationItemIn(actor, organizationId),
+          });
+          const server = await deps.prisma.mcpServer.findFirst({
+            where: scopeFor(await managedOrganizationId(deps.prisma, actor)),
+          });
           if (!server) throw new IsolationError();
-          const oauth = await mcpOAuth.summaryFor(server, context.actor);
+          const oauth = await mcpOAuth.summaryFor(server, actor);
+          let healthUpdate: McpServerHealthUpdate;
           if (!deps.mcp) {
-            await recordMcpServerHealth(
-              deps.prisma,
-              server.id,
-              { status: "error", message: "This server cannot be checked from here." },
-              server.revision,
-            );
-          } else if (await mcpAwaitsOAuth(server, context.actor, oauth)) {
-            await recordMcpServerHealth(
-              deps.prisma,
-              server.id,
-              { status: "unknown", message: MCP_OAUTH_PENDING_MESSAGE },
-              server.revision,
-            );
+            healthUpdate = {
+              status: "error",
+              message: "This server cannot be checked from here.",
+            };
+          } else if (await mcpAwaitsOAuth(server, actor, oauth)) {
+            healthUpdate = { status: "unknown", message: MCP_OAUTH_PENDING_MESSAGE };
           } else {
-            await probeMcpServer(server, context.actor);
+            healthUpdate = await probeMcpServer(server, actor, { recordHealth: false });
           }
-          const fresh = await deps.prisma.mcpServer.findFirst({ where: scope });
-          if (!fresh) throw new IsolationError();
-          return mcpServerDto(fresh, oauth, await mcpViewer(deps.prisma, context.actor));
+          const observedAt = new Date();
+          // Management access may have changed during the probe. Hold it through the write.
+          const finish = (update?: McpServerHealthUpdate) =>
+            deps.prisma.$transaction(async (tx) => {
+              const organizationId = server.organizationId
+                ? await lockManagedOrganization(tx, actor)
+                : null;
+              const scope = scopeFor(organizationId);
+              if (update) {
+                await writeMcpServerHealth(
+                  tx,
+                  { ...scope, revision: server.revision },
+                  update,
+                  observedAt,
+                );
+              }
+              const row = await tx.mcpServer.findFirst({ where: scope });
+              if (!row) throw new IsolationError();
+              return mcpServerDto(row, oauth, {
+                spaceId: actor.spaceId,
+                managedOrganizationId: organizationId,
+              });
+            });
+          try {
+            return await finish(healthUpdate);
+          } catch (error) {
+            if (error instanceof IsolationError) throw error;
+            getLogger().error("mcp server health write failed", error, {
+              "mcp.server.id": server.id,
+            });
+            return finish();
+          }
         }),
         agents: authed.mcp.servers.agents.handler(async ({ context, input }) => {
           const owner = { spaceId: context.actor.spaceId, userId: context.actor.userId };
@@ -726,6 +764,7 @@ export function mcpRoutes(ctx: RouterContext) {
             serverId: input.serverId,
             status: "dismissed",
             threadId: input.threadId,
+            messageId: input.messageId,
           });
           return { ok: true as const };
         }),
@@ -804,9 +843,14 @@ export function mcpRoutes(ctx: RouterContext) {
         }),
       },
       oauth: {
-        begin: authed.mcp.oauth.begin.handler(({ context, input }) =>
-          beginMcpOAuth(context.actor, input),
-        ),
+        begin: authed.mcp.oauth.begin.handler(async ({ context, input: { card, ...input } }) => {
+          if (card)
+            await checkMcpSignInCard(onboardingDeps, context.actor, {
+              ...card,
+              serverId: input.serverId,
+            });
+          return beginMcpOAuth(context.actor, input);
+        }),
         complete: authed.mcp.oauth.complete.handler(async ({ context, input }) => {
           const { serverId, revision, botId } = await mcpOAuth.complete({
             ...input,

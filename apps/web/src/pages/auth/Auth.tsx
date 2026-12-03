@@ -7,18 +7,11 @@ import {
   signupRequiresEmailVerification,
   suggestEmailCorrection,
 } from "@rakazo/core";
-import {
-  Button,
-  Input,
-  InputOTP,
-  InputOTPGroup,
-  InputOTPSlot,
-  Label,
-  LogoAvatar,
-} from "@rakazo/ui-web";
+import { Button, Input, Label, LogoAvatar } from "@rakazo/ui-web";
 import { ChevronLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { EMAIL_CODE_LENGTH, EmailCodeInput } from "../../components/account/EmailCodeInput";
 import { PasskeySignIn, usePasskeySignIn } from "../../components/account/PasskeySignIn";
 import { SocialSignInButtons } from "../../components/account/SocialSignInButtons";
 import { WindowChrome } from "../../components/WindowChrome";
@@ -28,14 +21,13 @@ import { fetchAuthCapabilities } from "../../lib/auth/auth-capabilities";
 import { newAccountDestination, signInNext } from "../../lib/auth/sign-in-next";
 import { holdSsoAutoStart, ssoAutoStartAllowed } from "../../lib/auth/sso-auto-start";
 import { runSsoFlow } from "../../lib/auth/sso-flow";
-import { desktopBridge } from "../../lib/platform/desktop";
+import { desktopBridge, windowChromeKind } from "../../lib/platform/desktop";
 import { clearSpaceSelection } from "../../lib/query/rpc";
 import { authErrorText, credentialIssueText } from "../../lib/query/user-error";
 
 type AuthMode = "in" | "up" | "forgot";
 
 const fieldClass = "mt-2";
-const CODE_LENGTH = 6;
 export const submitClass = "mt-3 w-full";
 
 export function AuthPage({
@@ -153,7 +145,7 @@ export function AuthPage({
     if (!reset?.passwordAuth) return;
     if (codeStep) {
       // An unfinished code would spend one of the code's three attempts.
-      if (code.length === CODE_LENGTH) await verifyCode(code);
+      if (code.length === EMAIL_CODE_LENGTH) await verifyCode(code);
       return;
     }
     const issue = credentialIssue({
@@ -433,29 +425,11 @@ export function AuthPage({
                 </div>
               ) : null}
               {codeStep ? (
-                <div className="flex w-full justify-center">
-                  <InputOTP
-                    aria-label={t({ message: "Code", context: "email sign-in" })}
-                    maxLength={CODE_LENGTH}
-                    pattern={"^\\d+$"}
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    autoFocus
-                    value={code}
-                    onChange={setCode}
-                    onComplete={(value: string) => void verifyCode(value)}
-                  >
-                    <InputOTPGroup>
-                      {[0, 1, 2, 3, 4, 5].map((index) => (
-                        <InputOTPSlot
-                          key={index}
-                          index={index}
-                          className="size-12 text-heading3 first:rounded-l-xl last:rounded-r-xl"
-                        />
-                      ))}
-                    </InputOTPGroup>
-                  </InputOTP>
-                </div>
+                <EmailCodeInput
+                  value={code}
+                  onChange={setCode}
+                  onComplete={(value) => void verifyCode(value)}
+                />
               ) : (
                 <div className="w-full">
                   <Label htmlFor="email" className="text-muted-foreground">
@@ -533,7 +507,7 @@ export function AuthPage({
               <Button
                 type="submit"
                 size="xl"
-                disabled={pending || (codeStep && code.length < CODE_LENGTH)}
+                disabled={pending || (codeStep && code.length < EMAIL_CODE_LENGTH)}
                 className={submitClass}
               >
                 {pending ? (
@@ -718,15 +692,19 @@ export function AuthFrame({
   onSubmit: (event: React.FormEvent) => void;
   children: React.ReactNode;
 }) {
-  const server = desktopBridge()?.server;
+  const desktop = desktopBridge();
+  const server = desktop?.server;
+  const hasWindowChrome = windowChromeKind(desktop) !== "none";
   return (
     <div
       className="flex min-h-full flex-col bg-background text-foreground"
       data-rakazo-surface="auth"
     >
-      <div className="app-drag flex items-center gap-2 px-5 py-[18px]">
-        <WindowChrome />
-      </div>
+      {hasWindowChrome ? (
+        <div className="app-drag flex items-center gap-2 px-5 py-[18px]">
+          <WindowChrome />
+        </div>
+      ) : null}
       <div className="flex flex-1 items-center justify-center px-6 pb-16">
         <form
           onSubmit={onSubmit}

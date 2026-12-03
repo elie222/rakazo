@@ -1,7 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import type { TransactionalEmail } from "@rakazo/adapter-kit";
-import { parsePluginSource, previewPluginInstall } from "@rakazo/adapters";
+import {
+  fetchAnonymousGitHubRepo,
+  parsePluginSource,
+  pluginDisplayName,
+  previewPluginInstall,
+} from "@rakazo/adapters";
 import {
   emailLocale,
   integrationClaimConfirmEmail,
@@ -21,11 +26,14 @@ import {
   INTEGRATION_CLAIMS_PATH,
   IntegrationClaimInputSchema,
   integrationPageUrl,
+  PLUGIN_SUBMISSION_PREVIEW_PATH,
   PLUGIN_SUBMISSIONS_PATH,
   PluginSubmissionInputSchema,
+  PluginSubmissionPreviewInputSchema,
+  PluginSubmissionPreviewSchema,
 } from "@rakazo/contracts";
-import { ClientError, pluginCategory } from "@rakazo/core";
-import type { PluginSubmission as PluginSubmissionRow, PrismaClient } from "@rakazo/db";
+import { ClientError, deadlineSignal, pluginCategory } from "@rakazo/core";
+import type { PluginSubmission as PluginSubmissionRow, Prisma, PrismaClient } from "@rakazo/db";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { readBoundedBody } from "../http/http-body.js";
@@ -37,6 +45,7 @@ import { rethrowUnlessPluginSourceFailed } from "./plugin-installs.js";
 const PLUGIN_REGISTRY = "Rakazo";
 const MAX_BODY_BYTES = 32 * 1024;
 const HOUR_MS = 60 * 60_000;
+const EMAIL_WINDOW_MS = 24 * HOUR_MS;
 const SUBMISSIONS_PER_IP_PER_HOUR = 10;
 // Anyone can type any address, so one inbox gets at most a few confirmations a day.
 const CONFIRMATIONS_PER_EMAIL_PER_DAY = 3;
@@ -45,6 +54,14 @@ const CONFIRMATIONS_PER_EMAIL_PER_DAY = 3;
 // mail is skipped, which keeps a flood from burying the operator's inbox.
 const ADMIN_NOTICES_PER_EMAIL_PER_DAY = 20;
 const CLAIM_LINK_MS = 24 * HOUR_MS;
+// Previews spend the server's anonymous GitHub quota (60 calls an hour, a few per preview), so
+// they share a cap that leaves room for installs on deployments without a GitHub token.
+const PREVIEWS_PER_HOUR = 15;
+
+/** These endpoints accept public requests and read no cookies. */
+export function isPublicPluginSubmissionPath(path: string): boolean {
+  return path === PLUGIN_SUBMISSIONS_PATH || path === PLUGIN_SUBMISSION_PREVIEW_PATH;
+}
 
 type EmailDeps = Pick<RouterDeps, "email" | "onEmailError">;
 type SourceRef = ReturnType<typeof parsePluginSource>;
@@ -65,16 +82,39 @@ function browseUrl(source: string): string {
     : ref.gitUrl;
 }
 
+function parseSubmissionSource(source: string): SourceRef {
+  const ref = parsePluginSource(source);
+  if (new URL(ref.gitUrl).hostname !== "github.com") {
+    throw new ClientError("BAD_REQUEST", "Use a public GitHub repository");
+  }
+  return ref;
+}
+
 /** A claimant who reads mail at the website's domain speaks for the app. */
 function emailMatchesWebsite(email: string, website: string): boolean {
   const domain = email.slice(email.lastIndexOf("@") + 1).toLowerCase();
-  const host = new URL(website).hostname.toLowerCase().replace(/^www\./, "");
+  const host = websiteHost(website);
   return domain === host || domain.endsWith(`.${host}`) || host.endsWith(`.${domain}`);
+}
+
+function websiteHost(website: string): string {
+  return new URL(website).hostname.toLowerCase().replace(/^www\./, "");
 }
 
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
-function pluginSubmissionDto(row: PluginSubmissionRow): PluginSubmission {
+const submissionRelations = {
+  integrationClaim: { select: { claim: true, status: true } },
+  relatedPlugins: { select: { source: true }, distinct: ["source"] },
+} satisfies Prisma.PluginSubmissionInclude;
+
+type SubmissionRelations = Prisma.PluginSubmissionGetPayload<{
+  include: typeof submissionRelations;
+}>;
+
+function pluginSubmissionDto(
+  row: PluginSubmissionRow & Partial<SubmissionRelations>,
+): PluginSubmission {
   return {
     id: row.id,
     email: row.email,
@@ -82,6 +122,17 @@ function pluginSubmissionDto(row: PluginSubmissionRow): PluginSubmission {
     website: row.website,
     logo: row.logo,
     claim: row.claim,
+    relatedClaim: row.integrationClaim?.claim
+      ? {
+          slug: row.integrationClaim.claim,
+          status: row.integrationClaim.status as NonNullable<
+            PluginSubmission["relatedClaim"]
+          >["status"],
+        }
+      : null,
+    relatedPlugins: row.relatedPlugins?.flatMap(({ source }) =>
+      source ? [browseUrl(source)] : [],
+    ),
     source: row.source ? browseUrl(row.source) : null,
     description: row.description,
     testing: row.testing,
@@ -117,19 +168,112 @@ function submissionData(body: unknown) {
   }
   const parsed = PluginSubmissionInputSchema.safeParse(body);
   if (!parsed.success) return { issues: issuesOf(parsed.error) };
-  const { tested: _tested, ...input } = parsed.data;
+  const { tested: _tested, claimPage, claimPageName, ...input } = parsed.data;
+  let requestedClaim: { claim: string; name: string; website: string } | undefined;
+  if (claimPage) {
+    if (!input.website) {
+      return { issues: [{ field: "website", message: "Enter your website to claim the page" }] };
+    }
+    if (!emailMatchesWebsite(input.email, input.website)) {
+      return { issues: [{ field: "email", message: "Use an email at your website's domain" }] };
+    }
+    requestedClaim = {
+      claim: claimPage,
+      name: claimPageName ?? input.name,
+      website: input.website,
+    };
+  }
   try {
-    const ref = parsePluginSource(input.source);
-    if (new URL(ref.gitUrl).hostname !== "github.com")
-      throw new Error("Use a public GitHub repository");
+    const ref = parseSubmissionSource(input.source);
     const source = sourceString(ref, ref.ref);
     return {
       match: { source },
-      data: { ...input, source, website: input.website ?? null, claim: null },
+      data: {
+        ...input,
+        source,
+        website: input.website ?? null,
+        logo: input.logo ?? null,
+        testing: input.testing || null,
+        claim: null,
+      },
+      requestedClaim,
     };
   } catch (error) {
     return { issues: [{ field: "source", message: (error as Error).message }] };
   }
+}
+
+type SubmissionDb = Pick<Prisma.TransactionClient, "pluginSubmission">;
+
+async function saveSubmission(
+  db: SubmissionDb,
+  match: Prisma.PluginSubmissionWhereInput,
+  data: Prisma.PluginSubmissionUncheckedCreateInput,
+  waiting: string[],
+) {
+  // The same author resubmitting while it waits updates theirs; anyone else's is kept apart.
+  const pending = await db.pluginSubmission.findFirst({
+    where: { ...match, email: data.email, status: { in: waiting } },
+    select: { id: true },
+  });
+  if (pending) {
+    // A submission reviewed since the lookup keeps what the admin saw.
+    const changed = await db.pluginSubmission.updateMany({
+      where: { id: pending.id, status: { in: waiting } },
+      data,
+    });
+    if (changed.count > 0) {
+      return {
+        row: await db.pluginSubmission.findUniqueOrThrow({ where: { id: pending.id } }),
+        updated: true,
+      };
+    }
+  }
+  return { row: await db.pluginSubmission.create({ data }), updated: false };
+}
+
+async function saveClaim(
+  db: SubmissionDb,
+  input: { claim: string; email: string; name: string; website: string | null },
+  waiting: string[],
+) {
+  const token = randomBytes(32).toString("base64url");
+  const saved = await saveSubmission(
+    db,
+    { claim: input.claim },
+    {
+      ...input,
+      source: null,
+      description: "",
+      logo: null,
+      testing: null,
+      status: "unconfirmed",
+      confirmToken: hashToken(token),
+      confirmExpiresAt: new Date(Date.now() + CLAIM_LINK_MS),
+    },
+    waiting,
+  );
+  return { ...saved, token };
+}
+
+/** A plugin already linked through its submitter's confirmation keeps that claim when edited. */
+async function confirmedLinkedClaim(
+  db: SubmissionDb,
+  match: Prisma.PluginSubmissionWhereInput,
+  input: { claim: string; email: string; website: string | null },
+) {
+  const plugin = await db.pluginSubmission.findFirst({
+    where: { ...match, email: input.email, status: "pending" },
+    select: { integrationClaim: true },
+  });
+  const linked = plugin?.integrationClaim;
+  return linked &&
+    linked.claim === input.claim &&
+    linked.email === input.email &&
+    linked.website === input.website &&
+    (linked.status === "pending" || linked.status === "approved")
+    ? linked
+    : null;
 }
 
 export function pluginSubmissionRoutes(
@@ -142,8 +286,10 @@ export function pluginSubmissionRoutes(
 ) {
   const app = new Hono();
   const submissions = windowCounter(HOUR_MS);
-  const confirmations = windowCounter(24 * HOUR_MS);
-  const adminNotices = windowCounter(24 * HOUR_MS);
+  const previews = windowCounter(HOUR_MS);
+  const confirmations = windowCounter(EMAIL_WINDOW_MS);
+  const receipts = windowCounter(EMAIL_WINDOW_MS);
+  const adminNotices = windowCounter(EMAIL_WINDOW_MS);
   const notifyAdmins = (row: PluginSubmissionRow) => {
     const reviewUrl = new URL("/admin/plugins", deps.webOrigin).href;
     for (const admin of deps.adminEmails) {
@@ -151,6 +297,49 @@ export function pluginSubmissionRoutes(
       sendLater(deps, pluginSubmissionAdminEmail(admin, row, reviewUrl));
     }
   };
+
+  app.post(PLUGIN_SUBMISSION_PREVIEW_PATH, async (c) => {
+    const tooMany = () =>
+      c.json({ error: "Too many previews. Try again later." }, 429, {
+        "retry-after": String(HOUR_MS / 1000),
+      });
+    if (previews(throttleKey(deps.clientIp(c))) > SUBMISSIONS_PER_IP_PER_HOUR) return tooMany();
+    const text = await readBoundedBody(c.req.raw, 4 * 1024);
+    if (text === null) return c.json({ error: "Request is too large" }, 413);
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return c.json({ error: "Send the repository URL as JSON" }, 400);
+    }
+    const input = PluginSubmissionPreviewInputSchema.safeParse(body);
+    if (!input.success) return c.json({ error: "Enter a public GitHub repository URL" }, 400);
+    try {
+      parseSubmissionSource(input.data.source);
+    } catch (error) {
+      return c.json({ error: (error as Error).message }, 400);
+    }
+    if (previews("all") > PREVIEWS_PER_HOUR) return tooMany();
+    const signal = c.req.raw.signal;
+    try {
+      const plugin = await previewPluginInstall({
+        source: input.data.source,
+        signal: deadlineSignal(8_000, signal),
+        fetcher: fetchAnonymousGitHubRepo,
+      });
+      const website = PluginSubmissionPreviewSchema.shape.website.safeParse(plugin.homepage);
+      return c.json(
+        PluginSubmissionPreviewSchema.parse({
+          name: pluginDisplayName(plugin.name),
+          description: plugin.description.trim().slice(0, 2000) || null,
+          website: website.success ? website.data : null,
+        }),
+      );
+    } catch (error) {
+      rethrowUnlessPluginSourceFailed(error, signal);
+      return c.json({ error: "Could not load plugin details from this repository" }, 400);
+    }
+  });
 
   app.post(PLUGIN_SUBMISSIONS_PATH, async (c) => {
     if (submissions(throttleKey(deps.clientIp(c))) > SUBMISSIONS_PER_IP_PER_HOUR) {
@@ -171,48 +360,61 @@ export function pluginSubmissionRoutes(
       return c.json({ error: "Invalid submission", issues: submission.issues }, 400);
     }
     const email = submission.data.email.toLowerCase();
-    const claim = submission.data.claim;
-    const token = claim ? randomBytes(32).toString("base64url") : null;
-    // A claim waits unconfirmed, out of the review queue, until its emailed link is opened.
-    const data = {
-      ...submission.data,
-      email,
-      ...(token && {
-        status: "unconfirmed",
-        confirmToken: hashToken(token),
-        confirmExpiresAt: new Date(Date.now() + CLAIM_LINK_MS),
-      }),
-    };
-    const waiting = claim ? ["unconfirmed", "pending"] : ["pending"];
-    // The same author resubmitting while it waits updates theirs; anyone else's is kept apart.
-    const pending = await deps.prisma.pluginSubmission.findFirst({
-      where: { ...submission.match, email, status: { in: waiting } },
-      select: { id: true },
-    });
-    // A submission reviewed since the lookup keeps what the admin saw; this becomes a new one.
-    const updated =
-      pending &&
-      (
-        await deps.prisma.pluginSubmission.updateMany({
-          where: { id: pending.id, status: { in: waiting } },
-          data,
-        })
-      ).count > 0;
-    const row = updated
-      ? await deps.prisma.pluginSubmission.findUniqueOrThrow({ where: { id: pending.id } })
-      : await deps.prisma.pluginSubmission.create({ data });
-    if (confirmations(email) <= CONFIRMATIONS_PER_EMAIL_PER_DAY) {
+    const data = { ...submission.data, email };
+    const requestedClaim = submission.requestedClaim && { ...submission.requestedClaim, email };
+    const kept =
+      requestedClaim && (await confirmedLinkedClaim(deps.prisma, submission.match, requestedClaim));
+    const confirming = Boolean(data.claim || (requestedClaim && !kept));
+    const canSendEmail =
+      (confirming ? confirmations : receipts)(email) <= CONFIRMATIONS_PER_EMAIL_PER_DAY;
+    if (confirming && !canSendEmail) {
+      return c.json({ error: "Too many confirmation emails. Try again later." }, 429, {
+        "retry-after": String(EMAIL_WINDOW_MS / 1000),
+      });
+    }
+    const plugin = (db: SubmissionDb, pageSubmissionId?: string) =>
+      saveSubmission(
+        db,
+        submission.match,
+        { ...data, pageSubmissionId: pageSubmissionId ?? null },
+        ["pending"],
+      );
+    const result = data.claim
+      ? {
+          claim: await saveClaim(deps.prisma, { ...data, claim: data.claim }, [
+            "unconfirmed",
+            "pending",
+          ]),
+        }
+      : requestedClaim
+        ? await deps.prisma.$transaction(async (tx) => {
+            // A plugin links only to a claim its own submitter confirms, never to an earlier one.
+            const claim = kept
+              ? { row: kept, updated: true, token: null }
+              : await saveClaim(tx, requestedClaim, ["unconfirmed"]);
+            return { claim, plugin: await plugin(tx, claim.row.id) };
+          })
+        : { plugin: await plugin(deps.prisma) };
+    const { row, updated } = result.plugin ?? result.claim!;
+    if (canSendEmail) {
       const locale = emailLocale(null, c.req.raw.headers);
-      if (token) {
+      if (result.claim?.token) {
         const url = new URL(INTEGRATION_CLAIM_CONFIRM_PATH, deps.webOrigin);
-        url.searchParams.set("token", token);
+        url.searchParams.set("token", result.claim.token);
         sendLater(deps, integrationClaimConfirmEmail(email, url.href, locale));
-      } else {
+      } else if (result.plugin) {
         sendLater(deps, pluginSubmissionReceivedEmail(email, locale));
       }
     }
-    if (!updated && !claim) notifyAdmins(row);
-    return c.json({ id: row.id, status: row.status }, updated ? 200 : 201);
+    if (result.plugin && !updated) notifyAdmins(row);
+    return c.json(
+      {
+        id: row.id,
+        status: row.status,
+        ...(result.plugin && result.claim && { claimStatus: result.claim.row.status }),
+      },
+      updated ? 200 : 201,
+    );
   });
 
   // Opening the link proves the claimant reads mail at the app's domain; only then is it reviewed.
@@ -255,6 +457,7 @@ export async function listPluginSubmissions(
     where: { status },
     orderBy: { createdAt: status === "pending" ? "asc" : "desc" },
     take: 200,
+    include: submissionRelations,
   });
   return rows.map(pluginSubmissionDto);
 }

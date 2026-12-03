@@ -6,7 +6,7 @@ import { computerUpdates } from "../computers/computer-updates";
 import { invalidateWatchChat } from "../notifications/watch-chat";
 import { useAppForeground } from "../platform/app-foreground";
 import { refreshRpcQueries } from "../query/query";
-import { refreshOrganizationReads } from "../spaces/organizations";
+import { refreshOrganizationReads, refreshOrganizationUnread } from "../spaces/organizations";
 import { subscribeSpaceSelection } from "./api";
 import { subscribeRosterSignals } from "./api-live";
 import { subscribeSessionGeneration } from "./session";
@@ -31,19 +31,6 @@ function followIdentity(listener: () => void): () => void {
   };
 }
 
-function nextIdentity(signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const done = () => {
-      unfollow();
-      signal.removeEventListener("abort", done);
-      resolve();
-    };
-    const unfollow = followIdentity(done);
-    signal.addEventListener("abort", done);
-    if (signal.aborted) done();
-  });
-}
-
 async function follow(signal: AbortSignal) {
   let retry = 1_000;
   while (!signal.aborted) {
@@ -59,6 +46,7 @@ async function follow(signal: AbortSignal) {
           if (connection.signal.aborted) return;
           opened = true;
           refreshCapabilities();
+          void refreshOrganizationUnread();
           invalidateWatchChat("roster");
           // Each connection opens with a signal, so a reconnect catches up on what it missed.
           for (const listener of rosterListeners) listener();
@@ -75,11 +63,18 @@ async function follow(signal: AbortSignal) {
             void refreshRpcQueries("autoReview/get");
             void refreshRpcQueries("spaceSettings/overrides");
             void refreshRpcQueries("models/organizationConnections/available");
+            void refreshRpcQueries("models/credentials");
+            void refreshRpcQueries("models/list");
           }
           if (kind === "integrations") {
             void refreshRpcQueries("connections/catalog");
             void refreshRpcQueries("connections/list");
             void refreshRpcQueries("connections/tools");
+          }
+          if (kind === "vault") {
+            void refreshRpcQueries("vault/list");
+            void refreshRpcQueries("credentialProviders/status");
+            void refreshRpcQueries("credentialProviders/logins");
           }
           if (kind === "deploymentModel") {
             void refreshRpcQueries("me");
@@ -96,20 +91,27 @@ async function follow(signal: AbortSignal) {
     } catch (error) {
       failure = error;
     }
+    const refused = failure !== undefined && !isRetryableError(failure);
+    // The server wait still applies if the identity changed before the rejection resumed here.
+    const waitSignal = !refused && retryDelayMs(failure, 0) > 0 ? signal : connection.signal;
+    if (!waitSignal.aborted) {
+      if (refused) {
+        // A refusal lasts until the identity changes or the last foreground holder leaves.
+        await new Promise<void>((resolve) => {
+          connection.signal.addEventListener("abort", () => resolve(), { once: true });
+        });
+      } else {
+        if (opened) retry = 1_000;
+        await abortableDelay(
+          opened ? reconnectDelayMs(failure) : retryDelayMs(failure, retry),
+          waitSignal,
+        );
+        retry = Math.min(retry * 2, 30_000);
+      }
+    }
     unfollowIdentity();
     signal.removeEventListener("abort", abort);
-    if (signal.aborted) return;
-    if (connection.signal.aborted) continue;
-    if (failure !== undefined && !isRetryableError(failure)) {
-      // Asking again cannot change a refusal, but another session or Space may answer; signing
-      // out releases the stream anyway.
-      await nextIdentity(signal);
-      retry = 1_000;
-      continue;
-    }
-    if (opened) retry = 1_000;
-    await abortableDelay(opened ? reconnectDelayMs(failure) : retryDelayMs(failure, retry), signal);
-    retry = Math.min(retry * 2, 30_000);
+    if (connection.signal.aborted) retry = 1_000;
   }
 }
 

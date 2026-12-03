@@ -276,6 +276,42 @@ describe("Pi runtime transient model retries", () => {
     );
   });
 
+  it("regenerates a malformed tool call reported only by the provider's message", async () => {
+    const input = request();
+    const call = {
+      type: "toolCall" as const,
+      id: "saved",
+      name: "write_effect",
+      arguments: { value: "once" },
+    };
+    const failure = message(
+      primary,
+      [],
+      "error",
+      "Model returned invalid JSON arguments for function: shell",
+    );
+    providerState.stream
+      .mockImplementationOnce(() => stream(primary, message(primary, [call], "toolUse")))
+      .mockImplementationOnce(() => stream(primary, failure))
+      .mockImplementation(() =>
+        stream(primary, message(primary, [{ type: "text", text: "Done." }], "stop")),
+      );
+
+    const events = await run(input);
+    expect(events.at(-1)).toEqual({ type: "done", text: "Done." });
+    expect(input.executeTool).toHaveBeenCalledTimes(1);
+    expect(providerState.stream).toHaveBeenCalledTimes(3);
+  });
+
+  it("retries a malformed tool call reported only by its message once", async () => {
+    const details = "400: Model returned invalid JSON arguments for function: shell";
+    providerState.stream.mockImplementation(() =>
+      stream(primary, message(primary, [], "error", details)),
+    );
+    await expect(run(request())).rejects.toThrow(details);
+    expect(providerState.stream).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
     ["MALFORMED_FUNCTION_CALL", "", 2],
     ["MALFORMED_FUNCTION_CALL", "Already visible.", 1],

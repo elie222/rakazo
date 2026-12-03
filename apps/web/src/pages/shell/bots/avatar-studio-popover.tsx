@@ -25,7 +25,7 @@ import {
   TabsTrigger,
 } from "@rakazo/ui-web";
 import { Button } from "@rakazo/ui-web/components/ui/button";
-import { Check, Pencil, Upload, X } from "lucide-react";
+import { Check, Pencil, Sparkles, Upload, X } from "lucide-react";
 import type { ClipboardEvent, DragEvent } from "react";
 import { useRef, useState } from "react";
 
@@ -168,6 +168,8 @@ export interface AvatarStudioPopoverProps {
   size?: number;
   onChange: (value: string, avatarSet?: BotAvatarSet) => void;
   disabled?: boolean;
+  /** Asks the bot for pictures of itself in its chat; offered when its bots can make images. */
+  onGenerate?: () => void;
 }
 
 export function AvatarStudioPopover({
@@ -178,6 +180,7 @@ export function AvatarStudioPopover({
   size = 72,
   onChange,
   disabled = false,
+  onGenerate,
 }: AvatarStudioPopoverProps) {
   const [open, setOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"bot" | "upload">("bot");
@@ -376,6 +379,20 @@ export function AvatarStudioPopover({
           </Tabs>
 
           <DialogFooter className="border-border sm:justify-end">
+            {onGenerate ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onGenerate();
+                }}
+              >
+                <Sparkles size={14} />
+                <Trans>Generate</Trans>
+              </Button>
+            ) : null}
             <Button variant="secondary" size="sm" type="button" onClick={() => setOpen(false)}>
               <Check size={14} />
               <Trans>Done</Trans>

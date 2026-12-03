@@ -16,7 +16,8 @@ import {
 } from "./ratchets.mjs";
 
 const rules = await loadRules();
-const found = scan(rules, repoFiles());
+const files = repoFiles();
+const found = scan(rules, files);
 
 test("counts source files above 1,000 lines", () => {
   const text = "line\n".repeat(1000);
@@ -65,6 +66,15 @@ for (const rule of rules) {
       readFileSync(rule.baselinePath, "utf8"),
       formatBaseline(baseline),
       "Run node scripts/checks/ratchets.mjs --tighten to rewrite it",
+    );
+  });
+
+  // A glob that matches nothing turns the rule off and reads as a clean run, so a typo in
+  // `include` has to fail here rather than pass for years.
+  test(`${rule.name}: include still matches a tracked file`, () => {
+    assert.ok(
+      files.some((file) => rule.matches(file)),
+      "no tracked file matches this rule's include globs any more",
     );
   });
 }

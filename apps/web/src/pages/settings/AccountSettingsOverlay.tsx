@@ -2,6 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   AccountChatPreferencesPatch,
   AccountSecurity,
+  Bot,
   BotAvatarSet,
   SignInProvider,
 } from "@rakazo/contracts";
@@ -24,12 +25,13 @@ import {
   Switch,
   ToggleGroup,
   ToggleGroupItem,
+  toast,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";
 import { AccountAccess, LinkSsoRow } from "../../components/account/AccountAccess";
 import { PasskeySettings } from "../../components/account/PasskeySettings";
-import { SuccessPop } from "../../components/ai/primitives";
 import { ComputerProviderSettings } from "../../components/computers/ComputerProviderSettings";
 import {
   ComputersUnavailableHint,
@@ -65,6 +67,7 @@ import { getUiAppearancePreference, setUiAppearance } from "../../lib/preference
 import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { authErrorText } from "../../lib/query/user-error";
+import { CustomAvatarsOption } from "../shell/bots/custom-avatars-option";
 import { AppIconPicker } from "./AppIconPicker";
 
 export type SettingsGeneralProps = {
@@ -79,6 +82,8 @@ export type SettingsGeneralProps = {
   onBotAvatarSetChange?: (set: BotAvatarSet) => Promise<void>;
   onAccountImported?: () => Promise<void>;
   onImportAgent?: () => void;
+  /** Opens a bot's chat, such as the one that makes a set of avatars. */
+  onOpenBot?: (bot: Bot) => void;
 };
 
 export function GeneralSettingsPanels({
@@ -91,6 +96,7 @@ export function GeneralSettingsPanels({
   onBotAvatarSetChange,
   onAccountImported,
   onImportAgent,
+  onOpenBot,
 }: SettingsGeneralProps) {
   const { t } = useLingui();
   const account = accountDisplay({ name, email }, t`You`);
@@ -338,7 +344,7 @@ export function GeneralSettingsPanels({
                   data-testid="bot-style-select"
                   value={botAvatarSet ? [botAvatarSet] : []}
                   onValueChange={([next]) => {
-                    if (!next || next === botAvatarSet) return;
+                    if (!next || next === botAvatarSet || next === "custom") return;
                     setBotStyleError(null);
                     onBotAvatarSetChange(next as BotAvatarSet).catch(() =>
                       setBotStyleError(t`Couldn't update bot style`),
@@ -346,7 +352,7 @@ export function GeneralSettingsPanels({
                   }}
                   spacing={1}
                   variant="segmented"
-                  className="grid min-w-0 grid-cols-2"
+                  className="grid min-w-0 auto-cols-fr grid-flow-col"
                 >
                   <ToggleGroupItem value="organic">
                     <Trans>Original</Trans>
@@ -354,6 +360,7 @@ export function GeneralSettingsPanels({
                   <ToggleGroupItem value="rakazo">
                     <Trans>Rakazo</Trans>
                   </ToggleGroupItem>
+                  {onOpenBot ? <CustomAvatarsOption onOpenBot={onOpenBot} /> : null}
                 </ToggleGroup>
                 {botStyleError ? (
                   <p role="alert" className="text-body-sm text-destructive">
@@ -587,25 +594,26 @@ export function ComputerSettingsPanel({
   sandboxProvider,
   onSandboxProviderChange,
   onRecoveryDismissed,
-  canConfigureComputers = false,
   computerSettingsEnabled = false,
+  setup = true,
+  children,
 }: {
   sandboxProvider?: string | null;
   onSandboxProviderChange?: (sandboxProvider: string) => void;
   onRecoveryDismissed?: () => void;
-  canConfigureComputers?: boolean;
   computerSettingsEnabled?: boolean;
+  /** Whether the account may choose where its cloud computer runs, or must recover it. */
+  setup?: boolean;
+  /** The cloud computer's other rows, such as its size. */
+  children?: ReactNode;
 }) {
   // Once shown, the hint stays mounted so a successful check can show its confirmation.
   const unavailable = computersAreUnavailable(sandboxProvider);
   const [hintShown, setHintShown] = useState(unavailable);
   if (unavailable && !hintShown) setHintShown(true);
   return (
-    <div
-      data-testid="computers-setup-settings"
-      className="rounded-xl border border-border px-4 py-4 [&>form:first-child]:mt-0"
-    >
-      {hintShown ? (
+    <div data-testid="computers-setup-settings" className="space-y-4">
+      {setup && hintShown ? (
         <ComputersUnavailableHint
           className="text-body-sm leading-relaxed text-muted-foreground"
           sandboxProvider={sandboxProvider}
@@ -613,13 +621,16 @@ export function ComputerSettingsPanel({
           onRecoveryDismissed={onRecoveryDismissed}
         />
       ) : null}
-      {/* The server decides what an account may change, including removing keys it saved. */}
-      {computerSettingsEnabled && (canConfigureComputers || sandboxProvider) ? (
-        <ComputerProviderSettings
-          scope={canConfigureComputers ? "deployment" : "account"}
-          onProviderChange={onSandboxProviderChange}
-        />
-      ) : null}
+      {/* Shown once any of its rows is: each loads on its own and may have nothing to show. */}
+      <div className="[&:not(:has([data-slot=settings-row]))]:hidden">
+        <SettingsGroup title={<Trans>Cloud computer</Trans>}>
+          {/* The server decides what an account may change, including removing keys it saved. */}
+          {setup && computerSettingsEnabled && sandboxProvider ? (
+            <ComputerProviderSettings scope="account" />
+          ) : null}
+          {children}
+        </SettingsGroup>
+      </div>
     </div>
   );
 }
@@ -638,7 +649,6 @@ function ChangePasswordRow({ email }: { email?: string | null }) {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
-  const [saved, setSaved] = useState(false);
   const [mismatch, setMismatch] = useState(false);
   const change = useSave({
     save: async (passwords: { currentPassword: string; newPassword: string }) => {
@@ -654,7 +664,7 @@ function ChangePasswordRow({ email }: { email?: string | null }) {
       setNewPassword("");
       setConfirmation("");
       setOpen(false);
-      setSaved(true);
+      toast.success(t`Password updated`);
     },
   });
   const pending = change.pending;
@@ -668,7 +678,6 @@ function ChangePasswordRow({ email }: { email?: string | null }) {
       return;
     }
     setMismatch(false);
-    setSaved(false);
     change.run({ currentPassword, newPassword });
   }
 
@@ -686,19 +695,15 @@ function ChangePasswordRow({ email }: { email?: string | null }) {
       label={<Trans>Password</Trans>}
       control={
         open ? null : (
-          <>
-            {saved ? <SuccessPop label={t`Password updated`} /> : null}
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                setSaved(false);
-                setOpen(true);
-              }}
-            >
-              <Trans>Change password</Trans>
-            </Button>
-          </>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setOpen(true);
+            }}
+          >
+            <Trans>Change password</Trans>
+          </Button>
         )
       }
     >

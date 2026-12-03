@@ -1,8 +1,8 @@
 import type { Auth } from "@rakazo/auth";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { IsolationError, requireMembership } from "@rakazo/db";
-import { enrichLogContext } from "@rakazo/logging";
+import { IsolationError, requireMembership, SpacePausedError, spacePaused } from "@rakazo/db";
+import { enrichLogContext, warnExpectedFailure } from "@rakazo/logging";
 import type { MiddlewareHandler } from "hono";
 
 /**
@@ -64,11 +64,17 @@ export function requestSessions({ auth, prisma }: { auth: Auth; prisma: PrismaCl
   };
   /**
    * The signed-in member, added to the request's log context; null answers 401. A request the
-   * browser makes itself carries no Space header, so its route may name the Space instead.
+   * browser makes itself carries no Space header, so its route may name the Space instead. A
+   * paused Space answers 403, as its RPC procedures do.
    */
   const sessionActor = async (request: Request, spaceId?: string | null) => {
     const actor = (await requestSession(request, false, spaceId ?? undefined))?.actor ?? null;
     if (actor) enrichLogContext({ "user.id": actor.userId, "space.id": actor.spaceId });
+    if (actor && (await spacePaused(prisma, actor.spaceId))) {
+      const refusal = new SpacePausedError();
+      warnExpectedFailure("session refused: space paused", refusal);
+      throw refusal;
+    }
     return actor;
   };
   return { readSession, sendRenewedCookies, requestSession, sessionActor };

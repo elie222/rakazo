@@ -24,6 +24,7 @@ import {
   MODEL_OUTPUT_LIMIT_ERROR,
   MODEL_REQUEST_LIMIT_ERROR,
   MODEL_REQUIRED_SEND_ERROR,
+  MODEL_SIGN_IN_EXPIRED_ERROR,
   MODEL_UNPRICED_FOR_CREDITS_ERROR,
   modelFallbackFailure,
   modelImageLimitError,
@@ -500,6 +501,11 @@ describe("normalizeRunError", () => {
       'unexpected tokens remaining in message header: Some("credit limit, timeout, model not found")',
       "Failed to parse tool call arguments as JSON",
       '400: {"message":"Failed to parse tool call arguments as JSON","code":"tool_use_failed"}',
+      "Model returned invalid JSON arguments for function: shell",
+      "Model returned invalid JSON arguments for tool shell",
+      "Invalid JSON arguments for function call",
+      "invalid function arguments json string",
+      "Failed to parse function arguments",
       "Tool call validation failed: attempted to call tool 'commentary' which was not in request.tools",
       "tool call validation failed: attempted to call tool 'commentary' which was not in request.tools",
       "Parsing failed. The model generated output that could not be parsed. Please adjust your prompt. See 'failed_generation' for more details.",
@@ -1030,6 +1036,14 @@ describe("the one action that fixes a failed run", () => {
       });
     },
   );
+
+  it("says a model sign-in expired and opens the connections", () => {
+    expect(normalizeRunError(MODEL_SIGN_IN_EXPIRED_ERROR)).toEqual({
+      summary: MODEL_SIGN_IN_EXPIRED_ERROR,
+      details: MODEL_SIGN_IN_EXPIRED_ERROR,
+      recovery: "connection",
+    });
+  });
 });
 
 it("reads a reset date after spacing and a separator, and stays fast on long spacing", () => {

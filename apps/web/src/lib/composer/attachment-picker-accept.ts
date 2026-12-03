@@ -13,9 +13,11 @@ export function attachmentPickerAccept(userAgent: string): string {
     ".rar",
     ".7z",
     ".csv",
+    ".log",
     ".xls",
     ".xlsx",
     ".docx",
     ".pptx",
+    ".epub",
   ].join(",");
 }

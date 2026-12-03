@@ -9,7 +9,8 @@ export const USER_DEVICE_SESSION_PATH = `${USER_DEVICE_PATH}/self/session`;
 
 export const userDevicePairRequest = z.object({
   name: z.string().min(1).max(128),
-  platform: z.enum(["darwin", "win32", "linux"]),
+  /** An Android phone pairs as a phone; every other platform is a computer. */
+  platform: z.enum(["darwin", "win32", "linux", "android"]),
   /** A random request key reused when a pairing response is lost; never a bearer credential. */
   pairingKey: z
     .string()
@@ -17,6 +18,9 @@ export const userDevicePairRequest = z.object({
     .optional(),
 });
 export type UserDevicePairRequest = z.infer<typeof userDevicePairRequest>;
+
+/** A 409 code: the pairing key already paired a device under another sign-in; pair with a new key. */
+export const PAIRING_KEY_TAKEN = "PAIRING_KEY_TAKEN";
 
 export interface UserDevicePairResponse {
   deviceId: string;
@@ -36,6 +40,12 @@ export const userDeviceListSchema = z.object({
       bound: z.boolean().optional(),
     }),
   ),
+  /** Absent from older servers. */
+  phones: z
+    .array(z.object({ deviceId: z.string(), name: z.string() }))
+    .optional()
+    .default([]),
 });
 export type UserDeviceList = z.infer<typeof userDeviceListSchema>;
 export type UserDeviceSummary = UserDeviceList["devices"][number];
+export type UserPhoneSummary = UserDeviceList["phones"][number];

@@ -266,7 +266,9 @@ async function runTurn({
       billingAccount: { findUnique: vi.fn(async () => null) },
       modelCreditAccount: {
         upsert: vi.fn(async () => ({ mode: "credits", balanceMicros: 1_000_000n })),
+        findUnique: vi.fn(async () => ({ mode: "credits" })),
       },
+      modelCreditLot: { findFirst: vi.fn(async () => null) },
       taughtSkill: { findMany: vi.fn(async () => []) },
       vaultCredential: { findMany: vi.fn(async () => []) },
       agentSkill: { findMany: vi.fn(async () => []) },
@@ -297,7 +299,7 @@ async function runTurn({
   // The run's lease runs in a transaction too.
   Object.assign(tx, {
     $queryRaw: vi.fn(async () => []),
-    space: { findUnique: vi.fn(async () => null) },
+    space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     run: prisma.run,
   });
   const finalizeRun = vi.fn(async () => ({ continuationRunId: null }));

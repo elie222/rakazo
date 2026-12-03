@@ -8,7 +8,7 @@ import {
   PageAskInputSchema,
 } from "@rakazo/contracts";
 import { abortableDelay, ClientError } from "@rakazo/core";
-import { IsolationError, pageChangesScope, runAsTenant } from "@rakazo/db";
+import { assertSpaceNotPaused, IsolationError, pageChangesScope, runAsTenant } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { Context, Hono } from "hono";
 import { clientErrorStatus } from "../client-error-status.js";
@@ -74,6 +74,7 @@ export function mountPageAppRoutes(
       // A long-lived response asks again, so a revoked token or a removed owner ends it.
       const stillAuthorized = async () =>
         (await pageAppFromToken(deps.prisma, authorization))?.appId === access.appId;
+      await assertSpaceNotPaused(deps.prisma, access.actor.spaceId);
       return await runAsTenant(access.actor, () => handle(access, stillAuthorized));
     } catch (error) {
       if (error instanceof IsolationError)

@@ -40,8 +40,10 @@ struct WatchVoiceSheet: View {
       case .failed(let failure):
         Text(failure?.label ?? "Didn’t catch that.")
           .multilineTextAlignment(.center)
-        // These need the iPhone first, so another recording would fail the same way.
-        if failure != .voiceAccount && failure != .consent && failure != .signIn {
+        // These need a setting changed first, so another recording would fail the same way.
+        if failure != .voiceAccount && failure != .consent && failure != .signIn
+          && failure != .microphone
+        {
           Button("Try Again", systemImage: "mic.fill") { attempt += 1 }
         }
       }
@@ -56,7 +58,7 @@ struct WatchVoiceSheet: View {
     let allowed = await AVAudioApplication.requestRecordPermission()
     guard !Task.isCancelled else { return }
     guard allowed else {
-      finish(.typeInstead)
+      stage = .failed(.microphone)
       return
     }
     guard let audio = await recorder.record(), !Task.isCancelled else {
