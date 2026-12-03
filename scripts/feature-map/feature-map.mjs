@@ -58,9 +58,8 @@ export const areas = [
         name: "Onboarding and signup survey",
         web: ["/onboarding/:step?"],
         mobile: ["(settings)/signup-survey"],
-        exact: ["src/onboarding/welcome.contract"],
-        status: "partial",
-        gap: "The model step does not offer Rakazo credits where the deployment sells them.",
+        exact: ["src/onboarding/welcome.contract", "src/onboarding/credits.contract"],
+        status: "done",
       },
       {
         id: "invites",

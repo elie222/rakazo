@@ -5,6 +5,7 @@ use ModelsData from "../models/shapes.contract"
 use Welcome, SurveyChoices from "./shapes.contract"
 use LinkRow from "../models/models.contract"
 use ConnectionBody from "../models/connection.contract"
+use CreditStep from "./credits.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsError from "../ui/settings.contract"
 use PrimaryButton, TextButton from "../ui/buttons.contract"
 
@@ -13,6 +14,8 @@ component WelcomeScreen
     entry: Entry
     welcome: Welcome
     modelsRevision: number
+    spaceId: string
+    billingEnabled: bool
     go: action
     // The survey was answered or skipped, so what is still asked is read again.
     answered: action
@@ -30,7 +33,8 @@ component WelcomeScreen
         if welcome.survey
           SignupSurvey(answered=answered, signOut=signOut)
         else
-          ModelStep(revision=modelsRevision, native=(page.platform == "ios"), go=go, changed=modelsChanged,
+          ModelStep(revision=modelsRevision, spaceId=spaceId, billingEnabled=billingEnabled,
+            native=(page.platform == "ios"), go=go, changed=modelsChanged,
             signOut=signOut)
 
 component SignupSurvey
@@ -91,16 +95,22 @@ component SignupSurvey
 component ModelStep
   props
     revision: number
+    spaceId: string
+    billingEnabled: bool
     native: bool
     go: action
     changed: action
     signOut: action
   resource data = models(true) with revision as shape ModelsData else empty()
   state provider = ""
+  state credits = false
   action choose(key: string)
     provider = key
   action backToList
     provider = ""
+    credits = false
+  action chooseCredits
+    credits = true
   action retry
     refresh data
   view
@@ -108,6 +118,8 @@ component ModelStep
       column flex=1 min-height=0 padding-top=12
         ConnectionBody(routed=false, inset=16, providerKey=provider, credentialId="", native=native, go=go,
           changed=changed, done=backToList)
+    else if credits and billingEnabled and spaceId != ""
+      CreditStep(spaceId=spaceId, changed=changed, back=backToList, signOut=signOut)
     else
       SettingsPage(inset=16, testId="welcome-model")
         if failed(data) and not data.loaded
@@ -120,5 +132,8 @@ component ModelStep
           SettingsSection(title="Connect a model")
             for p, i in data.providers key=p.key
               LinkRow(title=p.title, detail="", first=(i == 0), press=choose(p.key), testId=`welcome-connect-${p.key}`)
+            if billingEnabled and spaceId != ""
+              LinkRow(title="Rakazo credits", detail="", first=(data.providers.length == 0),
+                press=chooseCredits, testId="welcome-credits")
         row justify-content="center"
           TextButton(label="Sign out", enabled=true, press=signOut, testId="welcome-sign-out")

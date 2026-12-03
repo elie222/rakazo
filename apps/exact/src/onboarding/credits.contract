@@ -1,0 +1,76 @@
+use BillingBrowser, BillingSummary from "../billing/shapes.contract"
+use ModelFunding from "./shapes.contract"
+use openBrowser, BrowserResult from "@exact/in-app-browser"
+use SettingsPage, SettingsSection, SettingsRow, SettingsError from "../ui/settings.contract"
+use PrimaryButton, TextButton from "../ui/buttons.contract"
+
+component CreditStep
+  props
+    spaceId: string
+    changed: action
+    back: action
+    signOut: action
+  state amount = ""
+  state checkoutSpace = ""
+  state unfundedSpace = ""
+  resource plan = billingOverview(spaceId) with 0 as shape BillingSummary else empty()
+  mutation funding as shape ModelFunding then funded
+  mutation checkout as shape BillingBrowser then openCheckout
+  mutation browser as shape BrowserResult then afterCheckout
+  derive busy = pending(funding) or pending(checkout) or pending(browser)
+  derive needsCredits = unfundedSpace == spaceId
+  derive fundingError = match funding { case some(r) => r.spaceId == spaceId ? r.error : "", case none => "" }
+  derive checkoutError = match checkout { case some(r) => r.spaceId == spaceId ? r.error : "", case none => "" }
+  derive error = checkoutError != "" ? checkoutError : fundingError
+  action chooseCredits
+    send funding = fundFirstModel(spaceId, false)
+  action funded
+    let succeeded = match funding { case some(r) => r.spaceId == spaceId and r.error == "", case none => false }
+    if succeeded
+      if match funding { case some(r) => r.funded, case none => false }
+        changed()
+      else
+        unfundedSpace = spaceId
+  action chooseAmount(value: string)
+    amount = value
+  action purchase
+    send checkout = startBillingBrowser(spaceId, "monthly", amount)
+  action openCheckout
+    let url = match checkout { case some(r) => r.spaceId == spaceId ? r.url : "", case none => "" }
+    if url != ""
+      checkoutSpace = spaceId
+      send browser = openBrowser(url=url)
+  action afterCheckout
+    let dismissed = match browser { case some(r) => r.action == "dismissed", case none => false }
+    if checkoutSpace == spaceId and dismissed
+      checkPayment()
+  action checkPayment
+    send funding = fundFirstModel(spaceId, true)
+  action retry
+    refresh plan
+  view
+    SettingsPage(inset=16, testId="welcome-credit-step")
+      if needsCredits
+        if plan.loaded and plan.spaceId == spaceId and plan.canBuyCredits
+          SettingsSection(title="Monthly credits")
+            SettingsRow(label="Amount", first=true)
+              select value=amount change=chooseAmount disabled=busy aria-label="Amount" testId="welcome-credit-amount"
+                option "Choose amount" value=""
+                for choice in plan.creditAmounts key=choice.key
+                  option choice.label value=choice.key
+          PrimaryButton(label="Continue to checkout", enabled=(not busy and amount != ""),
+            press=purchase, testId="welcome-credit-checkout")
+        else if failed(plan)
+          SettingsError(message="Could not load credit options.", testId="welcome-credit-plan-error")
+          PrimaryButton(label="Retry", enabled=(not busy), press=retry, testId="welcome-credit-retry")
+        else if plan.loaded and plan.spaceId == spaceId
+          text "No credits available." color="muted-foreground" role="status"
+        if checkoutSpace == spaceId
+          TextButton(label="Check payment", enabled=(not busy), press=checkPayment, testId="welcome-credit-refresh")
+      else
+        PrimaryButton(label="Use Rakazo credits", enabled=(not busy), press=chooseCredits, testId="welcome-credit-use")
+      if error != ""
+        SettingsError(message=error, testId="welcome-credit-error")
+      row justify-content="center" gap=12
+        TextButton(label="Back", enabled=(not busy), press=back, testId="welcome-credit-back")
+        TextButton(label="Sign out", enabled=(not busy), press=signOut, testId="welcome-sign-out")
