@@ -1,0 +1,10 @@
+use BotAvatar from "../shapes.contract"
+
+// The selected Space's link that invites a friend, "" when the deployment offers none. `weeks` is
+// the friend's free trial, `earned` the free months the account has earned, "" for none, and
+// `faces` the bots the invite draws.
+shape Referral
+  url: string
+  weeks: number
+  earned: string
+  faces: BotAvatar[]

@@ -237,7 +237,7 @@ component PaneBody
     else if pane == "memory"
       MemoryPane(inset=inset, spaceId=spaceId)
     else if pane == "spaces"
-      SpacesPane(inset=inset, spaces=spaces)
+      SpacesPane(inset=inset, spaces=spaces, go=go)
     else if pane == "vault"
       VaultPane(inset=inset, routed=false, leave=done)
     else if pane == "space"

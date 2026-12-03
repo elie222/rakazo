@@ -3,6 +3,11 @@ import type {
   SignupAttribution,
   SIGNUP_SURFACE_HEADER as SignupSurfaceHeader,
 } from "@rakazo/contracts";
+import {
+  EXACT_SIGN_IN_CALLBACK_URL,
+  signInProviderGroups,
+  signInProviders,
+} from "@rakazo/contracts/auth";
 import { signupRequiresEmailVerification } from "@rakazo/core/signup-policy";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
 import {
@@ -93,7 +98,7 @@ async function startSession(
   store: Store,
   storage: Storage,
   base: string,
-  route: "sign-in/email" | "sign-up/email",
+  route: "sign-in/email" | "sign-up/email" | "sign-in/email-otp",
   body: Record<string, string>,
   headers?: Record<string, string>,
 ): Promise<boolean> {
@@ -105,13 +110,45 @@ async function startSession(
   );
   if (route === "sign-up/email" && signupRequiresEmailVerification(answer.body)) return false;
   const header = answer.headers.get("set-auth-token");
-  const token = header ? decodeURIComponent(header) : answer.body.token;
+  await keepSession(store, storage, base, header ? decodeURIComponent(header) : answer.body.token);
+  return true;
+}
+
+async function keepSession(
+  store: Store,
+  storage: Storage,
+  base: string,
+  token: string | null | undefined,
+): Promise<void> {
   if (!token) throw new Refusal("The server did not start a session.");
   await forgetSession(store, storage);
   store.set(KEPT.server, base);
   store.set(KEPT.token, token);
-  return true;
 }
+
+/** The session a browser sign-in's return carries: Better Auth's session cookie, as a bearer token. */
+function returnedToken(cookie: string): string {
+  const encoded = cookie.match(/(?:^|,\s*)(?:__Secure-)?better-auth\.session_token=([^;,]*)/)?.[1];
+  try {
+    return encoded ? decodeURIComponent(encoded) : "";
+  } catch {
+    return "";
+  }
+}
+
+function parsedUrl(text: string, base?: string): URL | null {
+  try {
+    return new URL(text, base);
+  } catch {
+    return null;
+  }
+}
+
+const SIGN_IN_ERRORS: Record<string, string> = {
+  access_denied: "Sign-in was cancelled.",
+  signup_disabled: "This server does not allow new accounts.",
+  account_not_linked: "Sign in with your password first, then link this account in settings.",
+};
 
 // Exact bundles only types from @rakazo/contracts; typing the literal against it keeps them in step.
 const SIGNUP_SURFACE_HEADER: typeof SignupSurfaceHeader = "x-rakazo-signup-surface";
@@ -152,6 +189,10 @@ export const sessionSources: Pick<
   | "session"
   | "checkSession"
   | "signInOptions"
+  | "startProviderSignIn"
+  | "finishProviderSignIn"
+  | "sendSignInCode"
+  | "signInWithCode"
   | "signIn"
   | "signInDemo"
   | "signUp"
@@ -195,19 +236,124 @@ export const sessionSources: Pick<
   },
 
   signInOptions: async ([server], store) => {
-    const none = { demo: false, signUp: false, reset: false };
+    const none = {
+      demo: false,
+      signUp: false,
+      reset: false,
+      password: true,
+      emailCode: false,
+      providers: [],
+      secondary: [],
+    };
     try {
       const { body } = await capabilities(store, server);
+      const { primary, secondary } = signInProviderGroups(signInProviders(body));
+      const row = ({ id, name }: { id: string; name: string }) => ({ id, name });
       return {
         demo: body.demoAccount != null,
         signUp: body.passwordAuth && body.registrationOpen !== false,
         reset: body.passwordAuth && body.passwordReset && body.resetUrl != null,
+        password: body.passwordAuth,
+        emailCode: body.passwordAuth && body.emailCode === true,
+        providers: primary.map(row),
+        secondary: secondary.map(row),
       };
     } catch (error) {
       if (!(error instanceof Refusal)) reportAuthFailure("Sign-in options unavailable.", error);
       return none;
     }
   },
+
+  // The server starts the provider's sign-in, and its authorization proxy opens it in the browser
+  // with the state cookie the browser lacks. The provider returns to the app's own scheme.
+  startProviderSignIn: async ([server, provider, platform], store) => {
+    let url = "";
+    const { error } = await reply(async () => {
+      const base = normalizeServer(server);
+      if (!base) throw new Refusal("Enter your server’s address.");
+      const { body, headers } = await auth<{ url?: string }>(
+        store,
+        "sign-in/social",
+        {
+          method: "POST",
+          body: {
+            provider,
+            callbackURL: EXACT_SIGN_IN_CALLBACK_URL,
+            errorCallbackURL: EXACT_SIGN_IN_CALLBACK_URL,
+            disableRedirect: true,
+          },
+        },
+        {
+          base,
+          token: null,
+          headers: { "x-skip-oauth-proxy": "true", [SIGNUP_SURFACE_HEADER]: signupSurface(platform) },
+        },
+      );
+      const authorization = parsedUrl(body.url ?? "");
+      if (authorization?.protocol !== "https:" || !authorization.searchParams.get("state"))
+        throw new Refusal("Could not continue.");
+      const params = new URLSearchParams({ authorizationURL: authorization.href });
+      const state = headers
+        .get("set-cookie")
+        ?.match(/(?:^|,\s*)(?:__Secure-)?better-auth\.oauth_state=([^;,]*)/)?.[1];
+      if (state) params.set("oauthState", decodeURIComponent(state));
+      url = `${base}/api/auth/expo-authorization-proxy?${params}`;
+    });
+    return { error, url };
+  },
+
+  finishProviderSignIn: ([server, location], store, storage) =>
+    entered(async () => {
+      const base = normalizeServer(server);
+      if (!base) throw new Refusal("Enter your server’s address.");
+      const params = parsedUrl(location, "app:/")?.searchParams ?? new URLSearchParams();
+      const failure = params.get("error");
+      if (failure) throw new Refusal(SIGN_IN_ERRORS[failure] ?? "Could not sign in.");
+      const token = returnedToken(params.get("cookie") ?? "");
+      if (!token) throw new Refusal("Sign-in did not return a session.");
+      // The session is the server's word, not the link's: a link any app can open proves nothing.
+      const { body } = await auth<{ user?: { id?: string } } | null>(
+        store,
+        "get-session",
+        { method: "GET" },
+        { base, token },
+      );
+      if (!body?.user?.id) throw new Refusal("Sign-in did not return a session.");
+      await keepSession(store, storage, base, token);
+      return true;
+    }),
+
+  sendSignInCode: ([server, email], store) =>
+    reply(async () => {
+      const base = normalizeServer(server);
+      if (!base) throw new Refusal("Enter your server’s address.");
+      await auth(
+        store,
+        "email-otp/send-verification-otp",
+        { method: "POST", body: { email: email.trim(), type: "sign-in" } },
+        { base, token: null },
+      );
+    }),
+
+  // A code also creates the account, named as a sign-up names it.
+  signInWithCode: ([server, email, code, name, creating, platform], store, storage) =>
+    entered(async () => {
+      const base = normalizeServer(server);
+      if (!base) throw new Refusal("Enter your server’s address.");
+      const address = email.trim();
+      return startSession(
+        store,
+        storage,
+        base,
+        "sign-in/email-otp",
+        {
+          email: address,
+          otp: code.trim(),
+          ...(creating ? { name: name.trim() || address.split("@")[0] || "User" } : {}),
+        },
+        { [SIGNUP_SURFACE_HEADER]: signupSurface(platform) },
+      );
+    }),
 
   signIn: ([server, email, password], store, storage) =>
     entered(async () => {

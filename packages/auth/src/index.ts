@@ -5,7 +5,12 @@ import type {
   ProductAnalytics,
   TransactionalEmailProvider,
 } from "@rakazo/adapter-kit";
-import { LAST_SIGN_IN_COOKIE, PartnerClickId, SignupAttribution } from "@rakazo/contracts";
+import {
+  EXACT_SIGN_IN_CALLBACK_URL,
+  LAST_SIGN_IN_COOKIE,
+  PartnerClickId,
+  SignupAttribution,
+} from "@rakazo/contracts";
 import {
   displayName,
   emailAllowed,
@@ -304,6 +309,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
         extraOrigins: env.extraOrigins,
       }),
       APP_SCHEME_ORIGIN,
+      EXACT_SCHEME_ORIGIN,
       ...socialTrustedOrigins(env.social, request),
     ],
     account: {
@@ -1149,6 +1155,7 @@ export function buildTrustedOrigins({
 }
 
 const APP_SCHEME_ORIGIN = "rakazo://";
+const EXACT_SCHEME_ORIGIN = `${new URL(EXACT_SIGN_IN_CALLBACK_URL).protocol}//`;
 
 function requestOriginVariants(origin: string): string[] {
   const variants = loopbackTwinOrigins(origin);

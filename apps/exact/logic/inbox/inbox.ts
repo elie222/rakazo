@@ -1,6 +1,7 @@
 import type { SpaceNavigation } from "@rakazo/contracts";
 import { chatUserBubbleColors, groupAvatarLayout } from "@rakazo/core/avatar-art";
 import { chatWoke } from "@rakazo/core/chat-snooze";
+import { needsFirstBot } from "@rakazo/core/first-bot";
 import { isRunWorking, previewSnippet } from "@rakazo/core/thread-cards";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
 import { isUnauthorized, KEPT, reply, rpc, rpcStream } from "../api/client.ts";
@@ -179,6 +180,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
         groups: [],
         nextWake: 0,
         lastChat: "",
+        firstBotDue: false,
       };
     const navigation = await readNavigation(store);
     const current = navigation.spaces.find((space) => space.id === navigation.current.id);
@@ -199,6 +201,8 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
       sections,
       ...chatGroups(listed, sections),
       lastChat: listed.some((chat) => chat.id === kept) ? kept : "",
+      // The alpha talks only to servers that say whether a first bot is due.
+      firstBotDue: navigation.firstBotDue === true && needsFirstBot(navigation),
     };
   },
 

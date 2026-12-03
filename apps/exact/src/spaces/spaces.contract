@@ -3,6 +3,7 @@
 use Page, Reply, InviteSent, SpaceGone from "../shapes.contract"
 use SpaceRow from "../inbox/shapes.contract"
 use SpaceDetail from "./shapes.contract"
+use OpenedLink from "../invites/shapes.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsInput, SettingsButton, SettingsError from "../ui/settings.contract"
 use PersonRow, RowMenuButton from "../ui/person.contract"
 use TextField from "../ui/fields.contract"
@@ -14,6 +15,21 @@ component SpacesPane
   props
     inset: number
     spaces: SpaceRow[]
+    // Opens where a pasted invite link leads.
+    go: action
+  state link = ""
+  mutation opened as shape OpenedLink then afterOpen
+  derive linkError = match opened { case some(r) => r.error, case none => "" }
+  action editLink(v: string)
+    link = v
+  action openLink
+    if link.trim() != ""
+      send opened = openInviteLink(link)
+  action afterOpen
+    let to = match opened { case some(r) => r.path, case none => "" }
+    if to != ""
+      link = ""
+      go(to)
   view
     SettingsPage(inset=inset, testId="spaces-pane")
       SettingsSection(title="")
@@ -36,6 +52,13 @@ component SpacesPane
             opacity=0.7
           image "symbol:add" font="-exact-footnote" aria-hidden="true"
           text "New private space" font-weight=500
+      SettingsSection(title="Join with a link")
+        row min-height="row.default" padding="8px 8px 8px 16px" gap=8 align-items="center" box-sizing="border-box"
+          SettingsInput(value=link, label="Invite link", limit=500, edit=editLink, submit=openLink, testId="invite-link")
+          SettingsButton(label="Open", kind="secondary", enabled=(link.trim() != ""), press=openLink,
+            testId="invite-link-open")
+      if linkError != ""
+        SettingsError(message=linkError, testId="invite-link-error")
 
 component SpacePane
   props

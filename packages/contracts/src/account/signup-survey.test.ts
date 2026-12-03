@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SIGNUP_SURVEY_TEAM_SIZE_CHOICES, signupSurveyAnswers } from "./signup-survey";
+import { SIGNUP_SURVEY_TEAM_SIZE_CHOICES, signupSurveyAnswers } from "./signup-survey.js";
 
 describe("signup survey answers", () => {
   it("sends an empty survey when everything is blank", () => {

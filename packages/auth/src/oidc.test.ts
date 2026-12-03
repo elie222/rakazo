@@ -1,4 +1,5 @@
 import { createHash, createHmac, generateKeyPairSync, sign } from "node:crypto";
+import { EXACT_SIGN_IN_CALLBACK_URL } from "@rakazo/contracts";
 import type * as Db from "@rakazo/db";
 import { recordSecurityEvent } from "@rakazo/db";
 import { memoryAdapter } from "better-auth/adapters/memory";
@@ -799,6 +800,14 @@ describe("OIDC callbacks", () => {
     const session = await request("/get-session", undefined, decodeURIComponent(signed));
     expect(session.status).toBe(200);
     expect(await session.json()).toMatchObject({ user: { email: "sso@example.test" } });
+  });
+  it("returns a sign-in to the Exact alpha's own scheme with its session", async () => {
+    setup();
+    const callback = await start(undefined, false, EXACT_SIGN_IN_CALLBACK_URL);
+    const returned = await request(callback);
+    const destination = new URL(returned.headers.get("location")!);
+    expect(destination.protocol).toBe("rakazo-exact:");
+    expect(destination.searchParams.get("cookie")).toMatch(/better-auth\.session_token=/);
   });
   it.each([
     "https://attacker.example.test/authorize",

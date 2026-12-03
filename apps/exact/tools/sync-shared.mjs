@@ -28,6 +28,9 @@
 //   ui-locale.js     the app languages `@rakazo/core` names for language pickers, with ui-locale.d.ts
 //   device-timezone.js how `@rakazo/core` reads and compares the device's timezone, with device-timezone.d.ts
 //   password-policy.js the password length limits of `@rakazo/core`, with password-policy.d.ts
+//   first-bot.js     when `@rakazo/core` asks the server for a new account's first bot, with first-bot.d.ts
+//   auth.js          the sign-in buttons a server lists, from `@rakazo/contracts`
+//   signup-survey.js the signup survey's choices and answers, from `@rakazo/contracts`
 //   labs.js          the Labs features an account opts into, from `@rakazo/contracts`
 //   vault.js         the Vault's bot access, save and import rules of `@rakazo/core`, with vault.d.ts
 //   network-host.js  the server address validation from `@rakazo/contracts`
@@ -89,6 +92,9 @@ const CODE = {
   "ui-locale": "core/src/locale/ui-locale",
   "device-timezone": "core/src/locale/device-timezone",
   "password-policy": "core/src/account/password-policy",
+  "first-bot": "core/src/account/first-bot",
+  auth: "contracts/src/account/auth",
+  "signup-survey": "contracts/src/account/signup-survey",
   labs: "contracts/src/labs",
   vault: "core/src/integrations/vault",
 };
