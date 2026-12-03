@@ -116,7 +116,6 @@ const endAtSpec = { type: "string", description: endAtDescription };
 export function scheduleCreateBranch(
   active: readonly (keyof typeof scheduleTimingSpecs)[],
   extraProperties: Record<string, unknown> = {},
-  ends = true,
 ) {
   const activeNames = new Set<string>(active);
   const properties: Record<string, unknown> = { ...extraProperties, ...scheduleCreateProperties };
@@ -130,8 +129,7 @@ export function scheduleCreateBranch(
   const repeats = activeNames.has("cron") || activeNames.has("every");
   properties.on = repeats || activeNames.has("watch") ? optionalRoutineEvents : blankScheduleTiming;
   properties.startAt = repeats ? startAtSpec : blankScheduleTiming;
-  properties.endAt =
-    ends && (repeats || activeNames.has("watch")) ? endAtSpec : blankScheduleTiming;
+  properties.endAt = repeats || activeNames.has("watch") ? endAtSpec : blankScheduleTiming;
   return {
     type: "object",
     properties,
@@ -167,7 +165,7 @@ export const workTools: ConnectorTool[] = [
   {
     name: "task_catalog",
     description:
-      "Read-only inventory and source of truth for this bot's real open tasks, saved routines, taught skills, reusable skills, and currently exposed tools. Call it before claiming a task or skill exists. Use the returned ids and exact names; do not infer capabilities from memory or conversation text.",
+      "Read-only inventory and source of truth for this bot's real open tasks, saved routines, taught skills, and reusable skills. Call it before claiming a task or skill exists. Use the returned ids and exact names; do not infer capabilities from memory or conversation text.",
     inputSchema: { type: "object", properties: {} },
     readOnly: true,
   },
@@ -354,12 +352,21 @@ export const workTools: ConnectorTool[] = [
   {
     name: "schedule_update",
     description:
-      "Edit one of this bot's schedules, or another bot's by bot_id or exact bot_name, by routineId instead of cancelling and recreating it. Send only what changes. Timing fields replace the current timing; startAt alone moves the next run of the current repeat. active false pauses it. The result's changes lists each field that changed with its before and after; the prompt is returned only there. A watch has no timing fields; everyMinutes changes how often it checks. on replaces the routine's events; {} removes them.",
+      "Edit one of this bot's schedules, or another bot's by bot_id or exact bot_name, by routineId instead of cancelling and recreating it. Send only what changes: promptEdits for part of a prompt, not prompt. Timing fields replace the current timing; startAt alone moves the next run of the current repeat. active false pauses it. The result's changes lists each field that changed with its before and after; the prompt is returned only there, or its new length after promptEdits. A watch has no timing fields; everyMinutes changes how often it checks. on replaces the routine's events; {} removes them.",
     inputSchema: {
       type: "object",
       properties: {
         routineId: { type: "string" },
         ...scheduleCreateProperties,
+        promptEdits: {
+          type: "array",
+          description: "Changes to the stored prompt; each find must occur exactly once.",
+          items: {
+            type: "object",
+            properties: { find: { type: "string" }, replace: { type: "string" } },
+            required: ["find", "replace"],
+          },
+        },
         active: { type: "boolean" },
         cron: scheduleTimingSpecs.cron,
         every: scheduleTimingSpecs.every,

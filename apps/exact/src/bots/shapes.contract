@@ -1,0 +1,57 @@
+use BotAvatar from "../shapes.contract"
+
+// A bot as its settings and the New bot sheet read it.
+
+shape BotDetails
+  id: string
+  name: string
+  instructions: string
+  // How other bots see it.
+  description: string
+  notify: bool
+  ownComputer: bool
+  readAloud: bool
+  checkIns: bool
+  crossSpace: bool
+  fleet: bool
+  // The voice that reads replies aloud, "" for the account's default.
+  voice: string
+  // The switches offered only once the bot has them changed from the default: "readAloud",
+  // "checkIns", "crossSpace", "fleet".
+  offers: string[]
+  // Earlier instructions, newest first.
+  history: InstructionVersion[]
+
+shape InstructionVersion
+  id: string
+  // When it was replaced, in epoch milliseconds.
+  at: number
+  reason: string
+  instructions: string
+
+shape Voice
+  id: string
+  label: string
+
+// A bot's email address. `domain` is "" when the server receives no email; `address` is "" until
+// one is claimed, and `suggested` is the name offered for it.
+shape BotEmail
+  domain: string
+  address: string
+  suggested: string
+
+// An export kept on this device: where it is, "" when `error` says why there is none.
+shape Exported
+  error: string
+  path: string
+  name: string
+
+// A bot that was asked for: `id` is the new bot's, "" when `error` says why there is none.
+shape Created
+  error: string
+  id: string
+
+shape BotLook
+  id: string
+  color: string
+  avatar: BotAvatar

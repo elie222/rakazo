@@ -10,10 +10,11 @@ import {
   isOwnerStartedRun,
 } from "@rakazo/core";
 import { selectCloudAgentTools } from "../../cloud-agents/cloud-agent-tools-select.js";
+import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
 import { selectMemoryTools } from "../../memory/memory-tools.js";
 import { filterImageReturningComputerTools } from "../../models/model-vision.js";
-import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
+import { agentConnectionTools, builtinAgentTools } from "../../tools/builtin.tool-definition.js";
 import {
   attachFileWithScreenshot,
   shellDescription,
@@ -22,6 +23,7 @@ import { searchHistoryThisChat } from "../../tools/builtin-memory.tool-definitio
 import {
   filterBuiltinToolsForRun,
   filterBuiltinToolsForThread,
+  ROUTINE_RUN_HIDDEN_TOOLS,
   SCHEDULE_TOOL_NAMES,
 } from "../../tools/schedule-tools.js";
 import { SKILL_TOOL_NAMES } from "../../tools/skill-tools.js";
@@ -30,6 +32,7 @@ import {
   createdRunToolUnavailableReason,
   disabledBuiltinToolUnavailableReason,
   groupMessageBotUnavailableReason,
+  routineRunToolUnavailableReason,
 } from "./run-tool-selection.prompt.js";
 import { USER_COMPUTER_SCREEN_TOOLS, USER_COMPUTER_TOOLS } from "./run-tools-user-computer.js";
 
@@ -57,7 +60,6 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "skill_read",
   "web_search",
   "web_fetch",
-  "service_search",
   "browser_snapshot",
   "list_secrets",
   "cloud_agent_status",
@@ -80,12 +82,15 @@ const OWN_PROMPT_ONLY_TOOLS: ReadonlySet<string> = new Set([
 
 /** The bot's own inbox, offered only in its owner's runs outside groups and channels. */
 const EMAIL_INBOX_TOOL_NAMES = new Set(["read_email", "delete_email"]);
-const PAID_SERVICE_TOOL_NAMES = new Set(["service_search", "service_call"]);
 
 /** Offered only to a user who connected a wallet. */
 const PURCHASE_TOOL_NAMES = new Set(["request_purchase", "purchase_status", "paid_request"]);
 
 export const BUILTIN_AGENT_TOOL_NAMES = new Set(builtinAgentTools.map((tool) => tool.name));
+const BUILTIN_REASON_TOOL_NAMES: ReadonlySet<string> = new Set([
+  ...BUILTIN_AGENT_TOOL_NAMES,
+  ...agentConnectionTools.map((tool) => tool.name),
+]);
 
 const FLEET_TOOL_NAMES_SET: ReadonlySet<string> = new Set(FLEET_TOOL_NAMES);
 
@@ -181,6 +186,8 @@ export function selectBuiltinToolsForRun(options: {
   userComputer?: boolean;
   /** Their connected desktop can look at and drive its apps. */
   userComputerScreen?: boolean;
+  /** One of their paired phones lets bots read its app usage. */
+  phoneAppUsage?: boolean;
   /** The bot has an email address and this run is its owner's own, outside any group or channel. */
   emailInbox?: boolean;
   /** This server receives email and the bot has no address yet. */
@@ -243,7 +250,7 @@ export function selectBuiltinToolsForRun(options: {
       (options.paymentWalletEnabled || !PURCHASE_TOOL_NAMES.has(tool.name)) &&
       (options.mediaImagesEnabled || tool.name !== "generate_image") &&
       (options.mediaVideoEnabled || tool.name !== "generate_video") &&
-      (options.paidServicesEnabled || !PAID_SERVICE_TOOL_NAMES.has(tool.name)) &&
+      (options.paidServicesEnabled || tool.name !== "service_call") &&
       // Alone in its Space a bot has nobody to message. A bot it creates gets its first task
       // from spawn_bot, and its reply starts a run that offers message_bot.
       (options.hasTeammates !== false || tool.name !== "message_bot") &&
@@ -258,6 +265,7 @@ export function selectBuiltinToolsForRun(options: {
       (options.userComputer || tool.name !== "user_computer_shell") &&
       (options.userComputer || options.userComputerScreen || tool.name !== "user_computer_list") &&
       (options.userComputerScreen || !USER_COMPUTER_SCREEN_TOOLS.has(tool.name)) &&
+      (options.phoneAppUsage || tool.name !== PHONE_APP_USAGE_TOOL) &&
       // Already on a call, or reached through a messaging channel that cannot ring.
       ((options.phoneCallsEnabled &&
         !options.groupId &&
@@ -274,7 +282,6 @@ export function selectBuiltinToolsForRun(options: {
           !SKILL_TOOL_NAMES.has(tool.name) &&
           ![
             "remember",
-            "save_shared_memory",
             "delete_shared_memory",
             "remove_mcp_server",
             "save_memory",
@@ -308,8 +315,9 @@ function withShellScreenTool<T extends { name: string; description?: string }>(t
 }
 
 /**
- * Why each built-in this run was not offered is unavailable, for the model's use_tool error.
- * The first matching reason wins; a built-in dropped for another reason gets none.
+ * Why each built-in this run was not offered is unavailable, for the model's find_tool and
+ * use_tool responses. The first matching reason wins; a built-in dropped for another reason gets
+ * none.
  */
 export function unavailableBuiltinToolReasons(
   options: {
@@ -322,7 +330,7 @@ export function unavailableBuiltinToolReasons(
   const offeredNames = new Set(offered.map((tool) => tool.name));
   const disabled = disabledBuiltinToolSet(options.disabledBuiltinTools);
   const reasons: Record<string, string> = {};
-  for (const name of BUILTIN_AGENT_TOOL_NAMES) {
+  for (const name of BUILTIN_REASON_TOOL_NAMES) {
     if (offeredNames.has(name)) continue;
     if (options.trigger === "created" && !CREATED_RUN_TOOL_NAMES.has(name)) {
       reasons[name] = createdRunToolUnavailableReason(name);
@@ -331,7 +339,9 @@ export function unavailableBuiltinToolReasons(
     } else if (options.groupId && name === "message_bot") {
       reasons[name] = groupMessageBotUnavailableReason(offeredNames.has("handoff_to_bot"));
     } else if (isBackgroundRunTrigger(options.trigger) && BACKGROUND_DROPPED_TOOL_NAMES.has(name)) {
-      reasons[name] = backgroundRunToolUnavailableReason(name);
+      reasons[name] = backgroundRunToolUnavailableReason(name, offeredNames.has("ticket_comment"));
+    } else if (options.trigger === "routine" && ROUTINE_RUN_HIDDEN_TOOLS.has(name)) {
+      reasons[name] = routineRunToolUnavailableReason(name);
     }
   }
   return reasons;

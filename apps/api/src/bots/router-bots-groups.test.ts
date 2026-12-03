@@ -423,6 +423,7 @@ describe("groups.remove", () => {
       attempt: { updateMany: vi.fn() },
       task: { updateMany: vi.fn() },
       // No page in the group had a link, so there are no tokens to delete.
+      pageImage: { findMany: vi.fn(async () => []) },
       page: { updateMany: vi.fn(async () => ({ count: 0 })) },
       secret: { findMany: vi.fn(async () => []), deleteMany: vi.fn() },
       computerExecutionLease: {
@@ -555,6 +556,7 @@ describe("groups.remove", () => {
       },
       attempt: { updateMany: vi.fn() },
       task: { updateMany: vi.fn() },
+      pageImage: { findMany: vi.fn(async () => []) },
       page: { updateMany: vi.fn(async () => ({ count: 1 })) },
       secret: {
         findMany: vi.fn(async () => [{ id: "secret-1", ciphertext: "vault-ref-1" }]),
@@ -871,9 +873,25 @@ describe("shared space bot permissions", () => {
   });
 
   it("keeps a bot's webhook secret with its creator", async () => {
-    const { client, secrets } = sharedBotClient("owner");
+    const { client, prisma, secrets } = sharedBotClient("owner");
+    Object.assign(prisma.bot, { findUnique: vi.fn(async () => ({ webhookSecretId: null })) });
     await expect(client.bots.rotateWebhookSecret({ botId: "bot-1" })).rejects.toMatchObject({
       code: "FORBIDDEN",
+    });
+    await expect(client.bots.ensureWebhookSecret({ botId: "bot-1" })).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    expect(secrets.put).not.toHaveBeenCalled();
+  });
+
+  it("lets another member add a webhook on a bot whose key exists, making none", async () => {
+    const { client, prisma, secrets } = sharedBotClient("member");
+    Object.assign(prisma.bot, {
+      findUnique: vi.fn(async () => ({ webhookSecretId: "secret-1" })),
+    });
+    await expect(client.bots.ensureWebhookSecret({ botId: "bot-1" })).resolves.toEqual({
+      path: expect.any(String),
+      webhookConfigured: true,
     });
     expect(secrets.put).not.toHaveBeenCalled();
   });

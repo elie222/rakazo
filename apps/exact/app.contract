@@ -1,0 +1,614 @@
+// The root file: the routes, who is signed in, and the signed-in app's navigation.
+use Page, Viewport, Session, Reply, Time, Chat, BotAvatar from "./src/shapes.contract"
+use SignInOptions, SignInReply, SessionCheck from "./src/auth/shapes.contract"
+use Inbox, Signals, ArchivedChats from "./src/inbox/shapes.contract"
+use Created from "./src/bots/shapes.contract"
+use TemplateCreated from "./src/templates/shapes.contract"
+use SignIn from "./src/auth/sign-in.contract"
+use ChatList, Sidebar from "./src/inbox/chat-list.contract"
+use ThreadScreen, ThreadPane from "./src/thread/thread.contract"
+use RightPanel from "./src/panel/right-panel.contract"
+use RoutinesScreen from "./src/routines/routine-list.contract"
+use RoutineScreen, RoutineForm from "./src/routines/routine.contract"
+use SettingsScreen from "./src/settings/settings.contract"
+use BotSettings from "./src/bots/bot-settings.contract"
+use NewBot from "./src/bots/new-bot.contract"
+use NewGroup, GroupSettings from "./src/groups/group-form.contract"
+use AppsScreen from "./src/apps/apps.contract"
+use NewSpace from "./src/spaces/new-space.contract"
+use NewOrganization from "./src/organizations/new-organization.contract"
+use TemplatesScreen from "./src/templates/templates.contract"
+use NoteScreen from "./src/knowledge/memory.contract"
+use PagesScreen from "./src/pages/pages.contract"
+use PageScreen from "./src/pages/page-view.contract"
+use PageShareScreen from "./src/pages/page-share.contract"
+use PageReviewScreen, SharedPagesScreen from "./src/pages/page-review.contract"
+
+routes nav
+  inbox "/"
+    chat "/chat/:kind/:id"
+    newBot "/new"
+    newGroup "/new-group"
+    templates "/templates"
+    settings "/settings"
+    apps "/apps"
+    settingsPane "/settings/:pane"
+    spaceSettings "/settings/space/:id"
+    newSpace "/new-space"
+    newOrganization "/new-organization"
+    modelConnection "/settings/models/connection/:id"
+    modelConnect "/settings/models/add/:key"
+    modelOptions "/settings/models/model/:id/:model"
+    botSettings "/bot/:id"
+    botNote "/bot/:id/note/:note"
+    groupSettings "/group/:id"
+    botRoutines "/bot/:id/routines"
+    newRoutine "/bot/:id/routines/new"
+    routine "/bot/:id/routine/:routine"
+    pages "/pages/:kind/:id"
+    pageView "/page/:id"
+    pageShare "/page/:id/share"
+    pageReview "/page/:id/review"
+    sharedPages "/shared-pages"
+
+fn chatOf(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", at=0, faces=[], more="", pinned=false, sectionId="", wake=0, woke=false) }
+
+// The root holds the routes: who is signed in decides between the sign-in screen and the app,
+// and the app is the chat list and what it pushes. A wide window shows the list beside the chat.
+component App
+  state server = ""
+  state name = ""
+  state email = ""
+  state password = ""
+  // The sign-in form's mode ("in", "up" or "forgot"), and whether it sent an email.
+  state authMode = "in"
+  state emailSent = false
+  state formEpoch = 0
+  state sentEpoch = 0
+  state authError = ""
+  resource time = exactTime() as shape Time
+  resource page = exactPage() as shape Page
+  // A phone gets the platform's navigation bars. A window draws its own pane headers.
+  resource viewport = exactViewport() as shape Viewport
+  // A window wide enough shows its panes side by side. A phone, or a narrow window, shows one
+  // screen at a time under the platform's navigation bar.
+  derive phone = page.platform == "ios" or page.platform == "android"
+  derive nativeBar = phone or viewport.width < 720
+  derive roomForPanel = viewport.width >= 1100
+  // The Mac opens settings in a window of their own, named for the route.
+  derive settingsWindow = page.name == "settings"
+  derive settingsWide = settingsWindow or viewport.width >= 640
+  state scheme = "system" persist
+  // The palette a page draws in, as the app's own.
+  derive pageTheme = scheme == "system" ? (viewport.prefersColorScheme == "dark" ? "dark" : "light") : scheme
+  state searching = false
+  // The chat a window shows in its middle pane. A phone opens a chat as a route instead.
+  state picked = ""
+  // Windows share kept state, so session changes in one make the others read it again.
+  state sessionEpoch = 0 persist
+  resource session = session() with sessionEpoch as shape Session
+  resource options = signInOptions(serverText) as shape SignInOptions else empty()
+  mutation signedIn as shape SignInReply refreshes session then afterSignIn
+  mutation resetRequested as shape Reply then afterReset
+  mutation signedOut as shape Reply refreshes session then afterSignOut
+  derive serverText = server == "" ? session.server : server
+  derive authBusy = pending(signedIn) or pending(resetRequested)
+
+  action editServer(v: string)
+    server = v
+    formEpoch = formEpoch + 1
+    authMode = "in"
+    authError = ""
+    emailSent = false
+  action editName(v: string)
+    name = v
+  action editEmail(v: string)
+    email = v
+  action editPassword(v: string)
+    password = v
+  action switchAuthMode(m: string)
+    authMode = m
+    authError = ""
+    emailSent = false
+  action submitAuth
+    if email.trim() != "" and not authBusy
+      sentEpoch = formEpoch
+      if authMode == "forgot"
+        send resetRequested = requestPasswordReset(serverText, email)
+      else if password != "" and authMode == "up"
+        send signedIn = signUp(serverText, name, email, password, page.platform)
+      else if password != ""
+        send signedIn = signIn(serverText, email, password)
+  action signInDemo
+    if not authBusy
+      sentEpoch = formEpoch
+      send signedIn = signInDemo(serverText)
+  action afterSignIn
+    let failure = match signedIn { case some(r) => r.error, case none => "" }
+    let checkEmail = match signedIn { case some(r) => r.checkEmail, case none => false }
+    if failure == "" and not checkEmail
+      password = ""
+      authMode = "in"
+      sessionEpoch = sessionEpoch + 1
+    else if sentEpoch == formEpoch
+      authError = failure
+      if failure == ""
+        password = ""
+        emailSent = true
+  action afterReset
+    if sentEpoch == formEpoch
+      let failure = match resetRequested { case some(r) => r.error, case none => "" }
+      authError = failure
+      if failure == ""
+        emailSent = true
+  action signOut
+    picked = ""
+    send signedOut = signOut()
+  action afterSignOut
+    sessionEpoch = sessionEpoch + 1
+  action profileChanged
+    sessionEpoch = sessionEpoch + 1
+  // The server's word on a kept session, asked once it has opened: a revoked one signs out.
+  mutation checked as shape SessionCheck then afterCheck
+  task checkSession when session.signedIn and not pending(session) key=session.signedIn
+    after(1, verifySession)
+  action verifySession
+    send checked = checkSession()
+  action afterCheck
+    if match checked { case some(r) => r.changed, case none => false }
+      sessionEpoch = sessionEpoch + 1
+  task routeSignedOut when not session.signedIn and not pending(session) key=session.signedIn
+    change(returnedToSignIn)
+  action returnedToSignIn
+    picked = ""
+    if settingsWindow
+      close()
+    else if top(nav).name != "inbox"
+      nav = go(nav, "/")
+  action chooseScheme(s: string)
+    scheme = s
+    setScheme(s)
+  action chatRemoved
+    picked = ""
+    refresh inbox
+    nav = go(nav, "/")
+
+  state query = ""
+  state attempt = 0
+  resource signals = inboxSignals(session.signedIn, attempt) as shape Signals else empty()
+  resource inbox = inbox(session.signedIn) with signals.seq + signals.organizations as shape Inbox else empty()
+  resource archivedList = archivedChats(session.signedIn, inbox.spaceId) with signals.seq as shape ArchivedChats else empty()
+  mutation spaceChosen as shape Reply refreshes inbox then afterChooseSpace
+  mutation created as shape Created refreshes inbox then afterCreate
+  mutation groupCreated as shape Created refreshes inbox then afterGroupCreate
+  derive pickedChat = chatOf(inbox.chats, picked)
+  derive createError = match created { case some(r) => r.error, case none => "" }
+  derive createdId = match created { case some(r) => r.id, case none => "" }
+  derive groupCreateError = match groupCreated { case some(r) => r.error, case none => "" }
+  derive createdGroupId = match groupCreated { case some(r) => r.id, case none => "" }
+
+  // The stream ended: ask for it again, which re-reads the list when it opens.
+  task reconnect when session.signedIn and signals.ended and not pending(signals) key=attempt
+    after(2000, reopenSignals)
+  action reopenSignals
+    if signals.status == 401
+      send checked = checkSession()
+      refresh inbox
+    again()
+  action again
+    attempt = attempt + 1
+
+  action search(v: string)
+    query = v
+  action pick(id: string)
+    picked = id
+    jumpMessage = ""
+    heldUnread = ""
+    routineBot = ""
+    send kept = keepChat(inbox.spaceId, id)
+  // The chat a window showed in this Space last time opens again, if it is still listed. It waits
+  // for the first picture, so a launch from the kept list shows the list without building the chat first.
+  mutation kept as shape Reply
+  task restoreChat when page.presented and session.signedIn and inbox.lastChat != "" key=inbox.spaceId
+    change(restoreKept)
+  action restoreKept
+    if pickedChat.name == "" and inbox.lastChat != ""
+      picked = inbox.lastChat
+  // A search result opens its chat at the message it found, or its routine, and puts the search away.
+  state jumpChat = ""
+  state jumpMessage = ""
+  state jumps = 0
+  action openHit(kind: string, id: string, messageId: string, routineId: string)
+    query = ""
+    searching = false
+    if routineId != "" and kind == "bot"
+      if nativeBar or not roomForPanel
+        nav = push(nav, path("routine", id, routineId))
+      else
+        pick(id)
+        openSavedRoutinePanel(id, routineId)
+    else
+      if not nativeBar
+        pick(id)
+      jumpChat = id
+      jumpMessage = messageId
+      jumps = jumps + 1
+      if nativeBar
+        nav = push(nav, path("chat", kind, id))
+  action jumpDone
+    jumpMessage = ""
+  action toggleSearch
+    searching = not searching
+    query = ""
+  action endSearch
+    if query.trim() == ""
+      query = ""
+      searching = false
+  action reload
+    refresh inbox
+  // A bot's settings changed here, so what reads the bot reads again before the server's signal.
+  state botsChanged = 0
+  action botDidChange
+    botsChanged = botsChanged + 1
+    refresh inbox
+  // The chat list's own writes: each shows at once, and they reach the server in the order made.
+  mutation organized as shape Reply queue refreshes inbox then afterOrganized
+  // A refused change says so for a moment, as the web does, while the list goes back.
+  state notice = ""
+  state noticed = 0
+  action afterOrganized
+    if match organized { case some(r) => r.error, case none => "" } != ""
+      refused()
+  action refused
+    notice = "Could not save"
+    noticed = noticed + 1
+  // An archived or deleted chat stops being the one a window shows or reopens only once the
+  // server agrees.
+  mutation gone as shape Reply queue refreshes inbox, archivedList then afterGone
+  state leaving = ""
+  action afterGone
+    if match gone { case some(r) => r.error, case none => "" } != ""
+      refused()
+    else if picked == leaving
+      picked = ""
+      send kept = keepChat(inbox.spaceId, "")
+  mutation restored as shape Reply queue refreshes inbox, archivedList then afterRestore
+  action afterRestore
+    if match restored { case some(r) => r.error, case none => "" } != ""
+      refused()
+  // A copy opens once it exists.
+  mutation duplicated as shape Created refreshes inbox then afterDuplicate
+  state duplicatingKind = "bot"
+  action afterDuplicate
+    let copy = match duplicated { case some(r) => r.id, case none => "" }
+    if copy == ""
+      refused()
+    else if nativeBar
+      nav = push(nav, path("chat", duplicatingKind, copy))
+    else
+      picked = copy
+      send kept = keepChat(inbox.spaceId, copy)
+  // Sections folded shut, as `<space>:<group key>`, kept across launches.
+  state collapsedSections = [] persist
+  action toggleSection(key: string)
+    collapsedSections = collapsedSections.includes(key) ? collapsedSections.filter(k => k != key) : collapsedSections.concat([key])
+  task hideNotice when notice != "" key=noticed
+    after(4000, clearNotice)
+  action clearNotice
+    notice = ""
+  // Each write names the Space it was chosen in, so one still queued when the Space changes keeps to it.
+  action pinChosen(kind: string, id: string, pinned: bool)
+    send organized = pinChat(inbox.spaceId, kind, id, pinned)
+  // The open chat marked unread by hand stays unread until it is opened again.
+  state heldUnread = ""
+  action unreadChosen(kind: string, id: string, unread: bool)
+    heldUnread = unread ? id : heldUnread == id ? "" : heldUnread
+    send organized = markChat(inbox.spaceId, kind, id, unread)
+  action snoozeChosen(kind: string, id: string, preset: string)
+    send organized = snoozeChat(inbox.spaceId, kind, id, preset, time.epochAtZero + performanceNow())
+  action moveChosen(kind: string, id: string, sectionId: string)
+    send organized = moveChat(inbox.spaceId, kind, id, sectionId)
+  action archiveChosen(kind: string, id: string)
+    leaving = id
+    send gone = archiveChat(inbox.spaceId, kind, id)
+  action deleteChosen(kind: string, id: string, deleteMemories: bool)
+    leaving = id
+    send gone = deleteChat(inbox.spaceId, kind, id, deleteMemories)
+  action restoreChosen(kind: string, id: string)
+    send restored = restoreChat(inbox.spaceId, kind, id)
+  action duplicateChosen(kind: string, id: string)
+    if not pending(duplicated)
+      duplicatingKind = kind
+      send duplicated = duplicateChat(inbox.spaceId, kind, id)
+  action clearChosen(kind: string, id: string)
+    send organized = clearChat(inbox.spaceId, kind, id)
+  action sectionCreated(kind: string, id: string, name: string)
+    send organized = createSection(inbox.spaceId, kind, id, name)
+  action sectionRenamed(sectionId: string, name: string)
+    send organized = renameSection(inbox.spaceId, sectionId, name)
+  action sectionDeleted(sectionId: string)
+    send organized = deleteSection(inbox.spaceId, sectionId)
+  // A snoozed chat returns to the list when its time comes.
+  task wakeSnoozed when inbox.nextWake > 0 key=inbox.nextWake
+    every(30000, checkWake)
+  action checkWake
+    if time.epochAtZero + performanceNow() >= inbox.nextWake
+      refresh inbox
+  // A window swaps the settings section shown; a phone pushes it over the list of sections.
+  derive inSettings = top(nav).name == "settings" or top(nav).name == "settingsPane" or top(nav).name == "spaceSettings" or top(nav).name == "modelConnection" or top(nav).name == "modelConnect" or top(nav).name == "modelOptions"
+  action follow(url: string)
+    nav = url == "/new-space" or url == "/new-organization" or url == "/shared-pages" or url.startsWith("/pages/") ? push(nav, url) : (top(nav).name == "chat" and url.startsWith("/chat/")) or (settingsWide and inSettings and url.startsWith("/settings")) ? replace(nav, url) : go(nav, url)
+  action goBack
+    nav = back(nav)
+  // Moves when a Models screen changed a connection or a model, so the lists read again.
+  state modelsChanged = 0
+  action modelsDidChange
+    modelsChanged = modelsChanged + 1
+  state newBotOpenings = 0
+  action openNew
+    newBotOpenings = newBotOpenings + 1
+    nav = push(nav, "/new")
+  action openBotSettings(id: string)
+    nav = push(nav, path("botSettings", id))
+  state newGroupOpenings = 0
+  action openNewGroup
+    newGroupOpenings = newGroupOpenings + 1
+    nav = push(nav, "/new-group")
+  action openGroupSettings(id: string)
+    nav = push(nav, path("groupSettings", id))
+  action groupDidChange
+    refresh inbox
+  action openPage(id: string)
+    nav = push(nav, path("pageView", id))
+  action openPageShare(id: string)
+    nav = push(nav, path("pageShare", id))
+  action openPageReview(id: string)
+    nav = push(nav, path("pageReview", id))
+  state routineBot = ""
+  state routinesChanged = 0
+  derive routineRevision = signals.seq + signals.routines + routinesChanged
+  // The routine the panel shows, "" for a new one.
+  state routinePicked = ""
+  action openRoutine(id: string)
+    nav = push(nav, path("newRoutine", id))
+  action openSavedRoutine(id: string, routineId: string)
+    nav = push(nav, path("routine", id, routineId))
+  action openRoutinePanel(id: string)
+    routineBot = id
+    routinePicked = ""
+  action openSavedRoutinePanel(id: string, routineId: string)
+    routineBot = id
+    routinePicked = routineId
+  action backFromRoutinePanel
+    routineBot = ""
+    routinePicked = ""
+  action routineDidChange
+    routinesChanged = routinesChanged + 1
+  // Moves when this device changes what is connected, for the chat list's stack of apps.
+  state appsChanged = 0
+  action openApps
+    nav = push(nav, "/apps")
+  action appsDidChange
+    appsChanged = appsChanged + 1
+  action create(name: string, id: string, color: string)
+    if name != "" and id != "" and not pending(created)
+      send created = createBot(name, id, color)
+  action afterCreate
+    if createError == "" and createdId != "" and top(nav).name == "newBot"
+      picked = createdId
+      send kept = keepChat(inbox.spaceId, createdId)
+      nav = nativeBar ? replace(nav, path("chat", "bot", createdId)) : back(nav)
+  // A bot made from a template opens as a new bot does; one the template made before opens as it is.
+  mutation templateCreated as shape TemplateCreated refreshes inbox then afterTemplate
+  state templatesChanged = 0
+  // The template the last create was for, so its refusal shows only on it.
+  state templateTried = ""
+  derive templateError = match templateCreated { case some(r) => r.error, case none => "" }
+  action openTemplates
+    templateTried = ""
+    nav = replace(nav, "/templates")
+  action makeFromTemplate(id: string, version: number, name: string)
+    if not pending(templateCreated)
+      templateTried = id
+      send templateCreated = createFromTemplate(id, version, name)
+  action afterTemplate
+    let made = match templateCreated { case some(r) => r, case none => TemplateCreated(error="", id="", stale=false) }
+    if made.stale
+      templatesChanged = templatesChanged + 1
+    if made.id != "" and top(nav).name == "templates"
+      openTemplateBot(made.id)
+  action openTemplateBot(id: string)
+    picked = id
+    send kept = keepChat(inbox.spaceId, id)
+    nav = nativeBar ? replace(nav, path("chat", "bot", id)) : back(nav)
+  // A bot deleted since the templates loaded re-reads them, so its template offers Create bot again.
+  action openListedBot(id: string)
+    if chatOf(inbox.chats, id).name != ""
+      openTemplateBot(id)
+    else
+      templatesChanged = templatesChanged + 1
+  action noteDone
+    botsChanged = botsChanged + 1
+    nav = back(nav)
+  action createGroup(name: string, botIds: string[], botNames: string[])
+    if not pending(groupCreated)
+      send groupCreated = createGroup(name, botIds, botNames)
+  action afterGroupCreate
+    if groupCreateError == "" and createdGroupId != "" and top(nav).name == "newGroup"
+      picked = createdGroupId
+      send kept = keepChat(inbox.spaceId, createdGroupId)
+      nav = nativeBar ? replace(nav, path("chat", "group", createdGroupId)) : back(nav)
+  action chooseSpace(id: string)
+    send spaceChosen = chooseSpace(id)
+  action openNewSpace
+    nav = push(nav, "/new-space")
+  // A new Space or organization is ready: the app moves into it and the sheet closes.
+  action spaceMade(id: string)
+    picked = ""
+    send spaceChosen = chooseSpace(id)
+    nav = back(nav)
+  // A Space or organization was left or deleted. `id` is the Space this device moved to, "" when it stayed.
+  action spaceMoved(id: string)
+    if id != ""
+      picked = ""
+      routineBot = ""
+      again()
+    refresh inbox
+    if top(nav).name == "spaceSettings"
+      nav = settingsWide ? replace(nav, "/settings/spaces") : back(nav)
+  action afterChooseSpace
+    routineBot = ""
+    again()
+
+  view
+    main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow interactive-widget="resizes-content"
+      viewport-fit="cover" width="100%" height="100%" testId="home"
+      for e in stack(nav) key=e.id
+        if e.name == "inbox"
+          if pending(session) and not session.signedIn
+            column navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0 align-items="center"
+              justify-content="center"
+              progress aria-label="Loading"
+          else if not session.signedIn
+            SignIn(entry=e, mode=authMode, sent=emailSent, server=serverText, name=name, email=email,
+              password=password, demo=options.demo, canSignUp=options.signUp, canReset=options.reset,
+              busy=authBusy, error=authError, editServer=editServer, editName=editName, editEmail=editEmail,
+              editPassword=editPassword, submit=submitAuth, signInDemo=signInDemo, switchMode=switchAuthMode)
+          else
+            if nativeBar
+              ChatList(entry=e, inbox=inbox, searching=searching,
+                loading=pending(inbox), failed=failed(inbox), query=query, time=time, search=search,
+                toggleSearch=toggleSearch, endSearch=endSearch, reload=reload, openNew=openNew, openNewGroup=openNewGroup,
+                openNewSpace=openNewSpace,
+                chooseSpace=chooseSpace, pick=pick, appsRevision=signals.integrations + appsChanged,
+                openApps=openApps, pin=pinChosen, markUnread=unreadChosen, snooze=snoozeChosen, move=moveChosen,
+                archive=archiveChosen, archived=archivedList.chats, collapsed=collapsedSections,
+                toggleSection=toggleSection, createSection=sectionCreated, renameSection=sectionRenamed,
+                deleteSection=sectionDeleted, duplicate=duplicateChosen, clear=clearChosen, remove=deleteChosen,
+                restore=restoreChosen, openHit=openHit)
+            else if not page.presented
+              // The window's first picture is only its panes' ground, so a launch from kept answers
+              // shows the window as soon as one without them, and draws the panes just after.
+              row navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0
+                background-color="background"
+                column width="20rem" flex-shrink=0 background-color="sidebar" border-right="1px solid sidebar-border"
+            else
+              // A window: the chats, the chat picked, and what belongs to its bot, side by side.
+              row navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0
+                background-color="background" testId="window"
+                Sidebar(inbox=inbox, selected=picked, searching=searching, loading=pending(inbox),
+                  failed=failed(inbox), query=query, time=time,
+                  account=(session.name == "" ? session.email : session.name), search=search, toggleSearch=toggleSearch,
+                  reload=reload, openNew=openNew, openNewGroup=openNewGroup, openNewSpace=openNewSpace,
+                  chooseSpace=chooseSpace, pick=pick,
+                  appsRevision=signals.integrations + appsChanged, openApps=openApps, pin=pinChosen,
+                  markUnread=unreadChosen, snooze=snoozeChosen, move=moveChosen, archive=archiveChosen, archived=archivedList.chats, collapsed=collapsedSections,
+                  toggleSection=toggleSection, createSection=sectionCreated, renameSection=sectionRenamed,
+                  deleteSection=sectionDeleted, duplicate=duplicateChosen, clear=clearChosen, remove=deleteChosen,
+                  restore=restoreChosen, openHit=openHit)
+                if pickedChat.name == ""
+                  column flex=1 min-width=0 align-items="center" justify-content="center"
+                    text "Choose a chat" color="faint-foreground" testId="no-chat"
+                else
+                  ThreadPane(kind=pickedChat.kind, id=pickedChat.id, chat=pickedChat, floatingTitle=true, time=time,
+                    modelPicker=session.modelPicker, revision=botsChanged, holdRead=(heldUnread == pickedChat.id),
+                    jump=(jumpChat == pickedChat.id ? jumpMessage : ""), jumpKey=jumps, jumped=jumpDone, openPage=openPage)
+                  // A window too narrow for the routine panel hides it, keeping the routine being written.
+                  if pickedChat.kind == "bot" and (roomForPanel or routineBot == pickedChat.id)
+                    if routineBot == pickedChat.id
+                      column display=(roomForPanel ? "flex" : "none") width="24rem" flex-shrink=0 min-height=0
+                        padding-top="env(titlebar-area-height, 52px)"
+                        background-color="sidebar" border-left="1px solid sidebar-border"
+                        row align-items="center" gap=12 padding="8px 16px"
+                          button press=backFromRoutinePanel aria-label="Back" testId="routine-cancel"
+                            image "symbol:back"
+                          text "Routine" role="heading" aria-level=2 testId="routine-title"
+                        // A new routine and a saved one are separate forms, so neither keeps the other's draft.
+                        if routinePicked == ""
+                          RoutineForm(place="panel", botId=pickedChat.id, routineId="", deviceZone=time.timeZone,
+                            revision=routineRevision, changed=routineDidChange, back=backFromRoutinePanel)
+                        else
+                          RoutineForm(place="panel", botId=pickedChat.id, routineId=routinePicked, deviceZone=time.timeZone,
+                            revision=routineRevision, changed=routineDidChange, back=backFromRoutinePanel)
+                    else
+                      RightPanel(botId=pickedChat.id, chat=pickedChat, revision=signals.seq + signals.computerUpdates, time=time,
+                        routineRevision=routineRevision, openRoutine=openRoutinePanel(pickedChat.id),
+                        openSaved=openSavedRoutinePanel(pickedChat.id), pagesRevision=signals.pages,
+                        openPage=openPage, sharePage=openPageShare)
+        if e.name == "chat" and session.signedIn
+          ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=chatOf(inbox.chats, e.params.id), time=time,
+            modelPicker=session.modelPicker, revision=botsChanged, openBot=openBotSettings(e.params.id),
+            openGroup=openGroupSettings(e.params.id), openPage=openPage, jump=(jumpChat == e.params.id ? jumpMessage : ""), jumpKey=jumps,
+            jumped=jumpDone)
+        if e.name == "newBot" and session.signedIn
+          NewBot(entry=e, busy=pending(created), error=createError, sized=(not nativeBar),
+            opening=newBotOpenings, create=create, openTemplates=openTemplates, back=goBack)
+        if e.name == "templates" and session.signedIn
+          TemplatesScreen(entry=e, signedIn=session.signedIn, revision=templatesChanged, busy=pending(templateCreated),
+            error=templateError, errorFor=templateTried, create=makeFromTemplate, openBot=openListedBot, back=goBack)
+        if e.name == "newGroup" and session.signedIn
+          NewGroup(entry=e, busy=pending(groupCreated), error=groupCreateError, sized=(not nativeBar),
+            opening=newGroupOpenings, create=createGroup, back=goBack)
+        if (e.name == "settings" or e.name == "settingsPane" or e.name == "spaceSettings") and session.signedIn
+          SettingsScreen(entry=e, sub="", subId="", subKey="", modelsRevision=modelsChanged, modelsChanged=modelsDidChange, go=follow,
+            pane=(e.name == "settingsPane" ? e.params.pane : e.name == "spaceSettings" ? "space" : ""),
+            wide=settingsWide, windowed=settingsWindow, session=session, spaceId=inbox.spaceId, spaces=inbox.spaces,
+            subject=(e.name == "spaceSettings" ? e.params.id : ""), scheme=scheme, chooseScheme=chooseScheme,
+            done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload,
+            revision=signals.seq + signals.organizations, profileChanged=profileChanged, deleted=afterSignOut)
+        if e.name == "newSpace" and session.signedIn
+          NewSpace(entry=e, sized=(not nativeBar), done=spaceMade, back=goBack)
+        if e.name == "newOrganization" and session.signedIn
+          NewOrganization(entry=e, sized=(not nativeBar), done=spaceMade, back=goBack)
+        if e.name == "modelConnection" and session.signedIn
+          SettingsScreen(entry=e, pane="models", sub="connection", subId=e.params.id, subKey="", modelsRevision=modelsChanged,
+            modelsChanged=modelsDidChange, go=follow, wide=settingsWide, windowed=settingsWindow, session=session,
+            spaceId=inbox.spaceId, spaces=inbox.spaces, subject="", scheme=scheme, chooseScheme=chooseScheme,
+            done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload, revision=signals.seq + signals.organizations,
+            profileChanged=profileChanged, deleted=afterSignOut)
+        if e.name == "modelConnect" and session.signedIn
+          SettingsScreen(entry=e, pane="models", sub="add", subId=e.params.key, subKey="", modelsRevision=modelsChanged,
+            modelsChanged=modelsDidChange, go=follow, wide=settingsWide, windowed=settingsWindow, session=session,
+            spaceId=inbox.spaceId, spaces=inbox.spaces, subject="", scheme=scheme, chooseScheme=chooseScheme,
+            done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload, revision=signals.seq + signals.organizations,
+            profileChanged=profileChanged, deleted=afterSignOut)
+        if e.name == "modelOptions" and session.signedIn
+          SettingsScreen(entry=e, pane="models", sub="model", subId=e.params.id, subKey=e.params.model, modelsRevision=modelsChanged,
+            modelsChanged=modelsDidChange, go=follow, wide=settingsWide, windowed=settingsWindow, session=session,
+            spaceId=inbox.spaceId, spaces=inbox.spaces, subject="", scheme=scheme, chooseScheme=chooseScheme,
+            done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload, revision=signals.seq + signals.organizations,
+            profileChanged=profileChanged, deleted=afterSignOut)
+        if e.name == "botSettings" and session.signedIn
+          BotSettings(entry=e, botId=e.params.id, time=time, revision=botsChanged, done=goBack, changed=botDidChange,
+            removed=chatRemoved)
+        if e.name == "botNote" and session.signedIn
+          NoteScreen(entry=e, botId=e.params.id, noteId=e.params.note, back=goBack, done=noteDone)
+        if e.name == "groupSettings" and session.signedIn
+          GroupSettings(entry=e, groupId=e.params.id, done=goBack, changed=groupDidChange, removed=chatRemoved)
+        if e.name == "botRoutines" and session.signedIn
+          RoutinesScreen(entry=e, botId=e.params.id, revision=routineRevision, openNew=openRoutine(e.params.id),
+            open=openSavedRoutine(e.params.id), back=goBack)
+        if e.name == "newRoutine" and session.signedIn
+          RoutineScreen(entry=e, botId=e.params.id, routineId="", deviceZone=time.timeZone, revision=routineRevision,
+            changed=routineDidChange, back=goBack)
+        if e.name == "routine" and session.signedIn
+          RoutineScreen(entry=e, botId=e.params.id, routineId=e.params.routine, deviceZone=time.timeZone,
+            revision=routineRevision, changed=routineDidChange, back=goBack)
+        if e.name == "pages" and session.signedIn
+          PagesScreen(entry=e, kind=e.params.kind, ownerId=e.params.id, revision=signals.pages, time=time, open=openPage,
+            share=openPageShare, back=goBack)
+        if e.name == "pageView" and session.signedIn
+          PageScreen(entry=e, pageId=e.params.id, theme=pageTheme, review=openPageReview, share=openPageShare, back=goBack)
+        if e.name == "pageShare" and session.signedIn
+          PageShareScreen(entry=e, pageId=e.params.id, revision=signals.pages, back=goBack)
+        if e.name == "pageReview" and session.signedIn
+          PageReviewScreen(entry=e, pageId=e.params.id, theme=pageTheme, revision=signals.pages, time=time, back=goBack)
+        if e.name == "sharedPages" and session.signedIn
+          SharedPagesScreen(entry=e, revision=signals.pages, signedIn=session.signedIn, open=openPageReview, back=goBack)
+        if e.name == "apps" and session.signedIn
+          AppsScreen(entry=e, signedIn=session.signedIn, spaceId=inbox.spaceId, revision=signals.integrations,
+            sized=(not nativeBar), changed=appsDidChange, back=goBack)
+      if notice != ""
+        text notice role="alert" position="absolute" bottom=96 left="50%" translate="-50% 0" padding="10px 16px"
+          border-radius="radius.card" background-color="foreground" color="background" font="-exact-subheadline"
+          font-weight=500 testId="notice"

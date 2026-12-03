@@ -53,6 +53,7 @@ import { IconTooltip } from "../../components/IconTooltip";
 import { VideoPreview } from "../../components/messages/ArtifactFileCard";
 import { PdfViewer } from "../../components/messages/PdfViewer";
 import { SandboxedHtmlViewer } from "../../components/messages/SandboxedHtmlViewer";
+import { Notice } from "../../components/Notice";
 import { WindowChrome } from "../../components/WindowChrome";
 import { takeInitialBootstrap } from "../../lib/bootstrap";
 import { useCopyText } from "../../lib/copy-text";
@@ -65,6 +66,11 @@ import { createStoredPreference } from "../../lib/preferences/stored-preference"
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 import { useRedrawAtMidnight } from "../shell/chat/use-redraw-at-midnight";
+
+function artifactSearchKey(value: string): string {
+  // Lowercasing can create new composable sequences, so normalize again afterward.
+  return value.normalize("NFC").toLowerCase().normalize("NFC");
+}
 
 type ViewMode = "grid" | "list";
 type DateFilter = "all" | "today" | "week" | "month";
@@ -179,13 +185,13 @@ export function ArtifactsPage() {
     if (!items) return null;
     const now = new Date();
     const weekStartsOn = dateFilter === "week" ? firstDayOfWeek(locale) : 0;
-    const query = searchQuery.trim().toLowerCase();
+    const query = artifactSearchKey(searchQuery.trim());
     return items.filter((item) => {
       if (!matchesCalendarDateFilter(item.createdAt, dateFilter, now, weekStartsOn)) return false;
       if (!query) return true;
       return (
-        item.name.toLowerCase().includes(query) ||
-        (item.description?.toLowerCase().includes(query) ?? false)
+        artifactSearchKey(item.name).includes(query) ||
+        artifactSearchKey(item.description ?? "").includes(query)
       );
     });
     // `today` is listed so the midnight tick invalidates cached date filters.
@@ -252,7 +258,6 @@ export function ArtifactsPage() {
   return (
     <div className="flex h-full min-w-0 flex-col bg-background text-foreground/90">
       <header className="app-drag flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-3">
-        {/* This route is the window's leading edge, so Electron window controls sit in the header. */}
         {desktopBridge() ? <WindowChrome /> : null}
         <div className="flex min-w-fit flex-1 items-center gap-1">
           <IconTooltip label={t`Back`}>
@@ -1037,9 +1042,7 @@ function PreviewPane({
             <Spinner aria-label={t`Loading…`} />
           </div>
         ) : state.status === "error" ? (
-          <div className="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-destructive">
-            {state.message}
-          </div>
+          <Notice tone="error">{state.message}</Notice>
         ) : (
           <div className="relative h-full overflow-hidden rounded-2xl border border-border">
             <ArtifactPreview artifact={state.artifact} bytes={state.bytes} />

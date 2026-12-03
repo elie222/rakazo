@@ -1,0 +1,48 @@
+// What a message carries besides its words: pictures shown in place, which open full size, and files
+// by name, which a press saves (a share sheet on a phone).
+use Row from "./shapes.contract"
+
+component PictureRow
+  props
+    row: Row
+    viewPicture: action
+  view
+    column align-self=(row.mine ? "flex-end" : "flex-start") margin="3px 0" max-width="80%"
+      if row.src != ""
+        button press=viewPicture(row.src, row.text, row.artifactId) appearance="none" padding=0 background-color="transparent"
+          display="flex" aria-label=`Open ${row.text}` testId=`open-picture-${row.id}`
+          image row.src alt=row.text max-width="100%" max-height="20rem" border-radius="radius.card" object-fit="contain"
+            testId=`picture-${row.id}`
+      else
+        // The picture's place while it is on its way, and when it could not be read.
+        row gap=10 align-items="center" padding="11px 16px 11px 14px" border-radius="radius.card" background-color="card"
+          testId=`picture-pending-${row.id}`
+          image "symbol:photo" color="muted-foreground" aria-hidden="true"
+          text row.text font="-exact-subheadline" color="muted-foreground" line-clamp=1 min-width=0
+
+component FileRow
+  props
+    row: Row
+    // A phone shares the file, where Open In and Save to Files are; elsewhere it is saved.
+    shares: bool
+    // A file is on its way to this device, and whether it is this one.
+    busy: bool
+    fetching: bool
+    openFile: action
+  view
+    button press=openFile(row.artifactId, row.text) disabled=busy appearance="none" align-self=(row.mine ? "flex-end" : "flex-start")
+      margin="3px 0" display="flex" gap=12 align-items="center" padding="11px 14px" border-radius="radius.card"
+      max-width="80%" background-color="card" color="card-foreground" text-align="start"
+      aria-label=`${shares ? "Share" : "Download"} ${row.text}` testId=`file-${row.id}`
+      :hover
+        background-color = "accent"
+      image "symbol:document" font="-exact-title3" color="muted-foreground" aria-hidden="true"
+      column min-width=0 gap=2 flex=1
+        text row.text font-weight=500 color="card-foreground" line-clamp=1
+          testId=`file-name-${row.id}`
+        if row.note != ""
+          text row.note font="-exact-subheadline" color="muted-foreground"
+      if fetching
+        progress aria-label="Loading…"
+      else
+        image (shares ? "symbol:share" : "symbol:download") color="muted-foreground" aria-hidden="true"

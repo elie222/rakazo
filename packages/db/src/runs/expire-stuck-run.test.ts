@@ -21,6 +21,7 @@ function tx(options?: {
   const client = {
     $queryRaw: vi.fn(async () => []),
     $executeRaw: vi.fn(async () => 0),
+    space: { findUnique: vi.fn(async () => null) },
     externalEffect: {
       deleteMany: vi.fn(async () => ({ count: 0 })),
       updateMany: vi.fn(async () => ({ count: 1 })),

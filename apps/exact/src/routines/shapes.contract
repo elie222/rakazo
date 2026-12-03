@@ -1,0 +1,145 @@
+// A row of a bot's routines. `summary` is the web's line under its name: when it runs, or Paused.
+// `owner` names another member who runs it, "" for the viewer's own. `canToggle` is false for a
+// one-time routine that already ran.
+shape Routine
+  id: string
+  name: string
+  active: bool
+  summary: string
+  owner: string
+  model: string
+  canToggle: bool
+
+// `today` is the date in the timezone, the earliest a routine may end. `error` says why the
+// account could not be read, and then `timezone` is empty.
+shape RoutineTimezone
+  timezone: string
+  today: string
+  error: string
+
+// `timed` says whether the frequency runs at a time of day.
+shape RoutineFrequency
+  value: string
+  label: string
+  timed: bool
+
+shape RoutineScheduleOptions
+  nameLimit: number
+  frequencies: RoutineFrequency[]
+  times: string[]
+  intervals: RoutineInterval[]
+  presetCrons: RoutinePresetCron[]
+  defaultTime: string
+  defaultAmount: string
+  defaultUnit: string
+  defaultCron: string
+  watchKinds: RoutineFrequency[]
+  watchMinutes: string
+
+// One schedule of a routine being written, with the choices its selects offer.
+shape RoutineScheduleDraft
+  id: number
+  freq: string
+  timed: bool
+  time: string
+  amount: string
+  unit: string
+  cron: string
+  frequencies: RoutineFrequency[]
+  times: string[]
+  amounts: string[]
+
+// What an interval of `from` becomes in `unit`, and the amounts that unit then offers.
+shape RoutineInterval
+  unit: string
+  from: string
+  amount: string
+  amounts: string[]
+
+// The expression a preset writes, for Advanced to start from. A field the preset ignores is empty.
+shape RoutinePresetCron
+  freq: string
+  time: string
+  amount: string
+  unit: string
+  cron: string
+
+// The change trigger as the editor holds it, free text until saved. `on` says it is added.
+// An MCP event (`kind` "mcp") is kept as saved: `label` names it.
+shape RoutineWatchDraft
+  on: bool
+  kind: string
+  paths: string
+  command: string
+  url: string
+  tool: string
+  args: string
+  track: string
+  every: string
+  loud: bool
+  label: string
+
+// Everything the editor changes. `message` is the chat app whose messages start it, "" for none;
+// `email` whose mail starts it ("owner" or "domain"), "" for none; `modelKey` "" runs it on the
+// bot's model. `timezone` is the one a copy keeps, "" for a new routine, which takes its creator's.
+shape RoutineDraft
+  name: string
+  prompt: string
+  active: bool
+  schedules: RoutineScheduleDraft[]
+  endsOn: string
+  webhook: bool
+  github: bool
+  message: string
+  email: string
+  modelKey: string
+  thinking: string
+  inChat: bool
+  useComputer: bool
+  watch: RoutineWatchDraft
+  timezone: string
+
+// A routine opened in the editor, or a blank one when `id` is "". `editable` is false for another
+// member's routine, which only its owner (`owner`) changes; `copyable` offers Make a copy then.
+// `computer` offers "Use my computer". `status` is the change trigger's last check.
+shape RoutineEdit
+  id: string
+  draft: RoutineDraft
+  editable: bool
+  owner: string
+  copyable: bool
+  computer: bool
+  delayed: bool
+  status: string
+  statusFailed: bool
+  missing: bool
+
+// What starts a bot's routines from outside: its email address, whether Slack is connected, its
+// webhook key and the addresses senders post to.
+shape RoutineInbound
+  emailAddress: string
+  ownerDomain: string
+  slack: bool
+  keyConfigured: bool
+  webhookUrl: string
+  githubUrl: string
+
+// A webhook key just shown, made or rotated; `secret` is "" when there is none to show.
+// `confirm` says the server first wants the person to confirm it's them.
+shape RoutineKey
+  secret: string
+  error: string
+  confirm: bool
+
+shape RoutineRun
+  id: string
+  at: string
+  late: string
+  status: string
+  failed: bool
+  summary: string
+  details: string
+
+shape RoutineRuns
+  runs: RoutineRun[]
+  more: bool

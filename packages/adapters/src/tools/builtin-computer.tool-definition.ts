@@ -2,13 +2,10 @@ import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { PURCHASE_CARD_FIELDS } from "@rakazo/contracts";
 import { BROWSER_ACT_KINDS } from "../browser/browser-tools.js";
 
-export const READ_FILE_MAX_BYTES = 250_000;
-export const READ_FILE_MAX_KB = READ_FILE_MAX_BYTES / 1000;
-
 const attachFileTool = {
   name: "attach_file",
   description:
-    "Attach a workspace file from this bot's home to the chat thread as an image or common file. The user sees it. The file stays in place; users can open it from the message and from the Artifacts tab. For a self-contained HTML page, document, or anything else meant to be viewed on its own — give it name and description: a title and a one-line summary. Skip them for an ordinary attachment like a log file or export. To UPDATE something you already made, call this again with the exact same name — it becomes a new version of that same artifact instead of a separate one; a different name always starts a new artifact.",
+    "Attach a workspace file from this bot's home to the chat thread as an image or common file. The user sees it. Read a file you did not make before attaching it, and say plainly if it does not hold what the user expects. The file stays in place; users can open it from the message and from the Artifacts tab. For a self-contained HTML page, document, or anything else meant to be viewed on its own — give it name and description: a title and a one-line summary. Skip them for an ordinary attachment like a log file or export. To UPDATE something you already made, call this again with the exact same name — it becomes a new version of that same artifact instead of a separate one; a different name always starts a new artifact.",
   inputSchema: {
     type: "object",
     properties: {
@@ -22,8 +19,7 @@ const attachFileTool = {
 
 export const attachFileWithScreenshot: ConnectorTool = {
   ...attachFileTool,
-  description:
-    "Attach a workspace file or a fresh screenshot of this bot's own display to the current Rakazo chat. For a screenshot, set screenshot to true and omit path. Everyone with access to the attachment can see what was on the screen. Only share a screenshot when the user requests it or it is needed for their task, and avoid showing credentials or unrelated private information. For a file, pass its workspace path. Give standalone documents a name and one-line description. Reusing a name adds a version of that artifact.",
+  description: `${attachFileTool.description} To attach a fresh screenshot of this bot's full display to the current Rakazo chat, set screenshot to true and omit path. Only do this if the user requests it or needs to see the screen to complete their task. Everyone with access to the attachment can see everything captured, so check that the screen is safe to share.`,
   inputSchema: {
     ...attachFileTool.inputSchema,
     properties: {
@@ -223,7 +219,8 @@ export const computerTools: ConnectorTool[] = [
   },
   {
     name: "read_file",
-    description: `Read a UTF-8 text file or an image from this bot's home. On a Team Computer, relative paths use the bot folder and shared/... accesses shared work. Open other binary files with open_path. Long text comes in line ranges; follow nextOffset. Text over ${READ_FILE_MAX_KB} KB: use shell.`,
+    description:
+      "Read a UTF-8 text file or an image from this bot's home. On a Team Computer, relative paths use the bot folder and shared/... accesses shared work. Open other binary files with open_path. Long text comes in line ranges; follow nextOffset.",
     inputSchema: {
       type: "object",
       properties: {
@@ -263,7 +260,7 @@ export const computerTools: ConnectorTool[] = [
   {
     name: "user_computer_list",
     description:
-      "List the user's connected, allowed computers with computerId, name and bound (the computer used when computerId is omitted). Pass computerId to user_computer_shell, user_computer_observe or user_computer_act to target one explicitly.",
+      "List the user's connected, allowed computers with computerId, name, platform and bound (the computer used when computerId is omitted). Pass computerId to user_computer_shell, user_computer_observe or user_computer_act to target one explicitly.",
     inputSchema: { type: "object", properties: {} },
   },
   {
