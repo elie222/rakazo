@@ -355,9 +355,9 @@ export function createRuntimeContextPolicy(
     });
     let predictedCache = cache.predict(cacheRequest);
     // Routine assembly already selects a bounded history of owner turns and prior results.
-    const routineHistory = Boolean(request.routineId);
+    const { recentRoutineHistory } = request;
     let projected: ReturnType<typeof project>;
-    if (!routineHistory && strategy === "cache-aware" && predictedCache !== "likely-warm") {
+    if (!recentRoutineHistory && strategy === "cache-aware" && predictedCache !== "likely-warm") {
       const candidate = project(ctx, model);
       if (candidate) {
         const prefix = providerContextPrefix(
@@ -429,7 +429,7 @@ export function createRuntimeContextPolicy(
       imageTokens: options.imageTokens,
     };
     const useSnapshots =
-      !routineHistory &&
+      !recentRoutineHistory &&
       (strategy === "snapshots" ||
         (strategy === "cache-aware" && predictedCache !== "likely-warm"));
     const historical = messages.slice(0, currentIndex);
@@ -600,7 +600,7 @@ export function createRuntimeContextPolicy(
       verbatimMcpServers: request.verbatimMcpServers,
       cacheWarmth: predictedCache,
       recentExchanges:
-        routineHistory || retainShortHistory || standaloneHistoryFallback
+        recentRoutineHistory || retainShortHistory || standaloneHistoryFallback
           ? messages.length
           : 8 + laterUserMessages,
       notAnExchange: (message: ContextMessage) =>
