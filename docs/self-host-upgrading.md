@@ -438,11 +438,11 @@ To go back after a bad update, restore the database before the previous release 
 that release cannot run on the newer schema. Pause scheduling, stop everything that uses the
 database, and restore the snapshot. Choose the newest `<time>-<outgoing tag>.dump` for the
 release you are going back to; a `+retry.dump` beside it is newer, but restore it only if you
-know the earlier attempts never reached their migrations. Use your own Compose files in place
-of `docker-compose.images.yml`, the ones the updater runs:
+know the earlier attempts never reached their migrations. Use the project name and Compose files
+the updater runs in place of `<project>` and `docker-compose.images.yml`:
 
 ```bash
-COMPOSE="docker compose --env-file .env -f docker-compose.images.yml"
+COMPOSE="docker compose -p <project> --env-file .env -f docker-compose.images.yml"
 $COMPOSE stop api worker web migrate
 sudo cat "backups/pre-update/<time>-<outgoing tag>.dump" | $COMPOSE exec -T postgres sh -c \
   'pg_restore --clean --if-exists --create --exit-on-error -U "$POSTGRES_USER" -d template1'
@@ -457,8 +457,9 @@ anything is still connected: stop any other service from your overlay that uses 
 (and `pitr`, if enabled) first. Then start the previous release. If the update failed and the
 updater already put the previous image back, `.env` names it and `$COMPOSE up -d --wait` is
 enough. If the update went through and you are undoing it, call `/rollback` as shown above.
-Everything written to the database after the snapshot is lost, so restore right away or roll
-forward instead.
+Everything written to the database after the snapshot is lost, including writes the outgoing
+release made while the update built images and waited for running jobs to finish, so restore
+right away or roll forward instead.
 
 ## The deploy directory must be one path
 

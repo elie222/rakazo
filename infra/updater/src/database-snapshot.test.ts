@@ -303,6 +303,12 @@ describe("snapshot cycles and retention", () => {
     const names = [...(await dumps(fixture))].sort((a, b) => a.length - b.length);
     expect(names).toHaveLength(2);
     expect(names[1]).toBe(names[0]?.replace(/\.dump$/, "+retry.dump"));
+    // The marker is replaced whole, never left half-written or beside an unfinished copy.
+    const hidden = (await readdir(fixture.snapshots)).filter((name) => name.startsWith("."));
+    expect(hidden).toEqual([".in-progress"]);
+    expect(await readFile(path.join(fixture.snapshots, ".in-progress"), "utf8")).toBe(
+      `${names[0]?.replace(/\.dump$/, "")}\n`,
+    );
   });
 
   it("keeps the snapshot it just took when the clock was set back", async () => {

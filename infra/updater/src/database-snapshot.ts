@@ -133,8 +133,12 @@ export async function snapshotDatabase(
     // Also true for a new cycle that lands on an existing name: the earlier file is never replaced.
     const retry = await exists(first);
     const file = retry ? path.posix.join(directory, `${cycle}${RETRY_SUFFIX}.dump`) : first;
+    // The marker is in place, whole, before the file it names: a crash between the two can never
+    // leave a clean copy outside its cycle, where the next attempt's retention would delete it.
+    const marker = path.posix.join(directory, CYCLE_MARKER);
+    await writeFile(`${marker}${PARTIAL_FILE}`, `${cycle}\n`, { mode: 0o600 });
+    await rename(`${marker}${PARTIAL_FILE}`, marker);
     await rename(partial, file);
-    await writeFile(path.posix.join(directory, CYCLE_MARKER), `${cycle}\n`, { mode: 0o600 });
     await prune(directory, config.databaseSnapshots, cycle);
     const output = retry
       ? `Saved ${file}. An update failed before this one: ${first} is the copy from before that attempt.`
