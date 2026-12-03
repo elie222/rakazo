@@ -654,7 +654,7 @@ describe("memory.retain-turn", () => {
 
 describe("lifecycle email job", () => {
   const job = {
-    kind: "model-connection",
+    kind: "model-credit",
     organizationId: "org-1",
     userId: "user-1",
     message: { subject: "Subject", text: "Text" },
