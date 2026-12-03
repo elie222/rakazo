@@ -251,10 +251,10 @@ component App
     if settingsWindow
       close()
     else if top(nav).name != "inbox"
-      if inviteLink(top(nav).url)
+      if inviteLink(top(nav).url) or linkOpen
         heldLink = top(nav).url
       nav = go(nav, "/")
-  // An invite link that came before a sign-in opens once signed in.
+  // A link that came before sign-in opens once signed in.
   state heldLink = ""
   task openHeld when session.signedIn and heldLink != "" key=heldLink
     after(1, openHeldLink)

@@ -103,8 +103,8 @@ test "a link to a settings pane uses the settings list's pane IDs" on web, macos
   clock settle
   expect text "settings-title" == "Skills"
 
-test "a link opened while signed out opens its chat after the sign-in" on web, macos
-  type "home" "/app/b2"
+test "launching signed out from a chat link opens it after sign-in" on web, macos
+  at "/app/b2"
   clock data
   clock settle
   expect tree has "sign-in-submit"
