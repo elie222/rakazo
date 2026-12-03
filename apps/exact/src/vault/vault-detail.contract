@@ -102,7 +102,9 @@ component VaultDetail
           text item.title font="-exact-title3" font-weight=600 line-clamp=2 role="heading" aria-level=3
             testId="vault-item-title"
           text (activity ? "Activity" : item.kindLabel) color="muted-foreground" font="-exact-subheadline"
-      if activity
+      if activity and failed(uses)
+        text "Could not load activity" color="muted-foreground" margin="0 16px" testId="vault-activity-error"
+      else if activity
         SettingsSection(title="")
           for u, n in uses key=u.id
             column
@@ -145,7 +147,10 @@ component VaultDetail
         if answer.error != "" and not pending(revealed)
           text answer.error color="destructive" role="alert" font="-exact-footnote" margin="0 16px"
             testId="vault-item-error"
-        if latest.id != ""
+        if failed(uses)
+          text "Could not load activity" color="muted-foreground" font="-exact-footnote" margin="0 16px"
+            testId="vault-activity-error"
+        else if latest.id != ""
           SettingsSection(title="")
             button press=openActivity appearance="none" display="flex" align-items="center" gap=12 min-height="row.default"
               padding="8px 16px" box-sizing="border-box" background-color="transparent" color="foreground"

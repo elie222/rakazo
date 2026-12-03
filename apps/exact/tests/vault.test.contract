@@ -257,3 +257,21 @@ test "an account without a password confirms it's them with a code from their em
   tap "vault-confirm-submit"
   clock data
   expect text "vault-value-field-1" == "fake-password-1"
+
+test "an item whose activity can't be read says so instead of showing no uses" on web, macos
+  answer fetch "https://rakazo.test/rpc/vault/list" with 200 {"json": [{"name": "example", "origin": "https://example.test", "auth": {"type": "login"}, "title": "example.test", "note": "", "preview": {"username": "ada"}, "policy": "ask", "allBots": true, "botIds": [], "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": []}
+  answer fetch "https://rakazo.test/rpc/bots/emailAddresses" with 200 {"json": {"addresses": []}}
+  answer fetch "https://rakazo.test/rpc/vault/activity" with 500 {"json": {"message": "Server error"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/vault"
+  clock data
+  clock settle
+  tap "vault-item-example"
+  clock data
+  expect tree has "vault-activity-error"
+  expect tree missing "vault-item-uses"
