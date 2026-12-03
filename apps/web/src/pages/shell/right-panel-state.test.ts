@@ -65,4 +65,14 @@ describe("right panel preferences", () => {
     writeRightPanelState(key, "create-group");
     expect(readRightPanelState(key)).toEqual({ panel: "settings" });
   });
+  it("keeps the remembered panel while a file is open beside the chat", () => {
+    const entries = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => entries.get(key) ?? null,
+      setItem: (key: string, value: string) => entries.set(key, value),
+    });
+    writeRightPanelState("state", "settings");
+    writeRightPanelState("state", "file");
+    expect(readRightPanelState("state")).toEqual({ panel: "settings" });
+  });
 });
