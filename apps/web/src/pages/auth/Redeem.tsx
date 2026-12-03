@@ -1,23 +1,66 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { formatBillingAmount } from "@rakazo/i18n/billing";
-import { Button, cn, Field, FieldLabel, Input } from "@rakazo/ui-web";
+import {
+  Button,
+  cn,
+  Field,
+  FieldLabel,
+  Input,
+  InputOTP,
+  InputOTPGroup,
+  InputOTPSlot,
+} from "@rakazo/ui-web";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { authClient } from "../../lib/auth/auth";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
-import { errorText } from "../../lib/query/user-error";
+import { authErrorText, errorCode, errorText } from "../../lib/query/user-error";
 import { AuthFrame, submitClass } from "./Auth";
+
+const OTP_LENGTH = 6;
+const UNVERIFIED = "CREDIT_CODE_EMAIL_UNVERIFIED";
 
 export function RedeemPage() {
   const { t, i18n } = useLingui();
   const navigate = useNavigate();
   const queries = useSpaceQueries();
+  const user = authClient.useSession().data?.user;
+  const email = user?.email ?? "";
   const [code, setCode] = useState(useParams().code ?? "");
+  const [otp, setOtp] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
   const [added, setAdded] = useState<number | null>(null);
+
+  async function authStep(request: Promise<{ error: unknown }>) {
+    const { error } = await request;
+    if (error) throw new Error(authErrorText(error, t`Could not continue`));
+  }
+
+  const sendOtp = useSave({
+    save: () => authStep(authClient.emailOtp.sendVerificationOtp({ email, type: "sign-in" })),
+    onSaved: () => setOtpSent(true),
+  });
+  // Signing in with an emailed code also verifies the address, which redeeming needs.
   const redeem = useSave({
-    save: (input: string, rpc) => rpc.billing.redeemCreditCode({ code: input }),
+    save: async (input: { code: string; otp?: string }, rpc) => {
+      if (input.otp) await authStep(authClient.signIn.emailOtp({ email, otp: input.otp }));
+      return rpc.billing.redeemCreditCode({ code: input.code });
+    },
     stale: [queries.billing.status.key()],
     onSaved: ({ creditCents }) => setAdded(creditCents),
+    onFailed: (error, input) => {
+      if (errorCode(error) === UNVERIFIED) sendOtp.run();
+      if (input.otp) setOtp("");
+    },
   });
+  const verifying = otpSent && !user?.emailVerified;
+  const submit = (value = otp) => {
+    if (!code.trim()) return;
+    redeem.run({ code: code.trim(), ...(verifying ? { otp: value } : {}) });
+  };
+  const error = [redeem.error, sendOtp.error].find(
+    (failure) => failure && errorCode(failure) !== UNVERIFIED,
+  );
 
   if (added !== null)
     return (
@@ -34,12 +77,66 @@ export function RedeemPage() {
       </AuthFrame>
     );
 
+  if (verifying)
+    return (
+      <AuthFrame
+        title={<Trans>Check your email</Trans>}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (otp.length === OTP_LENGTH) submit();
+        }}
+      >
+        <p className="mb-6 text-center text-body-sm text-muted-foreground">
+          <Trans>Enter the code sent to {email}</Trans>
+        </p>
+        <div className="flex w-full justify-center">
+          <InputOTP
+            aria-label={t({ message: "Code", context: "email sign-in" })}
+            maxLength={OTP_LENGTH}
+            pattern={"^\\d+$"}
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            autoFocus
+            value={otp}
+            onChange={(value: string) => {
+              setOtp(value);
+              redeem.reset();
+            }}
+            onComplete={(value: string) => submit(value)}
+          >
+            <InputOTPGroup>
+              {[0, 1, 2, 3, 4, 5].map((index) => (
+                <InputOTPSlot
+                  key={index}
+                  index={index}
+                  className="size-12 text-heading3 first:rounded-l-xl last:rounded-r-xl"
+                />
+              ))}
+            </InputOTPGroup>
+          </InputOTP>
+        </div>
+        {error ? (
+          <p role="alert" className="mt-3 self-start text-body-sm text-destructive">
+            {errorText(error, t`Could not redeem the code`)}
+          </p>
+        ) : null}
+        <Button
+          type="submit"
+          size="xl"
+          disabled={redeem.pending || otp.length !== OTP_LENGTH}
+          className={cn(submitClass, "mt-6")}
+        >
+          <Trans>Redeem</Trans>
+        </Button>
+      </AuthFrame>
+    );
+
   return (
     <AuthFrame
       title={<Trans>Redeem a code</Trans>}
       onSubmit={(event) => {
         event.preventDefault();
-        if (code.trim()) redeem.run(code.trim());
+        submit();
       }}
     >
       <Field className="w-full">
@@ -60,15 +157,15 @@ export function RedeemPage() {
           }}
         />
       </Field>
-      {redeem.error ? (
+      {error ? (
         <p role="alert" className="mt-3 self-start text-body-sm text-destructive">
-          {errorText(redeem.error, t`Could not redeem the code`)}
+          {errorText(error, t`Could not redeem the code`)}
         </p>
       ) : null}
       <Button
         type="submit"
         size="xl"
-        disabled={redeem.pending || !code.trim()}
+        disabled={redeem.pending || sendOtp.pending || !code.trim()}
         className={cn(submitClass, "mt-6")}
       >
         <Trans>Redeem</Trans>
