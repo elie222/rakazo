@@ -29,6 +29,7 @@ component Commands
     time: Time
     scheme: string
     desktop: bool
+    mac: bool
     pick: action
     openNew: action
     openNewGroup: action
@@ -57,7 +58,7 @@ component Commands
   derive chatRows = order.filter(c => needle == "" or `${c.name} ${c.preview}`.toLowerCase().includes(needle)).map(c => MenuItem(key=`chat:${c.id}`, kind="chat", id=c.id, label=c.name, detail=c.preview, icon="", checked=false, chat=c))
   // Without a search only the latest few pages show, so the actions stay in reach. With one, titles
   // that start with it come first, and when one does the pages lead the menu.
-  derive matchingPages = pages.items.filter(p => needle == "" or p.title.toLowerCase().includes(needle))
+  derive matchingPages = pages.items.filter(p => needle == "" ? pages.query == "" : p.title.toLowerCase().includes(needle))
   derive shownPages = needle == "" ? matchingPages.slice(0, 5) : sortBy(matchingPages, p => leads(p.title, needle) ? 0 : 1)
   derive pageRows = shownPages.map(p => item("page", p.id, p.title, formatDay(p.at, openedAt, time.utcOffset, "list"), "symbol:document", false))
   derive pagesFirst = shownPages.filter(p => leads(p.title, needle)).length > 0
@@ -77,6 +78,8 @@ component Commands
     showModal("command-menu")
   action closed
     open = false
+  action dismiss
+    close("command-menu")
   action search(v: string)
     query = v
     cursor = 0
@@ -149,26 +152,26 @@ component Commands
   view
     column position="absolute" top=0 left=0 width=1 height=1 overflow="hidden" opacity=0 pointer-events="none"
       aria-hidden="true" testId="shortcuts"
-      button width=1 height=1 press=openMenu aria-label="Command Menu…" aria-keyshortcuts="Mod+K" -exact-menu="go"
+      button width=1 height=1 tabindex=-1 press=openMenu aria-label="Command Menu…" aria-keyshortcuts="Mod+K" -exact-menu="go"
         testId="shortcut-command-menu"
-      button width=1 height=1 press=openNewGroup aria-label="New Group Chat" aria-keyshortcuts="Mod+Shift+N" -exact-menu="file"
+      button width=1 height=1 tabindex=-1 press=openNewGroup aria-label="New Group Chat" aria-keyshortcuts="Mod+Shift+N" -exact-menu="file"
         testId="shortcut-new-group"
-      button width=1 height=1 press=openApps aria-label="Connect Apps…" aria-keyshortcuts="Mod+Shift+A" -exact-menu="file"
+      button width=1 height=1 tabindex=-1 press=openApps aria-label="Connect Apps…" aria-keyshortcuts="Mod+Shift+A" -exact-menu="file"
         testId="shortcut-apps"
-      button width=1 height=1 press=openSearch aria-label="Search…" aria-keyshortcuts="Mod+Shift+F" -exact-menu="edit"
+      button width=1 height=1 tabindex=-1 press=openSearch aria-label="Search…" aria-keyshortcuts="Mod+Shift+F" -exact-menu="edit"
         testId="shortcut-search"
-      button width=1 height=1 press=step(1) aria-label="Next Chat" aria-keyshortcuts=(desktop ? "Control+Tab" : "Mod+Shift+ArrowDown")
+      button width=1 height=1 tabindex=-1 press=step(1) aria-label="Next Chat" aria-keyshortcuts=(desktop ? "Control+Tab" : "Mod+Shift+ArrowDown")
         -exact-menu="go" testId="shortcut-next"
-      button width=1 height=1 press=step(-1) aria-label="Previous Chat"
+      button width=1 height=1 tabindex=-1 press=step(-1) aria-label="Previous Chat"
         aria-keyshortcuts=(desktop ? "Control+Shift+Tab" : "Mod+Shift+ArrowUp") -exact-menu="go" testId="shortcut-previous"
-      button width=1 height=1 press=focusComposer aria-label="Focus Message" aria-keyshortcuts="Mod+I" -exact-menu="none"
+      button width=1 height=1 tabindex=-1 press=focusComposer aria-label="Focus Message" aria-keyshortcuts="Mod+I" -exact-menu="none"
         testId="shortcut-composer"
-      button width=1 height=1 press=showShortcuts aria-label="Keyboard Shortcuts" aria-keyshortcuts="Mod+/" -exact-menu="help"
+      button width=1 height=1 tabindex=-1 press=showShortcuts aria-label="Keyboard Shortcuts" aria-keyshortcuts="Mod+/" -exact-menu="help"
         testId="shortcut-list"
       // A browser keeps Mod+1 to 9 for its tabs.
       if desktop
         for n in range(9) key=n
-          button width=1 height=1 press=goTo(n) aria-label=`Chat ${n + 1}` aria-keyshortcuts=`Mod+${n + 1}` -exact-menu="none"
+          button width=1 height=1 tabindex=-1 press=goTo(n) aria-label=`Chat ${n + 1}` aria-keyshortcuts=`Mod+${n + 1}` -exact-menu="none"
             testId=`shortcut-chat-${n + 1}`
     dialog id="command-menu" aria-label="Command menu" close=closed padding=0 border="1px solid border"
       border-radius="radius.sheet" background-color="popover" color="popover-foreground" width="min(36rem, 90vw)"
@@ -191,7 +194,7 @@ component Commands
                   if i == firstSpace
                     text "Spaces" font="-exact-footnote" color="muted-foreground" margin="8px 10px 4px"
                   CommandRow(row=r, index=i, active=(i == cursor), chord=(desktop and r.kind == "chat" and i - chatsFrom < 9 ? `Mod+${i - chatsFrom + 1}` : ""),
-                    choose=choose(i))
+                    mac=mac, choose=choose(i), dismiss=dismiss)
     dialog id="keyboard-shortcuts" aria-label="Keyboard shortcuts" close=unlisted padding=0 border="1px solid border"
       border-radius="radius.sheet" background-color="popover" color="popover-foreground" width="min(26rem, 90vw)"
       box-sizing="border-box" testId="keyboard-shortcuts"
@@ -217,49 +220,72 @@ component Commands
             button commandfor="keyboard-shortcuts" command="close" testId="keyboard-shortcuts-done"
               text "Done"
 
-// One row of the menu: a chat's avatar, or the icon of what it opens or does.
+// Where a settings row leads, "" for any other row.
+fn settingsHref(row: MenuItem): string = row.id == "skills" ? "/settings/skills" : row.id.startsWith("settings-") ? `/settings/${row.id.slice(9)}` : ""
+
+// One row of the menu. A settings row is a link, which on the Mac opens the Settings window.
 component CommandRow
   props
     row: MenuItem
     index: number
     active: bool
     chord: string
+    // The Mac, where settings open in a window of their own.
+    mac: bool
     choose: action
+    dismiss: action
   view
-    button id=`command-row-${index}` press=choose appearance="none" display="flex" align-items="center" justify-content="flex-start" gap=12
-      min-height="row.default" padding="6px 10px" box-sizing="border-box" border-radius="radius.inset"
-      background-color=(active ? "secondary" : "transparent") color="foreground" aria-keyshortcuts=chord
-      aria-checked=row.checked testId=`command-${row.key}`
-      :hover
-        background-color = "muted"
-      if row.kind == "chat"
-        ChatAvatar(chat=row.chat, size=32)
-      else
-        box width="control.default" height="control.default" border-radius="radius.full" flex-shrink=0 display="flex" align-items="center"
-          justify-content="center" background-color="muted" color="muted-foreground"
-          if row.icon == "plug"
-            PlugIcon(size=16, ink="muted-foreground")
-          else if row.icon == "template"
-            TemplateIcon(size=16, ink="muted-foreground")
-          else if row.icon == "keyboard"
-            KeyboardIcon(size=16, ink="muted-foreground")
-          else if row.icon == "system"
-            SystemIcon(size=16, ink="muted-foreground")
-          else if row.icon == "light"
-            LightIcon(size=16, ink="muted-foreground")
-          else if row.icon == "vault"
-            VaultIcon(size=16, ink="muted-foreground")
-          else
-            image row.icon font="-exact-subheadline" aria-hidden="true"
-      column flex=1 min-width=0 gap=1 align-items="flex-start" text-align="start"
-        text row.label font-weight=500 line-clamp=1
-        if row.detail != ""
-          text row.detail font="-exact-footnote" color="muted-foreground" line-clamp=1
-      if row.checked
-        image "symbol:checkmark" font="-exact-subheadline" color="muted-foreground" aria-hidden="true"
-          testId=`command-check-${row.key}`
-      if chord != ""
-        text formatShortcut(chord) font="-exact-footnote" color="muted-foreground" flex-shrink=0
+    if settingsHref(row) != ""
+      link id=`command-row-${index}` href=settingsHref(row) target=(mac ? "settings" : "_self") press=dismiss
+        display="flex" align-items="center" justify-content="flex-start" gap=12 min-height="row.default"
+        padding="6px 10px" box-sizing="border-box" border-radius="radius.inset" text-decoration="none"
+        background-color=(active ? "secondary" : "transparent") color="foreground" testId=`command-${row.key}`
+        :hover
+          background-color = "muted"
+        RowBody(row=row, chord=chord)
+    else
+      button id=`command-row-${index}` press=choose appearance="none" display="flex" align-items="center" justify-content="flex-start" gap=12
+        min-height="row.default" padding="6px 10px" box-sizing="border-box" border-radius="radius.inset"
+        background-color=(active ? "secondary" : "transparent") color="foreground" aria-keyshortcuts=chord
+        aria-checked=row.checked testId=`command-${row.key}`
+        :hover
+          background-color = "muted"
+        RowBody(row=row, chord=chord)
+
+// A row's face: a chat's avatar or the icon of what it opens or does, its name, and its chord.
+component RowBody
+  props
+    row: MenuItem
+    chord: string
+  view
+    if row.kind == "chat"
+      ChatAvatar(chat=row.chat, size=32)
+    else
+      box width="control.default" height="control.default" border-radius="radius.full" flex-shrink=0 display="flex" align-items="center"
+        justify-content="center" background-color="muted" color="muted-foreground"
+        if row.icon == "plug"
+          PlugIcon(size=16, ink="muted-foreground")
+        else if row.icon == "template"
+          TemplateIcon(size=16, ink="muted-foreground")
+        else if row.icon == "keyboard"
+          KeyboardIcon(size=16, ink="muted-foreground")
+        else if row.icon == "system"
+          SystemIcon(size=16, ink="muted-foreground")
+        else if row.icon == "light"
+          LightIcon(size=16, ink="muted-foreground")
+        else if row.icon == "vault"
+          VaultIcon(size=16, ink="muted-foreground")
+        else
+          image row.icon font="-exact-subheadline" aria-hidden="true"
+    column flex=1 min-width=0 gap=1 align-items="flex-start" text-align="start"
+      text row.label font-weight=500 line-clamp=1
+      if row.detail != ""
+        text row.detail font="-exact-footnote" color="muted-foreground" line-clamp=1
+    if row.checked
+      image "symbol:checkmark" font="-exact-subheadline" color="muted-foreground" aria-hidden="true"
+        testId=`command-check-${row.key}`
+    if chord != ""
+      text formatShortcut(chord) font="-exact-footnote" color="muted-foreground" flex-shrink=0
 
 component ShortcutRow
   props

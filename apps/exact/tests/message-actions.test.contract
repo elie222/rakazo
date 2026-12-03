@@ -1,5 +1,5 @@
-// A narrow window or a phone-width browser leaves each message its width: its actions come from a
-// long press or right click, as on the phone app, not from a column beside every bubble.
+// A phone-width page leaves each message its width: its actions come from a long press or right
+// click, as on the phone app, not from a column beside every bubble.
 size 390x844
 answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth": true, "passwordReset": false, "resetUrl": null, "demoAccount": null}
 answer fetch "https://rakazo.test/api/auth/sign-in/email" with 200 {"token": "fixture-token.signature"}
@@ -11,7 +11,7 @@ answer fetch "https://rakazo.test/rpc/threads/markRead" with 200 {"json": {"ok":
 answer fetch "https://rakazo.test/rpc/bots/listArchived" with 200 {"json": []}
 answer fetch "https://rakazo.test/rpc/groups/listArchived" with 200 {"json": []}
 
-test "a narrow window draws no actions beside its messages" on web
+test "a phone-width page draws no actions beside its messages" on web
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"

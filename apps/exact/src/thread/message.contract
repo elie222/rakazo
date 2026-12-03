@@ -17,8 +17,8 @@ component Message
     answer: action
     toggle: action
     // Whether the pointer or keyboard focus is on this message, which shows its actions beside it, and
-    // whether they sit beside it: on a window with a pointer. A phone or a narrow window leaves the
-    // bubble its width and offers them by long press or right click, as the phone app does.
+    // whether they sit beside it: on a window layout or the Mac. A phone-width page leaves the bubble
+    // its width and offers them by long press or right click, as the phone app does.
     hovered: bool
     // A search or find landed here, so the row is marked for a moment.
     marked: bool
