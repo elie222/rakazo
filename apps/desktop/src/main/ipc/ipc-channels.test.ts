@@ -12,6 +12,7 @@ const PRELOADS = {
   app: "preload/preload.cjs",
   appOrReplaced: "preload/preload.cjs",
   setup: "preload/setup-preload.cjs",
+  notch: "preload/notch-preload.cjs",
   pageApp: "preload/page-app-preload.cjs",
 } as const satisfies Record<IpcWindow, string>;
 type Preload = (typeof PRELOADS)[IpcWindow];
@@ -52,6 +53,7 @@ describe("desktop IPC channels", () => {
   it.each([
     "preload/preload.cjs",
     "preload/setup-preload.cjs",
+    "preload/notch-preload.cjs",
     "preload/page-app-preload.cjs",
   ] as const)("exposes in %s exactly its window's channels", (file) => {
     const mapped = (sync: boolean) =>

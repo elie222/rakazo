@@ -111,6 +111,7 @@ beforeEach(() => {
   desktop.replacedAppWindow = null;
   desktop.setupWindow = null;
   desktop.pageAppWindow = null;
+  desktop.notchWindow = null;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -138,6 +139,16 @@ describe("sentFrom", () => {
     for (const [, event] of strangers(shell)) expect(sentFrom("pageApp", event)).toBe(false);
     shell.frame.url = "rakazo-page-app://frame/1";
     expect(sentFrom("pageApp", shell.event)).toBe(false);
+  });
+
+  it("accepts the Notch's own page only, never the app page that feeds it", () => {
+    const { app } = open();
+    const notch = fakeWindow("file:///resources/dist/notch.html");
+    desktop.notchWindow = notch.win;
+    expect(sentFrom("notch", notch.event)).toBe(true);
+    expect(sentFrom("app", notch.event)).toBe(false);
+    expect(sentFrom("notch", app.event)).toBe(false);
+    for (const [, event] of strangers(notch)) expect(sentFrom("notch", event)).toBe(false);
   });
 
   it.each(["https://other.example.com/app/bot", "data:text/html,page", "file:///page", "invalid"])(

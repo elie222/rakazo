@@ -1,12 +1,13 @@
-import type { DesktopNotchState, RunActivityRow } from "@rakazo/contracts";
+import type { DesktopNotchAvatar, DesktopNotchState, RunActivityRow } from "@rakazo/contracts";
 import { chatSnoozed } from "../threads/chat-snooze.js";
 import { activitySections, chatKey } from "./activity-sections.js";
 import { isRunWaitingOnUser, isRunWorking } from "./run-state.js";
 
 /** The Notch shows this many rows; `more` counts the rest. */
-export const NOTCH_MAX_ROWS = 6;
+export const NOTCH_MAX_ROWS = 8;
 
 type SpaceChat = { id: string; unread: boolean; snoozedUntil?: string | null };
+type NotchRow = DesktopNotchState["rows"][number];
 
 /**
  * The Notch lists the chats the Activity page calls Working or Needs attention, across every Space:
@@ -14,7 +15,9 @@ type SpaceChat = { id: string; unread: boolean; snoozedUntil?: string | null };
  * The open Space comes from `active` (runs.list, which already leaves out background work, and a
  * group is one row, "<bot>: <prompt>"). Other Spaces come from their bots' status, which cannot
  * tell background work apart and has no group status; their rows carry `spaceName` and, while
- * working, the Space name as the line. `waitingLine` and `lineOf` supply the page's own wording.
+ * working, the Space name as the line. `waitingLine` and `lineOf` supply the page's own wording,
+ * `avatarOf` each bot's avatar and Pose. `previous`, the state before this one, tells which chat
+ * only now began to need the user: that one is the `alert`. Without it nothing is new.
  */
 export function notchState({
   active,
@@ -25,10 +28,12 @@ export function notchState({
   now,
   waitingLine,
   lineOf,
+  avatarOf,
+  previous,
 }: {
   active: readonly RunActivityRow[];
   bots: readonly SpaceChat[];
-  groups: readonly SpaceChat[];
+  groups: readonly (SpaceChat & { members?: readonly { botId: string }[] })[];
   spaceId?: string;
   spaces?: readonly {
     id: string;
@@ -42,16 +47,25 @@ export function notchState({
   now: number;
   waitingLine: string;
   lineOf: (run: RunActivityRow) => string;
+  avatarOf: (botId: string) => DesktopNotchAvatar;
+  previous?: Pick<DesktopNotchState, "rows"> | null;
 }): DesktopNotchState {
   const { attention, working } = activitySections({ active, recent: [], bots, groups, now });
+  const members = new Map(groups.map((group) => [group.id, group.members ?? []]));
   const open = [...attention, ...working].map((run) => {
     const waiting = isRunWaitingOnUser(run.status);
+    const prompt = run.groupName ? `${run.botName}: ${lineOf(run)}` : lineOf(run);
+    const group = (run.groupId ? members.get(run.groupId) : undefined)?.slice(0, 3);
     return {
       at: run.updatedAt,
       chatKey: chatKey(run),
       title: run.groupName ?? run.botName,
-      line: waiting ? waitingLine : run.groupName ? `${run.botName}: ${lineOf(run)}` : lineOf(run),
+      line: waiting ? waitingLine : prompt,
       status: waiting ? ("waiting" as const) : ("working" as const),
+      avatar: avatarOf(run.botId),
+      ...(group && group.length > 1 && { members: group.map((member) => avatarOf(member.botId)) }),
+      prompt,
+      since: run.updatedAt,
     };
   });
   const other = spaces
@@ -71,6 +85,8 @@ export function notchState({
             line: waiting ? waitingLine : space.name,
             status: waiting ? ("waiting" as const) : ("working" as const),
             spaceName: space.name,
+            avatar: avatarOf(bot.id),
+            ...(bot.updatedAt && { since: bot.updatedAt }),
           };
         }),
     );
@@ -78,11 +94,16 @@ export function notchState({
     (a, b) =>
       Number(b.status === "waiting") - Number(a.status === "waiting") || b.at.localeCompare(a.at),
   );
-  const shown = all.slice(0, NOTCH_MAX_ROWS).map(({ at: _at, ...row }) => row);
+  const shown: NotchRow[] = all.slice(0, NOTCH_MAX_ROWS).map(({ at: _at, ...row }) => row);
+  const before = new Map(previous?.rows.map((row) => [row.chatKey, row.status]));
+  const fresh = all.find(
+    (row) => row.status === "waiting" && before.get(row.chatKey) !== "waiting",
+  );
   return {
     count: all.length,
     waiting: all.filter((row) => row.status === "waiting").length,
     more: all.length - shown.length,
     rows: shown,
+    ...(previous && fresh && { alert: fresh.chatKey }),
   };
 }

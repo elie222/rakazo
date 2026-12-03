@@ -25,6 +25,11 @@
       "development": "./src/avatars/avatar-art.ts",
       "default": "./src/avatars/avatar-art.ts"
     },
+    "./avatar-draw": {
+      "types": "./src/avatars/avatar-draw.ts",
+      "development": "./src/avatars/avatar-draw.ts",
+      "default": "./src/avatars/avatar-draw.ts"
+    },
     "./action-approval": {
       "types": "./src/runs/action-approval.ts",
       "development": "./src/runs/action-approval.ts",

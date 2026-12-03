@@ -11,6 +11,7 @@ export const desktop = {
   replacedAppWindow: null,
   setupWindow: null,
   pageAppWindow: null,
+  notchWindow: null,
   currentSetup: null,
   savedServers: [] as DesktopSetup[],
   currentTargetUrl: null,
@@ -35,6 +36,8 @@ export const desktop = {
   setupWindow: BrowserWindow | null;
   /** In an installed page app, its one window. */
   pageAppWindow: BrowserWindow | null;
+  /** The Notch's window, while it is shown. */
+  notchWindow: BrowserWindow | null;
   currentSetup: DesktopSetup | null;
   /** Servers used before the current one, most recent first, for the app menu to switch back to. */
   savedServers: DesktopSetup[];

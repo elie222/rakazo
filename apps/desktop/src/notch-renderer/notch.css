@@ -12,60 +12,403 @@ body {
 body {
   color: var(--foreground);
   font-family:
-    "Segoe UI", -apple-system, BlinkMacSystemFont, Inter, Roboto, Helvetica, Arial, sans-serif;
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, Roboto, Helvetica, Arial,
+    sans-serif;
   font-size: 13px;
-  line-height: 1.4;
+  line-height: 1.3;
   user-select: none;
+  cursor: default;
 }
 
-.notch {
-  width: 100%;
-  padding: 8px 14px 10px;
-  background: var(--background);
-  border: 1px solid var(--border);
-  border-top: 0;
-  border-radius: 0 0 18px 18px;
+/*
+ * A black shape hanging from the top edge of the screen, in a transparent window of its own, as
+ * the physical notch hangs. Its size comes as variables; it grows with a little overshoot and
+ * shrinks without. Two concave ears join it to the edge. Black whatever the theme.
+ */
+.island {
+  --island: #000;
+  --faint: color-mix(in srgb, var(--foreground) 38%, transparent);
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: var(--w);
+  height: var(--h);
+  background: var(--island);
+  border-radius: 0 0 var(--bottom) var(--bottom);
+  transition-property: width, height, border-radius, filter;
+  transition-duration: 450ms;
+  transition-timing-function: var(--island-ease, cubic-bezier(0.4, 0, 0.2, 1));
 }
 
-/* Under a physical notch: the content starts below the cutout. */
-html[data-edge="notch"] .notch {
-  padding-top: calc(var(--notch-height) + 8px);
-}
-
-.notch[hidden] {
+.island[hidden] {
   display: none;
 }
 
-.count {
+.island[data-open="true"] {
+  filter: drop-shadow(0 12px 24px rgb(0 0 0 / 0.35));
+}
+
+.island::before,
+.island::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: var(--ears);
+  height: var(--ears);
+  transition:
+    width 400ms ease,
+    height 400ms ease;
+}
+
+.island::before {
+  left: calc(-1 * var(--ears));
+  background: radial-gradient(
+    circle at 0 100%,
+    transparent calc(var(--ears) - 0.5px),
+    var(--island) var(--ears)
+  );
+}
+
+.island::after {
+  right: calc(-1 * var(--ears));
+  background: radial-gradient(
+    circle at 100% 100%,
+    transparent calc(var(--ears) - 0.5px),
+    var(--island) var(--ears)
+  );
+}
+
+.island-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+/* As wide as the shape will be, so it does not reflow while the shape grows. */
+.island-content {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: var(--w);
+  transform: translateX(-50%);
+  animation: island-in 250ms ease 150ms both;
+}
+
+@keyframes island-in {
+  from {
+    opacity: 0;
+    filter: blur(4px);
+  }
+}
+
+.view-compact {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--h);
+  padding: 0 12px 0 10px;
+  animation-delay: 0ms;
+}
+
+.stack {
+  display: flex;
+  align-items: center;
+}
+
+.stack > :not(:first-child) {
+  margin-left: -3px;
+}
+
+.plus {
+  margin-left: 8px;
+  font-size: 10px;
   font-weight: 600;
+  color: var(--muted-foreground);
 }
 
-.rows {
-  list-style: none;
-  margin: 6px 0 0;
-  padding: 0;
+.count {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
-.row {
-  padding: 4px 0;
+.dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warning);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.3;
+  }
 }
 
 .title {
-  display: block;
-  font-weight: 500;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .line {
-  display: block;
+  font-size: 12px;
   color: var(--muted-foreground);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.row[data-status="waiting"] .line {
+.space {
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.tag {
+  margin-left: 4px;
+  font-size: 11px;
+  font-weight: 600;
   color: var(--warning);
+}
+
+.view-list {
+  padding: var(--top) 16px 14px;
+}
+
+.need {
+  display: grid;
+  grid-template-columns: 44px 1fr auto;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+}
+
+.need > div {
+  min-width: 0;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.tile {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 4px 8px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.05);
+}
+
+.tile .title {
+  max-width: 100%;
+  font-size: 12px;
+}
+
+.tile .space {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tile[data-status="waiting"]::after {
+  content: "";
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warning);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.tile-more {
+  place-content: center;
+  font-size: 13px;
+  color: var(--faint);
+}
+
+/* What the chat was asked, over its tile while the pointer is on it. */
+.tip {
+  position: absolute;
+  inset: 0;
+  display: none;
+  padding: 8px;
+  border-radius: inherit;
+  background: #1c1c1e;
+  font-size: 11px;
+  color: var(--muted-foreground);
+  overflow: hidden;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+}
+
+.tile:hover .tip {
+  display: -webkit-box;
+}
+
+/* Work in progress reads as moving text. */
+.shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--faint) 0%,
+    var(--faint) 35%,
+    var(--foreground) 50%,
+    var(--faint) 65%,
+    var(--faint) 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer 1.5s linear infinite;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+.view-alert {
+  display: grid;
+  grid-template-columns: 48px 1fr;
+  gap: 12px;
+  align-items: center;
+  padding: var(--top) 18px 12px;
+}
+
+.view-alert > div:last-child {
+  min-width: 0;
+}
+
+.view-alert .title {
+  font-size: 14px;
+}
+
+.view-alert > :first-child {
+  animation: pop 300ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@keyframes pop {
+  from {
+    transform: scale(0.95);
+    opacity: 0.6;
+  }
+}
+
+/* Avatars: the sheets of the app draw the bodies; these only place them. */
+.notch-rakazo,
+.notch-mascot {
+  flex: none;
+  overflow: visible;
+}
+
+.notch-rakazo {
+  overflow: hidden;
+}
+
+/* The approved look has no plate behind the Rakazo body: it stands on the island itself. */
+.notch-rakazo .logo-avatar-plate {
+  fill: transparent;
+}
+
+.notch-rakazo .logo-avatar-outline {
+  stroke: transparent;
+}
+
+.notch-photo {
+  position: relative;
+  flex: none;
+  width: var(--size);
+  height: var(--size);
+}
+
+.notch-photo .rakazo-bot-avatar-picture {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--secondary);
+}
+
+.notch-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.notch-photo .rakazo-bot-avatar-ring {
+  position: absolute;
+  pointer-events: none;
+}
+
+.notch-group {
+  position: relative;
+  flex: none;
+  width: var(--size);
+  height: var(--size);
+}
+
+.notch-group-member {
+  position: absolute;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.6));
+}
+
+.notch-group-member[data-x="start"] {
+  left: 0;
+}
+
+.notch-group-member[data-x="center"] {
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.notch-group-member[data-x="end"] {
+  right: 0;
+}
+
+.notch-group-member[data-y="start"] {
+  top: 0;
+}
+
+.notch-group-member[data-y="end"] {
+  bottom: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .island,
+  .island::before,
+  .island::after {
+    transition: none;
+  }
+
+  .island-content,
+  .view-alert > :first-child,
+  .dot,
+  .tile::after,
+  .shimmer {
+    animation: none;
+  }
 }

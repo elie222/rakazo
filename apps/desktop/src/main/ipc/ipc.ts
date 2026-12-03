@@ -33,16 +33,16 @@ export type IpcHandler<Name extends IpcChannelName> = (
 export function sentFrom(window: IpcWindow, event: IpcCaller): boolean {
   try {
     if (window === "pageApp") return fromPageAppShell(desktop.pageAppWindow, event);
-    if (window !== "setup")
+    if (window !== "setup" && window !== "notch")
       return (
         fromAppFrame(permissionTarget(), event) ||
         (window === "appOrReplaced" && fromAppFrame(replacedAppTarget(), event))
       );
-    const setup = desktop.setupWindow;
+    const own = window === "notch" ? desktop.notchWindow : desktop.setupWindow;
     return (
-      setup !== null &&
-      !setup.isDestroyed() &&
-      event.sender === setup.webContents &&
+      own !== null &&
+      !own.isDestroyed() &&
+      event.sender === own.webContents &&
       event.senderFrame !== null &&
       event.senderFrame === event.sender.mainFrame
     );

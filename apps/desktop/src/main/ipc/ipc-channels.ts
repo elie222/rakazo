@@ -1,4 +1,4 @@
-import type { RakazoDesktop, RakazoSetup } from "@rakazo/contracts";
+import type { RakazoDesktop, RakazoNotch, RakazoSetup } from "@rakazo/contracts";
 import type { PageAppShell } from "../page-apps/app/page-app-shell.js";
 
 /**
@@ -7,7 +7,7 @@ import type { PageAppShell } from "../page-apps/app/page-app-shell.js";
  * takes the window a server switch is replacing: only for a channel whose handler acts on
  * the window that sent the call and on nothing else.
  */
-export type IpcWindow = "app" | "appOrReplaced" | "setup" | "pageApp";
+export type IpcWindow = "app" | "appOrReplaced" | "setup" | "pageApp" | "notch";
 
 type BridgeMethod = (...args: never[]) => unknown;
 
@@ -62,6 +62,11 @@ const setupPage = <Method extends BridgeMethod>(refused: Refused<Method>): IpcCh
   from: "setup",
   refused,
 });
+/** The Notch's own window, never the app page that feeds it. */
+const notchPage = <Method extends BridgeMethod>(refused: Refused<Method>): IpcChannel<Method> => ({
+  from: "notch",
+  refused,
+});
 /** The shell of an installed page app's window, never the page in its frame. */
 const pageAppShell = <Method extends BridgeMethod>(
   refused: Refused<Method>,
@@ -95,6 +100,7 @@ export const ipcChannels = {
   "desktop.locale.set": appPage<Desktop["locale"]["set"]>(undefined),
   "desktop.mcpBrowser.clear": appPage<Desktop["mcpBrowser"]["clear"]>(REJECTS),
   "desktop.monitoring.enabled": appPage<Desktop["monitoring"]["enabled"]>(false),
+  "desktop.notch.pointer": notchPage<RakazoNotch["pointer"]>(undefined),
   "desktop.notch.set": appPage<Desktop["notch"]["set"]>(false),
   "desktop.oauth.cancel": appPage<NonNullable<Desktop["oauth"]["cancel"]>>(undefined),
   "desktop.oauth.open": appPage<NonNullable<Desktop["oauth"]["open"]>>(REJECTS),

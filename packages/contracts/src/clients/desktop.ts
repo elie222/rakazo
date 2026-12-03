@@ -107,13 +107,22 @@ export interface RakazoDesktopPageAppInstall extends RakazoDesktopPageApp {
   icon: { size: number; png: string }[];
 }
 
+/** What a Notch avatar needs to be drawn like the app's: `color` is the bot's avatar value, or a thumbnail of its photo. */
+export interface DesktopNotchAvatar {
+  id: string;
+  color: string;
+  avatarSet?: "organic" | "rakazo";
+  /** The Pose the app resolves for this bot: idle, reading, writing, thinking, computer, working, waiting or error. */
+  pose: string;
+}
+
 /** What the Notch shows, already in the page's language: the Notch window has no translations. */
 export interface DesktopNotchState {
   /** Chats Working or Needs you, in every Space, not only the rows shown. */
   count: number;
   /** How many of them Need you. */
   waiting: number;
-  /** One per chat, Needs you first, at most six. */
+  /** One per chat, Needs you first, at most eight. */
   rows: {
     chatKey: string;
     title: string;
@@ -121,9 +130,35 @@ export interface DesktopNotchState {
     status: "working" | "waiting";
     /** Only for chats in a Space other than the open one. */
     spaceName?: string;
+    /** The bot, or the bot that speaks for a group. */
+    avatar: DesktopNotchAvatar;
+    /** A group's members, at most three. */
+    members?: DesktopNotchAvatar[];
+    /** The request, when the app knows it: not for other Spaces' chats. */
+    prompt?: string;
+    /** When it began or last changed (ISO), for the time it has been at work. */
+    since?: string;
   }[];
   /** Chats beyond `rows`. */
   more?: number;
+  /** The app's language, for the time the Notch writes itself. */
+  locale?: string;
+  /** The chat that just began to need the user; the Notch opens on it for a few seconds. */
+  alert?: string;
+}
+
+/** Where the Notch hangs from, as main tells its page. */
+export type DesktopNotchEdge =
+  | { kind: "notch"; notch: { width: number; height: number } }
+  | { kind: "plain" }
+  | { kind: "windows" };
+
+/** What the Notch window's own page may do: listen to main, and say whether the pointer is over the shape. */
+export interface RakazoNotch {
+  onState: (listener: (state: DesktopNotchState | null) => void) => void;
+  onEdge: (listener: (edge: DesktopNotchEdge) => void) => void;
+  /** Only the shape takes the pointer; the rest of the window lets clicks through. */
+  pointer: (inside: boolean) => Promise<void>;
 }
 
 export interface RakazoDesktop {

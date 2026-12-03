@@ -8,6 +8,7 @@
   },
   "include": ["src/**/*.ts"],
   "exclude": [
+    "src/notch-renderer",
     "src/main/system/tray-quick-ask.test.ts",
     "src/main/windows/app-document-state.test.ts",
     "src/setup-renderer/setup.test.ts"

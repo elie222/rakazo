@@ -33,10 +33,19 @@ const elsewhere = (...bots: ReturnType<typeof away>[]) => [
   { id: "other", name: "Other", bots },
 ];
 
+const avatarOf = (id: string) => ({ id, color: "#FF781C", pose: "idle" });
+
+/** The words of each row, without its avatar and times. */
+const brief = (rows: ReturnType<typeof notchState>["rows"]) =>
+  rows.map(
+    ({ avatar: _avatar, members: _members, since: _since, prompt: _prompt, ...text }) => text,
+  );
+
 const notch = (
   active: RunActivityRow[],
   bots: { id: string; unread: boolean; snoozedUntil?: string }[] = [],
   spaces: ReturnType<typeof elsewhere> = [],
+  extra: Partial<Parameters<typeof notchState>[0]> = {},
 ) =>
   notchState({
     active,
@@ -47,11 +56,13 @@ const notch = (
     now,
     waitingLine: "Needs you",
     lineOf: (row) => row.promptSnippet,
+    avatarOf,
+    ...extra,
   });
 
 it("lists the chats that need the user before the ones at work", () => {
   const state = notch([run("writer", "running"), run("editor", "waiting_input")]);
-  expect(state).toEqual({
+  expect({ ...state, rows: brief(state.rows) }).toEqual({
     count: 2,
     waiting: 1,
     more: 0,
@@ -67,13 +78,13 @@ it("shows a chat once, named after its group, with the question winning over liv
     run("writer", "running", "launch"),
     run("editor", "waiting_takeover", "launch"),
   ]);
-  expect(state.rows).toEqual([
+  expect(brief(state.rows)).toEqual([
     { chatKey: "group:launch", title: "Group launch", line: "Needs you", status: "waiting" },
   ]);
 });
 
 it("gives a working group one row, titled with the group and led by the bot", () => {
-  expect(notch([run("writer", "running", "launch")]).rows).toEqual([
+  expect(brief(notch([run("writer", "running", "launch")]).rows)).toEqual([
     {
       chatKey: "group:launch",
       title: "Group launch",
@@ -99,7 +110,7 @@ it("is empty when nothing is active", () => {
 
 it("lists other Spaces' chats with the Space name, and never the open Space twice", () => {
   const state = notch([], [], elsewhere(away("a", "running"), away("b", "waiting_input")));
-  expect(state.rows).toEqual([
+  expect(brief(state.rows)).toEqual([
     {
       chatKey: "bot:b",
       title: "Away b",
@@ -133,12 +144,39 @@ it("orders Needs you first, then the newest work across Spaces", () => {
   expect(state.rows.map((row) => row.chatKey)).toEqual(["bot:ask", "bot:fresh", "bot:mine"]);
 });
 
-it("shows six rows, says how many more, and counts every chat", () => {
-  const bots = Array.from({ length: 8 }, (_, index) =>
-    away(`b${index}`, index === 7 ? "waiting_input" : "running"),
+it("shows eight rows, says how many more, and counts every chat", () => {
+  const bots = Array.from({ length: 10 }, (_, index) =>
+    away(`b${index}`, index === 9 ? "waiting_input" : "running"),
   );
   const state = notch([], [], elsewhere(...bots));
-  expect(state.rows).toHaveLength(6);
-  expect(state).toMatchObject({ count: 8, waiting: 1, more: 2 });
+  expect(state.rows).toHaveLength(8);
+  expect(state).toMatchObject({ count: 10, waiting: 1, more: 2 });
   expect(state.rows[0]?.status).toBe("waiting");
+});
+
+it("gives each row its bot's avatar, a group's members, its request and when it began", () => {
+  const groups = [
+    { id: "launch", unread: false, members: ["a", "b", "c", "d"].map((botId) => ({ botId })) },
+  ];
+  const [row] = notch([run("writer", "running", "launch")], [], [], { groups }).rows;
+  expect(row).toMatchObject({
+    avatar: avatarOf("writer"),
+    members: ["a", "b", "c"].map(avatarOf),
+    prompt: "Bot writer: Prompt of writer",
+    since: new Date(now).toISOString(),
+  });
+});
+
+it("alerts only the chat that began to need the user since the last state", () => {
+  const before = notch([
+    run("ask", "waiting_input"),
+    run("writer", "running"),
+    run("done", "running"),
+  ]);
+  const after = [run("ask", "waiting_input"), run("writer", "waiting_input")];
+  expect(notch(after, [], [], { previous: before }).alert).toBe("bot:writer");
+  // Nothing is new for the first state, for a chat that already waited, or for one that finished.
+  expect(notch(after).alert).toBeUndefined();
+  expect(notch(after, [], [], { previous: notch(after) }).alert).toBeUndefined();
+  expect(notch([run("ask", "waiting_input")], [], [], { previous: before }).alert).toBeUndefined();
 });

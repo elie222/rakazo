@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import path from "node:path";
-import type { DesktopNotchState } from "@rakazo/contracts";
+import type { DesktopNotchAvatar, DesktopNotchState } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging";
 import type { WebContents } from "electron";
 import { app, BrowserWindow, screen } from "electron";
@@ -9,28 +9,81 @@ import { handleIpc } from "../ipc/ipc.js";
 import type { NotchEdge } from "./notch-geometry.js";
 import { edgeFor, NOTCH_PROBE, pickDisplayId, topCenter } from "./notch-geometry.js";
 
-const SIZE = { width: 320, height: 260 };
+// Room for the open list, its ears and its shadow; the shape is drawn inside it.
+const SIZE = { width: 520, height: 480 };
 const FOLLOW_DELAY_MS = 150;
-const MAX_ROWS = 6;
+const MAX_ROWS = 8;
+const MAX_MEMBERS = 3;
 const MAX_TEXT = 200;
+// A photo arrives as a thumbnail of a few KB; this keeps a malformed one from filling the page.
+const MAX_AVATAR_COLOR = 40_000;
+const AVATAR_COLOR =
+  /^(?:#(?:[0-9a-f]{3}|[0-9a-f]{6})(?:::shape_\d{1,3})?|data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2})?$/i;
 
 const isCount = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 9999;
 const isText = (value: unknown): value is string =>
   typeof value === "string" && value.length <= MAX_TEXT;
+const isDate = (value: unknown): value is string =>
+  typeof value === "string" && value.length <= 40 && Number.isFinite(Date.parse(value));
+
+function parseAvatar(value: unknown): DesktopNotchAvatar | null {
+  const { id, color, avatarSet, pose } = (value ?? {}) as Record<string, unknown>;
+  if (!isText(id) || typeof color !== "string" || color.length > MAX_AVATAR_COLOR) return null;
+  if (!AVATAR_COLOR.test(color)) return null;
+  if (avatarSet !== undefined && avatarSet !== "organic" && avatarSet !== "rakazo") return null;
+  if (typeof pose !== "string" || !/^[a-z]{1,16}$/.test(pose)) return null;
+  return { id, color, pose, ...(avatarSet && { avatarSet }) };
+}
 
 /** The page is not trusted: keep only what the Notch draws, or nothing when it is malformed. */
 export function parseNotchState(value: unknown): DesktopNotchState | null {
-  const { count, waiting, rows } = (value ?? {}) as Record<string, unknown>;
+  const { count, waiting, rows, more, locale, alert } = (value ?? {}) as Record<string, unknown>;
   if (!isCount(count) || !isCount(waiting) || !Array.isArray(rows)) return null;
+  if (more !== undefined && !isCount(more)) return null;
+  if (locale !== undefined && (typeof locale !== "string" || locale.length > 35)) return null;
+  if (alert !== undefined && !isText(alert)) return null;
   const parsed: DesktopNotchState["rows"] = [];
   for (const row of rows.slice(0, MAX_ROWS)) {
-    const { chatKey, title, line, status } = (row ?? {}) as Record<string, unknown>;
+    const { chatKey, title, line, status, spaceName, avatar, members, prompt, since } = (row ??
+      {}) as Record<string, unknown>;
     if (!isText(chatKey) || !isText(title) || !isText(line)) return null;
     if (status !== "working" && status !== "waiting") return null;
-    parsed.push({ chatKey, title, line, status });
+    if (spaceName !== undefined && !isText(spaceName)) return null;
+    if (prompt !== undefined && !isText(prompt)) return null;
+    if (since !== undefined && !isDate(since)) return null;
+    const lead = parseAvatar(avatar);
+    if (lead === null) return null;
+    let group: DesktopNotchAvatar[] | undefined;
+    if (members !== undefined) {
+      if (!Array.isArray(members)) return null;
+      group = [];
+      for (const member of members.slice(0, MAX_MEMBERS)) {
+        const each = parseAvatar(member);
+        if (each === null) return null;
+        group.push(each);
+      }
+    }
+    parsed.push({
+      chatKey,
+      title,
+      line,
+      status,
+      avatar: lead,
+      ...(spaceName !== undefined && { spaceName }),
+      ...(group && { members: group }),
+      ...(prompt !== undefined && { prompt }),
+      ...(since !== undefined && { since }),
+    });
   }
-  return { count, waiting, rows: parsed };
+  return {
+    count,
+    waiting,
+    rows: parsed,
+    ...(more !== undefined && { more }),
+    ...(locale !== undefined && { locale }),
+    ...(alert !== undefined && { alert }),
+  };
 }
 
 function createNotchWindow() {
@@ -69,6 +122,7 @@ function createNotchWindow() {
   win.setIgnoreMouseEvents(true, { forward: true });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   void win.loadFile(path.join(import.meta.dirname, "notch.html"));
+  desktop.notchWindow = win;
   return win;
 }
 
@@ -152,7 +206,14 @@ export function registerDesktopNotch() {
     latest = null;
     if (win !== null && !win.isDestroyed()) win.destroy();
     win = null;
+    desktop.notchWindow = null;
   };
+
+  // Only the shape takes the pointer; the rest of the window lets clicks through.
+  handleIpc("desktop.notch.pointer", (_event, inside) => {
+    if (win !== null && !win.isDestroyed())
+      win.setIgnoreMouseEvents(inside !== true, { forward: true });
+  });
 
   handleIpc("desktop.notch.set", (event, raw) => {
     if (process.platform === "linux") return false;

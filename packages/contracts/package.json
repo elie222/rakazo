@@ -11,6 +11,11 @@
       "default": "./src/index.ts"
     },
     "./local-settings": "./src/clients/local-settings.js",
+    "./bot-avatar-parse": {
+      "types": "./src/bots/bot-avatar-parse.ts",
+      "development": "./src/bots/bot-avatar-parse.ts",
+      "default": "./src/bots/bot-avatar-parse.ts"
+    },
     "./mcp-paths": {
       "types": "./src/bot-access/mcp-paths.ts",
       "development": "./src/bot-access/mcp-paths.ts",

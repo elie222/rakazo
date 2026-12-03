@@ -69,6 +69,23 @@ await build({
   },
 });
 
+// The Notch's page: a plain browser bundle with no React. It draws avatars from the avatar
+// modules of core only, so no schema library comes along.
+const notchBundle = await build({
+  absWorkingDir: root,
+  entryPoints: ["src/notch-renderer/notch.ts"],
+  outfile: path.join(root, "dist", "notch.js"),
+  bundle: true,
+  charset: "utf8",
+  platform: "browser",
+  format: "iife",
+  target: "chrome140",
+  minify: true,
+  metafile: true,
+});
+const notchBytes = Object.values(notchBundle.metafile.outputs)[0]?.bytes ?? 0;
+console.log(`notch.js ${(notchBytes / 1024).toFixed(1)} KB`);
+
 // The entry Electron starts: turns on the compile cache, then loads the bundle above.
 await build({
   absWorkingDir: root,
