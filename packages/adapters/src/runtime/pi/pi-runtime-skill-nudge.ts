@@ -1,4 +1,10 @@
 import { isSkillWriteCall, MAX_SKILL_NUDGES_PER_RUN, skillNudgeDue } from "@rakazo/core";
+import { SKILL_NUDGE_PROMPT } from "../../runs/assembly/skill-nudge.prompt.js";
+
+/** The reminder as the user turn steered into the model's next request. */
+export function skillNudgeMessage() {
+  return { role: "user" as const, content: SKILL_NUDGE_PROMPT, timestamp: Date.now() };
+}
 
 export type SkillNudgeState = {
   toolCallsSinceSkill: number;

@@ -45,7 +45,6 @@ import {
   midTaskMessageFromPrompt,
   midTaskMessagePrompt,
 } from "../../runs/assembly/run-replies.prompt.js";
-import { SKILL_NUDGE_PROMPT } from "../../runs/assembly/skill-nudge.prompt.js";
 import { runToolCallIds, uniqueToolCallIdStream } from "../../runs/turn/tool-call-ids.js";
 import type { ComputerModeCheckpoint } from "../../runs/turn/turn-checkpoint.js";
 import {
@@ -104,7 +103,7 @@ import {
   sameModelTarget,
   thinkingLevelFor,
 } from "./pi-runtime-models.js";
-import { SkillNudgeTracker } from "./pi-runtime-skill-nudge.js";
+import { SkillNudgeTracker, skillNudgeMessage } from "./pi-runtime-skill-nudge.js";
 import { captureTurnTranscript } from "./pi-runtime-transcript.js";
 import type { PiSessionHandle, PiSessionRecorder } from "./pi-session.js";
 import { PiJsonlSessionRecorder } from "./pi-session.js";
@@ -1036,11 +1035,7 @@ export class PiAgentRuntime implements AgentRuntime {
             ) {
               // Steering reaches the next request. A follow-up waits until the agent would
               // stop, which is too late for a run that still has tool work left.
-              agent.steer({
-                role: "user",
-                content: SKILL_NUDGE_PROMPT,
-                timestamp: Date.now(),
-              });
+              agent.steer(skillNudgeMessage());
             }
           }
           if (event.type === "message_end" && event.message.role === "assistant") {
@@ -1262,11 +1257,7 @@ export class PiAgentRuntime implements AgentRuntime {
                 !host.toolCallBudget.exceeded &&
                 nudges.take(skillToolsAvailable)
               ) {
-                agent.steer({
-                  role: "user",
-                  content: SKILL_NUDGE_PROMPT,
-                  timestamp: Date.now(),
-                });
+                agent.steer(skillNudgeMessage());
               }
               toolWorkPendingFinal = true;
               await agent.continue();
