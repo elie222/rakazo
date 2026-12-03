@@ -61,6 +61,11 @@
       "development": "./src/models/model-provider.ts",
       "default": "./src/models/model-provider.ts"
     },
+    "./labs": {
+      "types": "./src/labs.ts",
+      "development": "./src/labs.ts",
+      "default": "./src/labs.ts"
+    },
     "./user-devices": {
       "types": "./src/devices/user-devices.ts",
       "development": "./src/devices/user-devices.ts",

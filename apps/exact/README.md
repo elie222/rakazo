@@ -21,8 +21,10 @@ an archived chat is restored or deleted from the list. A transcript draws what
 chats hold besides text: questions and approvals with their choices, requests for a code, a key,
 a login, a card or an address typed into the card, a tool's questions, the tools a bot used, a failed
 run with its retry, pictures and files (and attaching them from the composer), each bot's name in a
-group, and Markdown tables. Settings (account, models, appearance, approvals, skills, memory, Space, server) open in the
-Mac's Settings window, a sheet on a phone and a dialog on the web. Skills lists your own and the built-in skills, and creates, edits, shares with
+group, and Markdown tables. Settings (account, models, general, approvals, skills, memory, Spaces, organization, AI data sharing, Labs, server) open in the
+Mac's Settings window, a sheet on a phone and a dialog on the web. Account changes the name and
+password, renames or deletes the account's passkeys, removes trusted sites and deletes the account.
+General sets the appearance, bot style, language, timezone and the account's chat preferences. Skills lists your own and the built-in skills, and creates, edits, shares with
 the organization and deletes them. Memory lists the notes the Space's bots share, each edited (a note
 changed meanwhile asks whether to save this edit or take the latest) or deleted. Approvals sets how much bots ask
 before acting, the rules that allow, ask about or block a tool, and the spending limit. A chat's title opens its bot's
@@ -71,13 +73,13 @@ shared with you.
 
 ## Shared code
 
-The app shares server address validation, a bot's email address names, which memory notes are empty or deletable, a group's member limits and default name, and types from `@rakazo/contracts` and the entries of
+The app shares server address validation, a bot's email address names, which memory notes are empty or deletable, a group's member limits and default name, the Labs features, and types from `@rakazo/contracts` and the entries of
 `@rakazo/core`, so it behaves as the other clients do: `live-thread` folds thread events, `thread-cards` reads questions (and what answers them), tool work,
 files and failed runs, what a message offers (copy, reply, reactions), who a reply names, a chat's preview line and the bots a message names, `avatar-art` draws bot avatars, group avatars and chat colours,
 `app-catalog` orders the app catalog and tells what is connected, `routine-presets` holds the
 routine schedule presets, drafts, copies and run history the web's editor uses, `search` keys, dedupes and previews the Space search's results, `bot-sections` groups the chat list into pinned
 chats and sections, `chat-snooze` says when a snoozed chat wakes and offers the snooze presets,
-`signup-policy` tells a sign-up that waits for its email to be confirmed, and `bot-model` with
+`signup-policy` tells a sign-up that waits for its email to be confirmed, `ui-locale` names the app languages, `device-timezone` compares timezones, `password-policy` holds the password length limits, and `bot-model` with
 `model-providers` tells what models a bot can switch to and how a picker groups them, `action-approval`
 names approval rules and what each can switch to, `spending` reads and shows a spending limit, and
 `organizations` says who may manage, delete or share with an organization and who an address typed into a
@@ -169,6 +171,6 @@ The Exact alpha builds with its own toolchain and is outside Rakazo's production
 
 ## Not here yet
 
-Voice and calls, meetings, push notifications, passkeys and single sign-on, billing,
+Voice and calls, meetings, push notifications, signing in or adding a passkey, single sign-on, billing,
 translations, Android and Windows. In a transcript: the richer cards (charts, apps, helpers) are not drawn, and a page card shows no preview. A page's own reply, ask, copy and link buttons do nothing here. A file to send is at most
 2.9 MB, since it travels inside one request and a native request holds 4 MiB.

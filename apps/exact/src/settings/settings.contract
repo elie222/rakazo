@@ -1,12 +1,12 @@
 // Settings: a list of sections that pushes each one on a phone, the sections beside the one
 // shown on a window. The container is the platform's: a sheet, a dialog, or the Mac's Settings window.
-use Page, Viewport, Session, Reply from "../shapes.contract"
-use Account, Server, Pane from "./shapes.contract"
+use Page, Viewport, Session, Time from "../shapes.contract"
+use Server, Pane, Preferences from "./shapes.contract"
 use SpaceRow from "../inbox/shapes.contract"
 use SpacesPane, SpacePane from "../spaces/spaces.contract"
 use OrganizationPane from "../organizations/organization.contract"
 use getScreenDetails, ScreenDetails from "@exact/window-management"
-use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsInput, SettingsButton, SettingsError from "../ui/settings.contract"
+use SettingsPage, SettingsSection, SettingsRow, SettingsValue from "../ui/settings.contract"
 use sheetSide from "../ui/sheet.contract"
 use ApprovalsPane from "./approvals.contract"
 use SkillsPane from "../knowledge/skills.contract"
@@ -14,8 +14,10 @@ use MemoryPane from "../knowledge/memory.contract"
 use ModelsPane from "../models/models.contract"
 use ConnectionRoute, ConnectionBody from "../models/connection.contract"
 use ModelOptionsRoute, OptionsBody from "../models/model-options.contract"
+use AccountPane from "./account.contract"
+use GeneralPane, LabsPane, AiSharingPane from "./general.contract"
 
-fn panes(): Pane[] = [Pane(id="account", title="Account", symbol="symbol:person"), Pane(id="models", title="Models", symbol="symbol:sparkles"), Pane(id="appearance", title="Appearance", symbol="symbol:moon"), Pane(id="approvals", title="Approvals", symbol="symbol:lock"), Pane(id="skills", title="Skills", symbol="symbol:book"), Pane(id="memory", title="Memory", symbol="symbol:bookmark"), Pane(id="spaces", title="Spaces", symbol="symbol:layers"), Pane(id="organization", title="Organization", symbol="symbol:people"), Pane(id="server", title="Server", symbol="symbol:globe")]
+fn panes(): Pane[] = [Pane(id="account", title="Account", symbol="symbol:person"), Pane(id="models", title="Models", symbol="symbol:sparkles"), Pane(id="general", title="General", symbol="symbol:settings"), Pane(id="approvals", title="Approvals", symbol="symbol:lock"), Pane(id="skills", title="Skills", symbol="symbol:book"), Pane(id="memory", title="Memory", symbol="symbol:bookmark"), Pane(id="spaces", title="Spaces", symbol="symbol:layers"), Pane(id="organization", title="Organization", symbol="symbol:people"), Pane(id="ai-data-sharing", title="AI data sharing", symbol="symbol:info"), Pane(id="labs", title="Labs", symbol="symbol:package"), Pane(id="server", title="Server", symbol="symbol:globe")]
 
 fn paneTitle(id: string): string = match first(panes().filter(p => p.id == id)) { case some(p) => p.title, case none => "Settings" }
 
@@ -57,9 +59,18 @@ component SettingsScreen
     renamed: action
     // Counts the server's signals that Spaces or organizations may have changed.
     revision: number
+    // The account's model picker changed, which chats read from the session.
+    profileChanged: action
+    // The account is gone and this device signed out.
+    deleted: action
   resource page = exactPage() as shape Page
   resource viewport = exactViewport() as shape Viewport
-  derive shown = pane == "" ? "account" : pane
+  resource time = exactTime() as shape Time
+  resource prefs = preferences(time.timeZone) as shape Preferences else empty()
+  // Labs is listed once the server offers a feature in it.
+  derive listed = panes().filter(p => p.id != "labs" or prefs.labs.length > 0)
+  // Settings links from before General replaced Appearance still open it.
+  derive shown = pane == "" ? "account" : pane == "appearance" ? "general" : pane
   derive title = shown == "space" ? spaceNamed(spaces, subject) : paneTitle(shown)
   derive sheetWidth = sheetSide(page.platform, viewport.width, 480)
   derive sheetHeight = sheetSide(page.platform, viewport.width, 560)
@@ -69,7 +80,7 @@ component SettingsScreen
       row navigationKey=`${entry.id}` navigationBar="none" position="absolute" inset=0 background-color="background"
         testId="settings"
         WindowPlacement()
-        SectionList(shown=sectionOf(shown), top=52)
+        SectionList(panes=listed, shown=sectionOf(shown), top=52)
         column flex=1 min-width=0 min-height=0
           row height=52 flex-shrink=0 padding="0 32px" align-items="center" box-sizing="border-box"
             text title font="-exact-title3" font-weight=600 role="heading" aria-level=2
@@ -77,7 +88,8 @@ component SettingsScreen
           PaneBody(pane=shown, inset=32, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
             scheme=scheme, chooseScheme=chooseScheme, signOut=signOut, moved=moved, renamed=renamed,
             revision=revision, sub=sub, subId=subId, subKey=subKey, modelsRevision=modelsRevision,
-            modelsChanged=modelsChanged, go=go, native=(page.platform == "ios"))
+            modelsChanged=modelsChanged, go=go, native=(page.platform == "ios"),
+            profileChanged=profileChanged, deleted=deleted)
     else if wide
       column navigationKey=`${entry.id}` navigationPresentation="modal" position="absolute" inset=0
         width="min(880px, 100vw - 64px)" height="min(600px, 100vh - 120px)" background-color="background"
@@ -88,12 +100,13 @@ component SettingsScreen
             text "Done"
         // exact-accept lower-list-beside-fixed
         row flex=1 min-height=0
-          SectionList(shown=sectionOf(shown), top=12)
+          SectionList(panes=listed, shown=sectionOf(shown), top=12)
           column flex=1 min-width=0 min-height=0
             PaneBody(pane=shown, inset=32, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
               scheme=scheme, chooseScheme=chooseScheme, signOut=signOut, moved=moved, renamed=renamed,
               revision=revision, sub=sub, subId=subId, subKey=subKey, modelsRevision=modelsRevision,
-              modelsChanged=modelsChanged, go=go, native=(page.platform == "ios"))
+              modelsChanged=modelsChanged, go=go, native=(page.platform == "ios"),
+              profileChanged=profileChanged, deleted=deleted)
     else if pane == ""
       column navigationKey=`${entry.id}` navigationPresentation="modal" navigationScroll="settings-list"
         position="absolute" inset=0 width=sheetWidth height=sheetHeight
@@ -104,7 +117,7 @@ component SettingsScreen
             image "symbol:checkmark"
         SettingsPage(inset=16, testId="settings-list")
           SettingsSection(title="")
-            for p, i in panes() key=p.id
+            for p, i in listed key=p.id
               column
                 if i > 0
                   box height=1 background-color="border"
@@ -128,10 +141,11 @@ component SettingsScreen
         testId="settings-pane"
         header display="flex" align-items="center" padding="8px 16px"
           text title role="heading" aria-level=2 testId="settings-title"
-        PaneBody(pane=pane, inset=16, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
+        PaneBody(pane=shown, inset=16, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
           scheme=scheme, chooseScheme=chooseScheme, signOut=signOut, moved=moved, renamed=renamed,
           revision=revision, sub="", subId="", subKey="", modelsRevision=modelsRevision,
-          modelsChanged=modelsChanged, go=go, native=(page.platform == "ios"))
+          modelsChanged=modelsChanged, go=go, native=(page.platform == "ios"),
+          profileChanged=profileChanged, deleted=deleted)
 
 // The Settings window would open at the app window's size, so it is given its own, centred on the
 // display it opened on. The host drops a placement made while it is still placing the window.
@@ -148,13 +162,14 @@ component WindowPlacement
 // The sections, beside the one shown. `top` clears what sits above the first: the window's controls.
 component SectionList
   props
+    panes: Pane[]
     shown: string
     top: number
   view
     column width="14rem" flex-shrink=0 padding=`${top}px 12px 12px` gap=2 box-sizing="border-box"
       background-color="sidebar" border-right="1px solid sidebar-border" role="navigation" aria-label="Settings"
       testId="settings-sections"
-      for p in panes() key=p.id
+      for p in panes key=p.id
         link href=path("settingsPane", p.id) display="flex" align-items="center" gap=10 height="control.lg" padding="0 10px"
           box-sizing="border-box" border-radius="radius.inset" text-decoration="none"
           color=(p.id == shown ? "foreground" : "muted-foreground")
@@ -187,6 +202,8 @@ component PaneBody
     modelsChanged: action
     go: action
     native: bool
+    profileChanged: action
+    deleted: action
   action toModels
     go(path("settingsPane", "models"))
   view
@@ -198,8 +215,8 @@ component PaneBody
         done=toModels)
     else if pane == "models"
       ModelsPane(inset=inset, revision=modelsRevision, go=go)
-    else if pane == "appearance"
-      AppearancePane(inset=inset, scheme=scheme, chooseScheme=chooseScheme)
+    else if pane == "general"
+      GeneralPane(inset=inset, scheme=scheme, chooseScheme=chooseScheme, profileChanged=profileChanged)
     else if pane == "approvals"
       ApprovalsPane(inset=inset)
     else if pane == "skills"
@@ -213,80 +230,14 @@ component PaneBody
         moved=moved, revision=revision)
     else if pane == "organization"
       OrganizationPane(inset=inset, spaceId=spaceId, moved=moved, revision=revision)
+    else if pane == "ai-data-sharing"
+      AiSharingPane(inset=inset)
+    else if pane == "labs"
+      LabsPane(inset=inset)
     else if pane == "server"
       ServerPane(inset=inset)
     else
-      AccountPane(inset=inset, session=session, signOut=signOut)
-
-component AccountPane
-  props
-    inset: number
-    session: Session
-    signOut: action
-  state draft = ""
-  state editing = false
-  resource account = account() as shape Account else empty()
-  mutation renamed as shape Reply refreshes account then afterRename
-  // What sign-in read stands in until the account answers.
-  derive known = account.email == "" ? Account(name=session.name, email=session.email) : account
-  derive name = editing ? draft : known.name
-  derive changed = editing and draft.trim() != "" and draft.trim() != known.name
-  derive renameError = match renamed { case some(r) => r.error, case none => "" }
-  action edit(v: string)
-    draft = v
-    editing = true
-  action save
-    if changed and not pending(renamed)
-      send renamed = renameAccount(draft.trim())
-  action afterRename
-    if renameError == ""
-      editing = false
-  action askSignOut
-    showModal("sign-out")
-  view
-    SettingsPage(inset=inset, testId="account-pane")
-      SettingsSection(title="")
-        SettingsRow(label="Name", first=true)
-          SettingsInput(value=name, label="Name", limit=80, edit=edit, submit=save, testId="account-name")
-          SettingsButton(label=(pending(renamed) ? "Saving…" : "Save"), kind="primary",
-            enabled=(changed and not pending(renamed)), press=save, testId="account-save")
-        SettingsRow(label="Email", first=false)
-          SettingsValue(value=known.email, testId="account-email")
-      if renameError != "" and not pending(renamed)
-        SettingsError(message=renameError, testId="account-error")
-      SettingsSection(title="")
-        link href="/shared-pages" display="flex" align-items="center" gap=12 min-height="row.default"
-          padding="8px 16px" color="foreground" text-decoration="none" testId="account-shared-pages"
-          text "Pages shared with you" flex=1
-          image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
-      row
-        SettingsButton(label="Sign out", kind="secondary", enabled=true, press=askSignOut, testId="sign-out")
-    dialog id="sign-out" role="alertdialog" aria-label="Sign out of Rakazo?"
-      text known.email
-      button press=signOut destructive=true commandfor="sign-out" command="close" testId="sign-out-confirm"
-        text "Sign out"
-      button commandfor="sign-out" command="close"
-        text "Cancel"
-
-component AppearancePane
-  props
-    inset: number
-    scheme: string
-    chooseScheme: action
-  view
-    SettingsPage(inset=inset, testId="appearance-pane")
-      SettingsSection(title="")
-        SettingsRow(label="Appearance", first=true)
-          row role="radiogroup" aria-label="Appearance"
-            button role="radio" aria-checked=(scheme == "system") press=chooseScheme("system")
-              testId="scheme-system"
-              text "System"
-            button role="radio" aria-checked=(scheme == "light") press=chooseScheme("light")
-              testId="scheme-light"
-              text "Light"
-            button role="radio" aria-checked=(scheme == "dark") press=chooseScheme("dark")
-              testId="scheme-dark"
-              text "Dark"
+      AccountPane(inset=inset, session=session, signOut=signOut, deleted=deleted)
 
 component ServerPane
   props

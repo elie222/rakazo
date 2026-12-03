@@ -146,6 +146,8 @@ component App
     send signedOut = signOut()
   action afterSignOut
     sessionEpoch = sessionEpoch + 1
+  action profileChanged
+    sessionEpoch = sessionEpoch + 1
   // The server's word on a kept session, asked once it has opened: a revoked one signs out.
   mutation checked as shape SessionCheck then afterCheck
   task checkSession when session.signedIn and not pending(session) key=session.signedIn
@@ -553,7 +555,7 @@ component App
             wide=settingsWide, windowed=settingsWindow, session=session, spaceId=inbox.spaceId, spaces=inbox.spaces,
             subject=(e.name == "spaceSettings" ? e.params.id : ""), scheme=scheme, chooseScheme=chooseScheme,
             done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload,
-            revision=signals.seq + signals.organizations)
+            revision=signals.seq + signals.organizations, profileChanged=profileChanged, deleted=afterSignOut)
         if e.name == "newSpace" and session.signedIn
           NewSpace(entry=e, sized=(not nativeBar), done=spaceMade, back=goBack)
         if e.name == "newOrganization" and session.signedIn
@@ -562,17 +564,20 @@ component App
           SettingsScreen(entry=e, pane="models", sub="connection", subId=e.params.id, subKey="", modelsRevision=modelsChanged,
             modelsChanged=modelsDidChange, go=follow, wide=settingsWide, windowed=settingsWindow, session=session,
             spaceId=inbox.spaceId, spaces=inbox.spaces, subject="", scheme=scheme, chooseScheme=chooseScheme,
-            done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload, revision=signals.seq + signals.organizations)
+            done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload, revision=signals.seq + signals.organizations,
+            profileChanged=profileChanged, deleted=afterSignOut)
         if e.name == "modelConnect" and session.signedIn
           SettingsScreen(entry=e, pane="models", sub="add", subId=e.params.key, subKey="", modelsRevision=modelsChanged,
             modelsChanged=modelsDidChange, go=follow, wide=settingsWide, windowed=settingsWindow, session=session,
             spaceId=inbox.spaceId, spaces=inbox.spaces, subject="", scheme=scheme, chooseScheme=chooseScheme,
-            done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload, revision=signals.seq + signals.organizations)
+            done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload, revision=signals.seq + signals.organizations,
+            profileChanged=profileChanged, deleted=afterSignOut)
         if e.name == "modelOptions" and session.signedIn
           SettingsScreen(entry=e, pane="models", sub="model", subId=e.params.id, subKey=e.params.model, modelsRevision=modelsChanged,
             modelsChanged=modelsDidChange, go=follow, wide=settingsWide, windowed=settingsWindow, session=session,
             spaceId=inbox.spaceId, spaces=inbox.spaces, subject="", scheme=scheme, chooseScheme=chooseScheme,
-            done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload, revision=signals.seq + signals.organizations)
+            done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload, revision=signals.seq + signals.organizations,
+            profileChanged=profileChanged, deleted=afterSignOut)
         if e.name == "botSettings" and session.signedIn
           BotSettings(entry=e, botId=e.params.id, time=time, revision=botsChanged, done=goBack, changed=botDidChange,
             removed=chatRemoved)

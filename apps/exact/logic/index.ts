@@ -22,7 +22,9 @@ import { panelSources } from "./panel/panel.ts";
 import { routineInboundSources } from "./routines/routine-inbound.ts";
 import { routineRunSources } from "./routines/routine-runs.ts";
 import { routineSources } from "./routines/routines.ts";
+import { accountSources } from "./settings/account.ts";
 import { approvalSources } from "./settings/approvals.ts";
+import { generalSources } from "./settings/general.ts";
 import { settingsSources } from "./settings/settings.ts";
 import { spaceSources } from "./spaces/spaces.ts";
 import { templateSources } from "./templates/templates.ts";
@@ -73,6 +75,8 @@ const sources: Sources = {
   ...spaceSources,
   ...organizationSources,
   ...approvalSources,
+  ...accountSources,
+  ...generalSources,
   ...botSettingsSources,
   ...botModelSources,
   ...skillSources,

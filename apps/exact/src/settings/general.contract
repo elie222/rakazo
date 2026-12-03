@@ -1,0 +1,221 @@
+// General: how the app looks and behaves for this account; Labs, the features it opts into; and
+// AI data sharing, which services the server may send its data to.
+use Page, Time, Reply from "../shapes.contract"
+use Choice, Preferences, AiSharing, AiRecipient from "./shapes.contract"
+use SettingsPage, SettingsSection, SettingsRow, SettingsError, SwitchRow, ActionRow from "../ui/settings.contract"
+use Switch from "../ui/switch.contract"
+use Segments from "./approvals.contract"
+
+fn schemes(): Choice[] = [Choice(key="system", label="System"), Choice(key="light", label="Light"), Choice(key="dark", label="Dark")]
+
+fn botStyles(): Choice[] = [Choice(key="organic", label="Original"), Choice(key="rakazo", label="Rakazo")]
+
+fn replyError(r: option<Reply>): string = match r { case some(x) => x.error, case none => "" }
+
+component GeneralPane
+  props
+    inset: number
+    scheme: string
+    chooseScheme: action
+    // The account's model picker changed, which the chat reads from the session.
+    profileChanged: action
+  // The switch being saved and where to, shown until the account answers.
+  state switching = ""
+  state switchingTo = false
+  resource page = exactPage() as shape Page
+  resource time = exactTime() as shape Time
+  resource prefs = preferences(time.timeZone) as shape Preferences else empty()
+  mutation saved as shape Reply refreshes prefs then afterSave
+  derive busy = pending(saved)
+  derive problem = busy ? "" : replyError(saved)
+  derive zone = prefs.timezone == "" ? time.timeZone : prefs.timezone
+  action pickStyle(style: string)
+    if not busy and style != prefs.botStyle
+      send saved = setBotStyle(style)
+  action pickLocale(locale: string)
+    if not busy and locale != prefs.locale
+      send saved = setLocale(locale)
+  action pickZone(z: string)
+    if not busy and z != prefs.timezone
+      send saved = setTimezone(z, prefs.timezone)
+  action useDeviceZone
+    pickZone(time.timeZone)
+  action flip(key: string, on: bool)
+    if not busy
+      switching = key
+      switchingTo = on
+      send saved = setChatPreference(key, on)
+  action afterSave
+    if switching == "composerModelPicker" and problem == ""
+      profileChanged()
+    switching = ""
+  view
+    SettingsPage(inset=inset, testId="general-pane")
+      SettingsSection(title="")
+        ChoiceRow(label="Appearance", first=true)
+          Segments(choices=schemes(), value=scheme, label="Appearance", enabled=true, off=[], pick=chooseScheme,
+            testId="scheme")
+        if prefs.botStyle != ""
+          ChoiceRow(label="Bot style", first=false)
+            Segments(choices=botStyles(), value=prefs.botStyle, label="Bot style", enabled=(not busy), off=[],
+              pick=pickStyle, testId="bot-style")
+        if prefs.loaded
+          SettingsRow(label="Language", first=false)
+            select value=prefs.locale change=pickLocale disabled=busy aria-label="Language" min-width=0
+              testId="locale"
+              for l in prefs.locales key=l.key
+                option l.label value=l.key
+          SettingsRow(label="Timezone", first=false)
+            select value=zone change=pickZone disabled=busy aria-label="Timezone" min-width=0 testId="timezone"
+              for z in prefs.zones key=z.key
+                option z.label value=z.key
+          if prefs.deviceZoneDiffers
+            row padding="0 16px 12px" justify-content="flex-end"
+              button press=useDeviceZone disabled=busy appearance="none" padding="0" background-color="transparent"
+                color="foreground" testId="timezone-use-device"
+                text `Use ${time.timeZone.replaceAll("_", " ")}` font="-exact-footnote" font-weight=500
+      if prefs.chatSaved
+        SettingsSection(title="Chat")
+          SwitchRow(label="Model picker in chat", first=true,
+            checked=(switching == "composerModelPicker" ? switchingTo : prefs.modelPicker), enabled=(not busy),
+            native=(page.platform == "ios"), toggle=flip("composerModelPicker"), testId="chat-model-picker")
+          SwitchRow(label="Stream replies", first=false,
+            checked=(switching == "streamReplies" ? switchingTo : prefs.streamReplies), enabled=(not busy),
+            native=(page.platform == "ios"), toggle=flip("streamReplies"), testId="chat-stream-replies")
+      if prefs.soundsOffered
+        SettingsSection(title="Notifications")
+          SwitchRow(label="Sound for alerts that need attention", first=true,
+            checked=(switching == "notificationSounds" ? switchingTo : prefs.sounds), enabled=(not busy),
+            native=(page.platform == "ios"), toggle=flip("notificationSounds"), testId="notification-sounds")
+      if problem != ""
+        SettingsError(message=problem, testId="general-error")
+
+// A row whose segmented control wraps under its label when the two do not fit side by side.
+component ChoiceRow
+  props
+    label: string
+    first: bool
+  slot
+  view
+    column
+      if not first
+        box height=1 background-color="border"
+      row min-height="row.default" padding="8px 16px" gap="8px 16px" align-items="center" flex-wrap="wrap"
+        box-sizing="border-box"
+        text label flex-shrink=0
+        row flex-grow=1 justify-content="flex-end"
+          children
+
+// A switch per finished feature the account can opt into.
+component LabsPane
+  props
+    inset: number
+  state switching = ""
+  state switchingTo = false
+  resource page = exactPage() as shape Page
+  resource time = exactTime() as shape Time
+  resource prefs = preferences(time.timeZone) as shape Preferences else empty()
+  mutation saved as shape Reply refreshes prefs then afterSave
+  derive problem = pending(saved) ? "" : replyError(saved)
+  action flip(key: string, on: bool)
+    if not pending(saved)
+      switching = key
+      switchingTo = on
+      send saved = setLab(key, on)
+  action afterSave
+    switching = ""
+  view
+    SettingsPage(inset=inset, testId="labs-pane")
+      if prefs.labs.length > 0
+        SettingsSection(title="")
+          for l, i in prefs.labs key=l.key
+            column
+              if i > 0
+                box height=1 background-color="border"
+              row min-height="row.default" padding="8px 16px" gap=16 align-items="center" box-sizing="border-box"
+                column flex=1 min-width=0 gap=2
+                  text l.title
+                  text l.detail font="-exact-footnote" color="muted-foreground"
+                Switch(checked=(switching == l.key ? switchingTo : l.on), label=l.title, enabled=(not pending(saved)),
+                  native=(page.platform == "ios"), toggle=flip(l.key), testId=`lab-${l.key}`)
+      if problem != ""
+        SettingsError(message=problem, testId="labs-error")
+
+// Which services the server may send this account's data to, each allowed or withdrawn here.
+component AiSharingPane
+  props
+    inset: number
+  state asking = AiRecipient(key="", name="", detail="", summary="", allowed=false)
+  resource page = exactPage() as shape Page
+  resource sharing = aiSharing() as shape AiSharing else empty()
+  mutation changed as shape Reply refreshes sharing
+  derive busy = pending(changed)
+  derive problem = busy ? "" : replyError(changed)
+  action flip(r: AiRecipient, on: bool)
+    if not busy
+      if on
+        asking = r
+        showModal("ai-allow")
+      else
+        send changed = revokeAi(r.key)
+  action allow
+    if not busy
+      send changed = allowAi(asking.key, sharing.scope, sharing.version)
+  action askWithdraw
+    showModal("ai-withdraw")
+  action withdraw
+    if not busy
+      send changed = revokeAi("")
+  view
+    SettingsPage(inset=inset, testId="ai-sharing-pane")
+      if failed(sharing)
+        row justify-content="center" padding="48px 0"
+          text "Could not load permissions." color="muted-foreground" testId="ai-sharing-error"
+      else if not sharing.loaded
+        row justify-content="center" padding="48px 0"
+          progress aria-label="Loading"
+      else
+        if sharing.groups.length == 0
+          text "No AI services configured." color="muted-foreground" margin="0 16px" testId="ai-sharing-empty"
+        for g in sharing.groups key=g.use
+          column gap=8 testId=`ai-group-${g.use}`
+            SettingsSection(title=g.title)
+              for r, i in g.recipients key=r.key
+                column
+                  if i > 0
+                    box height=1 background-color="border"
+                  row min-height="row.default" padding="8px 16px" gap=16 align-items="center" box-sizing="border-box"
+                    column flex=1 min-width=0 gap=2
+                      text r.name
+                      if r.detail != ""
+                        text r.detail font="-exact-footnote" color="muted-foreground"
+                    Switch(checked=r.allowed, label=`Allow ${r.name}`, enabled=(not busy), native=(page.platform == "ios"),
+                      toggle=flip(r), testId=`ai-${r.key}`)
+            text g.footer font="-exact-footnote" color="muted-foreground" margin="0 16px"
+        if problem != ""
+          SettingsError(message=problem, testId="ai-sharing-change-error")
+        SettingsSection(title="Privacy policies")
+          for l, i in sharing.links key=`${l.name}\n${l.url}`
+            column
+              if i > 0
+                box height=1 background-color="border"
+              link href=l.url display="flex" align-items="center" min-height="row.default" padding="0 16px"
+                box-sizing="border-box" text-decoration="none" color="foreground" testId=`ai-privacy-${i}`
+                text l.name flex=1
+                image "symbol:forward-chevron" color="faint-foreground" font="-exact-footnote" aria-hidden="true"
+        if sharing.groups.length > 0
+          SettingsSection(title="")
+            ActionRow(label="Withdraw all permissions", destructive=true, busy=busy, first=true, press=askWithdraw,
+              testId="ai-withdraw")
+    dialog id="ai-allow" role="alertdialog" aria-label=`Send data to ${asking.name}?`
+      text asking.summary
+      button press=allow commandfor="ai-allow" command="close" testId="ai-allow-confirm"
+        text "Allow"
+      button commandfor="ai-allow" command="close"
+        text "Not now"
+    dialog id="ai-withdraw" role="alertdialog" aria-label="Withdraw all permissions?"
+      text "New actions won’t send data to these services. Runs already in progress and routines keep going until you stop them."
+      button press=withdraw destructive=true commandfor="ai-withdraw" command="close" testId="ai-withdraw-confirm"
+        text "Withdraw"
+      button commandfor="ai-withdraw" command="close"
+        text "Cancel"
