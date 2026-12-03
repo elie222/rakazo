@@ -49,6 +49,7 @@ const QUIET = {
   integrations: 0,
   routines: 0,
   organizations: 0,
+  preferences: 0,
   pages: 0,
   artifacts: 0,
   board: 0,
@@ -63,6 +64,7 @@ function isSpaceChange(kind: unknown): kind is SpaceChange {
     kind === "integrations" ||
     kind === "routines" ||
     kind === "organizations" ||
+    kind === "preferences" ||
     kind === "pages" ||
     kind === "artifacts" ||
     kind === "board"

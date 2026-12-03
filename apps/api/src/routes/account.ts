@@ -442,6 +442,7 @@ export function accountRoutes(ctx: RouterContext) {
               : { enabled: input.enabled, skipApprovals: input.skipApprovals },
             defaultAutoReviewPreference,
             input.scope,
+            input.expectedTarget,
           ),
         );
         await preferencesChanged(context.actor.userId);

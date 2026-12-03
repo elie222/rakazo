@@ -651,9 +651,9 @@ export const areas = [
         name: "Approval rules",
         web: ["settings:confirmations"],
         mobile: ["(settings)/approvals", "(settings)/approval-rule-add"],
-        exact: ["pane:approvals"],
+        exact: ["pane:approvals", "route:spaceApprovals"],
         status: "partial",
-        gap: "Edits the account's approvals only, with no Space override. Auto stays off until a model is set elsewhere, and an app's own tool permissions are not here.",
+        gap: "Edits account and Space approval modes and rules. Auto stays off until an approval model is set, and an app's own tool permissions are not here.",
       },
       {
         id: "vault",
