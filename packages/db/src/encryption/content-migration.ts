@@ -82,15 +82,19 @@ const TABLES: TableSpec[] = [
   {
     model: "Message",
     delegate: "message",
-    columns: ["blocks"],
+    // Written together, so the search tokens cover both.
+    columns: ["blocks", "replyQuotes"],
     json: true,
     scan: (cursor, limit) => Prisma.sql`
-      SELECT m.id, jsonb_build_array(m.blocks) AS values, t."spaceId", m."threadId" AS owner,
-        m."searchTokens" IS NOT NULL AS tokens
+      SELECT m.id, CASE WHEN m."replyQuotes" IS NULL THEN jsonb_build_array(m.blocks)
+          ELSE jsonb_build_array(m.blocks, m."replyQuotes") END AS values,
+        t."spaceId", m."threadId" AS owner, m."searchTokens" IS NOT NULL AS tokens
       FROM messages m JOIN threads t ON t.id = m."threadId"
       WHERE m.id > ${cursor} ORDER BY m.id LIMIT ${limit}`,
     writePlaintext: (id, row) =>
-      Prisma.sql`UPDATE messages SET blocks = ${JSON.stringify(row.blocks)}::jsonb, "searchTokens" = NULL WHERE id = ${id}`,
+      Prisma.sql`UPDATE messages SET blocks = ${JSON.stringify(row.blocks)}::jsonb,
+        "replyQuotes" = ${row.replyQuotes == null ? null : JSON.stringify(row.replyQuotes)}::jsonb,
+        "searchTokens" = NULL WHERE id = ${id}`,
   },
   {
     // A reply's kept tool calls: scalar ciphertext beside the blocks, never search-indexed.
@@ -104,31 +108,6 @@ const TABLES: TableSpec[] = [
       WHERE m.id > ${cursor} AND m."toolHistory" IS NOT NULL ORDER BY m.id LIMIT ${limit}`,
     writePlaintext: (id, row) =>
       Prisma.sql`UPDATE messages SET "toolHistory" = ${row.toolHistory as string} WHERE id = ${id}`,
-  },
-  {
-    model: "Message",
-    delegate: "message",
-    columns: ["replyQuoteComment"],
-    json: false,
-    scan: (cursor, limit) => Prisma.sql`
-      SELECT m.id, jsonb_build_array(m."replyQuoteComment") AS values, t."spaceId", m."threadId" AS owner
-      FROM messages m JOIN threads t ON t.id = m."threadId"
-      WHERE m.id > ${cursor} AND m."replyQuoteComment" IS NOT NULL ORDER BY m.id LIMIT ${limit}`,
-    writePlaintext: (id, row) =>
-      Prisma.sql`UPDATE messages SET "replyQuoteComment" = ${row.replyQuoteComment as string} WHERE id = ${id}`,
-  },
-  {
-    // A reply's further quoted passages and their comments.
-    model: "Message",
-    delegate: "message",
-    columns: ["extraReplyQuotes"],
-    json: true,
-    scan: (cursor, limit) => Prisma.sql`
-      SELECT m.id, jsonb_build_array(m."extraReplyQuotes") AS values, t."spaceId", m."threadId" AS owner
-      FROM messages m JOIN threads t ON t.id = m."threadId"
-      WHERE m.id > ${cursor} AND m."extraReplyQuotes" IS NOT NULL ORDER BY m.id LIMIT ${limit}`,
-    writePlaintext: (id, row) =>
-      Prisma.sql`UPDATE messages SET "extraReplyQuotes" = ${JSON.stringify(row.extraReplyQuotes)}::jsonb WHERE id = ${id}`,
   },
   {
     model: "Event",
@@ -422,18 +401,12 @@ export async function contentEncryptionStatus(
       await tx.$executeRaw`SET LOCAL statement_timeout = 0`;
       return tx.$queryRaw<Array<{ table: string; rows: bigint; plaintext: bigint }>>`
     SELECT 'messages' AS table, count(*) AS rows, count(*) FILTER (WHERE "searchTokens" IS NULL
-      OR (cardinality("searchTokens") = 0 AND blocks <> '[]'::jsonb)) AS plaintext FROM messages
+      OR (cardinality("searchTokens") = 0 AND blocks <> '[]'::jsonb)
+      OR (jsonb_typeof("replyQuotes") = 'array' AND jsonb_array_length("replyQuotes") > 0
+        AND NOT jsonb_exists("replyQuotes"->0, '$sealed'))) AS plaintext FROM messages
     UNION ALL
     SELECT 'messages.toolHistory', count(*) FILTER (WHERE "toolHistory" IS NOT NULL),
       count(*) FILTER (WHERE "toolHistory" NOT LIKE 'rkz1:%') FROM messages
-    UNION ALL
-    SELECT 'messages.replyQuoteComment', count(*) FILTER (WHERE "replyQuoteComment" IS NOT NULL),
-      count(*) FILTER (WHERE "replyQuoteComment" NOT LIKE 'rkz1:%') FROM messages
-    UNION ALL
-    SELECT 'messages.extraReplyQuotes', count(*) FILTER (WHERE "extraReplyQuotes" IS NOT NULL),
-      count(*) FILTER (WHERE jsonb_typeof("extraReplyQuotes") = 'array'
-        AND jsonb_array_length("extraReplyQuotes") > 0
-        AND NOT jsonb_exists("extraReplyQuotes"->0, '$sealed')) FROM messages
     UNION ALL
     SELECT 'events', count(*), count(*) FILTER (WHERE NOT CASE jsonb_typeof(payload)
       WHEN 'object' THEN jsonb_exists(payload, '$sealed')

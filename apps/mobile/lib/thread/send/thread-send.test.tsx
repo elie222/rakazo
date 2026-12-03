@@ -110,8 +110,7 @@ async function chat(messages: object[]) {
       mentions: [],
       skill: null,
       replyTargetId: sender.replyTarget?.id,
-      replyQuote: sender.replyQuote,
-      replyQuoteComment: sender.replyQuoteComment,
+      replyQuotes: [],
       attachmentIds: [],
     }),
     addReply: (text: string) => {
@@ -125,11 +124,12 @@ async function chat(messages: object[]) {
     payloads.length = 0;
     await act(async () => sender.send());
     const request = vi.fn(async () => ({ seq: 1 }));
-    const payload = payloads.at(-1) as Parameters<typeof deliverSend>[0] | undefined;
-    if (!payload) return undefined;
+    const payload = payloads.at(-1) as Parameters<typeof deliverSend>[0];
     const attempt = { clientNonce: "n1", artifactIds: new Map() };
     await deliverSend(payload, attempt as never, request as never);
-    return (request.mock.calls.at(-1) as unknown[] | undefined)?.[1] as never;
+    return payload
+      ? ((request.mock.calls.at(-1) as unknown[] | undefined)?.[1] as never)
+      : undefined;
   };
   return {
     sender: () => sender,
@@ -249,14 +249,14 @@ it("sends a page's reply about that page: its card here, else a link, over an ea
   });
 
   // A message picked to reply to before the page opened gives way to the page.
-  await act(async () => twoPages.sender().setReplyTarget(said("m3", "hi") as never));
+  await act(async () => twoPages.sender().replyToMessage(said("m3", "hi") as never));
   await twoPages.tapOnPage("p-new", "New plan", "Ship it");
   expect(await twoPages.sent()).toMatchObject({ replyToMessageId: "m2", fromPage: true });
   await act(async () => twoPages.root.unmount());
 
   // The page's card isn't loaded here: the message names the page instead.
   const noCard = await chat([said("m3", "hi")]);
-  await act(async () => noCard.sender().setReplyTarget(said("m3", "hi") as never));
+  await act(async () => noCard.sender().replyToMessage(said("m3", "hi") as never));
   await noCard.tapOnPage("p-old", "Q3 [draft]", "Use option B");
   const linked = await noCard.sent();
   expect(linked).toMatchObject({ text: "[Q3 \\[draft\\]](page:p-old)\nUse option B" });
@@ -271,7 +271,7 @@ it("sends a page's reply about that page: its card here, else a link, over an ea
 it("keeps a reply the user picks after the page's reply lands", async () => {
   const picked = await chat([card("m1", "p-old"), said("m3", "hi")]);
   await picked.tapOnPage("p-old", "Old plan", "Use option B");
-  await act(async () => picked.sender().setReplyTarget(said("m3", "hi") as never));
+  await act(async () => picked.sender().replyToMessage(said("m3", "hi") as never));
   expect(await picked.sent()).toMatchObject({
     replyToMessageId: "m3",
     text: "Use option B",
@@ -299,6 +299,22 @@ it("forgets the page once the user clears its reply from the composer", async ()
   await act(async () => cleared.root.unmount());
 });
 
+it("stacks picked passages and sends them alone, each with its comment", async () => {
+  const view = await chat([said("m1", "first words"), said("m2", "second words")]);
+  await act(async () => view.sender().addQuote(said("m1", "first words") as never, "first"));
+  await act(async () => view.sender().addQuote(said("m2", "second words") as never, "second"));
+  await act(async () => view.sender().setQuoteComment(1, " why? "));
+  expect(await view.sent()).toMatchObject({
+    text: undefined,
+    replyToMessageId: undefined,
+    replyQuotes: [
+      { messageId: "m1", text: "first" },
+      { messageId: "m2", text: "second", comment: "why?" },
+    ],
+  });
+  await act(async () => view.root.unmount());
+});
+
 it("refuses text over the message limit with an alert and keeps the draft", async () => {
   const view = await chat([]);
   try {
@@ -317,60 +333,6 @@ it("refuses text over the message limit with an alert and keeps the draft", asyn
     view.sender().composerRef.current?.addReply("a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH));
     expect(await view.sent()).toMatchObject({ text: "a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH) });
     expect(Alert.alert).toHaveBeenCalledTimes(1);
-  } finally {
-    await act(async () => view.root.unmount());
-  }
-});
-
-/** Arms a quote of `said("m3", "hi")` with an optional comment, as the quote sheet does. */
-async function quote(view: Awaited<ReturnType<typeof chat>>, comment?: string) {
-  await act(async () => {
-    view.sender().setReplyTarget(said("m3", "hi") as never);
-    view.sender().setReplyQuote("hi");
-    view.sender().setReplyQuoteComment(comment ?? null);
-  });
-}
-
-it("sends the quote with its trimmed comment, even with no words of its own", async () => {
-  const view = await chat([said("m3", "hi")]);
-  try {
-    await quote(view, "  this one  ");
-    expect(await view.sent()).toMatchObject({
-      replyToMessageId: "m3",
-      replyQuote: "hi",
-      replyQuoteComment: "this one",
-      text: undefined,
-    });
-    // The quote and its comment are spent once sent; an empty composer then sends nothing.
-    expect(view.sender().replyQuoteComment).toBeNull();
-    expect(await view.sent()).toBeUndefined();
-
-    // A comment without its quote never goes out.
-    await act(async () => view.sender().setReplyQuoteComment("orphan"));
-    view.sender().composerRef.current?.addReply("plain");
-    expect((await view.sent())?.replyQuoteComment).toBeUndefined();
-  } finally {
-    await act(async () => view.root.unmount());
-  }
-});
-
-it("counts the quote and its comment toward the message limit", async () => {
-  const view = await chat([said("m3", "hi")]);
-  try {
-    // "hi" and a 3-character comment take 5 characters of the room the text has.
-    await quote(view, "abc");
-    view.sender().composerRef.current?.addReply("a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH - 4));
-    await act(async () => view.sender().send());
-    expect(Alert.alert).toHaveBeenCalledWith(
-      "Failed to send message",
-      "Messages can be up to 100,000 characters.",
-    );
-    // Nothing was spent: the quote and the draft stay for the next try.
-    expect(view.sender().replyQuote).toBe("hi");
-
-    view.sender().composerRef.current?.reset();
-    view.sender().composerRef.current?.addReply("a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH - 5));
-    expect(await view.sent()).toMatchObject({ replyQuote: "hi", replyQuoteComment: "abc" });
   } finally {
     await act(async () => view.root.unmount());
   }

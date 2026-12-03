@@ -3,7 +3,6 @@ import {
   BACKGROUND_HELPER_TRIGGER,
   BACKGROUND_RUN_TRIGGERS,
   isDeliveryMessage,
-  isQuotesOnlyMessage,
   plainTextFromMarkdown,
 } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
@@ -92,10 +91,7 @@ export async function withLatestBotRuns<T extends { thread: { id: string } | nul
   });
 }
 
-/** A message's one-line preview: its first text, or the first quote of a reply made only of quotes. */
-export function previewFromBlocks(blocks: unknown, quote?: string | null): string {
-  if (quote && isQuotesOnlyMessage({ blocks, replyQuote: quote }))
-    return plainTextFromMarkdown(quote);
+export function previewFromBlocks(blocks: unknown): string {
   const rows = Array.isArray(blocks) ? blocks : [];
   // A delivery's text is the bot's prompt, hidden in chat.
   if (isDeliveryMessage(rows)) return "";

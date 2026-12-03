@@ -33,22 +33,6 @@ describe("previewFromBlocks", () => {
     expect(previewFromBlocks([{ kind: "steps", steps: [] }])).toBe("");
     expect(previewFromBlocks(undefined)).toBe("");
   });
-
-  it("shows the first quote for a reply made only of quotes, and its text when it has some", () => {
-    expect(previewFromBlocks([], "the **quoted** passage")).toBe("the quoted passage");
-    expect(previewFromBlocks([], null)).toBe("");
-    expect(
-      previewFromBlocks(
-        [{ kind: "image", artifactId: "image", mimeType: "image/png", name: "photo.png" }],
-        "parent words",
-      ),
-    ).toBe("");
-    expect(previewFromBlocks([{ kind: "text", text: "Hello" }], "the quoted passage")).toBe(
-      "Hello",
-    );
-    // A delivery's prompt stays hidden whatever it quotes.
-    expect(previewFromBlocks([{ kind: "delivery" }], "the quoted passage")).toBe("");
-  });
 });
 
 describe("primaryActiveRun", () => {

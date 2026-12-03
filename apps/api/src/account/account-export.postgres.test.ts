@@ -118,7 +118,7 @@ describePostgres("account export (PostgreSQL)", () => {
           historyCompactionSummary: "Summary mentions PERIWINKLE",
         },
       });
-      const codeword = await createThreadMessage(prisma, {
+      await createThreadMessage(prisma, {
         threadId: thread.id,
         role: "user",
         blocks: [{ kind: "text", text: "The codeword is MARIGOLD" }],
@@ -128,12 +128,6 @@ describePostgres("account export (PostgreSQL)", () => {
         role: "bot",
         botId: `mine-${suffix}`,
         blocks: [{ kind: "text", text: "Noted" }],
-        replyToMessageId: codeword.id,
-        replyQuote: "The codeword",
-        replyQuoteComment: "Remember LAVENDER",
-        extraReplyQuotes: [
-          { messageId: codeword.id, role: "user", text: "MARIGOLD", comment: "And HELIOTROPE" },
-        ],
       });
       const source = (heading: string) => `export default () => <Page title="${heading}" />;`;
       const page = await prisma.page.create({
@@ -381,21 +375,6 @@ describePostgres("account export (PostgreSQL)", () => {
     expect(owns("message")[0]!.blocks).toEqual([
       { kind: "text", text: "The codeword is MARIGOLD" },
     ]);
-    expect(owns("message")[0]!.extraReplyQuotes).toBeNull();
-    // The quotes and their comments come out opened, as the person wrote them.
-    expect(owns("message")[1]).toMatchObject({
-      replyToMessageId: owns("message")[0]!.id,
-      replyQuote: "The codeword",
-      replyQuoteComment: "Remember LAVENDER",
-      extraReplyQuotes: [
-        {
-          messageId: owns("message")[0]!.id,
-          role: "user",
-          text: "MARIGOLD",
-          comment: "And HELIOTROPE",
-        },
-      ],
-    });
     expect(owns("page_version").map((version) => version.source)).toEqual([
       'export default () => <Page title="Draft 1" />;',
       'export default () => <Page title="Draft 2" />;',
@@ -559,9 +538,6 @@ describePostgres("account export (PostgreSQL)", () => {
             case "message":
               return [
                 `message ${record.seq} ${record.role} ${named(JSON.stringify(record.blocks))}`,
-                ...(record.extraReplyQuotes ?? []).map(
-                  (quote) => `quote ${quote.role} ${quote.text}`,
-                ),
               ];
             case "page":
               return [`page ${record.title} v${record.currentVersion} ${record.pinnedAt !== null}`];
@@ -595,15 +571,6 @@ describePostgres("account export (PostgreSQL)", () => {
       expect(content(records(again, imported.get("Theirs")!))).toEqual(
         content(records(archive, sharedSpace)),
       );
-      // A stacked quote points at the imported copy of the message it quotes.
-      const [quoted, quoting] = records(again, imported.get("Mine")!).filter(
-        (record) => record.type === "message",
-      );
-      expect(quoting).toMatchObject({
-        replyToMessageId: quoted!.id,
-        replyQuoteComment: "Remember LAVENDER",
-        extraReplyQuotes: [{ messageId: quoted!.id, text: "MARIGOLD", comment: "And HELIOTROPE" }],
-      });
       const artifactBytes = (list: Uint8Array, spaceId: string) =>
         records(list, spaceId)
           .filter((record) => record.type === "artifact")

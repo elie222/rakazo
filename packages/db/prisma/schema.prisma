@@ -1508,10 +1508,8 @@ model Message {
   authorUserId     String?
   replyToMessageId String?
   replyQuote       String?
-  /// The comment on the first quote; sealed in spaces with content encryption.
-  replyQuoteComment String?
-  /// Further excerpts a reply quotes after the first, each with its comment (JSON, see ExtraReplyQuotesSchema).
-  extraReplyQuotes Json?
+  /// The passages a reply picked, each with its comment (ReplyQuotesSchema); the first is also in replyQuote.
+  replyQuotes      Json?
   replyTo          Message?  @relation("MessageReplies", fields: [replyToMessageId], references: [id], onDelete: SetNull)
   replies          Message[] @relation("MessageReplies")
   runId            String?

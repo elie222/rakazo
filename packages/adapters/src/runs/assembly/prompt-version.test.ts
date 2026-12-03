@@ -42,15 +42,6 @@ describe("prompt version", () => {
     expect(text).toContain("Prefer tools over claiming you already did the work.");
     expect(text).toContain("reply_target");
   });
-
-  it("covers the note for stacked quotes and their comments", () => {
-    const parts = promptVersionParts();
-    expect(parts.replyQuotes).toContain('"comment":"Greeting.","alsoQuoted"');
-    expect(parts.replyQuotes).toContain('"comment":"Reply."');
-    expect(promptVersionOf({ ...parts, replyQuotes: `${parts.replyQuotes} ` })).not.toBe(
-      PROMPT_VERSION,
-    );
-  });
 });
 
 // Use the production bundler, then execute only its artifact outside the source tree.

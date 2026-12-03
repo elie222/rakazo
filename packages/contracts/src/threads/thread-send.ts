@@ -40,9 +40,8 @@ const threadSendFields = threadTarget.safeExtend({
     .optional(),
   replyToMessageId: Id.optional(),
   replyQuote: z.string().trim().min(1).max(REPLY_QUOTE_MAX_LENGTH).optional(),
-  replyQuoteComment: z.string().trim().max(REPLY_QUOTE_COMMENT_MAX_LENGTH).optional(),
-  /** Further excerpts, each checked against its own message, after the one in `replyQuote`. */
-  extraReplyQuotes: z
+  /** Passages picked from messages in this chat, in order, each with an optional comment. */
+  replyQuotes: z
     .array(
       z.object({
         messageId: Id,
@@ -50,7 +49,8 @@ const threadSendFields = threadTarget.safeExtend({
         comment: z.string().trim().max(REPLY_QUOTE_COMMENT_MAX_LENGTH).optional(),
       }),
     )
-    .max(MAX_REPLY_QUOTES - 1)
+    .min(1)
+    .max(MAX_REPLY_QUOTES)
     .optional(),
   nativeCalendarDeviceKey: NativeCalendarDeviceKey.optional(),
   /** Sent from the open page: a reply to its card that quotes nothing. */
@@ -62,9 +62,9 @@ const threadSendFields = threadTarget.safeExtend({
 export function sendHasContent(input: {
   text?: string;
   artifactIds?: readonly string[];
-  replyQuote?: string;
+  replyQuotes?: readonly unknown[];
 }): boolean {
-  return Boolean(input.text?.trim() || input.artifactIds?.length || input.replyQuote?.trim());
+  return Boolean(input.text?.trim() || input.artifactIds?.length || input.replyQuotes?.length);
 }
 
 export const threadSendInput = threadSendFields.superRefine((input, ctx) => {
@@ -75,18 +75,18 @@ export const threadSendInput = threadSendFields.superRefine((input, ctx) => {
       path: ["text"],
     });
   }
+  if (input.replyQuotes && (input.replyToMessageId || input.replyQuote || input.fromPage)) {
+    ctx.addIssue({
+      code: "custom",
+      message: "replyQuotes replaces replyToMessageId and replyQuote",
+      path: ["replyQuotes"],
+    });
+  }
   if (input.replyQuote && !input.replyToMessageId) {
     ctx.addIssue({
       code: "custom",
       message: "replyQuote requires replyToMessageId",
       path: ["replyQuote"],
-    });
-  }
-  if (input.extraReplyQuotes?.length && (!input.replyQuote || input.fromPage)) {
-    ctx.addIssue({
-      code: "custom",
-      message: "extraReplyQuotes follows a replyQuote and cannot come from a page",
-      path: ["extraReplyQuotes"],
     });
   }
 });

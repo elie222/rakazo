@@ -15,8 +15,3 @@ export const FALLBACK_BOT_COLOR = "#85858A";
 export function previewMessageText(message: ThreadMessage): string {
   return previewText(message, { photo: t`Photo`, attachment: t`Attachment`, message: t`Message` });
 }
-
-/** The quoted words as a strip or well shows them: whitespace collapsed, cut to one line's worth. */
-export function quoteExcerpt(text: string): string {
-  return text.replace(/\s+/gu, " ").slice(0, 200);
-}

@@ -6,19 +6,11 @@ import type {
   SandboxProvider,
 } from "@rakazo/adapter-kit";
 import { notifyMemberMessage, wakeRun } from "@rakazo/adapters";
-import type {
-  Actor,
-  ExtraReplyQuote,
-  GroupMember,
-  MessageBlock,
-  ReplyPreview,
-} from "@rakazo/contracts";
+import type { Actor, GroupMember, MessageBlock, ReplyPreview } from "@rakazo/contracts";
 import {
   GROUP_MEMBER_MIN,
   MessageBlock as MessageBlockSchema,
-  messageWithQuotesFits,
   resolveBotAvatarSet,
-  THREAD_MESSAGE_TEXT_MAX_LENGTH,
 } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
@@ -26,21 +18,15 @@ import {
   callIdFromClientNonce,
   isConversationalRun,
   isQuestionAskBlock,
-  isQuotesOnlyMessage,
   MODEL_REQUIRED_SEND_ERROR,
   memberMessageAlerts,
   mentionedGroupBotIds,
   messageBypassesTakeoverWait,
   QUEUE_HOLDING_RUN_STATUSES,
-  quotesOnlyTurnText,
   resolveGroupTargetBotIds,
   runReadsThreadHistory,
 } from "@rakazo/core";
-import {
-  MAX_QUOTABLE_SOURCE_LENGTH,
-  messageQuoteMatcher,
-  messageReplyPreview,
-} from "@rakazo/core/message-quote";
+import { deriveMessageQuote, messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   answerWaitingRunWithTextInTransaction,
@@ -59,7 +45,6 @@ import {
   runHoldsChat,
   SpaceDeletionInProgressError,
   spaceTakesWork,
-  storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
   withTransactionRetry,
@@ -71,6 +56,7 @@ import {
   resolveGroupSendAttachments,
   resolveSendAttachments,
 } from "../content/artifacts.js";
+import { pickReplyQuotes } from "./reply-quotes.js";
 import type { ImageAdmissionRun } from "./thread-image-admission.js";
 import { assertThreadImageInput } from "./thread-image-admission.js";
 import { cancelThreadRuns, finishThreadStop, isStopMessage } from "./thread-stop.js";
@@ -95,7 +81,6 @@ export type ThreadTarget =
 export const RUNS_NEEDING_CONTINUE = new Set(["queued", "waiting_takeover"]);
 
 const STEERABLE_RUN_STATUSES = new Set<string>(QUEUE_HOLDING_RUN_STATUSES);
-
 /**
  * An answer steers the waiting run it resumes when the model must see its image, or when the run
  * reads no thread history and would otherwise never get the attachment.
@@ -383,11 +368,12 @@ async function runsWaitingOnText<T extends { id: string; status: string; updated
 export async function replyParentBotId(
   prisma: Pick<PrismaClient, "message">,
   target: { threadId: string },
-  input: { replyToMessageId?: string },
+  input: { replyToMessageId?: string; replyQuotes?: Array<{ messageId: string }> },
 ): Promise<string | undefined> {
-  if (!input.replyToMessageId) return undefined;
+  const id = input.replyToMessageId ?? input.replyQuotes?.[0]?.messageId;
+  if (!id) return undefined;
   const reply = await prisma.message.findFirst({
-    where: { id: input.replyToMessageId, threadId: target.threadId, role: "bot" },
+    where: { id, threadId: target.threadId, role: "bot" },
     select: { botId: true },
   });
   return reply?.botId ?? undefined;
@@ -403,102 +389,6 @@ export function sendTargetBotIds(
 ): string[] {
   if (target.kind === "bot") return [target.botId];
   return groupSendTargets(target.members, input, replied).botIds;
-}
-
-const textLength = (blocks: readonly MessageBlock[]) =>
-  blocks.reduce((sum, block) => sum + (block.kind === "text" ? block.text.length : 0), 0);
-
-type QuoteParent = { id: string; role: string; botId: string | null };
-
-/** A picked quote that is not real text of a message in this thread refuses the whole send. */
-const quoteGone = () =>
-  new ORPCError("BAD_REQUEST", {
-    message: "A quoted passage is no longer in its message. Remove that quote and send again.",
-  });
-
-/** Checks hints against a message's text: the excerpt each picks, or the refusal. */
-function quoteMatcher(blocks: MessageBlock[], role: string): (hint: string) => string {
-  const derive = <T>(work: () => T): T => {
-    try {
-      return work();
-    } catch (error) {
-      getLogger().error("thread send quote derivation", error);
-      throw quoteGone();
-    }
-  };
-  const match = derive(() =>
-    messageQuoteMatcher(blocks, role === "user" ? "plain-text" : "markdown"),
-  );
-  return (hint) => {
-    const text = derive(() => match(hint));
-    if (!text) throw quoteGone();
-    return text;
-  };
-}
-
-/**
- * The further excerpts of a send, each checked against its message in this thread, in the order
- * picked. A repeat, of the first or of another, is kept once.
- */
-async function verifiedExtraQuotes(
-  tx: Prisma.TransactionClient,
-  threadId: string,
-  first: {
-    parent: QuoteParent;
-    blocks: MessageBlock[];
-    text: string;
-    match: (hint: string) => string;
-  },
-  requested: ReadonlyArray<{ messageId: string; text: string; comment?: string }>,
-): Promise<ExtraReplyQuote[]> {
-  const ids = [...new Set(requested.map((quote) => quote.messageId))].filter(
-    (id) => id !== first.parent.id,
-  );
-  const rows = new Map(
-    (
-      await tx.message.findMany({
-        where: { id: { in: ids }, threadId },
-        select: { id: true, blocks: true, role: true, botId: true },
-      })
-    ).map((row) => [row.id, row]),
-  );
-  const sources = new Map([[first.parent.id, { parent: first.parent, match: first.match }]]);
-  // The send holds the thread lock, so all the messages it parses, the first included, read no
-  // more than one message may hold; a send past that is refused.
-  let budget = MAX_QUOTABLE_SOURCE_LENGTH - textLength(first.blocks);
-  for (const id of ids) {
-    const row = rows.get(id);
-    if (!row) throw quoteGone();
-    // Read entry by entry, so a block from an earlier release beside the text keeps the excerpt.
-    const blocks = storedMessageBlocks(row);
-    const size = textLength(blocks);
-    if (size > budget) {
-      throw new ORPCError("BAD_REQUEST", {
-        message:
-          "These quotes come from too much text to check at once. Send fewer quotes from long messages.",
-      });
-    }
-    budget -= size;
-    sources.set(id, { parent: row, match: quoteMatcher(blocks, row.role) });
-  }
-  const kept = new Set([`${first.parent.id}\u0000${first.text}`]);
-  const verified: ExtraReplyQuote[] = [];
-  for (const quote of requested) {
-    const source = sources.get(quote.messageId);
-    if (!source) throw quoteGone();
-    const text = source.match(quote.text);
-    const key = `${source.parent.id}\u0000${text}`;
-    if (kept.has(key)) continue;
-    kept.add(key);
-    verified.push({
-      messageId: source.parent.id,
-      role: source.parent.role as ExtraReplyQuote["role"],
-      ...(source.parent.botId ? { botId: source.parent.botId } : {}),
-      text,
-      ...(quote.comment ? { comment: quote.comment } : {}),
-    });
-  }
-  return verified;
 }
 
 export async function resolveThreadTarget(
@@ -638,8 +528,7 @@ export async function sendThreadMessage(
     mentions?: MentionTargetInput[];
     replyToMessageId?: string;
     replyQuote?: string;
-    replyQuoteComment?: string;
-    extraReplyQuotes?: Array<{ messageId: string; text: string; comment?: string }>;
+    replyQuotes?: Array<{ messageId: string; text: string; comment?: string }>;
     fromPage?: true;
     clientNonce?: string;
     nativeCalendarSessionId?: string;
@@ -666,21 +555,30 @@ export async function sendThreadMessage(
     throw new ORPCError("BAD_REQUEST", { message: "replyQuote requires replyToMessageId." });
   }
 
+  // The person's words as saved: with picked quotes, their comments lead the text.
+  let text = input.text;
   const commit = () =>
     deps.prisma.$transaction(async (tx) => {
       // A Space being deleted takes no new turns; its lock comes before the group and thread rows.
       if (!(await spaceTakesWork(tx, actor.spaceId))) throw new SpaceDeletionInProgressError();
       const author = await loadMessageAuthor(tx, actor.userId);
       let routineRuns: Array<{ id: string; status: string }> = [];
+      const picked = input.replyQuotes
+        ? await pickReplyQuotes(tx, target.threadId, input.replyQuotes, input.text)
+        : undefined;
+      const replyToMessageIdInput = picked
+        ? (picked.quotes[0]?.messageId ?? input.replyQuotes?.[0]?.messageId)
+        : input.replyToMessageId;
+      text = picked ? picked.text : input.text;
+      const replyQuotes = picked?.quotes.length ? picked.quotes : undefined;
       let replyToMessageId: string | undefined;
       let replyQuote: string | undefined;
-      let extraReplyQuotes: ExtraReplyQuote[] | undefined;
       let replyPreview: ReplyPreview | null | undefined;
       let repliedBotId: string | undefined;
       let repliedQuestionRunId: string | undefined;
-      if (input.replyToMessageId) {
+      if (replyToMessageIdInput) {
         const reply = await tx.message.findFirst({
-          where: { id: input.replyToMessageId, threadId: target.threadId },
+          where: { id: replyToMessageIdInput, threadId: target.threadId },
           select: {
             id: true,
             blocks: true,
@@ -688,17 +586,15 @@ export async function sendThreadMessage(
             botId: true,
             authorUserId: true,
             runId: true,
-            replyQuote: true,
           },
         });
-        // A picked quote needs its message. A whole-message reply to a missing target still sends
-        // without a dangling id; the empty server-owned quote keeps it unavailable after reload.
+        // A missing target must not lose the send or retain an unverified id.
+        // The empty server-owned quote preserves the unavailable state after reload.
         if (!reply) {
-          if (requestedReplyQuote) throw quoteGone();
           replyQuote = "";
           replyPreview = null;
         } else {
-          replyToMessageId = input.replyToMessageId;
+          replyToMessageId = replyToMessageIdInput;
           if (reply.role === "bot" && reply.botId) repliedBotId = reply.botId;
           const parsed = MessageBlockSchema.array().safeParse(reply.blocks);
           replyPreview = null;
@@ -717,74 +613,41 @@ export async function sendThreadMessage(
               reply.role as ReplyPreview["role"],
               reply.botId ?? undefined,
               await loadMessageAuthor(tx, reply.authorUserId),
-              reply.replyQuote,
             );
-            // Attachment labels stay in the preview; only selected text is persisted as a quote, and
-            // a parent made only of quotes said none of the words it shows.
+            // Attachment labels stay in the preview; only selected text is persisted as a quote.
             if (
               !requestedReplyQuote &&
-              !isQuotesOnlyMessage(reply) &&
+              !picked &&
               !replyPreview.attachment &&
               !(input.fromPage && replyPreview.page)
             ) {
               replyQuote = replyPreview.text || undefined;
             }
           }
-          // Persist only text derived from the authoritative parent; further quotes follow a
-          // first one the person picked.
-          if (requestedReplyQuote) {
-            if (!parsed.success) throw quoteGone();
-            const match = quoteMatcher(parsed.data, reply.role);
-            replyQuote = match(requestedReplyQuote);
-            const verified = input.extraReplyQuotes?.length
-              ? await verifiedExtraQuotes(
-                  tx,
-                  target.threadId,
-                  { parent: reply, blocks: parsed.data, text: replyQuote, match },
-                  input.extraReplyQuotes,
-                )
-              : [];
-            if (verified.length) extraReplyQuotes = verified;
+          // Persist only text derived from the authoritative parent. A
+          // mismatch or a derivation failure still sends a plain reply so
+          // quote verification cannot lose a message.
+          if (picked) replyQuote = picked.quotes[0]?.quote;
+          else if (requestedReplyQuote && parsed.success) {
+            try {
+              replyQuote = deriveMessageQuote(
+                parsed.data,
+                requestedReplyQuote,
+                reply.role === "user" ? "plain-text" : "markdown",
+              );
+            } catch (error) {
+              getLogger().error("thread send quote derivation", error);
+              replyQuote = undefined;
+            }
           }
         }
       }
-      const replyQuoteComment = (requestedReplyQuote && input.replyQuoteComment) || undefined;
-      // The excerpts the person picked and their comments count toward the message limit with the
-      // text: a whole-message reply's preview is not theirs, so it is left out.
-      if (
-        !messageWithQuotesFits({
-          text: input.text?.trim(),
-          quotes: [
-            requestedReplyQuote ? replyQuote : undefined,
-            ...(extraReplyQuotes ?? []).map((quote) => quote.text),
-          ],
-          comments: [replyQuoteComment, ...(extraReplyQuotes ?? []).map((quote) => quote.comment)],
-        })
-      ) {
-        throw new ORPCError("BAD_REQUEST", {
-          message: `Messages can be up to ${THREAD_MESSAGE_TEXT_MAX_LENGTH.toLocaleString("en-US")} characters, counting quoted text and comments.`,
-        });
-      }
-      const sendPrompt = (
-        artifacts: Array<{ name: string; mimeType: string; size: number }>,
-        connectorNames: string[],
-      ) =>
-        buildSendPrompt(
-          !input.text?.trim() && artifacts.length === 0
-            ? quotesOnlyTurnText([
-                replyQuoteComment,
-                ...(extraReplyQuotes ?? []).map((quote) => quote.comment),
-              ])
-            : input.text,
-          artifacts,
-          connectorNames,
-        );
 
       const composerAnswerInput = (message: { id: string; seq: number }) => ({
         spaceId: actor.spaceId,
         threadId: target.threadId,
         answeredByUserId: actor.userId,
-        answer: input.text ?? "",
+        answer: text ?? "",
         beforeMessageSeq: message.seq,
         ...(replyToMessageId ? { replyToMessageId } : {}),
         answerMessageId: message.id,
@@ -843,7 +706,7 @@ export async function sendThreadMessage(
           });
         }
         const blocks = buildUserMessageBlocks(
-          input.text,
+          text,
           sendAttachmentBlocks(attachmentBlocks, artifacts, input.imageHandling),
         );
         const message = await createThreadMessageInTransaction(tx, {
@@ -853,8 +716,7 @@ export async function sendThreadMessage(
           blocks,
           replyToMessageId,
           replyQuote,
-          replyQuoteComment,
-          extraReplyQuotes,
+          replyQuotes,
           clientNonce: input.clientNonce,
           nativeCalendarSessionId: input.nativeCalendarSessionId,
           nativeCalendarDeviceDigest: input.nativeCalendarDeviceDigest,
@@ -918,8 +780,7 @@ export async function sendThreadMessage(
               runIds: answered.map((run) => run.id),
               replyToMessageId,
               replyQuote,
-              replyQuoteComment,
-              extraReplyQuotes,
+              replyQuotes,
               replyPreview,
             },
           });
@@ -967,8 +828,7 @@ export async function sendThreadMessage(
               callId,
               replyToMessageId,
               replyQuote,
-              replyQuoteComment,
-              extraReplyQuotes,
+              replyQuotes,
               replyPreview,
             },
           });
@@ -984,7 +844,11 @@ export async function sendThreadMessage(
             botId: target.botId,
             threadId: target.threadId,
             userId: actor.userId,
-            prompt: sendPrompt(artifacts, connectorNames),
+            prompt: buildSendPrompt(
+              picked ? picked.ownText : input.text,
+              artifacts,
+              connectorNames,
+            ),
             status: "queued",
           },
         });
@@ -1023,8 +887,7 @@ export async function sendThreadMessage(
             runIds: [run.id],
             replyToMessageId,
             replyQuote,
-            replyQuoteComment,
-            extraReplyQuotes,
+            replyQuotes,
             replyPreview,
           },
         });
@@ -1099,7 +962,7 @@ export async function sendThreadMessage(
         }
       }
       const blocks = buildUserMessageBlocks(
-        input.text,
+        text,
         sendAttachmentBlocks(attachmentBlocks, artifacts, input.imageHandling),
       );
       const message = await createThreadMessageInTransaction(tx, {
@@ -1109,8 +972,7 @@ export async function sendThreadMessage(
         blocks,
         replyToMessageId,
         replyQuote,
-        replyQuoteComment,
-        extraReplyQuotes,
+        replyQuotes,
         clientNonce: input.clientNonce,
       });
       // A bare "stop" while any member, or a helper it started, works is the Stop button,
@@ -1149,8 +1011,7 @@ export async function sendThreadMessage(
             runIds: [working.id],
             replyToMessageId,
             replyQuote,
-            replyQuoteComment,
-            extraReplyQuotes,
+            replyQuotes,
             replyPreview,
           },
         });
@@ -1250,7 +1111,11 @@ export async function sendThreadMessage(
             botId,
             threadId: target.threadId,
             userId: actor.userId,
-            prompt: sendPrompt(artifacts, connectorNames),
+            prompt: buildSendPrompt(
+              picked ? picked.ownText : input.text,
+              artifacts,
+              connectorNames,
+            ),
             status: "queued",
           },
         });
@@ -1308,8 +1173,7 @@ export async function sendThreadMessage(
           runIds: runs.map((run) => run.id),
           replyToMessageId,
           replyQuote,
-          replyQuoteComment,
-          extraReplyQuotes,
+          replyQuotes,
           replyPreview,
         },
       });
@@ -1344,7 +1208,6 @@ export async function sendThreadMessage(
       callId,
       blocks: committed.message.blocks,
       replyToMessageId: committed.message.replyToMessageId,
-      replyQuote: committed.message.replyQuote,
     })
   ) {
     // Not awaited: the sender's reply does not wait on anyone else's devices.
@@ -1352,8 +1215,7 @@ export async function sendThreadMessage(
       spaceId: actor.spaceId,
       threadId: target.threadId,
       authorUserId: actor.userId,
-      // A reply made only of quotes shows the quoted passage, not a blank line.
-      text: input.text?.trim() || committed.message.replyQuote || "",
+      text: text?.trim() ?? "",
     }).catch((error) => getLogger().error("member message notification", error));
   }
   if (releaseTakeover) {

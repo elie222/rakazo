@@ -915,15 +915,16 @@ describe("Composer", () => {
     blocks: [{ kind: "text", text: "original reply" }],
     createdAt: "2026-01-01T00:00:00.000Z",
   };
+  const quoted = { replyTarget: reply, replyQuotes: [{ message: reply, text: "original" }] };
   const replyChanges = [
-    { name: "cancelled reply", props: { replyTarget: null, replyQuote: null } },
+    { name: "cancelled reply", props: { replyTarget: null, replyQuotes: undefined } },
     { name: "different reply", props: { replyTarget: { ...reply, id: "message-2" } } },
-    { name: "different quote", props: { replyQuote: "different quote" } },
+    { name: "different quote", props: { replyQuotes: [{ message: reply, text: "different" }] } },
   ];
 
   it.each(replyChanges)("renews the retry nonce for a $name", async ({ props }) => {
     const onSend = vi.fn().mockResolvedValue(false);
-    const textarea = renderComposer(onSend, { replyTarget: reply, replyQuote: "original" });
+    const textarea = renderComposer(onSend, quoted);
     type(textarea, "hello");
     pressEnter(textarea);
     await act(async () => {});
@@ -935,13 +936,10 @@ describe("Composer", () => {
 
   it.each(replyChanges)("does not restore after a $name while sending", async ({ props }) => {
     let finishSend: Deferred<boolean> | undefined;
-    const textarea = renderComposer(
-      () => {
-        finishSend = deferred();
-        return finishSend.promise;
-      },
-      { replyTarget: reply, replyQuote: "original" },
-    );
+    const textarea = renderComposer(() => {
+      finishSend = deferred();
+      return finishSend.promise;
+    }, quoted);
     type(textarea, "hello");
     pressEnter(textarea);
     rerenderComposer(props);
@@ -949,152 +947,9 @@ describe("Composer", () => {
     expect(textarea.value).toBe("");
   });
 
-  const stacked = (text: string) => [
-    { id: "quote-2", message: { ...reply, id: "message-2" }, text },
-  ];
-  it("renews the retry nonce whenever the quotes or their comments change", async () => {
-    const onSend = vi.fn().mockResolvedValue(false);
-    const textarea = renderComposer(onSend, { replyTarget: reply, replyQuote: "original" });
-    type(textarea, "hello");
-    const retry = async (props: Parameters<typeof rerenderComposer>[0]) => {
-      rerenderComposer(props);
-      pressEnter(textarea);
-      await act(async () => {});
-    };
-    await retry({});
-    await retry({ extraQuotes: stacked("second") });
-    await retry({ replyQuoteComment: "new thought" });
-    await retry({ extraQuotes: [{ ...stacked("second")[0]!, comment: "and this" }] });
-    await retry({ extraQuotes: [] });
-    expect(new Set(onSend.mock.calls.map((call) => call[2])).size).toBe(5);
-  });
-
-  it("stacks the quotes as strips named by their authors and removes one by its place", () => {
-    const onRemoveQuote = vi.fn();
-    const onClearReply = vi.fn();
-    renderComposer(async () => true, {
-      replyTarget: reply,
-      replyQuote: "original",
-      replyQuoteComment: "the first why",
-      extraQuotes: stacked("second"),
-      quoteAuthorName: (message) => (message.id === reply.id ? "Ada" : "You"),
-      onRemoveQuote,
-      onClearReply,
-    });
-    const strips = [...(container?.querySelectorAll('[data-testid="quote-strip"]') ?? [])];
-    expect(container?.querySelectorAll('[data-testid="quote-strips"]')).toHaveLength(1);
-    expect(container?.querySelector('[data-testid="reply-chip"]')).toBeNull();
-    expect(
-      strips.map((strip) => strip.querySelector('[data-testid="quote-strip-quote"]')?.textContent),
-    ).toEqual(["Ada: \u201coriginal\u201d", "You: \u201csecond\u201d"]);
-    expect(strips[0]?.querySelector('[data-testid="quote-strip-reply"]')?.textContent).toBe(
-      "the first why",
-    );
-    const remove = (strip: Element) =>
-      act(() =>
-        strip.querySelector<HTMLButtonElement>('[data-testid="quote-strip-remove"]')!.click(),
-      );
-    remove(strips[1]!);
-    expect(onRemoveQuote).toHaveBeenLastCalledWith(1);
-    remove(strips[0]!);
-    expect(onRemoveQuote).toHaveBeenLastCalledWith(0);
-    expect(onClearReply).not.toHaveBeenCalled();
-  });
-
-  it("cancels the reply when the only strip is removed", () => {
-    const onRemoveQuote = vi.fn();
-    const onClearReply = vi.fn();
-    renderComposer(async () => true, {
-      replyTarget: reply,
-      replyQuote: "original",
-      onRemoveQuote,
-      onClearReply,
-    });
-    act(() =>
-      container?.querySelector<HTMLButtonElement>('[data-testid="quote-strip-remove"]')?.click(),
-    );
-    expect(onClearReply).toHaveBeenCalledOnce();
-    expect(onRemoveQuote).not.toHaveBeenCalled();
-  });
-
-  it("keeps the single reply chip for a reply to a whole message", () => {
-    renderComposer(async () => true, { replyTarget: reply });
-    expect(container?.querySelector('[data-testid="reply-chip"]')).not.toBeNull();
-    expect(container?.querySelector('[data-testid="quote-strips"]')).toBeNull();
-    expect(container?.querySelector('[data-testid="quote-strips-footer"]')).toBeNull();
-  });
-
-  const replyField = () =>
-    container?.querySelector<HTMLTextAreaElement>('[data-testid="quote-strip"] textarea');
-  const typeReply = (value: string) => {
-    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
-    act(() => {
-      setValue?.call(replyField(), value);
-      replyField()?.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-  };
-
-  it("edits a strip's reply in place and saves it through the host, focusing the message box", () => {
-    const onSetQuoteComment = vi.fn();
-    const textarea = renderComposer(async () => true, {
-      replyTarget: reply,
-      replyQuote: "original",
-      extraQuotes: stacked("second"),
-      onSetQuoteComment,
-    });
-    const edits = container?.querySelectorAll<HTMLButtonElement>(
-      '[data-testid="quote-strip-edit"]',
-    );
-    act(() => edits?.[1]?.click());
-    typeReply("and this");
-    act(() => {
-      replyField()?.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
-      );
-    });
-    expect(onSetQuoteComment).toHaveBeenCalledExactlyOnceWith(1, "and this");
-    expect(document.activeElement).toBe(textarea);
-  });
-
-  it("asks for an optional message while quotes are waiting", () => {
-    const textarea = renderComposer(async () => true, {
-      replyTarget: reply,
-      replyQuote: "original",
-    });
-    expect(textarea.getAttribute("placeholder")).toMatch(/ \(optional\)…$/);
-    rerenderComposer({ replyTarget: null, replyQuote: null });
-    expect(textarea.getAttribute("placeholder")).not.toContain("optional");
-  });
-
-  it("sends a reply made only of cards, with no words", async () => {
-    const onSend = vi.fn().mockResolvedValue(true);
-    const textarea = renderComposer(onSend, { replyTarget: reply, replyQuote: "original" });
-    const send = () => container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]');
-    expect(send()?.disabled).toBe(false);
-    pressEnter(textarea);
-    await act(async () => {});
-    expect(onSend).toHaveBeenCalledOnce();
-    expect(onSend.mock.calls[0]?.[0]).toBe("");
-  });
-
-  it("cancels the whole stack with Escape", async () => {
-    const onClearReply = vi.fn();
-    renderComposer(async () => true, {
-      replyTarget: reply,
-      replyQuote: "original",
-      extraQuotes: stacked("second"),
-      onRemoveQuote: vi.fn(),
-      onClearReply,
-    });
-    await act(async () => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
-    });
-    expect(onClearReply).toHaveBeenCalledOnce();
-  });
-
   it("preserves the retry nonce when the reply object refreshes without changing its ID or quote", async () => {
     const onSend = vi.fn().mockResolvedValue(false);
-    const textarea = renderComposer(onSend, { replyTarget: reply, replyQuote: "original" });
+    const textarea = renderComposer(onSend, quoted);
     type(textarea, "hello");
     pressEnter(textarea);
     await act(async () => {});

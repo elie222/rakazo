@@ -1,0 +1,55 @@
+import type { ReplyQuote } from "@rakazo/contracts";
+import { replyTextWithComments } from "@rakazo/core";
+import { deriveMessageQuote } from "@rakazo/core/message-quote";
+import type { Prisma } from "@rakazo/db";
+import { storedMessageBlocks } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
+
+type RequestedQuote = { messageId: string; text: string; comment?: string };
+
+/**
+ * The passages a send quotes, each checked against its message in this thread, and the text the
+ * reply saves. A passage that is not real text of its message is left out so the reply still
+ * sends; its comment stays in the text, after the comments of the quotes that were kept.
+ */
+export async function pickReplyQuotes(
+  tx: Prisma.TransactionClient,
+  threadId: string,
+  requested: readonly RequestedQuote[],
+  text: string | undefined,
+) {
+  const rows = await tx.message.findMany({
+    where: { id: { in: [...new Set(requested.map((quote) => quote.messageId))] }, threadId },
+    select: { id: true, role: true, blocks: true },
+  });
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const quotes: ReplyQuote[] = [];
+  const dropped: Array<string | undefined> = [];
+  for (const { messageId, text: hint, comment } of requested) {
+    const row = byId.get(messageId);
+    let quote: string | undefined;
+    try {
+      quote = row
+        ? deriveMessageQuote(
+            storedMessageBlocks(row),
+            hint,
+            row.role === "user" ? "plain-text" : "markdown",
+          )
+        : undefined;
+    } catch (error) {
+      getLogger().error("thread send quote derivation", error);
+    }
+    if (quote) quotes.push({ messageId, quote, ...(comment ? { comment } : {}) });
+    else dropped.push(comment);
+  }
+  const ownText = replyTextWithComments(dropped, text);
+  return {
+    quotes,
+    /** What the bot reads as the person's words: the kept quotes' comments reach it beside them. */
+    ownText,
+    text: replyTextWithComments(
+      quotes.map((quote) => quote.comment),
+      ownText,
+    ),
+  };
+}

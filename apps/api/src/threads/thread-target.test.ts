@@ -1,6 +1,5 @@
 import type { SandboxProvider } from "@rakazo/adapter-kit";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
-import { THREAD_MESSAGE_TEXT_MAX_LENGTH } from "@rakazo/contracts";
 import { callClientNonce } from "@rakazo/core";
 import type * as MessageQuoteModule from "@rakazo/core/message-quote";
 import { flush } from "@rakazo/core/test-async";
@@ -25,12 +24,13 @@ vi.mock("@rakazo/core/message-quote", async (importOriginal) => {
   const actual = await importOriginal<typeof MessageQuoteModule>();
   return {
     ...actual,
-    messageQuoteMatcher: (blocks: MessageBlock[], format: "markdown" | "plain-text") => {
-      const match = actual.messageQuoteMatcher(blocks, format);
-      return (hint: string) => {
-        if (hint === "explode derivation") throw new Error("derivation blew up");
-        return match(hint);
-      };
+    deriveMessageQuote: (
+      blocks: MessageBlock[],
+      hint: string,
+      format: "markdown" | "plain-text",
+    ) => {
+      if (hint === "explode derivation") throw new Error("derivation blew up");
+      return actual.deriveMessageQuote(blocks, hint, format);
     },
   };
 });
@@ -3435,117 +3435,6 @@ describe("sendThreadMessage", () => {
       expect.objectContaining({ name: "run.continue", payload: { runId: "run-routine" } }),
     );
   });
-  it("never answers a waiting question with a quote, with no words of its own", async () => {
-    const quoted = {
-      id: "earlier",
-      role: "bot",
-      botId: "bot-1",
-      runId: null,
-      authorUserId: null,
-      replyQuote: null,
-      blocks: [{ kind: "text", text: "Delete the backup or keep it" }],
-    };
-    const waitingAsk = {
-      id: "ask-1",
-      blocks: [{ kind: "ask", text: "Which city should I use?", status: "pending" }],
-    };
-    const tx = {
-      space: { findUnique: vi.fn(async () => null) },
-      user: { findMany: vi.fn().mockResolvedValue([]) },
-      spaceMember: { count: vi.fn().mockResolvedValue(1) },
-      $executeRaw: vi.fn(async () => 0),
-      $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
-      thread: {
-        update: vi.fn(async ({ data }: { data: { nextMessageSeq?: unknown } }) =>
-          data.nextMessageSeq ? { nextMessageSeq: 2 } : { nextEventSeq: 3 },
-        ),
-      },
-      message: {
-        create: vi.fn().mockResolvedValue({
-          id: "msg-1",
-          threadId: "thread-1",
-          seq: 1,
-          role: "user",
-          blocks: [{ kind: "text", text: "Paris" }],
-          botId: null,
-          replyToMessageId: null,
-          runId: null,
-          createdAt: new Date(),
-        }),
-        findMany: vi.fn().mockResolvedValue([waitingAsk]),
-        findFirst: vi.fn().mockResolvedValue(quoted),
-        update: vi.fn(),
-      },
-      run: {
-        findMany: vi.fn().mockResolvedValue([
-          {
-            id: "run-routine",
-            taskId: "task-routine",
-            status: "waiting_input",
-            userId: "user-1",
-            trigger: "routine",
-          },
-        ]),
-        findFirst: vi
-          .fn()
-          .mockResolvedValue({ botId: "bot-1", userId: "user-1", taskId: "task-1" }),
-        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
-        // The question is retired, as for any message that cannot answer it, and a run starts.
-        findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({
-          status: where.id === "run-routine" ? "cancelled" : "queued",
-          startedAt: null,
-        })),
-        create: vi.fn().mockResolvedValue({ id: "run-new", taskId: "task-new", status: "queued" }),
-      },
-      externalEffect: { deleteMany: vi.fn() },
-      secret: { deleteMany: vi.fn() },
-      attempt: { updateMany: vi.fn() },
-      steeringMessage: { create: vi.fn() },
-      event: { create: vi.fn().mockResolvedValue({ seq: 2, threadId: "thread-1" }) },
-      task: {
-        create: vi.fn().mockResolvedValue({ id: "task-new" }),
-        update: vi.fn().mockResolvedValue({ id: "task-1" }),
-        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
-      },
-    };
-    const prisma = {
-      message: { findUnique: vi.fn().mockResolvedValue(null) },
-      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
-    } as unknown as PrismaClient;
-    const actor = { spaceId: "workspace-1", userId: "user-1" } as Actor;
-    const target = {
-      kind: "bot",
-      botId: "bot-1",
-      threadId: "thread-1",
-      bot: { computer: null },
-    } as ThreadTarget;
-    const enqueue = vi.fn().mockResolvedValue(undefined);
-
-    await sendThreadMessage(
-      {
-        prisma,
-        sandbox: {} as never,
-        events: { notify: vi.fn().mockResolvedValue(undefined) } as never,
-        jobs: { enqueue } as never,
-      },
-      actor,
-      target,
-      {
-        text: "",
-        replyToMessageId: "earlier",
-        replyQuote: "Delete the backup",
-        replyQuoteComment: "what does this do?",
-        clientNonce: "nonce-quote-waiting",
-      },
-    );
-    // The quoted words are not the person's answer: neither the run nor its card takes them.
-    expect(JSON.stringify([tx.task.update.mock.calls, tx.message.update.mock.calls])).not.toContain(
-      "Delete the backup",
-    );
-    expect(tx.run.updateMany).not.toHaveBeenCalledWith(
-      expect.objectContaining({ data: { status: "queued" } }),
-    );
-  });
   it("answers a group webhook run waiting for input from the composer", async () => {
     const waitingAsk = {
       id: "ask-1",
@@ -4002,7 +3891,6 @@ describe("sendThreadMessage", () => {
         botId: true,
         authorUserId: true,
         runId: true,
-        replyQuote: true,
       },
     });
     expect(tx.message.create).toHaveBeenCalledWith({
@@ -4161,7 +4049,7 @@ describe("sendThreadMessage", () => {
     });
   });
 
-  it.each([undefined])(
+  it.each([undefined, "words the parent never said"])(
     "sends an unavailable reply to malformed blocks (quote: %s)",
     async (quote) => {
       let messageSeq = 0;
@@ -4309,6 +4197,7 @@ describe("sendThreadMessage", () => {
       {
         text: "why this?",
         replyToMessageId: "deleted-parent",
+        replyQuote: "the span that was quoted",
         clientNonce: "nonce-1",
       },
     );
@@ -4326,293 +4215,6 @@ describe("sendThreadMessage", () => {
         payload: expect.not.objectContaining({ replyToMessageId: expect.anything() }),
       }),
     });
-  });
-
-  describe("stacked quotes", () => {
-    // The harness of the last send, so a refused one can be checked for what it wrote.
-    let lastTx: { message: { create: ReturnType<typeof vi.fn> } } | undefined;
-    async function sendStacked(input: {
-      extraReplyQuotes: Array<{ messageId: string; text: string; comment?: string }>;
-      text?: string;
-      replyQuoteComment?: string;
-      artifactIds?: string[];
-      fromPage?: true;
-      replyQuote?: string;
-      parentBlocks?: unknown;
-      parentReplyQuote?: string;
-      parentMissing?: true;
-      noFirstQuote?: true;
-      others: Array<{
-        id: string;
-        threadId?: string;
-        role: string;
-        botId?: string;
-        blocks: unknown;
-      }>;
-    }) {
-      let messageSeq = 0;
-      let eventSeq = 0;
-      const tx = {
-        space: { findUnique: vi.fn(async () => null) },
-        user: { findMany: vi.fn().mockResolvedValue([]) },
-        spaceMember: { count: vi.fn().mockResolvedValue(1) },
-        $executeRaw: vi.fn(async () => 0),
-        $queryRaw: vi.fn().mockResolvedValue([]),
-        thread: {
-          update: vi.fn(async ({ data }: { data: { nextMessageSeq?: unknown } }) =>
-            data.nextMessageSeq ? { nextMessageSeq: ++messageSeq } : { nextEventSeq: ++eventSeq },
-          ),
-        },
-        message: {
-          findFirst: vi.fn().mockResolvedValue(
-            input.parentMissing
-              ? null
-              : {
-                  id: "parent",
-                  role: "bot",
-                  blocks: input.parentBlocks ?? [
-                    { kind: "text", text: "we saw 42% growth last week" },
-                  ],
-                  replyQuote: input.parentReplyQuote ?? null,
-                },
-          ),
-          findMany: vi.fn(
-            async ({ where }: { where: { id: { in: string[] }; threadId: string } }) =>
-              input.others.filter(
-                (other) =>
-                  where.id.in.includes(other.id) &&
-                  (other.threadId ?? "thread-1") === where.threadId,
-              ),
-          ),
-          update: vi.fn(),
-          create: vi.fn().mockResolvedValue({
-            id: "msg-1",
-            threadId: "thread-1",
-            seq: 1,
-            role: "user",
-            blocks: [{ kind: "text", text: "why these?" }],
-            botId: null,
-            runId: null,
-            createdAt: new Date(),
-          }),
-        },
-        run: {
-          findMany: vi.fn().mockResolvedValue([]),
-          findUnique: vi.fn().mockResolvedValue({ status: "queued", startedAt: null }),
-          create: vi.fn().mockResolvedValue({ id: "run-1", taskId: "task-1", status: "queued" }),
-        },
-        task: { create: vi.fn().mockResolvedValue({ id: "task-1" }) },
-        event: {
-          create: vi.fn().mockResolvedValue({ id: "event-1", seq: 1, createdAt: new Date() }),
-        },
-        steeringMessage: { create: vi.fn() },
-      };
-      lastTx = tx;
-      const prisma = {
-        message: { findUnique: vi.fn().mockResolvedValue(null) },
-        $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
-      } as unknown as PrismaClient;
-      await sendThreadMessage(
-        {
-          prisma,
-          sandbox: {} as never,
-          events: { notify: vi.fn().mockResolvedValue(undefined) } as never,
-          jobs: { enqueue: vi.fn().mockResolvedValue(undefined) } as never,
-        },
-        { spaceId: "workspace-1", userId: "user-1" } as Actor,
-        { kind: "bot", botId: "bot-1", threadId: "thread-1" } as ThreadTarget,
-        {
-          text: input.text ?? "why these?",
-          replyToMessageId: "parent",
-          ...(input.noFirstQuote ? {} : { replyQuote: input.replyQuote ?? "42% growth" }),
-          ...(input.replyQuoteComment === undefined
-            ? {}
-            : { replyQuoteComment: input.replyQuoteComment }),
-          extraReplyQuotes: input.extraReplyQuotes,
-          ...(input.fromPage ? { fromPage: true as const } : {}),
-          clientNonce: "nonce-1",
-        },
-      );
-      return tx;
-    }
-
-    const second = {
-      id: "second",
-      role: "bot",
-      botId: "bot-2",
-      blocks: [{ kind: "text", text: "ship on friday" }],
-    };
-
-    it("saves each further quote its own message holds, once, with its comment, and sends them live", async () => {
-      const tx = await sendStacked({
-        replyQuoteComment: "First comment",
-        extraReplyQuotes: [
-          { messageId: "second", text: "ship on friday", comment: "Second comment" },
-          { messageId: "third", text: "a question", comment: "" },
-          // A repeat of the first quote and of a kept one are each kept once.
-          { messageId: "parent", text: "42% growth" },
-          { messageId: "second", text: "ship on friday", comment: "again" },
-          // The same words from another message are another quote.
-          { messageId: "older", text: "42% growth" },
-        ],
-        others: [
-          second,
-          { id: "third", role: "user", blocks: [{ kind: "text", text: "a question for later" }] },
-          // A block this release no longer reads does not cost the quote.
-          {
-            id: "older",
-            role: "bot",
-            blocks: [{ kind: "text", text: "42% growth" }, { kind: "retired_kind" }],
-          },
-        ],
-      });
-
-      const extras = [
-        {
-          messageId: "second",
-          role: "bot",
-          botId: "bot-2",
-          text: "ship on friday",
-          comment: "Second comment",
-        },
-        { messageId: "third", role: "user", text: "a question" },
-        { messageId: "older", role: "bot", text: "42% growth" },
-      ];
-      expect(tx.message.findMany).toHaveBeenCalledTimes(1);
-      const saved = tx.message.create.mock.calls[0]![0].data;
-      expect(saved).toMatchObject({ replyQuote: "42% growth", replyQuoteComment: "First comment" });
-      expect(saved.extraReplyQuotes).toEqual(extras);
-      expect(saved.blocks).toEqual([{ kind: "text", text: "why these?" }]);
-      const { payload } = tx.event.create.mock.calls[0]![0].data;
-      expect(payload).toMatchObject({
-        replyQuoteComment: "First comment",
-        extraReplyQuotes: extras,
-      });
-    });
-
-    it("refuses a send with any picked quote it cannot verify, and writes nothing", async () => {
-      const others = [
-        second,
-        {
-          id: "elsewhere",
-          threadId: "thread-2",
-          role: "user",
-          blocks: [{ kind: "text", text: "a secret" }],
-        },
-        {
-          id: "delivery",
-          role: "user",
-          blocks: [{ kind: "delivery" }, { kind: "text", text: "do the task" }],
-        },
-      ];
-      for (const input of [
-        // The first quote: not in its message, its message gone or unreadable, or the check failed.
-        { replyQuote: "never said" },
-        { parentMissing: true as const },
-        { parentBlocks: [null] },
-        { replyQuote: "explode derivation" },
-        // A further quote: from another thread, not in its message, a hidden prompt, or gone.
-        { extraReplyQuotes: [{ messageId: "elsewhere", text: "a secret" }] },
-        { extraReplyQuotes: [{ messageId: "second", text: "ship on monday" }] },
-        { extraReplyQuotes: [{ messageId: "second", text: "explode derivation" }] },
-        { extraReplyQuotes: [{ messageId: "delivery", text: "do the task" }] },
-        { extraReplyQuotes: [{ messageId: "missing", text: "ship on friday" }] },
-      ]) {
-        await expect(
-          sendStacked({ text: "", extraReplyQuotes: [], others, ...input }),
-        ).rejects.toThrow(
-          "A quoted passage is no longer in its message. Remove that quote and send again.",
-        );
-        expect(lastTx?.message.create).not.toHaveBeenCalled();
-      }
-    });
-
-    it("sends a reply made only of quotes", async () => {
-      const tx = await sendStacked({
-        text: "  ",
-        replyQuoteComment: "Look at this",
-        extraReplyQuotes: [],
-        others: [],
-      });
-      const saved = tx.message.create.mock.calls[0]![0].data;
-      expect(saved).toMatchObject({
-        replyQuote: "42% growth",
-        replyQuoteComment: "Look at this",
-        blocks: [],
-      });
-      // The comment is the person's own words, so the turn asks with it.
-      expect(tx.task.create.mock.calls[0]![0].data.prompt).toBe("Look at this");
-    });
-
-    it("saves no quote on a whole-message reply to a message made only of quotes", async () => {
-      // The parent only quoted these words; they are not what it said.
-      const tx = await sendStacked({
-        noFirstQuote: true,
-        parentBlocks: [],
-        parentReplyQuote: "words from an older message",
-        extraReplyQuotes: [],
-        others: [],
-      });
-      expect(tx.message.create.mock.calls[0]![0].data.replyQuote).toBeUndefined();
-    });
-
-    it("keeps no further quotes on a whole-message reply or one sent from a page", async () => {
-      for (const input of [
-        { noFirstQuote: true as const },
-        { noFirstQuote: true as const, fromPage: true as const },
-      ]) {
-        const tx = await sendStacked({
-          ...input,
-          extraReplyQuotes: [{ messageId: "second", text: "ship on friday" }],
-          others: [second],
-        });
-        expect(tx.message.findMany).not.toHaveBeenCalled();
-        expect(tx.message.create.mock.calls[0]![0].data).not.toHaveProperty("extraReplyQuotes");
-      }
-    });
-
-    it("counts the text, the quotes as saved and their comments toward the message limit", async () => {
-      // "42% growth" (10), the comment (5), "ship on friday" (14) and its comment (5).
-      const send = (room: number) =>
-        sendStacked({
-          text: "a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH - room),
-          replyQuoteComment: "first",
-          // Typed with extra spaces, saved as the message holds it.
-          extraReplyQuotes: [{ messageId: "second", text: "ship   on friday", comment: "notes" }],
-          others: [second],
-        });
-      const fits = await send(34);
-      expect(fits.message.create).toHaveBeenCalledTimes(1);
-      let refused: typeof fits | undefined;
-      await expect(
-        send(33).then((tx) => {
-          refused = tx;
-        }),
-      ).rejects.toThrow(/counting quoted text and comments/);
-      expect(refused).toBeUndefined();
-    });
-
-    it("refuses a send whose quoted messages are too long to check together, rather than drop a quote", async () => {
-      // Markdown prose, which costs far more to read than a run of one character.
-      const prose = "Some **bold** words, a [link](https://example.test) and `code` here. ";
-      const long = (index: number) => ({
-        id: `long-${index}`,
-        role: "bot",
-        blocks: [{ kind: "text", text: `passage ${index}. ${prose.repeat(800)}` }],
-      });
-      const others = [long(0), long(1)];
-      // The first parent and the first long message fit; the second would pass the limit.
-      await expect(
-        sendStacked({
-          extraReplyQuotes: others.map((other, index) => ({
-            messageId: other.id,
-            text: `passage ${index}`,
-            comment: index === 1 ? "this is the part I mean" : undefined,
-          })),
-          others,
-        }),
-      ).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("fewer") });
-    }, 30_000);
   });
 
   // Markdown rendering cases live in packages/core message-quote tests; these reach the send path.
@@ -4834,7 +4436,7 @@ describe("sendThreadMessage", () => {
     },
   );
 
-  it("refuses a quote excerpt that only matches after stripping punctuation", async () => {
+  it("drops a quote excerpt that only matches after stripping punctuation", async () => {
     let messageSeq = 0;
     let eventSeq = 0;
     const tx = {
@@ -4910,21 +4512,98 @@ describe("sendThreadMessage", () => {
       "heading\nanother heading",
       "literal\nanother literal",
     ]) {
-      await expect(
-        sendThreadMessage(
-          {
-            prisma,
-            sandbox: {} as never,
-            events: { notify: vi.fn().mockResolvedValue(undefined) } as never,
-            jobs: { enqueue: vi.fn().mockResolvedValue(undefined) } as never,
-          },
-          actor,
-          target,
-          { text: "why this?", replyToMessageId: "parent", replyQuote },
-        ),
-      ).rejects.toThrow("A quoted passage is no longer in its message.");
+      await sendThreadMessage(
+        {
+          prisma,
+          sandbox: {} as never,
+          events: { notify: vi.fn().mockResolvedValue(undefined) } as never,
+          jobs: { enqueue: vi.fn().mockResolvedValue(undefined) } as never,
+        },
+        actor,
+        target,
+        { text: "why this?", replyToMessageId: "parent", replyQuote },
+      );
     }
-    expect(tx.message.create).not.toHaveBeenCalled();
+
+    for (const call of tx.message.create.mock.calls) {
+      expect(call[0].data.replyQuote).toBeUndefined();
+    }
+  });
+
+  it("still sends a plain reply when quote derivation throws", async () => {
+    let messageSeq = 0;
+    let eventSeq = 0;
+    const tx = {
+      space: { findUnique: vi.fn(async () => null) },
+      user: { findMany: vi.fn().mockResolvedValue([]) },
+      spaceMember: { count: vi.fn().mockResolvedValue(1) },
+      $executeRaw: vi.fn(async () => 0),
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      thread: {
+        update: vi.fn(async ({ data }: { data: { nextMessageSeq?: unknown } }) =>
+          data.nextMessageSeq ? { nextMessageSeq: ++messageSeq } : { nextEventSeq: ++eventSeq },
+        ),
+      },
+      message: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "parent",
+          role: "bot",
+          blocks: [{ kind: "text", text: "the parent says just this span inside it" }],
+        }),
+        update: vi.fn(),
+        create: vi.fn().mockResolvedValue({
+          id: "msg-1",
+          threadId: "thread-1",
+          seq: 1,
+          role: "user",
+          blocks: [{ kind: "text", text: "why this?" }],
+          botId: null,
+          replyToMessageId: "parent",
+          replyQuote: null,
+          runId: null,
+          createdAt: new Date(),
+        }),
+      },
+      run: {
+        findMany: vi.fn().mockResolvedValue([]),
+        findUnique: vi.fn().mockResolvedValue({ status: "queued", startedAt: null }),
+        create: vi.fn().mockResolvedValue({ id: "run-1", taskId: "task-1", status: "queued" }),
+      },
+      task: { create: vi.fn().mockResolvedValue({ id: "task-1" }) },
+      event: {
+        create: vi.fn().mockResolvedValue({ id: "event-1", seq: 1, createdAt: new Date() }),
+      },
+      steeringMessage: { create: vi.fn() },
+    };
+    const prisma = {
+      message: { findUnique: vi.fn().mockResolvedValue(null) },
+      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    } as unknown as PrismaClient;
+    const actor = { spaceId: "workspace-1", userId: "user-1" } as Actor;
+    const target = { kind: "bot", botId: "bot-1", threadId: "thread-1" } as ThreadTarget;
+
+    const result = await sendThreadMessage(
+      {
+        prisma,
+        sandbox: {} as never,
+        events: { notify: vi.fn().mockResolvedValue(undefined) } as never,
+        jobs: { enqueue: vi.fn().mockResolvedValue(undefined) } as never,
+      },
+      actor,
+      target,
+      {
+        text: "why this?",
+        replyToMessageId: "parent",
+        replyQuote: "explode derivation",
+        clientNonce: "nonce-1",
+      },
+    );
+
+    expect(result).toMatchObject({ runId: "run-1", taskId: "task-1" });
+    expect(tx.message.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ replyToMessageId: "parent" }),
+    });
+    expect(tx.message.create.mock.calls[0]![0].data.replyQuote).toBeUndefined();
   });
 
   it("persists the quote excerpt on a group send", async () => {

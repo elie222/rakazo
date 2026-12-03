@@ -32,8 +32,6 @@ interface ScannedMessage {
   replyToMessageId: string | null;
   createdAt: Date;
   blocks: MessageBlock[];
-  /** The excerpt a reply made only of quotes shows in place of text; read with the blocks. */
-  replyQuote?: string | null;
   /** False while `blocks` holds only each block's kind. */
   loaded: boolean;
 }
@@ -152,7 +150,7 @@ export async function botThreadPreviews(prisma: PrismaClient, threadIds: string[
             continue;
           }
           if (candidates.length > 0) continue;
-          const preview = previewFromBlocks(message.blocks, message.replyQuote);
+          const preview = previewFromBlocks(message.blocks);
           if (preview) {
             previews.set(threadId, preview);
             break;
@@ -164,14 +162,12 @@ export async function botThreadPreviews(prisma: PrismaClient, threadIds: string[
       if (unloaded.size === 0) break;
       const loaded = await prisma.message.findMany({
         where: { id: { in: [...unloaded.keys()] } },
-        select: { id: true, blocks: true, replyQuote: true },
+        select: { id: true, blocks: true },
       });
       const blocksById = new Map(loaded.map((row) => [row.id, storedMessageBlocks(row)]));
-      const quotesById = new Map(loaded.map((row) => [row.id, row.replyQuote]));
       for (const message of unloaded.values()) {
         // A message deleted since the outline read has nothing to preview.
         message.blocks = blocksById.get(message.id) ?? [];
-        message.replyQuote = quotesById.get(message.id);
         message.loaded = true;
       }
       scanning = [...new Set([...unloaded.values()].map((message) => message.threadId))];

@@ -96,11 +96,12 @@ export function promptVersionParts() {
       id: "m3",
       threadId: "t",
       role: "user",
-      blocks: [],
-      replyToMessageId: "m1",
+      blocks: [{ kind: "text", text: "Why?\n\nReply." }],
       replyQuote: "Hi.",
-      replyQuoteComment: "Greeting.",
-      extraReplyQuotes: [{ messageId: "m0", role: "bot", text: "Hello.", comment: "Reply." }],
+      replyQuotes: [
+        { messageId: "m1", quote: "Hi.", comment: "Why?" },
+        { messageId: "m0", quote: "Hello." },
+      ],
       replyTo: { id: "m1", threadId: "t", role: "bot", blocks: [{ kind: "text", text: "Hi." }] },
     }),
     instructions: toolSets.flatMap((disabledBuiltinTools) =>

@@ -9,11 +9,11 @@ import type {
 import { canReactToThreadMessage, MESSAGE_REACTIONS } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
 import {
+  blocksWithoutQuoteComments,
   canMarkMessageUnread,
   copyableMessageText,
   isFeedbackReceiptMessage,
   isPeerReceiptBlocks,
-  isQuotesOnlyMessage,
   liveMessageComposing,
   selectableMessageText,
   speechFromBlocks,
@@ -48,7 +48,7 @@ import { MessageContextMenu } from "../messages/message-context-menu";
 import { NativeSymbol } from "../native/native-symbol";
 import type { MessageActionProps } from "./message-bubble";
 import { MessageBubble } from "./message-bubble";
-import { ReplyLine } from "./reply-line";
+import { QuoteLines, ReplyLine } from "./reply-line";
 import { TimeSeparator } from "./time-separator";
 import { UnreadDivider } from "./unread-divider";
 
@@ -421,24 +421,18 @@ export const MessageRow = memo(function MessageRow({
     hasLike,
     optimisticLike,
   ]);
+  // A reply's quote comments show under its quotes, not again in its text.
+  const ownMessage = useMemo(
+    () =>
+      message.replyQuotes?.length
+        ? { ...message, blocks: blocksWithoutQuoteComments(message.blocks, message.replyQuotes) }
+        : message,
+    [message],
+  );
+  const quotesOnly = ownMessage !== message && ownMessage.blocks.length === 0;
   const layout = messageRowLayout(message.blocks, { activityBotId, inGroup, columnWidth });
   const choosable = selecting && canSelectMessage(message);
   const selectionInset = choosable ? 30 : 0;
-  const quoteOnly = isQuotesOnlyMessage(message);
-  const replyLine = isPeerReceiptBlocks(message.blocks) ? null : (
-    <ReplyLine
-      threadTarget={artifactTarget}
-      targetId={message.replyToMessageId}
-      quote={message.replyQuote}
-      comment={message.replyQuoteComment}
-      extraQuotes={message.extraReplyQuotes}
-      preview={message.replyPreview}
-      author={replyAuthor}
-      fallbackText={replyFallbackText}
-      onJump={actions.jump}
-      onLongPress={quoteOnly ? actionProps.onLongPress : undefined}
-    />
-  );
   return (
     <View
       key={message.id}
@@ -488,26 +482,39 @@ export const MessageRow = memo(function MessageRow({
             flexShrink: 1,
           }}
         >
-          {quoteOnly ? null : replyLine}
-          <MessageContextMenu
-            actions={menu}
-            fullWidth={layout.menuFullWidth}
-            maxWidth={layout.menuMaxWidth}
-            colorScheme={colorScheme}
-            onAction={onMenuAction}
-            onLongPress={actionProps.onLongPress}
-            onDoubleTap={messageHasInlineControls(message.blocks) ? undefined : likeMessage}
-          >
-            {/* A reply of only quotes has no bubble: its quote lines are the message. */}
-            {quoteOnly ? (
-              replyLine
-            ) : (
+          {message.replyQuotes?.length ? (
+            <QuoteLines
+              quotes={message.replyQuotes}
+              onJump={actions.jump}
+              onLongPress={quotesOnly ? actionProps.onLongPress : undefined}
+            />
+          ) : isPeerReceiptBlocks(message.blocks) ? null : (
+            <ReplyLine
+              threadTarget={artifactTarget}
+              targetId={message.replyToMessageId}
+              quote={message.replyQuote}
+              preview={message.replyPreview}
+              author={replyAuthor}
+              fallbackText={replyFallbackText}
+              onJump={actions.jump}
+            />
+          )}
+          {quotesOnly ? null : (
+            <MessageContextMenu
+              actions={menu}
+              fullWidth={layout.menuFullWidth}
+              maxWidth={layout.menuMaxWidth}
+              colorScheme={colorScheme}
+              onAction={onMenuAction}
+              onLongPress={actionProps.onLongPress}
+              onDoubleTap={messageHasInlineControls(message.blocks) ? undefined : likeMessage}
+            >
               <ThreadReadOnlyContext.Provider value={readOnly}>
                 <MessageBubble
                   mentions={mentions}
                   botId={bubbleBotId}
                   groupId={groupId}
-                  message={message}
+                  message={ownMessage}
                   authorName={authorName}
                   botName={botName}
                   hideSenderLabel={hideSenderLabel}
@@ -532,8 +539,8 @@ export const MessageRow = memo(function MessageRow({
                   userBubble={userBubble}
                 />
               </ThreadReadOnlyContext.Provider>
-            )}
-          </MessageContextMenu>
+            </MessageContextMenu>
+          )}
           {displayedReactions.size > 0 ? (
             <View
               style={{

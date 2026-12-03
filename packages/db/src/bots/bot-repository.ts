@@ -228,10 +228,7 @@ export function createRepos(
         unread: unreadFor(bot.thread),
         snoozedUntil: snoozedUntilFor(bot.thread),
         parentBotId: bot.parentBotId,
-        preview: previewFromBlocks(
-          bot.thread.messages[0]?.blocks,
-          bot.thread.messages[0]?.replyQuote,
-        ),
+        preview: previewFromBlocks(bot.thread.messages[0]?.blocks),
         status: activeRun?.status ?? "idle",
         threadStatus: threadRunStatus(bot.runs, bot.thread.id),
         runErrorId: rosterRunErrorId(bot.thread.runs[0], activeRun),

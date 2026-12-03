@@ -158,29 +158,6 @@ describe("account export archive", () => {
     expect(AccountExportRecordSchema.parse(olderRecord)).toMatchObject({ dailyCheckIns: true });
   });
 
-  it("reads a message's quotes and comments, and archives made before them", () => {
-    const older = {
-      type: "message",
-      id: "message-2",
-      threadId: "thread-1",
-      seq: 1,
-      role: "user",
-      blocks: [],
-      botId: null,
-      replyToMessageId: "message-1",
-      replyQuote: "hi",
-      createdAt,
-    };
-    expect(AccountExportRecordSchema.safeParse(older).success).toBe(true);
-    const quote = { messageId: "message-1", role: "user", text: "hi", comment: "why" };
-    const withQuotes = (extraReplyQuotes: unknown) =>
-      AccountExportRecordSchema.safeParse({ ...older, replyQuoteComment: "so", extraReplyQuotes })
-        .success;
-    expect(withQuotes(null)).toBe(true);
-    expect(withQuotes([quote])).toBe(true);
-    expect(withQuotes([{ ...quote, text: "" }])).toBe(false);
-  });
-
   it("streams manifest, then each space's records, artifacts and homes", async () => {
     const fakes = stores();
     const entries = await unzipStream(

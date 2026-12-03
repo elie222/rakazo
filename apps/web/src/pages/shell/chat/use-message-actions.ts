@@ -16,9 +16,8 @@ export function useMessageActions({
 }: {
   activeId: string | undefined;
   groupId: string | undefined;
-  /** Replies to the whole message, replacing any quotes waiting in the composer. */
   replyToMessage: (message: ThreadMessage) => void;
-  /** Stacks an excerpt after any quotes already waiting in the composer. */
+  /** Adds a passage after any quotes already waiting in the composer. */
   addQuote: (message: ThreadMessage, quote: string) => void;
   focusComposer: () => boolean;
   /** Something covers the chat (the computer, the drawer or a panel on a phone), so a quote waits. */

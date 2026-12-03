@@ -76,12 +76,12 @@ export function ChatComposerArea({
   const { t } = useLingui();
   if (!active && !activeGroup) return null;
   const { replyTarget } = composer;
-  const quotedAuthorName = (message: ThreadMessage) =>
+  const authorOf = (message: ThreadMessage) =>
     messageAuthorName(message, meId, (botId) => memberName(botId) ?? active?.name, {
       you: t`You`,
       bot: t`Bot`,
     });
-  const replyTargetName = replyTarget ? quotedAuthorName(replyTarget) : undefined;
+  const replyTargetName = replyTarget ? authorOf(replyTarget) : undefined;
   const chatKey = inGroup ? `group:${groupId}` : `bot:${active?.id}`;
   return (
     // Let messages continue behind the composer's rounded top corners.
@@ -144,14 +144,13 @@ export function ChatComposerArea({
         dictationTranscribe={dictationTranscribe}
         artifactTarget={artifactTarget}
         replyTarget={replyTarget}
-        replyQuote={composer.replyQuote}
-        replyQuoteComment={composer.replyQuoteComment}
-        replyQuoteId={composer.replyQuoteId}
-        extraQuotes={composer.extraQuotes}
-        onRemoveQuote={composer.removeQuote}
-        onSetQuoteComment={composer.setQuoteComment}
+        replyQuotes={composer.replyQuotes}
+        quoteActions={{
+          authorOf,
+          remove: composer.removeQuote,
+          comment: composer.setQuoteComment,
+        }}
         replyTargetName={replyTargetName}
-        quoteAuthorName={quotedAuthorName}
         onClearReply={composer.clearReply}
         mentionTargets={mentionTargets}
         agentSkills={agentSkills}

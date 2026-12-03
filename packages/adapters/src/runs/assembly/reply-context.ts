@@ -1,15 +1,16 @@
-import type { MessageBlock, ToolHistory } from "@rakazo/contracts";
+import type { MessageBlock, ReplyQuote, ToolHistory } from "@rakazo/contracts";
 import { ToolHistorySchema, truncateReplyQuote } from "@rakazo/contracts";
 import type { AgentHistorySegment } from "@rakazo/core";
 import {
   blocksToAgentHistorySegments,
   blocksToAgentHistoryText,
+  blocksWithoutQuoteComments,
   messageReaction,
   withToolHistory,
 } from "@rakazo/core";
 import { isPageCardMessage } from "@rakazo/core/message-quote";
 import type { PrismaClient } from "@rakazo/db";
-import { storedExtraReplyQuotes, storedMessageBlocks } from "@rakazo/db";
+import { storedMessageBlocks, storedReplyQuotes } from "@rakazo/db";
 import { replyTargetNote } from "../../runtime/context/history-replay.prompt.js";
 
 type QuotedMessage = {
@@ -22,8 +23,7 @@ type QuotedMessage = {
 type ReplyMessage = QuotedMessage & {
   replyToMessageId?: string | null;
   replyQuote?: string | null;
-  replyQuoteComment?: string | null;
-  extraReplyQuotes?: unknown;
+  replyQuotes?: unknown;
   replyTo?: QuotedMessage | null;
 };
 
@@ -31,58 +31,71 @@ function messageBlocks(message: QuotedMessage): MessageBlock[] {
   return storedMessageBlocks(message);
 }
 
-function replyContext(source: ReplyMessage, threadId: string): string | undefined {
+/** The note on what a reply points at, and the quotes whose comments it carries. */
+function replyContext(
+  source: ReplyMessage,
+  threadId: string,
+): { note: string; quotes: ReplyQuote[] } | undefined {
   const target = source.replyTo;
-  // A target in another thread is never read, nor is anything quoted from it.
-  if (target && target.threadId !== threadId) return undefined;
+  if (!target || target.threadId !== threadId) return undefined;
   const emoji = messageReaction({ ...source, blocks: messageBlocks(source) });
   // A selected-text excerpt narrows the reply to just that span; reactions stay
   // on the whole-message path because a reaction always targets the message.
   // A page card is always read whole, so the bot gets the page's id, not just its title.
-  const wholePage = target ? isPageCardMessage(messageBlocks(target)) : false;
+  const wholePage = isPageCardMessage(messageBlocks(target));
   const excerpt =
     !emoji && !wholePage && typeof source.replyQuote === "string"
       ? source.replyQuote.trim()
       : undefined;
-  const extras = excerpt ? storedExtraReplyQuotes(source) : [];
-  // Without its target, only further quotes show the first was picked rather than a preview
-  // the server saved; then they and the first are what remains of the reply.
-  if (!target && !extras.length) return undefined;
-  const alsoQuoted = extras.map((extra) => ({
-    messageId: extra.messageId,
-    role: extra.role,
-    botId: extra.botId,
-    quotedText: truncateReplyQuote(extra.text.trim()),
-    comment: extra.comment || undefined,
-  }));
+  const [first, ...more] = excerpt ? storedReplyQuotes(source) : [];
   const targetPayload = excerpt
     ? {
         quotedText: truncateReplyQuote(excerpt),
-        comment: source.replyQuoteComment || undefined,
-        ...(alsoQuoted.length ? { alsoQuoted } : {}),
+        ...(first?.comment ? { comment: first.comment } : {}),
+        ...(more.length
+          ? {
+              alsoQuoted: more.map((quote) => ({
+                messageId: quote.messageId,
+                quotedText: truncateReplyQuote(quote.quote),
+                ...(quote.comment ? { comment: quote.comment } : {}),
+              })),
+            }
+          : {}),
       }
     : (() => {
-        const content = target ? blocksToAgentHistoryText(messageBlocks(target)) : "";
+        const content = blocksToAgentHistoryText(messageBlocks(target));
         return {
           content: content.slice(0, 20_000),
           ...(content.length > 20_000 ? { truncated: true } : {}),
         };
       })();
   const quote = JSON.stringify({
-    // Nothing is made up for a deleted target: no id, role or bot.
-    messageId: target?.id,
-    role: target?.role,
-    botId: target?.botId ?? undefined,
+    messageId: target.id,
+    role: target.role,
+    botId: target.botId ?? undefined,
     ...targetPayload,
   })
     .replaceAll("<", "\\u003c")
     .replaceAll(">", "\\u003e");
-  const commented = Boolean(source.replyQuoteComment || extras.some((extra) => extra.comment));
-  return replyTargetNote(emoji, quote, Boolean(excerpt) && commented);
+  const quotes = first ? [first, ...more] : [];
+  return {
+    note: replyTargetNote(
+      emoji,
+      quote,
+      quotes.some((item) => item.comment),
+    ),
+    quotes,
+  };
+}
+
+/** A reply's own blocks: its quotes' comments reach the bot beside each quote instead. */
+function ownBlocks(message: ReplyMessage, quotes: ReplyQuote[] | undefined): MessageBlock[] {
+  return blocksWithoutQuoteComments(messageBlocks(message), quotes);
 }
 
 export function messageToAgentHistoryText(message: ReplyMessage): string {
-  return [replyContext(message, message.threadId), blocksToAgentHistoryText(messageBlocks(message))]
+  const context = replyContext(message, message.threadId);
+  return [context?.note, blocksToAgentHistoryText(ownBlocks(message, context?.quotes))]
     .filter(Boolean)
     .join("\n\n");
 }
@@ -91,12 +104,12 @@ export function messageToAgentHistoryText(message: ReplyMessage): string {
 export function messageToAgentHistorySegments(
   message: ReplyMessage & { toolHistory?: string | null },
 ): AgentHistorySegment[] | undefined {
+  const context = replyContext(message, message.threadId);
   const segments = blocksToAgentHistorySegments(
-    withToolHistory(messageBlocks(message), parsedToolHistory(message.toolHistory)),
+    withToolHistory(ownBlocks(message, context?.quotes), parsedToolHistory(message.toolHistory)),
   );
   if (!segments.some((segment) => "steps" in segment)) return undefined;
-  const context = replyContext(message, message.threadId);
-  return context ? [{ text: context }, ...segments] : segments;
+  return context ? [{ text: context.note }, ...segments] : segments;
 }
 
 /** The runtime's record of the turn a reply ended, when it kept one. */
@@ -129,10 +142,9 @@ export async function loadReplyContext(
       ...selection,
       replyToMessageId: true,
       replyQuote: true,
-      replyQuoteComment: true,
-      extraReplyQuotes: true,
+      replyQuotes: true,
       replyTo: { select: selection },
     },
   });
-  return source ? replyContext(source, threadId) : undefined;
+  return source ? replyContext(source, threadId)?.note : undefined;
 }

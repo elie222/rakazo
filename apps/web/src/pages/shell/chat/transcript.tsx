@@ -14,7 +14,6 @@ import {
   expandPeerReplies,
   groupVoiceChats,
   isPeerReceiptBlocks,
-  isQuotesOnlyMessage,
   liveActivityLine,
   liveMessageComposing,
   peerExchangeLines,
@@ -42,7 +41,6 @@ import {
 } from "react";
 import { ActiveBotGlyph } from "../../../components/ai/CollaborationMarker";
 import { VoiceChatCard } from "../../../components/call/VoiceChatCard";
-import { highlightQuotedText, revealPassage } from "../../../lib/chat/quote-highlight";
 import {
   isDetachedRange,
   lastSelectedText,
@@ -125,7 +123,7 @@ export const Transcript = memo(function Transcript({
   rpc,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
-  scrollRequest: { messageId: string; nonce: number; quote?: string } | null;
+  scrollRequest: { messageId: string; nonce: number } | null;
   onScrollRequestHandled: () => void;
   /** Changes when you send: the view moves to the end and follows the reply. */
   followRequest: number;
@@ -161,8 +159,7 @@ export const Transcript = memo(function Transcript({
   onQuote: (message: ThreadMessage, quote: string) => void;
   onQuoteShortcutChange?: (handler: (() => boolean) | null) => void;
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
-  /** `quote` is the passage a clicked quote was taken from, when it was a text selection. */
-  onJumpToMessage: (messageId: string, quote?: string) => void;
+  onJumpToMessage: (messageId: string) => void;
   onOpenPeerMessages: (peer: { peerBotId: string; peerBotName: string }) => void;
   memberName?: (botId: string | undefined) => string | undefined;
   peerBot: (
@@ -275,39 +272,17 @@ export const Transcript = memo(function Transcript({
   }, [mentionView]);
   // A progress tick rebuilds these views. The jump still reads the latest folds, without a new
   // callback that would rerender every memoized message.
-  // The loaded messages a reply's further quotes came from, by reply. An unchanged list keeps its
-  // array so a row re-renders only when one of its quoted messages loads, leaves or changes.
-  const committedQuoteParents = useRef(new Map<string, readonly (ThreadMessage | undefined)[]>());
-  const quoteParents = useMemo(() => {
-    const view = new Map<string, readonly (ThreadMessage | undefined)[]>();
-    for (const message of messages) {
-      if (!message.extraReplyQuotes?.length) continue;
-      const parents = message.extraReplyQuotes.map((quote) => messageById.get(quote.messageId));
-      const previous = committedQuoteParents.current.get(message.id);
-      view.set(
-        message.id,
-        previous?.length === parents.length &&
-          parents.every((parent, index) => parent === previous[index])
-          ? previous
-          : parents,
-      );
-    }
-    return view;
-  }, [messages, messageById]);
   const foldViews = useRef({ mentionView, pageView });
   useLayoutEffect(() => {
     foldViews.current = { mentionView, pageView };
     committedMentions.current = mentionView.mentions;
     committedPages.current = pageView;
-    committedQuoteParents.current = quoteParents;
-  }, [mentionView, pageView, quoteParents]);
+  }, [mentionView, pageView]);
   const jumpToMessage = useCallback(
-    (messageId: string, quote?: string) => {
+    (messageId: string) => {
       const views = foldViews.current;
       const target = views.mentionView.foldedInto.get(messageId) ?? messageId;
-      const jumpTarget = views.pageView.foldedInto.get(target) ?? target;
-      if (quote === undefined) onJumpToMessage(jumpTarget);
-      else onJumpToMessage(jumpTarget, quote);
+      onJumpToMessage(views.pageView.foldedInto.get(target) ?? target);
     },
     [onJumpToMessage],
   );
@@ -316,10 +291,10 @@ export const Transcript = memo(function Transcript({
     () => separateAskAnswers(reactionView.visibleMessages),
     [reactionView.visibleMessages],
   );
-  const visibleReceipts = reactionView.visibleMessages.filter(
-    (message) =>
-      messageHasVisibleBlocks(message.blocks, showToolActivity) || isQuotesOnlyMessage(message),
-  );
+  // A reply made only of quotes has no blocks of its own to show.
+  const shown = (message: ThreadMessage) =>
+    messageHasVisibleBlocks(message.blocks, showToolActivity) || Boolean(message.replyQuotes);
+  const visibleReceipts = reactionView.visibleMessages.filter(shown);
   const exchanges = peerExchangeLines({ ...transcript, messages: visibleReceipts });
   const shownMessages = visibleReceipts.filter(
     (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
@@ -333,10 +308,7 @@ export const Transcript = memo(function Transcript({
   if (tailOnly && scrollRequest) setTailOnly(false);
   const showTail = tailOnly && !scrollRequest;
   const items = groupVoiceChats(reactionView.visibleMessages).filter(
-    (item) =>
-      item.kind === "voiceChat" ||
-      messageHasVisibleBlocks(item.message.blocks, showToolActivity) ||
-      isQuotesOnlyMessage(item.message),
+    (item) => item.kind === "voiceChat" || shown(item.message),
   );
   const shownItems = showTail ? items.slice(-FIRST_FRAME_ROWS) : items;
   const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);
@@ -521,14 +493,6 @@ export const Transcript = memo(function Transcript({
   );
 
   const scrolledJump = useRef<number | null>(null);
-  const clearQuoteHighlight = useRef<(() => void) | null>(null);
-  useEffect(
-    () => () => {
-      clearQuoteHighlight.current?.();
-      clearQuoteHighlight.current = null;
-    },
-    [],
-  );
   const [jumpScroll, setJumpScroll] = useState<number | null>(null);
   const endJumpScroll = useCallback(() => {
     jumpScrolling.current = false;
@@ -543,9 +507,6 @@ export const Transcript = memo(function Transcript({
   // suppression, with the timeout as fallback when no scroll happens.
   useLayoutEffect(() => {
     if (!scrollRequest || scrolledJump.current === scrollRequest.nonce) return;
-    // A new jump ends the passage the last one still shows, even when its row is not mounted yet.
-    clearQuoteHighlight.current?.();
-    clearQuoteHighlight.current = null;
     const element = scrollRef.current;
     const row = element?.querySelector(
       `[data-message-id="${CSS.escape(exchanges.lineOf.get(scrollRequest.messageId) ?? scrollRequest.messageId)}"]`,
@@ -561,27 +522,16 @@ export const Transcript = memo(function Transcript({
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     // Streaming layout updates can interrupt a smooth jump before it reaches the row.
     row.scrollIntoView({ behavior: "auto", block: "center" });
-    // A quoted passage lights only itself; anything else flashes the row.
-    const clearPassage = scrollRequest.quote
-      ? highlightQuotedText(row, scrollRequest.messageId, scrollRequest.quote, {
-          reducedMotion,
-          reveal: (range) => revealPassage(element, range),
-        })
-      : null;
-    if (clearPassage) {
-      clearQuoteHighlight.current = clearPassage;
-    } else {
-      row.animate(
-        reducedMotion
-          ? [{ backgroundColor: "var(--muted)" }, { backgroundColor: "var(--muted)" }]
-          : [
-              { backgroundColor: "transparent" },
-              { backgroundColor: "var(--muted)" },
-              { backgroundColor: "transparent" },
-            ],
-        { duration: 1200 },
-      );
-    }
+    row.animate(
+      reducedMotion
+        ? [{ backgroundColor: "var(--muted)" }, { backgroundColor: "var(--muted)" }]
+        : [
+            { backgroundColor: "transparent" },
+            { backgroundColor: "var(--muted)" },
+            { backgroundColor: "transparent" },
+          ],
+      { duration: 1200 },
+    );
     onScrollRequestHandled();
   }, [messages, scrollRequest, scrollRef, onScrollRequestHandled, exchanges.lineOf]);
 
@@ -852,7 +802,6 @@ export const Transcript = memo(function Transcript({
                             ? messageById.get(message.replyToMessageId)
                             : undefined
                         }
-                        quoteParents={quoteParents.get(message.id)}
                         onJumpToMessage={jumpToMessage}
                         onRefresh={onRefresh}
                         onBotChanged={onBotChanged}

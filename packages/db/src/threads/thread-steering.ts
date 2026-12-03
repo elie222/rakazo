@@ -5,10 +5,8 @@ import {
   blocksToAgentHistoryText,
   HELPER_RESULT_TRIGGER,
   isConversationalRun,
-  isQuotesOnlyMessage,
   messagingChannelId,
   QUEUE_HOLDING_RUN_STATUSES,
-  quotesOnlyTurnText,
   STEERING_CONTINUATION_PROMPT,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "../database/client.js";
@@ -20,7 +18,7 @@ import { HOLDS_CHAT } from "../runs/chat-holding-runs.js";
 import { spacePaused } from "../spaces/space-pause.js";
 import { appendEventInTransaction } from "./events.js";
 import { mayBeChannelMessage, readMessageBlocks, storedMessageBlocks } from "./message-blocks.js";
-import { createThreadMessageInTransaction, storedExtraReplyQuotes } from "./messages.js";
+import { createThreadMessageInTransaction } from "./messages.js";
 
 export interface ClaimSteeringInput {
   threadId: string;
@@ -149,18 +147,7 @@ async function claimSteeringOnce(
               : {}),
         },
       },
-      include: {
-        message: {
-          select: {
-            id: true,
-            blocks: true,
-            seq: true,
-            replyQuote: true,
-            replyQuoteComment: true,
-            extraReplyQuotes: true,
-          },
-        },
-      },
+      include: { message: { select: { id: true, blocks: true, seq: true } } },
       orderBy: [{ message: { seq: "asc" } }, { id: "asc" }],
     });
     if (steering.length === 0) return [];
@@ -228,12 +215,7 @@ async function claimSteeringOnce(
       return {
         id: item.id,
         messageId: item.messageId,
-        text: isQuotesOnlyMessage(item.message)
-          ? quotesOnlyTurnText([
-              item.message.replyQuoteComment,
-              ...storedExtraReplyQuotes(item.message).map((quote) => quote.comment),
-            ])
-          : blocksToAgentHistoryText(blocks),
+        text: blocksToAgentHistoryText(blocks),
         blocks,
         origin:
           item.originTrigger === "webhook"

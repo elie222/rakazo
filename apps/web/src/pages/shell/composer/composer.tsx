@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { AgentSkillCatalogEntry, ThreadMessage } from "@rakazo/contracts";
 import type { ComposerMention, ComposerMentionRange, SlashActionId } from "@rakazo/core";
 import {
@@ -60,16 +61,14 @@ import {
   PendingAttachmentChips,
   SlashPicker,
 } from "./composer-parts";
-import type { StackedQuote } from "./composer-quotes";
-import { composerQuoteCards, stackedQuotesKey } from "./composer-quotes";
+import type { QuoteActions } from "./composer-quotes";
+import { ComposerQuotes } from "./composer-quotes";
 import { recordMessageSent } from "./github-star-prompt";
 import { HoldToTalkStrip, useHoldToTalk } from "./hold-to-talk";
-import { QuoteStrips } from "./quote-cards";
+import type { ArmedQuote } from "./use-composer-actions";
 import { useComposerFileDrop } from "./use-composer-file-drop";
 import { useComposerLayout } from "./use-composer-layout";
 import { useComposerTriggers } from "./use-composer-triggers";
-import { useQueuedDictationSend } from "./use-queued-dictation-send";
-import { useReplyAnnouncement } from "./use-reply-announcement";
 
 export const LARGE_PASTE_THRESHOLD = 4_000;
 
@@ -102,14 +101,9 @@ const ComposerBody = memo(function Composer({
   phoneCallsEnabled,
   dictationTranscribe,
   replyTarget,
-  replyQuote,
-  replyQuoteComment,
-  replyQuoteId,
-  extraQuotes,
-  onRemoveQuote,
-  onSetQuoteComment,
+  replyQuotes,
+  quoteActions,
   replyTargetName,
-  quoteAuthorName,
   onClearReply,
   mentionTargets,
   agentSkills,
@@ -154,15 +148,9 @@ const ComposerBody = memo(function Composer({
   dictationTranscribe?: boolean;
   artifactTarget: ArtifactTarget;
   replyTarget?: ThreadMessage | null;
-  replyQuote?: string | null;
-  replyQuoteComment?: string | null;
-  replyQuoteId?: string | null;
-  extraQuotes?: ReadonlyArray<StackedQuote>;
-  onRemoveQuote?: (index: number) => void;
-  /** Sets a quote's comment by its place; an empty one clears it. */
-  onSetQuoteComment?: (index: number, comment: string) => void;
+  replyQuotes?: readonly ArmedQuote[];
+  quoteActions?: QuoteActions;
   replyTargetName?: string;
-  quoteAuthorName?: (message: ThreadMessage) => string | undefined;
   onClearReply?: () => void;
   mentionTargets?: ComposerMention[];
   agentSkills?: AgentSkillCatalogEntry[];
@@ -280,7 +268,8 @@ const ComposerBody = memo(function Composer({
       if (!appendDictation(text) || reviewFirst) return;
       const clientNonce = newClientId();
       retryNonce.current = clientNonce;
-      dictationSend.queue(editRevision.current);
+      queuedDictation.current = editRevision.current;
+      setDictationSendDue(editRevision.current);
     },
   });
 
@@ -332,24 +321,29 @@ const ComposerBody = memo(function Composer({
     markEdited();
   }, [openPageId]);
   const replyId = replyTarget?.id ?? null;
-  const quote = replyTarget ? (replyQuote ?? null) : null;
-  const quoteComment = replyTarget && quote ? (replyQuoteComment ?? null) : null;
-  const stackedQuotes = stackedQuotesKey(extraQuotes);
-  const previousReply = useRef({ id: replyId, quote, quoteComment, stackedQuotes });
+  const quote = replyTarget ? (replyQuotes ?? null) : null;
+  const previousReply = useRef({ id: replyId, quote });
   useEffect(() => {
-    const previous = previousReply.current;
-    if (
-      previous.id !== replyId ||
-      previous.quote !== quote ||
-      previous.quoteComment !== quoteComment ||
-      previous.stackedQuotes !== stackedQuotes
-    ) {
+    if (previousReply.current.id !== replyId || previousReply.current.quote !== quote) {
       markEdited();
-      previousReply.current = { id: replyId, quote, quoteComment, stackedQuotes };
+      previousReply.current = { id: replyId, quote };
     }
-  }, [replyId, quote, quoteComment, stackedQuotes, onDraftEdited]);
-  // After the reply effect above, so a reply armed in the same commit counts as an edit.
-  const dictationSend = useQueuedDictationSend({ sending, editRevision, send });
+  }, [replyId, quote, onDraftEdited]);
+  // The words must reach the committed draft before send() reads it, so the
+  // send waits one render for the state appendDictation just queued.
+  // The due send holds the edit revision the dictation left.
+  const [dictationSendDue, setDictationSendDue] = useState<number | null>(null);
+  // The same due revision for send(), which reads it after its own await.
+  const queuedDictation = useRef<number | null>(null);
+  // A dictation that finishes while an earlier send is in flight waits for it;
+  // any edit in the meantime cancels the automatic send. It runs after the
+  // reply effect above, so a reply armed in the same commit counts as an edit.
+  useEffect(() => {
+    if (dictationSendDue === null || sending) return;
+    setDictationSendDue(null);
+    queuedDictation.current = null;
+    if (editRevision.current === dictationSendDue) void send();
+  }, [dictationSendDue, sending]);
   const {
     textareaRef,
     onTextareaScroll,
@@ -412,6 +406,11 @@ const ComposerBody = memo(function Composer({
     () => subscribeComposerOffer(draftKey, (text) => appendOffered.current(text)),
     [draftKey],
   );
+  const [replyAnnouncement, setReplyAnnouncement] = useState("");
+  // What the live region currently holds — a send disarming the reply clears
+  // "reply" text, while an explicit cancel must keep "Reply cancelled".
+  const replyAnnouncementKind = useRef<"reply" | "cancelled" | null>(null);
+  const prevReplyTarget = useRef<ThreadMessage | null>(null);
   const [fieldset, setFieldset] = useState<HTMLFieldSetElement | null>(null);
   const { fileDragActive, fileDropOverlay } = useComposerFileDrop({
     docked,
@@ -419,9 +418,9 @@ const ComposerBody = memo(function Composer({
     disabled,
     onDropFiles: pickAttachments,
   });
-  const hasQuote = Boolean(replyTarget && replyQuote);
+  const quoted = Boolean(replyTarget && replyQuotes?.length);
   const canSend =
-    draft.trim().length > 0 || selectedSkill !== null || pendingAttachments.length > 0 || hasQuote;
+    draft.trim().length > 0 || selectedSkill !== null || pendingAttachments.length > 0 || quoted;
 
   function markEdited() {
     setLargePaste(null);
@@ -527,7 +526,9 @@ const ComposerBody = memo(function Composer({
     }
     // A dictation queued behind this send, and no other edit since, joins the failed
     // words instead of going out alone; the send's error stays.
-    if (dictationSend.takeQueuedAfter(revision)) {
+    if (queuedDictation.current === revision + 1 && editRevision.current === revision + 1) {
+      queuedDictation.current = null;
+      setDictationSendDue(null);
       retryNonce.current = null;
       const queued = compositionRef.current;
       const words = queued.text;
@@ -596,20 +597,53 @@ const ComposerBody = memo(function Composer({
   const showComposerPlaceholder = draft.length === 0 && selectedSkill === null;
 
   const replyName = replyTarget ? (replyTargetName ?? previewMessageText(replyTarget)) : "";
-  const quoteCards = composerQuoteCards(
-    replyTarget,
-    replyQuote,
-    replyQuoteComment,
-    extraQuotes,
-    replyQuoteId,
-    quoteAuthorName,
+  // A new object restarts the wait; null cancels it.
+  const [pendingAnnounce, setPendingAnnounce] = useState<object | null>(null);
+  useTimeout(
+    () => {
+      replyAnnouncementKind.current = "reply";
+      setReplyAnnouncement(t`Replying to ${replyName}`);
+    },
+    pendingAnnounce ? 50 : null,
+    pendingAnnounce,
   );
-  const { replyAnnouncement, cancelReply } = useReplyAnnouncement({
-    replyTarget,
-    replyName,
-    onClearReply,
-    fieldRef: textareaRef,
-  });
+
+  // Arming or retargeting a reply unmounts the control that started it, so
+  // focus would drop to <body>; announce on start and when the target changes.
+  // A same-id rerender (e.g. the display name resolving after arming) must not
+  // cancel the pending announcement.
+  useEffect(() => {
+    const prev = prevReplyTarget.current;
+    prevReplyTarget.current = replyTarget ?? null;
+    if (!replyTarget) {
+      // Cancel (or send) within the delay must not let a stale "Replying to"
+      // overwrite the cancel announcement — kill the pending timer.
+      setPendingAnnounce(null);
+      // A send disarms the reply without touching the region — drop the stale
+      // "Replying to" so it cannot linger or re-announce. An explicit cancel
+      // sets "Reply cancelled" in the same event, so only clear "reply" text.
+      if (replyAnnouncementKind.current === "reply") {
+        replyAnnouncementKind.current = null;
+        setReplyAnnouncement("");
+      }
+      return;
+    }
+    if (!prev || prev.id !== replyTarget.id) {
+      textareaRef.current?.focus();
+      // Clear-then-set so a switch between same-author targets re-announces —
+      // identical live-region text would otherwise be a no-op.
+      setReplyAnnouncement("");
+      replyAnnouncementKind.current = null;
+      setPendingAnnounce({});
+    }
+  }, [replyTarget, replyName, t]);
+  const cancelReply = () => {
+    replyAnnouncementKind.current = "cancelled";
+    setPendingAnnounce(null);
+    onClearReply?.();
+    setReplyAnnouncement(t`Reply cancelled`);
+    textareaRef.current?.focus();
+  };
 
   return (
     <fieldset
@@ -635,23 +669,15 @@ const ComposerBody = memo(function Composer({
         onRetryRun={onRetryRun}
         textareaRef={textareaRef}
       />
-      {replyTarget && !replyQuote ? (
+      {quoted && quoteActions ? (
+        <ComposerQuotes quotes={replyQuotes!} actions={quoteActions} onCancel={cancelReply} />
+      ) : replyTarget ? (
         <ComposerReplyPreview
           author={replyName}
           text={previewMessageText(replyTarget)}
           attachment={replyAttachment(replyTarget.blocks)}
           target={artifactTarget}
           onDismiss={cancelReply}
-        />
-      ) : null}
-      {quoteCards.length > 0 ? (
-        <QuoteStrips
-          cards={quoteCards}
-          onRemove={(index) => (quoteCards.length === 1 ? cancelReply() : onRemoveQuote?.(index))}
-          onSetComment={(index, comment) => onSetQuoteComment?.(index, comment)}
-          onCancel={cancelReply}
-          focusField={() => textareaRef.current?.focus()}
-          accent={sendColors}
         />
       ) : null}
       {attachmentNotice ? (
@@ -893,13 +919,9 @@ const ComposerBody = memo(function Composer({
               disabled={disabled}
               placeholder={
                 showComposerPlaceholder
-                  ? quoteCards.length > 0
-                    ? activeName
-                      ? t`Message ${activeName} (optional)…`
-                      : t`Message (optional)…`
-                    : activeName
-                      ? t`Message ${activeName}`
-                      : t`Message…`
+                  ? activeName
+                    ? t`Message ${activeName}`
+                    : t`Message…`
                   : undefined
               }
               aria-label={activeName ? t`Message ${activeName}` : t`Message`}

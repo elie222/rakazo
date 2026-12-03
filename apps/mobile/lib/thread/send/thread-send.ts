@@ -1,8 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
 import type { LoginFieldInput, MessageReaction } from "@rakazo/contracts";
 import {
-  cleanQuoteComment,
-  messageWithQuotesFits,
+  MAX_REPLY_QUOTES,
+  messageTextFits,
   THREAD_MESSAGE_TEXT_MAX_LENGTH,
 } from "@rakazo/contracts";
 import type { SlashActionId } from "@rakazo/core";
@@ -11,6 +11,7 @@ import {
   attachmentsForThread,
   newClientId,
   pageReply,
+  replyTextWithComments,
   resolveComposerSendPlan,
 } from "@rakazo/core";
 import { useNavigation, useRouter } from "expo-router";
@@ -39,6 +40,10 @@ import type { useThreadAttachments } from "./thread-attachments";
 import type { SendAttempt, useThreadFeedback } from "./thread-feedback";
 import { subscribeDelivered } from "./thread-feedback";
 import { prepareUnsentSends } from "./unsent-sends";
+
+/** A passage picked to quote in the next reply, with the comment written on it. */
+export type ArmedQuote = { message: MobileMessage; text: string; comment?: string };
+const NO_QUOTES: readonly ArmedQuote[] = [];
 
 /**
  * What the chat sends: composer messages with their reply and attachments, retries, ask
@@ -88,8 +93,7 @@ export function useThreadSend({
   const { setError } = feedback;
   const composerRef = useRef<ThreadComposerHandle>(null);
   const [replyTarget, setReplyTarget] = useState<MobileMessage | null>(null);
-  const [replyQuote, setReplyQuote] = useState<string | null>(null);
-  const [replyQuoteComment, setReplyQuoteComment] = useState<string | null>(null);
+  const [replyQuotes, setReplyQuotes] = useState<readonly ArmedQuote[]>(NO_QUOTES);
   const [quoteTarget, setQuoteTarget] = useState<MobileMessage | null>(null);
   const replyPage = useRef<{ id: string; title: string } | null>(null);
   const preparingSend = useRef(false);
@@ -97,8 +101,7 @@ export function useThreadSend({
   useEffect(() => {
     setPendingAttachments((current) => attachmentsForThread(current, threadKey));
     setReplyTarget(null);
-    setReplyQuote(null);
-    setReplyQuoteComment(null);
+    setReplyQuotes(NO_QUOTES);
     setQuoteTarget(null);
     replyPage.current = null;
     setAttachmentNotice(null);
@@ -113,10 +116,38 @@ export function useThreadSend({
     handle.addReply(reply.text);
     // The page is what it answers now, not a message picked before the page opened.
     setReplyTarget(null);
-    setReplyQuote(null);
-    setReplyQuoteComment(null);
+    setReplyQuotes(NO_QUOTES);
     replyPage.current = reply.page;
   }, [threadKey]);
+
+  /** Arms these quotes; the first one's message is the reply target. */
+  function armQuotes(quotes: readonly ArmedQuote[]) {
+    setReplyTarget(quotes[0]?.message ?? null);
+    setReplyQuotes(quotes.length ? quotes : NO_QUOTES);
+  }
+  /** A reply to a whole message quotes nothing, so it takes the place of any quotes. */
+  function replyToMessage(message: MobileMessage | null) {
+    setReplyTarget(message);
+    setReplyQuotes(NO_QUOTES);
+  }
+  function addQuote(message: MobileMessage, text: string) {
+    const quotes = replyTarget ? replyQuotes : NO_QUOTES;
+    if (quotes.some((quote) => quote.message.id === message.id && quote.text === text)) return;
+    if (quotes.length >= MAX_REPLY_QUOTES) return;
+    armQuotes([...quotes, { message, text }]);
+  }
+  function removeQuote(index: number) {
+    armQuotes(replyQuotes.filter((_, place) => place !== index));
+  }
+  function setQuoteComment(index: number, comment: string) {
+    armQuotes(
+      replyQuotes.map((quote, place) =>
+        place === index
+          ? { message: quote.message, text: quote.text, comment: comment || undefined }
+          : quote,
+      ),
+    );
+  }
   // An app card in this chat offers its text straight into the open composer.
   useEffect(
     () =>
@@ -157,18 +188,12 @@ export function useThreadSend({
     const submitted = composerRef.current?.snapshot();
     if (!submitted) return;
     const attachments = attachmentsForThread(pendingAttachments, originThreadKey);
-    const wordsPlan = resolveComposerSendPlan({
+    const plan = resolveComposerSendPlan({
       text: submitted.promptText,
       mentions: submitted.mentions,
-      hasAttachments: attachments.length > 0,
+      // Quotes are a message of their own.
+      hasAttachments: attachments.length > 0 || replyQuotes.length > 0,
     });
-    // A quote with no words is a message of its own; routines and a group chip keep their paths.
-    const cardsOnly =
-      !wordsPlan.shouldSend &&
-      !wordsPlan.shouldOpenGroup &&
-      !wordsPlan.shouldRunRoutines &&
-      Boolean(replyTarget && replyQuote);
-    const plan = cardsOnly ? { ...wordsPlan, shouldSend: true, isNoOp: false } : wordsPlan;
     if (plan.isNoOp) return;
     const typedSwitch =
       initialBotTarget && attachments.length === 0
@@ -201,38 +226,44 @@ export function useThreadSend({
     // As on the web: a page's reply goes to its card here, or names the page when none is loaded.
     const messages = history.snapRef.current?.messages ?? [];
     const fromPage =
-      plan.shouldSend && !reroutedToGroup && !cardsOnly
+      plan.shouldSend && !reroutedToGroup
         ? pageReply(plan.trimmed, messages, replyPage.current, replyTarget?.id)
         : { text: plan.trimmed };
-    // The quote and its comment use up the same room the text has, as the server counts them.
-    const quoted = !reroutedToGroup && !fromPage.replyToMessageId ? replyQuote : null;
-    const quoteComment = quoted ? cleanQuoteComment(replyQuoteComment) : undefined;
-    if (
-      plan.shouldSend &&
-      !messageWithQuotesFits({ text: fromPage.text, quotes: [quoted], comments: [quoteComment] })
-    ) {
+    if (plan.shouldSend && !messageTextFits(fromPage.text)) {
       const limit = new Intl.NumberFormat(dateLocaleForUi()).format(THREAD_MESSAGE_TEXT_MAX_LENGTH);
       Alert.alert(t`Failed to send message`, t`Messages can be up to ${limit} characters.`);
       return;
     }
     const pageCard = messages.find((message) => message.id === fromPage.replyToMessageId);
+    const sentQuotes = (pageCard || reroutedToGroup ? NO_QUOTES : replyQuotes).map(
+      ({ message, text, comment }) => ({
+        messageId: message.id,
+        text,
+        ...(comment?.trim() ? { comment: comment.trim() } : {}),
+      }),
+    );
+    const typedText = fromPage.text === plan.trimmed ? submitted.promptText : fromPage.text;
     let attempt: SendAttempt;
     try {
       attempt = feedback.sendAttempt({
         originThreadKey: originThreadKey!,
-        displayText: fromPage.text === plan.trimmed ? submitted.promptText : fromPage.text,
+        displayText: sentQuotes.length
+          ? replyTextWithComments(
+              sentQuotes.map((quote) => quote.comment),
+              typedText,
+            )
+          : typedText,
         replyPreview: pageCard
           ? previewMessageText(pageCard)
-          : (replyQuote ?? (replyTarget ? previewMessageText(replyTarget) : null)),
+          : (sentQuotes[0]?.text ?? (replyTarget ? previewMessageText(replyTarget) : null)),
         initialBotTarget,
         botTarget,
         groupTarget,
         reroutedToGroup,
         plan: { ...plan, trimmed: fromPage.text },
         attachments,
-        replyTargetId: pageCard?.id ?? replyTarget?.id,
-        replyQuote: pageCard ? null : replyQuote,
-        replyQuoteComment: quoteComment,
+        replyTargetId: pageCard?.id ?? (sentQuotes.length ? undefined : replyTarget?.id),
+        ...(sentQuotes.length ? { replyQuotes: sentQuotes } : {}),
         fromPage: pageCard ? true : undefined,
       });
     } catch (error) {
@@ -244,8 +275,7 @@ export function useThreadSend({
       current.filter((attachment) => !submitted.attachmentIds.includes(attachment.id)),
     );
     setReplyTarget(null);
-    setReplyQuote(null);
-    setReplyQuoteComment(null);
+    setReplyQuotes(NO_QUOTES);
     replyPage.current = null;
     setAttachmentNotice(null);
     followOwnSend();
@@ -371,11 +401,11 @@ export function useThreadSend({
   return {
     composerRef,
     replyTarget,
-    setReplyTarget,
-    replyQuote,
-    setReplyQuote,
-    replyQuoteComment,
-    setReplyQuoteComment,
+    replyToMessage,
+    replyQuotes: replyTarget ? replyQuotes : NO_QUOTES,
+    addQuote,
+    removeQuote,
+    setQuoteComment,
     quoteTarget,
     setQuoteTarget,
     receivePageReply,

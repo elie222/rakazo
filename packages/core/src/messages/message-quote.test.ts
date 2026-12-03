@@ -2,17 +2,11 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { REPLY_QUOTE_MAX_LENGTH } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
-  messageQuoteMatcher,
+  deriveMessageQuote,
   messageReplyExcerpt,
   messageReplyPreview,
   visibleTextFromMarkdown,
 } from "./message-quote.js";
-
-const deriveQuote = (
-  blocks: Parameters<typeof messageQuoteMatcher>[0],
-  hint: string,
-  format: Parameters<typeof messageQuoteMatcher>[1],
-) => messageQuoteMatcher(blocks, format)(hint);
 
 const textBlock = (text: string): MessageBlock[] => [{ kind: "text", text }];
 
@@ -30,7 +24,7 @@ describe("visibleTextFromMarkdown", () => {
   });
 });
 
-describe("messageQuoteMatcher", () => {
+describe("deriveMessageQuote", () => {
   it.each([
     ["formatted text", "we saw **42%** growth", "42% growth", "42% growth"],
     [
@@ -76,7 +70,7 @@ describe("messageQuoteMatcher", () => {
     ],
     ["entities", "Copyright &copy; and &#x1F600;", "Copyright © and 😀", "Copyright © and 😀"],
   ])("derives quotes from rendered %s", (_name, markdown, hint, expected) => {
-    expect(deriveQuote(textBlock(markdown), hint, "markdown")).toBe(expected);
+    expect(deriveMessageQuote(textBlock(markdown), hint, "markdown")).toBe(expected);
   });
 
   it.each([
@@ -88,12 +82,12 @@ describe("messageQuoteMatcher", () => {
     ["Read [docs](https://example.test/private)", "https://example.test/private"],
     ["Alice", "alice"],
   ])("rejects text that is not visibly present in %s", (markdown, hint) => {
-    expect(deriveQuote(textBlock(markdown), hint, "markdown")).toBeUndefined();
+    expect(deriveMessageQuote(textBlock(markdown), hint, "markdown")).toBeUndefined();
   });
 
   it("persists the canonical server slice rather than client whitespace", () => {
     expect(
-      deriveQuote(
+      deriveMessageQuote(
         textBlock("1. Review the diff\n2. Run the tests"),
         "Review the diff Run the tests",
         "markdown",
@@ -103,7 +97,7 @@ describe("messageQuoteMatcher", () => {
 
   it("keeps markup literal for plain-text message roles", () => {
     expect(
-      deriveQuote(
+      deriveMessageQuote(
         textBlock("Use **literal emphasis** and `literal code`"),
         "**literal emphasis** and `literal code`",
         "plain-text",
@@ -113,7 +107,7 @@ describe("messageQuoteMatcher", () => {
 
   it("does not derive quotes from structured message blocks", () => {
     const blocks: MessageBlock[] = [{ kind: "card", lines: [{ k: "Secret", v: "value" }] }];
-    expect(deriveQuote(blocks, "Secret value", "markdown")).toBeUndefined();
+    expect(deriveMessageQuote(blocks, "Secret value", "markdown")).toBeUndefined();
   });
 
   it("does not join text across separate rendered regions", () => {
@@ -122,12 +116,12 @@ describe("messageQuoteMatcher", () => {
       { kind: "card", lines: [{ k: "Status", v: "between" }] },
       { kind: "text", text: "beta" },
     ];
-    expect(deriveQuote(blocks, "alpha beta", "markdown")).toBeUndefined();
+    expect(deriveMessageQuote(blocks, "alpha beta", "markdown")).toBeUndefined();
   });
 
   it("declines oversized parent text before parsing it", () => {
     expect(
-      deriveQuote(textBlock(`needle${"x".repeat(100_000)}`), "needle", "markdown"),
+      deriveMessageQuote(textBlock(`needle${"x".repeat(100_000)}`), "needle", "markdown"),
     ).toBeUndefined();
   });
 
@@ -135,8 +129,8 @@ describe("messageQuoteMatcher", () => {
     // ChatMarkdown salvages <br> and <img alt> text inside cells; a selection of
     // that rendered text must still match the canonical excerpt.
     const blocks = textBlock("| A | B |\n| --- | --- |\n| one<br>two | <img src=x alt='chart'> |");
-    expect(deriveQuote(blocks, "one two", "markdown")).toBe("one two");
-    expect(deriveQuote(blocks, "chart", "markdown")).toBe("chart");
+    expect(deriveMessageQuote(blocks, "one two", "markdown")).toBe("one two");
+    expect(deriveMessageQuote(blocks, "chart", "markdown")).toBe("chart");
   });
 
   it.each([
@@ -145,8 +139,8 @@ describe("messageQuoteMatcher", () => {
     '<img alt="Chart" title="alt=Decorative">',
   ])("derives table quotes from the real image description: %s", (html) => {
     const blocks = textBlock(`| Description |\n| --- |\n| ${html} |`);
-    expect(deriveQuote(blocks, "Chart", "markdown")).toBe("Chart");
-    expect(deriveQuote(blocks, "Decorative", "markdown")).toBeUndefined();
+    expect(deriveMessageQuote(blocks, "Chart", "markdown")).toBe("Chart");
+    expect(deriveMessageQuote(blocks, "Decorative", "markdown")).toBeUndefined();
   });
 
   describe("bare links", () => {
@@ -162,7 +156,7 @@ describe("messageQuoteMatcher", () => {
         "docs.example.com/guide/setup and also example.org",
       ],
     ])("matches the label the apps draw for %s", (_name, hint, expected) => {
-      expect(deriveQuote(blocks, hint, "markdown")).toBe(expected);
+      expect(deriveMessageQuote(blocks, hint, "markdown")).toBe(expected);
     });
 
     it("matches a long address by its trimmed label", () => {
@@ -170,19 +164,21 @@ describe("messageQuoteMatcher", () => {
         "See https://github.com/example-org/example-repository/pull/12345/files now.",
       );
       expect(
-        deriveQuote(long, "See github.com/example-org/example-reposito… now.", "markdown"),
+        deriveMessageQuote(long, "See github.com/example-org/example-reposito… now.", "markdown"),
       ).toBe("See github.com/example-org/example-reposito… now.");
     });
 
     it("still matches a hint that holds the raw address", () => {
-      expect(deriveQuote(blocks, "at https://docs.example.com/guide/setup and", "markdown")).toBe(
-        "at https://docs.example.com/guide/setup and",
-      );
+      expect(
+        deriveMessageQuote(blocks, "at https://docs.example.com/guide/setup and", "markdown"),
+      ).toBe("at https://docs.example.com/guide/setup and");
     });
 
     it("leaves an author's own link words alone", () => {
       const named = textBlock("Read [the guide](https://docs.example.com/guide) first.");
-      expect(deriveQuote(named, "Read the guide first.", "markdown")).toBe("Read the guide first.");
+      expect(deriveMessageQuote(named, "Read the guide first.", "markdown")).toBe(
+        "Read the guide first.",
+      );
     });
   });
 
@@ -191,14 +187,14 @@ describe("messageQuoteMatcher", () => {
     // slice keeps the blank lines and cleans to more than the cap.
     const parent = Array.from({ length: 1200 }, () => "a").join("\n\n\n");
     const hint = Array.from({ length: 1200 }, () => "a").join(" ");
-    const quote = deriveQuote(textBlock(parent), hint, "markdown");
+    const quote = deriveMessageQuote(textBlock(parent), hint, "markdown");
     expect(quote).toBeDefined();
     expect(quote?.length).toBe(REPLY_QUOTE_MAX_LENGTH);
   });
 
   it("does not split a surrogate pair when the hint hits the cap", () => {
     const parent = "a".repeat(REPLY_QUOTE_MAX_LENGTH - 1);
-    const quote = deriveQuote(textBlock(parent), `${parent}😀`, "markdown");
+    const quote = deriveMessageQuote(textBlock(parent), `${parent}😀`, "markdown");
     expect(quote).toBe(parent);
   });
 });
@@ -370,27 +366,6 @@ it("keeps a filename in file-only previews for older clients", () => {
   };
   expect(messageReplyPreview([file], "user").text).toBe("notes.txt");
   expect(messageReplyPreview([file, ...textBlock("Caption")], "user").text).toBe("Caption");
-});
-
-it("previews a message made only of quotes by its first quote", () => {
-  expect(
-    messageReplyPreview([], "user", undefined, undefined, "the quoted passage\nand a second line"),
-  ).toEqual({ role: "user", text: "the quoted passage" });
-  expect(messageReplyPreview([], "user").text).toBe("");
-  // A photo sent as a whole-message reply keeps its own preview, not the words it replied to.
-  expect(
-    messageReplyPreview(
-      [{ kind: "image", artifactId: "image", mimeType: "image/png", name: "photo.png" }],
-      "user",
-      undefined,
-      undefined,
-      "parent words",
-    ).text,
-  ).toBe("");
-  // Whatever text the message has wins over its quote.
-  expect(messageReplyPreview(textBlock("Hello"), "user", undefined, undefined, "quoted").text).toBe(
-    "Hello",
-  );
 });
 
 describe("a retired import checklist", () => {

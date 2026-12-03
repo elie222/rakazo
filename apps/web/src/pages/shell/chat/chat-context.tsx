@@ -1,21 +1,18 @@
 import { useLingui } from "@lingui/react/macro";
-import type { ExtraReplyQuote, ReplyPreview, ThreadMessage } from "@rakazo/contracts";
+import type { ReplyPreview, ReplyQuote, ThreadMessage } from "@rakazo/contracts";
 import {
   formatTimeSeparator,
   isPageOriginReply,
   isPeerReceiptBlocks,
-  isQuotesOnlyMessage,
   replyLabel,
   replyLineLabel,
-  replyLineText,
 } from "@rakazo/core";
+import { cn } from "@rakazo/ui-web";
 import { X } from "lucide-react";
-import type { ReactNode } from "react";
 import { useEffect, useRef } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { useArtifactImage } from "../../../lib/pages/use-artifact-image";
 import { useNearViewport } from "../../../lib/use-near-viewport";
-import { quoteExcerpt } from "./chat-shared";
 
 function ReplyThumbnail({
   attachment,
@@ -82,14 +79,12 @@ export function UnreadDivider({ afterSeparator = false }: { afterSeparator?: boo
 export function ComposerReplyPreview({
   author,
   text,
-  quote,
   attachment,
   target,
   onDismiss,
 }: {
   author: string;
   text: string;
-  quote?: string | null;
   attachment?: ReplyPreview["attachment"];
   target?: ArtifactTarget;
   onDismiss: () => void;
@@ -121,7 +116,7 @@ export function ComposerReplyPreview({
       ) : null}
       <span className="min-w-0 flex-1 truncate text-muted-foreground" dir="auto">
         <span className="font-medium">{author}</span>:{" "}
-        {replyLabel(quote, text, attachment, { photo: t`Photo`, attachment: t`Attachment` })}
+        {replyLabel(null, text, attachment, { photo: t`Photo`, attachment: t`Attachment` })}
       </span>
       <button
         type="button"
@@ -135,168 +130,108 @@ export function ComposerReplyPreview({
   );
 }
 
-/** Whether a message shows the quotes or the message it replies to. */
-export function hasReplyLine(message: ThreadMessage): boolean {
-  // Peer receipts use internal reply links for routing; their bodies belong in the peer view.
-  if (isPeerReceiptBlocks(message.blocks) || isPageOriginReply(message)) return false;
-  return Boolean(
-    message.replyToMessageId || message.replyQuote != null || message.extraReplyQuotes?.length,
-  );
-}
-
-function QuoteWell({
-  testId,
-  textTestId,
-  words,
-  author,
-  comment,
-  thumbnail,
-  jumpLabel,
-  onJump,
-}: {
-  testId: string;
-  textTestId: string;
-  words: string;
-  author?: string;
-  comment?: string | null;
-  thumbnail?: ReactNode;
-  jumpLabel: string;
-  onJump?: () => void;
-}) {
-  const line = (
-    <>
-      {thumbnail}
-      <span
-        className="min-w-0 flex-1 truncate text-body-sm text-muted-foreground group-data-[surface=accent]/wells:text-chat-user-foreground/80"
-        dir="auto"
-      >
-        {author ? `${author}: ` : null}
-        <span data-testid={textTestId}>{words}</span>
-      </span>
-    </>
-  );
-  return (
-    <li className="min-w-0 rounded-xl bg-foreground/5 px-3 py-2.5 group-data-[surface=accent]/wells:bg-chat-user-foreground/15">
-      {onJump ? (
-        <button
-          type="button"
-          data-testid={testId}
-          aria-label={jumpLabel}
-          onClick={onJump}
-          className="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md text-start outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          {line}
-        </button>
-      ) : (
-        <div data-testid={testId} className="flex min-w-0 items-center gap-2">
-          {line}
-        </div>
-      )}
-      {comment ? (
-        <p
-          data-testid="reply-quote-comment"
-          className="m-0 mt-1.5 line-clamp-3 break-words border-chat-user border-s-2 ps-2.5 text-body group-data-[surface=accent]/wells:border-chat-user-foreground"
-          dir="auto"
-        >
-          {comment}
-        </p>
-      ) : null}
-    </li>
-  );
-}
-
-/** A sent reply's quotes, stacked as wells inside its bubble. */
 export function ReplyLine({
   message,
   fallbackText,
   target,
   author,
-  authorOf,
-  surface,
   onJump,
 }: {
   message: ThreadMessage;
   fallbackText?: string;
   target?: ArtifactTarget;
-  /** Who wrote the first quoted message, and each further one. */
-  author?: string;
-  authorOf?: (quote: ExtraReplyQuote, index: number) => string | undefined;
-  surface?: "accent";
-  onJump?: (id: string, quote?: string) => void;
+  author: string;
+  onJump?: (id: string) => void;
 }) {
   const { t } = useLingui();
-  if (!hasReplyLine(message)) return null;
-  const extraQuotes = message.extraReplyQuotes ?? [];
+  // Peer receipts use internal reply links for routing; their bodies belong in the peer view.
+  if (isPeerReceiptBlocks(message.blocks) || isPageOriginReply(message)) return null;
+  if (!message.replyToMessageId && message.replyQuote == null) return null;
+  // Picked quotes show inside the bubble.
+  if (message.replyQuotes?.length) return null;
   const unavailable = message.replyPreview === null || !message.replyToMessageId;
+  if (unavailable)
+    return (
+      <div
+        data-testid="reply-parent-preview"
+        className={cn(
+          "mb-1 truncate text-label text-muted-foreground",
+          message.role === "user" && "text-end",
+        )}
+      >{t`Original message unavailable`}</div>
+    );
   const attachment = message.replyPreview?.attachment;
   const text = replyLineLabel(message, fallbackText, {
     photo: t`Photo`,
     attachment: t`Attachment`,
   });
-  // The accessible name keeps a shorter excerpt than the well, which clips the rest itself.
-  const excerpt = quoteExcerpt(text).slice(0, 120);
-  // A saved preview alone can also be a whole-message reply; quote metadata identifies a picked passage.
-  const quoted =
-    Boolean(message.replyQuote?.trim()) &&
-    (isQuotesOnlyMessage(message) ||
-      Boolean(message.replyQuoteComment) ||
-      extraQuotes.length > 0 ||
-      message.replyQuote !== message.replyPreview?.text);
-  const replyTo = message.replyToMessageId;
+  const excerpt = text.replace(/\s+/gu, " ").slice(0, 120);
+  // The wrapper aligns in the frame's direction; the quote keeps its own text direction.
   return (
-    <ul
-      aria-label={t`Quotes`}
-      data-testid="reply-quote-wells"
-      data-surface={surface}
-      className="group/wells m-0 flex w-full min-w-0 list-none flex-col gap-2 p-0"
-    >
-      {unavailable ? (
-        <QuoteWell
-          testId="reply-parent-preview"
-          textTestId="quote-card-text"
-          words={t`Original message unavailable`}
-          comment={message.replyQuoteComment}
-          jumpLabel=""
-        />
-      ) : (
-        <QuoteWell
-          testId="reply-parent-preview"
-          textTestId={quoted ? "quote-jump" : "quote-card-text"}
-          words={quoteExcerpt(text)}
-          author={author}
-          comment={message.replyQuoteComment}
-          thumbnail={
-            attachment?.kind === "image" && target ? (
-              <ReplyThumbnail attachment={attachment} target={target} lazy />
-            ) : null
-          }
-          jumpLabel={
-            quoted
-              ? t`Jump to original message: ${excerpt}`
-              : t`Jump to replied message: ${excerpt}`
-          }
-          onJump={() => {
-            if (!replyTo) return;
-            if (quoted) onJump?.(replyTo, message.replyQuote);
-            else onJump?.(replyTo);
-          }}
-        />
-      )}
-      {extraQuotes.map((quote, index) => {
-        const label = replyLineText(quote.text, undefined, "");
-        const excerpt = quoteExcerpt(label).slice(0, 120);
+    <div className={cn("flex", message.role === "user" && "justify-end")}>
+      <button
+        type="button"
+        data-testid="reply-parent-preview"
+        aria-label={t`Jump to replied message: ${excerpt}`}
+        onClick={() => {
+          if (message.replyToMessageId) onJump?.(message.replyToMessageId);
+        }}
+        className="mb-1 flex min-w-0 max-w-full items-center gap-1 text-start text-label text-muted-foreground hover:text-foreground"
+        dir="auto"
+      >
+        <span aria-hidden="true">↩ </span>
+        {attachment?.kind === "image" && target ? (
+          <ReplyThumbnail attachment={attachment} target={target} lazy />
+        ) : null}
+        <span className="min-w-0 truncate">
+          {author}: {text}
+        </span>
+      </button>
+    </div>
+  );
+}
+
+/** A reply's picked quotes, each with its comment, inside the reply's bubble. */
+export function QuoteWells({
+  quotes,
+  own,
+  onJump,
+}: {
+  quotes: readonly ReplyQuote[];
+  /** In your own bubble, which wears the chat's colour. */
+  own: boolean;
+  onJump?: (id: string) => void;
+}) {
+  const { t } = useLingui();
+  return (
+    <ul aria-label={t`Quotes`} className="m-0 mb-2 flex list-none flex-col gap-1.5 p-0 last:mb-0">
+      {quotes.map((quote, index) => {
+        const excerpt = quote.quote.replace(/\s+/gu, " ");
         return (
-          <QuoteWell
-            // The same text can be quoted twice from different messages, so the place keeps keys apart.
+          <li
+            // The same words can be quoted twice from different messages.
             key={`${quote.messageId}:${index}`}
-            testId="reply-extra-preview"
-            textTestId="quote-jump"
-            words={quoteExcerpt(label)}
-            author={authorOf?.(quote, index)}
-            comment={quote.comment}
-            jumpLabel={t`Jump to original message: ${excerpt}`}
-            onJump={() => onJump?.(quote.messageId, quote.text)}
-          />
+            className={cn(
+              "rounded-xl px-3 py-2",
+              own ? "bg-chat-user-foreground/15" : "bg-foreground/5",
+            )}
+          >
+            <button
+              type="button"
+              data-testid="reply-quote"
+              aria-label={t`Jump to quoted message: ${excerpt.slice(0, 120)}`}
+              onClick={() => onJump?.(quote.messageId)}
+              className="block w-full truncate text-start text-body-sm opacity-80 hover:underline"
+              dir="auto"
+            >
+              {excerpt}
+            </button>
+            {quote.comment ? (
+              <p className="m-0 mt-1 whitespace-pre-wrap wrap-anywhere" dir="auto">
+                {quote.comment}
+              </p>
+            ) : null}
+          </li>
         );
       })}
     </ul>

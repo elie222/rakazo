@@ -1,10 +1,27 @@
 import type { AccountExportManifest, AccountExportRecord } from "@rakazo/contracts";
-import { PageIconColorSchema } from "@rakazo/contracts";
+import { PageIconColorSchema, ReplyQuotesSchema } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "../database/client.js";
+import {
+  JsonColumnMismatchError,
+  readJsonColumn,
+  reportJsonColumnOnce,
+} from "../database/json-column.js";
 import { runAsTenant } from "../database/row-security.js";
-import { storedExtraReplyQuotes } from "../threads/messages.js";
 
 const PAGE = 200;
+
+/** An unreadable value is reported and left out of the archive rather than guessed. */
+function exportedReplyQuotes(id: string, stored: Prisma.JsonValue) {
+  if (stored === null) return {};
+  try {
+    const row = { table: "messages", column: "replyQuotes", id };
+    return { replyQuotes: readJsonColumn(ReplyQuotesSchema, stored, row, "reject") };
+  } catch (error) {
+    if (!(error instanceof JsonColumnMismatchError)) throw error;
+    reportJsonColumnOnce("A reply's quotes cannot be read; the archive leaves them out", error.row);
+    return {};
+  }
+}
 
 type Tenant = { spaceId: string; userId: string };
 
@@ -113,7 +130,6 @@ type Written = { artifacts: Array<{ id: string; storageKey: string }>; botIds: s
 type Json = Extract<AccountExportRecord, { type: "message" }>["blocks"];
 // Prisma's and zod's JSON types describe the same values but don't line up in TypeScript.
 const json = (value: Prisma.JsonValue) => value as Json;
-
 const iso = (date: Date) => date.toISOString();
 const isoOrNull = (date: Date | null) => date?.toISOString() ?? null;
 
@@ -273,27 +289,20 @@ async function* spaceRecords(
             botId: true,
             replyToMessageId: true,
             replyQuote: true,
-            replyQuoteComment: true,
-            extraReplyQuotes: true,
+            replyQuotes: true,
             createdAt: true,
           },
         });
-        for (const message of messages) {
-          // An unreadable value is left out rather than guessed.
-          const extraReplyQuotes = storedExtraReplyQuotes(message).map(({ botId, ...quote }) => {
-            const own = ownBot(botId ?? null);
-            return own ? { ...quote, botId: own } : quote;
-          });
+        for (const { replyQuotes, ...message } of messages)
           yield {
             type: "message",
             ...message,
+            ...exportedReplyQuotes(message.id, replyQuotes),
             blocks: json(message.blocks),
             threadId: thread.id,
             botId: ownBot(message.botId),
-            extraReplyQuotes: extraReplyQuotes.length ? extraReplyQuotes : null,
             createdAt: iso(message.createdAt),
           };
-        }
         if (messages.length < PAGE) break;
         seq = messages.at(-1)!.seq;
       }

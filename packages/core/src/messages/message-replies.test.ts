@@ -1,8 +1,9 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { ReplyPreviewSchema } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { messageQuoteMatcher, messageReplyPreview } from "./message-quote.js";
+import { deriveMessageQuote, messageReplyPreview } from "./message-quote.js";
 import {
+  blocksWithoutQuoteComments,
   channelMessageSender,
   isPageOriginReply,
   memberMessageAlerts,
@@ -16,13 +17,8 @@ import {
   replyLineLabel,
   replyLineText,
   replyMetadata,
+  replyTextWithComments,
 } from "./message-replies.js";
-
-const deriveQuote = (
-  blocks: Parameters<typeof messageQuoteMatcher>[0],
-  hint: string,
-  format: Parameters<typeof messageQuoteMatcher>[1],
-) => messageQuoteMatcher(blocks, format)(hint);
 
 describe("shared reply presentation", () => {
   it("keeps selected quotes on one line and uses preview before local fallback", () => {
@@ -38,17 +34,6 @@ describe("shared reply presentation", () => {
       replyPreview: { role: "bot" as const, text: "Earlier" },
     };
     expect(replyMetadata({}, previous)).toEqual(previous);
-    const extra = [{ messageId: "other", role: "bot" as const, text: "Span", comment: "Why" }];
-    expect(replyMetadata({ replyQuoteComment: "Hm", extraReplyQuotes: extra }, previous)).toEqual({
-      ...previous,
-      replyQuoteComment: "Hm",
-      extraReplyQuotes: extra,
-    });
-    // A later update that leaves the quotes out, or sends malformed ones, keeps what is known.
-    const known = { ...previous, replyQuoteComment: "Hm", extraReplyQuotes: extra };
-    expect(replyMetadata({ replyQuoteComment: 4 }, known)).toEqual(known);
-    expect(replyMetadata({}, known)).toEqual(known);
-    expect(replyMetadata({ extraReplyQuotes: [{ messageId: 3 }] }, known)).toEqual(known);
     expect(replyMetadata({ replyPreview: { text: 12 } }, previous)).toEqual(previous);
     expect(replyMetadata({ replyPreview: null }, previous)).toEqual({
       ...previous,
@@ -198,21 +183,6 @@ describe("message authors", () => {
     expect(memberMessageAlerts(reply("Yes, Saturday"))).toBe(true);
   });
 
-  it("alerts for a reply made only of quotes, but not for a blank quote", () => {
-    const quoted = { blocks: [], replyToMessageId: "message-1", replyQuote: "A passage" };
-    expect(memberMessageAlerts(quoted)).toBe(true);
-    expect(memberMessageAlerts({ ...quoted, callId: "call-1" })).toBe(false);
-    expect(memberMessageAlerts({ ...quoted, replyQuote: "  " })).toBe(false);
-    expect(memberMessageAlerts({ blocks: [] })).toBe(false);
-    // A photo sent as a whole-message reply stores the parent's words, which are not its own.
-    expect(
-      memberMessageAlerts({
-        ...quoted,
-        blocks: [{ kind: "image", artifactId: "image", mimeType: "image/png", name: "photo.png" }],
-      }),
-    ).toBe(false);
-  });
-
   it("reads a live event's author and keeps the known one across updates", () => {
     expect(payloadAuthor({ author: ana })).toEqual({ author: ana });
     expect(payloadAuthor({}, { author: ana })).toEqual({ author: ana });
@@ -301,7 +271,7 @@ describe("previewMessageText", () => {
       { kind: "text", text: 'Run routine "Triage":\nTriage this.' },
     ];
     expect(messageReplyPreview(blocks, "user")).toEqual({ role: "user", text: "" });
-    expect(deriveQuote(blocks, "Triage this.", "plain-text")).toBeUndefined();
+    expect(deriveMessageQuote(blocks, "Triage this.", "plain-text")).toBeUndefined();
   });
 
   const labels = { photo: "Photo", attachment: "Attachment", message: "Message" };
@@ -468,5 +438,30 @@ describe("page card replies", () => {
     const text = messageReplyPreview([{ kind: "text", text: "hi" }], "bot");
     expect(text.page).toBeUndefined();
     expect(isPageOriginReply({ replyPreview: text })).toBe(false);
+  });
+});
+
+describe("blocksWithoutQuoteComments", () => {
+  const quotes = [
+    { messageId: "m-1", quote: "one", comment: "Why?" },
+    { messageId: "m-2", quote: "two" },
+    { messageId: "m-3", quote: "three", comment: "Agreed." },
+  ];
+  const text = (value: string) => [{ kind: "text" as const, text: value }];
+
+  it("leaves a reply's own words once its quotes' comments are taken out", () => {
+    expect(
+      blocksWithoutQuoteComments(
+        text(replyTextWithComments(["Why?", undefined, "Agreed."], "Thanks")),
+        quotes,
+      ),
+    ).toEqual(text("Thanks"));
+    expect(blocksWithoutQuoteComments(text("Why?\n\nAgreed."), quotes)).toEqual([]);
+  });
+
+  it("keeps text that does not start with the comments", () => {
+    expect(blocksWithoutQuoteComments(text("Agreed.\n\nWhy?"), quotes)).toEqual(
+      text("Agreed.\n\nWhy?"),
+    );
   });
 });

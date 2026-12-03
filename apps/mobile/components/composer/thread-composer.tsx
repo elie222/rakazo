@@ -48,7 +48,7 @@ import { readComposerDraft, writeComposerDraft } from "../../lib/composer/compos
 import { useComposerHardwareEnterPreference } from "../../lib/composer/composer-enter-to-send-preference";
 import type { ComposerModel } from "../../lib/composer/composer-model";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
-import type { ComposerSnapshot } from "../../lib/thread/send/thread-feedback";
+import type { ComposerSnapshot, ReplyQuoteInput } from "../../lib/thread/send/thread-feedback";
 import { GlassSurface } from "../native/glass-surface";
 import { NativeSymbol } from "../native/native-symbol";
 import { ComposerKeyboard } from "./composer-keyboard";
@@ -91,8 +91,7 @@ type ThreadComposerProps = {
   composerMentionTargets: ReturnType<typeof buildComposerMentionOptions>;
   composerPrompt: string;
   replyTargetId?: string;
-  replyQuote: string | null;
-  replyQuoteComment?: string | null;
+  replyQuotes: ReplyQuoteInput[];
   attachmentIds: string[];
   botId?: string;
   onCall: boolean;
@@ -117,8 +116,7 @@ export function ThreadComposer({
   composerMentionTargets,
   composerPrompt,
   replyTargetId,
-  replyQuote,
-  replyQuoteComment,
+  replyQuotes,
   attachmentIds,
   botId,
   onCall,
@@ -248,8 +246,7 @@ export function ThreadComposer({
       mentions: composerMentionsForPrompt(draft, selectedSkill, mentionBindings),
       skill: selectedSkill,
       replyTargetId,
-      replyQuote,
-      replyQuoteComment,
+      replyQuotes,
       attachmentIds,
     }),
     reset: () => {
@@ -468,12 +465,11 @@ export function ThreadComposer({
   // Lines the controls up with a single line of text; under the text they center on each other.
   const pillInset = stacked ? 0 : (lineHeight - composerPillStyle.height) / 2;
 
-  // A quote is a message by itself, so it can be sent with nothing typed.
   const canSend =
     Boolean(draft.trim()) ||
     selectedSkill !== null ||
     attachmentIds.length > 0 ||
-    Boolean(replyTargetId && replyQuote);
+    replyQuotes.length > 0;
   useEffect(() => {
     if (!sendAfterDictation || recording) return;
     setSendAfterDictation(false);

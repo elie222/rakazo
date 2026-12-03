@@ -94,10 +94,7 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
             ).values(),
           ],
           threadId: conversation.thread.id,
-          preview: previewFromBlocks(
-            conversation.thread.messages[0]?.blocks,
-            conversation.thread.messages[0]?.replyQuote,
-          ),
+          preview: previewFromBlocks(conversation.thread.messages[0]?.blocks),
           unread: unreadFor(conversation.thread),
           updatedAt: conversation.updatedAt.toISOString(),
         };
