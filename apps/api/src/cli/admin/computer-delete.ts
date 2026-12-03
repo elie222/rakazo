@@ -37,7 +37,9 @@ export const computerDeleteCommand: AdminCommand = {
           json: { computerId, deleted: false },
         };
       if (!(await deleteComputer(context, computer)))
-        throw new AdminCommandError("A bot moved onto this computer; nothing was deleted");
+        throw new AdminCommandError(
+          "The computer changed during deletion; its sandbox and files may already be gone, so check it before retrying",
+        );
       return { text: "Computer deleted.", json: { computerId, deleted: true } };
     };
   },

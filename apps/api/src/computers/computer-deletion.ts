@@ -14,7 +14,8 @@ export const DELETABLE_COMPUTER_SELECT = {
 
 /**
  * Destroys a computer no bot uses: its sandbox at the provider, then its saved home, then its row.
- * Its usage records stay. Returns false, changing nothing, while a bot is still on it.
+ * Its usage records stay. Returns whether its row was deleted: false, changing nothing, while a bot
+ * is still on it, and false when the row changed during the teardown.
  */
 export async function deleteUnusedComputer(
   deps: { prisma: PrismaClient; sandbox: SandboxProvider; home: AgentHomeStore; dataDir: string },
@@ -30,17 +31,16 @@ export async function deleteUnusedComputer(
   lease?: Pick<HeldLease, "key" | "fence">,
 ): Promise<boolean> {
   if (computer.bots.length) return false;
-  if (computer.providerRef) {
-    await deps.sandbox.destroy(toComputerRef(computer), context);
-    await recordComputerRunEnd(deps.prisma, computer, "deleted");
-  }
+  if (computer.providerRef) await deps.sandbox.destroy(toComputerRef(computer), context);
+  // An interrupted stop can leave a run open on a computer that no longer has a sandbox.
+  await recordComputerRunEnd(deps.prisma, computer, "deleted");
   await removeAgentHome(deps.home, computer.homeKey, deps.dataDir);
   // The row holds the stored home's key, so the stored copy is unreadable from here on.
-  await deps.prisma.$transaction(async (tx) => {
+  const deleted = await deps.prisma.$transaction(async (tx) => {
     if (lease) await assertLeaseHeld(tx, lease);
-    await tx.computer.deleteMany({
+    return tx.computer.deleteMany({
       where: { id: computer.id, providerRef: computer.providerRef, bots: { none: {} } },
     });
   });
-  return true;
+  return deleted.count === 1;
 }
