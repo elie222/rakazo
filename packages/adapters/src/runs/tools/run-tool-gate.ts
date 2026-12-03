@@ -644,7 +644,8 @@ export async function gateToolCall(
     reviewReason,
     summary: request.fleetSummary,
     batch: connectorTool?.batch,
-    onceOnly: asksEveryTime || explicitApproval,
+    // A standing rule from this card would allow attachments without changing screen permissions.
+    onceOnly: asksEveryTime || explicitApproval || attachesScreenshot,
     outgoingDraft: connectorTool?.outgoingDraft,
     allowOutgoingDraft:
       Boolean(connectorTool?.outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&

@@ -6129,6 +6129,19 @@ it("refuses to attach a screenshot when a Space rule blocks observing the screen
   expect(f.results).toEqual([{ error: expect.stringContaining("blocked in this space") }]);
 });
 
+it("only offers one-time screenshot approval when the screen observation rule asks", async () => {
+  const f = fixture({
+    name: "attach_file",
+    builtin: true,
+    browser: new FakeBrowserProvider(),
+    artifacts: new LocalArtifactStore("unused"),
+    rules: [{ effect: "require_approval", matchKind: "tool", matchValue: "computer_observe" }],
+  });
+  f.setCalls([{ args: { screenshot: true }, executionId: "call-1" }]);
+  await f.run();
+  expect(pausedActionIds(f)).toEqual(["allow", "deny"]);
+});
+
 it("does not blame the webhook on cards every run shows", async () => {
   const space = fixture({ name: "create_space", builtin: true, trigger: "webhook" });
   space.setCalls([{ args: { name: "Relay" }, executionId: "call-1" }]);
