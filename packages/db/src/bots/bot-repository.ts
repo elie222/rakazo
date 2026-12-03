@@ -103,6 +103,7 @@ function mapBot(
     crossSpaceCommunication?: boolean;
     dailyCheckIns?: boolean;
     fleetManagement?: boolean;
+    agentWakeEnabled?: boolean;
     replyMode?: string;
     disabledBuiltinTools?: string[];
     webhookSecretId?: string | null;
@@ -155,6 +156,7 @@ function mapBot(
     // Stored lists may name a tool that no longer exists; settings resend what they read.
     disabledBuiltinTools: [...disabledBuiltinToolSet(bot.disabledBuiltinTools)],
     webhookConfigured: Boolean(bot.webhookSecretId),
+    agentWakeEnabled: bot.agentWakeEnabled ?? false,
     spawnKey: bot.spawnKey ?? null,
     incomingCall,
   };

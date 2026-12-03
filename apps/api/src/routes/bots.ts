@@ -474,6 +474,7 @@ export function botsRoutes(ctx: RouterContext) {
             botProfileLabelsChanged(input) ||
             input.expectedSettings !== undefined ||
             input.dailyCheckIns !== undefined ||
+            input.agentWakeEnabled !== undefined ||
             input.replyMode !== undefined,
           expectedInstructions: input.expectedInstructions,
           expectedSettings: input.expectedSettings,
@@ -504,6 +505,9 @@ export function botsRoutes(ctx: RouterContext) {
             ...(input.dailyCheckIns !== undefined ? { dailyCheckIns: input.dailyCheckIns } : {}),
             ...(input.fleetManagement !== undefined
               ? { fleetManagement: input.fleetManagement }
+              : {}),
+            ...(input.agentWakeEnabled !== undefined
+              ? { agentWakeEnabled: input.agentWakeEnabled }
               : {}),
             ...(input.replyMode !== undefined ? { replyMode: input.replyMode } : {}),
             ...(input.disabledBuiltinTools !== undefined
