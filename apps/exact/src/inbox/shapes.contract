@@ -69,6 +69,7 @@ shape Signals
   integrations: number
   routines: number
   organizations: number
+  preferences: number
   pages: number
   artifacts: number
   board: number

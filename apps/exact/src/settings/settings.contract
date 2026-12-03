@@ -21,6 +21,7 @@ use BillingPane from "../billing/billing.contract"
 use ComputersPane from "../computers/computers.contract"
 use VaultPane from "../vault/vault.contract"
 use CardIcon, SystemIcon, VaultIcon from "../ui/icons.contract"
+use IconButton from "../ui/buttons.contract"
 
 fn panes(): Pane[] = [Pane(id="account", title="Account", symbol="symbol:person"), Pane(id="models", title="Models", symbol="symbol:sparkles"), Pane(id="general", title="General", symbol="symbol:settings"), Pane(id="approvals", title="Approvals", symbol="symbol:lock"), Pane(id="vault", title="Vault", symbol=""), Pane(id="skills", title="Skills", symbol="symbol:book"), Pane(id="memory", title="Memory", symbol="symbol:bookmark"), Pane(id="spaces", title="Spaces", symbol="symbol:layers"), Pane(id="organization", title="Organization", symbol="symbol:people"), Pane(id="ai-data-sharing", title="AI data sharing", symbol="symbol:info"), Pane(id="computers", title="Computers", symbol=""), Pane(id="usage", title="Usage", symbol="symbol:activity"), Pane(id="billing", title="Billing", symbol=""), Pane(id="labs", title="Labs", symbol="symbol:package"), Pane(id="server", title="Server", symbol="symbol:globe")]
 
@@ -79,7 +80,7 @@ component SettingsScreen
   derive listed = visiblePanes(session.billingEnabled).filter(p => p.id != "labs" or prefs.labs.length > 0)
   // Settings links from before General replaced Appearance still open it.
   derive shown = pane == "" or (pane == "billing" and not session.billingEnabled) ? "account" : pane == "appearance" ? "general" : pane
-  derive title = shown == "space" ? spaceNamed(spaces, subject) : paneTitle(shown)
+  derive title = shown == "space" ? (sub == "approvals" ? "Approvals" : spaceNamed(spaces, subject)) : paneTitle(shown)
   derive sheetWidth = sheetSide(page.platform, viewport.width, 480)
   derive sheetHeight = sheetSide(page.platform, viewport.width, 560)
   view
@@ -90,7 +91,9 @@ component SettingsScreen
         WindowPlacement()
         SectionList(panes=listed, shown=sectionOf(shown), top=52)
         column flex=1 min-width=0 min-height=0
-          row height=52 flex-shrink=0 padding="0 32px" align-items="center" box-sizing="border-box"
+          row height=52 flex-shrink=0 padding="0 32px" gap=8 align-items="center" box-sizing="border-box"
+            if sub == "approvals"
+              IconButton(symbol="symbol:back", label="Back", fill="transparent", press=done, testId="space-approvals-back")
             text title font="-exact-title3" font-weight=600 role="heading" aria-level=2
               testId="settings-title"
           PaneBody(pane=shown, inset=32, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
@@ -105,7 +108,7 @@ component SettingsScreen
         header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
           text title role="heading" aria-level=2 testId="settings-title"
           button id="back" press=done testId="settings-done"
-            text "Done"
+            text (sub == "approvals" ? "Back" : "Done")
         // exact-accept lower-list-beside-fixed
         row flex=1 min-height=0
           SectionList(panes=listed, shown=sectionOf(shown), top=12)
@@ -158,11 +161,13 @@ component SettingsScreen
     else
       column navigationKey=`${entry.id}` position="absolute" inset=0 width=sheetWidth height=sheetHeight display="flex" flex-direction="column" background-color="background"
         testId="settings-pane"
-        header display="flex" align-items="center" padding="8px 16px"
+        header display="flex" align-items="center" gap=8 padding="8px 16px"
+          if sub == "approvals" and page.platform == "web"
+            IconButton(symbol="symbol:back", label="Back", fill="transparent", press=done, testId="space-approvals-back")
           text title role="heading" aria-level=2 testId="settings-title"
         PaneBody(pane=shown, inset=16, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
           scheme=scheme, chooseScheme=chooseScheme, done=done, signOut=signOut, moved=moved, renamed=renamed,
-          revision=revision, sub="", subId="", subKey="", modelsRevision=modelsRevision, usageRevision=usageRevision,
+          revision=revision, sub=sub, subId=subId, subKey=subKey, modelsRevision=modelsRevision, usageRevision=usageRevision,
           modelsChanged=modelsChanged, go=go, native=(page.platform == "ios"),
           profileChanged=profileChanged, deleted=deleted)
 
@@ -246,7 +251,9 @@ component PaneBody
     else if pane == "general"
       GeneralPane(inset=inset, scheme=scheme, chooseScheme=chooseScheme, profileChanged=profileChanged)
     else if pane == "approvals"
-      ApprovalsPane(inset=inset)
+      ApprovalsPane(inset=inset, spaceId="", revision=revision)
+    else if pane == "space" and sub == "approvals"
+      ApprovalsPane(inset=inset, spaceId=subject, revision=revision)
     else if pane == "skills"
       SkillsPane(inset=inset, spaceId=spaceId)
     else if pane == "memory"
