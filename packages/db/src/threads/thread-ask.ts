@@ -498,11 +498,7 @@ async function commitAnswerRunInput(
             ? { matchKind: site ? "site" : "tool", matchValue: tool }
             : {
                 matchKind: "connection_tool",
-                matchValue: connectionToolRuleValue(
-                  tool.connectionId,
-                  tool.path,
-                  tool.connectionName,
-                ),
+                matchValue: connectionToolRuleValue(tool),
               };
         await saveApprovalRule(
           tx,

@@ -24,29 +24,6 @@ export const ConnectionToolPath = z
   .refine((path) => !/[\p{Cc}\p{Cf}]/u.test(path));
 const ConnectionToolId = Id.max(128);
 const ConnectionToolName = z.string().min(1).max(160);
-const ConnectionToolRuleValue = z.tuple([ConnectionToolId, ConnectionToolPath, ConnectionToolName]);
-const CONNECTION_TOOL_PREFIX = "connection-tool:";
-
-export function connectionToolRuleValue(
-  connectionId: string,
-  path: string,
-  connectionName: string,
-): string {
-  return CONNECTION_TOOL_PREFIX + JSON.stringify([connectionId, path, connectionName]);
-}
-
-export function parseConnectionToolRuleValue(value: string) {
-  if (!value.startsWith(CONNECTION_TOOL_PREFIX)) return undefined;
-  try {
-    const result = ConnectionToolRuleValue.safeParse(
-      JSON.parse(value.slice(CONNECTION_TOOL_PREFIX.length)),
-    );
-    return result.success ? result.data : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 /** A stored effect distinguishes verified connection actions from free-form batch names. */
 export const ScopedBatchAction = z.object({
   connectionId: ConnectionToolId,
@@ -54,6 +31,25 @@ export const ScopedBatchAction = z.object({
   connectionName: ConnectionToolName,
 });
 export type ScopedBatchAction = z.infer<typeof ScopedBatchAction>;
+
+const CONNECTION_TOOL_PREFIX = "connection-tool:";
+
+export function connectionToolRuleValue(target: ScopedBatchAction): string {
+  return CONNECTION_TOOL_PREFIX + JSON.stringify(target);
+}
+
+export function parseConnectionToolRuleValue(value: string) {
+  if (!value.startsWith(CONNECTION_TOOL_PREFIX)) return undefined;
+  try {
+    const result = ScopedBatchAction.safeParse(
+      JSON.parse(value.slice(CONNECTION_TOOL_PREFIX.length)),
+    );
+    return result.success ? result.data : undefined;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    return undefined;
+  }
+}
 
 /** How much a space asks before acting; see VISION.md. */
 export const ApprovalModeSchema = z.enum(["never", "auto", "ask"]);

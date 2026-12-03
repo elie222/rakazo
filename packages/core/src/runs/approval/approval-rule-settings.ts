@@ -5,9 +5,9 @@ import type {
   ActionApprovalRule as StoredActionApprovalRule,
 } from "@rakazo/contracts";
 import { BUILTIN_TOOL_NAMES, parseConnectionToolRuleValue } from "@rakazo/contracts";
-import { humanizeToolName } from "../messages/events.js";
-import type { ActionApprovalRule, ApprovalMode } from "./action-approval.js";
-import { connectorToolRequiresApproval, toolAllowsStandingApproval } from "./action-approval.js";
+import { humanizeToolName } from "../../messages/events.js";
+import type { ActionApprovalRule, ApprovalMode } from "../action-approval.js";
+import { connectorToolRequiresApproval, toolAllowsStandingApproval } from "../action-approval.js";
 
 /** The order rule lists group by: what goes through, what asks, what is refused. */
 export const APPROVAL_RULE_EFFECTS = ["always_allow", "require_approval", "deny"] as const;
@@ -114,7 +114,7 @@ export function connectorToolApprovalIdentity(
 export function approvalRuleLabel(rule: ActionApprovalRule): string {
   if (rule.matchKind === "connection_tool") {
     const target = parseConnectionToolRuleValue(rule.matchValue);
-    if (target) return `${connectionToolActionLabel(target[1])} · ${target[2]}`;
+    if (target) return `${connectionToolActionLabel(target.path)} · ${target.connectionName}`;
   }
   if (rule.matchKind === "site") return rule.matchValue;
   if (rule.matchKind === "tool" && rule.matchValue.startsWith(APP_TOOL_RULE_PREFIX)) {
@@ -141,7 +141,7 @@ export function connectionToolActionLabel(path: string): string {
 
 export function approvalRulePath(rule: ActionApprovalRule): string | undefined {
   return rule.matchKind === "connection_tool"
-    ? parseConnectionToolRuleValue(rule.matchValue)?.[1]
+    ? parseConnectionToolRuleValue(rule.matchValue)?.path
     : undefined;
 }
 
@@ -149,7 +149,7 @@ export function approvalRulePath(rule: ActionApprovalRule): string | undefined {
 export function approvalRuleTargetKey(matchKind: string, matchValue: string): string {
   if (matchKind === "connection_tool") {
     const target = parseConnectionToolRuleValue(matchValue);
-    if (target) return JSON.stringify([target[0], target[1]]);
+    if (target) return JSON.stringify([target.connectionId, target.path]);
   }
   return matchValue.toLowerCase();
 }

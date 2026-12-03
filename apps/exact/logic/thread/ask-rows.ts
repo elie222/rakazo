@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { ALWAYS_ALLOW_BATCH_LABEL } from "@rakazo/core/action-approval";
 import {
   askOptionLetter,
   isApprovalAskBlock,
@@ -35,7 +36,11 @@ function approvalLabel(action: AskAction, site: string | undefined): string {
   if (action.id === "allow" && ALLOW_IN_SPACE.has(action.label)) return "Allow in this space";
   if (action.id === "allow" && action.label === "Apply now") return "Apply now";
   if (action.id === "allow") return "Allow once";
-  if (action.id === "always") return site ? `Always allow ${site}` : "Always allow this tool";
+  if (action.id === "always") {
+    if (site) return `Always allow ${site}`;
+    if (action.label === ALWAYS_ALLOW_BATCH_LABEL) return action.label;
+    return "Always allow this tool";
+  }
   if (action.id === "deny") return "Deny";
   return action.label;
 }

@@ -1,11 +1,14 @@
 import { connectionToolRuleValue } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import type { ActionApprovalRule, ApprovalMode } from "./action-approval.js";
+import type { ActionApprovalRule, ApprovalMode } from "./approval/action-approval.js";
 import {
   applyJudgeDecision,
   approvalCardExpires,
   approvalModeFromPreference,
   approvalPreferenceFromMode,
+  approvalRuleApplies,
+  approvalRuleChoices,
+  approvalRuleEffectChoices,
   batchActions,
   clicksBeforeTyping,
   connectorKindFromToolName,
@@ -31,13 +34,8 @@ import {
   toolResultTaintsRun,
   unattendedApprovalExpireAfterMs,
   watchToolRefusal,
-} from "./action-approval.js";
-import {
-  approvalRuleApplies,
-  approvalRuleChoices,
-  approvalRuleEffectChoices,
   withSavedApprovalRule,
-} from "./approval-rule-settings.js";
+} from "./approval/action-approval.js";
 
 describe("toolRequiresApproval", () => {
   it.each([
@@ -1250,7 +1248,7 @@ it("replaces a renamed connection's rule while keeping a case-distinct path", ()
   const rule = (id: string, path: string, name: string) => ({
     id,
     matchKind: "connection_tool" as const,
-    matchValue: connectionToolRuleValue("notes-1", path, name),
+    matchValue: connectionToolRuleValue({ connectionId: "notes-1", path, connectionName: name }),
     effect: "always_allow" as const,
     createdAt: "2026-01-01T00:00:00Z",
   });

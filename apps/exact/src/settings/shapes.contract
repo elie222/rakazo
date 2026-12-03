@@ -20,6 +20,7 @@ shape Pane
 shape ApprovalRule
   id: string
   label: string
+  path: string
   effect: string
   matchKind: string
   matchValue: string

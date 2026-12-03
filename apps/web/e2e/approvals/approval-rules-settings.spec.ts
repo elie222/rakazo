@@ -37,7 +37,11 @@ test("shows the connection and exact path beside a scoped rule", async ({ page }
     scope: "account",
     effect: "always_allow",
     matchKind: "connection_tool",
-    matchValue: connectionToolRuleValue("fixture-connection", path, "Notes Personal"),
+    matchValue: connectionToolRuleValue({
+      connectionId: "fixture-connection",
+      path,
+      connectionName: "Notes Personal",
+    }),
   });
 
   const settings = await openUserSettings(page);

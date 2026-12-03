@@ -1669,7 +1669,11 @@ describe("connection-scoped MCP batches", () => {
     ({
       effect,
       matchKind: "connection_tool",
-      matchValue: connectionToolRuleValue(connection.id, path, connection.name),
+      matchValue: connectionToolRuleValue({
+        connectionId: connection.id,
+        path,
+        connectionName: connection.name,
+      }),
     }) satisfies ActionApprovalRule;
   const scopedFixture = (
     options: Parameters<typeof fixture>[0] = {},

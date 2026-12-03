@@ -78,7 +78,7 @@ const CODE = {
   "chat-snooze": "core/src/threads/chat-snooze",
   "bot-sections": "core/src/bots/bot-sections",
   organizations: "core/src/account/organizations",
-  "action-approval": "core/src/runs/action-approval",
+  "action-approval": "core/src/runs/approval/action-approval",
   spending: "core/src/billing/spending",
   search: "core/src/primitives/search",
   "bot-templates": "core/src/bots/bot-templates",

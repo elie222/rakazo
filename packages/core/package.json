@@ -26,9 +26,9 @@
       "default": "./src/avatars/avatar-art.ts"
     },
     "./action-approval": {
-      "types": "./src/runs/action-approval.ts",
-      "development": "./src/runs/action-approval.ts",
-      "default": "./src/runs/action-approval.ts"
+      "types": "./src/runs/approval/action-approval.ts",
+      "development": "./src/runs/approval/action-approval.ts",
+      "default": "./src/runs/approval/action-approval.ts"
     },
     "./spending": {
       "types": "./src/billing/spending.ts",

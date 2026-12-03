@@ -3017,11 +3017,7 @@ describe("answerRunInput approvals", () => {
     path: "tools.demo.renameNote",
     connectionName: "Notes",
   };
-  const scopedApproval = connectionToolRuleValue(
-    scopedAction.connectionId,
-    scopedAction.path,
-    scopedAction.connectionName,
-  );
+  const scopedApproval = connectionToolRuleValue(scopedAction);
 
   it.each([
     [

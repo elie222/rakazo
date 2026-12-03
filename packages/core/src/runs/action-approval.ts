@@ -624,7 +624,9 @@ export function resolveActionApprovalDetail(input: {
     if (rule.matchKind === "connection_tool") {
       const target = parseConnectionToolRuleValue(rule.matchValue);
       return (
-        target !== undefined && target[0] === input.connectionId && target[1] === input.toolName
+        target !== undefined &&
+        target.connectionId === input.connectionId &&
+        target.path === input.toolName
       );
     }
     if (input.connectionId && rule.effect === "always_allow") return false;
