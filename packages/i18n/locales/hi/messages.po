@@ -13,6 +13,7 @@ msgstr ""
 "Language-Team: \n"
 "Plural-Forms: \n"
 
+#: apps/web/src/pages/shell/app-rail.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
 msgid " (unread)"
 msgstr " (अपठित)"
@@ -277,6 +278,10 @@ msgstr "{bot} बोल रहा है। नमस्ते {name}।"
 msgid "{botCount, plural, one {Delete {name} and its # bot?} other {Delete {name} and its # bots?}}"
 msgstr "{botCount, plural, one {{name} और उसका # बॉट हटाएँ?} other {{name} और उसके # बॉट हटाएँ?}}"
 
+#: apps/web/src/pages/shell/computers/use-computer-controls.tsx
+msgid "{busyBotName} is using it"
+msgstr "{busyBotName} इसका उपयोग कर रहा है"
+
 #: apps/mobile/app/(settings)/account.tsx
 msgid "{calls} calls, {tokens} tokens"
 msgstr "{calls} कॉल, {tokens} टोकन"
@@ -405,6 +410,10 @@ msgstr "{days} दिन मुफ़्त, फिर {price} / माह। �
 #: apps/mobile/app/paywall.tsx
 msgid "{days} days free, then {price} / year. Cancel anytime."
 msgstr "{days} दिन मुफ़्त, फिर {price} / वर्ष। कभी भी रद्द करें।"
+
+#: apps/web/src/pages/auth/AdminPage.tsx
+msgid "{daysBehind, plural, one {This server is # day behind {latestRelease}.} other {This server is # days behind {latestRelease}.}}"
+msgstr "{daysBehind, plural, one {यह सर्वर {latestRelease} से # दिन पीछे है।} other {यह सर्वर {latestRelease} से # दिन पीछे है।}}"
 
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
@@ -564,6 +573,10 @@ msgstr "{name}, बंद"
 #: apps/mobile/lib/routines/routine.ts
 msgid "{name}, On"
 msgstr "{name}, चालू"
+
+#: apps/mobile/components/inbox/organization-menu.tsx
+msgid "{name}, unread chats in another organization"
+msgstr "{name}, दूसरे संगठन में अपठित चैट"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "{name}’s computer"
@@ -1157,6 +1170,7 @@ msgstr "निगरानी के लिए फ़ाइल या फ़ो�
 msgid "Add a model in Settings to use this."
 msgstr "इसका उपयोग करने के लिए सेटिंग्स में एक मॉडल जोड़ें।"
 
+#: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Add a note"
 msgstr "नोट जोड़ें"
@@ -1356,8 +1370,10 @@ msgstr "जोड़ा गया: {name}"
 msgid "Adding…"
 msgstr "जोड़ा जा रहा है…"
 
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Address"
@@ -2048,6 +2064,7 @@ msgstr "अवतार स्टूडियो"
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
+#: apps/web/src/components/pages/PageReviewHost.tsx
 #: apps/web/src/components/settings/SettingsPageHeader.tsx
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 #: apps/web/src/pages/auth/AdminDefaultsPage.tsx
@@ -2484,6 +2501,7 @@ msgstr "तस्वीरें नहीं पढ़ सकता"
 #: apps/mobile/app/routines.tsx
 #: apps/mobile/app/server.tsx
 #: apps/mobile/app/space-members.tsx
+#: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/mobile/components/bots/profile-edit-dialog.tsx
 #: apps/mobile/components/cards/AskActions.tsx
 #: apps/mobile/components/computers/computer-home-versions.tsx
@@ -2502,6 +2520,8 @@ msgstr "तस्वीरें नहीं पढ़ सकता"
 #: apps/mobile/components/ui/name-dialog-compose.tsx
 #: apps/mobile/components/ui/name-dialog.tsx
 #: apps/mobile/components/vault/confirm-identity.tsx
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/mobile/components/vault/credential-provider-vault.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/lib/bots/bot-lifecycle.ts
 #: apps/mobile/lib/cards/ask-action-label.ts
@@ -2516,6 +2536,8 @@ msgstr "तस्वीरें नहीं पढ़ सकता"
 #: apps/web/src/components/billing/ModelCredits.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 #: apps/web/src/components/ConfirmDialog.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+#: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/markdown-link-prompt.tsx
@@ -2761,6 +2783,7 @@ msgstr "अपना कनेक्शन जाँचें और फिर �
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
+#: apps/web/src/pages/auth/Redeem.tsx
 msgid "Check your email"
 msgstr "अपना ईमेल देखें"
 
@@ -3054,7 +3077,7 @@ msgstr "क्लाउड कंप्यूटर"
 msgid "Code"
 msgstr "कोड"
 
-#: apps/web/src/pages/auth/Auth.tsx
+#: apps/web/src/components/account/EmailCodeInput.tsx
 msgctxt "email sign-in"
 msgid "Code"
 msgstr "कोड"
@@ -3250,7 +3273,10 @@ msgstr "हटाने की पुष्टि करें"
 #: apps/mobile/components/integrations/integration-catalog-search.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
 #: apps/mobile/components/models/model-picker-list.tsx
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/mobile/components/vault/credential-provider-vault.tsx
 #: apps/mobile/lib/cards/app-connect.ts
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -3530,6 +3556,7 @@ msgstr "संदर्भ सहेजने और याद करने क�
 #: apps/mobile/components/bots/bot-email.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
 #: apps/web/src/components/BotEmailAddressField.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 #: apps/web/src/components/messages/markdown-copy.tsx
 #: apps/web/src/components/pages/PagePeople.tsx
@@ -3554,7 +3581,9 @@ msgstr "कॉपी हो गया, फिर से खोलें"
 #: apps/mobile/components/cards/run-error-sheet.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/mobile/components/thread/selection-bar.tsx
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 msgid "Copy"
@@ -3830,6 +3859,7 @@ msgstr "कनेक्ट नहीं हो सका। अपने MCP क
 #: apps/web/src/lib/auth/account-security.ts
 #: apps/web/src/lib/auth/sso-flow.ts
 #: apps/web/src/pages/auth/Auth.tsx
+#: apps/web/src/pages/auth/Redeem.tsx
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
 #: packages/i18n/src/user-error.ts
 msgid "Could not continue"
@@ -4132,6 +4162,7 @@ msgstr "कंप्यूटर घंटे लोड नहीं हो स�
 msgid "Could not load computer settings"
 msgstr "कंप्यूटर सेटिंग्स लोड नहीं हो सकीं"
 
+#: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "Could not load credentials."
 msgstr "क्रेडेंशियल लोड नहीं हो सके।"
@@ -4477,6 +4508,7 @@ msgid "Could not remove the credential"
 msgstr "क्रेडेंशियल हटाया नहीं जा सका"
 
 #: apps/mobile/app/(settings)/vault.tsx
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
 msgid "Could not remove the item"
 msgstr "आइटम नहीं हटाया जा सका"
 
@@ -4549,6 +4581,7 @@ msgstr "रूटीन चलाया नहीं जा सका"
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/(settings)/memory-note.tsx
 #: apps/mobile/app/(settings)/team-conversation.tsx
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
@@ -4653,6 +4686,7 @@ msgstr "वह वाक् मॉडल सहेजा नहीं जा स
 msgid "Could not save that voice"
 msgstr "वह आवाज़ सहेजी नहीं जा सकी"
 
+#: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "Could not save the credential"
 msgstr "क्रेडेंशियल सहेजा नहीं जा सका"
@@ -5078,6 +5112,12 @@ msgstr "बनाया जा रहा है…"
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "Credential"
 msgstr "क्रेडेंशियल"
+
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/mobile/components/vault/credential-provider-vault.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Credential providers"
+msgstr "क्रेडेंशियल प्रोवाइडर"
 
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "Credentials are encrypted and never sent to the model."
@@ -5613,8 +5653,10 @@ msgstr "छोड़ दिया गया"
 #: apps/mobile/app/(settings)/wallet.tsx
 #: apps/mobile/app/meeting-calendar.tsx
 #: apps/mobile/components/models/model-providers.tsx
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/lib/models/model-disconnect.ts
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/settings/McpClientsSettings.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
@@ -5640,7 +5682,9 @@ msgid "Disconnect {name}"
 msgstr "{name} को डिस्कनेक्ट करें"
 
 #: apps/mobile/app/(settings)/wallet.tsx
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/lib/models/model-disconnect.ts
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
 msgid "Disconnect {name}?"
 msgstr "{name} डिस्कनेक्ट करें?"
@@ -5751,9 +5795,11 @@ msgstr "खाता नहीं है?"
 #: apps/mobile/components/messages/select-text-sheet.tsx
 #: apps/mobile/components/thread/ask-block.tsx
 #: apps/mobile/components/thread/routine-event-row.tsx
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/mobile/lib/board/board.ts
 #: apps/web/src/components/computers/ComputerCard.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 #: apps/web/src/components/teach/SkillDraftCard.tsx
@@ -5765,6 +5811,11 @@ msgstr "खाता नहीं है?"
 #: packages/i18n/src/activity.ts
 msgid "Done"
 msgstr "पूर्ण"
+
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Done clears what you copied from the clipboard."
+msgstr "\"पूर्ण\" क्लिपबोर्ड से आपकी कॉपी की गई चीज़ हटा देता है।"
 
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Down"
@@ -5833,6 +5884,7 @@ msgstr "पिछला संशोधन"
 #: apps/mobile/components/cards/AskActions.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
+#: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
@@ -5990,6 +6042,10 @@ msgstr "HTTPS URL दर्ज करें"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Enter each site as an HTTPS address a login can be saved for."
 msgstr "हर साइट को ऐसे HTTPS पते के रूप में दर्ज करें जिसके लिए लॉगिन सहेजा जा सके।"
+
+#: apps/web/src/pages/auth/Redeem.tsx
+msgid "Enter the code sent to {email}"
+msgstr "{email} पर भेजा गया कोड दर्ज करें"
 
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Enter this code at {host}"
@@ -6650,6 +6706,11 @@ msgstr "नमस्ते, मेरी आवाज़ ऐसी होगी�
 msgid "Hidden"
 msgstr "छिपा हुआ"
 
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/ProviderLogins.tsx
+msgid "Hidden from the bot"
+msgstr "बॉट से छिपा हुआ"
+
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 msgid "Hide"
 msgstr "छिपाएँ"
@@ -6753,6 +6814,10 @@ msgstr "दूसरे बॉट इसे कैसे देखते है�
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "How to know it worked"
 msgstr "कैसे पता करें कि यह काम कर गया"
+
+#: apps/web/src/pages/auth/AdminPage.tsx
+msgid "How to upgrade"
+msgstr "अपग्रेड कैसे करें"
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -7093,6 +7158,11 @@ msgstr "इसे खोला नहीं जा सका। साइडब�
 msgid "It may have been deleted, or it belongs to someone else."
 msgstr "हो सकता है इसे हटा दिया गया हो, या यह किसी और का हो।"
 
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/ProviderLogins.tsx
+msgid "Item"
+msgstr "आइटम"
+
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "Items"
 msgstr "आइटम"
@@ -7117,6 +7187,11 @@ msgstr "इसके निर्देश किसी बॉट की सी�
 #: apps/mobile/app/pages.tsx
 msgid "Its link stops working. This cannot be undone."
 msgstr "इसका लिंक काम करना बंद कर देगा। इसे पूर्ववत नहीं किया जा सकता।"
+
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Its logins stop filling. Also run your provider's unpair command."
+msgstr "इसके लॉगिन भरना बंद हो जाएंगे। अपने प्रोवाइडर का अनपेयर कमांड भी चलाएं।"
 
 #: apps/web/src/components/pages/PagesList.tsx
 msgid "Its shared link stops working and its cards in chat show it as deleted. This can't be undone."
@@ -7268,6 +7343,11 @@ msgstr "पिछली जाँच {checkedAt}: बदलाव हुआ"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "पिछली जाँच {checkedAt}: कोई बदलाव नहीं"
+
+#: apps/mobile/lib/vault/credential-providers.ts
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Last synced {synced}"
+msgstr "आख़िरी बार सिंक {synced}"
 
 #: apps/web/src/components/account/SocialSignInButtons.tsx
 msgid "Last used"
@@ -7487,6 +7567,7 @@ msgstr "आवाज़ प्रोवाइडर्स लोड हो र�
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/thread/thread-list-controls.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
+#: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
 #: apps/web/src/components/PageLoading.tsx
@@ -7520,10 +7601,22 @@ msgstr "स्थानीय कंप्यूटर पहुँच के �
 msgid "Log out"
 msgstr "लॉग आउट"
 
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/lib/vault/vault.ts
 #: apps/web/src/components/vault/kinds.tsx
 msgid "Login"
 msgstr "लॉगिन"
+
+#: apps/mobile/components/bots/login-bot-group.tsx
+#: apps/web/src/components/credential-providers/LoginBotSettings.tsx
+msgid "Login bot"
+msgstr "लॉगिन बॉट"
+
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/mobile/components/vault/credential-provider-vault.tsx
+#: apps/web/src/components/credential-providers/ProviderLogins.tsx
+msgid "Login from {label}"
+msgstr "{label} से लॉगिन"
 
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/web/src/components/vault/kinds.tsx
@@ -7581,6 +7674,11 @@ msgstr "एडमिन बनाएँ"
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Make member"
 msgstr "सदस्य बनाएँ"
+
+#: apps/mobile/components/bots/login-bot-group.tsx
+#: apps/web/src/components/credential-providers/LoginBotSettings.tsx
+msgid "Make this a login bot"
+msgstr "इसे लॉगिन बॉट बनाएं"
 
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Manage"
@@ -8056,6 +8154,8 @@ msgstr "हर महीने की 1 तारीख को"
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/thread/message-row.tsx
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
@@ -8128,7 +8228,10 @@ msgstr "माइक बंद है"
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/ui/name-dialog-compose.tsx
 #: apps/mobile/components/ui/name-dialog.tsx
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+#: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/spaces/CreateOrganizationDialog.tsx
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
@@ -8214,6 +8317,11 @@ msgstr "ध्यान देने की ज़रूरत"
 #: packages/i18n/src/activity.ts
 msgid "Needs input"
 msgstr "इनपुट चाहिए"
+
+#: apps/mobile/components/bots/login-bot-group.tsx
+#: apps/web/src/components/credential-providers/LoginBotSettings.tsx
+msgid "Needs its own Private computer in a Space you don't share, and no run in progress."
+msgstr "इसके लिए ऐसे कार्यस्थान में इसका अपना निजी कंप्यूटर चाहिए जिसे आप साझा नहीं करते, और कोई रन जारी नहीं होना चाहिए।"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-catalog.ts
@@ -8309,6 +8417,7 @@ msgstr "नए निर्देश"
 msgid "New item"
 msgstr "नया आइटम"
 
+#: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "New login"
 msgstr "नया लॉगिन"
@@ -8476,6 +8585,11 @@ msgstr "अभी तक कोई टिप्पणी नहीं।"
 #: packages/i18n/src/computer-usage.ts
 msgid "No computer hours used yet"
 msgstr "अभी तक कोई कंप्यूटर घंटा इस्तेमाल नहीं हुआ"
+
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/ProviderLogins.tsx
+msgid "No items yet."
+msgstr "अभी कोई आइटम नहीं।"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
@@ -8680,12 +8794,22 @@ msgstr "नहीं जोड़े गए: {0}"
 msgid "Not added: {list}"
 msgstr "नहीं जोड़े गए: {list}"
 
+#: apps/mobile/lib/vault/credential-providers.ts
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Not available here"
+msgstr "यहां उपलब्ध नहीं"
+
 #: apps/web/src/components/integrations/McpServerHealthLine.tsx
 msgid "Not checked yet"
 msgstr "अभी तक जाँच नहीं हुई"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-catalog.ts
+msgid "Not connected"
+msgstr "कनेक्ट नहीं है"
+
+#: apps/mobile/lib/vault/credential-providers.ts
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Not connected"
 msgstr "कनेक्ट नहीं है"
 
@@ -8864,6 +8988,11 @@ msgstr "शेड्यूल पर"
 #: packages/i18n/src/cron.ts
 msgid "on day {day} at {time}"
 msgstr "{day} तारीख को {time} पर"
+
+#: apps/mobile/components/bots/login-bot-group.tsx
+#: apps/web/src/components/credential-providers/LoginBotSettings.tsx
+msgid "On since {since}"
+msgstr "{since} से चालू"
 
 #: packages/i18n/src/cron.ts
 msgid "on the 1st at {time}"
@@ -9292,6 +9421,11 @@ msgstr "यह समूह आपके लिए जो पेज बनात
 msgid "Pages this group builds for you appear here. Ask for a dashboard, tracker or plan to make one."
 msgstr "यह समूह आपके लिए जो पेज बनाता है, वे यहाँ दिखते हैं। कोई डैशबोर्ड, ट्रैकर या योजना माँगकर एक बनवाएँ।"
 
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Pair"
+msgstr "पेयर करें"
+
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
 msgid "Passkey"
@@ -9369,6 +9503,11 @@ msgstr "वहाँ दिखाया गया कोड पेस्ट क�
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 msgid "Paste the reply"
 msgstr "जवाब पेस्ट करें"
+
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Paste this into your provider's pairing command. It won't be shown again."
+msgstr "इसे अपने प्रोवाइडर के पेयरिंग कमांड में पेस्ट करें। यह दोबारा नहीं दिखाया जाएगा।"
 
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -10018,6 +10157,12 @@ msgstr "रीफ़्रेश करें"
 msgid "Refresh credits"
 msgstr "क्रेडिट रीफ़्रेश करें"
 
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+#: apps/web/src/components/credential-providers/ProviderLogins.tsx
+msgid "Refresh items"
+msgstr "आइटम रीफ़्रेश करें"
+
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Refresh view"
 msgstr "व्यू रीफ़्रेश करें"
@@ -10080,9 +10225,11 @@ msgstr "रिमोट MCP सर्वर"
 #: apps/mobile/app/space-members.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/login-fields-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
+#: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/settings/TrustedLinkSitesSettings.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
@@ -10149,6 +10296,7 @@ msgstr "{name} हटाएँ"
 #: apps/mobile/app/(settings)/tool-source.tsx
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/mobile/app/space-members.tsx
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
 msgid "Remove {name}?"
 msgstr "{name} हटाएँ?"
 
@@ -10156,6 +10304,7 @@ msgstr "{name} हटाएँ?"
 msgid "Remove {removingName}?"
 msgstr "{removingName} को हटाएँ?"
 
+#: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 msgid "Remove {secretName}? Bots will no longer be able to use it."
 msgstr "{secretName} हटाएँ? बॉट इसका उपयोग नहीं कर पाएँगे।"
@@ -10552,6 +10701,7 @@ msgstr "सूचनाएँ फिर शुरू करें"
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/mobile/components/ui/load-failure.tsx
+#: apps/mobile/components/vault/credential-provider-vault.tsx
 #: apps/web/src/components/account/AccountAccess.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
@@ -10819,12 +10969,14 @@ msgstr "शनिवार"
 #: apps/mobile/components/thread/ask-block.tsx
 #: apps/mobile/components/ui/name-dialog-compose.tsx
 #: apps/mobile/components/ui/name-dialog.tsx
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/lib/dialogs/text-prompt.ts
 #: apps/mobile/lib/inbox/use-inbox-chat-actions.ts
 #: apps/web/src/components/account/PasskeySettings.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
+#: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
@@ -10945,6 +11097,7 @@ msgstr "सहेजा जा रहा है..."
 #: apps/mobile/app/(settings)/model-settings.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/app/group-settings.tsx
+#: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: apps/web/src/components/teach/SkillDraftCard.tsx
@@ -11185,6 +11338,10 @@ msgstr "10 मिनट के अंदर {app} से <0>{code}</0> भेज
 msgid "Send <0>{code}</0> to <1>{address}</1> from {app} within 10 minutes."
 msgstr "10 मिनट के अंदर {app} से <1>{address}</1> पर <0>{code}</0> भेजें।"
 
+#: apps/web/src/pages/auth/Redeem.tsx
+msgid "Send a new code"
+msgstr "नया कोड भेजें"
+
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Send answer"
 msgstr "उत्तर भेजें"
@@ -11278,6 +11435,10 @@ msgstr "सर्वर URL"
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Server: {title}"
 msgstr "सर्वर: {title}"
+
+#: apps/mobile/components/inbox/server-menu.tsx
+msgid "Server: {title}, unread chats in another organization"
+msgstr "सर्वर: {title}, दूसरे संगठन में अपठित चैट"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
@@ -11654,8 +11815,10 @@ msgstr "साइन आउट करने से बिना भेजे ग
 msgid "Silence notifications"
 msgstr "सूचनाएँ बंद करें"
 
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
+#: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Site"
@@ -11802,6 +11965,7 @@ msgstr "कुछ गलत हो गया। फिर से कोशिश
 #: apps/mobile/app/new-organization.tsx
 #: apps/mobile/app/page-share.tsx
 #: apps/mobile/components/calls/IncomingCall.tsx
+#: apps/mobile/components/vault/credential-provider-vault.tsx
 #: apps/mobile/lib/api/api.ts
 #: apps/mobile/lib/api/verified-scope.ts
 #: apps/mobile/lib/calls/call-deps.ts
@@ -12754,6 +12918,10 @@ msgstr "यह पेज लोड नहीं हो सका"
 msgid "This page isn't available"
 msgstr "यह पेज उपलब्ध नहीं है"
 
+#: packages/i18n/src/page-review.ts
+msgid "This page may not be shared with your account, or the link may be outdated. Ask the sender to check your access and the link."
+msgstr "हो सकता है यह पेज आपके खाते के साथ साझा न किया गया हो, या लिंक पुराना हो। भेजने वाले से अपनी पहुंच और लिंक जांचने को कहें।"
+
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
 msgid "This permanently deletes the routine and its run history."
@@ -12846,6 +13014,11 @@ msgstr "यह टेम्पलेट अब उपलब्ध नहीं �
 msgid "This template was just updated. Check it again."
 msgstr "यह टेम्पलेट अभी-अभी अपडेट हुआ है। इसे फिर से देखें।"
 
+#: apps/mobile/components/bots/login-bot-group.tsx
+#: apps/web/src/components/credential-providers/LoginBotSettings.tsx
+msgid "This turns off its shell, file-writing, desktop and image tools, and deletes the files on its computer. Credential providers then fill logins on it."
+msgstr "इससे इसके शेल, फ़ाइल-लेखन, डेस्कटॉप और इमेज टूल बंद हो जाते हैं, और इसके कंप्यूटर की फ़ाइलें डिलीट हो जाती हैं। इसके बाद क्रेडेंशियल प्रोवाइडर इस पर लॉगिन भरते हैं।"
+
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "This week"
 msgstr "इस सप्ताह"
@@ -12885,6 +13058,7 @@ msgstr "टाइमज़ोन"
 msgid "Timing may differ"
 msgstr "समय अलग हो सकता है"
 
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Title"
@@ -13091,6 +13265,7 @@ msgstr "विश्वसनीय साइटें"
 #: apps/mobile/components/thread/thread-error-notice.tsx
 #: apps/mobile/components/ui/app-error-boundary.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
+#: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/pages/PageNotice.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
 #: apps/web/src/components/pages/PagesList.tsx
@@ -13664,6 +13839,11 @@ msgstr "ट्रांसक्रिप्ट देखें"
 msgid "View transcript: {platform}, {time}"
 msgstr "ट्रांसक्रिप्ट देखें: {platform}, {time}"
 
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/ProviderLogins.tsx
+msgid "Visible to the bot"
+msgstr "बॉट को दिखाई देता है"
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
@@ -13705,6 +13885,11 @@ msgstr "आपके साइन इन करने की प्रतीक�
 #: apps/mobile/app/(settings)/model-connection.tsx
 msgid "Waiting for you to sign in. The code expires in about {minutes} minutes."
 msgstr "आपके साइन इन करने की प्रतीक्षा है। कोड लगभग {minutes} मिनट में समाप्त हो जाएगा।"
+
+#: apps/mobile/lib/vault/credential-providers.ts
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+msgid "Waiting for your provider"
+msgstr "आपके प्रोवाइडर की प्रतीक्षा"
 
 #: apps/web/src/lib/chat/roster-status.ts
 msgid "Waiting in line…"
@@ -13869,8 +14054,10 @@ msgstr "कुछ बदलने पर"
 msgid "When to run"
 msgstr "कब चलाएं"
 
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
+#: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "When to use"
@@ -14166,6 +14353,12 @@ msgstr "ट्रायल खत्म होने पर आपका प्�
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 msgid "Your plan does not include this size."
 msgstr "आपके प्लान में यह साइज़ शामिल नहीं है।"
+
+#: apps/mobile/components/vault/credential-provider-sheets.tsx
+#: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+#: apps/web/src/components/credential-providers/ProviderLogins.tsx
+msgid "Your provider hasn't paired yet. Run the pairing command, then try again."
+msgstr "आपका प्रोवाइडर अभी पेयर नहीं हुआ है। पेयरिंग कमांड चलाएं, फिर दोबारा कोशिश करें।"
 
 #: apps/mobile/lib/settings/ai-consent.ts
 msgid "Your recordings and the text you play are sent for transcription and speech."

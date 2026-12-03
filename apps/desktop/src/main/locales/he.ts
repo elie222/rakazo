@@ -4,6 +4,8 @@ export const HE_MESSAGES: Record<string, string> = {
   "Computer Access…": "גישה למחשב…",
   "Revoke Local Computer Access": "ביטול הגישה למחשב המקומי",
   "Change Rakazo Server…": "החלפת שרת Rakazo…",
+  "Switch Server": "החלפת שרת",
+  "Add Server…": "הוספת שרת…",
   "Hide {name}": "הסתרת {name}",
   "Hide Others": "הסתרת אחרים",
   "Show All": "הצגת הכל",

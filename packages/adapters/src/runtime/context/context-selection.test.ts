@@ -358,9 +358,9 @@ describe("bounded context selection", () => {
       content,
     });
     for (const readSource of [
-      JSON.stringify({ body: "r".repeat(900) }),
+      JSON.stringify({ body: "read ".repeat(180) }),
       shortenToolResultText(
-        JSON.stringify({ body: "r".repeat(5000) }),
+        JSON.stringify({ body: "read ".repeat(1000) }),
         1024,
         {},
         { afterUse: true },
@@ -399,6 +399,73 @@ describe("bounded context selection", () => {
     expect(parsed.data.messages).toHaveLength(1000);
     expect(parsed.data.messages[999].messageId).toBe("m999");
     expect(parsed.data.messages[0].messageText).toContain("omitted evidence is unavailable");
+  });
+  it("keeps a long email body whole by dropping encoded parts and raw headers first", () => {
+    const body = Array.from(
+      { length: 100 },
+      (_, line) => `Line ${line} of the quarterly update for the example team.`,
+    ).join("\n");
+    const encoded = (text: string) => Buffer.from(text).toString("base64url");
+    const html = `<html><body>${body.replaceAll("\n", "<br>")}</body></html>`;
+    const header = (name: string, value: string) => ({ name, value });
+    const email = {
+      data: {
+        messageId: "msg-1",
+        threadId: "thread-1",
+        labelIds: ["INBOX", "UNREAD"],
+        sender: "Ada Example <ada@example.com>",
+        to: "team@example.com",
+        subject: "Quarterly update",
+        messageTimestamp: "2026-12-01T09:00:00Z",
+        messageText: body,
+        preview: { subject: "Quarterly update", body: body.slice(0, 200) },
+        attachmentList: [
+          { attachmentId: "att-1", filename: "report.pdf", mimeType: "application/pdf" },
+        ],
+        payload: {
+          mimeType: "multipart/mixed",
+          headers: [
+            ...Array.from({ length: 4 }, (_, hop) =>
+              header(
+                "Received",
+                `from relay${hop}.example.net (relay${hop}.example.net. [192.0.2.${hop}]) by mx.example.com with ESMTPS id ${"x".repeat(40)} for <team@example.com>; Mon, 1 Dec 2026 09:00:0${hop} +0000`,
+              ),
+            ),
+            header(
+              "DKIM-Signature",
+              `v=1; a=rsa-sha256; c=relaxed/relaxed; d=example.com; s=key; h=from:to:subject:date; bh=${"A".repeat(44)}; b=${"B".repeat(344)}`,
+            ),
+            header("ARC-Seal", `i=1; a=rsa-sha256; t=1764579600; cv=none; b=${"C".repeat(344)}`),
+            header("Subject", "Quarterly update"),
+          ],
+          parts: [
+            {
+              mimeType: "multipart/alternative",
+              parts: [
+                { mimeType: "text/plain", body: { size: body.length, data: encoded(body) } },
+                { mimeType: "text/html", body: { size: html.length, data: encoded(html) } },
+              ],
+            },
+            {
+              mimeType: "application/pdf",
+              filename: "report.pdf",
+              body: { attachmentId: "att-1", size: 48_213 },
+            },
+          ],
+        },
+      },
+      logId: "log-1",
+    };
+    const source = JSON.stringify(email);
+    expect(body.length).toBeGreaterThan(4000);
+    expect(source.length).toBeGreaterThan(12_000);
+
+    const out = JSON.parse(shortenToolResultText(source, 12_000));
+
+    expect(out.data.messageText).toBe(body);
+    expect(out.data.attachmentList).toEqual(email.data.attachmentList);
+    expect(out.data.payload.parts[0].parts[0].body.data).not.toBe(encoded(body));
+    expect(out.contextTruncated).toBe(true);
   });
   it("marks a protected result as read when an assistant reply follows it", () => {
     const selected = selectContext(

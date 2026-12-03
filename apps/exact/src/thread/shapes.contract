@@ -40,7 +40,12 @@ shape RowLine
   cells: string[]
 
 // One block of a message. `kind` is "mine", "bot", "note", "working", "day", "ask", "form" (a tool's question),
-// "steps", "image", "file", "table" or "author", which names the bot the rows under it are from, in a group.
+// "steps", "image", "file", "table", "page" (a page card: its title, `note` and the page in `artifactId`) or "author", which names the bot the rows under it are from, in a group.
+// The richer cards: "draft" (an email or message to review: `fields` are its values), "helper" (a
+// helper's name, task in `detail`, report in `body`), "cloud" (a cloud agent, opening `link`), "undo"
+// (a change a bot made, with its Undo), "connect" (an app to connect, its logo in `src`), "server"
+// (an MCP server to approve) and "peer" (a bot-to-bot exchange: the other bot in `link`, named `body`).
+// A card's `options` are what it offers to press; its `state` says what was done.
 // `mine` puts an attachment on your side; `src` is an image row's picture, "" until it is on this device.
 // `artifactId` is the file an image or file row shows.
 // An ask's `state` is "open", "chosen", "approved", "replied" or "closed"; a steps row's is "live" or "done".
@@ -69,6 +74,8 @@ shape Row
   reply: string
   reactions: string[]
   artifactId: string
+  body: string
+  link: string
 
 // How many pictures this launch has brought onto the device.
 shape Kept
@@ -115,3 +122,29 @@ shape ReplyTarget
 shape KeptFile
   error: string
   path: string
+
+// A bot-to-bot exchange, read only: who said each message and what.
+shape PeerLine
+  id: string
+  mine: bool
+  text: string
+
+shape PeerChat
+  error: string
+  name: string
+  lines: PeerLine[]
+
+// A sign-in a card opened in the browser: where, and what to ask about once it is back.
+shape CardSignIn
+  error: string
+  url: string
+  connectionId: string
+
+shape CardCheck
+  error: string
+  status: string
+
+// The row a jump to a message lands on, "" when the chat no longer holds it.
+shape Found
+  error: string
+  rowId: string

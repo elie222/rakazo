@@ -15,10 +15,13 @@ import { ApiError, Refusal, reply, rethrowBake, rpc, rpcStream } from "../api/cl
 import { readProfile } from "../auth/session.ts";
 import { DECLINE, DISMISS, secretAnswer, secretRefusal, toolQuestionAnswer } from "./ask-forms.ts";
 import { keepFile, keepPictures, upload } from "./attachments.ts";
+import { answerCard, beginCardSignIn, checkCardSignIn } from "./card-actions.ts";
 import { sentDraft } from "./drafts.ts";
 import { messageMentions } from "./mentions.ts";
+import { peerChat } from "./peer-chat.ts";
 import {
   blankRow,
+  messageRowId,
   missingPictures,
   replyTargetLabel,
   rowBlock,
@@ -33,6 +36,8 @@ let composers = 0;
 
 /** `Live.status` once the snapshot is read and the stream can open. */
 const READY_TO_OPEN = -1;
+
+const MAX_JUMP_PAGES = 20;
 
 /** Without it the transcript still reads; only a retry, which needs to be yours, is not offered. */
 async function readViewer(store: Store): Promise<void> {
@@ -90,6 +95,25 @@ const live = (thread: OpenThread) => ({
   status: thread.endStatus,
 });
 
+/** The card a row draws: its chat, message and block. */
+function rowCard(store: Store, kind: string, id: string, rowId: string) {
+  const thread = openThread(kind, id);
+  const { messageId, index } = rowBlock(rowId);
+  const message = thread.snapshot?.messages.find((entry) => entry.id === messageId);
+  const block = message?.blocks[index];
+  if (!message || !block) throw new Refusal("This question is no longer here.");
+  return {
+    store,
+    kind,
+    id,
+    thread,
+    message,
+    block,
+    rowId,
+    threadId: message.threadId ?? thread.snapshot?.threadId ?? "",
+  };
+}
+
 export const threadSources: Pick<
   Sources,
   | "thread"
@@ -99,6 +123,7 @@ export const threadSources: Pick<
   | "replyTarget"
   | "reactToMessage"
   | "loadOlder"
+  | "findMessage"
   | "markRead"
   | "stopRun"
   | "answerAsk"
@@ -106,6 +131,9 @@ export const threadSources: Pick<
   | "missingPictures"
   | "keptPictures"
   | "keptFile"
+  | "cardSignIn"
+  | "cardSignedIn"
+  | "peerChat"
 > = {
   // After the first snapshot, only a lifecycle event or a gap needs another read. Other events
   // patch the cached snapshot in place.
@@ -232,6 +260,28 @@ export const threadSources: Pick<
       thread.seq += 1;
     }),
 
+  // A message further back than the pages read is reached by reading earlier pages, as far as a
+  // search can sensibly reach.
+  findMessage: async ([kind, id, messageId], store) => {
+    let rowId = "";
+    const answer = await reply(async () => {
+      const thread = openThread(kind, id);
+      await fresh(store, kind, id, thread);
+      const cleared = thread.cleared;
+      for (let pages = 0; ; pages += 1) {
+        rowId = messageRowId(thread, messageId, viewer());
+        const before = thread.snapshot?.olderCursor;
+        if (rowId || before == null || pages >= MAX_JUMP_PAGES) return;
+        const page = await rpc(store, "threads/messages", { ...threadTarget(kind, id), before });
+        // A chat cleared meanwhile no longer holds the message.
+        if (thread.cleared !== cleared) return;
+        thread.snapshot = prependThreadHistoryPage(thread.snapshot, page);
+        thread.seq += 1;
+      }
+    });
+    return { ...answer, rowId };
+  },
+
   // An emoji is a reply to the message, which every client shows as a count under it.
   reactToMessage: ([kind, id, messageId, reaction], store) =>
     reply(async () => {
@@ -262,11 +312,15 @@ export const threadSources: Pick<
   // The row names its message and block; what kind of question it is decides where the answer goes.
   answerAsk: ([kind, id, rowId, optionId, values], store) =>
     reply(async () => {
-      const thread = openThread(kind, id);
-      const { messageId, index } = rowBlock(rowId);
-      const message = thread.snapshot?.messages.find((entry) => entry.id === messageId);
-      const block = message?.blocks[index];
-      if (!message || !block) throw new Refusal("This question is no longer here.");
+      const card = rowCard(store, kind, id, rowId);
+      const { thread, message, block } = card;
+      if (await answerCard(card, optionId, values)) {
+        // What the card settled arrives as an event; without the stream it has to be read.
+        thread.stale = true;
+        thread.seq += 1;
+        return;
+      }
+      const messageId = message.id;
       if (block.kind === "choice") {
         await rpc(store, "onboarding/choose", { botId: id, optionId });
       } else if (block.kind === "tool_question") {
@@ -299,6 +353,32 @@ export const threadSources: Pick<
       thread.stale = true;
       thread.seq += 1;
     }),
+
+  // An app or server card's sign-in, opened in the browser when it needs one.
+  cardSignIn: async ([kind, id, rowId], store) => {
+    let started = { url: "", connectionId: "" };
+    const answer = await reply(async () => {
+      const card = rowCard(store, kind, id, rowId);
+      started = await beginCardSignIn(card);
+      card.thread.seq += 1;
+    });
+    return { ...answer, ...started };
+  },
+
+  cardSignedIn: async ([kind, id, rowId, connectionId], store) => {
+    let status = "stopped";
+    const answer = await reply(async () => {
+      const card = rowCard(store, kind, id, rowId);
+      status = await checkCardSignIn(card, connectionId);
+      if (status !== "pending") {
+        card.thread.stale = true;
+        card.thread.seq += 1;
+      }
+    });
+    return { ...answer, status };
+  },
+
+  peerChat: ([kind, id, peerBotId], store) => peerChat(store, kind, id, peerBotId),
 
   retryRun: ([kind, id, runId], store) =>
     reply(async () => {

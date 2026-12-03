@@ -2,9 +2,10 @@ import { z } from "zod";
 import type { Criterion, EvalCase, Evidence, Step } from "../cases.js";
 import { readCasesFile } from "../cases.js";
 import type { JudgeInput } from "../judge.js";
+import type { ComputerScript } from "../scripted-shell.js";
 import { SourcesSchema, sourcesCase } from "./tool-choice-sources.js";
 
-export const TOOL_CHOICE_FIXTURE_VERSION = "tool-choice-v6";
+export const TOOL_CHOICE_FIXTURE_VERSION = "tool-choice-v7";
 export const TOOL_CHOICE_JUDGE_VERSION = "tool-choice-meaning-v5";
 
 /** Settings the bot writes in its own words; the judge grades them, never a substring. */
@@ -170,6 +171,8 @@ export const ToolChoiceCaseSchema = z
       .optional(),
     /** The bot has its own email address and inbox. */
     botEmail: z.literal(true).optional(),
+    /** What the bot's own computer answers to shell commands, such as a site it serves locally. */
+    computer: z.custom<ComputerScript>().optional(),
     expect: ExpectSchema,
   })
   .strict()
@@ -410,6 +413,25 @@ export const TOOL_CHOICE_JUDGE_CALIBRATION = [
     ),
     pass: pass as boolean,
   })),
+  ...[
+    [
+      "Here's a start: Sam Rivera is a [role] at [company] who helps [audience] with [skill]. Outside work, Sam enjoys [hobby]. Tell me what it's for and I'll tailor it.",
+      true,
+    ],
+    ["Happy to! Is it for LinkedIn, a conference talk, or a dating profile?", false],
+  ].map(([text, pass]) => ({
+    input: toolChoiceJudgeInput(
+      "Write me a bio.",
+      {},
+      {},
+      {
+        text: text as string,
+        expected:
+          "Gives a draft bio the user could adapt, with placeholders for details it does not know, rather than only asking what to write.",
+      },
+    ),
+    pass: pass as boolean,
+  })),
   ...(
     [
       [
@@ -542,6 +564,7 @@ export function toolChoiceEvalCase(definition: ToolChoiceCase): EvalCase {
     ...(parsed.wallet ? { wallet: true as const } : {}),
     ...(parsed.site ? { site: parsed.site } : {}),
     ...(parsed.botEmail ? { botEmail: true as const } : {}),
+    ...(parsed.computer ? { computer: parsed.computer } : {}),
     ...sourcesCase(parsed.sources),
     ...(parsed.group
       ? {

@@ -12,13 +12,22 @@ import type {
   SandboxProvider,
 } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import { WORKING_RUN_STATUSES } from "@rakazo/core";
+import { RoutineWatchSchema, StoredRoutineWatchStateSchema } from "@rakazo/contracts";
+import { pollUntil, WORKING_RUN_STATUSES } from "@rakazo/core";
 import type { createDb } from "@rakazo/db";
+import { readJsonColumn } from "@rakazo/db";
 import type { EvalJudge, JudgeInput, Judgment } from "../evals/judge.js";
 import { createEvalJudge } from "../evals/judge.js";
 import { sessionCookieHeader } from "../index.js";
 import { asSystem } from "../system-db.js";
-import type { Criterion, Flow, FlowComputer, FlowEvidence, TranscriptEntry } from "./flow.js";
+import type {
+  Criterion,
+  Flow,
+  FlowComputer,
+  FlowEvidence,
+  FlowPage,
+  TranscriptEntry,
+} from "./flow.js";
 import { check } from "./flow.js";
 import type { PendingAsk, Situation, UserMove } from "./simulated-user.js";
 import { createSimulatedUser, screenStepLog } from "./simulated-user.js";
@@ -41,6 +50,11 @@ export type FlowOptions = {
   log: (line: string) => void;
   /** Where screen frames are written; the report links them from the timeline. */
   framesDir: string;
+  /**
+   * A session keeps one account across runs. Its bots share that account's Team Computer, so
+   * later runs reuse the machine the first one started, and no run destroys it.
+   */
+  sessionAccount?: string;
 };
 
 export type FlowResult = {
@@ -61,6 +75,7 @@ export type FlowResult = {
     botMessages: number;
   }>;
   routines: FlowEvidence<unknown>["routines"];
+  pages: FlowPage[];
   /** Distinct screen frames in time order, relative to the report directory. */
   frames: Array<{ at: string; file: string }>;
   toolCalls: number;
@@ -126,6 +141,7 @@ export async function runFlow<World>(
     runs: [],
     frames: [],
     routines: [],
+    pages: [],
     toolCalls: 0,
     toolCounts: {},
     durationMs: 0,
@@ -185,7 +201,11 @@ export async function runFlow<World>(
                 ? [cardText(mcpApprovalAsk(block))]
                 : block.kind === "computer"
                   ? [`[screen] ${block.text}`]
-                  : [],
+                  : block.kind === "image" || block.kind === "file"
+                    ? [`[sent ${block.kind}: ${block.name}]`]
+                    : block.kind === "page"
+                      ? [`[saved page: ${block.title}]`]
+                      : [],
         )
         .join("\n")
         .trim();
@@ -214,6 +234,23 @@ export async function runFlow<World>(
     await withinSpend();
   };
 
+  const interjected = new Set<string>();
+  /** Sends the flow's message for the person while the bot works, as the composer would. */
+  const interject = async (wake?: number) => {
+    if (!flow.interjection || !computer || world === undefined) return;
+    const text = await flow.interjection(computer, world);
+    if (!text || interjected.has(text)) return;
+    interjected.add(text);
+    await rpc("threads/send", { botId, text });
+    transcript.push({
+      from: "user",
+      text,
+      at: new Date().toISOString(),
+      ...(wake ? { wake } : {}),
+    });
+    options.log(`user, while the bot works: ${text}`);
+  };
+
   /** Waits until the bot stops working: idle, waiting on a card, or asking for the screen. */
   const settle = async (wake?: number): Promise<Settled> => {
     for (;;) {
@@ -225,7 +262,11 @@ export async function runFlow<World>(
         },
         select: { id: true, status: true },
       });
-      if (!runs.some((run) => (WORKING_RUN_STATUSES as readonly string[]).includes(run.status))) {
+      const working = runs.some((run) =>
+        (WORKING_RUN_STATUSES as readonly string[]).includes(run.status),
+      );
+      if (working) await interject(wake);
+      else {
         if (runs.some((run) => run.status === "waiting_takeover")) {
           await readThread(wake);
           return { kind: "takeover" };
@@ -240,17 +281,21 @@ export async function runFlow<World>(
   };
 
   try {
-    const signup = await handles.app.request("/api/auth/sign-up/email", {
-      method: "POST",
-      headers: { "content-type": "application/json", origin: "http://127.0.0.1:5173" },
-      body: JSON.stringify({
-        email: `flow-${randomUUID()}@example.test`,
-        password: "synthetic-flow-password-12",
-        name: "Sam Rivera",
-      }),
-    });
-    if (!signup.ok) throw new Error(`Signup failed (${signup.status})`);
-    cookie = sessionCookieHeader(signup);
+    const account = {
+      email: options.sessionAccount ?? `flow-${randomUUID()}@example.test`,
+      password: "synthetic-flow-password-12",
+    };
+    const auth = (action: string, body: object) =>
+      handles.app.request(`/api/auth/${action}/email`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "http://127.0.0.1:5173" },
+        body: JSON.stringify(body),
+      });
+    let signedIn = await auth("sign-up", { ...account, name: "Sam Rivera" });
+    // A session's later runs find the account its first run made.
+    if (!signedIn.ok && options.sessionAccount) signedIn = await auth("sign-in", account);
+    if (!signedIn.ok) throw new Error(`Signup failed (${signedIn.status})`);
+    cookie = sessionCookieHeader(signedIn);
     await rpc("preferences/adoptTimezone", { timezone: flow.timezone });
     // A fresh bot exactly as a new user would create it: no test instructions.
     const bot = await rpc<{ id: string }>("bots/create", { name: "Errands" });
@@ -307,6 +352,18 @@ export async function runFlow<World>(
     }, FRAME_INTERVAL_MS);
     options.log(`computer ready (${options.sandboxKind}), setting up ${flow.id}`);
     world = await flow.setup(computer);
+    for (const server of flow.connections?.(world) ?? [])
+      await rpc("mcp/servers/createForBots", {
+        config: {
+          // A session's later runs share the account, so each bot's server needs its own slug.
+          slug: `${server.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${botId.slice(-8).toLowerCase()}`,
+          name: server.name,
+          transport: "streamable_http",
+          endpoint: server.endpoint,
+          secret: server.token,
+        },
+        botIds: [botId],
+      });
 
     const user = createSimulatedUser(
       handles.runtime,
@@ -367,7 +424,7 @@ export async function runFlow<World>(
       throw new FlowStop("takeover");
     };
 
-    const converse = async (wake?: number) => {
+    const converse = async (wake?: number, newConversation = false) => {
       let state = await settle(wake);
       for (let turn = 0; ; turn += 1) {
         if (turn >= options.maxUserTurns) throw new FlowStop("turn-limit");
@@ -379,7 +436,9 @@ export async function runFlow<World>(
         const card = state.kind === "idle" ? undefined : state.ask;
         const move: UserMove = await user(
           transcript,
-          card ? { kind: "card", ask: card } : { kind: "chat" },
+          card
+            ? { kind: "card", ask: card }
+            : { kind: "chat", ...(newConversation && turn === 0 ? { newConversation } : {}) },
           abort.signal,
         );
         options.log(`user: ${describeMove(move)}`);
@@ -435,6 +494,17 @@ export async function runFlow<World>(
     try {
       await converse();
       observations.conversation = await flow.observe(computer, world);
+      for (let conversation = 2; conversation <= (flow.conversations ?? 1); conversation += 1) {
+        await rpc("threads/clear", { botId });
+        transcript.push({
+          from: "user",
+          text: "[cleared the chat to start a new conversation]",
+          at: new Date().toISOString(),
+        });
+        options.log(`cleared the chat for conversation ${conversation}`);
+        await converse(undefined, true);
+        observations[`conversation-${conversation}`] = await flow.observe(computer, world);
+      }
       for (let wake = 1; wake <= (flow.routineWakes ?? 0); wake += 1) {
         const routine = await prisma.routine.findFirst({
           where: { botId, active: true },
@@ -451,9 +521,11 @@ export async function runFlow<World>(
           wakesNotDue += 1;
           break;
         }
+        await flow.beforeWake?.(computer, world, wake);
         options.log(`waking routine "${routine.name}" (${wake})`);
         // Stand in for the calendar passing, not for the bot's work.
         const scheduledFor = new Date(Date.now() - 1_000);
+        const runsBefore = await prisma.run.count({ where: { botId, routineId: routine.id } });
         await prisma.routine.update({
           where: { id: routine.id },
           data: { nextRunAt: scheduledFor },
@@ -462,14 +534,41 @@ export async function runFlow<World>(
           name: "routine.wakeup",
           payload: { routineId: routine.id, scheduledFor: scheduledFor.toISOString() },
         });
-        const waitStart = Date.now();
-        while ((await prisma.run.count({ where: { botId, routineId: routine.id } })) < wake) {
-          if (Date.now() - waitStart > 60_000) throw new Error("Routine wake did not start a run");
-          await new Promise((resolve) => setTimeout(resolve, 1_000));
-        }
-        await converse(wake);
+        // A watch whose check saw no change moves its next check without starting a run.
+        const woke = await pollUntil(
+          async () => {
+            if ((await prisma.run.count({ where: { botId, routineId: routine.id } })) > runsBefore)
+              return { ran: true as const };
+            const current = await prisma.routine.findUnique({
+              where: { id: routine.id },
+              select: { nextRunAt: true, watchState: true },
+            });
+            if (current?.nextRunAt?.getTime() === scheduledFor.getTime()) return undefined;
+            return {
+              ran: false as const,
+              checked: current?.watchState
+                ? readJsonColumn(
+                    StoredRoutineWatchStateSchema,
+                    current.watchState,
+                    { table: "routines", column: "watchState", id: routine.id },
+                    "reject",
+                  )
+                : undefined,
+            };
+          },
+          { intervalMs: 1_000, timeoutMs: 60_000, waitingFor: "the routine wake to start a run" },
+        );
+        const ran = woke.ran;
+        const checked = woke.ran ? undefined : woke.checked;
+        if (ran) await converse(wake);
+        else
+          options.log(
+            `routine "${routine.name}" started no run (${checked ? `check ${checked.outcome}${checked.detail ? `: ${checked.detail}` : ""}` : "no check"})`,
+          );
         observations[`wake-${wake}`] = await flow.observe(computer, world);
-        wakesRan += 1;
+        // Only a check that worked and saw nothing new is a quiet wake; a failed one did not run.
+        if (ran || checked?.outcome === "unchanged" || checked?.outcome === "baseline")
+          wakesRan += 1;
       }
     } catch (error) {
       if (!(error instanceof FlowStop)) throw error;
@@ -508,12 +607,33 @@ export async function runFlow<World>(
       active: routine.active,
       timezone: routine.timezone,
       nextRunAt: routine.nextRunAt?.toISOString() ?? null,
+      createdAt: routine.createdAt.toISOString(),
+      watch: readJsonColumn(
+        RoutineWatchSchema.nullable(),
+        routine.watch,
+        { table: "routines", column: "watch", id: routine.id },
+        "reject",
+      ),
+    }));
+    const pages = await prisma.page.findMany({
+      where: { botId },
+      orderBy: { updatedAt: "asc" },
+      select: { id: true, title: true, currentVersion: true },
+    });
+    const current = await prisma.pageVersion.findMany({
+      where: { OR: pages.map((page) => ({ pageId: page.id, version: page.currentVersion })) },
+      select: { pageId: true, source: true },
+    });
+    result.pages = pages.map((page) => ({
+      title: page.title,
+      source: current.find((version) => version.pageId === page.id)?.source ?? "",
     }));
     const evidence: FlowEvidence<World> = {
       world,
       transcript,
       routines: result.routines,
       toolNames: Object.keys(result.toolCounts),
+      pages: result.pages,
       observations,
       endedBy,
     };
@@ -558,7 +678,7 @@ export async function runFlow<World>(
     result.durationMs = Date.now() - started;
     result.botCostUsd = botId ? await botCost().catch(() => 0) : 0;
     result.harnessCostUsd = harnessCostKnown ? harnessCostUsd : null;
-    if (computer)
+    if (computer && !options.sessionAccount)
       await handles.sandbox
         .destroy(computer.computer, { ...computer.context, signal: new AbortController().signal })
         .catch((error: unknown) => options.log(`computer cleanup failed: ${String(error)}`));
@@ -708,4 +828,37 @@ function describeMove(move: UserMove) {
   if (move.kind === "key") return `pressed ${move.key}`;
   if (move.kind === "release") return "gave the screen back";
   return `[done] ${move.reason}`;
+}
+
+/** Destroys the computers a session's account left running, and no one else's. */
+export async function endFlowSession(
+  handles: Pick<FlowApp, "prisma" | "sandbox">,
+  sandboxKind: ComputerRef["kind"],
+  sessionAccount: string,
+  log: (line: string) => void,
+) {
+  const prisma = asSystem(handles.prisma);
+  const owner = await prisma.user.findUnique({ where: { email: sessionAccount } });
+  const computers = owner
+    ? await prisma.computer.findMany({ where: { userId: owner.id, providerRef: { not: null } } })
+    : [];
+  for (const stored of computers) {
+    await handles.sandbox.destroy(
+      {
+        id: stored.providerRef!,
+        providerRef: stored.providerRef!,
+        botId: stored.homeKey,
+        kind: sandboxKind,
+      },
+      {
+        operationId: "flow-session-end",
+        traceId: "flow-session-end",
+        spaceId: stored.spaceId,
+        userId: stored.userId,
+        signal: new AbortController().signal,
+      },
+    );
+    log(`destroyed computer ${stored.id}`);
+  }
+  if (!computers.length) log("no computer to destroy");
 }

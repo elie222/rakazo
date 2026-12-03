@@ -4,7 +4,6 @@ import { Id } from "../ids.js";
 import { botId } from "../rpc/inputs.js";
 import { SettingsScopeSchema } from "../settings-scope.js";
 import {
-  CloudComputersSchema,
   ComputerHomeVersionSchema,
   ComputerProviderSettingsSchema,
   ComputerProviderUpdateSchema,
@@ -38,12 +37,6 @@ export const computersRpc = {
   },
   /** Null where sizes cannot be chosen: no plan prices them or the provider has one size. */
   cloudComputers: {
-    // compat-shim(after v0.16.0): apps from before account sizes list and size each computer.
-    list: oc.output(CloudComputersSchema.nullable()),
-    // compat-shim(after v0.16.0): see `list`.
-    setSize: oc
-      .input(z.object({ computerId: Id, size: ComputerSizeSchema }))
-      .output(z.object({ ok: z.literal(true) })),
     /** Null where sizes cannot be chosen, or nothing the scope covers can be sized. */
     size: {
       get: oc

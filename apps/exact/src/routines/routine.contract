@@ -246,14 +246,14 @@ component RoutineForm
                 column padding=12 gap=10 border-radius="radius.row" border="1px solid border" testId="routine-advanced-settings"
                   row align-items="center" gap=8
                     text "Model" flex=1
-                    ModelMenu(model=model, menuId=`routine-model-${place}`, models=true, thinking=false, enabled=(not busy),
+                    ModelMenu(model=model, menuId=`routine-model-${place}`, models=true, thinking=false, settingsTarget=(page.platform == "macos" ? "settings" : "_self"), enabled=(not busy),
                       pickModel=pickModel, pickThinking=pickThinking, testId="routine-model")
                       text model.name line-clamp=1 min-width=0 testId="routine-model-name"
                       image "symbol:chooser" font="-exact-caption1" aria-hidden="true"
                   if model.levels.length > 0
                     row align-items="center" gap=8
                       text "Thinking" flex=1
-                      ModelMenu(model=model, menuId=`routine-thinking-${place}`, models=false, thinking=true, enabled=(not busy),
+                      ModelMenu(model=model, menuId=`routine-thinking-${place}`, models=false, thinking=true, settingsTarget=(page.platform == "macos" ? "settings" : "_self"), enabled=(not busy),
                         pickModel=pickModel, pickThinking=pickThinking, testId="routine-thinking")
                         text model.thinkingTitle line-clamp=1 min-width=0 testId="routine-thinking-name"
                         image "symbol:chooser" font="-exact-caption1" aria-hidden="true"

@@ -959,7 +959,7 @@ describe("schedule tool persistence", () => {
             timezone: "UTC",
             active: false,
             nextRunAt: null,
-            failurePausedAt: new Date("2030-01-01T09:00:00.000Z"),
+            failurePaused: true,
           },
         ]),
       },
@@ -1025,6 +1025,7 @@ describe("schedule_create with a watch", () => {
       deps: {
         prisma: accountZonePrisma(
           {
+            space: { findFirst: vi.fn(async () => null) },
             connection: { findMany: vi.fn(async () => []) },
             bot: { findFirst: vi.fn(async () => ({ computer: null })) },
             routine: { create, findMany: noRoutines },
@@ -1822,6 +1823,7 @@ describe("changeUserTimezone", () => {
         update: userUpdate,
       },
       bot: { findFirst: async () => ({ computer: null }) },
+      space: { findFirst: vi.fn(async () => null) },
       connection: { findMany: async () => [] },
       routine: {
         create: async ({ data }: { data: Record<string, unknown> }) => {

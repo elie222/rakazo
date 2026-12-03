@@ -113,6 +113,7 @@ export const routineInboundSources: Pick<
             ...levels.map((item) => ({ key: item, title: THINKING_LABELS[item] })),
           ]
         : [],
+      nothingConnected: state.nothingConnected,
     };
   },
 

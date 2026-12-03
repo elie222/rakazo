@@ -6,6 +6,8 @@ use SettingsPage, SettingsSection, SettingsRow, SettingsInput, SettingsButton, S
 use IconButton from "../ui/buttons.contract"
 use sheetSide from "../ui/sheet.contract"
 use ModelMenu from "../ui/model-menu.contract"
+use OpenWorkSection from "../knowledge/open-work.contract"
+use BotMemory from "../knowledge/memory.contract"
 
 fn versionTime(at: number, offset: number): string = `${formatDate(at, offset, "medium")} ${formatTime(at, offset, "short")}`
 
@@ -203,19 +205,19 @@ component BotSettings
           if emailError != "" and not pending(claimed)
             SettingsError(message=emailError, testId="bot-email-error")
           SettingsSection(title="")
-            if model.groups.length > 0
+            if model.groups.length > 0 or model.nothingConnected
               SettingsRow(label="Model", first=true)
-                ModelMenu(model=model, menuId="bot-model-menu", models=true, thinking=false, enabled=(not modelBusy),
+                ModelMenu(model=model, menuId="bot-model-menu", models=true, thinking=false, settingsTarget=(page.platform == "macos" ? "settings" : "_self"), enabled=(not modelBusy),
                   pickModel=pickModel, pickThinking=pickThinking, testId="bot-model")
                   text model.name line-clamp=1 min-width=0 testId="bot-model-name"
                   image "symbol:chooser" font="-exact-caption1" aria-hidden="true"
               if model.levels.length > 0
                 SettingsRow(label="Thinking", first=false)
-                  ModelMenu(model=model, menuId="bot-thinking-menu", models=false, thinking=true, enabled=(not modelBusy),
+                  ModelMenu(model=model, menuId="bot-thinking-menu", models=false, thinking=true, settingsTarget=(page.platform == "macos" ? "settings" : "_self"), enabled=(not modelBusy),
                     pickModel=pickModel, pickThinking=pickThinking, testId="bot-thinking")
                     text model.thinkingTitle line-clamp=1 min-width=0 testId="bot-thinking-name"
                     image "symbol:chooser" font="-exact-caption1" aria-hidden="true"
-            SwitchRow(label="Notifications", first=(model.groups.length == 0),
+            SwitchRow(label="Notifications", first=(model.groups.length == 0 and not model.nothingConnected),
               checked=(switching == "notify" ? switchingTo : bot.notify),
               enabled=(not switchBusy), native=shares, toggle=flip("notify"), testId="bot-notify")
             SwitchRow(label="Own computer", first=false, checked=(switching == "ownComputer" ? switchingTo : bot.ownComputer),
@@ -262,10 +264,17 @@ component BotSettings
             textarea value=description input=editDescription rows=3 maxlength=4000 aria-label="How other bots see it"
               placeholder="What this bot is for" padding="10px 14px" box-sizing="border-box" border="1px solid input"
               border-radius="radius.card" background-color="dialog" color="foreground" testId="bot-description"
+          OpenWorkSection(botId=botId)
+          BotMemory(botId=botId, revision=revision)
           SettingsSection(title="")
             link href=path("botRoutines", botId) display="flex" align-items="center" gap=12 min-height="row.default"
               padding="8px 16px" color="foreground" text-decoration="none" testId="bot-routines"
               text "Routines" flex=1
+              image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
+            box height=1 background-color="border"
+            link href=path("pages", "bot", botId) display="flex" align-items="center" gap=12 min-height="row.default"
+              padding="8px 16px" color="foreground" text-decoration="none" testId="bot-pages"
+              text "Pages" flex=1
               image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
           SettingsSection(title="")
             if email.domain != "" and email.address == "" and not claiming

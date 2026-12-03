@@ -4,6 +4,8 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
   "Computer Access…": "電腦存取權…",
   "Revoke Local Computer Access": "撤銷本機電腦存取權",
   "Change Rakazo Server…": "更換 Rakazo 伺服器…",
+  "Switch Server": "切換伺服器",
+  "Add Server…": "新增伺服器…",
   "Hide {name}": "隱藏 {name}",
   "Hide Others": "隱藏其他",
   "Show All": "顯示全部",

@@ -16,7 +16,11 @@ import {
   serverMenuTarget,
 } from "../../lib/api/server-menu";
 import { currentSessionGeneration } from "../../lib/api/session";
-import { organizationSwitchActions, organizationSwitchEpoch } from "../../lib/spaces/organizations";
+import {
+  organizationSwitchActions,
+  organizationSwitchEpoch,
+  otherOrganizationHasUnread,
+} from "../../lib/spaces/organizations";
 import { confirmUnsentSendLoss } from "../../lib/thread/send/unsent-send-warning";
 import { InboxTitleMenu } from "./inbox-title-menu";
 import { useOrganizationMenuAction } from "./organization-menu";
@@ -66,10 +70,14 @@ export function ServerTitleMenu({
     }
   }
 
+  const unread = otherOrganizationHasUnread(organizations);
   return (
     <InboxTitleMenu
       title={title}
-      label={t`Server: ${title}`}
+      label={
+        unread ? t`Server: ${title}, unread chats in another organization` : t`Server: ${title}`
+      }
+      unread={unread}
       hint={t`Switch servers`}
       testID="server-menu"
       busy={switching}

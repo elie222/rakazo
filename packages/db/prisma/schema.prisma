@@ -261,6 +261,7 @@ model UserDevice {
   user        User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
   name        String
   platform    String
+  kind        String                 @default("computer")
   tokenHash   String                 @unique
   sessionId   String?
   createdAt   DateTime               @default(now())
@@ -268,6 +269,8 @@ model UserDevice {
   revokedAt   DateTime?
   revokedBy   String?
   connections UserDeviceConnection[]
+  grants      DeviceGrant[]
+  invocations DeviceInvocation[]
 
   @@index([userId, revokedAt])
   @@map("user_devices")
@@ -1668,6 +1671,7 @@ model Run {
   @@index([status, leaseExpiresAt])
   @@index([status, updatedAt, id])
   @@index([spaceId, botId])
+  @@index([botId, leaseFence])
   @@index([botId, createdAt])
   @@index([taskId])
   @@index([sourceMessageId])
@@ -1841,6 +1845,41 @@ model Purchase {
   @@map("purchases")
 }
 
+/// An action the user let one paired device take for their bots, until they turn it off.
+model DeviceGrant {
+  deviceId  String
+  device    UserDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  action    String
+  createdAt DateTime   @default(now())
+
+  @@id([deviceId, action])
+  @@map("device_grants")
+}
+
+/// One approved action a run sent to one paired device. The effect records the outcome the run
+/// sees; this records the delivery: whether the device claimed it, by when, and what it answered.
+model DeviceInvocation {
+  id            String         @id @default(cuid())
+  effectId      String         @unique
+  effect        ExternalEffect @relation(fields: [effectId], references: [id], onDelete: Cascade)
+  deviceId      String
+  device        UserDevice     @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  userId        String
+  spaceId       String
+  runId         String
+  action        String
+  actionVersion Int
+  input         Json
+  deadline      DateTime
+  phase         String
+  result        Json?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@index([deviceId, phase])
+  @@map("device_invocations")
+}
+
 model NativeCalendarRequest {
   id        String   @id
   runId     String
@@ -1863,6 +1902,7 @@ model NativeCalendarRequest {
 
 model ExternalEffect {
   id             String   @id @default(cuid())
+  deviceInvocation DeviceInvocation?
   spaceId        String
   space          Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   runId          String
@@ -1927,6 +1967,8 @@ model Routine {
   accountFailures Int      @default(0)
   /// When failing runs last paused it; only runs after this count toward the next pause.
   failurePausedAt DateTime?
+  /// Off because failing runs paused it. A database trigger clears it when the routine is turned on.
+  failurePaused  Boolean   @default(false)
   resumeOnRestore Boolean  @default(false)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
@@ -2077,6 +2119,7 @@ model AgentSkill {
   organizationId String?
   organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
+  @@index([userId])
   @@index([organizationId])
   @@index([spaceId, userId])
   @@index([installId])
@@ -2737,6 +2780,8 @@ model ModelOAuthSession {
   leaseExpiresAt DateTime?
   surface        String?
   connectNumber  Int?
+  /// The app left while the person could still approve the code elsewhere.
+  leftAt         DateTime?
   createdAt      DateTime  @default(now())
 
   @@index([userId, provider])
@@ -3136,6 +3181,9 @@ model ModelCreditAccount {
   freeByokTiers          FreeByokTier[]
   purchaseReadsStarted  BigInt             @default(0)
   purchaseReadApplied   BigInt             @default(0)
+  /// The sum of the account's billing audit events created before auditedBefore.
+  auditedMicros         BigInt             @default(0)
+  auditedBefore         DateTime?
   entries               ModelCreditEntry[]
   lots                  ModelCreditLot[]
   createdAt             DateTime           @default(now())

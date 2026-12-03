@@ -149,7 +149,8 @@ export function SettingsOverlay({
     showComputerSetup ||
     Boolean(cloud.data) ||
     cloud.isError ||
-    (devices.data?.length ?? 0) > 0 ||
+    (devices.data?.devices.length ?? 0) > 0 ||
+    (devices.data?.phones.length ?? 0) > 0 ||
     devices.isError ||
     thisComputer !== null ||
     plainHttp;

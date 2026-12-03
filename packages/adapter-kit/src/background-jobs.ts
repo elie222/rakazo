@@ -35,6 +35,7 @@ const payloadSchemas = {
   "skill.teaching-expire": z.object({ skillId: z.string().min(1) }),
   "run.forget-secrets": z.object({ runId: z.string().min(1) }),
   "approval.expire": z.object({ runId: z.string().min(1), effectId: z.string().min(1) }),
+  "device.invocation-expire": z.object({ invocationId: z.string().min(1) }),
   "call.expire": z.object({ threadId: z.string().min(1), callId: z.string().min(1) }),
   // The member whose turn asked for it, who pays; older jobs name only the thread.
   "history.compact": z.object({
@@ -349,6 +350,19 @@ export function approvalExpireJob(
     payload: { runId, effectId },
     availableAt,
     replaceKey: `approval.expire:${effectId}`,
+  };
+}
+
+/** The backup that settles a device invocation nobody settled by its deadline. */
+export const deviceInvocationExpiryJobKey = (invocationId: string) =>
+  `device.invocation-expire:${invocationId}`;
+
+export function deviceInvocationExpiryJob(invocationId: string, availableAt: Date): BackgroundJob {
+  return {
+    name: "device.invocation-expire",
+    payload: { invocationId },
+    availableAt,
+    replaceKey: deviceInvocationExpiryJobKey(invocationId),
   };
 }
 

@@ -112,6 +112,7 @@ function harness({
       update: save,
     },
     agentSkill: { findMany: vi.fn(async () => skills) },
+    space: { findFirst: vi.fn(async () => null) },
   };
   const client = createRouterClient(
     createRouter({

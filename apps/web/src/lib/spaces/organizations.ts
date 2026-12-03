@@ -143,3 +143,13 @@ export function organizationsChanged(client = queryClient): Promise<void> {
           ].includes(queryKey[0].slice(-3).join(".")))),
   });
 }
+
+/** On a roster signal, someone in several organizations re-reads which ones have unread chats. */
+export function organizationUnreadMayHaveChanged(client = queryClient): Promise<void> {
+  return client.invalidateQueries({
+    predicate: ({ queryKey, state }) =>
+      queryKey.length === 2 &&
+      queryKey[1] === ORGANIZATIONS_KEY &&
+      ((state.data as OrganizationList | undefined)?.organizations.length ?? 0) > 1,
+  });
+}

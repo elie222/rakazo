@@ -128,3 +128,25 @@ component SettingsError
     testId: string
   view
     text message color="destructive" font="-exact-footnote" margin="-12px 16px 0" role="alert" testId=testId
+
+// A row that opens what it names, with a quiet line under its title when `detail` is not "".
+component NavRow
+  props
+    title: string
+    detail: string
+    first: bool
+    press: action
+    testId: string
+  view
+    column
+      if not first
+        box height=1 background-color="border"
+      button press=press appearance="none" display="flex" align-items="center" gap=12 min-height="row.default"
+        padding="8px 16px" box-sizing="border-box" background-color="transparent" color="foreground" testId=testId
+        :hover
+          background-color = "accent"
+        column flex=1 min-width=0 gap=2 align-items="flex-start"
+          text title line-clamp=1 text-align="start"
+          if detail != ""
+            text detail font="-exact-footnote" color="muted-foreground" line-clamp=1 text-align="start"
+        image "symbol:forward-chevron" color="faint-foreground" font="-exact-footnote" aria-hidden="true"
