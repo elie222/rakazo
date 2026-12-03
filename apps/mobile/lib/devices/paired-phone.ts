@@ -72,8 +72,13 @@ async function store(next: Stored | null) {
   writes += 1;
   stored = next;
   notify();
-  if (next) await writeStoredValue(STORAGE_KEY, JSON.stringify(next));
-  else await clearStoredValue(STORAGE_KEY);
+  if (!next) await clearStoredValue(STORAGE_KEY);
+  // A pairing kept only in memory is lost on restart, so the save fails instead.
+  else if (!(await writeStoredValue(STORAGE_KEY, JSON.stringify(next)))) {
+    stored = null;
+    notify();
+    throw new Error(t`Could not pair this phone`);
+  }
 }
 
 /** A credential pairs this phone with one server's sign-in only. */

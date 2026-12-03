@@ -75,29 +75,30 @@ export async function setPhoneGrant(
   if (!phone) return NOT_PAIRED;
   const platforms: readonly string[] = DeviceActions[action].platforms;
   if (granted && !platforms.includes(phone.platform)) return phoneState(prisma, phone);
-  const changed = await runAsSystem("change a paired phone's grant", () =>
+  const outcome = await runAsSystem("change a paired phone's grant", () =>
     prisma.$transaction(async (tx) => {
       const [live] = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM user_devices
         WHERE id = ${phone.id} AND "revokedAt" IS NULL AND kind = ${PAIRED_DEVICE_KIND.mobile}
           AND "sessionId" = ${phone.sessionId}
         FOR SHARE`;
-      if (!live) return false;
-      if (granted)
-        await tx.deviceGrant.createMany({
-          data: { deviceId: phone.id, action },
-          skipDuplicates: true,
-        });
-      else await tx.deviceGrant.deleteMany({ where: { deviceId: phone.id, action } });
-      return true;
+      if (!live) return "not_paired";
+      const { count } = granted
+        ? await tx.deviceGrant.createMany({
+            data: { deviceId: phone.id, action },
+            skipDuplicates: true,
+          })
+        : await tx.deviceGrant.deleteMany({ where: { deviceId: phone.id, action } });
+      return count > 0 ? "changed" : "unchanged";
     }),
   );
-  if (!changed) return NOT_PAIRED;
-  await recordSecurityEvent({
-    type: granted ? "device.granted" : "device.grant_revoked",
-    userId: phone.userId,
-    metadata: { deviceId: phone.id, action },
-  });
+  if (outcome === "not_paired") return NOT_PAIRED;
+  if (outcome === "changed")
+    await recordSecurityEvent({
+      type: granted ? "device.granted" : "device.grant_revoked",
+      userId: phone.userId,
+      metadata: { deviceId: phone.id, action },
+    });
   return phoneState(prisma, phone);
 }
 

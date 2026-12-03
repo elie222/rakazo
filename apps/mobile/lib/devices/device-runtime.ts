@@ -32,6 +32,8 @@ async function drain() {
     if (work.length === 0) return;
     // Each item is answered on its own, so one failure leaves the rest to their own answers.
     for (const item of work) {
+      // A sign-out or account switch mid-batch leaves the rest to expire unread.
+      if ((await loadPhoneCredential())?.token !== paired.token) return;
       const result = (await bestEffort("perform paired phone work", perform(item))) ?? UNAVAILABLE;
       await bestEffort(
         "post paired phone result",
