@@ -30,6 +30,11 @@
       "development": "./src/runs/action-approval.ts",
       "default": "./src/runs/action-approval.ts"
     },
+    "./subscription": {
+      "types": "./src/billing/subscription.ts",
+      "development": "./src/billing/subscription.ts",
+      "default": "./src/billing/subscription.ts"
+    },
     "./spending": {
       "types": "./src/billing/spending.ts",
       "development": "./src/billing/spending.ts",

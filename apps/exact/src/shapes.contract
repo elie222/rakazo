@@ -27,6 +27,7 @@ shape Session
   // Whether they turned on the model picker in chat, and sounds for alerts that need them.
   modelPicker: bool
   sounds: bool
+  billingEnabled: bool
 
 // A choice a control offers: what it saves and what it reads as.
 shape LabeledChoice

@@ -10,7 +10,7 @@ use ThreadScreen, ThreadPane from "./src/thread/thread.contract"
 use RightPanel from "./src/panel/right-panel.contract"
 use RoutinesScreen from "./src/routines/routine-list.contract"
 use RoutineScreen, RoutineForm from "./src/routines/routine.contract"
-use SettingsScreen, panes from "./src/settings/settings.contract"
+use SettingsScreen, visiblePanes from "./src/settings/settings.contract"
 use BotSettings from "./src/bots/bot-settings.contract"
 use NewBot from "./src/bots/new-bot.contract"
 use NewGroup, GroupSettings from "./src/groups/group-form.contract"
@@ -86,7 +86,7 @@ fn chatOf(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id 
 // The web's address of an alert's chat. A notification opens it as any link does.
 fn alertLink(a: Alert): string = (a.externalConversationId != "" ? path("linkExternal", a.externalConversationId) : a.groupId != "" ? path("linkGroup", a.groupId) : path("linkBot", a.botId)) + `?space=${encodeURIComponent(a.spaceId)}`
 // The settings pane a web `?settings=` section opens, or the chats for none.
-fn settingsLink(section: string, space: string): string = section == "" ? "/" : section == "space" and space != "" ? path("spaceSettings", space) : section == "confirmations" ? path("settingsPane", "approvals") : panes().map(p => p.id).includes(section) ? path("settingsPane", section) : "/settings"
+fn settingsLink(section: string, space: string, billing: bool): string = section == "" ? "/" : section == "space" and space != "" ? path("spaceSettings", space) : section == "confirmations" ? path("settingsPane", "approvals") : visiblePanes(billing).map(p => p.id).includes(section) ? path("settingsPane", section) : "/settings"
 
 // The root holds the routes: who is signed in decides between the sign-in screen and the app,
 // and the app is the chat list and what it pushes. A wide window shows the list beside the chat.
@@ -318,7 +318,7 @@ component App
     else
       let kind = at.name == "linkGroup" ? "group" : "bot"
       if at.name == "linkHome"
-        nav = go(nav, settingsLink(searchParam(at, "settings"), target))
+        nav = go(nav, settingsLink(searchParam(at, "settings"), target, session.billingEnabled))
       else if target != inbox.spaceId
         nav = go(nav, "/")
         linkedKind = kind
@@ -777,7 +777,7 @@ component App
                         routineRevision=routineRevision, openRoutine=openRoutinePanel(pickedChat.id),
                         openSaved=openSavedRoutinePanel(pickedChat.id), pagesRevision=signals.pages,
                         openPage=openPage, sharePage=openPageShare)
-                Commands(inbox=inbox, picked=picked, time=time, scheme=scheme, desktop=(page.platform != "web"), mac=(page.platform == "macos"),
+                Commands(inbox=inbox, picked=picked, time=time, scheme=scheme, billing=session.billingEnabled, desktop=(page.platform != "web"), mac=(page.platform == "macos"),
                   typing=(searching or focusedId == "composer"), pagesRevision=signals.pages, pick=pick, openNew=openNew, openNewGroup=openNewGroup, openNewSpace=openNewSpace, openApps=openApps,
                   openTemplates=openTemplatesOver, openSearch=openSearch, openPage=openPage, openSettings=follow,
                   chooseSpace=chooseSpace, chooseScheme=chooseScheme)
