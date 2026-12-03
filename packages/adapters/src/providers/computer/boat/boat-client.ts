@@ -62,6 +62,13 @@ export type BoatSandboxSdk = Pick<BoatApi, (typeof BOAT_API_METHODS)[number]> & 
 /** A deployment's API key, or an account's signed-in token, which changes as it is refreshed. */
 export type BoatKey = string | (() => Promise<string>);
 
+/** Shared by every saved connection, so accounts do not each hold a connection pool. */
+let publicOnlyFetch: typeof fetch | undefined;
+const sharedPublicOnlyFetch = () => {
+  publicOnlyFetch ??= createPublicOnlyFetch();
+  return publicOnlyFetch;
+};
+
 export function createBoatClient(
   config: { apiKey: BoatKey; apiUrl?: string; publicUrlsOnly?: boolean },
   api?: BoatSandboxSdk,
@@ -78,7 +85,7 @@ export function createBoatClient(
   };
   const sdk = () => {
     const fetchApi: typeof fetch = config.publicUrlsOnly
-      ? createPublicOnlyFetch()
+      ? sharedPublicOnlyFetch()
       : (input, init) => fetch(input, init);
     return createBoatSdk({ apiUrl: config.apiUrl, fetchApi, token, secret: () => sent }, gate);
   };
