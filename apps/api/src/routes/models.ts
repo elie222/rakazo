@@ -241,12 +241,21 @@ export function modelsRoutes(ctx: RouterContext) {
         if (input.expectedUserId && input.expectedUserId !== context.actor.userId)
           throw new ORPCError("FORBIDDEN");
         const { actor } = context;
-        const { role, credentialId, modelId, scope } = input;
+        const { role, credentialId, modelId, primary, backups, scope } = input;
+        const update =
+          primary !== undefined || backups !== undefined
+            ? {
+                ...(primary !== undefined ? { primary } : {}),
+                ...(backups !== undefined ? { backups } : {}),
+              }
+            : credentialId && modelId
+              ? { credentialId, modelId }
+              : null;
         await setMediaModel(
           deps.prisma,
           { userId: actor.userId, spaceId: actor.spaceId, scope },
           role,
-          { credentialId, modelId },
+          update,
         );
         return mediaModelsView(deps.prisma, await modelRoleTarget(deps.prisma, actor, scope));
       }),

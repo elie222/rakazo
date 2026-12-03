@@ -14,6 +14,7 @@ import {
   MediaModelsViewSchema,
 } from "./media-models.js";
 import {
+  MAX_MODEL_BACKUPS,
   ModelApiProtocolSchema,
   ModelCatalogEntrySchema,
   ModelConnectInputSchema,
@@ -93,11 +94,20 @@ export const modelsRpc = {
       .output(MediaModelsViewSchema),
     setMedia: oc
       .input(
-        MediaModelChoiceSchema.extend({
-          role: MediaModelRoleSchema,
-          expectedUserId: Id.optional(),
-          scope: SettingsScopeSchema.optional(),
-        }),
+        z
+          .object({
+            role: MediaModelRoleSchema,
+            credentialId: Id.optional(),
+            modelId: z.string().min(1).max(200).optional(),
+            primary: MediaModelChoiceSchema.nullable().optional(),
+            backups: z.array(MediaModelChoiceSchema).max(MAX_MODEL_BACKUPS).optional(),
+            expectedUserId: Id.optional(),
+            scope: SettingsScopeSchema.optional(),
+          })
+          .refine(
+            (input) => (input.credentialId === undefined) === (input.modelId === undefined),
+            "credentialId and modelId must be set together or omitted together",
+          ),
       )
       .output(MediaModelsViewSchema),
     list: oc.output(z.array(ModelCatalogEntrySchema)),

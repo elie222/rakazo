@@ -451,6 +451,7 @@ export function ModelSettingsOverlay({
               spaceId={me.spaceId}
               scope={scope}
               connectionIds={credentials.map((credential) => credential.id)}
+              onManage={(_id, credentialId) => openProvider(credentialId)}
             />
           )}
           {scope === "space" || firstConnection ? null : (
