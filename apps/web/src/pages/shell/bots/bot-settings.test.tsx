@@ -189,7 +189,13 @@ async function renderSettings(onSave: (patch: SavePatch) => Promise<void>, curre
 }
 
 describe("BotSettings rarely changed settings", () => {
-  const rows = ["-auto-speak", "-daily-check-ins", "-cross-space", "-fleet-management"];
+  const rows = [
+    "-auto-speak",
+    "-daily-check-ins",
+    "-cross-space",
+    "-fleet-management",
+    "-brief-updates",
+  ];
 
   it("hides them while the bot keeps the defaults", async () => {
     await renderSettings(
@@ -228,6 +234,20 @@ describe("BotSettings rarely changed settings", () => {
       expect(onSave).toHaveBeenLastCalledWith(patch);
       expect(container.querySelector(`[id$="${row}"]`)?.getAttribute("aria-checked")).toBe("true");
     }
+  });
+
+  it("offers brief updates once the account turns that lab on", async () => {
+    const { rpc } = (await import("../../../lib/query/rpc")) as unknown as {
+      rpc: { me: ReturnType<typeof vi.fn> };
+    };
+    rpc.me.mockResolvedValueOnce({ labs: ["brief_updates"] });
+    const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
+    await renderSettings(onSave);
+    const toggle = container.querySelector<HTMLButtonElement>('[id$="-brief-updates"]')!;
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    await act(async () => toggle.click());
+    await flush();
+    expect(onSave).toHaveBeenLastCalledWith({ replyMode: "messages" });
   });
 });
 

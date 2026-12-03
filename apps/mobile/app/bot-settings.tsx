@@ -5,6 +5,7 @@ import {
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_NAME_MAX_LENGTH,
+  hasLab,
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
 import {
@@ -101,6 +102,7 @@ function BotSettings() {
     dailyCheckIns: boolean;
     crossSpaceCommunication: boolean;
     fleetManagement: boolean;
+    replyMode: boolean;
   } | null>(null);
   const meQuery = useScreenQuery(rpcQuery("me"));
   const catalogQuery = useScreenQuery(rpcQuery("models/list"));
@@ -145,13 +147,17 @@ function BotSettings() {
   const fleet = useBotSetting(botId, "fleetManagement", bot?.fleetManagement ?? true, {
     onFailed: saveFailed,
   });
+  const replyMode = useBotSetting(botId, "replyMode", bot?.replyMode ?? "chat", {
+    onFailed: saveFailed,
+  });
   // Save leaves the screen, so it waits for the settings that save at once.
   const settingsSaving =
     nameSetting.pending ||
     notify.pending ||
     dailyCheckIns.pending ||
     crossSpace.pending ||
-    fleet.pending;
+    fleet.pending ||
+    replyMode.pending;
 
   // The form starts from the bot as read; a later read moves only the fields not edited since.
   const baseline = useRef<Bot | null>(null);
@@ -179,6 +185,7 @@ function BotSettings() {
           dailyCheckIns: next.dailyCheckIns === false,
           crossSpaceCommunication: next.crossSpaceCommunication === false,
           fleetManagement: !next.fleetManagement,
+          replyMode: next.replyMode === "messages",
         },
     );
   }, [botQuery.data]);
@@ -604,6 +611,20 @@ function BotSettings() {
                   />
                 ) : null}
                 {deviceVoiceEnabled ? voiceRow : null}
+              </SettingsGroup>
+            ) : null}
+            {changed?.replyMode || hasLab(me?.labs, "brief_updates") ? (
+              <SettingsGroup>
+                <SettingsSwitch
+                  label={t`Only brief updates while working`}
+                  value={replyMode.value === "messages"}
+                  disabled={saving.pending}
+                  onChange={(value) => {
+                    if (!botId) return;
+                    setError(null);
+                    replyMode.set(value ? "messages" : "chat");
+                  }}
+                />
               </SettingsGroup>
             ) : null}
             {changed?.dailyCheckIns ||
