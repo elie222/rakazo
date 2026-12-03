@@ -58,10 +58,10 @@ export const onboardingSources: Pick<
     }),
 
   // The server makes and greets the first bot only in a Space that never held a chat.
-  makeFirstBot: async (_args, store) => {
+  makeFirstBot: async ([spaceId], store) => {
     let id = "";
     const { error } = await reply(async () => {
-      id = (await rpc(store, "onboarding/firstBot", {})).botId ?? "";
+      id = (await rpc(store, "onboarding/firstBot", {}, { space: spaceId })).botId ?? "";
     });
     return { error, id };
   },

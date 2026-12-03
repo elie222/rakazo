@@ -367,11 +367,13 @@ component App
   mutation firstMade as shape Created refreshes inbox then afterFirstBot
   task firstBot when session.signedIn and welcome.loaded and not welcoming and inbox.firstBotDue key=inbox.spaceId
     after(1, askFirstBot)
+  state firstBotSpace = ""
   action askFirstBot
     if not pending(firstMade) and inbox.firstBotDue
-      send firstMade = makeFirstBot()
+      firstBotSpace = inbox.spaceId
+      send firstMade = makeFirstBot(inbox.spaceId)
   action afterFirstBot
-    let id = match firstMade { case some(r) => r.id, case none => "" }
+    let id = match firstMade { case some(r) => firstBotSpace == inbox.spaceId ? r.id : "", case none => "" }
     if id != "" and nativeBar and top(nav).name == "inbox"
       nav = push(nav, path("chat", "bot", id))
     else if id != "" and not nativeBar
