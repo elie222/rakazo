@@ -103,6 +103,14 @@ it("says so when the request fails, and refuses something that is not an image",
   expect(download).not.toHaveBeenCalled();
 });
 
+it("says so when the picture arrives but cannot be downloaded", async () => {
+  preview.mockResolvedValue({ image: "data:image/png;base64,AQID" });
+  download.mockRejectedValueOnce(new Error("blocked"));
+  await act(async () => button().click());
+  expect(toastError).toHaveBeenCalledExactlyOnceWith("Could not save screenshot");
+  expect(button().disabled).toBe(false);
+});
+
 it("takes one picture however fast it is pressed", async () => {
   const answer = deferred<{ image: string }>();
   preview.mockReturnValue(answer.promise);

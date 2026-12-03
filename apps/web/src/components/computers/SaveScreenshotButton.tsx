@@ -25,6 +25,8 @@ export function screenshotFileName(mimeType: string, takenAt: Date): string {
 /** Saves a picture of what the bot's screen shows right now, for a code, a page or an error to keep. */
 export function SaveScreenshotButton({ botId }: { botId: string }) {
   const { t } = useLingui();
+  // The reasons are this screen's own, not the user's to act on.
+  const failed = () => toast.error(t`Could not save screenshot`);
   const capture = useSave({
     save: async (_input: undefined, rpc) => {
       const { image } = await rpc.computer.preview({ botId });
@@ -33,10 +35,14 @@ export function SaveScreenshotButton({ botId }: { botId: string }) {
       return { mimeType: match[1], bytes: decodeArtifactBase64(match[2]) };
     },
     // Only while the same account, Space and view are still shown, so a late answer saves nothing.
-    onSaved: ({ mimeType, bytes }) =>
-      downloadArtifactBytes(screenshotFileName(mimeType, new Date()), mimeType, bytes),
-    // The reasons are this screen's own, not the user's to act on.
-    onFailed: () => toast.error(t`Could not save screenshot`),
+    onSaved: async ({ mimeType, bytes }) => {
+      try {
+        await downloadArtifactBytes(screenshotFileName(mimeType, new Date()), mimeType, bytes);
+      } catch {
+        failed();
+      }
+    },
+    onFailed: failed,
   });
   return (
     <IconTooltip label={t`Save screenshot`}>
