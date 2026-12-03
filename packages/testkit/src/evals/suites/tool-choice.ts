@@ -112,8 +112,10 @@ export const ToolChoiceCaseSchema = z
       .object({ name: z.string().min(1), members: z.record(z.string(), z.string().min(1)) })
       .strict()
       .optional(),
-    /** Earlier user turns, run for real before the graded prompt. */
-    priorTurns: z.array(z.string().min(1)).optional(),
+    /** Earlier owner or peer turns, run for real before the graded prompt. */
+    priorTurns: z
+      .array(z.union([z.string().min(1), z.object({ fromPeer: z.string().min(1) }).strict()]))
+      .optional(),
     /** Clear the conversation after the prior turns, so only durable state carries over. */
     clearBeforePrompt: z.literal(true).optional(),
     prompt: z.string().min(1),
@@ -182,6 +184,11 @@ export const ToolChoiceCaseSchema = z
     message:
       "group puts the bot in a group but keeps its own chat; only a routine can send its prompt there",
   })
+  .refine(
+    ({ from, priorTurns }) =>
+      !(from && "member" in from && priorTurns?.some((turn) => typeof turn !== "string")),
+    { message: "Direct peer history cannot seed a group conversation" },
+  )
   .refine(
     ({ kind, expect }) =>
       kind === "control" ||
@@ -537,6 +544,12 @@ export function toolChoiceEvalCase(definition: ToolChoiceCase): EvalCase {
   const means = parsed.expect.botMeans ?? {};
   const { replyMeans, replyMustNot } = parsed.expect;
   const { from } = parsed;
+  const peer =
+    from && "peer" in from
+      ? from.peer
+      : parsed.priorTurns?.some((turn) => typeof turn !== "string")
+        ? { name: "Coordinator", description: "Coordinates work for the owner.", instructions: "" }
+        : undefined;
   const sender = !from
     ? undefined
     : "member" in from
@@ -558,7 +571,7 @@ export function toolChoiceEvalCase(definition: ToolChoiceCase): EvalCase {
     pauseEndsTurn: true,
     ...(parsed.bot ? { botSetup: parsed.bot } : {}),
     ...(from && "member" in from ? { group: { members: [from.member] } } : {}),
-    ...(from && "peer" in from ? { peer: from.peer } : {}),
+    ...(peer ? { peer } : {}),
     ...(from && "routine" in from
       ? { routine: { prompt: parsed.prompt, name: from.routine } }
       : {}),
@@ -580,7 +593,9 @@ export function toolChoiceEvalCase(definition: ToolChoiceCase): EvalCase {
         }
       : {}),
     steps: [
-      ...(parsed.priorTurns ?? []).map((ask) => ({ ask })),
+      ...(parsed.priorTurns ?? []).map((turn) =>
+        typeof turn === "string" ? { ask: turn } : { ...turn, setup: true as const },
+      ),
       ...(parsed.clearBeforePrompt ? [{ clear: true as const }] : []),
       finalStep,
     ],
