@@ -9,6 +9,7 @@ use ChatList, Sidebar from "./src/inbox/chat-list.contract"
 use ThreadScreen, ThreadPane from "./src/thread/thread.contract"
 use RightPanel from "./src/panel/right-panel.contract"
 use ComputerScreen from "./src/panel/computer.contract"
+use LiveComputerControl, LiveComputerPulse, LiveComputerRelease, PendingHandback from "./src/panel/shapes.contract"
 use RoutinesScreen from "./src/routines/routine-list.contract"
 use RoutineScreen, RoutineForm from "./src/routines/routine.contract"
 use SettingsScreen, visiblePanes from "./src/settings/settings.contract"
@@ -574,6 +575,79 @@ component App
   action openNew
     newBotOpenings = newBotOpenings + 1
     nav = push(nav, "/new")
+  state controlRoute = ""
+  state takeRoute = ""
+  state leasedBot = ""
+  state leasedSpace = ""
+  state liveLease = ""
+  state liveControlError = ""
+  state liveTakeError = ""
+  state moveControlOffered = false
+  state handbacks: PendingHandback[] = []
+  mutation controlTaken as shape LiveComputerControl then didTakeLiveControl
+  mutation controlReleased as shape LiveComputerRelease queue then didHandBackLiveControl
+  mutation controlPulse as shape LiveComputerPulse then didPulseLiveControl
+  derive currentComputerRoute = top(nav).name == "botComputer" ? `${top(nav).id}` : ""
+  derive onControlRoute = session.signedIn and currentComputerRoute == controlRoute and leasedSpace == inbox.spaceId
+  derive keepingControl = onControlRoute and liveLease != ""
+  derive currentHandback = match first(handbacks.filter(h => h.botId == top(nav).params.id and h.spaceId == inbox.spaceId)) { case some(h) => h, case none => PendingHandback(botId="", spaceId="", leaseId="", error="") }
+  action takeLiveControl
+    if currentComputerRoute != "" and inbox.spaceId != "" and not pending(controlTaken) and liveLease == "" and currentHandback.leaseId == ""
+      let move = moveControlOffered and takeRoute == currentComputerRoute
+      takeRoute = currentComputerRoute
+      liveTakeError = ""
+      liveControlError = ""
+      moveControlOffered = false
+      send controlTaken = takeLiveComputerControl(top(nav).params.id, inbox.spaceId, move)
+  action didTakeLiveControl
+    match controlTaken
+      case some(result)
+        liveTakeError = result.error
+        moveControlOffered = result.moveOffered
+        if result.leaseId != ""
+          controlRoute = takeRoute
+          leasedBot = result.botId
+          leasedSpace = result.spaceId
+          liveLease = result.leaseId
+          liveControlError = ""
+      case none
+        liveTakeError = ""
+  action handBackLiveControl
+    if keepingControl
+      closeLiveControl()
+    else if currentHandback.error != ""
+      sendHandback(currentHandback.botId, currentHandback.spaceId, currentHandback.leaseId)
+  action closeLiveControl
+    if liveLease != ""
+      sendHandback(leasedBot, leasedSpace, liveLease)
+      liveLease = ""
+  action sendHandback(botId: string, spaceId: string, leaseId: string)
+    handbacks = handbacks.filter(h => h.leaseId != leaseId).concat([PendingHandback(botId=botId, spaceId=spaceId, leaseId=leaseId, error="")])
+    send controlReleased = releaseLiveComputerControl(botId, spaceId, leaseId)
+  action didHandBackLiveControl
+    match controlReleased
+      case some(result)
+        if result.error == ""
+          handbacks = handbacks.filter(h => h.leaseId != result.leaseId)
+        else
+          handbacks = handbacks.map(h => h.leaseId == result.leaseId ? PendingHandback(botId=h.botId, spaceId=h.spaceId, leaseId=h.leaseId, error=result.error) : h)
+      case none
+        liveControlError = ""
+  // The root survives route changes and late takeover answers, so it can hand back a departed view's lease.
+  task releaseClosedComputer when liveLease != "" and not onControlRoute key=liveLease
+    after(1, closeLiveControl)
+  task visibleLiveControl when keepingControl and page.visibilityState == "visible" key=liveLease
+    after(1, pulseLiveControl)
+  task renewLiveControl when keepingControl and page.visibilityState == "visible" key=liveLease
+    every(15000, pulseLiveControl)
+  action pulseLiveControl
+    if keepingControl and page.visibilityState == "visible" and not pending(controlPulse)
+      send controlPulse = pulseLiveComputerControl(leasedBot, leasedSpace, liveLease)
+  action didPulseLiveControl
+    if match controlPulse { case some(pulse) => pulse.ended and pulse.leaseId == liveLease, case none => false }
+      liveLease = ""
+      liveControlError = "Computer control ended."
+
   action openBotComputer(id: string)
     nav = push(nav, path("botComputer", id))
   action openBotSettings(id: string)
@@ -860,7 +934,13 @@ component App
           GroupSettings(entry=e, groupId=e.params.id, done=goBack, changed=groupDidChange, removed=chatRemoved)
         if e.name == "botComputer" and session.signedIn
           ComputerScreen(entry=e, chat=chatOf(inbox.chats, e.params.id), spaceId=inbox.spaceId,
-            active=(top(nav).id == e.id), revision=signals.seq + signals.computerUpdates, back=goBack)
+            active=(top(nav).id == e.id), revision=signals.seq + signals.computerUpdates, back=goBack,
+            leaseId=(keepingControl and controlRoute == `${e.id}` ? liveLease : ""),
+            takingControl=pending(controlTaken), handingBack=(top(nav).id == e.id and currentHandback.leaseId != ""),
+            moveControl=(takeRoute == `${e.id}` and moveControlOffered),
+            retryHandback=(top(nav).id == e.id and currentHandback.error != ""),
+            controlError=(top(nav).id == e.id and currentHandback.error != "" ? currentHandback.error : (takeRoute == `${e.id}` and liveTakeError != "") ? liveTakeError : controlRoute == `${e.id}` ? liveControlError : ""),
+            takeControl=takeLiveControl, handBack=handBackLiveControl)
         if e.name == "botRoutines" and session.signedIn
           RoutinesScreen(entry=e, botId=e.params.id, revision=routineRevision, openNew=openRoutine(e.params.id),
             open=openSavedRoutine(e.params.id), back=goBack)

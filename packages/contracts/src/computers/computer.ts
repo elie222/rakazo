@@ -67,6 +67,7 @@ export const ComputerStatusSchema = z.object({
   controlLeaseId: Id.optional(),
 });
 export type ComputerStatus = z.infer<typeof ComputerStatusSchema>;
+export const COMPUTER_CONTROL_ALREADY_HELD = "COMPUTER_CONTROL_ALREADY_HELD";
 
 /** A computer screen to load, and how its URL signs the viewer in. */
 export const ComputerScreenSchema = z.object({

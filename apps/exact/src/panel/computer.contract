@@ -2,6 +2,7 @@ use Reply, Chat from "../shapes.contract"
 use Computer, LiveComputerScreen, ScreenConnection from "./shapes.contract"
 use ChatAvatar from "../ui/avatar.contract"
 use SmallButton from "../ui/buttons.contract"
+use SettingsError from "../ui/settings.contract"
 
 component ComputerScreen
   props
@@ -11,6 +12,14 @@ component ComputerScreen
     active: bool
     revision: number
     back: action
+    leaseId: string
+    takingControl: bool
+    moveControl: bool
+    handingBack: bool
+    retryHandback: bool
+    controlError: string
+    takeControl: action
+    handBack: action
   view
     column navigationKey=`${entry.id}` position="absolute" inset=0 background-color="background"
       testId="bot-computer"
@@ -20,7 +29,10 @@ component ComputerScreen
         text (chat.name == "" ? "Computer" : `${chat.name}’s computer`) role="heading" aria-level=2 flex=1 testId="computer-title"
       scroll flex=1 min-height=0
         column padding=16 width="100%" max-width="64rem" align-self="center" box-sizing="border-box"
-          ComputerPreview(botId=chat.id, chat=chat, revision=revision, expanded=true, expand=back, spaceId=spaceId, active=active)
+          ComputerPreview(botId=chat.id, chat=chat, revision=revision, expanded=true, expand=back,
+            spaceId=spaceId, active=active, leaseId=leaseId, takingControl=takingControl, handingBack=handingBack,
+            retryHandback=retryHandback, moveControl=moveControl, controlError=controlError,
+            takeControl=takeControl, handBack=handBack)
 
 component ComputerPreview
   props
@@ -29,6 +41,14 @@ component ComputerPreview
     revision: number
     expanded: bool
     expand: action
+    leaseId: string
+    takingControl: bool
+    moveControl: bool
+    handingBack: bool
+    retryHandback: bool
+    controlError: string
+    takeControl: action
+    handBack: action
     spaceId: string
     active: bool
   resource computer = computer(botId) with revision as shape Computer else empty()
@@ -37,6 +57,8 @@ component ComputerPreview
   mutation switched as shape Reply refreshes computer
   derive switchError = match switched { case some(r) => r.error, case none => "" }
   action toggleLive
+    if live and leaseId != ""
+      handBack()
     live = not live
   action reload
     refresh computer
@@ -58,7 +80,7 @@ component ComputerPreview
             image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
         if expanded and active and spaceId != "" and not failed(computer) and computer.screenAvailable
           SmallButton(label=(live ? "Back to preview" : "Live view"), height=22, inset=9,
-            font="-exact-subheadline", fill="transparent", busy=false, press=toggleLive, testId="computer-live")
+            font="-exact-subheadline", fill="transparent", busy=takingControl, press=toggleLive, testId="computer-live")
         if not failed(computer) and computer.running
           SmallButton(label="Stop", height=22, inset=9, font="-exact-subheadline", fill="transparent", busy=pending(switched), press=stop, testId="computer-stop")
       column border-radius="radius.card" overflow="hidden" background-color="card" aspect-ratio="16 / 10"
@@ -68,7 +90,8 @@ component ComputerPreview
           SmallButton(label="Retry", height=26, inset=12, font="-exact-subheadline", fill="background",
             busy=pending(computer), press=reload, testId="computer-retry")
         else if live and active and expanded and computer.screenAvailable and spaceId != ""
-          LiveComputerFrame(botId=botId, spaceId=spaceId, back=toggleLive)
+          LiveComputerFrame(botId=botId, spaceId=spaceId, leaseId=leaseId, back=toggleLive,
+            takingControl=takingControl, handingBack=handingBack, moveControl=moveControl, takeControl=takeControl, handBack=handBack)
         else if computer.screen != ""
           image computer.screen alt="The computer’s screen" width="100%" height="100%" object-fit=(expanded ? "contain" : "cover") testId="computer-preview"
         else
@@ -83,6 +106,13 @@ component ComputerPreview
             SmallButton(label=(pending(switched) ? "Waking…" : "Wake"), height=26, inset=12,
               font="-exact-subheadline", fill="background", busy=pending(switched), press=start,
               testId="computer-start")
+      if controlError != "" and (live or retryHandback)
+        row gap=8 align-items="center"
+          column flex=1 padding-top=12
+            SettingsError(message=controlError, testId="computer-control-error")
+          if retryHandback
+            SmallButton(label="Retry", height=26, inset=12, font="-exact-subheadline", fill="background",
+              busy=false, press=handBack, testId="computer-handback-retry")
       if switchError != "" and computer.running != targetRunning
         text switchError color="destructive" font="-exact-subheadline" padding="0 2px" testId="computer-error"
 
@@ -92,36 +122,70 @@ component LiveComputerFrame
     botId: string
     spaceId: string
     back: action
-  resource frame = liveComputerScreen(botId, spaceId) as shape LiveComputerScreen else empty()
-  state frameFailed = false
+    leaseId: string
+    takingControl: bool
+    moveControl: bool
+    handingBack: bool
+    takeControl: action
+    handBack: action
+  resource frame = liveComputerScreen(botId, spaceId, leaseId) as shape LiveComputerScreen else empty()
+  state failedUrl = ""
+  derive canControl = frame.loaded and not pending(frame) and not failed(frame) and frame.leaseId == leaseId and frame.url != "" and frame.url != failedUrl and frame.externalUrl == ""
   mutation connection as shape ScreenConnection then reportFailure
-  action failedToOpen
-    frameFailed = true
-  action hear(message: string)
-    send connection = screenConnection(message)
+  action markFailed(url: string)
+    if url == frame.url
+      failedUrl = url
+  action receive(url: string, message: string)
+    if url == frame.url
+      send connection = screenConnection(url, message)
   action reportFailure
-    if match connection { case some(result) => result.ended, case none => false }
-      frameFailed = true
+    if match connection { case some(result) => result.ended and result.url == frame.url, case none => false }
+      failedUrl = frame.url
+  action changeControl
+    if leaseId != ""
+      handBack()
+    else
+      takeControl()
   action openInBrowser
     openURL(frame.externalUrl)
     back()
   action reload
-    frameFailed = false
+    failedUrl = ""
     refresh frame
   view
-    if pending(frame)
-      progress aria-label="Loading live screen"
-    else if failed(frame) or frameFailed or (frame.loaded and frame.url == "" and frame.externalUrl == "")
-      text "Could not open the live screen." color="muted-foreground" role="alert"
-      SmallButton(label="Retry", height=26, inset=12, font="-exact-subheadline", fill="background",
-        busy=pending(frame), press=reload, testId="computer-live-retry")
-    else if frame.externalUrl != ""
-      SmallButton(label="Open in browser", height=26, inset=12, font="-exact-subheadline", fill="background",
-        busy=false, press=openInBrowser, testId="computer-live-external")
-    else if frame.loaded
-      column width="100%" height="100%" role="img" aria-label="Live computer screen" testId="computer-live-frame"
-        iframe id="live-computer-frame" src=frame.url sandbox="allow-scripts" title="Live computer screen"
-          width="100%" height="100%" border="none" pointer-events="none" inert=true tabindex=-1
-          message=hear navigateerror=failedToOpen
-    else
-      progress aria-label="Loading live screen"
+    column width="100%" height="100%" align-items="center" justify-content="center" gap=8
+      if pending(frame) or (not failed(frame) and frame.loaded and frame.leaseId != leaseId)
+        progress aria-label="Loading live screen"
+      else if failed(frame) or (frame.url != "" and frame.url == failedUrl) or (frame.loaded and frame.url == "" and frame.externalUrl == "")
+        text "Could not open the live screen." color="muted-foreground" role="alert"
+        SmallButton(label="Retry", height=26, inset=12, font="-exact-subheadline", fill="background",
+          busy=pending(frame), press=reload, testId="computer-live-retry")
+      else if frame.externalUrl != ""
+        SmallButton(label="Open in browser", height=26, inset=12, font="-exact-subheadline", fill="background",
+          busy=false, press=openInBrowser, testId="computer-live-external")
+      else if frame.loaded
+        for url in [frame.url] key=url
+          LiveScreen(url=url, readOnly=(leaseId == ""), receive=receive, fail=markFailed)
+      else
+        progress aria-label="Loading live screen"
+      if leaseId != "" or (canControl and not handingBack)
+        row align-self="end" padding="0 8px 6px"
+          SmallButton(label=(leaseId != "" ? "Hand back" : moveControl ? "Move control here" : "Take control"), height=22, inset=9,
+            font="-exact-subheadline", fill="transparent", busy=takingControl, press=changeControl,
+            testId="computer-control")
+
+component LiveScreen
+  props
+    url: string
+    readOnly: bool
+    receive: action
+    fail: action
+  action failedToOpen
+    fail(url)
+  action hear(message: string)
+    receive(url, message)
+  view
+    column width="100%" flex=1 min-height=0 role=(readOnly ? "img" : "group") aria-label="Live computer screen" testId="computer-live-frame"
+      iframe id="live-computer-frame" src=url sandbox="allow-scripts allow-pointer-lock" title="Live computer screen"
+        width="100%" height="100%" border="none" pointer-events=(readOnly ? "none" : "auto") inert=readOnly tabindex=(readOnly ? -1 : 0)
+        message=hear navigateerror=failedToOpen
