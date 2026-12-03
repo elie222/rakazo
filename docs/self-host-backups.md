@@ -143,8 +143,10 @@ age-keygen -pq -o rakazo-backup.key   # prints "Public key: age1pq1..."
 
 `-pq` makes a hybrid post-quantum key, so backups copied today stay private if quantum computers
 later break X25519. age refuses to mix post-quantum and classic recipients, so give every operator
-a `-pq` key. It needs age 1.3 or newer on the server: `harden-host.sh` installs it, while many
-distribution packages are older. Then set the public keys in
+a `-pq` key. This needs age 1.3 or newer wherever you generate keys, back up or restore; many
+distribution packages are older, so `harden-host.sh` installs a current release on the server. When
+replacing a classic key, keep its identity until every snapshot encrypted to it has expired. Then
+set the public keys in
 `/etc/rakazo/backup.env`, separated by spaces, or point at a recipients file with one key per line:
 
 ```env
