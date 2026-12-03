@@ -8,6 +8,7 @@ use SignIn from "./src/auth/sign-in.contract"
 use ChatList, Sidebar from "./src/inbox/chat-list.contract"
 use ThreadScreen, ThreadPane from "./src/thread/thread.contract"
 use RightPanel from "./src/panel/right-panel.contract"
+use ComputerScreen from "./src/panel/computer.contract"
 use RoutinesScreen from "./src/routines/routine-list.contract"
 use RoutineScreen, RoutineForm from "./src/routines/routine.contract"
 use SettingsScreen, visiblePanes from "./src/settings/settings.contract"
@@ -54,6 +55,7 @@ routes nav
     botSettings "/bot/:id"
     botNote "/bot/:id/note/:note"
     groupSettings "/group/:id"
+    botComputer "/bot/:id/computer"
     botRoutines "/bot/:id/routines"
     newRoutine "/bot/:id/routines/new"
     routine "/bot/:id/routine/:routine"
@@ -547,7 +549,7 @@ component App
     if inviteLink(url) and not session.signedIn
       heldLink = url
     else
-      nav = url == "/new-space" or url == "/new-organization" or url == "/shared-pages" or url == "/artifacts" or url == "/board" or url == "/new-ticket" or url.startsWith("/ticket/") or url.startsWith("/pages/") or (url.startsWith("/bot/") and url.endsWith("/artifacts")) ? push(nav, url) : (top(nav).name == "chat" and url.startsWith("/chat/")) or (settingsWide and inSettings and url.startsWith("/settings")) ? replace(nav, url) : go(nav, url)
+      nav = url == "/new-space" or url == "/new-organization" or url == "/shared-pages" or url == "/artifacts" or url == "/board" or url == "/new-ticket" or url.startsWith("/ticket/") or url.startsWith("/pages/") or (url.startsWith("/bot/") and (url.endsWith("/artifacts") or url.endsWith("/computer"))) ? push(nav, url) : (top(nav).name == "chat" and url.startsWith("/chat/")) or (settingsWide and inSettings and url.startsWith("/settings")) ? replace(nav, url) : go(nav, url)
   action goBack
     nav = back(nav)
   // Moves when a Models screen changed a connection or a model, so the lists read again.
@@ -558,6 +560,8 @@ component App
   action openNew
     newBotOpenings = newBotOpenings + 1
     nav = push(nav, "/new")
+  action openBotComputer(id: string)
+    nav = push(nav, path("botComputer", id))
   action openBotSettings(id: string)
     nav = push(nav, path("botSettings", id))
   state newGroupOpenings = 0
@@ -773,7 +777,7 @@ component App
                           RoutineForm(place="panel", botId=pickedChat.id, routineId=routinePicked, deviceZone=time.timeZone,
                             revision=routineRevision, changed=routineDidChange, back=backFromRoutinePanel)
                     else
-                      RightPanel(botId=pickedChat.id, chat=pickedChat, revision=signals.seq + signals.computerUpdates, time=time,
+                      RightPanel(botId=pickedChat.id, chat=pickedChat, openComputer=openBotComputer(pickedChat.id), revision=signals.seq + signals.computerUpdates, time=time,
                         routineRevision=routineRevision, openRoutine=openRoutinePanel(pickedChat.id),
                         openSaved=openSavedRoutinePanel(pickedChat.id), pagesRevision=signals.pages,
                         openPage=openPage, sharePage=openPageShare)
@@ -835,6 +839,9 @@ component App
           NoteScreen(entry=e, botId=e.params.id, noteId=e.params.note, back=goBack, done=noteDone)
         if e.name == "groupSettings" and session.signedIn
           GroupSettings(entry=e, groupId=e.params.id, done=goBack, changed=groupDidChange, removed=chatRemoved)
+        if e.name == "botComputer" and session.signedIn
+          ComputerScreen(entry=e, chat=chatOf(inbox.chats, e.params.id), revision=signals.seq + signals.computerUpdates,
+            back=goBack)
         if e.name == "botRoutines" and session.signedIn
           RoutinesScreen(entry=e, botId=e.params.id, revision=routineRevision, openNew=openRoutine(e.params.id),
             open=openSavedRoutine(e.params.id), back=goBack)
