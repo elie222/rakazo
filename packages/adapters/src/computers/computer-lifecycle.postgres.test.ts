@@ -520,7 +520,11 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
       prisma,
       sandbox: new FakeSandboxProvider(),
       home: new LocalAgentHomeStore(dataDir),
-      jobs: { enqueue: vi.fn(), cancel: vi.fn(), cancelIn: vi.fn() } as unknown as JobPublisher,
+      jobs: {
+        enqueue: vi.fn(async () => {}),
+        cancel: vi.fn(),
+        cancelIn: vi.fn(),
+      } as unknown as JobPublisher,
       events: { append: vi.fn() } as unknown as ThreadEvents,
       dataDir,
     };
