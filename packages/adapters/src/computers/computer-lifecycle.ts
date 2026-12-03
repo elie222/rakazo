@@ -17,7 +17,7 @@ import {
   SandboxUnresponsiveError,
 } from "@rakazo/adapter-kit";
 import type { ComputerSize, ComputerUpdate } from "@rakazo/contracts";
-import { COMPUTER_RECOVERY_REQUIRED_ERROR } from "@rakazo/contracts";
+import { COMPUTER_BUSY_ERROR, COMPUTER_RECOVERY_REQUIRED_ERROR } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   abortableDelay,
@@ -171,7 +171,7 @@ async function hasLiveForeignRunLease(
 
 export class ComputerBusyError extends ClientError {
   constructor(message = "Computer is busy") {
-    super("CONFLICT", message);
+    super("CONFLICT", message, COMPUTER_BUSY_ERROR);
     this.name = "ComputerBusyError";
   }
 }
@@ -348,7 +348,14 @@ export async function provisionComputer(
 
   // A computer that bills starts only while its organization has allowance left this period.
   const startKind = (await deps.sandbox.provisionKind?.(existing.homeKey)) ?? existing.kind;
-  if (await sandboxAllowanceUsedUp(deps, { spaceId: existing.spaceId, kind: startKind }))
+  const ownConnection = (await deps.sandbox.ownConnection?.(existing.homeKey)) ?? false;
+  if (
+    await sandboxAllowanceUsedUp(deps, {
+      spaceId: existing.spaceId,
+      kind: startKind,
+      ownConnection,
+    })
+  )
     throw new SandboxAllowanceUsedError();
 
   // If we first observe abandoned "booting", remember that stamp before waiting. A concurrent
@@ -575,6 +582,17 @@ export async function provisionComputer(
     };
     let ref = await provision();
     provisioned = ref;
+    // The account may have disconnected its own connection since the allowance check above.
+    if (
+      ownConnection &&
+      ref.ownConnection !== true &&
+      (await sandboxAllowanceUsedUp(deps, {
+        spaceId: existing.spaceId,
+        kind: ref.kind,
+        ownConnection: false,
+      }))
+    )
+      throw new SandboxAllowanceUsedError();
     await markReplacement(ref);
     let replacement: boolean;
     try {
@@ -646,6 +664,7 @@ export async function provisionComputer(
           state: "running",
           providerRef: ref.providerRef,
           kind: ref.kind,
+          ownConnection: ref.ownConnection === true,
           restorePending: false,
           runningSince,
           ...sizing,
@@ -679,7 +698,13 @@ export async function provisionComputer(
     // or lost at the provider without us.
     await recordComputerRunStart(
       deps.prisma,
-      { ...existing, ...sizing, kind: ref.kind, providerRef: ref.providerRef },
+      {
+        ...existing,
+        ...sizing,
+        kind: ref.kind,
+        providerRef: ref.providerRef,
+        ownConnection: ref.ownConnection === true,
+      },
       runningSince,
       existing.state === "running" ? "gone" : "reconciled",
     );
@@ -729,6 +754,7 @@ export async function provisionComputer(
               ? {
                   providerRef: kept.providerRef,
                   kind: kept.kind,
+                  ownConnection: kept.ownConnection === true,
                   restorePending: replaces(kept),
                 }
               : {}),
@@ -836,7 +862,11 @@ async function waitForComputerReady(
   return prisma.computer.findUniqueOrThrow({ where: { id: computerId } });
 }
 
-/** The row once a live suspend has finished or turned back, or null when its claim is abandoned first. */
+/**
+ * The row once a live suspend has finished or turned back, or null when its claim is abandoned
+ * first. Writes that leave the claim in place, such as recording a save's revision or renewing
+ * control, also move updatedAt, so only a state change ends the wait.
+ */
 async function waitForSuspendToSettle(
   prisma: PrismaClient,
   suspending: { id: string; updatedAt: Date },
@@ -845,10 +875,7 @@ async function waitForSuspendToSettle(
   return pollUntil(
     async () => {
       const current = await prisma.computer.findUniqueOrThrow({ where: { id: suspending.id } });
-      const settled =
-        current.state !== "suspending" ||
-        current.updatedAt.getTime() !== suspending.updatedAt.getTime();
-      return settled ? current : undefined;
+      return current.state === "suspending" ? undefined : current;
     },
     {
       intervalMs: SUSPEND_WAIT_MS,
@@ -859,28 +886,34 @@ async function waitForSuspendToSettle(
   );
 }
 
+const ROLLBACK_TIMEOUT_MS = 30_000;
+
 async function rollbackProvisionedComputer(
   sandbox: SandboxProvider,
   computer: ComputerRef,
   context: AdapterContext,
   cause: unknown,
 ): Promise<unknown | undefined> {
+  // Never pass an already-aborted run signal to rollback; otherwise a cancelled provision leaks the sandbox.
+  const cleanupContext = context.signal.aborted
+    ? { ...context, signal: AbortSignal.timeout(ROLLBACK_TIMEOUT_MS) }
+    : context;
   try {
-    await sandbox.releaseScreen?.(computer, context).catch(() => undefined);
+    await sandbox.releaseScreen?.(computer, cleanupContext).catch(() => undefined);
     if (computer.fresh) {
-      await sandbox.destroy(computer, context);
+      await sandbox.destroy(computer, cleanupContext);
     } else if (cause instanceof ComputerBusyError) {
       try {
-        await sandbox.stop(computer, context);
+        await sandbox.stop(computer, cleanupContext);
       } catch {
-        await sandbox.destroy(computer, context);
+        await sandbox.destroy(computer, cleanupContext);
       }
     } else {
       // Nothing on a damaged computer can be read, so only the provider's last good copy is left.
       if (isSandboxDamagedError(cause)) {
-        await sandbox.stop(computer, context, { discardUnsaved: true });
+        await sandbox.stop(computer, cleanupContext, { discardUnsaved: true });
       } else {
-        await sandbox.stop(computer, context);
+        await sandbox.stop(computer, cleanupContext);
       }
     }
     return undefined;
@@ -967,11 +1000,13 @@ export async function acquireDedicatedScreenLeaseFence(
         select: { id: true },
       });
       if (held) throw new ComputerBusyError();
-      const history = await tx.run.aggregate({
+      // Ordered and limited rather than aggregated, so Postgres reads one entry of the index.
+      const latest = await tx.run.findFirst({
         where: { botId: input.botId },
-        _max: { leaseFence: true },
+        orderBy: { leaseFence: "desc" },
+        select: { leaseFence: true },
       });
-      const fence = Math.max(input.runFence, history._max.leaseFence ?? 0) + 1;
+      const fence = Math.max(input.runFence, latest?.leaseFence ?? 0) + 1;
       try {
         const created = await tx.computerExecutionLease.create({
           data: {

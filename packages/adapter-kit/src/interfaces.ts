@@ -166,6 +166,8 @@ export interface SandboxProvider {
    * choice can depend on whose it is.
    */
   provisionKind?(homeKey?: string): Promise<ComputerRef["kind"]>;
+  /** Whether provision() would start this home on a provider account its owner connected. */
+  ownConnection?(homeKey: string): Promise<boolean>;
   /**
    * Read-only probe that never starts or resumes anything. Resolves true only when the provider
    * reports this exact reference running, and false only when it reports it not running or gone;
@@ -208,7 +210,7 @@ export interface SandboxProvider {
     computer: ComputerRef,
     request: TerminalRequest,
     context: AdapterContext,
-  ): Promise<{ url: string; headers?: Record<string, string> }>;
+  ): Promise<Pick<ScreenSession, "headers" | "tunnel"> & { url: string }>;
   setScreenControl?(
     computer: ComputerRef,
     interactive: boolean,
@@ -515,6 +517,11 @@ export interface JobQueueOrder {
 export interface JobWorkerHost {
   start(handlers: BackgroundJobHandlers): Promise<void>;
   stop(): Promise<void>;
+  /**
+   * When one of the host's job runners stopped taking jobs, while it has not come back. Unset
+   * while every runner takes jobs; a host with no runner that can stop leaves it out.
+   */
+  jobsDownSince?(): number | undefined;
 }
 
 export interface HomeExportOptions {
@@ -708,6 +715,8 @@ export interface BillingProvider {
   createPortal(input: { customerId: string; returnUrl: string }): Promise<{ url: string }>;
   /** Current subscription for the customer, preferring one that grants access. */
   getCustomerSubscription(customerId: string): Promise<BillingSubscriptionSnapshot | null>;
+  /** The earliest positive paid invoice, for providers whose snapshot may show a later charge. */
+  firstPaymentAt?(subscriptionId: string): Promise<Date | null>;
   /** Sets seats on the customer's subscription; a no-op when none can still take updates. */
   updateSeats(customerId: string, seats: number): Promise<void>;
   cancelCustomerSubscriptions(customerId: string): Promise<void>;

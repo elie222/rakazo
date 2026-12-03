@@ -5,7 +5,7 @@ describe("recordToolConnected", () => {
   const createdAt = new Date("2026-08-26T00:00:00.000Z");
 
   it("names only apps from the fixed catalog", () => {
-    const analytics = { capture: vi.fn(), flush: vi.fn() };
+    const analytics = { capture: vi.fn(), setPersonProperties: vi.fn(), flush: vi.fn() };
 
     recordToolConnected(analytics, "user-1", {
       id: "conn-1",

@@ -1,0 +1,253 @@
+// A page's review: the page with its sections marked, comments on them, and the revisions a bot
+// drafts from them, which the owner previews and publishes. Also the pages shared with you.
+use Reply, Time from "../shapes.contract"
+use PageReviewed, PageHeard, PageSectionChoice, PageComments, SharedPages from "./shapes.contract"
+use SettingsSection, SettingsButton, SettingsError, NavRow from "../ui/settings.contract"
+use TextButton from "../ui/buttons.contract"
+
+component PageReviewScreen
+  props
+    entry: Entry
+    pageId: string
+    theme: string
+    // Moves when the server says pages changed.
+    revision: number
+    time: Time
+    back: action
+  // The version shown, 0 for the newest, and the owner's draft revision shown instead, "" for none.
+  state version = 0
+  // The section an earlier revision opens at: the one its comment is about.
+  state anchor = ""
+  state anchorOccurrence = -1
+  state draftId = ""
+  state commenting = false
+  state cursor = ""
+  state section = ""
+  state sectionName = ""
+  state body = ""
+  state sectionsHeard = 0
+  state commentsChanged = 0
+  resource reviewed = pageReviewed(pageId, version, draftId, theme, anchor, anchorOccurrence) as shape PageReviewed else empty()
+  resource sections = pageSections(pageId, reviewed.version) with sectionsHeard as shape PageSectionChoice[] else empty()
+  resource comments = pageComments(pageId, cursor) with revision + commentsChanged as shape PageComments else empty()
+  mutation heard as shape PageHeard queue then afterHeard
+  mutation posted as shape Reply then afterPost
+  mutation acted as shape Reply then afterAct
+  mutation published as shape Reply refreshes reviewed then afterPublish
+  derive busy = pending(posted) or pending(acted)
+  derive picked = sections.length > 0
+  derive anchored = picked ? section != "" : sectionName.trim() != ""
+  derive canPost = anchored and body.trim() != "" and not busy
+  derive postError = match posted { case some(r) => r.error, case none => "" }
+  derive actError = match acted { case some(r) => r.error, case none => "" }
+  derive publishError = match published { case some(r) => r.error, case none => "" }
+  derive saveError = match heard { case some(r) => r.error, case none => "" }
+  derive title = draftId != "" ? "Draft revision" : commenting ? "Comments" : reviewed.title
+  action hear(text: string)
+    send heard = heardPage(pageId, reviewed.version, reviewed.saves, text)
+  action afterHeard
+    if match heard { case some(r) => r.sections, case none => false }
+      sectionsHeard = sectionsHeard + 1
+  action toggleComments
+    commenting = not commenting
+  action pickSection(v: string)
+    section = v
+  action editSectionName(v: string)
+    sectionName = v
+  action editBody(v: string)
+    body = v
+  action post
+    if canPost
+      send posted = commentPage(pageId, reviewed.version, picked ? section : sectionName.trim(), picked, body.trim())
+  action afterPost
+    if postError == ""
+      body = ""
+      cursor = ""
+      commentsChanged = commentsChanged + 1
+  action afterAct
+    commentsChanged = commentsChanged + 1
+  action resolve(id: string, resolved: bool)
+    send acted = resolveComment(pageId, id, resolved)
+  action ask(id: string, retryOf: string)
+    send acted = askRevision(pageId, id, retryOf)
+  action showVersion(v: number, section: string, occurrence: number)
+    version = v
+    anchor = section
+    anchorOccurrence = occurrence
+    commenting = false
+  action latest
+    version = 0
+    anchor = ""
+    anchorOccurrence = -1
+    commenting = false
+  action preview(id: string)
+    draftId = id
+    commenting = false
+  action backToComments
+    draftId = ""
+    commenting = true
+  action publish
+    if draftId != "" and not pending(published)
+      send published = publishRevision(pageId, draftId)
+  action afterPublish
+    if publishError == ""
+      draftId = ""
+      version = 0
+      anchor = ""
+      anchorOccurrence = -1
+      commenting = true
+      commentsChanged = commentsChanged + 1
+  action older
+    cursor = comments.next
+  action newest
+    cursor = ""
+  action reload
+    refresh reviewed
+  view
+    column navigationKey=`${entry.id}` position="absolute" inset=0 background-color="background" testId="page-review-screen"
+      header display="flex" align-items="center" gap=8 padding="8px 16px"
+        button id="back" press=back aria-label="Back" testId="page-review-back"
+          image "symbol:back"
+        text title role="heading" aria-level=2 flex=1 min-width=0 line-clamp=1 testId="page-review-title"
+        if draftId != ""
+          button press=backToComments disabled=pending(published) testId="page-review-draft-back"
+            text "Back to comments"
+          button press=publish disabled=(reviewed.file == "" or pending(published)) testId="page-review-publish"
+            text (pending(published) ? "Publishing…" : "Publish revision")
+        else if reviewed.file != ""
+          button press=toggleComments testId="page-review-toggle"
+            text (commenting ? "View page" : "Comments")
+      if publishError != "" and not pending(published)
+        text publishError color="destructive" font="-exact-footnote" text-align="center" padding="4px 16px"
+          role="alert" testId="page-review-publish-error"
+      if saveError != "" and not pending(heard)
+        text saveError color="destructive" font="-exact-footnote" text-align="center" padding="4px 16px"
+          role="alert" testId="page-review-save-error"
+      if reviewed.gone
+        column flex=1 align-items="center" justify-content="center" padding=24
+          text "This page may not be shared with your account, or the link may be outdated. Ask the sender to check your access and the link."
+            color="muted-foreground" text-align="center" testId="page-review-gone"
+      else if reviewed.file == "" and (reviewed.problem != "" or failed(reviewed))
+        column flex=1 align-items="center" justify-content="center" gap=12
+          text (reviewed.problem == "" ? "Can’t load this page." : reviewed.problem) color="muted-foreground"
+            testId="page-review-problem"
+          SettingsButton(label="Try again", kind="secondary", enabled=(not pending(reviewed)), press=reload,
+            testId="page-review-retry")
+      else if reviewed.file == ""
+        column flex=1 align-items="center" justify-content="center"
+          progress aria-label="Loading"
+      else
+        // The page stays loaded under the comments, so it can still name its sections.
+        column flex=1 min-height=0 display=(commenting ? "none" : "flex")
+          if not reviewed.latest and draftId == ""
+            row align-items="center" justify-content="center" gap=12 padding="4px 16px"
+              text `Revision ${reviewed.version}` color="muted-foreground" testId="page-review-version"
+              TextButton(label="Back to latest", enabled=true, press=latest, testId="page-review-latest")
+          iframe id="review-frame" src=reviewed.file sandbox="allow-scripts" message=hear title=reviewed.title flex=1
+            min-height=0 width="100%" border="none" testId="page-review-frame"
+        if commenting
+          scroll flex=1 min-height=0
+            column padding="16px" gap=16 max-width="40rem" width="100%" margin="0 auto" box-sizing="border-box"
+              if reviewed.latest
+                column gap=8 padding=12 border-radius="radius.card" background-color="card"
+                  if picked
+                    select value=section change=pickSection disabled=busy aria-label="Section"
+                      testId="page-comment-section"
+                      option "Choose a section" value=""
+                      for s in sections key=s.value
+                        option s.label value=s.value
+                  else
+                    input value=sectionName input=editSectionName placeholder="Section name" aria-label="Section name"
+                      maxlength=200 disabled=busy height="control.default" padding="0 10px" box-sizing="border-box"
+                      border="1px solid input" border-radius="radius.control" background-color="background"
+                      color="foreground" testId="page-comment-section-name"
+                  textarea value=body input=editBody rows=3 maxlength=4000 placeholder="Write a comment"
+                    aria-label="Comment" disabled=busy padding="8px 10px" box-sizing="border-box"
+                    border="1px solid input" border-radius="radius.control" background-color="background"
+                    color="foreground" testId="page-comment-body"
+                  row justify-content="flex-end"
+                    SettingsButton(label=(pending(posted) ? "Posting…" : "Post comment"), kind="primary",
+                      enabled=canPost, press=post, testId="page-comment-post")
+              else
+                row
+                  TextButton(label="Back to latest", enabled=true, press=latest, testId="page-comments-latest")
+              if postError != "" and not busy
+                text postError color="destructive" font="-exact-footnote" role="alert" testId="page-comment-error"
+              if actError != "" and not busy
+                text actError color="destructive" font="-exact-footnote" role="alert" testId="page-comment-act-error"
+              if failed(comments) and comments.items.length == 0
+                text "Can’t load comments." color="muted-foreground" testId="page-comments-error"
+              else if not pending(comments) and comments.items.length == 0
+                text "No comments yet." color="muted-foreground" testId="page-comments-empty"
+              for c in comments.items key=c.id
+                column gap=6 padding=12 border-radius="radius.card" background-color="card" testId=`page-comment-${c.id}`
+                  text c.section font-weight=600
+                  text `${c.author}, ${formatDate(c.at, time.utcOffset, "medium")}` font="-exact-footnote"
+                    color="muted-foreground"
+                  text c.body white-space="pre-wrap" overflow-wrap="anywhere" user-select="text"
+                  if c.status != ""
+                    text c.status font="-exact-footnote" color="muted-foreground" testId=`page-comment-status-${c.id}`
+                  row flex-wrap="wrap" gap=8
+                    TextButton(label=`Revision ${c.version}`, enabled=true, press=showVersion(c.version, c.section, c.occurrence),
+                      testId=`page-comment-version-${c.id}`)
+                    if c.draftId != ""
+                      TextButton(label="Preview draft", enabled=true, press=preview(c.draftId),
+                        testId=`page-comment-draft-${c.id}`)
+                    if c.canAsk
+                      TextButton(label="Ask bot to revise", enabled=(not busy), press=ask(c.id, c.retryOf),
+                        testId=`page-comment-ask-${c.id}`)
+                    if c.canResolve
+                      TextButton(label=(c.resolved ? "Reopen" : "Resolve"), enabled=(not busy),
+                        press=resolve(c.id, not c.resolved), testId=`page-comment-resolve-${c.id}`)
+              if cursor != "" or comments.next != ""
+                row gap=8 justify-content="center"
+                  if cursor != ""
+                    TextButton(label="Newest comments", enabled=true, press=newest, testId="page-comments-newest")
+                  if comments.next != ""
+                    TextButton(label="Older comments", enabled=true, press=older, testId="page-comments-older")
+
+// The pages others shared with you for review.
+component SharedPagesScreen
+  props
+    entry: Entry
+    revision: number
+    signedIn: bool
+    open: action
+    back: action
+  state cursor = ""
+  resource shared = sharedPages(signedIn, cursor) with revision as shape SharedPages else empty()
+  action older
+    cursor = shared.next
+  action first
+    cursor = ""
+  action reload
+    refresh shared
+  view
+    column navigationKey=`${entry.id}` navigationScroll="shared-pages" position="absolute" inset=0
+      background-color="background" testId="shared-pages-screen"
+      header display="flex" align-items="center" gap=8 padding="8px 16px"
+        button id="back" press=back aria-label="Back" testId="shared-pages-back"
+          image "symbol:back"
+        text "Pages shared with you" role="heading" aria-level=2 flex=1
+      scroll id="shared-pages" flex=1 min-height=0
+        column padding="16px" gap=16
+          if failed(shared) and shared.items.length == 0
+            row justify-content="center" align-items="center" gap=12 padding="24px 0"
+              text "Can’t load pages." color="muted-foreground" testId="shared-pages-error"
+              SettingsButton(label="Try again", kind="secondary", enabled=true, press=reload, testId="shared-pages-retry")
+          else if pending(shared) and shared.items.length == 0
+            row justify-content="center" padding="24px 0"
+              progress aria-label="Loading"
+          else if shared.items.length == 0
+            text "No pages shared with you yet." color="muted-foreground" text-align="center" padding="24px 0"
+              testId="shared-pages-empty"
+          else
+            SettingsSection(title="")
+              for p, i in shared.items key=p.id
+                NavRow(title=p.title, detail="", first=(i == 0), press=open(p.id), testId=`shared-page-${p.id}`)
+          if cursor != "" or shared.next != ""
+            row gap=8 justify-content="center"
+              if cursor != ""
+                TextButton(label="Back to first page", enabled=true, press=first, testId="shared-pages-first")
+              if shared.next != ""
+                TextButton(label="Show more", enabled=true, press=older, testId="shared-pages-more")

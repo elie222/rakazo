@@ -100,7 +100,7 @@ beforeEach(() => {
 describe("artifact preview caches", () => {
   it("keeps the large-payload download timeout and captured auth context", async () => {
     const api = await load();
-    await api.audioArtifactUri(target, "art-1", "audio/mpeg");
+    await api.playableArtifactUri(target, "art-1", "audio/mpeg");
     expect(state.rpc).toHaveBeenCalledWith(
       "artifacts/get",
       { ...target, artifactId: "art-1" },
@@ -112,6 +112,21 @@ describe("artifact preview caches", () => {
         },
       },
     );
+  });
+
+  it("shares an in-flight download between a video preview and Share", async () => {
+    const api = await load();
+    const download = deferred<{ contentBase64: string }>();
+    state.rpc.mockImplementation((proc: string) =>
+      proc === "me" ? Promise.resolve({ userId: state.userId }) : download.promise,
+    );
+    vi.mocked(Sharing.isAvailableAsync).mockResolvedValueOnce(true);
+    const preview = api.playableArtifactUri(target, "art-1", "video/mp4");
+    await vi.waitFor(() => expect(artifactFetches()).toBe(1));
+    const share = api.openMobileArtifact(target, "art-1", "clip.mp4", "video/mp4");
+    download.resolve({ contentBase64: "aGk=" });
+    await Promise.all([preview, share]);
+    expect(artifactFetches()).toBe(1);
   });
 
   it("shares concurrent dimensions and downloads and reuses disk after restart", async () => {
@@ -139,7 +154,9 @@ describe("artifact preview caches", () => {
     const fresh = await api.imageArtifactPreview(target, "art-1", "image/png");
     expect(fresh.uri).not.toBe(stored.uri);
     expect(fresh.size).toEqual(stored.size);
-    expect(await api.audioArtifactUri(target, "art-2", "audio/mpeg")).toEqual(expect.any(String));
+    expect(await api.playableArtifactUri(target, "art-2", "audio/mpeg")).toEqual(
+      expect.any(String),
+    );
     vi.mocked(Sharing.isAvailableAsync).mockResolvedValueOnce(true);
     await api.openMobileArtifact(target, "art-3", "attachment.pdf", "application/pdf");
     expect(Sharing.shareAsync).toHaveBeenCalledWith(expect.any(String), {

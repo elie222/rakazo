@@ -19,6 +19,10 @@ const PaywallPage = lazyComponent(() =>
   import("../../pages/auth/Paywall").then((module) => module.PaywallPage),
 );
 
+const PrePaymentSignupSurvey = lazyComponent(() =>
+  import("../account/SignupSurvey").then((module) => module.PrePaymentSignupSurvey),
+);
+
 // A status keeps the client of the space it was read for: another tab can select another
 // organization, and a plan choice must bill the one whose prices are on screen.
 type GateState =
@@ -62,6 +66,7 @@ export function SubscriptionGate({
   fallback: ReactNode;
 }) {
   const [state, setState] = useState<GateState>({ kind: "loading" });
+  const [surveyBeforePayment, setSurveyBeforePayment] = useState(false);
   // This tab's organization. Another tab can select another one at any time; only a switch made
   // here (SPACE_SELECTED_EVENT) moves billing with it.
   const tabSpaceId = useRef<string | null>(null);
@@ -94,12 +99,14 @@ export function SubscriptionGate({
         tabSpaceId.current = selectedSpaceId() ?? me.spaceId;
         const client = createSpaceRpc(tabSpaceId.current);
         const status = await loadBillingStatus(client);
-        if (active && capabilities.crispWebsiteId) {
-          setSupportChat({
-            crispWebsiteId: capabilities.crispWebsiteId,
-            email: me.email,
-            name: me.name,
-          });
+        if (active) {
+          setSurveyBeforePayment(me.signupSurveyBeforePayment === true);
+          if (capabilities.crispWebsiteId)
+            setSupportChat({
+              crispWebsiteId: capabilities.crispWebsiteId,
+              email: me.email,
+              name: me.name,
+            });
         }
         return gateFor(status, client);
       })
@@ -155,14 +162,23 @@ export function SubscriptionGate({
     recheck(() => setState({ kind: "open" }));
   });
 
+  const showSurvey =
+    surveyBeforePayment &&
+    state.kind === "paywall" &&
+    state.status.state === "none" &&
+    state.status.canManage;
   // On the required paywall only: the plans dialog blocks pointer input outside itself.
-  useSupportChat(state.kind === "paywall" ? supportChat : null);
+  useSupportChat(state.kind === "paywall" && !showSurvey ? supportChat : null);
 
   if (state.kind === "loading") return fallback;
   if (state.kind === "paywall") {
     return (
       <Suspense fallback={fallback}>
-        <PaywallPage status={state.status} client={state.client} {...selection} />
+        {showSurvey ? (
+          <PrePaymentSignupSurvey onDone={() => setSurveyBeforePayment(false)} />
+        ) : (
+          <PaywallPage status={state.status} client={state.client} {...selection} />
+        )}
       </Suspense>
     );
   }

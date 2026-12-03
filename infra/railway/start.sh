@@ -48,7 +48,7 @@ pnpm --filter @rakazo/worker start &
   throw new Error("API did not become ready");
 '
   exec env -u RAILWAY_API_TOKEN -u DATABASE_URL -u ENCRYPTION_KEY -u ENCRYPTION_MASTER_KEYS -u OBJECT_STORAGE_SECRET_ACCESS_KEY -u OBJECT_STORAGE_CERTIFICATE -u BETTER_AUTH_SECRET \
-    -u BOAT_API_KEY -u E2B_API_KEY -u DAYTONA_API_KEY \
+    -u BOAT_API_KEY -u BOAT_OAUTH_CLIENT_SECRET -u E2B_API_KEY -u DAYTONA_API_KEY \
     pnpm --filter @rakazo/web preview --host 0.0.0.0 --port 5173
 ) &
 wait -n

@@ -51,8 +51,6 @@ export type MemoryPromptBudget = z.infer<typeof MemoryPromptBudgetSchema>;
 export const MEMORY_INDEX_PATH = "MEMORY.md";
 /** Where memory entries go once their end date passes; people read it, bots never see it. */
 export const MEMORY_ARCHIVE_PATH = "ARCHIVE.md";
-/** What a bot may write to its memory. People can still write more by hand. */
-export const BOT_MEMORY_MAX_BYTES = 4 * 1024;
 export function isDeletableMemoryDocument(path: string): boolean {
   return path !== MEMORY_INDEX_PATH;
 }

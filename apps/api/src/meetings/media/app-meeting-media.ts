@@ -31,6 +31,7 @@ export function appMeetingMedia(
             expiresAt: { gt: new Date() },
             bot: { archivedAt: null },
             user: { deactivatedAt: null },
+            space: { pausedAt: null },
           },
           select: {
             user: { select: { email: true } },

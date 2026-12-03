@@ -1,0 +1,304 @@
+// An MCP server: added here, or one already saved, with how it stands, its settings, who can use
+// it, its sign-in and removing it. Stored secrets are never shown: a blank field keeps them.
+use openBrowser, BrowserResult from "@exact/in-app-browser"
+use Reply, Page from "../shapes.contract"
+use McpServerPage, McpDraft, McpAdded, AppCheck from "./shapes.contract"
+use SettingsPage, SettingsSection, SettingsRow, SettingsButton, SettingsError, SettingsValue, ActionRow, SwitchRow from "../ui/settings.contract"
+
+fn replyError(r: option<Reply>): string = match r { case some(x) => x.error, case none => "" }
+
+component McpServerView
+  props
+    spaceId: string
+    // "" adds a new server.
+    serverId: string
+    revision: number
+    // The organization a new server can be added for, "" when there is none.
+    organization: string
+    stdio: bool
+    // Prefilled from a catalog search, for a new server.
+    startName: string
+    startEndpoint: string
+    // Whether a sign-in to this server waits in the browser.
+    watching: bool
+    added: action
+    signingIn: action
+    stopped: action
+    removed: action
+  resource page = exactPage() as shape Page
+  state saves = 0
+  state name = ""
+  state transport = "streamable_http"
+  state endpoint = ""
+  state command = ""
+  state args = ""
+  state env = ""
+  state token = ""
+  state headerName = "Authorization"
+  state headerValue = ""
+  state clientId = ""
+  state clientSecret = ""
+  state scope = ""
+  state params = ""
+  state issuer = ""
+  state verbatim = false
+  state access = "all"
+  state botIds = []
+  state advanced = false
+  state checks = 0
+  resource server = mcpServerPage(spaceId, serverId) with revision + saves as shape McpServerPage else empty()
+  mutation saved as shape Reply then afterSave
+  mutation created as shape McpAdded then afterCreate
+  mutation tested as shape Reply then afterSave
+  mutation deleted as shape Reply then afterDelete
+  mutation signIn as shape McpAdded then afterSignIn
+  mutation signOut as shape Reply then afterSave
+  mutation browser as shape BrowserResult then check
+  mutation checked as shape AppCheck then afterCheck
+  derive adding = serverId == ""
+  derive editable = adding or server.manageable
+  derive remote = transport != "stdio"
+  derive busy = pending(saved) or pending(created) or pending(tested) or pending(deleted) or pending(signIn) or pending(signOut)
+  derive canSave = editable and name.trim() != "" and (remote ? endpoint.trim() != "" : command.trim() != "") and not busy
+  derive saveError = adding ? match created { case some(r) => r.error, case none => "" } : replyError(saved)
+  derive actionError = replyError(tested) + replyError(deleted) + replyError(signOut) + match signIn { case some(r) => r.error, case none => "" }
+  derive signInUrl = match signIn { case some(r) => r.url, case none => "" }
+  derive createdId = match created { case some(r) => r.id, case none => "" }
+  derive checkStatus = match checked { case some(r) => r.status, case none => "" }
+  derive native = page.platform == "ios"
+
+  // The draft starts from what is saved, and again after each save.
+  task fill when server.loaded key=`${server.id}:${saves}`
+    change(load)
+  // The server's web callback finishes a sign-in; this asks whether it has.
+  task waitForSignIn when watching and not pending(checked) key=checks
+    after(2000, check)
+
+  action load
+    name = adding ? startName : server.name
+    transport = adding ? "streamable_http" : server.transport
+    endpoint = adding ? startEndpoint : server.endpoint
+    command = server.command
+    args = ""
+    env = server.envKeys.map(k => `${k}=`).join("\n")
+    token = ""
+    headerName = server.headerName
+    headerValue = ""
+    clientId = ""
+    clientSecret = ""
+    scope = ""
+    params = ""
+    issuer = ""
+    verbatim = server.verbatim
+    access = server.allBots ? "all" : "chosen"
+    botIds = server.botIds
+  action editName(v: string)
+    name = v
+  action pickTransport(v: string)
+    transport = v
+  action editEndpoint(v: string)
+    endpoint = v
+  action editCommand(v: string)
+    command = v
+  action editArgs(v: string)
+    args = v
+  action editEnv(v: string)
+    env = v
+  action editToken(v: string)
+    token = v
+  action editHeaderName(v: string)
+    headerName = v
+  action editHeaderValue(v: string)
+    headerValue = v
+  action editClientId(v: string)
+    clientId = v
+  action editClientSecret(v: string)
+    clientSecret = v
+  action editScope(v: string)
+    scope = v
+  action editParams(v: string)
+    params = v
+  action editIssuer(v: string)
+    issuer = v
+  action toggleVerbatim(v: bool)
+    verbatim = v
+  action toggleAdvanced
+    advanced = not advanced
+  action pickAccess(v: string)
+    access = v
+  action toggleBot(id: string, on: bool)
+    botIds = on ? botIds.filter(b => b != id).concat([id]) : botIds.filter(b => b != id)
+  action save
+    let draft = McpDraft(name=name, transport=transport, endpoint=endpoint, command=command, args=args, env=env,
+      token=token, headerName=headerName, headerValue=headerValue, clientId=clientId, clientSecret=clientSecret,
+      scope=scope, params=params, issuer=issuer, verbatim=verbatim, access=access, botIds=botIds)
+    if canSave and adding
+      send created = addMcpServer(spaceId, draft)
+    else if canSave
+      send saved = saveMcpServer(spaceId, serverId, draft)
+  action afterSave
+    saves = saves + 1
+  action afterCreate
+    if createdId != ""
+      added(createdId)
+  action test
+    send tested = testMcpServer(spaceId, serverId)
+  action askDelete
+    showModal("delete-server")
+  action remove
+    send deleted = removeMcpServer(spaceId, serverId)
+  action afterDelete
+    if replyError(deleted) == ""
+      removed()
+  action startSignIn
+    send signIn = signInMcpServer(spaceId, serverId)
+  action afterSignIn
+    if signInUrl != ""
+      checks = 0
+      signingIn()
+      send browser = openBrowser(url=signInUrl)
+  action check
+    if watching and not pending(checked)
+      send checked = checkMcpServer(spaceId, serverId)
+  action afterCheck
+    let asked = checks + 1
+    checks = asked
+    if checkStatus != "pending" or asked >= 45
+      stopped()
+      saves = saves + 1
+  action stopWaiting
+    stopped()
+  action disconnect
+    send signOut = signOutMcpServer(spaceId, serverId)
+
+  view
+    SettingsPage(inset=20, testId="mcp-server")
+      if failed(server) and not server.loaded
+        text "Can’t load MCP servers." color="muted-foreground" testId="mcp-server-error"
+      else if not server.loaded
+        row justify-content="center" padding="48px 0"
+          progress aria-label="Loading"
+      else if not adding and not server.found
+        text "This server was removed." color="muted-foreground" testId="mcp-server-gone"
+      else
+        if not adding
+          SettingsSection(title="")
+            SettingsRow(label="Status", first=true)
+              SettingsValue(value=(pending(tested) or server.checking ? "Checking…" : server.status),
+                testId="mcp-server-status")
+            if server.problem != ""
+              text server.problem font="-exact-footnote" color="muted-foreground" padding="0 16px 10px"
+                testId="mcp-server-problem"
+            if server.manageable
+              ActionRow(label="Test connection", destructive=false, busy=busy, first=false, press=test,
+                testId="mcp-server-test")
+            if watching
+              SettingsRow(label="Waiting for sign-in", first=false)
+                SettingsButton(label="Cancel", kind="secondary", enabled=true, press=stopWaiting,
+                  testId="mcp-server-cancel-sign-in")
+            else if server.canSignIn and server.remote
+              ActionRow(label="Sign in", destructive=false, busy=busy, first=false, press=startSignIn,
+                testId="mcp-server-sign-in")
+            else if server.signedIn and server.manageable
+              ActionRow(label="Disconnect", destructive=false, busy=busy, first=false, press=disconnect,
+                testId="mcp-server-sign-out")
+          if actionError != ""
+            SettingsError(message=actionError, testId="mcp-server-action-error")
+        if not editable
+          SettingsSection(title="Server")
+            SettingsRow(label=(server.remote ? "URL" : "Command"), first=true)
+              SettingsValue(value=(server.remote ? server.endpoint : server.command), testId="mcp-server-address")
+        else
+          SettingsSection(title="Server")
+            Field(label="Name", value=name, placeholder="", secret=false, first=true, edit=editName, testId="mcp-name")
+            if stdio or transport == "stdio"
+              SettingsRow(label="Transport", first=false)
+                select value=transport change=pickTransport aria-label="Transport" disabled=busy testId="mcp-transport"
+                  option "HTTP" value="streamable_http"
+                  option "SSE" value="sse"
+                  option "STDIO" value="stdio"
+            if remote
+              Field(label="URL", value=endpoint, placeholder="https://example.com/mcp", secret=false, first=false,
+                edit=editEndpoint, testId="mcp-endpoint")
+            else
+              Field(label="Command", value=command, placeholder="npx", secret=false, first=false, edit=editCommand,
+                testId="mcp-command")
+              Field(label="Arguments", value=args, placeholder=(server.hasArgs ? "Stored encrypted" : "--stdio"),
+                secret=false, first=false, edit=editArgs, testId="mcp-args")
+            Field(label="Bearer token", value=token, placeholder=(server.hasSecret ? "Stored encrypted" : "Optional"),
+              secret=true, first=false, edit=editToken, testId="mcp-token")
+            ActionRow(label=(advanced ? "Hide advanced" : "Advanced"), destructive=false, busy=false, first=false,
+              press=toggleAdvanced, testId="mcp-advanced")
+          if advanced
+            if not remote
+              column gap=8
+                text "Environment" font-size="1rem" font-weight=500 margin="0 16px"
+                textarea value=env input=editEnv rows=4 aria-label="Environment" placeholder="NAME=value"
+                  padding="10px 14px" border="1px solid border" border-radius="radius.card" background-color="dialog"
+                  color="foreground" font="-exact-body" testId="mcp-env"
+            if remote
+              SettingsSection(title="Header")
+                Field(label="Name", value=headerName, placeholder="Authorization", secret=false, first=true,
+                  edit=editHeaderName, testId="mcp-header-name")
+                Field(label="Value", value=headerValue, placeholder=(server.hasHeader ? "Stored encrypted" : "Optional"),
+                  secret=true, first=false, edit=editHeaderValue, testId="mcp-header-value")
+            SettingsSection(title="OAuth client")
+              Field(label="Client ID", value=clientId,
+                placeholder=(server.oauthClientId != "" ? server.oauthClientId : "Optional"), secret=false, first=true,
+                edit=editClientId, testId="mcp-client-id")
+              if clientId.trim() != ""
+                Field(label="Client secret", value=clientSecret, placeholder="Optional", secret=true, first=false,
+                  edit=editClientSecret, testId="mcp-client-secret")
+                Field(label="Scopes", value=scope, placeholder="Optional", secret=false, first=false, edit=editScope,
+                  testId="mcp-scope")
+                Field(label="Parameters", value=params, placeholder="access_type=offline", secret=false, first=false,
+                  edit=editParams, testId="mcp-params")
+                if not remote
+                  Field(label="Authorization server", value=issuer, placeholder="https://accounts.example.com",
+                    secret=false, first=false, edit=editIssuer, testId="mcp-issuer")
+            SettingsSection(title="")
+              SwitchRow(label="Keep tool results whole", first=true, checked=verbatim, enabled=(not busy), native=native,
+                toggle=toggleVerbatim, testId="mcp-verbatim")
+          if not server.organization
+            SettingsSection(title="")
+              SettingsRow(label="Available to", first=true)
+                select value=access change=pickAccess aria-label="Available to" disabled=busy testId="mcp-access"
+                  option "All bots" value="all"
+                  option "Chosen bots" value="chosen"
+                  if adding and organization != ""
+                    option organization value="organization"
+              if access == "chosen"
+                for b in server.bots key=b.key
+                  SwitchRow(label=b.title, first=false, checked=botIds.includes(b.key), enabled=(not busy), native=native,
+                    toggle=toggleBot(b.key), testId=`mcp-bot-${b.key}`)
+          if saveError != ""
+            SettingsError(message=saveError, testId="mcp-save-error")
+          row gap=8 justify-content="flex-end"
+            if not adding
+              SettingsButton(label="Delete", kind="destructive", enabled=(not busy), press=askDelete,
+                testId="mcp-delete")
+            SettingsButton(label=(adding ? "Add" : "Save"), kind="primary", enabled=canSave, press=save,
+              testId="mcp-save")
+      dialog id="delete-server" role="alertdialog" aria-label=`Delete ${server.name}?`
+        text "Your bots will no longer have access to it."
+        button press=remove destructive=true commandfor="delete-server" command="close" testId="mcp-delete-confirm"
+          text "Delete"
+        button commandfor="delete-server" command="close"
+          text "Cancel"
+
+// A labelled one-line field in a settings group. `secret` hides what is typed.
+component Field
+  props
+    label: string
+    value: string
+    placeholder: string
+    secret: bool
+    first: bool
+    edit: action
+    testId: string
+  view
+    SettingsRow(label=label, first=first)
+      input type=(secret ? "password" : "text") value=value input=edit placeholder=placeholder aria-label=label
+        autocapitalize="none" autocorrect="off" spellcheck=false flex=1 min-width=0 max-width="20rem"
+        height="control.default" padding="0 10px" box-sizing="border-box" border="1px solid input"
+        border-radius="radius.control" background-color="background" color="foreground" testId=testId

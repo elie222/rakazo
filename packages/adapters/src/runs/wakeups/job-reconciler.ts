@@ -450,6 +450,8 @@ export function createJobReconciler(
                     {
                       active: true,
                       nextRunAt: { lte: new Date(now.getTime() + ROUTINE_LOOKAHEAD_MS) },
+                      // A paused Space's routines wait, due, until it resumes.
+                      space: { pausedAt: null },
                     },
                     ...(routineCursorFilter ? [routineCursorFilter] : []),
                   ],

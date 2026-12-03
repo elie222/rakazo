@@ -4,7 +4,7 @@
     "slug": "rakazo",
     "owner": "inbox-zero",
     "scheme": "rakazo",
-    "version": "1.0.22",
+    "version": "1.0.23",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
@@ -126,6 +126,7 @@
       "ru": "./locales/ru.json",
       "th": "./locales/th.json",
       "tr": "./locales/tr.json",
+      "vi": "./locales/vi.json",
       "zh-Hans": "./locales/zh-Hans.json",
       "zh-Hant": "./locales/zh-Hant.json"
     },

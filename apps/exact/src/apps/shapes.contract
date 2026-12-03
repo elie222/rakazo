@@ -1,0 +1,227 @@
+// The app catalog and what it manages, as the data module answers it.
+use Choice from "../shapes.contract"
+
+// `logo` is the app's artwork as an image address, "" when it has none.
+shape AppMark
+  name: string
+  logo: string
+  initial: string
+
+// `connectionIds` names accounts the person may disconnect. `shared` says an organization's
+// account is among them.
+shape AppRow
+  key: string
+  name: string
+  logo: string
+  initial: string
+  connected: bool
+  shared: bool
+  connectionIds: string[]
+
+// `rows` has connected apps first. `marks` are the few connected apps a small stack shows.
+// `organization` names the organization an app can be connected for, "" when there is none.
+shape Apps
+  spaceId: string
+  loaded: bool
+  rows: AppRow[]
+  marks: AppMark[]
+  organization: string
+
+// A connection that was started. `url` is the sign-in page to open, "" when none is needed.
+shape Connecting
+  error: string
+  connectionId: string
+  url: string
+
+// Only a pending connection is checked again.
+shape AppCheck
+  connectionId: string
+  status: string
+  error: string
+
+// One account of a connected app. `reconnect` says an organization's account needs signing in
+// again; `manageable` says this person may rename, reconnect or remove it.
+shape AppAccount
+  id: string
+  label: string
+  shared: bool
+  manageable: bool
+  reconnect: bool
+
+// A permission a tool can be given. `off` says the approval mode ignores it.
+shape PermissionChoice
+  key: string
+  title: string
+  off: bool
+
+// One tool an app gives bots, and the permission set for it ("default", "always_allow",
+// "require_approval" or "deny"). `key` is "" for a tool no rule can name.
+shape AppTool
+  key: string
+  label: string
+  description: string
+  permission: string
+  choices: PermissionChoice[]
+
+shape AppTools
+  loaded: bool
+  failed: bool
+  reads: AppTool[]
+  other: AppTool[]
+  note: string
+
+// One connected app's accounts. `adding` says it has none yet.
+shape AppDetail
+  loaded: bool
+  found: bool
+  key: string
+  name: string
+  adding: bool
+  shared: bool
+  accounts: AppAccount[]
+
+// A saved MCP server, a tool source or an installed plugin, in the catalog's list of what the
+// person has. `kind` is "server", "source" or "plugin"; `detail` is its quiet second line and
+// `tone` colours it ("", "success", "warning" or "destructive").
+shape OwnedRow
+  kind: string
+  id: string
+  name: string
+  initial: string
+  detail: string
+  tone: string
+
+// An add option: `kind` is "mcp", "api", "graphql", "github" or "preset", and `preset` a preset's
+// id. `signIn` says the preset's server signs the person in itself, so it asks for no key.
+shape AddOption
+  key: string
+  label: string
+  kind: string
+  preset: string
+  signIn: bool
+
+// What the person added beyond the catalog, and what the add menu offers.
+shape Owned
+  spaceId: string
+  loaded: bool
+  failed: bool
+  rows: OwnedRow[]
+  options: AddOption[]
+  stdio: bool
+  endpoints: string[]
+
+// A plugin from the marketplace. `source` is what a preview reads.
+shape PluginRow
+  source: string
+  installedSource: string
+  name: string
+  description: string
+  logo: string
+  initial: string
+  installed: bool
+
+shape Plugins
+  loaded: bool
+  failed: bool
+  rows: PluginRow[]
+
+// A plugin's page: what it adds and which of its parts are on. `installId` is "" until it is
+// installed. `connectors` are its MCP servers once installed, as owned rows.
+shape Plugin
+  loaded: bool
+  error: string
+  name: string
+  description: string
+  installId: string
+  skills: string[]
+  servers: string[]
+  hasSkills: bool
+  hasConnector: bool
+  skillsOn: bool
+  connectorOn: bool
+  readOnly: bool
+  connectors: OwnedRow[]
+
+// One server from a catalog search. `oauth` says it signs the person in itself; `auth` is the
+// key it asks for otherwise ("none", "bearer" or "header") and `header` that header's name.
+shape FoundServer
+  name: string
+  source: string
+  domain: string
+  kind: string
+  oauth: bool
+  auth: string
+  header: string
+
+shape CatalogFound
+  query: string
+  loaded: bool
+  results: FoundServer[]
+  error: string
+
+// A saved MCP server as its page edits it. Stored secrets are never read back: `hasSecret`,
+// `hasHeader` and `hasArgs` say one is kept, and a blank field keeps it.
+shape McpServerPage
+  loaded: bool
+  found: bool
+  id: string
+  name: string
+  remote: bool
+  transport: string
+  endpoint: string
+  command: string
+  envKeys: string[]
+  hasArgs: bool
+  hasSecret: bool
+  headerName: string
+  hasHeader: bool
+  oauthClientId: string
+  verbatim: bool
+  status: string
+  tone: string
+  problem: string
+  checking: bool
+  signedIn: bool
+  canSignIn: bool
+  manageable: bool
+  organization: bool
+  allBots: bool
+  botIds: string[]
+  bots: Choice[]
+
+// A server's settings as typed. Blank secrets keep what is stored. `env` is one `NAME=value`
+// per line; `access` is "all", "chosen" or "organization".
+shape McpDraft
+  name: string
+  transport: string
+  endpoint: string
+  command: string
+  args: string
+  env: string
+  token: string
+  headerName: string
+  headerValue: string
+  clientId: string
+  clientSecret: string
+  scope: string
+  params: string
+  issuer: string
+  verbatim: bool
+  access: string
+  botIds: string[]
+
+// A server added or a sign-in started. `url` is the sign-in page, "" when none is needed.
+shape McpAdded
+  error: string
+  id: string
+  url: string
+
+// A tool source added from a URL.
+shape ToolSource
+  loaded: bool
+  found: bool
+  name: string
+  kind: string
+  source: string
+  everywhere: bool
+  manageable: bool

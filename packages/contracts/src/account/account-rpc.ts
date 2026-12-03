@@ -20,6 +20,17 @@ import {
 import { SecurityEventListInputSchema, SecurityEventSchema } from "./security-events.js";
 
 export const accountRpc = {
+  /** Admins only: how far this server's build is behind the newest stable release, or null. */
+  releaseFreshness: oc.output(
+    z.object({ latestRelease: z.string(), daysBehind: z.number().int().positive() }).nullable(),
+  ),
+  mcpConsent: oc
+    .input(z.object({ accept: z.boolean(), query: z.string().min(1).max(32_768) }))
+    .output(z.object({ url: z.string() })),
+  mcpClients: {
+    list: oc.output(z.array(z.object({ id: Id, label: z.string().nullable() }))),
+    disconnect: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
+  },
   /** Keys that let scripts and other agents use the account's bots through the public API. */
   apiKeys: {
     list: oc.output(z.array(ApiKeySchema)),
@@ -48,6 +59,19 @@ export const accountRpc = {
         }),
       )
       .output(AiConsentStatusSchema),
+    /** Records "Not now" for recipients the request, named as in `status`, can run without. */
+    decline: oc
+      .input(
+        z.object({
+          scope: z.string(),
+          version: z.string(),
+          keys: z.array(z.string()).min(1).max(200),
+          botId: z.string().optional(),
+          groupId: z.string().optional(),
+          routineId: z.string().optional(),
+        }),
+      )
+      .output(z.object({ ok: z.literal(true) })),
     revoke: oc.input(z.object({ key: z.string().nullable() })).output(AiConsentStatusSchema),
   },
   health: oc.output(z.object({ ok: z.literal(true), version: z.string() })),

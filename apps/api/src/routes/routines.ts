@@ -4,8 +4,10 @@ import {
   botEventRoutines,
   firstWatchCheck,
   hasRoutineEvents,
+  isMcpEventRetryable,
   listAgentSkillRecords,
   lockOwnerComputerApproval,
+  McpEventRequestError,
   ownerComputerRefusal,
   parseRoutineWatch,
   postRoutineNotice,
@@ -63,8 +65,31 @@ async function assertRoutineWatch(
   );
 }
 
+async function readMcpEvents<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if (isMcpEventRetryable(error))
+      throw new ClientError("SERVICE_UNAVAILABLE", "Could not read MCP events. Try again.");
+    if (error instanceof McpEventRequestError) throw new ClientError("BAD_REQUEST", error.message);
+    throw error;
+  }
+}
+
 export function routinesRoutes(ctx: RouterContext) {
   const { deps, repos, announceRoutine, codexCatalog, agentSkills, authed } = ctx;
+
+  async function validateWatch(
+    watch: RoutineWatch,
+    actor: Actor,
+    bot: { id: string; computer?: { scope: string } | null },
+  ) {
+    if (watch.kind !== "mcp") return assertRoutineWatch(watch, actor, bot);
+    const { mcpEvents } = deps;
+    const event = watch.mcpEvent;
+    if (!event || !mcpEvents) throw new ClientError("BAD_REQUEST", "MCP events are unavailable.");
+    return readMcpEvents(() => mcpEvents.validate({ ...actor, botId: bot.id }, event));
+  }
 
   /**
    * "Use my computer" on: the fingerprint of the prompt the owner's editor showed, which this same
@@ -127,6 +152,18 @@ export function routinesRoutes(ctx: RouterContext) {
 
   return {
     routines: {
+      mcpEventServers: authed.routines.mcpEventServers.handler(async ({ context, input }) => {
+        await repos.getBot(context.actor, input.botId);
+        return deps.mcpEvents?.servers({ ...context.actor, botId: input.botId }) ?? [];
+      }),
+      mcpEventTypes: authed.routines.mcpEventTypes.handler(async ({ context, input }) => {
+        await repos.getBot(context.actor, input.botId);
+        const { mcpEvents } = deps;
+        if (!mcpEvents) return [];
+        return readMcpEvents(() =>
+          mcpEvents.types({ ...context.actor, botId: input.botId }, input.serverId),
+        );
+      }),
       listForMentions: authed.routines.listForMentions.handler(async ({ context, input }) => {
         const { actor } = context;
         // Same ownership predicates as getBot, so a batch never widens what routines/list allows.
@@ -136,12 +173,13 @@ export function routinesRoutes(ctx: RouterContext) {
             spaceId: actor.spaceId,
             archivedAt: null,
           },
-          select: { id: true },
+          select: { id: true, userId: true },
         });
         const rows = await deps.prisma.routine.findMany({
           where: { botId: { in: bots.map((bot) => bot.id) }, spaceId: actor.spaceId },
         });
-        const views = await routineViews(deps, actor, rows);
+        const botOwners = new Map(bots.map((bot) => [bot.id, bot.userId]));
+        const views = await routineViews(deps, actor, rows, botOwners);
         return bots.map((bot) => ({
           botId: bot.id,
           routines: views.filter((routine) => routine.botId === bot.id),
@@ -151,13 +189,23 @@ export function routinesRoutes(ctx: RouterContext) {
         listRoutineRuns(deps.prisma, context.actor, input.routineId, input.before, input.limit),
       ),
       list: authed.routines.list.handler(async ({ context, input }) => {
-        await repos.getBot(context.actor, input.botId);
-        return listRoutinesDto(deps, context.actor, input.botId);
+        const bot = await repos.getBot(context.actor, input.botId);
+        return listRoutinesDto(deps, context.actor, input.botId, new Map([[bot.id, bot.userId]]));
       }),
       create: authed.routines.create.handler(async ({ context, input }) => {
         assertRoutineSchedule(input);
         const bot = await repos.getBot(context.actor, input.botId);
-        if (input.watch) await assertRoutineWatch(input.watch, context.actor, bot);
+        // Webhook, GitHub, and email deliveries run as the bot's creator and select only their routines.
+        if (
+          (input.webhookEnabled || input.githubEnabled || input.emailSenders) &&
+          context.actor.userId !== bot.userId
+        ) {
+          throw new ClientError(
+            "FORBIDDEN",
+            "Only the bot's creator can add a webhook, GitHub, or email trigger to its routines.",
+          );
+        }
+        if (input.watch) await validateWatch(input.watch, context.actor, bot);
         if (input.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
@@ -182,7 +230,7 @@ export function routinesRoutes(ctx: RouterContext) {
           name: row.name,
           routine: { webhookEnabled: row.webhookEnabled, active: row.active },
         });
-        return await routineView(deps, context.actor, row);
+        return await routineView(deps, context.actor, row, new Map([[bot.id, bot.userId]]));
       }),
       update: authed.routines.update.handler(async ({ context, input }) => {
         // Archived bots keep their routines paused, so resolve an active parent before any write.
@@ -212,6 +260,18 @@ export function routinesRoutes(ctx: RouterContext) {
           input.messageProvider === undefined ? existing.messageProvider : input.messageProvider;
         const emailSenders =
           input.emailSenders === undefined ? existing.emailSenders : input.emailSenders;
+        // Webhook, GitHub, and email deliveries run as the bot's creator and select only their routines.
+        if (
+          ((input.webhookEnabled && !existing.webhookEnabled) ||
+            (input.githubEnabled && !existing.githubEnabled) ||
+            (input.emailSenders && input.emailSenders !== existing.emailSenders)) &&
+          existing.userId !== bot.userId
+        ) {
+          throw new ClientError(
+            "FORBIDDEN",
+            "Only the bot's creator can add a webhook, GitHub, or email trigger to its routines.",
+          );
+        }
         if (input.emailSenders && input.emailSenders !== existing.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
@@ -245,11 +305,16 @@ export function routinesRoutes(ctx: RouterContext) {
         if (modelChanged) {
           await assertRoutineModel(deps, context.actor, { modelProvider, modelId }, codexCatalog);
         }
-        const watch = input.watch === undefined ? parseRoutineWatch(existing.watch) : input.watch;
-        if (input.watch) await assertRoutineWatch(input.watch, context.actor, bot);
+        const previousWatch = parseRoutineWatch(existing.watch);
+        const watch = input.watch === undefined ? previousWatch : input.watch;
         const watchChanged =
           input.watch !== undefined &&
-          stableStringify(input.watch) !== stableStringify(parseRoutineWatch(existing.watch));
+          stableStringify(input.watch) !== stableStringify(previousWatch);
+        const sameMcpEvent =
+          watch?.kind === "mcp" &&
+          previousWatch?.kind === "mcp" &&
+          stableStringify(watch.mcpEvent) === stableStringify(previousWatch.mcpEvent);
+        if (input.watch && !sameMcpEvent) await validateWatch(input.watch, context.actor, bot);
         if (
           crons.length === 0 &&
           !webhookEnabled &&
@@ -415,11 +480,11 @@ export function routinesRoutes(ctx: RouterContext) {
               messageProvider: input.messageProvider,
               emailSenders: input.emailSenders,
               ...(touchesModel ? { modelProvider, modelId, thinkingLevel } : {}),
-              // A changed watch starts from a fresh baseline.
+              // Changing an MCP watch's interval preserves its subscription cursor.
               ...(input.watch === undefined
                 ? {}
                 : { watch: (input.watch as Prisma.InputJsonValue | null) ?? Prisma.DbNull }),
-              ...(watchChanged ? { watchState: Prisma.DbNull } : {}),
+              ...(watchChanged && !sameMcpEvent ? { watchState: Prisma.DbNull } : {}),
               ...(writesSchedule ? { nextRunAt } : {}),
               ...(endChanged ? { endsAt } : {}),
             },
@@ -489,7 +554,7 @@ export function routinesRoutes(ctx: RouterContext) {
             routine: { webhookEnabled: row.webhookEnabled, active: row.active },
           });
         }
-        return await routineView(deps, context.actor, row);
+        return await routineView(deps, context.actor, row, new Map([[bot.id, bot.userId]]));
       }),
       remove: authed.routines.remove.handler(async ({ context, input }) => {
         // Any member can delete a routine, as they can turn it off.

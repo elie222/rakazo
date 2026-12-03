@@ -3,6 +3,7 @@ import {
   CommentTicketInput,
   CreateTicketInput,
   isTicketCompletedStatus,
+  TICKET_TITLE_MAX_LENGTH,
   TicketStatusSchema,
   UpdateTicketInput,
 } from "@rakazo/contracts";
@@ -16,6 +17,7 @@ import {
   toTicketCommentDto,
   toTicketDto,
 } from "@rakazo/db";
+import { TOOL_RESULT_TEXT_LIMIT } from "../runtime/pi/pi-runtime-limits.js";
 import type { TicketChangeNotifier } from "./ticket-changes.js";
 
 type TicketToolDeps = {
@@ -85,9 +87,37 @@ function decodeTicketListCursor(
   return { createdAt, id };
 }
 
+function truncateText(value: string, maxChars: number) {
+  if (value.length <= maxChars) return value;
+  return `${sliceWellFormed(value, maxChars - 1)}…`;
+}
+
 function truncateDescription(value: string | null | undefined) {
-  if (!value || value.length <= LIST_DESCRIPTION_CHARS) return value;
-  return `${sliceWellFormed(value, LIST_DESCRIPTION_CHARS - 1)}…`;
+  if (!value) return value;
+  return truncateText(value, LIST_DESCRIPTION_CHARS);
+}
+
+/**
+ * A list is for scanning and updating tickets; board, space, and creator
+ * metadata and full descriptions live in `ticket_get` so each page fits the
+ * tool result limit.
+ */
+function toTicketListItem(
+  row: Parameters<typeof toTicketDto>[0],
+  ticketPrefix: string,
+  useIdRef = false,
+) {
+  const dto = toTicketDto(row, ticketPrefix);
+  return {
+    id: dto.id,
+    ref: useIdRef ? dto.id : dto.ref,
+    title: truncateText(dto.title, TICKET_TITLE_MAX_LENGTH),
+    description: truncateDescription(dto.description),
+    status: dto.status,
+    priority: dto.priority,
+    assigneeBotId: dto.assigneeBotId,
+    updatedAt: dto.updatedAt,
+  };
 }
 
 export async function listBoardTickets(
@@ -131,15 +161,36 @@ export async function listBoardTickets(
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: LIST_TICKETS_LIMIT + 1,
   });
-  const page = rows.slice(0, LIST_TICKETS_LIMIT);
-  const next = rows.length > LIST_TICKETS_LIMIT ? page.at(-1) : undefined;
-  // A list is for scanning; ticket_get returns the full description.
+  const tickets: ReturnType<typeof toTicketListItem>[] = [];
+  let serializedTicketsLength = 0;
+  let nextCursor: string | undefined;
+  let useIdRef = false;
+  const pageLimit = Math.min(rows.length, LIST_TICKETS_LIMIT);
+  for (let index = 0; index < pageLimit; index += 1) {
+    const row = rows[index]!;
+    let item = toTicketListItem(row, board.ticketPrefix, useIdRef);
+    let length = serializedTicketsLength + JSON.stringify(item).length + Number(tickets.length > 0);
+    // Reserve space for nextCursor whenever another row remains after this one,
+    // including when the result budget itself ends the page early.
+    const cursorAfter = rows.length > index + 1 ? encodeTicketListCursor(row) : undefined;
+    const envelopeLength = JSON.stringify(
+      cursorAfter ? { tickets: [], nextCursor: cursorAfter } : { tickets: [] },
+    ).length;
+    if (length + envelopeLength > TOOL_RESULT_TEXT_LIMIT) {
+      if (tickets.length > 0) break;
+      // An imported board can store an unbounded ticketPrefix; fall back to id,
+      // which ticket_get accepts, so even the first row stays within the budget.
+      useIdRef = true;
+      item = { ...item, ref: item.id };
+      length = JSON.stringify(item).length;
+    }
+    tickets.push(item);
+    serializedTicketsLength = length;
+    nextCursor = cursorAfter;
+  }
   return {
-    tickets: page.map((row) => {
-      const dto = toTicketDto(row, board.ticketPrefix);
-      return { ...dto, description: truncateDescription(dto.description) };
-    }),
-    ...(next ? { nextCursor: encodeTicketListCursor(next) } : {}),
+    tickets,
+    ...(nextCursor ? { nextCursor } : {}),
   };
 }
 

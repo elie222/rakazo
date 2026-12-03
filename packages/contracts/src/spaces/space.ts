@@ -146,11 +146,16 @@ export const SpaceChangeKind = z.enum([
   "routines",
   "meetings",
   "artifacts",
+  "board",
   "meetingCalendar",
   "pages",
   "nativeCalendar",
   "preferences",
+  "messagePins",
   "integrations",
+  "vault",
+  /** Work is waiting for one of the user's paired phones. */
+  "deviceWork",
 ]);
 export type SpaceChangeKind = z.infer<typeof SpaceChangeKind>;
 

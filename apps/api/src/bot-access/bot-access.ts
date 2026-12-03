@@ -9,11 +9,18 @@ import {
   taskCallbackSecret,
 } from "@rakazo/adapters";
 import type { Auth } from "@rakazo/auth";
+import type { McpOAuthGrant } from "@rakazo/auth/mcp-oauth";
 import type { Actor, PublicBot, PublicTask } from "@rakazo/contracts";
 import { taskSettled } from "@rakazo/contracts";
 import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { runAsSystem, runAsTenant } from "@rakazo/db";
+import {
+  assertSpaceNotPaused,
+  runAsSystem,
+  runAsTenant,
+  SpacePausedError,
+  spacePaused,
+} from "@rakazo/db";
 import { clientErrorStatus } from "../client-error-status.js";
 import type { createRouter } from "../router.js";
 import { handleRpcError } from "../rpc-errors.js";
@@ -24,6 +31,7 @@ export const MAX_OPEN_FOLLOWS_PER_KEY = 20;
 
 /** The person a request's API key acts for. */
 export type KeyCaller = { userId: string; email: string; keyId: string };
+export type BotCaller = KeyCaller | McpOAuthGrant;
 
 /** Why a request was refused before it reached a bot, answered as each surface's own error. */
 export class ApiKeyRefusal extends ClientError {
@@ -81,8 +89,10 @@ export function createBotAccess(deps: BotAccessDeps) {
   // Live follows each key holds in this process; each one listens and rechecks its key.
   const openFollows = new Map<string, number>();
   /** Checked before a message is sent too, so a refused follow never leaves a turn behind. */
-  const assertCanFollow = (caller: KeyCaller) => {
-    if ((openFollows.get(caller.keyId) ?? 0) >= MAX_OPEN_FOLLOWS_PER_KEY)
+  const followKey = (caller: BotCaller) =>
+    "keyId" in caller ? caller.keyId : JSON.stringify([caller.userId, caller.clientId]);
+  const assertCanFollow = (caller: BotCaller) => {
+    if ((openFollows.get(followKey(caller)) ?? 0) >= MAX_OPEN_FOLLOWS_PER_KEY)
       throw new ClientError("TOO_MANY_REQUESTS", "Too many open streams for this API key");
   };
   const releaseFollow = (keyId: string) => {
@@ -114,7 +124,7 @@ export function createBotAccess(deps: BotAccessDeps) {
   }
 
   /** The member the caller is in a Space, or nothing once they left it or it is being deleted. */
-  async function memberActor(caller: KeyCaller, spaceId: string): Promise<Actor | null> {
+  async function memberActor(caller: BotCaller, spaceId: string): Promise<Actor | null> {
     const membership = await prisma.spaceMember.findFirst({
       where: { userId: caller.userId, spaceId, space: { deletingAt: null } },
       select: { spaceId: true },
@@ -124,7 +134,22 @@ export function createBotAccess(deps: BotAccessDeps) {
       : null;
   }
 
-  function client(caller: KeyCaller, actor: Actor, signal?: AbortSignal) {
+  async function stillGrants(caller: BotCaller, spaceId: string) {
+    if ("keyId" in caller) {
+      return apiKeyStillGrants(prisma, {
+        keyId: caller.keyId,
+        userId: caller.userId,
+        spaceId,
+      });
+    }
+    return (
+      (await caller.stillActive()) &&
+      Boolean(await memberActor(caller, spaceId)) &&
+      !(await spacePaused(prisma, spaceId))
+    );
+  }
+
+  function client(caller: BotCaller, actor: Actor, signal?: AbortSignal) {
     return createRouterClient(deps.router, {
       // Domain errors become the same answers the app's own requests get.
       interceptors: [onError((error, { path }) => handleRpcError(error, path, signal))],
@@ -133,30 +158,27 @@ export function createBotAccess(deps: BotAccessDeps) {
         signal,
         // A long wait ends when the key is revoked, the account is turned off or the person
         // leaves the Space.
-        stillAuthorized: () =>
-          apiKeyStillGrants(prisma, {
-            keyId: caller.keyId,
-            userId: caller.userId,
-            spaceId: actor.spaceId,
-          }),
+        stillAuthorized: () => stillGrants(caller, actor.spaceId),
       },
     });
   }
 
-  async function spaceActors(caller: KeyCaller) {
+  async function spaceActors(caller: BotCaller) {
     const memberships = await prisma.spaceMember.findMany({
       where: { userId: caller.userId, space: { deletingAt: null } },
       orderBy: [{ space: { isDefault: "desc" } }, { createdAt: "asc" }],
-      select: { spaceId: true, space: { select: { name: true } } },
+      select: { spaceId: true, space: { select: { name: true, pausedAt: true } } },
     });
     return memberships.map(({ spaceId, space }) => ({
       actor: { userId: caller.userId, spaceId, email: caller.email, isDeploymentOwner: false },
       spaceName: space.name,
+      paused: Boolean(space.pausedAt),
     }));
   }
 
-  async function listBots(caller: KeyCaller): Promise<Array<PublicBot & { actor: Actor }>> {
-    const spaces = await spaceActors(caller);
+  /** The bots of the caller's Spaces that are not paused. */
+  async function listBots(caller: BotCaller): Promise<Array<PublicBot & { actor: Actor }>> {
+    const spaces = (await spaceActors(caller)).filter((space) => !space.paused);
     const listed = await Promise.all(
       spaces.map(async ({ actor, spaceName }) =>
         (await client(caller, actor).bots.list()).map((bot) => ({
@@ -171,7 +193,7 @@ export function createBotAccess(deps: BotAccessDeps) {
   }
 
   /** A bot by id, or by a name only one of the caller's bots has. */
-  async function resolveBot(caller: KeyCaller, ref: string) {
+  async function resolveBot(caller: BotCaller, ref: string) {
     const bots = await listBots(caller);
     const byId = bots.find((bot) => bot.id === ref);
     if (byId) return byId;
@@ -179,11 +201,24 @@ export function createBotAccess(deps: BotAccessDeps) {
     if (named.length === 1) return named[0]!;
     if (named.length > 1)
       throw new ClientError("BAD_REQUEST", "More than one bot has that name; use its id");
+    const paused = (await spaceActors(caller)).filter((space) => space.paused);
+    if (
+      paused.length &&
+      (await runAsSystem("find a bot in a paused Space", () =>
+        prisma.bot.count({
+          where: {
+            OR: [{ id: ref }, { name: { equals: ref, mode: "insensitive" } }],
+            spaceId: { in: paused.map((space) => space.actor.spaceId) },
+          },
+        }),
+      ))
+    )
+      throw new SpacePausedError();
     throw new ClientError("NOT_FOUND", "No bot with that id or name");
   }
 
   /** The task's Space as its owner's member, found by a narrow lookup that spans Spaces. */
-  async function taskActor(caller: KeyCaller, taskId: string) {
+  async function taskActor(caller: BotCaller, taskId: string) {
     const task = await runAsSystem("find the Space of an API caller's task", () =>
       prisma.task.findFirst({
         where: { id: taskId, userId: caller.userId },
@@ -192,6 +227,7 @@ export function createBotAccess(deps: BotAccessDeps) {
     );
     const actor = task && (await memberActor(caller, task.spaceId));
     if (!task || !actor) throw new ClientError("NOT_FOUND", "No task with that id");
+    await assertSpaceNotPaused(prisma, actor.spaceId);
     return { actor, botId: task.botId };
   }
 
@@ -217,7 +253,7 @@ export function createBotAccess(deps: BotAccessDeps) {
   }
 
   /** Sends one message to a bot's chat, as the person would from the app. */
-  async function send(caller: KeyCaller, actor: Actor, botId: string, text: string) {
+  async function send(caller: BotCaller, actor: Actor, botId: string, text: string) {
     const rpc = client(caller, actor);
     // Read before sending, so a follower sees every event the turn writes.
     const { threadId, cursor } = await rpc.threads.head({ botId });
@@ -252,13 +288,16 @@ export function createBotAccess(deps: BotAccessDeps) {
   }
 
   async function createTask(
-    caller: KeyCaller,
+    caller: BotCaller,
     input: { bot: string; text: string; callbackUrl?: string },
   ) {
+    const keyId = "keyId" in caller ? caller.keyId : null;
+    if (input.callbackUrl && !keyId)
+      throw new ClientError("BAD_REQUEST", "Task callbacks require an API key");
     if (input.callbackUrl) await assertCallbackUrl(input.callbackUrl);
     const bot = await resolveBot(caller, input.bot);
     const { taskId, messageSeq, cursor } = await send(caller, bot.actor, bot.id, input.text);
-    if (input.callbackUrl) await watchTask(caller.keyId, bot.actor, taskId, input.callbackUrl);
+    if (input.callbackUrl && keyId) await watchTask(keyId, bot.actor, taskId, input.callbackUrl);
     return {
       task: await readTask(bot.actor, taskId),
       // What the task said before this message, when the message joined a task already going.
@@ -266,9 +305,10 @@ export function createBotAccess(deps: BotAccessDeps) {
         messageSeq === undefined ? "" : (await readTask(bot.actor, taskId, messageSeq)).output,
       actor: bot.actor,
       cursor,
-      callbackSecret: input.callbackUrl
-        ? taskCallbackSecret(deps.taskCallbackRootKey, caller.keyId, input.callbackUrl)
-        : undefined,
+      callbackSecret:
+        input.callbackUrl && keyId
+          ? taskCallbackSecret(deps.taskCallbackRootKey, keyId, input.callbackUrl)
+          : undefined,
     };
   }
 
@@ -276,7 +316,7 @@ export function createBotAccess(deps: BotAccessDeps) {
    * A follow-up in the task's chat; it answers a question the task is waiting on. Once the task
    * has ended, the follow-up starts a new one, which is returned and reported to the same address.
    */
-  async function sendToTask(caller: KeyCaller, taskId: string, text: string) {
+  async function sendToTask(caller: BotCaller, taskId: string, text: string) {
     const { actor, botId } = await taskActor(caller, taskId);
     const sent = await send(caller, actor, botId, text);
     const [callback, joined] = await runAsTenant(actor, () =>
@@ -300,7 +340,7 @@ export function createBotAccess(deps: BotAccessDeps) {
     return { task: await readTask(actor, sent.taskId), actor, cursor: sent.cursor };
   }
 
-  async function getTask(caller: KeyCaller, taskId: string) {
+  async function getTask(caller: BotCaller, taskId: string) {
     const { actor, botId } = await taskActor(caller, taskId);
     // A settled task is never followed, so it needs no cursor and stays readable once its bot
     // is archived.
@@ -315,7 +355,7 @@ export function createBotAccess(deps: BotAccessDeps) {
    * live events from `cursor`; `null` marks a quiet stretch so a stream can keep its connection.
    */
   async function* followTask(
-    caller: KeyCaller,
+    caller: BotCaller,
     start: { task: PublicTask; actor: Actor; cursor: number },
     signal?: AbortSignal,
   ): AsyncGenerator<PublicTask | null> {
@@ -323,11 +363,12 @@ export function createBotAccess(deps: BotAccessDeps) {
     yield last;
     if (taskSettled(last.status)) return;
     assertCanFollow(caller);
-    openFollows.set(caller.keyId, (openFollows.get(caller.keyId) ?? 0) + 1);
+    const key = followKey(caller);
+    openFollows.set(key, (openFollows.get(key) ?? 0) + 1);
     const events = await client(caller, start.actor, signal)
       .threads.subscribe({ botId: last.bot_id, cursor: start.cursor })
       .catch((error: unknown) => {
-        releaseFollow(caller.keyId);
+        releaseFollow(key);
         throw error;
       });
     try {
@@ -349,14 +390,14 @@ export function createBotAccess(deps: BotAccessDeps) {
         if (taskSettled(last.status)) return;
       }
     } finally {
-      releaseFollow(caller.keyId);
+      releaseFollow(key);
       await events.return?.();
     }
   }
 
   /** The task once it settles, or as it reads when `waitMs` runs out. */
   async function waitForTask(
-    caller: KeyCaller,
+    caller: BotCaller,
     start: { task: PublicTask; actor: Actor; cursor: number },
     waitMs: number,
     parent?: AbortSignal,
@@ -370,9 +411,8 @@ export function createBotAccess(deps: BotAccessDeps) {
       if (!signal.aborted) throw error;
     }
     // The wait may end just as access does; the snapshot goes only to a caller still allowed it.
-    const grant = { keyId: caller.keyId, userId: caller.userId, spaceId: start.actor.spaceId };
-    if (!(await apiKeyStillGrants(prisma, grant)))
-      throw new ApiKeyRefusal("UNAUTHORIZED", "Invalid API key");
+    if (!(await stillGrants(caller, start.actor.spaceId)))
+      throw new ApiKeyRefusal("UNAUTHORIZED", "Access has expired");
     return last;
   }
 

@@ -67,6 +67,7 @@ import { AskBlock } from "./ask-block";
 import { McpAppCard } from "./mcp-app-card";
 import type { MessageRowActions } from "./message-row";
 import { PeerReceiptLine } from "./peer-receipt-line";
+import { ProductsBlockView } from "./products-block";
 import { RoutineEventRows } from "./routine-event-row";
 import { isSpecialMessageBlock, SpecialMessageCard } from "./special-message-card";
 
@@ -155,6 +156,7 @@ function isOwnCardBlock(block: MessageBlock): boolean {
   return (
     isSpecialMessageBlock(block) ||
     block.kind === "page" ||
+    block.kind === "products" ||
     block.kind === "app" ||
     block.kind === "feedback_receipt" ||
     block.kind === "tool_question"
@@ -190,6 +192,14 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
           messageId={message.id}
           target={props.groupId ? { groupId: props.groupId } : { botId: props.botId }}
           canAnswer={props.canAnswer}
+        />
+      );
+    if (first.kind === "products")
+      return (
+        <ProductsBlockView
+          key={`products-${index}`}
+          items={first.items}
+          actionProps={props.actionProps}
         />
       );
     if (first.kind === "app")
@@ -346,6 +356,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
             key={block.serverId}
             botId={cardBotId}
             threadId={message.threadId}
+            messageId={message.id}
             block={block}
             accessibilityActions={actionProps.accessibilityActions}
             onAccessibilityAction={actionProps.onAccessibilityAction}
@@ -445,6 +456,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
             key={block.serverId}
             botId={cardBotId}
             threadId={message.threadId}
+            messageId={message.id}
             block={block}
             accessibilityActions={actionProps.accessibilityActions}
             onAccessibilityAction={actionProps.onAccessibilityAction}
@@ -598,6 +610,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
             key={block.serverId}
             botId={cardBotId}
             threadId={message.threadId}
+            messageId={message.id}
             block={block}
             accessibilityActions={actionProps.accessibilityActions}
             onAccessibilityAction={actionProps.onAccessibilityAction}
@@ -757,6 +770,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
             key={block.serverId}
             botId={cardBotId}
             threadId={message.threadId}
+            messageId={message.id}
             block={block}
             accessibilityActions={actionProps.accessibilityActions}
             onAccessibilityAction={actionProps.onAccessibilityAction}

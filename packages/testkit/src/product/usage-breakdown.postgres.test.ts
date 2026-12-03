@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { UsageBreakdown, UsageBreakdownInput, UsageSummary } from "@rakazo/contracts";
@@ -23,9 +23,10 @@ describeBreakdown("usage.breakdown", () => {
   let prisma: PrismaClient;
   let stop: () => Promise<void>;
   const stamp = Date.now();
-  const dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-usage-breakdown-"));
+  let dataDir = "";
 
   beforeAll(async () => {
+    dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-usage-breakdown-"));
     const { createApp } = await import("@rakazo/api/app");
     const handles = await createApp({
       databaseUrl: process.env.DATABASE_URL!,
@@ -39,7 +40,11 @@ describeBreakdown("usage.breakdown", () => {
   });
 
   afterAll(async () => {
-    await stop?.();
+    try {
+      await stop?.();
+    } finally {
+      if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
   beforeEach(() => {
@@ -397,7 +402,46 @@ describeBreakdown("usage.breakdown", () => {
     expect(rows(await get({ range: "30d" }))).toEqual([[null, null, null, 6, 197]]);
   });
 
-  it("counts own-key media in cost and models without making token totals unknown", async () => {
+  it("adds up every Space the member belongs to, and narrows to one on request", async () => {
+    const cookie = await signup(app, `usage-spaces-${stamp}@rakazo.test`, "Spaces");
+    const bot = await rpc<{ id: string }>(app, cookie, "bots/create", {
+      name: "Home bot",
+      title: "",
+      description: "",
+      instructions: "",
+      notifyOnFinish: false,
+    });
+    const home = await prisma.thread.findFirstOrThrow({ where: { botId: bot.id } });
+    const work = await rpc<{ id: string }>(app, cookie, "spaces/create", { name: "Work" });
+    const stranger = await signup(app, `usage-spaces-other-${stamp}@rakazo.test`, "Stranger");
+    const elsewhere = await rpc<{ id: string }>(app, stranger, "spaces/create", { name: "Theirs" });
+    const call = (spaceId: string, userId: string, tokens: number) => ({
+      spaceId,
+      userId,
+      provider: "p",
+      model: "m1",
+      inputTokens: tokens,
+      outputTokens: 0,
+      totalTokens: tokens,
+      costUsd: 0,
+    });
+    await prisma.usageRecord.createMany({
+      data: [
+        { ...call(home.spaceId, home.userId, 10), botId: bot.id },
+        call(work.id, home.userId, 200),
+        // Their own Space, and this member's id on it: still not the member's usage.
+        call(elsewhere.id, home.userId, 3000),
+      ],
+    });
+    const tokens = async (input: Partial<UsageBreakdownInput>) =>
+      (await rpc<UsageBreakdown>(app, cookie, "usage/breakdown", { range: "30d", ...input })).totals
+        .totalTokens;
+    expect(await tokens({})).toBe(210);
+    expect(await tokens({ spaceId: work.id })).toBe(200);
+    expect(await tokens({ spaceId: elsewhere.id })).toBe(0);
+  });
+
+  it("counts own-key media in cost and models without making token or cost totals unknown", async () => {
     const cookie = await signup(app, `usage-media-${stamp}@rakazo.test`, "Media");
     const bot = await rpc<{ id: string }>(app, cookie, "bots/create", {
       name: "Painter",
@@ -407,7 +451,12 @@ describeBreakdown("usage.breakdown", () => {
       notifyOnFinish: false,
     });
     const thread = await prisma.thread.findFirstOrThrow({ where: { botId: bot.id } });
-    const row = (operationKind: string, model: string, costUsd: number, tokens: number | null) => ({
+    const row = (
+      operationKind: string,
+      model: string,
+      costUsd: number | null,
+      tokens: number | null,
+    ) => ({
       spaceId: thread.spaceId,
       userId: thread.userId,
       botId: bot.id,
@@ -425,23 +474,76 @@ describeBreakdown("usage.breakdown", () => {
         row("answer", "lab/chat", 1, 500),
         row("image", "lab/draw", 0.04, null),
         row("video", "lab/clip", 0.2, null),
+        // An unpriced image leaves the cost total to the rest.
+        row("image", "lab/sketch", null, null),
       ],
     });
     const usage = await rpc<UsageBreakdown>(app, cookie, "usage/breakdown", { range: "all" });
-    expect(usage.totals).toMatchObject({ modelCalls: 3, totalTokens: 1000 });
+    expect(usage.totals).toMatchObject({ modelCalls: 4, totalTokens: 1000 });
     expect(usage.totals.costUsd).toBeCloseTo(1.24, 10);
     expect(usage.modelOptions.map((option) => option.model).sort()).toEqual([
       "lab/chat",
       "lab/clip",
       "lab/draw",
+      "lab/sketch",
     ]);
+    // Media has no token figures, and an unpriced model has no cost to show.
+    expect(usage.models.find((model) => model.model === "lab/draw")).toMatchObject({
+      inputTokens: null,
+      outputTokens: null,
+      cachedTokens: null,
+    });
+    expect(usage.models.find((model) => model.model === "lab/sketch")?.costUsd).toBeNull();
     const summary = await rpc<UsageSummary>(app, cookie, "usage/summary");
-    expect(summary).toMatchObject({ modelCalls: 3, totalTokens: 1000 });
+    expect(summary).toMatchObject({ modelCalls: 4, totalTokens: 1000 });
     expect(summary.costUsd).toBeCloseTo(1.24, 10);
+    expect(summary.models?.find((model) => model.model === "lab/draw")?.totalTokens).toBeNull();
     expect(summary.models?.find((model) => model.model === "lab/draw")?.costUsd).toBeCloseTo(
       0.04,
       10,
     );
+  });
+
+  it("keeps a month's known totals when one of its days had only unpriced media", async () => {
+    vi.setSystemTime(new Date("2026-05-15T12:00:00.000Z"));
+    const cookie = await signup(app, `usage-media-month-${stamp}@rakazo.test`, "Monthly");
+    const bot = await rpc<{ id: string }>(app, cookie, "bots/create", {
+      name: "Monthly",
+      title: "",
+      description: "",
+      instructions: "",
+      notifyOnFinish: false,
+    });
+    const thread = await prisma.thread.findFirstOrThrow({ where: { botId: bot.id } });
+    const row = (operationKind: string, createdAt: string, measured: boolean) => ({
+      spaceId: thread.spaceId,
+      userId: thread.userId,
+      botId: bot.id,
+      provider: "p",
+      model: operationKind === "image" ? "lab/draw" : "lab/chat",
+      operationKind,
+      billing: "api_key",
+      costUsd: measured ? 1 : null,
+      inputTokens: measured ? 500 : null,
+      outputTokens: measured ? 500 : null,
+      totalTokens: measured ? 1000 : null,
+      createdAt: new Date(createdAt),
+    });
+    await prisma.usageRecord.createMany({
+      data: [
+        // An early call makes the history long enough to be drawn by month.
+        row("answer", "2026-01-05T12:00:00.000Z", true),
+        row("answer", "2026-05-10T12:00:00.000Z", true),
+        row("image", "2026-05-11T12:00:00.000Z", false),
+      ],
+    });
+    const all = await rpc<UsageBreakdown>(app, cookie, "usage/breakdown", { range: "all" });
+    expect(all.overTimeUnit).toBe("month");
+    expect(all.overTime.find((point) => point.date === "2026-05-01")).toMatchObject({
+      modelCalls: 2,
+      totalTokens: 1000,
+      costUsd: 1,
+    });
   });
 
   it.each([

@@ -17,6 +17,7 @@ export * from "./avatars/avatar-life.js";
 export * from "./avatars/avatar-shape.js";
 export * from "./avatars/bot-avatar-colors.js";
 export * from "./avatars/bot-avatar-shapes.js";
+export * from "./avatars/group-avatar-layout.js";
 export * from "./avatars/logo-avatar-activity.js";
 export * from "./avatars/logo-avatar-activity-store.js";
 export * from "./avatars/logo-avatar-art.js";
@@ -91,6 +92,7 @@ export * from "./messages/message-replies.js";
 export * from "./messages/message-text.js";
 export * from "./messages/message-visibility.js";
 export * from "./messages/page-links.js";
+export * from "./messages/product-text.js";
 export * from "./messages/remote-images.js";
 export * from "./messages/text-safety.js";
 export * from "./messages/time-separators.js";
@@ -129,6 +131,7 @@ export * from "./primitives/response-bytes.js";
 export * from "./primitives/retry.js";
 export * from "./primitives/retry-policy.js";
 export * from "./primitives/search.js";
+export * from "./primitives/text-hash.js";
 export {
   formatShortHistoryDate,
   isEndOfZonedDay,
@@ -147,6 +150,7 @@ export * from "./routines/routine-runs.js";
 export * from "./routines/schedule.js";
 export * from "./runs/action-approval.js";
 export * from "./runs/activity-sections.js";
+export * from "./runs/given-arguments.js";
 export * from "./runs/run-error.js";
 export * from "./runs/run-state.js";
 export * from "./runs/stuck-work.js";

@@ -27,17 +27,30 @@ h1 { margin: 0; font-size: clamp(1.25rem, 5vw, 2.5rem); font-weight: 600; overfl
 h1:empty { display: none; }
 `;
 
-/** AudioWorklet processes audio off the camera page's rendering thread. */
+/**
+ * AudioWorklet processes audio off the camera page's rendering thread. The context runs at the
+ * browser's own rate, since bot browsers can refuse a fixed one, so it averages down to ours.
+ */
 export const meetingAudioWorklet = `
 class MeetingInput extends AudioWorkletProcessor {
   frames = new Float32Array(1024);
   offset = 0;
+  phase = 0;
+  sum = 0;
+  count = 0;
 
   process(inputs) {
     const samples = inputs[0]?.[0];
     if (!samples) return true;
     for (const sample of samples) {
-      this.frames[this.offset++] = sample;
+      this.sum += sample;
+      this.count++;
+      this.phase += ${MEETING_SAMPLE_RATE};
+      if (this.phase < sampleRate) continue;
+      this.phase -= sampleRate;
+      this.frames[this.offset++] = this.sum / this.count;
+      this.sum = 0;
+      this.count = 0;
       if (this.offset === this.frames.length) {
         this.port.postMessage(this.frames, [this.frames.buffer]);
         this.frames = new Float32Array(1024);
@@ -55,7 +68,6 @@ const base = ${JSON.stringify(MEETING_MEDIA_PATH)};
 // Keep the signed grant through reloads. The fragment is never sent in HTTP requests.
 const grant = location.hash.slice(1);
 const headers = { Authorization: "Bearer " + grant };
-const sampleRate = ${MEETING_SAMPLE_RATE};
 const noiseThreshold = 0.025;
 const preRollLimit = 5;
 const maxTurnFrames = 200;
@@ -69,6 +81,7 @@ let voiced = 0;
 let quiet = 0;
 let closed = false;
 let context;
+let step;
 
 function interruptPlayback() {
   const interrupted = playback;
@@ -174,15 +187,21 @@ async function start() {
   document.querySelector("h1").textContent = session.botName + " · Rakazo";
   if (!session.voice) return;
 
-  microphone = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
+  step = "microphone";
+  microphone = await navigator.mediaDevices.getUserMedia({ audio: true });
   if (closed) {
     close();
     return;
   }
-  audio = new AudioContext({ sampleRate });
+  step = "audio";
+  audio = new AudioContext();
   await audio.audioWorklet.addModule(base + "/audio-worklet.js");
   await audio.resume();
-  processor = new AudioWorkletNode(audio, "meeting-input", { numberOfOutputs: 0 });
+  processor = new AudioWorkletNode(audio, "meeting-input", {
+    numberOfOutputs: 0,
+    channelCount: 1,
+    channelCountMode: "explicit",
+  });
   processor.port.onmessage = frame;
   audio.createMediaStreamSource(microphone).connect(processor);
 }
@@ -192,8 +211,15 @@ window.addEventListener("pagehide", close, { once: true });
 window.addEventListener("pageshow", (event) => {
   if (event.persisted) location.reload();
 });
-void start().catch(() => {
+void start().catch((error) => {
   close();
   console.warn("Meeting audio could not start");
+  if (!step) return;
+  void fetch(base + "/status", {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({ step, error: error?.name ?? "Error" }),
+    credentials: "omit",
+  }).catch(() => console.warn("Meeting audio status could not be sent"));
 });
 `;

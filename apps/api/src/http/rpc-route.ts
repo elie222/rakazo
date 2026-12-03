@@ -1,4 +1,4 @@
-import { onError } from "@orpc/server";
+import { getRouter, isProcedure, onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { databaseOutage } from "@rakazo/db";
 import { enrichLogContext } from "@rakazo/logging";
@@ -26,6 +26,13 @@ export function mountRpcRoute(
   const rpc = new RPCHandler(router, {
     clientInterceptors: [onError((error, { path, signal }) => handleRpcError(error, path, signal))],
   });
+  app.use("/rpc/*", async (c, next) => {
+    const procedure = c.req.path.slice("/rpc/".length);
+    if (isProcedure(getRouter(router, procedure.split("/")))) {
+      enrichLogContext({ "rpc.procedure": procedure });
+    }
+    await next();
+  });
   app.use(
     "/rpc/*",
     clientBuildMiddleware({
@@ -50,6 +57,7 @@ export function mountRpcRoute(
       context: {
         actor,
         sessionId: session?.sessionId,
+        browserSessionCookie: c.req.header("authorization") ? undefined : c.req.header("cookie"),
         nativeSessionId:
           c.req.header("origin") === "rakazo://" &&
           c.req.header("authorization")?.startsWith("Bearer ")

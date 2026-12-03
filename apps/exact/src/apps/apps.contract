@@ -1,0 +1,454 @@
+// The app catalog: what is connected, what can be, and the way to change either. An app, a
+// server, a source or a plugin opens over the catalog in the same sheet, as the web's does.
+use openBrowser, BrowserResult from "@exact/in-app-browser"
+use EmptyState from "exact:content"
+use Reply, Viewport from "../shapes.contract"
+use Apps, AppRow, Connecting, AppCheck, Owned, OwnedRow, Plugins, PluginRow, McpAdded from "./shapes.contract"
+use AppIcon from "./app-icon.contract"
+use AppDetailView from "./app-detail.contract"
+use McpServerView from "./mcp-server.contract"
+use ToolSourceView, AddSourceView, CatalogSearchView, DomainSearchView from "./source.contract"
+use PluginView from "./plugin.contract"
+use SmallButton from "../ui/buttons.contract"
+use SearchBox from "../ui/fields.contract"
+
+component AppsScreen
+  props
+    entry: Entry
+    signedIn: bool
+    spaceId: string
+    // Moves when the server says the connected apps changed.
+    revision: number
+    // A window gives the sheet a size of its own. A phone's sheet fills the screen.
+    sized: bool
+    // Tells the rest of the app that this screen changed what is connected.
+    changed: action
+    back: action
+  resource viewport = exactViewport() as shape Viewport
+  // A wide dialog, as the other clients show: the window less a margin, up to 960 by 560, under the sheet's own title and button rows.
+  derive sheetWidth = viewport.width - 96 > 960 ? 960 : viewport.width - 96
+  derive sheetHeight = viewport.height - 240 > 560 ? 560 : viewport.height - 240
+  derive tileWidth = sized and sheetWidth >= 640 ? "50%" : "100%"
+  state query = ""
+  // What the sheet shows over the catalog: "" for the catalog, or "app", "server", "source",
+  // "plugin", "add" (a source by address), "github" or "domain"; `subject` names which one.
+  state view = ""
+  // What was opened belongs to the Space it was opened in, so switching Space shows the catalog.
+  state openedSpace = ""
+  state subject = ""
+  state title = ""
+  // A source being added: its kind, preset and what a catalog search filled in.
+  state addKind = ""
+  state addPreset = ""
+  state addSignIn = false
+  state fillName = ""
+  state fillUrl = ""
+  state fillAuth = ""
+  state fillHeader = ""
+  state gitUrl = ""
+  // The public MCP directory search asked for, "" before one is.
+  state asked = ""
+  // The MCP server whose sign-in waits in the browser.
+  state watchingServer = ""
+  state ownedChanged = 0
+  // Moves when a connection started here finishes, so an open app's page reads its accounts again.
+  state connections = 0
+  // The app a disconnect is being confirmed for.
+  state aimed = ""
+  state aimedName = ""
+  state aimedConnections = []
+  // The app whose connection is being started, and the connection whose sign-in is open.
+  state starting = ""
+  state waiting = ""
+  state connectingSpace = ""
+  state aimedSpace = ""
+  state checks = 0
+  state checkFailure = ""
+  resource apps = apps(signedIn, spaceId) with revision as shape Apps else empty()
+  resource owned = owned(signedIn, spaceId) with revision + ownedChanged as shape Owned else empty()
+  resource plugins = plugins(signedIn, spaceId) with revision + ownedChanged as shape Plugins else empty()
+  mutation started as shape Connecting refreshes apps then afterStart
+  mutation browser as shape BrowserResult then check
+  mutation checked as shape AppCheck then afterCheck
+  mutation removed as shape Reply refreshes apps then afterRemove
+  mutation foundConnected as shape McpAdded then afterFound
+  mutation serverBrowser as shape BrowserResult
+  derive needle = query.trim().toLowerCase()
+  derive currentApps = apps.loaded and apps.spaceId == spaceId
+  derive currentOwned = owned.loaded and owned.spaceId == spaceId
+  derive shown = apps.rows.filter(a => needle == "" or a.name.toLowerCase().includes(needle))
+  derive connected = shown.filter(a => a.connected)
+  derive available = shown.filter(a => not a.connected)
+  derive ownedShown = currentOwned ? owned.rows.filter(r => needle == "" or r.name.toLowerCase().includes(needle)) : []
+  derive pluginsShown = plugins.rows.filter(p => not p.installed and (needle == "" or p.name.toLowerCase().includes(needle) or p.description.toLowerCase().includes(needle)))
+  derive startedUrl = match started { case some(r) => r.url, case none => "" }
+  derive startedId = match started { case some(r) => r.connectionId, case none => "" }
+  derive checkStatus = match checked { case some(r) => r.status, case none => "" }
+  derive checkedId = match checked { case some(r) => r.connectionId, case none => "" }
+  derive checkedError = match checked { case some(r) => r.error, case none => "" }
+  derive failure = match started { case some(r) => r.error, case none => "" }
+  derive removeFailure = match removed { case some(r) => r.error, case none => "" }
+  derive foundError = match foundConnected { case some(r) => r.error, case none => "" }
+  derive foundId = match foundConnected { case some(r) => r.id, case none => "" }
+  derive foundUrl = match foundConnected { case some(r) => r.url, case none => "" }
+  derive shownView = openedSpace == spaceId ? view : ""
+  derive heading = shownView == "" ? "Integrations" : shownView == "github" ? "From GitHub" : shownView == "domain" ? "Search by domain" : title
+
+  // The active browser sign-in has a short completion window. This asks the server to finish
+  // the third-party exchange; catalog reads still follow the server signal.
+  task waitForSignIn when waiting != "" and connectingSpace == spaceId and not pending(checked) key=checks
+    after(2000, check)
+
+  action search(v: string)
+    query = v
+    asked = ""
+  // What the page changed (an account renamed or removed) shows in the catalog it returns to.
+  action closeView
+    refresh apps
+    view = ""
+    subject = ""
+    watchingServer = ""
+  action open(to: string, id: string, name: string)
+    openedSpace = spaceId
+    view = to
+    subject = id
+    title = name
+  action openApp(key: string, name: string)
+    open("app", key, name)
+  action openOwned(kind: string, id: string, name: string)
+    open(kind, id, name)
+  action openPlugin(source: string, name: string)
+    open("plugin", source, name)
+  action openServer(id: string)
+    open("server", id, "MCP server")
+  action startAdd(kind: string, preset: string, signIn: bool, label: string)
+    addKind = kind
+    addPreset = preset
+    addSignIn = signIn
+    fillName = ""
+    fillUrl = ""
+    fillAuth = ""
+    fillHeader = ""
+    if kind == "github"
+      gitUrl = ""
+      open("github", "", "From GitHub")
+    else if kind == "domain"
+      open("domain", "", "Search by domain")
+    else if kind == "mcp"
+      open("server", "", label)
+    else
+      open("add", "", label)
+  action editGitUrl(v: string)
+    gitUrl = v
+  action previewGit
+    if gitUrl.trim() != ""
+      open("plugin", gitUrl.trim(), "Plugin")
+  action askDirectory
+    asked = query.trim()
+  // A catalog search's server: one that signs the person in is added and its sign-in opened;
+  // any other opens the form that asks for its key.
+  action pick(name: string, source: string, kind: string, oauth: bool, auth: string, header: string)
+    if oauth
+      send foundConnected = connectFoundServer(spaceId, name, source)
+    else
+      addKind = kind
+      addPreset = ""
+      addSignIn = false
+      fillName = name
+      fillUrl = source
+      fillAuth = auth == "oauth" ? "none" : auth
+      fillHeader = header
+      open("add", "", name)
+  action afterFound
+    if foundId != ""
+      ownedChanged = ownedChanged + 1
+      open("server", foundId, "MCP server")
+      if foundUrl != ""
+        watchingServer = foundId
+        send serverBrowser = openBrowser(url=foundUrl)
+  action serverAdded(id: string)
+    ownedChanged = ownedChanged + 1
+    changed()
+    open("server", id, title)
+  // A preset that signs the person in was added as a server: its page offers the sign-in.
+  action sourceAdded(serverId: string)
+    ownedChanged = ownedChanged + 1
+    changed()
+    if serverId != ""
+      open("server", serverId, title)
+    else
+      closeView()
+  action ownedGone
+    ownedChanged = ownedChanged + 1
+    changed()
+    closeView()
+  action watchServer
+    watchingServer = subject
+  action stopWatching
+    watchingServer = ""
+    ownedChanged = ownedChanged + 1
+  action connect(key: string)
+    connectAs(key, "me")
+  action connectOpened(target: string)
+    connectAs(subject, target)
+  action connectAs(key: string, target: string)
+    if currentApps and not pending(started)
+      starting = key
+      waiting = ""
+      checkFailure = ""
+      connectingSpace = spaceId
+      send started = connectApp(spaceId, key, target)
+  action afterStart
+    if startedUrl == "" or connectingSpace != spaceId
+      starting = ""
+      connections = connections + 1
+      changed()
+    else
+      waiting = startedId
+      checks = 0
+      send browser = openBrowser(url=startedUrl)
+  action check
+    if waiting != "" and connectingSpace == spaceId and not pending(checked)
+      send checked = checkApp(connectingSpace, waiting)
+  action afterCheck
+    if checkedId == waiting and connectingSpace == spaceId
+      let tries = checks + 1
+      checks = tries
+      if checkStatus != "pending" or tries >= 45
+        checkFailure = checkedError
+        waiting = ""
+        starting = ""
+        connections = connections + 1
+        refresh apps
+        changed()
+  action stopWaiting
+    waiting = ""
+    starting = ""
+  action ask(key: string, name: string, connectionIds: string[])
+    aimed = key
+    aimedSpace = spaceId
+    aimedName = name
+    aimedConnections = connectionIds
+    showModal("disconnect-app")
+  action disconnect
+    if aimedSpace == spaceId
+      send removed = disconnectApp(aimedSpace, aimedConnections)
+  action afterRemove
+    changed()
+  action reload
+    refresh apps
+  action appGone
+    changed()
+    closeView()
+
+  view
+    column navigationKey=`${entry.id}` navigationPresentation="modal" navigationScroll="apps-list"
+      position="absolute" inset=0 width=(sized ? sheetWidth : "100%") height=(sized ? sheetHeight : "100%")
+      background-color="background" testId="apps-screen"
+      header display="flex" align-items="center" gap=8 padding="8px 16px"
+        if shownView != ""
+          button press=closeView aria-label="Back" testId="apps-back"
+            image "symbol:back" aria-hidden="true"
+        text heading role="heading" flex=1 min-width=0 line-clamp=1
+        if shownView == "" and currentOwned
+          button popovertarget="apps-add-menu" aria-label="Add custom" testId="apps-add"
+            image "symbol:add" aria-hidden="true"
+        button id="back" press=back testId="apps-done"
+          text "Done"
+      if shownView == "app"
+        AppDetailView(spaceId=spaceId, appKey=subject, revision=revision + connections,
+          organization=apps.organization, connecting=(starting == subject), connect=connectOpened, back=appGone)
+      else if shownView == "server"
+        McpServerView(spaceId=spaceId, serverId=subject, revision=revision + ownedChanged,
+          organization=apps.organization, stdio=owned.stdio, startName=fillName, startEndpoint=fillUrl,
+          watching=(watchingServer != "" and watchingServer == subject), added=serverAdded, signingIn=watchServer,
+          stopped=stopWatching, removed=ownedGone)
+      else if shownView == "source"
+        ToolSourceView(spaceId=spaceId, sourceId=subject, revision=revision + ownedChanged, removed=ownedGone)
+      else if shownView == "plugin"
+        PluginView(spaceId=spaceId, source=subject, installId="", revision=revision + ownedChanged,
+          openServer=openServer, removed=ownedGone)
+      else if shownView == "ownedPlugin"
+        PluginView(spaceId=spaceId, source="", installId=subject, revision=revision + ownedChanged,
+          openServer=openServer, removed=ownedGone)
+      else if shownView == "add"
+        AddSourceView(spaceId=spaceId, kind=addKind, preset=addPreset, signIn=addSignIn, startName=fillName, startUrl=fillUrl,
+          startAuth=fillAuth, startHeader=fillHeader, added=sourceAdded)
+      else if shownView == "domain"
+        DomainSearchView(spaceId=spaceId, endpoints=owned.endpoints, busy=pending(foundConnected), pick=pick)
+      else if shownView == "github"
+        column padding="20px" gap=12 testId="github-import"
+          input type="url" value=gitUrl input=editGitUrl submit=previewGit placeholder="https://github.com/owner/repo"
+            aria-label="Repository URL" autocapitalize="none" autocorrect="off" height="control.default"
+            padding="0 10px" border="1px solid input" border-radius="radius.control" background-color="background"
+            color="foreground" testId="github-url"
+          row justify-content="flex-end"
+            SmallButton(label="Preview", height=32, inset=12, font="-exact-subheadline", fill="transparent",
+              busy=(gitUrl.trim() == ""), press=previewGit, testId="github-preview")
+      else
+        // A window draws the product's own field; a phone keeps its platform's, which the list scrolls under.
+        if sized
+          column padding="12px 20px 8px" flex-shrink=0
+            SearchBox(query=query, placeholder="Search apps", label="Search apps", focus=false, search=search,
+              testId="apps-search")
+        else
+          input type="search" value=query input=search placeholder="Search apps" aria-label="Search apps"
+            margin="12px 20px 8px" flex-shrink=0 testId="apps-search"
+        if failure != ""
+          Refusal(message=failure, testId="apps-error")
+        if checkFailure != "" and connectingSpace == spaceId
+          Refusal(message=checkFailure, testId="apps-check-error")
+        if removeFailure != ""
+          Refusal(message=removeFailure, testId="apps-remove-error")
+        if foundError != ""
+          Refusal(message=foundError, testId="apps-found-error")
+        if failed(apps) and not currentApps
+          column flex=1 min-height=0 align-items="center" justify-content="center"
+            EmptyState(symbol="symbol:alert", title="Can’t load apps", message="Check your connection.")
+              button press=reload testId="apps-retry"
+                text "Try again"
+        else if not currentApps
+          column flex=1 min-height=0 align-items="center" justify-content="center"
+            progress aria-label="Loading"
+        else
+          scroll id="apps-list" flex=1 min-height=0 testId="apps"
+            column padding="4px 12px 20px" box-sizing="border-box"
+              if connected.length + ownedShown.length > 0
+                SectionTitle(title="Your apps")
+                row flex-wrap="wrap"
+                  for a in connected key=a.key
+                    AppTile(app=a, width=tileWidth, note=(a.shared ? "Organization" : "Connected"), open=openApp(a.key, a.name))
+                      if a.connectionIds.length > 0
+                        SmallAction(label=(pending(removed) and aimed == a.key ? "Removing…" : "Disconnect"),
+                          busy=(pending(removed) and aimed == a.key), press=ask(a.key, a.name, a.connectionIds),
+                          testId=`app-disconnect-${a.key}`)
+                  for r in ownedShown key=`${r.kind}:${r.id}`
+                    OwnedTile(row=r, width=tileWidth, open=openOwned((r.kind == "plugin" ? "ownedPlugin" : r.kind), r.id, r.name))
+              if available.length > 0
+                if connected.length + ownedShown.length > 0
+                  SectionTitle(title="More apps")
+                row flex-wrap="wrap"
+                  for a in available key=a.key
+                    AppTile(app=a, width=tileWidth, note=(starting == a.key and waiting != "" ? "Waiting for sign-in" : ""),
+                      open=openApp(a.key, a.name))
+                      if starting == a.key and waiting != ""
+                        SmallAction(label="Cancel", busy=false, press=stopWaiting, testId=`app-cancel-${a.key}`)
+                      else if apps.organization != ""
+                        SmallAction(label="Connect", busy=false, press=openApp(a.key, a.name), testId=`app-connect-${a.key}`)
+                      else
+                        SmallAction(label=(starting == a.key ? "Connecting…" : "Connect"), busy=(starting == a.key),
+                          press=connect(a.key), testId=`app-connect-${a.key}`)
+              if pluginsShown.length > 0
+                SectionTitle(title="Plugins")
+                row flex-wrap="wrap"
+                  for p in pluginsShown key=p.source
+                    PluginTile(plugin=p, width=tileWidth, open=openPlugin(p.source, p.name))
+              if apps.rows.length == 0 and ownedShown.length == 0 and pluginsShown.length == 0 and needle == ""
+                text "Apps haven’t been enabled on this server." color="muted-foreground" text-align="center"
+                  padding="24px" testId="apps-none"
+              if needle != "" and shown.length + ownedShown.length + pluginsShown.length == 0 and asked == ""
+                text "No apps match your search." role="status" color="muted-foreground" text-align="center"
+                  padding="16px 24px" testId="apps-no-match"
+              if needle.length >= 2 and asked == ""
+                row justify-content="center" padding="8px 0"
+                  SmallButton(label="Search public MCP directory", height=32, inset=12, font="-exact-subheadline",
+                    fill="transparent", busy=false, press=askDirectory, testId="apps-directory")
+              if asked != ""
+                SectionTitle(title="Public MCP directory")
+                CatalogSearchView(spaceId=spaceId, query=asked, publicCatalog=true, endpoints=owned.endpoints,
+                  busy=pending(foundConnected), pick=pick)
+      column id="apps-add-menu" popover="auto" role="menu" aria-label="Add custom"
+        for o in owned.options key=o.key
+          button press=startAdd(o.kind, o.preset, o.signIn, o.label) popovertarget="apps-add-menu"
+            popovertargetaction="hide" testId=`apps-add-${o.key}`
+            text o.label
+        button press=startAdd("domain", "", false, "Search by domain") popovertarget="apps-add-menu" popovertargetaction="hide"
+          testId="apps-add-domain"
+          text "Search by domain"
+      dialog id="disconnect-app" role="alertdialog" aria-label=`Disconnect ${aimedName}?`
+        text "Your bots will no longer have access to it."
+        button press=disconnect destructive=true commandfor="disconnect-app" command="close"
+          testId="app-disconnect-confirm"
+          text "Disconnect"
+        button commandfor="disconnect-app" command="close"
+          text "Cancel"
+
+// The heading over a group of apps.
+component SectionTitle
+  props
+    title: string
+  view
+    text title role="heading" aria-level=2 font="-exact-body" font-weight=600 margin="14px 10px 6px"
+
+// One app: its artwork, its name over a note on its state, and the action the caller indents under it.
+component AppTile
+  props
+    app: AppRow
+    width: string
+    note: string
+    open: action
+  slot
+  view
+    row width=width box-sizing="border-box" padding="8px 10px" gap=12 align-items="center" min-height=54
+      testId=`app-${app.key}`
+      button press=open appearance="none" display="flex" flex=1 min-width=0 gap=12 align-items="center" padding=0
+        background-color="transparent" color="foreground" testId=`app-open-${app.key}`
+        AppIcon(logo=app.logo, initial=app.initial, size=36)
+        column flex=1 min-width=0 gap=1 align-items="flex-start"
+          text app.name font-weight=500 line-clamp=1 text-align="start"
+          if note != ""
+            text note font="-exact-subheadline" color="muted-foreground" line-clamp=1 testId=`app-state-${app.key}`
+      children
+
+// A server, source or plugin the person added, with how it stands.
+component OwnedTile
+  props
+    row: OwnedRow
+    width: string
+    open: action
+  view
+    button press=open appearance="none" display="flex" width=width box-sizing="border-box" padding="8px 10px" gap=12
+      align-items="center" min-height=54 background-color="transparent" color="foreground"
+      testId=`owned-${row.kind}-${row.id}`
+      AppIcon(logo="", initial=row.initial, size=36)
+      column flex=1 min-width=0 gap=1 align-items="flex-start"
+        text row.name font-weight=500 line-clamp=1 text-align="start"
+        text row.detail font="-exact-subheadline" line-clamp=1 text-align="start"
+          color=(row.tone == "" ? "muted-foreground" : row.tone)
+          testId=`owned-state-${row.kind}-${row.id}`
+      image "symbol:forward-chevron" color="faint-foreground" font="-exact-footnote" aria-hidden="true"
+
+// A plugin from the marketplace, opening its page.
+component PluginTile
+  props
+    plugin: PluginRow
+    width: string
+    open: action
+  view
+    button press=open appearance="none" display="flex" width=width box-sizing="border-box" padding="8px 10px" gap=12
+      align-items="center" min-height=54 background-color="transparent" color="foreground"
+      testId=`plugin-${plugin.source}`
+      AppIcon(logo=plugin.logo, initial=plugin.initial, size=36)
+      column flex=1 min-width=0 gap=1 align-items="flex-start"
+        text plugin.name font-weight=500 line-clamp=1 text-align="start"
+        if plugin.description != ""
+          text plugin.description font="-exact-subheadline" color="muted-foreground" line-clamp=1 text-align="start"
+      image "symbol:forward-chevron" color="faint-foreground" font="-exact-footnote" aria-hidden="true"
+
+component SmallAction
+  props
+    label: string
+    busy: bool
+    press: action
+    testId: string
+  view
+    SmallButton(label=label, height=28, inset=11, font="-exact-subheadline", fill="transparent",
+      busy=busy, press=press, testId=testId)
+
+// Why a connect or a disconnect was refused, over the list.
+component Refusal
+  props
+    message: string
+    testId: string
+  view
+    text message role="alert" color="destructive" font="-exact-subheadline" margin="0 22px 8px" testId=testId

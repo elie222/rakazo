@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { artifactsRpc } from "./artifacts/artifacts-rpc.js";
 import {
   CreateBotInput,
   CreateGroupInput,
   CreateRoutineInput,
   canReactToThreadMessage,
+  Id,
   McpServerConfigInput,
   MessageBlock,
   MODEL_ROUTING_ID_MESSAGE,
@@ -21,6 +23,41 @@ import {
   UpdateGroupInput,
   usableModelId,
 } from "./index.js";
+import { integrationsRpc } from "./integrations/integrations-rpc.js";
+
+it("accepts one to ten products with bounded, strict fields and at least one photo", () => {
+  const item = {
+    title: "Kettle",
+    images: ["https://shop.example.test/a.png"],
+    rating: 0,
+    reviews: 0,
+  };
+  const parses = (items: unknown[], extras = {}) =>
+    MessageBlock.safeParse({ kind: "products", items, ...extras }).success;
+  expect(parses([item])).toBe(true);
+  expect(parses(Array(10).fill(item))).toBe(true);
+  expect(parses([])).toBe(false);
+  expect(parses(Array(11).fill(item))).toBe(false);
+  expect(parses([{ ...item, images: Array(5).fill("https://shop.example.test/a.png") }])).toBe(
+    true,
+  );
+  expect(parses([item], { unexpected: true })).toBe(false);
+  for (const invalid of [
+    { title: " " },
+    { title: "x".repeat(201) },
+    { price: "x".repeat(81) },
+    { rating: -0.1 },
+    { rating: 5.1 },
+    { reviews: -1 },
+    { reviews: 1.5 },
+    { images: undefined },
+    { images: [] },
+    { images: Array(6).fill("https://shop.example.test/a.png") },
+    { images: "https://shop.example.test/a.png" },
+    { unexpected: true },
+  ])
+    expect(parses([{ ...item, ...invalid }])).toBe(false);
+});
 
 describe("contracts", () => {
   it("leaves bot management to the database default and preserves explicit choices", () => {
@@ -560,4 +597,33 @@ it("retains legacy unknown-field stripping for model connections", () => {
     provider: "test",
     apiKey: "fake-key",
   });
+});
+
+it("rejects NUL bytes in identifiers and exact lookup inputs", () => {
+  expect(Id.safeParse("bot\u00001").success).toBe(false);
+  expect(Id.safeParse("bot-1").success).toBe(true);
+
+  const removeSite = integrationsRpc.trustedLinkSites.remove["~orpc"].inputSchema!;
+  expect(removeSite.safeParse({ site: "example.com\u0000" }).success).toBe(false);
+  expect(removeSite.safeParse({ site: "example.com" }).success).toBe(true);
+
+  const createArtifact = artifactsRpc.artifacts.create["~orpc"].inputSchema!;
+  expect(
+    createArtifact.safeParse({
+      botId: "bot-1",
+      name: "notes.txt",
+      mimeType: "text/plain",
+      contentBase64: "YQ==",
+      clientNonce: "nonce\u00001",
+    }).success,
+  ).toBe(false);
+  expect(
+    createArtifact.safeParse({
+      botId: "bot-1",
+      name: "notes.txt",
+      mimeType: "text/plain",
+      contentBase64: "YQ==",
+      clientNonce: "nonce-1",
+    }).success,
+  ).toBe(true);
 });

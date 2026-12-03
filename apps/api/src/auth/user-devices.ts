@@ -1,8 +1,15 @@
 import { createHmac } from "node:crypto";
 import type { UserDeviceHub, UserDeviceRevokeReason, UserDevices } from "@rakazo/adapters";
-import { createUserDeviceToken, hashUserDeviceToken, USER_DEVICE_LIMIT } from "@rakazo/adapters";
+import {
+  createUserDeviceToken,
+  hashUserDeviceToken,
+  listPhones,
+  USER_DEVICE_LIMIT,
+} from "@rakazo/adapters";
 import type { UserDeviceList, UserDevicePairResponse } from "@rakazo/contracts";
 import {
+  PAIRED_DEVICE_KIND,
+  PAIRING_KEY_TAKEN,
   USER_DEVICE_CONNECT_PATH,
   USER_DEVICE_PAIR_PATH,
   USER_DEVICE_PATH,
@@ -37,7 +44,14 @@ async function revokeDevice(
 ) {
   const { count } = await runAsSystem("revoke a user device", () =>
     prisma.userDevice.updateMany({
-      where: { id: deviceId, userId, revokedAt: null, ...(by === "session" ? { sessionId } : {}) },
+      where: {
+        id: deviceId,
+        userId,
+        revokedAt: null,
+        ...(by === "session" ? { sessionId } : {}),
+        // A computer's own token revokes only itself; a phone leaves through its owner's sign-in.
+        ...(by === "device" ? { kind: PAIRED_DEVICE_KIND.computer } : {}),
+      },
       data: { revokedAt: new Date(), revokedBy: by },
     }),
   );
@@ -139,6 +153,8 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
           .digest("hex")
       : createUserDeviceToken();
     const tokenHash = hashUserDeviceToken(token);
+    const kind =
+      input.data.platform === "android" ? PAIRED_DEVICE_KIND.mobile : PAIRED_DEVICE_KIND.computer;
     const device = await runAsSystem("pair a user device", () =>
       prisma.$transaction(async (tx) => {
         // Hold the account's pairing lock across the count and the insert, so pairings
@@ -151,18 +167,19 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
         if (!liveSession) return { sessionMismatch: true };
         const existing = await tx.userDevice.findUnique({ where: { tokenHash } });
         if (existing) {
-          if (existing.revokedAt !== null) return null;
+          if (existing.revokedAt !== null || existing.kind !== kind) return null;
           if (existing.userId !== userId || existing.sessionId !== sessionId)
-            return { sessionMismatch: true };
+            return { keyTaken: true };
           return { id: existing.id, reused: true };
         }
-        const active = await tx.userDevice.count({ where: { userId, revokedAt: null } });
+        const active = await tx.userDevice.count({ where: { userId, revokedAt: null, kind } });
         if (active >= USER_DEVICE_LIMIT) return null;
         return tx.userDevice.create({
           data: {
             userId,
             name: input.data.name,
             platform: input.data.platform,
+            kind,
             tokenHash,
             sessionId,
           },
@@ -170,8 +187,23 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
         });
       }),
     );
-    if (!device) return c.json({ error: "Remove a computer before adding another" }, 409);
+    if (!device)
+      return c.json(
+        {
+          error:
+            kind === PAIRED_DEVICE_KIND.mobile
+              ? "Remove a phone before adding another"
+              : "Remove a computer before adding another",
+        },
+        409,
+      );
     if ("sessionMismatch" in device) return c.json({ error: "Unauthorized" }, 401);
+    // Computers keep the 401 installed desktops pair again on. A phone's client reads a 401 as
+    // its own sign-in being rejected, so it gets a code instead.
+    if ("keyTaken" in device)
+      return kind === PAIRED_DEVICE_KIND.mobile
+        ? c.json({ error: "Pair again", code: PAIRING_KEY_TAKEN }, 409)
+        : c.json({ error: "Unauthorized" }, 401);
     if (!("reused" in device))
       await recordSecurityEvent({
         type: "device.paired",
@@ -185,9 +217,11 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
     const session = await deps.session(c.req.raw);
     if (!session) return c.json({ error: "Unauthorized" }, 401);
     await deps.devices.releaseSignedOut(session.userId);
-    return c.json({
-      devices: await deps.devices.list(session.userId),
-    } satisfies UserDeviceList);
+    const [devices, phones] = await Promise.all([
+      deps.devices.list(session.userId),
+      listPhones(prisma, session.userId),
+    ]);
+    return c.json({ devices, phones } satisfies UserDeviceList);
   });
 
   app.get(USER_DEVICE_CONNECT_PATH, (c) => c.json({ error: "Upgrade required" }, 426));
@@ -199,7 +233,13 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
     if (device.userId !== session.userId) return c.json({ error: "Forbidden" }, 403);
     const { count } = await runAsSystem("tie a user device to its sign-in", () =>
       prisma.userDevice.updateMany({
-        where: { id: device.id, userId: device.userId, revokedAt: null, sessionId: null },
+        where: {
+          id: device.id,
+          userId: device.userId,
+          revokedAt: null,
+          sessionId: null,
+          kind: PAIRED_DEVICE_KIND.computer,
+        },
         data: { sessionId: session.sessionId },
       }),
     );

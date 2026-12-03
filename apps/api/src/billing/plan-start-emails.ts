@@ -36,11 +36,11 @@ export async function schedulePlanStartEmails(
         { attempts: 3 },
       ),
     );
-  // An own-key plan runs nothing until its owner connects a model, so a day in they are
-  // reminded if they still have not. Without model credits the deployment's own model serves
-  // everyone, so nobody is asked.
+  // An own-key plan runs nothing until its owner connects a model, so a day in, if they still
+  // have not, they are given a one-time credit to try it with. Without model credits the
+  // deployment's own model serves everyone, so nobody needs one.
   if (deps.modelCredits && live.byokPlan && !live.creditAmountCents)
-    await queue("model-connection", MODEL_CONNECTION_EMAIL_DELAY_MS);
+    await queue("model-credit", MODEL_CONNECTION_EMAIL_DELAY_MS);
   // Two days into any plan its owner is shown how to bring an assistant over, unless they
   // already have: a day after the model reminder, so the two never arrive together.
   await queue("agent-import", AGENT_IMPORT_EMAIL_DELAY_MS);

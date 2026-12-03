@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 import type { SecretStore } from "@rakazo/adapter-kit";
-import { SecretNotFoundError, SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { BotSecretDestination, SettingsScope, VaultPolicy } from "@rakazo/contracts";
 import {
   BotSecretAuth,
@@ -14,14 +13,18 @@ import {
   VAULT_ITEM_LIMIT,
   vaultLoginKey,
 } from "@rakazo/contracts";
-import type { Prisma, PrismaClient } from "@rakazo/db";
+import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
 import {
-  ContentDecryptionError,
+  assertLeaseHeld,
   ciphertextKeyId,
   settingsTarget,
   TransactionConflictError,
   withTransactionRetry,
 } from "@rakazo/db";
+import {
+  canonicalProviderLoginValue,
+  refuseProviderLoginOverwrite,
+} from "../../credential-providers/external-login-value.js";
 import {
   botSecretToolView,
   canonicalSecretValue,
@@ -35,7 +38,6 @@ import {
 } from "../bot-secret-destination.js";
 import { generateSecretValue } from "../secret-generator.js";
 import { persistPreparedSecret } from "../secret-persistence.js";
-import { isPermanentDecryptFailure } from "../secrets.js";
 import type { BotSecretScope, VaultItemBots } from "./vault-access.js";
 import {
   alsoOnField,
@@ -60,7 +62,7 @@ import {
 import { findCommandVariableConflict } from "./vault-commands.js";
 import { findBotSecret } from "./vault-items.js";
 import { passwordRedactionForms } from "./vault-redaction.js";
-import { openVaultValue, sealVaultValue } from "./vault-values.js";
+import { isUnreadableVaultValue, openVaultValue, sealVaultValue } from "./vault-values.js";
 
 export async function prepareBotSecret(input: {
   prisma: PrismaClient;
@@ -70,6 +72,8 @@ export async function prepareBotSecret(input: {
   plaintext: string;
   /** Refuse instead of replacing a credential saved under this name, even by a concurrent call. */
   createOnly?: boolean;
+  /** Refuse, as createOnly does, unless the item of this name is still this row with this value. */
+  unchanged?: { id: string; ciphertext: string };
   /**
    * The id of the saved login of this name that this login replaces, from a login card the person
    * answered for another site. Without it, a credential's destination never changes.
@@ -88,6 +92,8 @@ export async function prepareBotSecret(input: {
   /** An import using the default vault stops if that selection changes between rows. */
   expectedDefaultVault?: SettingsScope;
   alsoOn?: readonly string[];
+  /** The value is a credential provider reference, saved by the provider route only. */
+  credentialProvider?: boolean;
 }) {
   const { prisma, secretStore, scope } = input;
   let { plaintext } = input;
@@ -103,7 +109,9 @@ export async function prepareBotSecret(input: {
     destination.auth.type === "card" ||
     destination.auth.type === "contact"
   ) {
-    plaintext = canonicalSecretValue(destination, plaintext);
+    plaintext = input.credentialProvider
+      ? canonicalProviderLoginValue(plaintext)
+      : canonicalSecretValue(destination, plaintext);
   } else if (destination.auth.type === "command") {
     // NUL cannot be an environment value. An unpaired surrogate cannot be percent-encoded
     // later, and that throw would abort every subsequent shell command for this bot.
@@ -125,13 +133,17 @@ export async function prepareBotSecret(input: {
   // A login saved without its authenticator key keeps the saved one; an empty key removes it.
   const keepsKey =
     destination.auth.type === "login" &&
+    !input.credentialProvider &&
     existing &&
     !botMoves(existing) &&
     !("otp" in JSON.parse(input.plaintext));
-  if (destination.auth.type === "login" && botMoves(existing))
+  if (destination.auth.type === "login" && !input.credentialProvider && botMoves(existing))
     plaintext = encodeLoginSecret({ fields: decodeLoginSecret(plaintext).fields });
   function validate(row: typeof existing, count: number) {
     if (row && input.createOnly) throw new SecretAlreadySavedError();
+    const { unchanged } = input;
+    if (unchanged && (row?.id !== unchanged.id || row.ciphertext !== unchanged.ciphertext))
+      throw new SecretAlreadySavedError();
     const saved = row && normalizeSecretDestination(row);
     if (
       saved &&
@@ -152,6 +164,12 @@ export async function prepareBotSecret(input: {
     usernames && loginSaved(prisma, tx, secretStore, vault, destination, plaintext, usernames);
   if (await repeats(prisma)) throw new LoginAlreadySavedError();
   validate(existing, await prisma.vaultCredential.count({ where: vault }));
+  if (existing)
+    await refuseProviderLoginOverwrite(
+      existing,
+      input.credentialProvider,
+      async () => (await loadSavedValue(prisma, secretStore, existing)) ?? "",
+    );
   if (keepsKey) {
     const otp = await savedLoginKey(prisma, secretStore, existing);
     if (otp) plaintext = encodeLoginSecret({ ...decodeLoginSecret(plaintext), otp });
@@ -249,11 +267,7 @@ async function loadSavedValue(
   try {
     return await openVaultValue(prisma, secretStore, row);
   } catch (error) {
-    const unreadable =
-      error instanceof ContentDecryptionError ||
-      error instanceof SecretNotFoundError ||
-      (!(error instanceof SecretStoreUnavailableError) && isPermanentDecryptFailure(error));
-    if (!unreadable) throw new VaultRetryError(SAVED_LOGIN_UNREADABLE);
+    if (!isUnreadableVaultValue(error)) throw new VaultRetryError(SAVED_LOGIN_UNREADABLE);
     return undefined;
   }
 }
@@ -318,11 +332,15 @@ async function loginSaved(
   return false;
 }
 
-export async function storeBotSecret(input: Parameters<typeof prepareBotSecret>[0]) {
+/** `lease` saves only while that lease is still held. */
+export async function storeBotSecret(
+  input: Parameters<typeof prepareBotSecret>[0] & { lease?: Pick<HeldLease, "key" | "fence"> },
+) {
   return withTransactionRetry(async () => {
     const prepared = await prepareBotSecret(input);
     return persistPreparedSecret(input.prisma, input.secretStore, prepared, () =>
       input.prisma.$transaction(async (tx) => {
+        if (input.lease) await assertLeaseHeld(tx, input.lease);
         await prepared.store(tx);
         return getBotSecretMetadata(tx, input.scope, input.destination.name);
       }),

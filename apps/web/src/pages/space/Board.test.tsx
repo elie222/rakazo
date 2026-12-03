@@ -985,3 +985,75 @@ it("holds the comment box while a comment posts, and says when it fails", async 
     vi.unstubAllGlobals();
   }
 });
+
+it("keeps a comment typed while the last one posts, then clears an unchanged box", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.bots.list.mockResolvedValue([bot("bot-1", "Helper")]);
+  api.tickets.list.mockReset().mockResolvedValue({
+    tickets: [ticket("Ship", "ticket-1", "todo", "RAK-1", "bot-1")],
+  });
+  api.tickets.comments.mockReset().mockResolvedValue([]);
+  const posted = { id: "comment-1", body: "", authorName: "Board tester", createdAt: "" };
+  let posting!: Deferred<typeof posted>;
+  api.tickets.comment.mockReset().mockImplementation(() => {
+    posting = deferred();
+    return posting.promise;
+  });
+  const page = await renderBoard();
+  try {
+    const box = await openTicketAndTypeComment(page, "First note");
+    await act(async () =>
+      box.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+    );
+    expect(api.tickets.comment).toHaveBeenCalledExactlyOnceWith({
+      ticketId: "ticket-1",
+      body: "First note",
+    });
+
+    // The next comment is typed while the first is still in flight.
+    async function retype(value: string) {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+          box,
+          value,
+        );
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
+    await retype("Second note, already here");
+    api.tickets.comments.mockResolvedValue([{ ...posted, body: "First note" }]);
+    await act(async () =>
+      posting.resolve({ ...posted, body: "First note", createdAt: "2026-10-10T10:01:00Z" }),
+    );
+    await settle();
+    expect(box.value).toBe("Second note, already here");
+
+    // A box still holding exactly what was sent empties when the post lands.
+    await act(async () =>
+      box.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+    );
+    expect(api.tickets.comment).toHaveBeenCalledTimes(2);
+    expect(api.tickets.comment).toHaveBeenLastCalledWith({
+      ticketId: "ticket-1",
+      body: "Second note, already here",
+    });
+    api.tickets.comments.mockResolvedValue([
+      { ...posted, body: "First note" },
+      { ...posted, id: "comment-2", body: "Second note, already here" },
+    ]);
+    await act(async () =>
+      posting.resolve({
+        ...posted,
+        id: "comment-2",
+        body: "Second note, already here",
+        createdAt: "2026-10-10T10:02:00Z",
+      }),
+    );
+    await settle();
+    expect(commentsText(page)).toContain("Second note, already here");
+    expect(box.value).toBe("");
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});

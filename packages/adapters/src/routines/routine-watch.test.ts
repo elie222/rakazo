@@ -7,6 +7,7 @@ import { installAuditEventStore } from "@rakazo/db";
 import * as Logging from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ComputerBusyError, provisionComputer } from "../computers/computer-lifecycle.js";
+import { McpEventRequestError } from "../mcp/events/event-protocol.js";
 import { protectedComputerLifecycleRefusal } from "../providers/computer/desktop/desktop-command-guard.js";
 import { accountVault, fakeAuditLog, fakeDatabase } from "../secrets/bot-secrets.test-support.js";
 import type { RoutineWatchTickDeps } from "./routine-watch.js";
@@ -148,6 +149,7 @@ describe("tickRoutineWatch", () => {
     const deps = {
       prisma: {
         routine: { updateMany },
+        space: { findFirst: vi.fn(async () => null) },
         connection: { findMany: vi.fn(async () => []) },
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },
         actionApprovalRule: { findMany: vi.fn(async () => []) },
@@ -188,6 +190,91 @@ describe("tickRoutineWatch", () => {
     };
     return { deps, routine, updateMany, messages };
   }
+
+  it("keeps the configured interval between MCP event batches", async () => {
+    const { deps, routine } = setup(
+      {},
+      {
+        kind: "mcp",
+        everyMinutes: 10,
+        mcpEvent: { serverId: "server-1", name: "report.ready" },
+      },
+    );
+    const batch = {
+      revision: 1,
+      cursor: "next",
+      truncated: false,
+      hasMore: true,
+      nextPollMs: 0,
+      events: [{ eventId: "event-1", timestamp: scheduledAt.toISOString(), data: "{}" }],
+    };
+    deps.mcpEvents = { poll: async () => batch, stillAuthorized: async () => true };
+    const tick = await tickRoutineWatch(deps, routine, target, scheduledAt);
+    expect(tick.run && tick.nextRunAt.getTime()).toBeGreaterThanOrEqual(
+      scheduledAt.getTime() + 10 * 60_000,
+    );
+  });
+
+  it("posts one chat notice while an MCP event check keeps failing", async () => {
+    const { deps, routine, messages } = setup(
+      {},
+      { kind: "mcp", mcpEvent: { serverId: "server-1", name: "report.ready" } },
+    );
+    deps.mcpEvents = {
+      poll: async () => {
+        throw new McpEventRequestError("The MCP server is temporarily unavailable.", true);
+      },
+      stillAuthorized: async () => true,
+    };
+    await tickRoutineWatch(deps, routine, target, scheduledAt);
+    await tickRoutineWatch(
+      deps,
+      { ...routine, watchState: { ...routine.watchState, outcome: "failed", retrying: true } },
+      target,
+      scheduledAt,
+    );
+    expect(messages).toEqual([
+      expect.objectContaining({
+        role: "system",
+        blocks: [
+          {
+            kind: "meta",
+            text: "The **Brain check** routine's MCP event check failed: The MCP server is temporarily unavailable. I'll keep checking.",
+          },
+        ],
+      }),
+    ]);
+  });
+
+  it("clears a corrupt MCP cursor when pausing so the routine can resume", async () => {
+    const { deps, routine, updateMany } = setup(
+      {},
+      {
+        kind: "mcp",
+        mcpEvent: { serverId: "server-1", name: "report.ready" },
+      },
+    );
+    const poll = vi.fn();
+    deps.mcpEvents = { poll, stillAuthorized: async () => true };
+    const corrupt = { ...routine, watchState: { ...routine.watchState, mcp: { cursor: 7 } } };
+    await tickRoutineWatch(deps, corrupt, target, scheduledAt);
+
+    expect(poll).not.toHaveBeenCalled();
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          active: false,
+          nextRunAt: null,
+          watchState: {
+            outcome: "failed",
+            checkedAt: expect.any(String),
+            fingerprint: null,
+            detail: "The saved MCP event cursor is invalid.",
+          },
+        },
+      }),
+    );
+  });
 
   it("ends a routine whose quiet check leaves no check before its end", async () => {
     const { deps, routine, updateMany } = setup({ data: { items: [] } });
@@ -665,6 +752,7 @@ describe("tool results", () => {
     async (_case, data, reported) => {
       const deps = {
         prisma: {
+          space: { findFirst: vi.fn(async () => null) },
           connection: { findMany: vi.fn(async () => []) },
           spaceSettingOverride: { findUnique: vi.fn(async () => null) },
           actionApprovalRule: { findMany: vi.fn(async () => []) },
@@ -1826,7 +1914,7 @@ describe("readItems", () => {
 
 describe("watch tool guard", () => {
   function setupTool(
-    tool: { name: string; readOnly?: boolean },
+    tool: { name: string; readOnly?: boolean; explicitApproval?: boolean },
     args: Record<string, unknown>,
     rules: unknown[] = [],
   ) {
@@ -1835,6 +1923,7 @@ describe("watch tool guard", () => {
     });
     const deps = {
       prisma: {
+        space: { findFirst: vi.fn(async () => null) },
         connection: { findMany: vi.fn(async () => []) },
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },
         actionApprovalRule: { findMany: vi.fn(async () => []) },
@@ -1885,6 +1974,25 @@ describe("watch tool guard", () => {
   it("refuses a tool its integration declares as a write", async () => {
     const { deps, routine } = setupTool({ name: "brain_changed", readOnly: false }, {});
     await expect(checkRoutineWatch(deps, routine)).rejects.toThrow(/can change data/);
+  });
+
+  it("refuses a declared read that requires explicit approval", async () => {
+    const { deps, routine, execute } = setupTool(
+      { name: "installed__install-1__resume", readOnly: true, explicitApproval: true },
+      {},
+    );
+    await expect(
+      validateRoutineWatch(deps, RoutineWatchSchema.parse(routine.watch), routine),
+    ).rejects.toThrow("can change data");
+    await expect(checkRoutineWatch(deps, routine)).rejects.toThrow("can change data");
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("watches a read-only operation named resume", async () => {
+    const { deps, routine, execute } = setupTool({ name: "resume", readOnly: true }, {});
+    await validateRoutineWatch(deps, RoutineWatchSchema.parse(routine.watch), routine);
+    await checkRoutineWatch(deps, routine);
+    expect(execute).toHaveBeenCalledOnce();
   });
 
   it("allows reads, including tools whose name does not say", async () => {
@@ -1951,6 +2059,7 @@ it("loads authorized connection context for discovery, creation validation and c
   });
   const deps = {
     prisma: {
+      space: { findFirst: vi.fn(async () => null) },
       connection: {
         findMany: vi.fn(async () => [
           connection,

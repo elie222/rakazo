@@ -16,6 +16,7 @@ import { Check, Copy, Eye, EyeOff, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useCopyText } from "../../lib/copy-text";
+import { Notice } from "../Notice";
 import { SettingsPageHeader } from "../settings/SettingsPageHeader";
 import type { VaultAuth } from "./kinds";
 import { useVaultKindLabels, VaultTile } from "./kinds";
@@ -88,24 +89,22 @@ function addressLines(contact: NonNullable<NonNullable<BotSecretMetadata["previe
  */
 export function VaultItemDetail({
   scope,
-  ownVault,
   item,
   contactTitles,
   busy,
-  error,
+  notice,
   onClose,
   onReveal,
   onEdit,
   onRemove,
 }: {
   scope: SettingsScope;
-  /** An account item seen from a Space that keeps its own vault, whose bots never use it. */
-  ownVault: boolean;
   item: BotSecretMetadata;
   /** Saved contacts' titles by name, for a card's billing address. */
   contactTitles: ReadonlyMap<string, string>;
   busy: boolean;
-  error: string | null;
+  /** What a save left out, shown until the item closes. */
+  notice: string | null;
   /** Back to the list. */
   onClose: () => void;
   /** Resolves with the value, or null when the person didn't confirm. */
@@ -116,7 +115,7 @@ export function VaultItemDetail({
 }) {
   const { t } = useLingui();
   const { one } = useVaultKindLabels();
-  const bots = useVaultBots(item.allBots === false && !ownVault, item.botIds);
+  const bots = useVaultBots(item.allBots === false, item.botIds, scope === "account");
   // An item saved under a name the current rules refuse can only be removed.
   const auth: VaultAuth | null =
     item.auth && BotSecretName.safeParse(item.name).success ? item.auth : null;
@@ -353,7 +352,7 @@ export function VaultItemDetail({
         policy: item.policy,
         allBots: item.allBots,
         botIds: item.botIds,
-        unusedHere: ownVault,
+        unusedHere: false,
         chosen: bots === null ? "failed" : bots ? chosen : "loading",
       })
     : "";
@@ -391,11 +390,7 @@ export function VaultItemDetail({
       {/* The same card as the Vault list, so an item looks the same open as in the list. */}
       {rows.length ? <div className="overflow-hidden rounded-xl bg-muted/50">{rows}</div> : null}
       <VaultItemActivity scope={scope} name={item.name} onOpen={() => setUsesOpen(true)} />
-      {error ? (
-        <p role="alert" className="text-body-sm text-destructive">
-          {error}
-        </p>
-      ) : null}
+      {notice ? <Notice tone="warning">{notice}</Notice> : null}
       {confirmingRemove ? (
         <div className="flex flex-col gap-2">
           <p className="text-body-sm text-foreground">

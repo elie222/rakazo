@@ -13,6 +13,13 @@ import { withTransactionRetry } from "../database/transaction-retry.js";
 import { pageImageStorageKeys } from "../pages/page-images.js";
 
 /** Per member, per organization: one person cannot fan out unbounded boundaries. */
+export class SpacePausedError extends ClientError {
+  constructor() {
+    super("FORBIDDEN", "This space is paused", "SPACE_PAUSED");
+    this.name = "SpacePausedError";
+  }
+}
+
 export const MAX_SPACES_PER_MEMBER = 32;
 
 export class SpaceLimitError extends ClientError {
@@ -272,19 +279,20 @@ export async function lockSpaceForContentCreation(
     where: { spaceId_userId: { spaceId: input.spaceId, userId: input.userId } },
     select: {
       organizationId: true,
-      space: { select: { deletingAt: true } },
+      space: { select: { deletingAt: true, pausedAt: true } },
     },
   });
   if (!membership) throw new IsolationError();
   if (membership.space.deletingAt) throw new SpaceDeletionInProgressError();
+  if (membership.space.pausedAt) throw new SpacePausedError();
   return { organizationId: membership.organizationId };
 }
 
 /**
- * Whether a Space takes new work: a run, a retry, maintenance. One being deleted takes none; its
- * work resumes if the deletion is called off. Holds the Space's lock shared until the transaction
- * ends, so a deletion claim, which takes it exclusively, either committed first and is seen here
- * or waits for this work. Call it in a read-committed transaction before locking thread, run or
+ * Whether a Space takes new work: a run, a retry, maintenance. One being deleted or paused takes
+ * none; its work resumes if the deletion is called off or the Space resumes. Holds the Space's
+ * lock shared until the transaction ends, so a deletion claim or a pause, which take it
+ * exclusively, either committed first and is seen here or waits for this work. Call it in a read-committed transaction before locking thread, run or
  * computer rows, which deleting the Space locks after this lock.
  */
 export async function spaceTakesWork(
@@ -294,8 +302,11 @@ export async function spaceTakesWork(
   await tx.$queryRaw(Prisma.sql`
     SELECT pg_advisory_xact_lock_shared(hashtextextended(${spaceId}, 0))::text AS "lock"
   `);
-  const space = await tx.space.findUnique({ where: { id: spaceId }, select: { deletingAt: true } });
-  return !space?.deletingAt;
+  const space = await tx.space.findUnique({
+    where: { id: spaceId },
+    select: { deletingAt: true, pausedAt: true },
+  });
+  return !space?.deletingAt && !space?.pausedAt;
 }
 
 /** Serializes creating a Space in an organization with claiming the organization for deletion. */
