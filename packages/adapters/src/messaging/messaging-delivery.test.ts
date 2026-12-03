@@ -1396,6 +1396,48 @@ describe("independent subagent delivery", () => {
     return t;
   }
 
+  it("posts a waiting helper's request in the team-chat thread its parent answers", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    addRun(t.world, {
+      trigger: "helper",
+      status: "waiting_input",
+      replies: [
+        {
+          id: "ask-1",
+          blocks: [
+            {
+              kind: "ask",
+              text: "Send the report?",
+              approvalEffectId: "effect-1",
+              status: "pending",
+            },
+          ],
+        },
+      ],
+    });
+    Object.assign(t.world.runs[0]!, { delegatedFromRunId: "parent" });
+    Object.assign(t.prisma.run, {
+      findFirst: vi.fn(async () => ({
+        id: "parent",
+        status: "waiting_input",
+        thread: { externalConversationId: "conv-1" },
+      })),
+    });
+    t.world.externalMessages.push({
+      id: "em-1",
+      runId: "parent",
+      kind: "direct",
+      status: "running",
+      replyThreadId: "1700.1",
+      externalConversation: { id: "conv-1", provider: "slack", conversationId: "slack:C1" },
+    });
+    await t.delivery.deliverRun("run-1");
+
+    expect(bodies(t)).toEqual([
+      "Send the report?\nAnswer in the app: https://app.example.test/app/c/conv-1?space=ws-1",
+    ]);
+  });
+
   it("returns a helper result to the originating direct chat", async () => {
     const t = delegated();
     await t.delivery.deliverRun("run-1");

@@ -17,6 +17,7 @@ import {
 import type { MessageBlock } from "@rakazo/contracts";
 import { externalConversationAsksPath, pageWebAppUrl } from "@rakazo/contracts";
 import {
+  BACKGROUND_HELPER_TRIGGER,
   BOT_MESSAGE_MAX_HOPS,
   botMessageHopExhausted,
   chatAppAskText,
@@ -422,6 +423,19 @@ export class MessagingDelivery {
           // A source that lost entries may have lost its channel marker, so a group reply could
           // land in the owner's direct chat: that one stays in the app.
           const lane = await this.recordDirectRun(run, options.progress ?? false);
+          if (lane) lanes.push(lane);
+        }
+      } else if (run.trigger === BACKGROUND_HELPER_TRIGGER && !terminal && !options.progress) {
+        // A helper a team-chat run started waits on the owner in that conversation too.
+        const origin = await loadRunOrigin(this.deps.prisma, run);
+        const external =
+          origin?.thread.externalConversationId &&
+          (await this.deps.prisma.externalMessage.findUnique({
+            where: { runId: origin.id },
+            include: { externalConversation: true },
+          }));
+        if (external) {
+          const lane = await this.recordTeamChatAsks({ ...run, externalMessage: external });
           if (lane) lanes.push(lane);
         }
       } else if (run.trigger === "bot_message" && !options.progress) {
@@ -1351,8 +1365,18 @@ export class MessagingDelivery {
     });
     if (rows.length === 0) return undefined;
     const lane = { identityId: null, threadId };
-    await this.deps.prisma.$transaction((tx) => this.recordIn(tx, lane, rows));
-    return lane;
+    const recorded = await this.deps.prisma.$transaction(async (tx) => {
+      // Holds the message while it records, so a final reply that claims it comes after; once
+      // answered there is nothing left to ask.
+      const open = await tx.externalMessage.updateMany({
+        where: { id: message.id, status: "running" },
+        data: { status: "running" },
+      });
+      if (open.count !== 1) return false;
+      await this.recordIn(tx, lane, rows);
+      return true;
+    });
+    return recorded ? lane : undefined;
   }
 
   /**

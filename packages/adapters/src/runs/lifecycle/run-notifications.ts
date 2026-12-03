@@ -111,7 +111,8 @@ export async function notifyRun(
     recipients,
     message,
     groupId: notice.groupId,
-    externalConversationId: notice.externalConversationId,
+    // Only the person whose run it is can open the conversation's page; news goes to everyone.
+    externalConversationId: message.kind === "completion" ? null : notice.externalConversationId,
     bot: notice.bot,
     retryOnFailure: options.retryOnFailure,
   });
