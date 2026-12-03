@@ -34,7 +34,7 @@ describe("routine history", () => {
       where: {
         id: "routine-1",
         spaceId: actor.spaceId,
-        bot: { archivedAt: null },
+        bot: expect.objectContaining({ archivedAt: null }),
       },
       select: { botId: true },
     });

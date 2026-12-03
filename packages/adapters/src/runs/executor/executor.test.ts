@@ -1487,7 +1487,14 @@ describe("run notification preference", () => {
       },
       select: {
         bot: {
-          select: { id: true, name: true, color: true, avatarSet: true, notifyOnFinish: true },
+          select: {
+            id: true,
+            name: true,
+            color: true,
+            avatarSet: true,
+            notifyOnFinish: true,
+            access: true,
+          },
         },
         thread: { select: { groupId: true, externalConversationId: true } },
       },
@@ -2329,6 +2336,7 @@ describe("createRunExecutor", () => {
       },
       thread: {
         findFirst: vi.fn(async () => ({ id: "group-thread-1" })),
+        findUnique: vi.fn(async () => ({ groupId: null })),
       },
       space: { findFirst: vi.fn(async () => null) },
       agentSkill: {
@@ -2408,6 +2416,7 @@ describe("createRunExecutor", () => {
       },
       thread: {
         findFirst: vi.fn(async () => ({ id: "group-thread-1" })),
+        findUnique: vi.fn(async () => ({ groupId: null })),
       },
       space: { findFirst: vi.fn(async () => null) },
       agentSkill: {
@@ -2654,7 +2663,7 @@ describe("createRunExecutor", () => {
           thread: { id: "dm-thread-1" },
         })),
       },
-      thread: { findFirst },
+      thread: { findFirst, findUnique: vi.fn(async () => ({ groupId: null })) },
       space: { findFirst: vi.fn(async () => null) },
       agentSkill: { findMany: vi.fn(async () => []) },
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
@@ -2735,7 +2744,7 @@ describe("createRunExecutor", () => {
           thread: { id: "dm-thread-1" },
         })),
       },
-      thread: { findFirst },
+      thread: { findFirst, findUnique: vi.fn(async () => ({ groupId: null })) },
       space: { findFirst: vi.fn(async () => null) },
       agentSkill: { findMany: vi.fn(async () => []) },
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>

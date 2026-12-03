@@ -12,7 +12,14 @@ import type { Actor } from "@rakazo/contracts";
 import { MeetingPlatformSchema, MeetingStatusSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { LeaseHeldError, runAsSystem, runAsSystemInTransaction, withLease } from "@rakazo/db";
+import {
+  botVisibleWhere,
+  LeaseHeldError,
+  runAsSystem,
+  runAsSystemInTransaction,
+  visibleBotsWhere,
+  withLease,
+} from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { parseMeetingUrl } from "./meeting-link.js";
 import { meetingTranscriptArtifact, readMeetingTurns } from "./meeting-transcript.js";
@@ -445,7 +452,12 @@ export class MeetingService {
       return;
     }
     const bot = await prisma.bot.findFirst({
-      where: { id: row.botId, spaceId: row.spaceId, archivedAt: null },
+      where: {
+        id: row.botId,
+        spaceId: row.spaceId,
+        archivedAt: null,
+        ...botVisibleWhere(row.userId),
+      },
       select: { name: true },
     });
     if (!row.meetingUrl || !bot || !(await this.member(row))) {
@@ -683,7 +695,7 @@ export class MeetingService {
 
   private async bot(actor: Actor, botId: string) {
     const bot = await this.deps.prisma.bot.findFirst({
-      where: { id: botId, spaceId: actor.spaceId, archivedAt: null },
+      where: { id: botId, ...visibleBotsWhere(actor), archivedAt: null },
       select: { id: true, name: true },
     });
     if (!bot) throw new ClientError("NOT_FOUND", "Bot not found.");
@@ -692,7 +704,12 @@ export class MeetingService {
 
   private async session(actor: Actor, id: string, includeTranscript = false) {
     const row = await this.deps.prisma.meetingSession.findFirst({
-      where: { id, spaceId: actor.spaceId, userId: actor.userId },
+      where: {
+        id,
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        bot: { is: visibleBotsWhere(actor) },
+      },
       omit: { transcript: !includeTranscript },
     });
     if (!row) throw new ClientError("NOT_FOUND", "Meeting not found.");

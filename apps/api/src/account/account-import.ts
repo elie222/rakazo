@@ -895,6 +895,7 @@ class AccountImporter implements ArchiveSink {
   private async importBot(record: RecordOf<"bot">) {
     const space = this.current!;
     if (space.ids.has(record.id)) throw unreadable();
+    const access = record.access === "selected" ? "selected" : "space";
     const bot = await this.repos.createBot(space.actor, {
       name: record.name,
       description: record.description,
@@ -905,6 +906,7 @@ class AccountImporter implements ArchiveSink {
       avatarSet: resolveBotAvatarSet(record.avatarSet),
       // Bot ids pick the avatar shape; keep the look the bot had.
       avatarFamily: organicAvatarFamily(record.id),
+      ...(access === "selected" ? { computerMode: "dedicated" as const } : {}),
       ...carriedBotModelPin(record),
       disabledBuiltinTools: record.disabledBuiltinTools,
       seed: async (tx, botId) => {
@@ -923,6 +925,7 @@ class AccountImporter implements ArchiveSink {
             crossSpaceCommunication: record.crossSpaceCommunication,
             dailyCheckIns: record.dailyCheckIns,
             replyMode: record.replyMode,
+            access,
             createdAt: new Date(record.createdAt),
           },
         });

@@ -13,6 +13,12 @@ vi.mock("@rakazo/db", () => ({
     userId === "user-1" ? 2 : 5,
   membersSnoozing: async (_: unknown, _threadId: string, userIds: string[]) =>
     new Set(userIds.filter((userId) => snoozing.has(userId))),
+  visibleChatRecipients: async (
+    _: unknown,
+    _spaceId: string,
+    _chat: unknown,
+    recipients: string[],
+  ) => recipients,
 }));
 
 const run = {

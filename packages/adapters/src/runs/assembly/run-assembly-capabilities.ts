@@ -12,7 +12,12 @@ import {
   messagingDmSurfaceNote,
   nonOwnerChatPrivacyBlock,
 } from "@rakazo/core";
-import { mayBeChannelMessage, parseComputerMode } from "@rakazo/db";
+import {
+  botVisibleWhere,
+  mayBeChannelMessage,
+  parseComputerMode,
+  sameAudienceWhere,
+} from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { createApprovedEffectReplayQueue } from "../../approvals/approval-effect.js";
 import { appendOutsideText, taskPromptIsOutside } from "../../approvals/review-target-sources.js";
@@ -738,6 +743,12 @@ export async function selectRunTools(
             archivedAt: null,
             id: { not: bot.id },
             thread: { isNot: null },
+            ...botVisibleWhere(run.userId),
+            AND: [
+              bot.access === "selected"
+                ? await sameAudienceWhere(deps.prisma, bot.id)
+                : { access: "space" },
+            ],
           },
           select: { id: true, name: true, description: true },
           orderBy: { createdAt: "asc" },
@@ -923,7 +934,7 @@ export async function loadComputerInstructions(
   const { heldForTakeover } = hold.takeover;
   const { bot } = parts.records;
   const { context } = parts.connected;
-  const { computerKind, computerMode, graphical, runComputer, storedComputer } = parts.computer;
+  const { computerKind, computerMode, graphical, storedComputer } = parts.computer;
   const { disabledBuiltinTools, graphicalToolsAllowed } = parts.capabilities;
   const { tools } = parts.tools;
   const baseComputerInstruction = persistentComputerInstruction({

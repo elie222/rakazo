@@ -9,6 +9,7 @@ import {
   TimeZoneSchema,
 } from "@rakazo/contracts";
 import {
+  ClientError,
   cronFromPreset,
   isOneShotRoutineCron,
   isOneShotRoutineCrons,
@@ -21,7 +22,7 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { Prisma, runAsSystemInTransaction } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import {
   newRoutineEnd,
   routineEndError,
@@ -622,6 +623,8 @@ export async function createScheduleFromTool(
     userId: string;
     threadId: string;
     target?: { botId: string; threadId: string };
+    /** Runs inside the insert transaction before creating the routine. */
+    guard?: (tx: Prisma.TransactionClient) => Promise<void>;
     name: string;
     prompt: string;
     inChat?: boolean;
@@ -685,12 +688,8 @@ export async function createScheduleFromTool(
     });
     if ("error" in end) return end;
   }
-  const keyError = await ensureWebhookKey(
-    deps,
-    { spaceId: input.spaceId, botId: routineBotId, userId: input.userId },
-    events,
-  );
-  if (keyError) return { error: keyError };
+  const webhookStore = webhookKeyStore(deps, events);
+  if ("error" in webhookStore) return { error: webhookStore.error };
   // A named zone needs no coordination with a zone change. The account's zone is read
   // under a share lock in the same transaction as the insert, so the two cannot cross.
   let wakeAt: Date | undefined;
@@ -730,14 +729,33 @@ export async function createScheduleFromTool(
       },
     });
   };
-  const row =
-    input.timezone !== undefined
-      ? await insertRoutine(deps.prisma, input.timezone)
-      : await deps.prisma.$transaction(async (tx) => {
-          const timezone = await sharedAccountZone(tx, input.userId);
-          return insertRoutine(tx, timezone);
-        });
+  let row: Awaited<ReturnType<typeof insertRoutine>>;
+  try {
+    row =
+      input.timezone !== undefined && !input.guard
+        ? await insertRoutine(deps.prisma, input.timezone)
+        : await deps.prisma.$transaction(async (tx) => {
+            if (input.guard) await input.guard(tx);
+            const timezone = input.timezone ?? (await sharedAccountZone(tx, input.userId));
+            return insertRoutine(tx, timezone);
+          });
+  } catch (error) {
+    if (error instanceof ClientError) return { error: error.message };
+    throw error;
+  }
   if ("error" in row) return { error: row.error };
+  const keyError = await ensureWebhookKey(
+    deps,
+    { spaceId: input.spaceId, botId: routineBotId, userId: input.userId },
+    events,
+  );
+  if (keyError) {
+    await bestEffort(
+      "schedule.deleteOrphanRoutine",
+      deps.prisma.routine.delete({ where: { id: row.id } }),
+    );
+    return { error: keyError };
+  }
 
   try {
     if (wakeAt) await deps.jobs.enqueue(routineWakeupJob(row.id, wakeAt));

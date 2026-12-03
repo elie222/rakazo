@@ -787,7 +787,8 @@ describe("boards.tickets.list", () => {
 
   function listDeps() {
     type TextMatch = { contains: string };
-    type Where = { OR?: Array<{ title?: TextMatch; description?: TextMatch }> };
+    type TextOr = { OR?: Array<{ title?: TextMatch; description?: TextMatch }> };
+    type Where = TextOr & { AND?: TextOr[] };
     const findMany = vi.fn(async (_args: { where: Where }) => []);
     const prisma = {
       board: {
@@ -821,8 +822,11 @@ describe("boards.tickets.list", () => {
     );
     expect(response?.status).toBe(200);
     const where = findMany.mock.calls[0]?.[0]?.where;
-    expect(where?.OR?.[0]?.title?.contains).toBe("50\\%\\_off");
-    expect(where?.OR?.[1]?.description?.contains).toBe("50\\%\\_off");
+    const textFilter = where?.AND?.find((clause: { OR?: Array<{ title?: unknown }> }) =>
+      clause?.OR?.some((branch) => "title" in branch),
+    );
+    expect(textFilter?.OR?.[0]?.title?.contains).toBe("50\\%\\_off");
+    expect(textFilter?.OR?.[1]?.description?.contains).toBe("50\\%\\_off");
   });
 });
 

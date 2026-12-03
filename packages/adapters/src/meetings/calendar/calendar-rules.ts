@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { MeetingCalendarEvent } from "@rakazo/adapter-kit";
-import type { Prisma } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
+import { botVisibleWhere } from "@rakazo/db";
 
 export type CalendarRule = { scope: string; targetId: string; botId: string | null };
 
@@ -61,5 +62,25 @@ export async function syncScheduledTranscriptSharing(
       shareTranscript: !shareTranscript,
     },
     data: { shareTranscript },
+  });
+}
+
+/**
+ * The bot a calendar rule names, while its calendar's owner can still see it: removing someone
+ * from a shared bot stops their calendar sending it to meetings.
+ */
+export function calendarRuleBot(
+  prisma: Pick<PrismaClient, "bot">,
+  connection: { spaceId: string; userId: string },
+  botId: string,
+) {
+  return prisma.bot.findFirst({
+    where: {
+      id: botId,
+      spaceId: connection.spaceId,
+      archivedAt: null,
+      ...botVisibleWhere(connection.userId),
+    },
+    select: { id: true, name: true },
   });
 }

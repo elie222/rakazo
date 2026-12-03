@@ -4,7 +4,6 @@ import {
   loadCurrentRunImageMessages,
   storedMessageBlocks,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
 import { loadAgentMemoryContext } from "../../memory/memory-context.js";
 import { latestEndedDate } from "../../memory/memory-expiry.js";
 import { reportRecallFailure } from "../../memory/memory-failures.js";
@@ -261,6 +260,8 @@ export async function loadTurnContext(
         ? Promise.resolve(undefined)
         : loadAgentTicketContext(deps, {
             spaceId: run.spaceId,
+            botId: run.botId,
+            threadId: parts.records.conversationThread.id,
             text: task.prompt,
           }),
       recallPromise,

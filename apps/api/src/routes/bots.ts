@@ -76,6 +76,7 @@ import {
 } from "../bots/agent-import.js";
 import { deleteAgentSecret, listAgentSecrets, putAgentSecret } from "../bots/agent-secrets.js";
 import { loadBotForRemoval } from "../bots/bot-removal.js";
+import { applyBotSharing, getBotSharing } from "../bots/bot-sharing.js";
 import { createBotFromTemplate, listBotTemplates } from "../bots/bot-templates.js";
 import { botIntroPrompt } from "../bots/hidden-turns.prompt.js";
 import {
@@ -355,6 +356,12 @@ export function botsRoutes(ctx: RouterContext) {
         const found = await repos.getBotView(context.actor, input.botId);
         return { ...found, meetingsEnabled: await deps.meetings?.visible(context.actor, found.id) };
       }),
+      sharing: authed.bots.sharing.handler(({ context, input }) =>
+        getBotSharing(deps.prisma, context.actor, input.botId),
+      ),
+      setSharing: authed.bots.setSharing.handler(({ context, input }) =>
+        applyBotSharing({ ...deps, repos }, context.actor, input),
+      ),
       create: authed.bots.create.handler(async ({ context, input }) => {
         // Older apps always send Original, which would pin every new bot to it.
         const { avatarSet: _ignored, ...request } = input;
@@ -401,7 +408,11 @@ export function botsRoutes(ctx: RouterContext) {
           color: source.color,
           avatarSet: resolveBotAvatarSet(source.avatarSet),
           avatarSetPinned: source.avatarSetPinned,
-          computerMode: source.computer?.scope === "dedicated" ? "dedicated" : "team",
+          computerMode:
+            source.access === "selected" || source.computer?.scope === "dedicated"
+              ? "dedicated"
+              : "team",
+          inheritSharingFrom: source.id,
           ...carriedBotModelPin(source),
           disabledBuiltinTools: source.disabledBuiltinTools,
           replyMode: source.replyMode,

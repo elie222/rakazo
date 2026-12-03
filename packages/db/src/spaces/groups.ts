@@ -1,12 +1,19 @@
 import type { Actor, Group, GroupMember, SpaceGroup } from "@rakazo/contracts";
 import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN, resolveBotAvatarSet } from "@rakazo/contracts";
-import { displayName } from "@rakazo/core";
+import { ClientError, displayName } from "@rakazo/core";
 import { deletePageShareSecrets } from "../artifacts/page-shares.js";
+import {
+  botVisibleSql,
+  botVisibleWhere,
+  groupVisibleSql,
+  groupVisibleWhere,
+} from "../bots/bot-visibility.js";
 import {
   expireComputerExecutionLeases,
   restoreBotUnderComputerQuota,
 } from "../computers/computers.js";
-import type { Prisma, PrismaClient } from "../database/client.js";
+import type { PrismaClient } from "../database/client.js";
+import { Prisma } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import { pageImageStorageKeys } from "../pages/page-images.js";
@@ -21,6 +28,8 @@ import {
 } from "../threads/thread-listing.js";
 import { readStateFor, snoozedUntilFor, unreadFor } from "../threads/thread-reads.js";
 import { lockSpaceForContentCreation } from "./spaces.js";
+
+type GroupWriteGuard = (tx: Prisma.TransactionClient) => Promise<void>;
 
 type GroupRecord = {
   id: string;
@@ -114,7 +123,7 @@ function hasMinimumActiveMembers(members: Array<{ bot: object | null }>) {
 }
 
 async function assertSpaceBots(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, "bot" | "$queryRaw">,
   actor: Actor,
   botIds: string[],
 ): Promise<GroupMember[]> {
@@ -124,11 +133,15 @@ async function assertSpaceBots(
       `Groups require ${GROUP_MEMBER_MIN} to ${GROUP_MEMBER_MAX} distinct bots`,
     );
   }
+  await prisma.$queryRaw(
+    Prisma.sql`SELECT id FROM "bots" WHERE id IN (${Prisma.join([...unique].sort())}) ORDER BY id FOR NO KEY UPDATE`,
+  );
   const bots = await prisma.bot.findMany({
     where: {
       id: { in: unique },
       spaceId: actor.spaceId,
       archivedAt: null,
+      ...botVisibleWhere(actor.userId),
     },
     select: { id: true, name: true, color: true, avatarSet: true },
   });
@@ -306,6 +319,7 @@ export function createGroupRepos(prisma: PrismaClient) {
         where: {
           spaceId: { in: spaceIds },
           archivedAt: null,
+          ...groupVisibleWhere(userId),
         },
         select: {
           id: true,
@@ -336,6 +350,7 @@ export function createGroupRepos(prisma: PrismaClient) {
       await prisma.chatGroup.findMany({
         where: {
           spaceId: actor.spaceId,
+          ...groupVisibleWhere(actor.userId),
           OR: [
             { archivedAt: { not: null } },
             { members: { some: { bot: { archivedAt: { not: null } } } } },
@@ -364,6 +379,7 @@ export function createGroupRepos(prisma: PrismaClient) {
           where: {
             spaceId: actor.spaceId,
             archivedAt: null,
+            ...groupVisibleWhere(actor.userId),
           },
           include: groupInclude(actor.userId),
           orderBy: [{ pinned: "desc" }, { updatedAt: "desc" }],
@@ -383,6 +399,7 @@ export function createGroupRepos(prisma: PrismaClient) {
           id: groupId,
           spaceId: actor.spaceId,
           ...(options.includeArchived ? {} : { archivedAt: null }),
+          ...groupVisibleWhere(actor.userId),
         },
         include: groupInclude(actor.userId),
       });
@@ -396,6 +413,7 @@ export function createGroupRepos(prisma: PrismaClient) {
           id: groupId,
           spaceId: actor.spaceId,
           archivedAt: null,
+          ...groupVisibleWhere(actor.userId),
         },
         include: groupTargetInclude,
       });
@@ -403,39 +421,58 @@ export function createGroupRepos(prisma: PrismaClient) {
       return { ...group, members: presentMembers(group.members) };
     },
 
-    async createGroup(actor: Actor, input: { name: string; botIds: string[] }): Promise<Group> {
-      const members = await assertSpaceBots(prisma, actor, input.botIds);
-      const created = await prisma.$transaction(async (tx) => {
-        await lockSpaceForContentCreation(tx, {
-          spaceId: actor.spaceId,
-          userId: actor.userId,
-        });
-        const group = await tx.chatGroup.create({
-          data: {
+    async createGroup(
+      actor: Actor,
+      input: {
+        name: string;
+        botIds: string[];
+        sourceThreadId?: string;
+        guard?: GroupWriteGuard;
+      },
+    ): Promise<Group> {
+      const created = await withTransactionRetry(() =>
+        prisma.$transaction(async (tx) => {
+          await lockSpaceForContentCreation(tx, {
             spaceId: actor.spaceId,
             userId: actor.userId,
-            name: displayName(input.name, ""),
-          },
-        });
-        await tx.chatGroupMember.createMany({
-          data: memberRowsInOrder(
-            group.id,
-            members.map((member) => member.botId),
-          ),
-        });
-        await tx.thread.create({
-          data: {
-            spaceId: actor.spaceId,
-            groupId: group.id,
-            userId: actor.userId,
-          },
-        });
-        const loaded = await tx.chatGroup.findFirstOrThrow({
-          where: { id: group.id },
-          include: groupInclude(actor.userId),
-        });
-        return attachNewestGroupMessage(tx, loaded);
-      });
+          });
+          if (input.sourceThreadId) {
+            const source = await tx.thread.findUnique({
+              where: { id: input.sourceThreadId },
+              select: { groupId: true },
+            });
+            if (source?.groupId)
+              await lockSpaceGroup(tx, actor, source.groupId, { viewerUserId: actor.userId });
+          }
+          const members = await assertSpaceBots(tx, actor, input.botIds);
+          if (input.guard) await input.guard(tx);
+          const group = await tx.chatGroup.create({
+            data: {
+              spaceId: actor.spaceId,
+              userId: actor.userId,
+              name: displayName(input.name, ""),
+            },
+          });
+          await tx.chatGroupMember.createMany({
+            data: memberRowsInOrder(
+              group.id,
+              members.map((member) => member.botId),
+            ),
+          });
+          await tx.thread.create({
+            data: {
+              spaceId: actor.spaceId,
+              groupId: group.id,
+              userId: actor.userId,
+            },
+          });
+          const loaded = await tx.chatGroup.findFirstOrThrow({
+            where: { id: group.id },
+            include: groupInclude(actor.userId),
+          });
+          return attachNewestGroupMessage(tx, loaded);
+        }),
+      );
       return mapGroup(created as GroupRecord);
     },
 
@@ -448,99 +485,134 @@ export function createGroupRepos(prisma: PrismaClient) {
         expectedBotIds?: string[];
         pinned?: boolean;
         sectionId?: string | null;
+        sourceThreadId?: string;
+        guard?: GroupWriteGuard;
       },
     ): Promise<{ group: Group; cancelledRunIds: string[]; computers: RunTeardownTarget[] }> {
-      const members = input.botIds ? await assertSpaceBots(prisma, actor, input.botIds) : undefined;
-      const updated = await prisma.$transaction(async (tx) => {
-        await lockSpaceGroup(tx, actor, input.groupId);
-        const current = await tx.chatGroup.findFirst({
-          where: {
-            id: input.groupId,
-            spaceId: actor.spaceId,
-            archivedAt: null,
-          },
-          include: {
-            members: { select: { botId: true, bot: { select: { archivedAt: true } } } },
-            thread: { select: { id: true } },
-          },
-        });
-        if (!current?.thread) throw new IsolationError();
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${current.thread.id} FOR UPDATE`;
-        if (input.expectedBotIds) {
-          const expected = new Set(input.expectedBotIds);
-          const active = current.members.filter((member) => member.bot.archivedAt === null);
-          if (
-            expected.size !== active.length ||
-            active.some((member) => !expected.has(member.botId))
-          ) {
-            throw new IsolationError("Group members changed. Refresh and try again.");
+      const updated = await withTransactionRetry(() =>
+        prisma.$transaction(async (tx) => {
+          const source = input.sourceThreadId
+            ? await tx.thread.findUnique({
+                where: { id: input.sourceThreadId },
+                select: { groupId: true },
+              })
+            : undefined;
+          for (const groupId of [...new Set([input.groupId, source?.groupId])]
+            .filter((id): id is string => Boolean(id))
+            .sort()) {
+            await lockSpaceGroup(tx, actor, groupId, { viewerUserId: actor.userId });
           }
-        }
-        if (
-          !members &&
-          !hasMinimumActiveMembers(
-            current.members.filter((member) => member.bot.archivedAt === null),
-          )
-        ) {
-          throw new IsolationError();
-        }
-        const nextBotIds = new Set(
-          members?.map((member) => member.botId) ?? current.members.map((member) => member.botId),
-        );
-        const removedBotIds = current.members
-          .map((member) => member.botId)
-          .filter((botId) => !nextBotIds.has(botId));
-        const activeRuns = removedBotIds.length
-          ? await tx.run.findMany({
-              where: {
-                ...conversationRunsWhere(current.thread.id),
-                botId: { in: removedBotIds },
-                status: {
-                  in: ["queued", "leased", "running", "waiting_input", "waiting_takeover"],
+          const current = await tx.chatGroup.findFirst({
+            where: {
+              id: input.groupId,
+              spaceId: actor.spaceId,
+              archivedAt: null,
+              ...groupVisibleWhere(actor.userId),
+            },
+            include: {
+              members: { select: { botId: true, bot: { select: { archivedAt: true } } } },
+              thread: { select: { id: true } },
+            },
+          });
+          if (!current?.thread) throw new IsolationError();
+          // Lock every bot involved (current, removed, added) in id order before validating or
+          // checking widening, so a concurrent sharing change cannot slip in.
+          const involvedBotIds = [
+            ...new Set([...current.members.map((member) => member.botId), ...(input.botIds ?? [])]),
+          ].sort();
+          if (involvedBotIds.length) {
+            await tx.$queryRaw(
+              Prisma.sql`SELECT id FROM "bots" WHERE id IN (${Prisma.join(involvedBotIds)}) ORDER BY id FOR NO KEY UPDATE`,
+            );
+          }
+          const members = input.botIds ? await assertSpaceBots(tx, actor, input.botIds) : undefined;
+          if (input.guard) await input.guard(tx);
+          await tx.$queryRaw`SELECT id FROM threads WHERE id = ${current.thread.id} FOR UPDATE`;
+          if (input.expectedBotIds) {
+            const expected = new Set(input.expectedBotIds);
+            const active = current.members.filter((member) => member.bot.archivedAt === null);
+            if (
+              expected.size !== active.length ||
+              active.some((member) => !expected.has(member.botId))
+            ) {
+              throw new IsolationError("Group members changed. Refresh and try again.");
+            }
+          }
+          if (
+            !members &&
+            !hasMinimumActiveMembers(
+              current.members.filter((member) => member.bot.archivedAt === null),
+            )
+          ) {
+            throw new IsolationError();
+          }
+          const nextBotIds = new Set(
+            members?.map((member) => member.botId) ?? current.members.map((member) => member.botId),
+          );
+          const removedBotIds = current.members
+            .map((member) => member.botId)
+            .filter((botId) => !nextBotIds.has(botId));
+          if (
+            removedBotIds.length &&
+            (await membersWidenGroup(tx, actor.spaceId, removedBotIds, [...nextBotIds]))
+          ) {
+            throw new ClientError(
+              "CONFLICT",
+              "Removing that bot would show this group's chat to people who couldn't see it. Start a new group instead.",
+            );
+          }
+          const activeRuns = removedBotIds.length
+            ? await tx.run.findMany({
+                where: {
+                  ...conversationRunsWhere(current.thread.id),
+                  botId: { in: removedBotIds },
+                  status: {
+                    in: ["queued", "leased", "running", "waiting_input", "waiting_takeover"],
+                  },
                 },
-              },
-              select: { id: true, taskId: true, userId: true, spaceId: true },
-            })
-          : [];
-        const runIds = (await cancelRunsInTransaction(tx, activeRuns, new Date())).map(
-          (run) => run.id,
-        );
-        // After cancelling: its row locks keep these runs from acquiring a computer, so every
-        // lease they hold is in the snapshot.
-        const { targets } = await snapshotRunTeardownTargets(tx, runIds);
-        if (input.name !== undefined) {
+                select: { id: true, taskId: true, userId: true, spaceId: true },
+              })
+            : [];
+          const runIds = (await cancelRunsInTransaction(tx, activeRuns, new Date())).map(
+            (run) => run.id,
+          );
+          // After cancelling: its row locks keep these runs from acquiring a computer, so every
+          // lease they hold is in the snapshot.
+          const { targets } = await snapshotRunTeardownTargets(tx, runIds);
+          if (input.name !== undefined) {
+            await tx.chatGroup.update({
+              where: { id: input.groupId },
+              data: { name: displayName(input.name, "") },
+            });
+          }
+          if (members) {
+            await tx.chatGroupMember.deleteMany({ where: { groupId: input.groupId } });
+            await tx.chatGroupMember.createMany({
+              data: memberRowsInOrder(
+                input.groupId,
+                members.map((member) => member.botId),
+              ),
+            });
+          }
           await tx.chatGroup.update({
             where: { id: input.groupId },
-            data: { name: displayName(input.name, "") },
+            data: {
+              updatedAt: new Date(),
+              pinned: input.pinned,
+              sectionId: input.sectionId,
+            },
           });
-        }
-        if (members) {
-          await tx.chatGroupMember.deleteMany({ where: { groupId: input.groupId } });
-          await tx.chatGroupMember.createMany({
-            data: memberRowsInOrder(
-              input.groupId,
-              members.map((member) => member.botId),
-            ),
+          const loaded = await tx.chatGroup.findFirstOrThrow({
+            where: { id: input.groupId },
+            include: groupInclude(actor.userId),
           });
-        }
-        await tx.chatGroup.update({
-          where: { id: input.groupId },
-          data: {
-            updatedAt: new Date(),
-            pinned: input.pinned,
-            sectionId: input.sectionId,
-          },
-        });
-        const loaded = await tx.chatGroup.findFirstOrThrow({
-          where: { id: input.groupId },
-          include: groupInclude(actor.userId),
-        });
-        return {
-          group: await attachNewestGroupMessage(tx, loaded),
-          cancelledRunIds: runIds,
-          computers: targets,
-        };
-      });
+          return {
+            group: await attachNewestGroupMessage(tx, loaded),
+            cancelledRunIds: runIds,
+            computers: targets,
+          };
+        }),
+      );
       if (!updated.group.thread) throw new IsolationError();
       return {
         group: mapGroup(updated.group as GroupRecord),
@@ -551,7 +623,7 @@ export function createGroupRepos(prisma: PrismaClient) {
 
     async archiveGroup(actor: Actor, groupId: string) {
       return prisma.$transaction(async (tx) => {
-        await lockSpaceGroup(tx, actor, groupId);
+        await lockSpaceGroup(tx, actor, groupId, { viewerUserId: actor.userId });
         const current = await tx.chatGroup.findFirst({
           where: {
             id: groupId,
@@ -603,7 +675,7 @@ export function createGroupRepos(prisma: PrismaClient) {
     async restoreGroup(actor: Actor, groupId: string) {
       await withTransactionRetry(() =>
         prisma.$transaction(async (tx) => {
-          await lockSpaceGroup(tx, actor, groupId);
+          await lockSpaceGroup(tx, actor, groupId, { viewerUserId: actor.userId });
           const archived = await tx.chatGroupMember.findMany({
             where: { groupId, bot: { archivedAt: { not: null } } },
             select: {
@@ -630,7 +702,7 @@ export function createGroupRepos(prisma: PrismaClient) {
 
     async removeGroup(actor: Actor, groupId: string) {
       return prisma.$transaction(async (tx) => {
-        await lockSpaceGroup(tx, actor, groupId);
+        await lockSpaceGroup(tx, actor, groupId, { viewerUserId: actor.userId });
         // Wait out the thread's writers before taking the group row exclusively: their
         // foreign-key share on the group would otherwise wait on this transaction.
         const thread = await tx.thread.findUnique({
@@ -710,18 +782,52 @@ export function createGroupRepos(prisma: PrismaClient) {
  * share through so the two orders cannot deadlock. Deleting the group locks its thread
  * next and only then upgrades to FOR UPDATE, which keeps new rows from referencing it.
  */
+/**
+ * True if removing `removedBotIds` from a group would expose its existing chat to a Space member
+ * who can see every remaining bot in `keptBotIds` but could not see one of the removed bots.
+ */
+async function membersWidenGroup(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+  spaceId: string,
+  removedBotIds: string[],
+  keptBotIds: string[],
+): Promise<boolean> {
+  if (!removedBotIds.length || !keptBotIds.length) return false;
+  const rows = await tx.$queryRaw<Array<{ exposed: boolean }>>(Prisma.sql`
+    SELECT EXISTS (
+      SELECT 1 FROM space_members sm
+      WHERE sm."spaceId" = ${spaceId}
+        AND NOT EXISTS (
+          SELECT 1 FROM bots kb
+          WHERE kb.id IN (${Prisma.join(keptBotIds)})
+            AND NOT ${botVisibleSql(Prisma.raw("kb"), Prisma.sql`sm."userId"`)}
+        )
+        AND EXISTS (
+          SELECT 1 FROM bots rb
+          WHERE rb.id IN (${Prisma.join(removedBotIds)})
+            AND NOT ${botVisibleSql(Prisma.raw("rb"), Prisma.sql`sm."userId"`)}
+        )
+    ) AS exposed
+  `);
+  return rows[0]?.exposed === true;
+}
+
 export async function lockSpaceGroup(
   prisma: Pick<Prisma.TransactionClient, "$queryRaw">,
   actor: Pick<Actor, "spaceId">,
   groupId: string,
-  options: { forDelete?: boolean } = {},
+  options: { forDelete?: boolean; viewerUserId?: string } = {},
 ) {
+  const visibility = options.viewerUserId
+    ? Prisma.sql`AND ${groupVisibleSql(Prisma.raw("chat_groups"), options.viewerUserId)}`
+    : Prisma.empty;
   const locked = options.forDelete
     ? await prisma.$queryRaw<Array<{ id: string }>>`
         SELECT id
         FROM chat_groups
         WHERE id = ${groupId}
           AND "spaceId" = ${actor.spaceId}
+          ${visibility}
         FOR UPDATE
       `
     : await prisma.$queryRaw<Array<{ id: string }>>`
@@ -729,6 +835,7 @@ export async function lockSpaceGroup(
         FROM chat_groups
         WHERE id = ${groupId}
           AND "spaceId" = ${actor.spaceId}
+          ${visibility}
         FOR NO KEY UPDATE
       `;
   if (locked.length !== 1) throw new IsolationError();

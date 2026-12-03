@@ -213,7 +213,7 @@ describe("spawned bot archival", () => {
       ),
     ).toHaveProperty("error");
     expect(findMany).toHaveBeenCalledWith({
-      where: { spaceId: "space-1", id: "outside" },
+      where: expect.objectContaining({ spaceId: "space-1", id: "outside" }),
       take: 2,
     });
   });
@@ -281,7 +281,7 @@ describe("spawned bot archival", () => {
       ),
     ).resolves.toMatchObject({ ok: true, botId: "child-1", name: "Scout" });
     expect(prisma.bot.findMany).toHaveBeenCalledWith({
-      where: { spaceId: "workspace-1", id: "child-1" },
+      where: expect.objectContaining({ spaceId: "workspace-1", id: "child-1" }),
       take: 2,
     });
   });

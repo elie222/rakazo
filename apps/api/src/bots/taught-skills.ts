@@ -46,6 +46,7 @@ import {
   IsolationError,
   isUniqueViolation,
   storedMessageBlocks,
+  visibleBotsWhere,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { takeComputerControl } from "../computers/computer-control.js";
@@ -73,6 +74,7 @@ async function getOwnedSkill(
     where: {
       id: skillId,
       spaceId: actor.spaceId,
+      bot: visibleBotsWhere(actor),
       ...(options.recorder ? { userId: actor.userId } : {}),
     },
   });

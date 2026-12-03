@@ -3,6 +3,7 @@ import { routineWakeupJob } from "@rakazo/adapter-kit";
 import { firstWatchCheck } from "@rakazo/adapters";
 import { isOneShotRoutineCrons, nextCronDateAcross } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import { botVisibleWhere } from "@rakazo/db";
 
 interface ResumeDeps {
   prisma: PrismaClient;
@@ -28,7 +29,7 @@ export async function resumeRoutinesAfterRestore(
     botId: { in: botIds },
     userId,
     resumeOnRestore: true,
-    bot: { archivedAt: null },
+    bot: { archivedAt: null, ...botVisibleWhere(userId) },
   };
   const routines = await deps.prisma.routine.findMany({
     where: marked,

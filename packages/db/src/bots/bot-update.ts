@@ -37,6 +37,8 @@ export async function commitBotUpdate(
     expectedUserAvatarSet?: { userId: string; botAvatarSet: string };
     instructionRestore?: { versionId: string; undo?: boolean };
     reason?: string;
+    /** Runs inside the transaction after taking the thread lock, before updating the bot. */
+    guard?: (tx: Prisma.TransactionClient) => Promise<void>;
   },
   appendEvent: AppendEvent = appendEventInTransaction,
 ): Promise<{ id: string; name: string; description: string } | null> {
@@ -63,7 +65,8 @@ export async function commitBotUpdate(
   if (
     !options.emitBotUpdated &&
     options.data.instructions === undefined &&
-    !options.instructionRestore
+    !options.instructionRestore &&
+    !options.guard
   ) {
     return options.prisma.bot.update({
       where: { id: options.botId, ...options.expectedSettings },
@@ -84,6 +87,7 @@ export async function commitBotUpdate(
     }
     // Event appends also lock the thread; all writers take it before the bot row.
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${options.threadId} FOR UPDATE`;
+    if (options.guard) await options.guard(tx);
     if (typeof instructions === "string" || options.instructionRestore) {
       await writeBotInstructions(tx, {
         botId: options.botId,
@@ -98,6 +102,7 @@ export async function commitBotUpdate(
       data,
       select: { id: true, name: true, description: true },
     });
+    if (!options.emitBotUpdated) return { updated, seq: undefined as number | undefined };
     const event = await appendEvent(tx, {
       spaceId: options.spaceId,
       threadId: options.threadId,
@@ -113,9 +118,11 @@ export async function commitBotUpdate(
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
 
   if (!committed) return null;
-  await options.notify(options.threadId, committed.seq).catch((error) => {
-    getLogger().error("bot.updated realtime notification", error);
-  });
+  if (committed.seq !== undefined) {
+    await options.notify(options.threadId, committed.seq).catch((error) => {
+      getLogger().error("bot.updated realtime notification", error);
+    });
+  }
   return committed.updated;
 }
 

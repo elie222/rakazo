@@ -10,12 +10,15 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  botVisibleSql,
   contentEncryptionOf,
+  groupVisibleSql,
   INDEXED_MESSAGE,
   LISTED_ARTIFACT,
   Prisma,
   storedMessageBlocks,
   UNINDEXED_MESSAGE,
+  visibleBotsWhere,
 } from "@rakazo/db";
 
 const SEARCH_LIMIT = 25;
@@ -198,11 +201,15 @@ export async function querySpaceSearch(
   signal?.throwIfAborted();
   const bots = await prisma.bot.findMany({
     where: {
-      spaceId: actor.spaceId,
+      ...visibleBotsWhere(actor),
       archivedAt: null,
-      OR: [
-        { name: { contains: likeQuery, mode: "insensitive" } },
-        { description: { contains: likeQuery, mode: "insensitive" } },
+      AND: [
+        {
+          OR: [
+            { name: { contains: likeQuery, mode: "insensitive" } },
+            { description: { contains: likeQuery, mode: "insensitive" } },
+          ],
+        },
       ],
     },
     take: CONVERSATION_HIT_LIMIT,
@@ -230,6 +237,7 @@ export async function querySpaceSearch(
       SELECT g.id FROM chat_groups g
       WHERE g."spaceId" = ${actor.spaceId}
         AND g."archivedAt" IS NULL
+        AND ${groupVisibleSql(Prisma.raw("g"), actor.userId)}
         AND (
           SELECT COUNT(*) FROM chat_group_members gm
           INNER JOIN bots gb ON gb.id = gm."botId"
@@ -270,7 +278,7 @@ export async function querySpaceSearch(
       groupId: null,
       botId: { not: null },
       name: { contains: likeQuery, mode: "insensitive" },
-      bot: { archivedAt: null },
+      bot: { archivedAt: null, ...visibleBotsWhere(actor) },
       ...LISTED_ARTIFACT,
     },
     include: { bot: { select: { name: true } } },
@@ -355,7 +363,7 @@ export async function querySpaceSearch(
         { name: { contains: likeQuery, mode: "insensitive" } },
         { prompt: { contains: likeQuery, mode: "insensitive" } },
       ],
-      bot: { archivedAt: null },
+      bot: { archivedAt: null, ...visibleBotsWhere(actor) },
     },
     include: { bot: { select: { name: true } } },
     take: SEARCH_LIMIT,
@@ -386,7 +394,10 @@ export async function querySpaceSearch(
         FROM messages m
         INNER JOIN threads t ON t.id = m."threadId"
         INNER JOIN bots b ON b.id = t."botId" AND b."spaceId" = t."spaceId"
-        WHERE t."spaceId" = ${actor.spaceId} AND b."archivedAt" IS NULL AND ${NOT_DELIVERY}`,
+        WHERE t."spaceId" = ${actor.spaceId}
+          AND b."archivedAt" IS NULL
+          AND ${botVisibleSql(Prisma.raw("b"), actor.userId)}
+          AND ${NOT_DELIVERY}`,
     },
     {
       destination: Prisma.sql`g.id AS "groupId", g.name AS "groupName"`,

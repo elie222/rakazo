@@ -145,9 +145,13 @@ describe("ticket tools", () => {
         spaceId: "ws",
         boardId: "board-1",
         status: { not: "closed" },
-        OR: [
-          { createdAt: { lt: rows[49]!.createdAt } },
-          { createdAt: rows[49]!.createdAt, id: { lt: "t49" } },
+        AND: [
+          {
+            OR: [
+              { createdAt: { lt: rows[49]!.createdAt } },
+              { createdAt: rows[49]!.createdAt, id: { lt: "t49" } },
+            ],
+          },
         ],
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -212,13 +216,18 @@ describe("ticket tools", () => {
     );
     const findMany = vi.fn(
       async (query: {
-        where: { OR?: [{ createdAt: { lt: Date } }, { createdAt: Date; id: { lt: string } }] };
+        where: {
+          AND?: Array<{
+            OR?: [{ createdAt: { lt: Date } }, { createdAt: Date; id: { lt: string } }];
+          }>;
+        };
         take: number;
       }) => {
-        const filtered = query.where.OR
+        const cursorOr = query.where.AND?.find((clause) => clause.OR)?.OR;
+        const filtered = cursorOr
           ? allRows.filter((row) => {
-              const cursorTime = query.where.OR![0].createdAt.lt.getTime();
-              const cursorId = query.where.OR![1].id.lt;
+              const cursorTime = cursorOr[0].createdAt.lt.getTime();
+              const cursorId = cursorOr[1].id.lt;
               return (
                 row.createdAt.getTime() < cursorTime ||
                 (row.createdAt.getTime() === cursorTime && row.id < cursorId)
@@ -325,11 +334,13 @@ function mutationDeps() {
         ...data,
       })),
     },
-    $queryRaw: vi.fn(async () => []),
+    bot: { findFirst: vi.fn(async () => ({ id: "bot-2" })) },
+    thread: { findUnique: vi.fn(async () => ({ group: null })) },
+    $queryRaw: vi.fn(async () => [{ ok: true }]),
   };
   const prisma = {
     ...boardSpace(),
-    bot: { findFirst: vi.fn(async () => ({ id: "bot-2" })) },
+    bot: tx.bot,
     ticket: tx.ticket,
     ticketComment: { findMany: vi.fn(async () => []) },
     $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
@@ -538,7 +549,11 @@ describe("ticket mutations", () => {
     ).resolves.toEqual({ error: "Unknown bot." });
     for (const [query] of s.prisma.bot.findFirst.mock.calls as unknown as [unknown][]) {
       expect(query).toEqual({
-        where: { id: "other-members-bot", spaceId: "ws", userId: "user-1", archivedAt: null },
+        where: expect.objectContaining({
+          id: "other-members-bot",
+          spaceId: "ws",
+          archivedAt: null,
+        }),
         select: { id: true },
       });
     }

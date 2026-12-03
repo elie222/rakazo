@@ -87,7 +87,7 @@ describe("routine mention batch endpoint", () => {
     expect(body[0].botId).toBe("bot-0");
     expect(body[0].routines.map((row: { id: string }) => row.id)).toEqual(["bot-0-2", "bot-0-1"]);
     expect(h.findBots).toHaveBeenCalledExactlyOnceWith({
-      where: { id: { in: ids }, spaceId: actor.spaceId, archivedAt: null },
+      where: expect.objectContaining({ id: { in: ids }, spaceId: actor.spaceId, archivedAt: null }),
       select: { id: true, userId: true },
     });
     expect(h.findRoutines).toHaveBeenCalledExactlyOnceWith({

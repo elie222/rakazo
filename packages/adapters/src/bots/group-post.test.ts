@@ -15,11 +15,11 @@ function harness(options: { member?: boolean; existing?: { id: string } } = {}) 
   const messageCreate = vi.fn(async (_args: unknown) => ({ id: "message-1" }));
   const tx = {
     $executeRaw: vi.fn(async () => 0),
-    $queryRaw: vi.fn(async (..._args: unknown[]) => [{ id: "group-1" }]),
+    $queryRaw: vi.fn(async (..._args: unknown[]) => [{ id: "group-1", ok: true }]),
     chatGroup: {
       findFirst: vi.fn(async () => ({
         thread: { id: "thread-group" },
-        members: options.member === false ? [] : [{ id: "member-a" }],
+        members: options.member === false ? [] : [{ id: "member-a", botId: "bot-a" }],
       })),
       update: vi.fn(async () => ({ id: "group-1" })),
     },
@@ -33,6 +33,7 @@ function harness(options: { member?: boolean; existing?: { id: string } } = {}) 
       create: messageCreate,
     },
     thread: {
+      findUnique: vi.fn(async () => ({ group: null })),
       update: vi.fn(async (args: { select: { nextMessageSeq?: boolean } }) =>
         args.select.nextMessageSeq
           ? { nextMessageSeq: 4, spaceId: "space-1" }

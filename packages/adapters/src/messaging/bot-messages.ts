@@ -15,8 +15,13 @@ import {
 import type { PrismaClient } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  botVisibleWhere,
   createThreadMessageInTransaction,
   isUniqueViolation,
+  lockSpaceGroup,
+  Prisma,
+  sameAudience,
+  sameAudienceSql,
   spaceTakesWork,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -26,6 +31,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
+import { chatSpeakers } from "./chat-speakers.js";
 
 /**
  * The hop the current run sits at, read back from the message that woke this
@@ -95,12 +101,17 @@ export function unresolvedBotError(
   }`;
 }
 
+export const AUDIENCE_REFUSAL =
+  "that bot isn't shared with the same people as this chat, so you can't message it or send it files";
+
 export async function messageBot(
   deps: Pick<ExecutorDeps, "prisma" | "events" | "jobs" | "runLease">,
   run: {
     id: string;
     spaceId: string;
     threadId: string;
+    /** Originating conversation thread for background helpers; defaults to run.threadId. */
+    conversationThreadId?: string;
     botId: string;
     userId: string;
     sourceMessageId?: string | null;
@@ -128,8 +139,18 @@ export async function messageBot(
   const intent = input.intent ?? "request";
   const hop = nextBotMessageHop(sourceContext?.hop);
 
+  const audienceThreadId = run.conversationThreadId ?? run.threadId;
+  const reachable = await deps.prisma.$queryRaw<Array<{ id: string }>>(
+    Prisma.sql`SELECT b.id FROM bots b WHERE b."spaceId" = ${run.spaceId} AND b."archivedAt" IS NULL
+      AND ${sameAudienceSql(sender.id, Prisma.raw("b"))}`,
+  );
   const candidates = await deps.prisma.bot.findMany({
-    where: { spaceId: run.spaceId, archivedAt: null },
+    where: {
+      spaceId: run.spaceId,
+      archivedAt: null,
+      id: { in: reachable.map((bot) => bot.id) },
+      ...botVisibleWhere(run.userId),
+    },
     select: { id: true, name: true, thread: { select: { id: true } } },
   });
   const target = resolveBotAddress(candidates, {
@@ -150,6 +171,9 @@ export async function messageBot(
       sourceContext.intent === "request" ||
       sourceContext.intent === "question") &&
     sourceContext?.fromBotId === target.id;
+  const speakers = await chatSpeakers(deps.prisma, sender.id, audienceThreadId);
+  if (!(await sameAudience(deps.prisma, speakers, target.id)))
+    return { ok: false as const, error: AUDIENCE_REFUSAL };
   if (botMessageHopExhausted(hop) && !returnsToSender) {
     return {
       ok: false as const,
@@ -203,6 +227,19 @@ export async function messageBot(
       deps.prisma.$transaction(async (tx) => {
         if (!(await spaceTakesWork(tx, run.spaceId)))
           return { ok: false as const, error: "this Space is being deleted" };
+        // Lock the originating group (if any) and all involved bots in canonical id order
+        // before locking threads, matching group-post and group-handoff.
+        const source = await tx.thread.findUnique({
+          where: { id: audienceThreadId },
+          select: { groupId: true },
+        });
+        if (source?.groupId) await lockSpaceGroup(tx, run, source.groupId);
+        const lockedSpeakers = await chatSpeakers(tx, sender.id, audienceThreadId);
+        for (const botId of [...new Set([...lockedSpeakers, target.id])].sort()) {
+          await tx.$queryRaw`SELECT id FROM "bots" WHERE id = ${botId} FOR NO KEY UPDATE`;
+        }
+        if (!(await sameAudience(tx, lockedSpeakers, target.id)))
+          return { ok: false as const, error: AUDIENCE_REFUSAL };
         for (const threadId of [run.threadId, targetThreadId].sort()) {
           await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
         }
@@ -242,6 +279,7 @@ export async function messageBot(
             id: target.id,
             spaceId: run.spaceId,
             archivedAt: null,
+            ...botVisibleWhere(run.userId),
           },
           select: { id: true },
         });
@@ -345,9 +383,15 @@ export async function messageBot(
   if ("replayed" in committed) return replayed();
   if (!committed.ok) return committed;
 
-  await deps.events.notify(targetThreadId, committed.targetEventSeq);
-  await deps.events.notify(run.threadId, committed.senderEventSeq);
-  await wakeRun(deps.jobs, committed.runId);
+  await bestEffort(
+    "notify a bot message",
+    deps.events.notify(targetThreadId, committed.targetEventSeq),
+  );
+  await bestEffort(
+    "notify a bot message sender",
+    deps.events.notify(run.threadId, committed.senderEventSeq),
+  );
+  await bestEffort("wake the bot-message run", wakeRun(deps.jobs, committed.runId));
   return {
     ok: true as const,
     botId: target.id,

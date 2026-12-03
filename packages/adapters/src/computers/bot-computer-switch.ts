@@ -35,6 +35,12 @@ export async function switchBotComputer(
 ): Promise<{ bot: Bot; switched: boolean }> {
   const bot = await deps.repos.getBot(actor, botId);
   if (!bot.computer) throw new IsolationError();
+  if (bot.access === "selected" && mode !== "dedicated") {
+    throw new ClientError(
+      "CONFLICT",
+      "A bot shared with only some people needs its own computer. Share it with the whole Space before moving it to a Team Computer.",
+    );
+  }
   const currentMode = bot.computer.scope === "dedicated" ? "dedicated" : "team";
   if (currentMode === mode) {
     return { bot: await deps.repos.setBotComputer(actor, bot.id, mode), switched: false };

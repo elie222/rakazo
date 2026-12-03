@@ -16,6 +16,7 @@ import {
 } from "@rakazo/contracts";
 import {
   CARD_TITLE_ESCAPED_CHARACTERS,
+  ClientError,
   messagingProviderNamed,
   ONCE_ROUTINE_CRON,
   redactSecrets,
@@ -35,7 +36,7 @@ import { getLogger } from "@rakazo/logging";
 import type { FleetCardSummary } from "../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../approvals/approval-ask.js";
 import { attachedImageArtifactIds, resolveUpdateBotAvatar } from "../bots/bot-avatar.js";
-import { createdByWhere, managedBotsWhere } from "../bots/child-bots.js";
+import { createdByWhere } from "../bots/child-bots.js";
 import { argumentGiven, parseUpdateBotPatch } from "../bots/update-bot-patch.js";
 import { stopCancelledGroupRuns } from "../computers/computer-idle.js";
 import { asRecord } from "../integrations/connector-http.js";
@@ -52,6 +53,11 @@ import {
 } from "../routines/routine-triggers.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { listPiCatalog, scriptedCatalogEntry } from "../runtime/pi/models/pi-models.js";
+import {
+  assertFleetBotAudience,
+  fleetAudienceBotsWhere,
+  fleetAudienceGroupsWhere,
+} from "./fleet-audience.js";
 import type { ScheduleToolDeps } from "./schedule-tools.js";
 import {
   compactScheduleInput,
@@ -582,9 +588,11 @@ export async function listFleet(
     };
   }
   if (detail) return { bot: detail, bots: [], groups: [], sections: [], truncated: false };
+  const botsWhere = await fleetAudienceBotsWhere(prisma, run);
+  const groupsWhere = await fleetAudienceGroupsWhere(prisma, run);
   const [bots, groups, sections, fallback] = await Promise.all([
     prisma.bot.findMany({
-      where: activeBotsWhere(run),
+      where: botsWhere,
       select: {
         id: true,
         name: true,
@@ -598,9 +606,16 @@ export async function listFleet(
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       take: FLEET_BOT_LIMIT + 1,
     }),
-    visibleGroups(prisma, run),
+    visibleGroups(prisma, groupsWhere),
     prisma.botSection.findMany({
-      where: { spaceId: run.spaceId },
+      where: {
+        spaceId: run.spaceId,
+        OR: [
+          { userId: run.userId },
+          { bots: { some: botsWhere } },
+          { groups: { some: groupsWhere } },
+        ],
+      },
       select: { name: true },
       orderBy: { position: "asc" },
       take: FLEET_SECTION_LIMIT + 1,
@@ -660,12 +675,15 @@ export async function listFleet(
  * Up to one group past the cap of the groups the sidebar shows. A group left with too few active
  * members is hidden there, so it is skipped here and never counts toward the cap.
  */
-async function visibleGroups(prisma: PrismaClient, run: FleetRun): Promise<FleetGroup[]> {
+async function visibleGroups(
+  prisma: PrismaClient,
+  where: Prisma.ChatGroupWhereInput,
+): Promise<FleetGroup[]> {
   const visible: FleetGroup[] = [];
   let cursor: string | undefined;
   for (;;) {
     const page = await prisma.chatGroup.findMany({
-      where: { spaceId: run.spaceId, archivedAt: null },
+      where,
       select: {
         id: true,
         name: true,
@@ -751,6 +769,7 @@ export async function organizeBot(
         threadId: target.thread.id,
         botId: target.id,
         emitBotUpdated: true,
+        guard: (tx) => assertFleetBotAudience(tx, run, [target.id]),
         data: {
           ...(pinned !== undefined ? { pinned } : {}),
           ...(section === null ? { sectionId: null } : {}),
@@ -772,6 +791,14 @@ export async function organizeBot(
       groupId: target.id,
       pinned,
       ...(section === null ? { sectionId: null } : {}),
+      sourceThreadId: run.threadId,
+      guard: (tx) =>
+        assertFleetBotAudience(
+          tx,
+          run,
+          target.members.filter((member) => member.bot.archivedAt === null).map((m) => m.botId),
+          { lockSourceGroup: false },
+        ),
     });
     await appendGroupEvent(deps, run, "group.updated", updated.group);
     return { ok: true };
@@ -793,7 +820,7 @@ export async function createFleetGroup(
   const { name, botIds } = parsed.data;
   const wanted = new Set(botIds);
   const sameName = await deps.prisma.chatGroup.findMany({
-    where: { spaceId: run.spaceId, archivedAt: null, name },
+    where: { ...(await fleetAudienceGroupsWhere(deps.prisma, run)), name },
     select: {
       id: true,
       name: true,
@@ -824,7 +851,12 @@ export async function createFleetGroup(
   }
   let group: Group;
   try {
-    group = await createGroupRepos(deps.prisma).createGroup(actorOf(run), { name, botIds });
+    group = await createGroupRepos(deps.prisma).createGroup(actorOf(run), {
+      name,
+      botIds,
+      sourceThreadId: run.threadId,
+      guard: (tx) => assertFleetBotAudience(tx, run, botIds, { lockSourceGroup: false }),
+    });
   } catch (error) {
     return repoRefusal(error);
   }
@@ -855,7 +887,12 @@ export async function updateFleetGroup(
   if (!parsed.success) return { error: issueMessage(parsed.error) };
   let updated: Awaited<ReturnType<ReturnType<typeof createGroupRepos>["updateGroup"]>>;
   try {
-    updated = await createGroupRepos(deps.prisma).updateGroup(actorOf(run), parsed.data);
+    updated = await createGroupRepos(deps.prisma).updateGroup(actorOf(run), {
+      ...parsed.data,
+      sourceThreadId: run.threadId,
+      guard: (tx) =>
+        assertFleetBotAudience(tx, run, parsed.data.botIds ?? [], { lockSourceGroup: false }),
+    });
   } catch (error) {
     return repoRefusal(error);
   }
@@ -908,12 +945,14 @@ export async function setChildInstructions(
       threadId: child.thread.id,
       botId: child.id,
       emitBotUpdated: true,
+      guard: (tx) => assertFleetBotAudience(tx, run, [child.id]),
       data: { instructions },
       expectedInstructions: current.instructions,
       reason: `Updated by ${singleLine(caller?.name ?? "a bot")}`,
     });
   } catch (error) {
     if (error instanceof InstructionConflictError) return { error: CHILD_CHANGED };
+    if (error instanceof ClientError) return { error: error.message };
     throw error;
   }
   return { ok: true, botId: child.id, name: singleLine(child.name), length: instructions.length };
@@ -966,6 +1005,7 @@ export async function setChildBotModel(
       threadId: child.thread.id,
       botId: child.id,
       emitBotUpdated: true,
+      guard: (tx) => assertFleetBotAudience(tx, run, [child.id]),
       expectedSettings: {
         modelProvider: child.modelProvider,
         modelId: child.modelId,
@@ -980,6 +1020,7 @@ export async function setChildBotModel(
   } catch (error) {
     if (isRecordNotFound(error))
       return { error: "That bot's model changed since you approved; ask again." };
+    if (error instanceof ClientError) return { error: error.message };
     throw error;
   }
   return {
@@ -1088,6 +1129,7 @@ export async function createChildRoutine(
     userId: run.userId,
     threadId: run.threadId,
     target: { botId: child.id, threadId: child.thread.id },
+    guard: (tx) => assertFleetBotAudience(tx, run, [child.id]),
     name,
     prompt,
     ...(pinnedTimezone === undefined ? {} : { timezone: pinnedTimezone }),
@@ -1109,7 +1151,8 @@ function repoRefusal(error: unknown): { error: string } {
   if (error instanceof IsolationError) {
     return { error: error.message === DEFAULT_ISOLATION_MESSAGE ? NOT_FOUND : error.message };
   }
-  if (error instanceof SpaceDeletionInProgressError) return { error: error.message };
+  if (error instanceof ClientError || error instanceof SpaceDeletionInProgressError)
+    return { error: error.message };
   throw error;
 }
 
@@ -1145,10 +1188,6 @@ const botSelect = {
   thread: { select: { id: true } },
 } satisfies Prisma.BotSelect;
 
-function activeBotsWhere(run: FleetRun): Prisma.BotWhereInput {
-  return { ...managedBotsWhere(run), archivedAt: null };
-}
-
 /** Exact ids or exact names, in the order given; every one must match exactly one active bot. */
 async function resolveBots(
   prisma: PrismaClient,
@@ -1159,7 +1198,7 @@ async function resolveBots(
   const names = input.names ?? [];
   const rows = await prisma.bot.findMany({
     where: {
-      ...activeBotsWhere(run),
+      ...(await fleetAudienceBotsWhere(prisma, run)),
       ...(ids.length ? { id: { in: ids } } : { name: { in: names } }),
     },
     select: { id: true, name: true },
@@ -1195,7 +1234,7 @@ export async function resolveBot(
   if (!id && !name) return refuse("Pass bot_id or bot_name.");
   const target = id ? { id } : { name };
   const bots = await prisma.bot.findMany({
-    where: { ...activeBotsWhere(run), ...target },
+    where: { ...(await fleetAudienceBotsWhere(prisma, run)), ...target },
     select: botSelect,
     take: 2,
   });
@@ -1218,8 +1257,7 @@ async function resolveGroup(prisma: PrismaClient, run: FleetRun, args: Record<st
   if (!id && !name) return refuse("Pass group_id or group_name.");
   const groups = await prisma.chatGroup.findMany({
     where: {
-      spaceId: run.spaceId,
-      archivedAt: null,
+      ...(await fleetAudienceGroupsWhere(prisma, run)),
       ...(id ? { id } : { name }),
     },
     select: {

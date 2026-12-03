@@ -271,8 +271,8 @@ describe("listSpaceArtifacts", () => {
 
     const sql = queryRaw.mock.calls[0]?.[0] as { strings: string[]; values: unknown[] };
     const text = sql.strings.join(" ");
-    expect(text).toContain('"botId"');
-    expect(text).not.toContain('"botId" IS NULL');
+    expect(text).toContain('"botId" =');
+    expect(sql.values).toContain("bot-1");
     expect(sql.values).toContain("bot-1");
     expect(sql.values).toContain("version-b");
   });

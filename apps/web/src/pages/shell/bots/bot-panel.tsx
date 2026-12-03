@@ -43,6 +43,7 @@ import {
   ToolsGroup,
   VoiceRow,
 } from "./bot-settings-sections";
+import { BotSharingSection } from "./bot-sharing";
 import { InstructionSettings } from "./instruction-settings";
 
 const ScratchpadSection = lazyComponent(() =>
@@ -79,6 +80,7 @@ export function BotSettings({
   computer,
   routines,
   onSave,
+  onSharingChanged,
   onExport,
   onClear,
   focusModel = 0,
@@ -90,6 +92,7 @@ export function BotSettings({
   computer?: ReactNode;
   routines?: Omit<ComponentProps<typeof RoutineList>, "preview">;
   focusModel?: number;
+  onSharingChanged?: () => Promise<unknown>;
   onSave: (patch: {
     name?: string;
     description?: string;
@@ -754,6 +757,7 @@ export function BotSettings({
                 />
               ) : null}
             </SettingsCard>
+            <BotSharingSection bot={bot} onChanged={onSharingChanged} />
             <LoginBotSettings botId={bot.id} />
             <InstructionSettings key={bot.id} bot={bot} />
             <ErrorBoundary fallback={<SectionLoadFailed />}>

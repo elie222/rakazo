@@ -3,6 +3,8 @@ import { ProtectedBrowserError } from "@rakazo/adapters";
 import { ClientError, deadlineSignal } from "@rakazo/core";
 import {
   assertLeaseHeld,
+  botVisibleSql,
+  botVisibleWhere,
   LeaseHeldError,
   LeaseLostError,
   lockManagedOrganization,
@@ -30,6 +32,7 @@ class OrganizationLoginNotFoundError extends ClientError {
 async function validateAgents(
   tx: Prisma.TransactionClient,
   organizationId: string,
+  actorUserId: string,
   ids: string[],
   existing: ReadonlySet<string> = new Set(),
 ) {
@@ -40,6 +43,7 @@ async function validateAgents(
     JOIN spaces AS space ON space.id = bot."spaceId"
     WHERE bot.id IN (${Prisma.join(botIds)}) AND bot."archivedAt" IS NULL
       AND space."organizationId" = ${organizationId}
+      AND ${botVisibleSql(Prisma.raw("bot"), actorUserId)}
     ORDER BY bot.id
     FOR SHARE OF bot
   `;
@@ -68,7 +72,12 @@ export function organizationVaultRoutes({ deps, authed }: RouterContext) {
       }),
     );
   }
-  function listLogins(tx: Prisma.TransactionClient, organizationId: string, loginId?: string) {
+  function listLogins(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    actorUserId: string,
+    loginId?: string,
+  ) {
     return tx.$queryRaw<
       { id: string; name: string; origin: string; hasSession: boolean; botIds: string[] }[]
     >`
@@ -77,6 +86,7 @@ export function organizationVaultRoutes({ deps, authed }: RouterContext) {
           SELECT grant_row."botId" FROM organization_login_grants AS grant_row
           JOIN bots AS bot ON bot.id = grant_row."botId"
           WHERE grant_row."loginId" = login.id AND bot."archivedAt" IS NULL
+            AND ${botVisibleSql(Prisma.raw("bot"), actorUserId)}
           ORDER BY grant_row."botId"
         ) AS "botIds"
       FROM organization_logins AS login
@@ -86,8 +96,13 @@ export function organizationVaultRoutes({ deps, authed }: RouterContext) {
     `;
   }
 
-  async function readLogin(tx: Prisma.TransactionClient, organizationId: string, loginId: string) {
-    const [login] = await listLogins(tx, organizationId, loginId);
+  async function readLogin(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    actorUserId: string,
+    loginId: string,
+  ) {
+    const [login] = await listLogins(tx, organizationId, actorUserId, loginId);
     if (!login) throw new OrganizationLoginNotFoundError();
     return login;
   }
@@ -117,9 +132,13 @@ export function organizationVaultRoutes({ deps, authed }: RouterContext) {
         context.actor,
         async (tx, organizationId) => ({
           signInAvailable: Boolean(deps.organizationLoginBrowser),
-          logins: await listLogins(tx, organizationId),
+          logins: await listLogins(tx, organizationId, context.actor.userId),
           agents: await tx.bot.findMany({
-            where: { archivedAt: null, space: { organizationId } },
+            where: {
+              archivedAt: null,
+              space: { organizationId },
+              ...botVisibleWhere(context.actor.userId),
+            },
             select: { id: true, name: true },
             orderBy: [{ name: "asc" }, { id: "asc" }],
           }),
@@ -249,7 +268,7 @@ export function organizationVaultRoutes({ deps, authed }: RouterContext) {
                     "CONFLICT",
                     "The session changed while you were signing in",
                   );
-                return readLogin(tx, organizationId, login.id);
+                return readLogin(tx, organizationId, actor.userId, login.id);
               });
             },
           ),
@@ -275,13 +294,19 @@ export function organizationVaultRoutes({ deps, authed }: RouterContext) {
           data: { sessionCipher: null, sessionVersion: { increment: 1 } },
         });
         if (!count) throw new OrganizationLoginNotFoundError();
-        return readLogin(tx, organizationId, input.loginId);
+        return readLogin(tx, organizationId, context.actor.userId, input.loginId);
       }),
     ),
-    list: vault.list.handler(({ context }) => adminOperation(context.actor, listLogins, false)),
+    list: vault.list.handler(({ context }) =>
+      adminOperation(
+        context.actor,
+        (tx, organizationId) => listLogins(tx, organizationId, context.actor.userId),
+        false,
+      ),
+    ),
     create: vault.create.handler(({ context, input }) =>
       change(context.actor, async (tx, organizationId) => {
-        const botIds = await validateAgents(tx, organizationId, input.botIds);
+        const botIds = await validateAgents(tx, organizationId, context.actor.userId, input.botIds);
         const row = await tx.organizationLogin.create({
           data: {
             organizationId,
@@ -291,7 +316,7 @@ export function organizationVaultRoutes({ deps, authed }: RouterContext) {
           },
           select: { id: true },
         });
-        return readLogin(tx, organizationId, row.id);
+        return readLogin(tx, organizationId, context.actor.userId, row.id);
       }),
     ),
     setAgents: vault.setAgents.handler(({ context, input }) =>
@@ -305,20 +330,32 @@ export function organizationVaultRoutes({ deps, authed }: RouterContext) {
           where: { loginId: login.id },
           select: { botId: true },
         });
+        const existingIds = existing.map(({ botId }) => botId);
+        // Preserve grants on bots the caller cannot see (restricted bots in Spaces they don't own).
+        const visibleExisting = existingIds.length
+          ? await tx.bot.findMany({
+              where: { id: { in: existingIds }, ...botVisibleWhere(context.actor.userId) },
+              select: { id: true },
+            })
+          : [];
+        const visibleExistingIds = new Set(visibleExisting.map(({ id }) => id));
+        const hiddenIds = existingIds.filter((id) => !visibleExistingIds.has(id));
         const botIds = await validateAgents(
           tx,
           organizationId,
+          context.actor.userId,
           input.botIds,
-          new Set(existing.map(({ botId }) => botId)),
+          visibleExistingIds,
         );
+        const keepIds = [...new Set([...botIds, ...hiddenIds])];
         await tx.organizationLoginGrant.deleteMany({
-          where: { loginId: login.id, botId: { notIn: botIds } },
+          where: { loginId: login.id, botId: { notIn: keepIds } },
         });
         await tx.organizationLoginGrant.createMany({
           data: botIds.map((botId) => ({ loginId: login.id, botId })),
           skipDuplicates: true,
         });
-        return readLogin(tx, organizationId, login.id);
+        return readLogin(tx, organizationId, context.actor.userId, login.id);
       }),
     ),
     remove: vault.remove.handler(({ context, input }) =>

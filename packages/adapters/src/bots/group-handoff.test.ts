@@ -20,7 +20,7 @@ function harness(
   const messageCreate = vi.fn(async (_args: unknown) => ({ id: "message-1" }));
   const tx = {
     $executeRaw: vi.fn(async () => 0),
-    $queryRaw: vi.fn(async (..._args: unknown[]) => [{ id: "group-1" }]),
+    $queryRaw: vi.fn(async (..._args: unknown[]) => [{ id: "group-1", ok: true }]),
     chatGroup: {
       findFirst: vi.fn(async () => ({
         id: "group-1",
@@ -47,6 +47,7 @@ function harness(
       create: messageCreate,
     },
     thread: {
+      findUnique: vi.fn(async () => ({ groupId: null })),
       update: vi.fn(async (args: { select: { nextMessageSeq?: boolean } }) =>
         args.select.nextMessageSeq ? { nextMessageSeq: 2 } : { nextEventSeq: 2 },
       ),
@@ -58,6 +59,7 @@ function harness(
     },
   };
   const prisma = {
+    thread: tx.thread,
     $transaction: vi.fn(async (callback: (value: typeof tx) => Promise<unknown>) => callback(tx)),
   } as unknown as PrismaClient;
   return {
@@ -494,7 +496,7 @@ describe("explicit group destinations", () => {
       }),
     ).resolves.toMatchObject({ error: "group is no longer available" });
     expect(h.messageCreate).not.toHaveBeenCalled();
-    expect(h.tx.$queryRaw.mock.calls[0]?.slice(1)).toEqual(["group-1", run.spaceId]);
+    expect(h.tx.$queryRaw.mock.calls[0]?.slice(1, 3)).toEqual(["group-1", run.spaceId]);
   });
 
   it("requires both bots to be active members of the destination", async () => {

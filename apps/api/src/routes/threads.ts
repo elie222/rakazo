@@ -23,6 +23,8 @@ import {
   AnswerTooLongError,
   answerToolQuestion,
   appendEventInTransaction,
+  canSeeBot,
+  canSeeGroup,
   createExternalConversationRepos,
   createThreadMessageInTransaction,
   IsolationError,
@@ -171,12 +173,17 @@ export function threadsRoutes(ctx: RouterContext) {
       subscribe: authed.threads.subscribe.handler(async function* ({ context, input }) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         const classifyRun = createThreadRunClassifier(deps.prisma);
+        const stillInAudience = () =>
+          target.kind === "bot"
+            ? canSeeBot(deps.prisma, context.actor, target.botId)
+            : canSeeGroup(deps.prisma, context.actor, target.groupId);
         // Filter before the event becomes a frame. A dropped peer or background event still
         // re-checks the session, and it must not restart the silence window.
         const events = withHeartbeats(
           context,
           (signal) => deps.events.follow(target.threadId, input.cursor, signal),
           async (event) => {
+            if (!(await stillInAudience())) throw new IsolationError();
             switch (await classifyRun(event.runId)) {
               case "peer":
                 return shouldForwardPeerThreadEvent(event);
@@ -189,6 +196,7 @@ export function threadsRoutes(ctx: RouterContext) {
         );
         for await (const event of events) {
           if (event === HEARTBEAT) {
+            if (!(await stillInAudience())) throw new IsolationError();
             yield {
               id: "heartbeat",
               spaceId: context.actor.spaceId,
@@ -381,7 +389,9 @@ export function threadsRoutes(ctx: RouterContext) {
             });
             if (existing) return null;
           }
-          await lockSpaceGroup(tx, context.actor, target.groupId);
+          await lockSpaceGroup(tx, context.actor, target.groupId, {
+            viewerUserId: context.actor.userId,
+          });
           const group = await tx.chatGroup.findFirst({
             where: {
               id: target.groupId,

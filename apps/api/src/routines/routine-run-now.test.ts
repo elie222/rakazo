@@ -16,7 +16,11 @@ function setup(routine: { threadId: string | null }, groupThread: { id: string }
         ...routine,
       })),
     },
-    thread: { findFirst: vi.fn(async () => groupThread) },
+    thread: {
+      findFirst: vi.fn(async () => groupThread),
+      findUnique: vi.fn(async () => (groupThread ? { groupId: "group-1" } : null)),
+    },
+    chatGroup: { findFirst: vi.fn(async () => ({ id: "group-1" })) },
   } as unknown as PrismaClient;
   const repos = {
     getBot: vi.fn(async () => ({ id: "bot-1", thread: { id: "bot-thread" } })),

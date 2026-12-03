@@ -35,8 +35,10 @@ function fixture(activeIds: string[]) {
       members: activeIds.map((botId) => ({ botId, bot: { archivedAt: null } })),
     };
   });
+  const botFindMany = vi.fn().mockResolvedValue(owned.map((bot) => ({ ...bot, access: "space" })));
   const tx = {
     $queryRaw: lock,
+    bot: { findMany: botFindMany },
     chatGroup: {
       findFirst: read,
       update: write,
@@ -46,7 +48,7 @@ function fixture(activeIds: string[]) {
     message: { findMany: vi.fn(async () => []) },
   };
   const prisma = {
-    bot: { findMany: vi.fn().mockResolvedValue(owned) },
+    bot: { findMany: botFindMany },
     $transaction: async (run: (client: typeof tx) => unknown) => run(tx),
   };
   return { repos: createGroupRepos(prisma as unknown as PrismaClient), write, remove, create };

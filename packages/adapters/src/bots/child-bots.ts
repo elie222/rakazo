@@ -14,9 +14,10 @@ import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
   GROUP_MEMBER_MIN,
 } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, retry } from "@rakazo/core";
+import { ACTIVE_RUN_STATUSES, ClientError, retry } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  botVisibleWhere,
   cancelRunsInTransaction,
   clearEndedRunState,
   computerScopeKey,
@@ -51,6 +52,7 @@ import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { removePiBotSessions } from "../runtime/pi/pi-session.js";
 import { forgetPageShareSecrets } from "../secrets/vault/page-share-secrets.js";
 import { removeAgentHome, removeAgentHomeFolders } from "../storage/home.js";
+import { assertFleetBotAudience, fleetAudienceBotsWhere } from "../tools/fleet-audience.js";
 
 export function confirmSpawnedBotName(confirmName: string, botName: string) {
   if (confirmName !== botName) {
@@ -102,6 +104,7 @@ export async function spawnBot(
       notifyOnFinish: true,
       // Creation provenance only; bots remain peers in the roster.
       parentBotId: input.spawnedBy.id,
+      inheritSharingFrom: input.spawnedBy.id,
       spawnKey: input.spawnKey,
       computerMode: input.computerMode,
       initialMessage: {
@@ -261,6 +264,7 @@ export async function archiveSpawnedBot(
     runId: string;
     userId: string;
     spaceId: string;
+    threadId?: string;
     confirmName: string;
     botId?: string;
   },
@@ -271,10 +275,20 @@ export async function archiveSpawnedBot(
     return { error: "confirm_name is required. Refusing to archive." };
   }
 
+  const audienceRun = {
+    spaceId: input.spaceId,
+    userId: input.userId,
+    botId: input.spawnedByBotId,
+    threadId: input.threadId ?? "",
+  };
+  const audienceWhere = input.threadId
+    ? await fleetAudienceBotsWhere(deps.prisma, audienceRun)
+    : { ...managedBotsWhere(input), ...botVisibleWhere(input.userId) };
   // Archived bots stay eligible so retries can reconcile unfinished cleanup.
+  const { archivedAt: _activeOnly, ...archiveScope } = audienceWhere;
   const matches = await deps.prisma.bot.findMany({
     where: {
-      ...managedBotsWhere(input),
+      ...archiveScope,
       ...(input.botId ? { id: input.botId } : { name: confirmName }),
     },
     take: 2,
@@ -296,7 +310,17 @@ export async function archiveSpawnedBot(
   const confirmed = confirmSpawnedBotName(confirmName, target.name);
   if (!confirmed.ok) return confirmed;
   const self = target.id === input.spawnedByBotId;
-  await archiveBot(deps, target, context, self ? { keepRunId: input.runId } : undefined);
+  try {
+    await archiveBot(deps, target, context, {
+      ...(self ? { keepRunId: input.runId } : {}),
+      ...(input.threadId && !self
+        ? { guard: (tx) => assertFleetBotAudience(tx, audienceRun, [target.id]) }
+        : {}),
+    });
+  } catch (error) {
+    if (error instanceof ClientError) return { error: error.message };
+    throw error;
+  }
   return { ok: true as const, botId: target.id, name: target.name };
 }
 
@@ -304,7 +328,7 @@ export async function archiveBot(
   deps: BotLifecycleDeps,
   bot: LifecycleBot,
   context: AdapterContext,
-  options?: { keepRunId?: string },
+  options?: { keepRunId?: string; guard?: (tx: Prisma.TransactionClient) => Promise<void> },
 ) {
   const [dedicated, activeRuns, activeRoutines] = await Promise.all([
     deps.prisma.computer.findUnique({
@@ -332,6 +356,7 @@ export async function archiveBot(
   ]);
   const now = new Date();
   const cancelledRuns = await deps.prisma.$transaction(async (tx) => {
+    if (options?.guard) await options.guard(tx);
     const cancelled = await cancelRunsInTransaction(tx, activeRuns, now);
     // The routines that were on are marked, so restoring the bot turns the same ones back on.
     await tx.routine.updateMany({

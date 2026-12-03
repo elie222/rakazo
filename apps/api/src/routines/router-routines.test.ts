@@ -642,18 +642,23 @@ describe("routines.remove", () => {
     const remove = vi.fn(async () => routine);
     const cancel = vi.fn(async () => undefined);
     const router = createRouter({
-      prisma: {
-        routine: {
-          findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
-            Object.entries(where).every(
-              ([key, value]) => routine[key as keyof typeof routine] === value,
-            )
-              ? routine
-              : null,
-          ),
-          delete: remove,
-        },
-      },
+      prisma: (() => {
+        const tx = {
+          $queryRaw: vi.fn(async () => []),
+          bot: { findFirst: vi.fn(async () => ({ id: routine.botId })) },
+          routine: {
+            findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
+              Object.entries(where).every(
+                ([key, value]) => key === "bot" || routine[key as keyof typeof routine] === value,
+              )
+                ? routine
+                : null,
+            ),
+            delete: remove,
+          },
+        };
+        return { ...tx, $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)) };
+      })(),
       env: { sandboxProvider: "fake" },
       jobs: { cancel },
     } as unknown as RouterDeps);

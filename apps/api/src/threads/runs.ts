@@ -10,7 +10,13 @@ import {
   truncatePlainText,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { Prisma } from "@rakazo/db";
+import {
+  botVisibleSql,
+  groupVisibleSql,
+  groupVisibleWhere,
+  Prisma,
+  visibleBotsWhere,
+} from "@rakazo/db";
 
 const RECENT_LIMIT = 20;
 // Background ticket work belongs on the board, not in the activity list. A background helper and
@@ -85,7 +91,10 @@ export async function listSpaceRuns(
   const rows = await prisma.run.findMany({
     where: {
       spaceId: actor.spaceId,
-      bot: { archivedAt: null },
+      bot: { archivedAt: null, ...visibleBotsWhere(actor) },
+      thread: {
+        OR: [{ groupId: null }, { group: { is: groupVisibleWhere(actor.userId) } }],
+      },
       trigger: { notIn: [...ACTIVITY_HIDDEN_TRIGGERS] },
       status: { in: statuses },
       ...(filter === "recent"
@@ -143,8 +152,11 @@ async function latestFinishedRunPerChat(
       FROM runs r
       JOIN threads t ON t.id = r."threadId"
       JOIN bots b ON b.id = r."botId"
+      LEFT JOIN chat_groups g ON g.id = t."groupId"
       WHERE r."spaceId" = ${actor.spaceId}
         AND b."archivedAt" IS NULL
+        AND ${botVisibleSql(Prisma.raw("b"), actor.userId)}
+        AND (t."groupId" IS NULL OR (g.id IS NOT NULL AND ${groupVisibleSql(Prisma.raw("g"), actor.userId)}))
         AND r.trigger NOT IN (${Prisma.join([...ACTIVITY_HIDDEN_TRIGGERS])})
         AND r.status IN (${Prisma.join(statuses)})
       ORDER BY COALESCE('group:' || t."groupId", 'bot:' || r."botId"), r."completedAt" DESC, r."updatedAt" DESC, r.id DESC
