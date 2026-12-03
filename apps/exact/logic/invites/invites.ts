@@ -82,7 +82,8 @@ export const inviteSources: Pick<
         message: "",
       };
     } catch (error) {
-      if (refused(error)) return { ...NO_PREVIEW, state: "refused" };
+      if (refused(error))
+        return { ...NO_PREVIEW, state: "refused", message: invitationReason(error) };
       return { ...NO_PREVIEW, state: "failed", message: failure(error) };
     }
   },
@@ -90,7 +91,7 @@ export const inviteSources: Pick<
   acceptSpaceInvite: ([token], store) =>
     joined(
       () => rpc(store, "spaces/invites/accept", { token }, NO_SPACE),
-      () => "",
+      invitationReason,
     ),
 
   organizationInvitation: async ([invitationId], store) => {

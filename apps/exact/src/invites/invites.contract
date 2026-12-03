@@ -46,10 +46,12 @@ component SpaceInviteScreen
     close: action
   resource invite = spaceInvite(token) as shape InvitePreview else empty()
   mutation accepted as shape Joined then afterAccept
-  derive refused = invite.state == "refused" or match accepted { case some(r) => r.refused, case none => false }
+  derive acceptedRefusal = match accepted { case some(r) => r.refused, case none => false }
+  derive refused = invite.state == "refused" or acceptedRefusal
+  derive reason = acceptedRefusal ? match accepted { case some(r) => r.error, case none => "" } : invite.message
   derive joinError = match accepted { case some(r) => r.refused ? "" : r.error, case none => "" }
   derive loading = invite.state == "" or invite.state == "member"
-  derive title = (loading ? "" : refused ? "This invite link is no longer valid."
+  derive title = (loading ? "" : refused ? (reason == "" ? "This invite link is no longer valid." : reason)
     : invite.state == "failed" ? invite.message : `Join ${invite.name}`)
   // Someone already in the Space is taken to it.
   task alreadyIn when invite.state == "member" key=invite.spaceId
