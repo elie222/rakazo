@@ -166,14 +166,10 @@ async function finishCardSignIn(card: Card, _connectionId: string): Promise<void
   thread.settled.set(rowId, CONNECT);
   const botId = message.botId ?? (kind === "bot" ? id : "");
   if (!botId) return;
-  try {
-    await rpc(
-      store,
-      "onboarding/appConnected",
-      appConnectedInput(botId, threadId, block, message.id),
-    );
-  } catch (error) {
-    // The app is connected either way; only the waiting work is not nudged.
-    rethrowBake(error);
-  }
+  // The card shows connected either way; a nudge that fails is reported beside it.
+  await rpc(
+    store,
+    "onboarding/appConnected",
+    appConnectedInput(botId, threadId, block, message.id),
+  );
 }

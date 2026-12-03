@@ -332,6 +332,8 @@ component ThreadPane
     finding = false
     findQuery = ""
     marked = ""
+    close("peer-chat")
+    peerId = ""
   task landing when anchorId != "" key=firstId
     after(1, landed)
   action landed
@@ -486,13 +488,17 @@ component ThreadPane
   // A bot-to-bot exchange, opened from its chip to read.
   state peerId = ""
   state peerName = ""
-  resource peer = peerChat(kind, id, peerId) as shape PeerChat else empty()
+  // Counts openings, so each one reads the exchange as it stands now.
+  state peerOpens = 0
+  resource peer = peerChat(kind, id, peerId) with peerOpens as shape PeerChat else empty()
   action openPeer(botId: string, name: string)
     peerId = botId
     peerName = name
+    peerOpens = peerOpens + 1
     showModal("peer-chat")
   action closePeer
     close("peer-chat")
+    peerId = ""
 
   action toggleSteps(rowId: string)
     openSteps = openSteps.includes(rowId) ? openSteps.filter(o => o != rowId) : openSteps.concat([rowId])
