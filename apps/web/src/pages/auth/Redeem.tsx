@@ -1,23 +1,14 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { formatBillingAmount } from "@rakazo/i18n/billing";
-import {
-  Button,
-  cn,
-  Field,
-  FieldLabel,
-  Input,
-  InputOTP,
-  InputOTPGroup,
-  InputOTPSlot,
-} from "@rakazo/ui-web";
+import { Button, cn, Field, FieldLabel, Input } from "@rakazo/ui-web";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { EMAIL_CODE_LENGTH, EmailCodeInput } from "../../components/account/EmailCodeInput";
 import { authClient } from "../../lib/auth/auth";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { authErrorText, errorCode, errorText } from "../../lib/query/user-error";
 import { AuthFrame, submitClass } from "./Auth";
 
-const OTP_LENGTH = 6;
 const UNVERIFIED = "CREDIT_CODE_EMAIL_UNVERIFIED";
 
 export function RedeemPage() {
@@ -86,38 +77,21 @@ export function RedeemPage() {
         title={<Trans>Check your email</Trans>}
         onSubmit={(event) => {
           event.preventDefault();
-          if (otp.length === OTP_LENGTH) submit();
+          if (otp.length === EMAIL_CODE_LENGTH) submit();
         }}
       >
         <p className="mb-6 text-center text-body-sm text-muted-foreground">
           <Trans>Enter the code sent to {email}</Trans>
         </p>
-        <div className="flex w-full justify-center">
-          <InputOTP
-            aria-label={t({ message: "Code", context: "email sign-in" })}
-            maxLength={OTP_LENGTH}
-            pattern={"^\\d+$"}
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            autoFocus
-            value={otp}
-            onChange={(value: string) => {
-              setOtp(value);
-              redeem.reset();
-            }}
-            onComplete={(value: string) => submit(value)}
-          >
-            <InputOTPGroup>
-              {[0, 1, 2, 3, 4, 5].map((index) => (
-                <InputOTPSlot
-                  key={index}
-                  index={index}
-                  className="size-12 text-heading3 first:rounded-l-xl last:rounded-r-xl"
-                />
-              ))}
-            </InputOTPGroup>
-          </InputOTP>
-        </div>
+        <EmailCodeInput
+          value={otp}
+          disabled={redeem.pending}
+          onChange={(value) => {
+            setOtp(value);
+            redeem.reset();
+          }}
+          onComplete={(value) => submit(value)}
+        />
         {error ? (
           <p role="alert" className="mt-3 self-start text-body-sm text-destructive">
             {errorText(error, t`Could not redeem the code`)}
@@ -126,7 +100,7 @@ export function RedeemPage() {
         <Button
           type="submit"
           size="xl"
-          disabled={redeem.pending || otp.length !== OTP_LENGTH}
+          disabled={redeem.pending || otp.length !== EMAIL_CODE_LENGTH}
           className={cn(submitClass, "mt-6")}
         >
           <Trans>Redeem</Trans>
@@ -135,7 +109,7 @@ export function RedeemPage() {
           type="button"
           variant="link"
           size="sm"
-          disabled={sendOtp.pending}
+          disabled={sendOtp.pending || redeem.pending}
           className="mt-3 text-muted-foreground"
           onClick={() => {
             setOtp("");
