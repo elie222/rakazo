@@ -1,8 +1,9 @@
-use Page from "../shapes.contract"
+use Page, Viewport from "../shapes.contract"
 use TextField from "../ui/fields.contract"
 use SettingsButton, SettingsError, SettingsPage, SettingsSection from "../ui/settings.contract"
 use PrimaryButton from "../ui/buttons.contract"
 use Switch from "../ui/switch.contract"
+use sheetSide from "../ui/sheet.contract"
 
 shape ImportPrompt
   text: string
@@ -23,6 +24,7 @@ shape ImportGroup
 
 shape ImportReview
   error: string
+  spaceId: string
   key: string
   name: string
   groups: ImportGroup[]
@@ -37,16 +39,21 @@ component AgentImport
     create: action
     back: action
   resource page = exactPage() as shape Page
+  resource viewport = exactViewport() as shape Viewport
   resource prompt = agentImportPrompt() as shape ImportPrompt else empty()
   mutation replyFile as shape ImportReply then didPick
   mutation preview as shape ImportReview then didReview
   state document = ""
   state name = ""
   state key = ""
+  state reviewedSpace = ""
   state expanded = ""
   state selected: string[] = []
   state groups: ImportGroup[] = []
   state error = ""
+  derive reviewing = key != "" and reviewedSpace == spaceId
+  derive width = sheetSide(page.platform, viewport.width, 560)
+  derive height = sheetSide(page.platform, viewport.width, 620)
   derive reading = pending(replyFile) or pending(preview)
   action copyPrompt
     copyText(prompt.text)
@@ -77,8 +84,9 @@ component AgentImport
     match preview
       case some(result)
         error = result.error
-        if result.key != ""
+        if result.key != "" and result.spaceId == spaceId
           key = result.key
+          reviewedSpace = result.spaceId
           name = result.name
           selected = result.selected
           groups = result.groups
@@ -94,17 +102,17 @@ component AgentImport
     key = ""
     expanded = ""
   action submit
-    if key != "" and name.trim() != "" and not busy
-      create(key, document, name.trim(), selected)
+    if reviewing and name.trim() != "" and not busy
+      create(reviewedSpace, key, document, name.trim(), selected)
   view
-    column navigationKey=`${entry.id}` navigationPresentation="modal" position="absolute" inset=0
+    column navigationKey=`${entry.id}` navigationPresentation="modal" position="absolute" inset=0 width=width height=height
       background-color="background" testId="agent-import"
       header display="flex" align-items="center" gap=8 padding="8px 16px"
         button id="back" press=back disabled=busy aria-label="Cancel" testId="agent-import-cancel"
           image "symbol:back"
         text "Import an agent" font="-exact-title3" font-weight=600 role="heading"
       SettingsPage(inset=16, testId="agent-import-form")
-        if key == ""
+        if not reviewing
           column gap=8
             row align-items="center" gap=8
               text "Send this prompt to your other assistant." flex=1

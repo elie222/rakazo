@@ -14,18 +14,24 @@ type Review = Result<"reviewAgentImport">;
 let reviewed: { key: string; spaceId: string; plan: AgentImportPlan } | undefined;
 let reviewRequest = 0;
 
-const EMPTY: Review = { error: "", key: "", name: "", groups: [], selected: [] };
+const EMPTY: Review = { error: "", spaceId: "", key: "", name: "", groups: [], selected: [] };
 
 async function readReply(storage: Storage, path: string): Promise<string> {
+  let bytes: Uint8Array;
   try {
     const { size } = await storage.fs.stat(path);
     if (size > AGENT_IMPORT_MAX_FILE_LENGTH * 4)
       throw new Refusal("The file is too large to import.");
-    const data = await storage.fs.readFile(path);
-    return new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(data));
+    bytes = new Uint8Array(await storage.fs.readFile(path));
   } catch (error) {
     rethrowBake(error);
     if (error instanceof Refusal) throw error;
+    throw new Refusal("Could not read the reply file.");
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch (error) {
+    rethrowBake(error);
     throw new Refusal("Choose a Markdown file saved as UTF-8.");
   }
 }
@@ -80,6 +86,7 @@ export const agentImportSources: Pick<
       ];
       result = {
         error: "",
+        spaceId,
         key,
         name: plan.suggestedName,
         groups: groups
@@ -112,7 +119,7 @@ export const agentImportSources: Pick<
         ...[...plan.instructions, ...plan.memory, ...plan.skills]
           .filter((item) => !included.has(item.id))
           .map((item) => item.id),
-        ...[...plan.mcpServers, ...plan.routines, ...plan.apiKeys].map((item) => item.id),
+        ...[...plan.mcpServers, ...plan.routines, ...plan.apiKeys, ...plan.leftovers].map((item) => item.id),
         ...agentImportUncheckedByDefault(plan),
       ]);
       const bot = await rpc(
