@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { Routine } from "@rakazo/contracts";
+import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
 import type { CronLabels } from "@rakazo/core";
 import {
   ENGLISH_CRON_LABELS,
@@ -28,16 +28,18 @@ export function routineTriggerSummary(
     const end = formatRoutineEnd(routine.endsAt, routine.timezone, locale);
     parts.push(t`until ${end}`);
   }
-  if (routine.messageProvider === "slack") parts.push(t`Slack message`);
-  else if (routine.messageProvider === "teams") parts.push(t`Teams message`);
-  else if (routine.messageProvider) parts.push(t`Message event`);
-  if (routine.emailSenders) parts.push(t({ message: "Email", context: "routine trigger" }));
-  if (routine.webhookEnabled) parts.push(t`When a webhook fires`);
-  if (routine.githubEnabled) parts.push(t`Git event`);
-  if (routine.eventContains.length > 0) {
-    const words = quotedEventPhrases(routine.eventContains, locale);
-    parts.push(t`only when it contains ${words}`);
-  }
+  // Each event trigger says what narrows it, so two conditions never read as one.
+  const event = (label: string, trigger: RoutineEventTrigger) => {
+    const contains = routine.eventFilters[trigger]?.contains;
+    const words = contains && quotedEventPhrases(contains, locale);
+    parts.push(words ? t`${label} with ${words}` : label);
+  };
+  if (routine.messageProvider === "slack") event(t`Slack message`, "chat");
+  else if (routine.messageProvider === "teams") event(t`Teams message`, "chat");
+  else if (routine.messageProvider) event(t`Message event`, "chat");
+  if (routine.emailSenders) event(t({ message: "Email", context: "routine trigger" }), "email");
+  if (routine.webhookEnabled) event(t`When a webhook fires`, "webhook");
+  if (routine.githubEnabled) event(t`Git event`, "git");
   return parts.length > 0 ? parts.join(", ") : t`No trigger`;
 }
 

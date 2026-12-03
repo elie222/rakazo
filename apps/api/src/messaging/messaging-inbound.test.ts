@@ -45,7 +45,7 @@ function createDeps(
     invitedMember?: unknown;
     approvedMember?: unknown;
     sendResult?: { messageId: string; runId: string | null; seq: number };
-    routines?: Array<{ id: string; name: string; prompt: string; eventContains?: string[] }>;
+    routines?: Array<{ id: string; name: string; prompt: string; eventFilters?: unknown }>;
     storeAttachment?: MessagingInboundDeps["storeAttachment"];
     transcribe?: MessagingInboundDeps["transcribe"];
     /** Spaces an operator has paused. */
@@ -211,7 +211,7 @@ function createDeps(
     },
     routine: {
       findMany: vi.fn(async () =>
-        (overrides.routines ?? []).map((routine) => ({ eventContains: [], ...routine })),
+        (overrides.routines ?? []).map((routine) => ({ eventFilters: {}, ...routine })),
       ),
     },
     thread: { findFirst: vi.fn(async () => ({ id: "thread-1" })) },
@@ -995,7 +995,14 @@ describe("createMessagingInboundHandler DM routing", () => {
         bytes: audio,
       })),
       transcribe: vi.fn(async () => "the Invoice is late"),
-      routines: [{ id: "routine-1", name: "Triage", prompt: "Review", eventContains: ["invoice"] }],
+      routines: [
+        {
+          id: "routine-1",
+          name: "Triage",
+          prompt: "Review",
+          eventFilters: { chat: { contains: ["invoice"] } },
+        },
+      ],
     });
     await createMessagingInboundHandler(deps)({
       ...dmEvent,
@@ -2046,7 +2053,12 @@ describe("createMessagingInboundHandler DM routing", () => {
         botId: "bot-1",
       },
       routines: [
-        { id: "routine-1", name: "Invoices", prompt: "File it", eventContains: ["invoice"] },
+        {
+          id: "routine-1",
+          name: "Invoices",
+          prompt: "File it",
+          eventFilters: { chat: { contains: ["invoice"] } },
+        },
       ],
     });
     const handle = createMessagingInboundHandler(deps);

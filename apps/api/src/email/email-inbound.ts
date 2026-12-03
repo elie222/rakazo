@@ -1,13 +1,16 @@
 import { createHash } from "node:crypto";
 import type { MessagingInboundAttachment } from "@rakazo/adapter-kit";
 import type { InboundEmail } from "@rakazo/adapters";
-import { INBOUND_EMAIL_MAX_BYTES, readInboundEmail } from "@rakazo/adapters";
+import {
+  INBOUND_EMAIL_MAX_BYTES,
+  readInboundEmail,
+  storedRoutinesStartedBy,
+} from "@rakazo/adapters";
 import type { RoutineEmailSenders } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import {
   AttachmentValidationError,
   INBOUND_ROUTINE_MAX,
-  routinesStartedBy,
   sanitizeMessagingLabel,
 } from "@rakazo/core";
 import { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
@@ -174,21 +177,23 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
           emailSenders: { in: allowed },
         },
         select: {
+          id: true,
           name: true,
           prompt: true,
           modelProvider: true,
           modelId: true,
           thinkingLevel: true,
-          eventContains: true,
+          eventFilters: true,
         },
         orderBy: { updatedAt: "desc" },
       })
     : [];
   // A routine that asks for certain words starts only on mail that has them: narrowed before the
   // cap for the same reason.
-  const matched = routinesStartedBy(
+  const matched = storedRoutinesStartedBy(
     candidates,
-    `${email.from.name} <${sender}>\n${email.subject}\n${email.text}`,
+    "email",
+    { text: `${email.from.name} <${sender}>\n${email.subject}\n${email.text}` },
     INBOUND_ROUTINE_MAX,
   );
   // Mail a routine was waiting for, but with none of its words: it starts nothing at all, or a

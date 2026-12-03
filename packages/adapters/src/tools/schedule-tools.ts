@@ -4,7 +4,6 @@ import type { ChatPreferencesPatch, RoutineWatch } from "@rakazo/contracts";
 import {
   ROUTINE_NAME_MAX_LENGTH,
   ROUTINE_WATCH_MIN_MINUTES,
-  RoutineEmailSendersSchema,
   RoutineWatchSchema,
   TimeZoneSchema,
 } from "@rakazo/contracts";
@@ -39,6 +38,7 @@ import {
   resolveRoutineEvents,
   routineEventsView,
   storeBotWebhookKey,
+  storedRoutineEvents,
   toolEventsFromArg,
 } from "../routines/routine-triggers.js";
 import {
@@ -1288,13 +1288,7 @@ export async function updateScheduleFromTool(
   }
   if (!active) nextRunAt = null;
 
-  let events: RoutineEvents = {
-    webhookEnabled: existing.webhookEnabled,
-    githubEnabled: existing.githubEnabled,
-    messageProvider: existing.messageProvider,
-    emailSenders: RoutineEmailSendersSchema.safeParse(existing.emailSenders).data ?? null,
-    eventContains: existing.eventContains,
-  };
+  let events = storedRoutineEvents(existing);
   if (input.on !== undefined) {
     const resolved = await routineEventsFor(deps, {
       spaceId: input.spaceId,

@@ -48,23 +48,36 @@ describe("inboundRoutinePrompts", () => {
 });
 
 describe("routinesStartedBy", () => {
-  const every = { name: "Every", eventContains: [] };
-  const invoices = { name: "Invoices", eventContains: ["invoice", "past due"] };
+  const every = { name: "Every", eventFilters: {} };
+  const invoices = {
+    name: "Invoices",
+    eventFilters: { email: { contains: ["invoice", "past due"] } },
+  };
+  const mail = (text: string) => ({ text });
 
   it("starts a routine with no words on any event, and one with words only when one is there", () => {
-    expect(routinesStartedBy([every, invoices], "Lunch on Friday?")).toEqual([every]);
-    expect(routinesStartedBy([every, invoices], "Your INVOICE is ready")).toEqual([
+    expect(routinesStartedBy([every, invoices], "email", mail("Lunch on Friday?"))).toEqual([
+      every,
+    ]);
+    expect(routinesStartedBy([every, invoices], "email", mail("Your INVOICE is ready"))).toEqual([
       every,
       invoices,
     ]);
-    expect(routinesStartedBy([invoices], "Payment is Past  Due")).toEqual([]);
-    expect(routinesStartedBy([invoices], "Payment is Past Due")).toEqual([invoices]);
+    expect(routinesStartedBy([invoices], "email", mail("Payment is Past  Due"))).toEqual([]);
+    expect(routinesStartedBy([invoices], "email", mail("Payment is Past Due"))).toEqual([invoices]);
+  });
+
+  it("narrows only the trigger the words were given for", () => {
+    expect(routinesStartedBy([invoices], "webhook", mail("Lunch on Friday?"))).toEqual([invoices]);
   });
 
   it("applies the cap to the routines the event starts, not to the ones it skips", () => {
-    const skipped = Array.from({ length: 5 }, () => ({ name: "Alerts", eventContains: ["alert"] }));
-    expect(routinesStartedBy([...skipped, invoices, every], "invoice attached", 1)).toEqual([
-      invoices,
-    ]);
+    const skipped = Array.from({ length: 5 }, () => ({
+      name: "Alerts",
+      eventFilters: { email: { contains: ["alert"] } },
+    }));
+    expect(
+      routinesStartedBy([...skipped, invoices, every], "email", mail("invoice attached"), 1),
+    ).toEqual([invoices]);
   });
 });

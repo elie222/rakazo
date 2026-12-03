@@ -58,7 +58,7 @@ function createDeps(
       modelProvider?: string | null;
       modelId?: string | null;
       thinkingLevel?: string | null;
-      eventContains?: string[];
+      eventFilters?: unknown;
     }>;
   } = {},
 ): WebhookDeps & {
@@ -94,7 +94,7 @@ function createDeps(
   }));
   const enqueue = vi.fn(async () => undefined);
   const findRoutines = vi.fn(async () =>
-    (overrides.routines ?? []).map((routine) => ({ eventContains: [], ...routine })),
+    (overrides.routines ?? []).map((routine) => ({ eventFilters: {}, ...routine })),
   );
 
   return {
@@ -539,9 +539,13 @@ describe("inbound webhook HTTP route", () => {
       id: `alerts-${index}`,
       name: "Alerts",
       prompt: "Page someone.",
-      eventContains: ["outage"],
+      eventFilters: { webhook: { contains: ["outage"] } },
     }));
-    const invoices = { ...WEBHOOK_ROUTINE, name: "Invoices", eventContains: ["Invoice"] };
+    const invoices = {
+      ...WEBHOOK_ROUTINE,
+      name: "Invoices",
+      eventFilters: { webhook: { contains: ["Invoice"] } },
+    };
     const deps = createDeps({ routines: [...skipped, invoices] });
     const post = (body: unknown) =>
       mount(deps).request("/api/v1/bots/bot-1/webhook", {
@@ -567,8 +571,9 @@ describe("inbound webhook HTTP route", () => {
     ["a form", "application/x-www-form-urlencoded", "Body=hello+world%21", "hello world!"],
     ["spaced JSON", "application/json", '{\n  "action": "opened"\n}', '"action":"opened"'],
   ])("finds a routine's words in a delivery sent with %s", async (_label, type, body, phrase) => {
-    const post = async (eventContains: string[]) => {
-      const deps = createDeps({ routines: [{ ...WEBHOOK_ROUTINE, eventContains }] });
+    const post = async (contains: string[]) => {
+      const eventFilters = { webhook: { contains } };
+      const deps = createDeps({ routines: [{ ...WEBHOOK_ROUTINE, eventFilters }] });
       await mount(deps).request("/api/v1/bots/bot-1/webhook", {
         method: "POST",
         headers: { authorization: `Bearer ${SECRET}`, "content-type": type },
@@ -922,7 +927,7 @@ describe("GitHub event HTTP route", () => {
           id: "routine-1",
           name: "Review PRs",
           prompt: "Inspect the change",
-          eventContains: ["pull_request", "refs/heads/release"],
+          eventFilters: { git: { contains: ["pull_request", "refs/heads/release"] } },
         },
       ],
     });
@@ -951,7 +956,7 @@ describe("GitHub event HTTP route", () => {
           id: "routine-1",
           name: "Review",
           prompt: "Inspect",
-          eventContains: ["café", '"number":7'],
+          eventFilters: { git: { contains: ["café", '"number":7'] } },
         },
       ],
     });

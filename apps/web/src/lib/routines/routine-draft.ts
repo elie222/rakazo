@@ -1,12 +1,20 @@
 import { t } from "@lingui/core/macro";
-import type { Routine, RoutineWatch, RoutineWatchInput } from "@rakazo/contracts";
+import type {
+  Routine,
+  RoutineEventFilters,
+  RoutineEventTrigger,
+  RoutineWatch,
+  RoutineWatchInput,
+} from "@rakazo/contracts";
 import {
   McpRoutineEventSchema,
   ROUTINE_EVENT_CONTAINS_MAX,
   ROUTINE_EVENT_PHRASE_MAX_LENGTH,
+  ROUTINE_EVENT_TRIGGERS,
   ROUTINE_WATCH_DEFAULT_MINUTES,
   RoutineEventContainsSchema,
   RoutineWatchSchema,
+  routineEventTriggers,
 } from "@rakazo/contracts";
 import type { RoutineDraft } from "@rakazo/core";
 import {
@@ -42,10 +50,10 @@ export type RoutineDraftState = RoutineDraft & {
   webhookEnabled: boolean;
   githubEnabled: boolean;
   messageProvider: string | null;
-  /** Comma-separated words or phrases; see Routine.eventContains. */
-  eventContains: string;
-  /** The words the draft was opened with, kept whole while the field is untouched. */
-  savedEventContains: string[];
+  /** Each trigger's comma-separated words or phrases; see Routine.eventFilters. */
+  eventContains: Partial<Record<RoutineEventTrigger, string>>;
+  /** The conditions the draft was opened with, kept whole while a field is untouched. */
+  savedEventFilters: RoutineEventFilters;
   runAtLocal: string;
   /** Empty runs this routine on the bot's model. */
   modelKey: string;
@@ -62,30 +70,56 @@ export function routineDraftEventTriggered(draft: RoutineDraftState): boolean {
   return routineEventTriggered(draft);
 }
 
+/** A trigger's words as its field shows them. */
+export function eventContainsText(filters: RoutineEventFilters, trigger: RoutineEventTrigger) {
+  return filters[trigger]?.contains?.join(", ") ?? "";
+}
+
 /**
- * The words as the api takes them, or the reason they cannot be saved. Untouched, they are the saved
- * ones, which a phrase set in chat with a comma in it would not survive splitting into.
+ * Each trigger's condition as the api takes it, or the reason one cannot be saved, and whether any
+ * was edited. Untouched words are the saved ones, which a phrase set in chat with a comma in it
+ * would not survive splitting into. Only triggers the draft still has keep theirs.
  */
-export function eventContainsFromDraft(
-  draft: Pick<RoutineDraftState, "eventContains" | "savedEventContains">,
-): { phrases: string[] } | { error: string } {
-  if (draft.eventContains === draft.savedEventContains.join(", ")) {
-    return { phrases: draft.savedEventContains };
-  }
-  const text = draft.eventContains;
-  const phrases = [
-    ...new Set(
-      text
-        .split(",")
-        .map((phrase) => phrase.trim())
-        .filter(Boolean),
-    ),
-  ];
-  return RoutineEventContainsSchema.safeParse(phrases).success
-    ? { phrases }
-    : {
+export function eventFiltersFromDraft(
+  draft: Pick<
+    RoutineDraftState,
+    | "eventContains"
+    | "savedEventFilters"
+    | "webhookEnabled"
+    | "githubEnabled"
+    | "messageProvider"
+    | "emailSenders"
+  >,
+): { filters: RoutineEventFilters; edited: boolean } | { error: string } {
+  const has = routineEventTriggers(draft);
+  const filters: RoutineEventFilters = {};
+  let edited = false;
+  for (const trigger of ROUTINE_EVENT_TRIGGERS) {
+    if (!has[trigger]) continue;
+    const saved = draft.savedEventFilters[trigger];
+    const text =
+      draft.eventContains[trigger] ?? eventContainsText(draft.savedEventFilters, trigger);
+    if (text === eventContainsText(draft.savedEventFilters, trigger)) {
+      if (saved) filters[trigger] = saved;
+      continue;
+    }
+    edited = true;
+    const phrases = [
+      ...new Set(
+        text
+          .split(",")
+          .map((phrase) => phrase.trim())
+          .filter(Boolean),
+      ),
+    ];
+    if (!RoutineEventContainsSchema.safeParse(phrases).success) {
+      return {
         error: t`Use up to ${ROUTINE_EVENT_CONTAINS_MAX} words or phrases of at most ${ROUTINE_EVENT_PHRASE_MAX_LENGTH} characters each.`,
       };
+    }
+    if (phrases.length > 0) filters[trigger] = { ...saved, contains: phrases };
+  }
+  return { filters, edited };
 }
 
 /** The change trigger as the editor holds it: free text until saved. */
@@ -203,8 +237,8 @@ export function emptyRoutineDraftState(): RoutineDraftState {
     webhookEnabled: false,
     githubEnabled: false,
     messageProvider: null,
-    eventContains: "",
-    savedEventContains: [],
+    eventContains: {},
+    savedEventFilters: {},
     runAtLocal: "",
     modelKey: "",
     thinkingLevel: "",
@@ -220,8 +254,8 @@ export function draftStateFromRoutine(routine: Routine): RoutineDraftState {
     webhookEnabled: routine.webhookEnabled,
     githubEnabled: routine.githubEnabled,
     messageProvider: routine.messageProvider,
-    eventContains: routine.eventContains.join(", "),
-    savedEventContains: routine.eventContains,
+    eventContains: {},
+    savedEventFilters: routine.eventFilters,
     runAtLocal: routineNeedsOneShotArm(routine, routine.crons) ? defaultArmRunAtLocal() : "",
     modelKey:
       routine.modelProvider && routine.modelId

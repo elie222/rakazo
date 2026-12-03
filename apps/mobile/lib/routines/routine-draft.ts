@@ -1,4 +1,5 @@
-import type { Routine, RpcInput } from "@rakazo/contracts";
+import type { Routine, RoutineEventFilters, RpcInput } from "@rakazo/contracts";
+import { ROUTINE_EVENT_TRIGGERS, routineEventTriggers } from "@rakazo/contracts";
 import type { RoutineDraft } from "@rakazo/core";
 import {
   cronFromPreset,
@@ -69,6 +70,20 @@ export function routineDraftEventTriggered(
     ...draftWebTriggers(source, draft),
     emailSenders: draft.emailSenders,
   });
+}
+
+/** The conditions of the triggers a routine has; a trigger it lacks takes none. */
+function eventFiltersOf(
+  filters: RoutineEventFilters,
+  triggers: Parameters<typeof routineEventTriggers>[0],
+): RoutineEventFilters {
+  const has = routineEventTriggers(triggers);
+  return Object.fromEntries(
+    ROUTINE_EVENT_TRIGGERS.filter((trigger) => has[trigger] && filters[trigger]).map((trigger) => [
+      trigger,
+      filters[trigger],
+    ]),
+  );
 }
 
 /** A one-shot is set up from chat with its run time; its schedule can't change here. */
@@ -192,9 +207,10 @@ export function routineSaveRequest(
               watch: kept.watch,
               inChat: kept.inChat,
               // A copy starts on the same events as its original, so it keeps what narrows them.
-              ...(kept.eventContains.length > 0 && routineDraftEventTriggered(draft, copyOf)
-                ? { eventContains: kept.eventContains }
-                : {}),
+              eventFilters: eventFiltersOf(kept.eventFilters, {
+                ...kept,
+                emailSenders: draft.emailSenders,
+              }),
             }
           : draft.webhookEnabled
             ? { webhookEnabled: true }

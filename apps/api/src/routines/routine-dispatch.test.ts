@@ -21,7 +21,7 @@ describe("routine dispatch DTO", () => {
       githubEnabled: false,
       messageProvider: null,
       emailSenders: null,
-      eventContains: [],
+      eventFilters: {},
       modelProvider: null,
       modelId: null,
       thinkingLevel: null,

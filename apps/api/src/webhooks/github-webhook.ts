@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
-import { INBOUND_ROUTINE_MAX, routinesStartedBy } from "@rakazo/core";
+import { storedRoutinesStartedBy } from "@rakazo/adapters";
+import { INBOUND_ROUTINE_MAX } from "@rakazo/core";
 import { spacePaused } from "@rakazo/db";
 import type { Hono } from "hono";
 import { readBoundedBytes } from "../http/http-body.js";
@@ -211,7 +212,7 @@ export function mountGithubWebhookRoute(
         modelProvider: true,
         modelId: true,
         thinkingLevel: true,
-        eventContains: true,
+        eventFilters: true,
       },
       orderBy: { updatedAt: "desc" },
     });
@@ -231,9 +232,10 @@ export function mountGithubWebhookRoute(
     const githubEvent = githubEventName(c.req.header("x-github-event"));
     // Narrowed before the cap, so routines this event does not start never crowd out one it does.
     // A form's payload field is already decoded into `body`, so it is read as JSON here.
-    const githubRoutines = routinesStartedBy(
+    const githubRoutines = storedRoutinesStartedBy(
       candidates,
-      `${githubEvent}\n${webhookMatchText(body, undefined, payload)}`,
+      "git",
+      { text: `${githubEvent}\n${webhookMatchText(body, undefined, payload)}` },
       INBOUND_ROUTINE_MAX,
     );
     if (githubRoutines.length === 0) {

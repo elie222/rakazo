@@ -1,5 +1,6 @@
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
-import { INBOUND_ROUTINE_MAX, routinesStartedBy } from "@rakazo/core";
+import { storedRoutinesStartedBy } from "@rakazo/adapters";
+import { INBOUND_ROUTINE_MAX } from "@rakazo/core";
 import { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
 import { spacePaused } from "@rakazo/db";
 import type { Hono } from "hono";
@@ -99,7 +100,7 @@ export function mountWebhookHttpRoutes(app: Hono, deps: WebhookDeps) {
         modelProvider: true,
         modelId: true,
         thinkingLevel: true,
-        eventContains: true,
+        eventFilters: true,
       },
       orderBy: { updatedAt: "desc" },
     });
@@ -110,9 +111,10 @@ export function mountWebhookHttpRoutes(app: Hono, deps: WebhookDeps) {
     const contentType = c.req.header("content-type");
     const payload = parseWebhookPayload(raw, contentType);
     // Narrowed before the cap, so routines this delivery does not start never crowd out one it does.
-    const webhookRoutines = routinesStartedBy(
+    const webhookRoutines = storedRoutinesStartedBy(
       candidates,
-      webhookMatchText(raw, contentType, payload),
+      "webhook",
+      { text: webhookMatchText(raw, contentType, payload) },
       INBOUND_ROUTINE_MAX,
     );
     if (webhookRoutines.length === 0) {

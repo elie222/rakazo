@@ -75,7 +75,7 @@ describe("routine rows from the schedule tools", () => {
       userId: "u",
       threadId: "thread",
       watch: null,
-      eventContains: [],
+      eventFilters: {},
     };
     const deps = {
       prisma: {

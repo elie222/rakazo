@@ -106,7 +106,7 @@ function setup(
       findMany: vi.fn(async ({ where }: { where: { emailSenders: { in: string[] } } }) =>
         routines
           .filter((routine) => where.emailSenders.in.includes(String(routine.emailSenders)))
-          .map((routine) => ({ eventContains: [], ...routine })),
+          .map((routine) => ({ eventFilters: {}, ...routine })),
       ),
     },
     user: {
@@ -599,7 +599,9 @@ describe("inbound email route", () => {
 
   it("starts a routine on mail that has one of its words", async () => {
     const { post, sendUserMessage } = setup({
-      routines: [{ ...OWNER_ROUTINE, eventContains: ["receipt", "INVOICE"] }],
+      routines: [
+        { ...OWNER_ROUTINE, eventFilters: { email: { contains: ["receipt", "INVOICE"] } } },
+      ],
     });
     await post();
     const started = sendUserMessage.mock.calls[0]?.[0] as unknown as { prompt: string };
@@ -609,7 +611,7 @@ describe("inbound email route", () => {
   it("only saves the owner's mail when their routine waits for words it lacks", async () => {
     // A mailbox rule may forward everything from the owner's address, so mail without the words
     // must not start the bot as the owner's own message either.
-    const receipts = { ...OWNER_ROUTINE, eventContains: ["receipt"] };
+    const receipts = { ...OWNER_ROUTINE, eventFilters: { email: { contains: ["receipt"] } } };
     const signed = setup({ routines: [receipts], message: email({ subject: "Lunch on Friday?" }) });
     expect(await (await signed.post()).json()).toMatchObject({ ok: true, saved: true });
     expect(signed.saveEmail).toHaveBeenCalledTimes(1);
@@ -627,7 +629,7 @@ describe("inbound email route", () => {
 
   it("says mail lacked a routine's words, not that its sender may not start one", async () => {
     const { post } = setup({
-      routines: [{ ...DOMAIN_ROUTINE, eventContains: ["receipt"] }],
+      routines: [{ ...DOMAIN_ROUTINE, eventFilters: { email: { contains: ["receipt"] } } }],
       message: email({ from: { address: "colleague@example.test", name: "" } }),
     });
     expect(await (await post()).json()).toEqual({

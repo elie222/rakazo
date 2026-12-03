@@ -45,13 +45,60 @@ export type RoutineEmailSenders = z.infer<typeof RoutineEmailSendersSchema>;
 
 export const ROUTINE_EVENT_CONTAINS_MAX = 10;
 export const ROUTINE_EVENT_PHRASE_MAX_LENGTH = 200;
-export const ROUTINE_EVENT_CONTAINS_NEEDS_EVENT =
-  "Add a webhook, GitHub, message, or email trigger before limiting which events start it";
 
-/** Words or phrases an event must contain, any one of them, to start the routine. Empty: every event. */
+/** The triggers whose events a routine can narrow, each on its own. */
+export const ROUTINE_EVENT_TRIGGERS = ["webhook", "git", "email", "chat"] as const;
+export type RoutineEventTrigger = (typeof ROUTINE_EVENT_TRIGGERS)[number];
+
+/** Words or phrases an event must contain, any one of them, to start the routine. */
 export const RoutineEventContainsSchema = z
   .array(z.string().trim().min(1).max(ROUTINE_EVENT_PHRASE_MAX_LENGTH))
   .max(ROUTINE_EVENT_CONTAINS_MAX);
+
+/** What one trigger's events must have to start the routine; every part given must pass. */
+export const RoutineEventFilterSchema = z
+  .object({ contains: RoutineEventContainsSchema.min(1).optional() })
+  .refine((filter) => Object.values(filter).some(Boolean), "Give a condition");
+export type RoutineEventFilter = z.infer<typeof RoutineEventFilterSchema>;
+
+/** Conditions by trigger. A trigger without one starts on every event it receives. */
+export const RoutineEventFiltersSchema = z.partialRecord(
+  z.enum(ROUTINE_EVENT_TRIGGERS),
+  RoutineEventFilterSchema,
+);
+export type RoutineEventFilters = z.infer<typeof RoutineEventFiltersSchema>;
+
+export const ROUTINE_EVENT_FILTER_NEEDS_TRIGGER =
+  "Add this trigger before limiting which of its events start the routine";
+
+/** Whether a routine has each trigger a condition can narrow. */
+export function routineEventTriggers(triggers: {
+  webhookEnabled: boolean;
+  githubEnabled: boolean;
+  messageProvider: string | null;
+  emailSenders: string | null;
+}): Record<RoutineEventTrigger, boolean> {
+  return {
+    webhook: triggers.webhookEnabled,
+    git: triggers.githubEnabled,
+    email: Boolean(triggers.emailSenders),
+    chat: Boolean(triggers.messageProvider),
+  };
+}
+
+/** The first condition a routine with these triggers cannot carry, and why. */
+export function routineEventFiltersIssue(
+  filters: RoutineEventFilters,
+  triggers: Parameters<typeof routineEventTriggers>[0],
+): { trigger: RoutineEventTrigger; message: string } | undefined {
+  const has = routineEventTriggers(triggers);
+  for (const trigger of ROUTINE_EVENT_TRIGGERS) {
+    if (filters[trigger] && !has[trigger]) {
+      return { trigger, message: ROUTINE_EVENT_FILTER_NEEDS_TRIGGER };
+    }
+  }
+  return undefined;
+}
 
 export const RoutineSchema = z.object({
   id: Id,
@@ -74,8 +121,8 @@ export const RoutineSchema = z.object({
     .nullable(),
   /** Null unless mail to the bot's address starts this routine. Absent on older servers. */
   emailSenders: RoutineEmailSendersSchema.nullable().default(null),
-  /** An event starts this routine only when it contains one of these. Absent on older servers. */
-  eventContains: z.array(z.string()).default([]),
+  /** Which events of each trigger start this routine. Absent on older servers. */
+  eventFilters: RoutineEventFiltersSchema.default({}),
   /** Null runs this routine on its bot's model. */
   modelProvider: z.string().nullable(),
   modelId: z.string().nullable(),
@@ -134,7 +181,7 @@ export const CreateRoutineInput = z
       .nullable()
       .default(null),
     emailSenders: RoutineEmailSendersSchema.nullable().default(null),
-    eventContains: RoutineEventContainsSchema.default([]),
+    eventFilters: RoutineEventFiltersSchema.default({}),
     modelProvider: z.string().trim().min(1).max(80).nullable().default(null),
     modelId: z.string().trim().min(1).max(200).nullable().default(null),
     thinkingLevel: ThinkingLevelSchema.nullable().default(null),
@@ -164,17 +211,12 @@ export const CreateRoutineInput = z
         path: ["watch"],
       });
     }
-    if (
-      value.eventContains.length > 0 &&
-      !value.webhookEnabled &&
-      !value.githubEnabled &&
-      !value.messageProvider &&
-      !value.emailSenders
-    ) {
+    const filterIssue = routineEventFiltersIssue(value.eventFilters, value);
+    if (filterIssue) {
       ctx.addIssue({
         code: "custom",
-        message: ROUTINE_EVENT_CONTAINS_NEEDS_EVENT,
-        path: ["eventContains"],
+        message: filterIssue.message,
+        path: ["eventFilters", filterIssue.trigger],
       });
     }
   });

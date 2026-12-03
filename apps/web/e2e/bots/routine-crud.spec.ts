@@ -306,24 +306,22 @@ test("an email trigger claims the bot's address and saves who can start it", asy
     page.getByRole("combobox", { name: "Who can start it" }),
     "Anyone at @rakazo.test",
   );
-  await page
-    .getByRole("textbox", { name: "Only when the event contains" })
-    .fill("invoice, past due");
+  await page.getByRole("textbox", { name: "Only when it contains" }).fill("invoice, past due");
   await captureScreenshot(page, testInfo, "routine-email-trigger");
 
   expect(await saveAndReturn(page, "routines/create")).toMatchObject({
     emailSenders: "domain",
-    eventContains: ["invoice", "past due"],
+    eventFilters: { email: { contains: ["invoice", "past due"] } },
   });
   await expect(page.getByRole("button", { name: /Inbox triage/ })).toContainText(
-    'Email, only when it contains "invoice" or "past due"',
+    'Email with "invoice" or "past due"',
   );
   const [saved] = await rpc<Routine[]>(page, "routines/list", { botId });
   expect(saved).toMatchObject({
     name: "Inbox triage",
     crons: [],
     emailSenders: "domain",
-    eventContains: ["invoice", "past due"],
+    eventFilters: { email: { contains: ["invoice", "past due"] } },
   });
   expect(await rpc(page, "bots/emailAddress", { botId })).toEqual({
     domain: "bots.rakazo.test",

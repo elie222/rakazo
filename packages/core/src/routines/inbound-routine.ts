@@ -1,3 +1,9 @@
+import type {
+  RoutineEventFilter,
+  RoutineEventFilters,
+  RoutineEventTrigger,
+} from "@rakazo/contracts";
+
 export type InboundRoutine = { name: string; prompt: string };
 
 /** How an inbound delivery (webhook, GitHub, messaging) quotes a routine it runs. */
@@ -31,28 +37,31 @@ export function inboundRoutinePrompts(taskPrompt: string, routines: InboundRouti
 /** How many routines one inbound delivery starts, newest first. */
 export const INBOUND_ROUTINE_MAX = 5;
 
+/** An event as a trigger's condition reads it. */
+export type RoutineEvent = { text: string };
+
+/** Whether an event passes one trigger's condition; no condition passes every event. */
+export function eventPassesFilter(filter: RoutineEventFilter | undefined, event: RoutineEvent) {
+  if (!filter?.contains) return true;
+  const text = event.text.toLowerCase();
+  return filter.contains.some((phrase) => text.includes(phrase.toLowerCase()));
+}
+
 /**
- * The routines an event starts: those with no `eventContains`, and those whose list has a word or
- * phrase the event's text contains, whatever its capitals. Narrowed before `max` is applied, so
- * routines the event does not start never crowd out one it does.
+ * The routines an event of `trigger` starts: those whose condition for that trigger it passes,
+ * whatever its capitals. Narrowed before `max` is applied, so routines the event does not start
+ * never crowd out one it does.
  */
-export function routinesStartedBy<T extends { eventContains: readonly string[] }>(
+export function routinesStartedBy<T extends { eventFilters: RoutineEventFilters }>(
   routines: readonly T[],
-  eventText: string,
+  trigger: RoutineEventTrigger,
+  event: RoutineEvent,
   max = Number.POSITIVE_INFINITY,
 ): T[] {
-  let text: string | undefined;
   const started: T[] = [];
   for (const routine of routines) {
     if (started.length >= max) break;
-    if (routine.eventContains.length > 0) {
-      text ??= eventText.toLowerCase();
-      const haystack = text;
-      if (!routine.eventContains.some((phrase) => haystack.includes(phrase.toLowerCase()))) {
-        continue;
-      }
-    }
-    started.push(routine);
+    if (eventPassesFilter(routine.eventFilters[trigger], event)) started.push(routine);
   }
   return started;
 }

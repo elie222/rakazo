@@ -3,7 +3,7 @@ import { PageIconColorSchema, PageSourceSchema, PageTitleSchema } from "../artif
 import { BotSchema } from "../bots/bot.js";
 import { BotAvatarSetSchema } from "../bots/bot-avatar.js";
 import { Id, IsoDate, ReplyModeSchema } from "../ids.js";
-import { RoutineEventContainsSchema, RoutineSchema } from "../routines/routine.js";
+import { RoutineEventFiltersSchema, RoutineSchema } from "../routines/routine.js";
 import { ReplyQuotesSchema, ThreadMessageSchema } from "../threads/thread-message.js";
 
 /**
@@ -200,7 +200,7 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     inChat: z.boolean().default(false),
     messageProvider: z.string().nullable(),
     /** Absent in exports from older servers. */
-    eventContains: RoutineEventContainsSchema.default([]),
+    eventFilters: RoutineEventFiltersSchema.default({}),
     modelProvider: z.string().nullable(),
     modelId: z.string().nullable(),
     thinkingLevel: z.string().nullable(),

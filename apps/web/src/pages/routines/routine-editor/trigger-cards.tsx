@@ -9,6 +9,8 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  Field,
+  FieldLabel,
   Input,
   OptionSelect,
   Switch,
@@ -273,9 +275,12 @@ export function WatchTriggerCard({
 export function MessageTriggerCard({
   provider,
   onRemove,
+  children,
 }: {
   provider: string;
   onRemove: () => void;
+  /** What narrows its events. */
+  children?: ReactNode;
 }) {
   const { t } = useLingui();
   const label =
@@ -302,6 +307,7 @@ export function MessageTriggerCard({
       <p className="mt-2.5 text-body text-muted-foreground/70">
         <Trans>Runs when this bot receives a verified message from this provider.</Trans>
       </p>
+      {children}
     </div>
   );
 }
@@ -313,6 +319,7 @@ export function EmailTriggerCard({
   senders,
   onChange,
   onRemove,
+  children,
 }: {
   bot: { id: string; name: string };
   /** Null while loading, or when this server no longer receives email. */
@@ -321,6 +328,8 @@ export function EmailTriggerCard({
   senders: RoutineEmailSenders;
   onChange: (senders: RoutineEmailSenders) => void;
   onRemove: () => void;
+  /** What narrows its events. */
+  children?: ReactNode;
 }) {
   const { t } = useLingui();
   const ownerEmail = authClient.useSession().data?.user.email ?? "";
@@ -359,6 +368,7 @@ export function EmailTriggerCard({
           ) : null}
         </div>
       ) : null}
+      {children}
     </div>
   );
 }
@@ -373,6 +383,7 @@ export function InboundTriggerCard({
   onRotate,
   onReveal,
   onHide,
+  children,
 }: {
   kind: "webhook" | "github";
   saved: boolean;
@@ -383,6 +394,8 @@ export function InboundTriggerCard({
   onRotate: () => void;
   onReveal: () => void;
   onHide: () => void;
+  /** What narrows its events. */
+  children?: ReactNode;
 }) {
   const { t } = useLingui();
   return (
@@ -442,6 +455,7 @@ export function InboundTriggerCard({
           <Trans>Available after saving</Trans>
         </p>
       )}
+      {children}
     </div>
   );
 }
@@ -520,5 +534,31 @@ function CopyRow({
         </Button>
       ) : null}
     </div>
+  );
+}
+
+/** The words one trigger's events must contain, any one of them, to start the routine. */
+export function EventContainsField({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const { t } = useLingui();
+  return (
+    <Field className="mt-2.5">
+      <FieldLabel htmlFor={id} className="font-normal">
+        <Trans>Only when it contains</Trans>
+      </FieldLabel>
+      <Input
+        id={id}
+        value={value}
+        placeholder={t`invoice, past due`}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </Field>
   );
 }

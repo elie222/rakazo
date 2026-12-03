@@ -43,7 +43,7 @@ const routine = {
   githubEnabled: false,
   messageProvider: null,
   emailSenders: null,
-  eventContains: [],
+  eventFilters: {},
   modelProvider: null,
   modelId: null,
   thinkingLevel: null,
@@ -273,10 +273,18 @@ it("lets the owner clear arguments saved for an MCP event that stopped accepting
   });
 });
 
-it("keeps the words typed for events when the last event trigger is removed", async () => {
-  await render({ ...routine, messageProvider: "slack", eventContains: ["invoice"] } as Routine);
-  await act(async () => button("Remove message trigger").click());
-  expect(latestDraft.messageProvider).toBeNull();
-  // Hidden with the trigger, and back when one is added again.
-  expect(latestDraft.eventContains).toBe("invoice");
+it("shows each trigger's words in its own card", async () => {
+  await render({
+    ...routine,
+    messageProvider: "slack",
+    webhookEnabled: true,
+    eventFilters: { chat: { contains: ["invoice"] } },
+  } as Routine);
+  const fields = [...document.querySelectorAll<HTMLInputElement>("input[placeholder]")].filter(
+    (input) => input.id.endsWith("-contains"),
+  );
+  expect(fields.map((input) => [input.id.split("-").at(-2), input.value])).toEqual([
+    ["webhook", ""],
+    ["chat", "invoice"],
+  ]);
 });

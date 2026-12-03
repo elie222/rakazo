@@ -10,7 +10,7 @@ import {
   draftStateFromRoutine,
   emptyRoutineDraftState,
   emptyWatchDraft,
-  eventContainsFromDraft,
+  eventFiltersFromDraft,
   routineDefaults,
   watchFromDraft,
 } from "./routine-draft";
@@ -101,7 +101,7 @@ it("reads whether a routine runs in the chat", () => {
     githubEnabled: false,
     messageProvider: null,
     emailSenders: null,
-    eventContains: [],
+    eventFilters: {},
     modelProvider: null,
     modelId: null,
     thinkingLevel: null,
@@ -121,13 +121,21 @@ it("gives a blank routine core's name and instruction, which native clients save
   expect(routineDefaults()).toEqual({ name: ROUTINE_DEFAULT_NAME, prompt: ROUTINE_DEFAULT_PROMPT });
 });
 
-it("reads the words an event must contain as a comma list", () => {
-  const read = (eventContains: string) =>
-    eventContainsFromDraft({ eventContains, savedEventContains: [] });
+it("reads each trigger's words as a comma list, keeping only the triggers it still has", () => {
+  const read = (webhook: string) =>
+    eventFiltersFromDraft({
+      eventContains: { webhook, chat: "invoice" },
+      savedEventFilters: {},
+      webhookEnabled: true,
+      githubEnabled: false,
+      messageProvider: null,
+      emailSenders: null,
+    });
   expect(read(" invoice, past due ,, invoice")).toEqual({
-    phrases: ["invoice", "past due"],
+    filters: { webhook: { contains: ["invoice", "past due"] } },
+    edited: true,
   });
-  expect(read("")).toEqual({ phrases: [] });
+  expect(read("")).toEqual({ filters: {}, edited: false });
   expect(read("x".repeat(201))).toHaveProperty("error");
   expect(read(Array.from({ length: 11 }, (_, index) => `word ${index}`).join(","))).toHaveProperty(
     "error",

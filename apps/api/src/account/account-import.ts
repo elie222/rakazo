@@ -796,8 +796,11 @@ class AccountImporter implements ArchiveSink {
             // What a watch read is not the owner's words, so it never runs as a turn in the chat.
             inChat: record.inChat && !record.watch,
             messageProvider: record.messageProvider,
-            // The chat trigger is the only event an import carries, so the condition goes with it.
-            eventContains: record.messageProvider ? record.eventContains : [],
+            // The chat trigger is the only event an import carries, so only its condition comes.
+            eventFilters:
+              record.messageProvider && record.eventFilters.chat
+                ? { chat: record.eventFilters.chat }
+                : {},
             ...carriedRoutineModelPin(record),
             watch: jsonValue(record.watch),
             endsAt: record.endsAt ? new Date(record.endsAt) : null,

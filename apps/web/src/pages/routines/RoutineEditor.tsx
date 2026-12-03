@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { Routine } from "@rakazo/contracts";
+import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
 import { ROUTINE_NAME_MAX_LENGTH } from "@rakazo/contracts";
 import { cronFromPreset, isOneShotRoutineCrons, routineCanEnd, wallClock } from "@rakazo/core";
 import {
@@ -22,6 +22,7 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { useSpaceQueries } from "../../lib/query/query";
 import type { RoutineDraftState } from "../../lib/routines/routine-draft";
 import {
+  eventContainsText,
   routineDraftDirty,
   routineDraftEventTriggered,
   routineNeedsOneShotArm,
@@ -33,6 +34,7 @@ import { AddTriggerMenu } from "./routine-editor/add-trigger-menu";
 import { RoutineModelSettings } from "./routine-editor/model-settings";
 import {
   EmailTriggerCard,
+  EventContainsField,
   InboundTriggerCard,
   MessageTriggerCard,
   WatchTriggerCard,
@@ -123,6 +125,15 @@ export function RoutineEditor({
     Boolean(draft.messageProvider) ||
     Boolean(draft.emailSenders) ||
     Boolean(draft.watch);
+  const condition = (trigger: RoutineEventTrigger) => (
+    <EventContainsField
+      id={`${fieldId}-${trigger}-contains`}
+      value={draft.eventContains[trigger] ?? eventContainsText(draft.savedEventFilters, trigger)}
+      onChange={(text) =>
+        onChange({ ...draft, eventContains: { ...draft.eventContains, [trigger]: text } })
+      }
+    />
+  );
   const canTest = Boolean(editing) && !saving && !running;
   // Only the owner changes another member's routine; anyone may still turn it on or off.
   const readOnly = editing?.editable === false;
@@ -262,7 +273,9 @@ export function RoutineEditor({
                 onRotate={() => void onRotateWebhook()}
                 onReveal={revealWebhook}
                 onHide={onHideWebhook}
-              />
+              >
+                {condition("webhook")}
+              </InboundTriggerCard>
             ) : null}
 
             {draft.githubEnabled ? (
@@ -276,7 +289,9 @@ export function RoutineEditor({
                 onRotate={() => void onRotateWebhook()}
                 onReveal={revealWebhook}
                 onHide={onHideWebhook}
-              />
+              >
+                {condition("git")}
+              </InboundTriggerCard>
             ) : null}
 
             {draft.watch ? (
@@ -295,7 +310,9 @@ export function RoutineEditor({
               <MessageTriggerCard
                 provider={draft.messageProvider}
                 onRemove={() => onChange({ ...draft, messageProvider: null })}
-              />
+              >
+                {condition("chat")}
+              </MessageTriggerCard>
             ) : null}
 
             {/* Shown without email too, so a server that stopped receiving mail still lets it go. */}
@@ -308,21 +325,9 @@ export function RoutineEditor({
                 senders={draft.emailSenders}
                 onChange={(emailSenders) => onChange({ ...draft, emailSenders })}
                 onRemove={() => onChange({ ...draft, emailSenders: null })}
-              />
-            ) : null}
-
-            {routineDraftEventTriggered(draft) ? (
-              <Field>
-                <FieldLabel htmlFor={`${fieldId}-contains`} className="font-normal">
-                  <Trans>Only when the event contains</Trans>
-                </FieldLabel>
-                <Input
-                  id={`${fieldId}-contains`}
-                  value={draft.eventContains}
-                  placeholder={t`invoice, past due`}
-                  onChange={(e) => onChange({ ...draft, eventContains: e.target.value })}
-                />
-              </Field>
+              >
+                {condition("email")}
+              </EmailTriggerCard>
             ) : null}
 
             {repeats ? (

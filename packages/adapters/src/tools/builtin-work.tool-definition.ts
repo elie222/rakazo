@@ -83,15 +83,17 @@ const scheduleTimingSpecs = {
   },
 };
 
-/** Events that start the routine besides its timing, or instead of it. */
+/**
+ * Events that start the routine besides its timing, or instead of it. Each is a bare value or an
+ * object adding what narrows it, which the description states once instead of a schema per form.
+ */
 const routineEventsSpec = {
   type: "object",
   properties: {
-    webhook: { type: "boolean" },
-    git: { type: "boolean" },
-    chat: { type: "string" },
-    email: { type: "string", enum: ["owner", "domain"] },
-    contains: { type: "array", items: { type: "string" } },
+    webhook: {},
+    git: {},
+    chat: {},
+    email: { anyOf: [{ type: "string", enum: ["owner", "domain"] }, { type: "object" }] },
   },
   additionalProperties: false,
 };
@@ -162,7 +164,7 @@ const scheduleCreateInputSchema = {
 };
 
 const SCHEDULE_CREATE_USE =
-  'Use for "remind me in 10 minutes" or "every morning send a joke". Repeats: cron or every/unit (min 1 minute), optionally from startAt and until endAt, when it is deleted; for a limited stretch, one routine with endAt, not one per run. One-shot: runAt, delayMinutes, or delaySeconds. A repeating job carries out the user\'s lasting request each time, not a copy of what was decided today. inChat true only when each run continues work this chat is doing, such as updating a draft or plan written here or fixing something started here; it then waits for work under way here. Otherwise false: it runs on time, seeing this chat\'s latest messages and its own earlier results. on: run on events too, or only (no timing); each run receives the event: webhook, git (a GitHub repo webhook the user adds with the routine URL and key; needs no connected app), chat (your connected chat app, by name), email (to your address from the owner or their domain); contains limits them to events with one of its words or phrases.';
+  'Use for "remind me in 10 minutes" or "every morning send a joke". Repeats: cron or every/unit (min 1 minute), optionally from startAt and until endAt, when it is deleted; for a limited stretch, one routine with endAt, not one per run. One-shot: runAt, delayMinutes, or delaySeconds. A repeating job carries out the user\'s lasting request each time, not a copy of what was decided today. inChat true only when each run continues work this chat is doing, such as updating a draft or plan written here or fixing something started here; it then waits for work under way here. Otherwise false: it runs on time, seeing this chat\'s latest messages and its own earlier results. on: run on events too, or only (no timing); each run receives the event: webhook, git (a GitHub repo webhook the user adds with the routine URL and key; needs no connected app), chat (your connected chat app, by name), email ("owner" or "domain": to your address from the owner or their domain). Webhook and git take true; for only events with one of some words or phrases, give {contains}, {app,contains} or {senders,contains}.';
 
 function scheduleCreateTool(teammates: boolean): ConnectorTool {
   const routing = teammates

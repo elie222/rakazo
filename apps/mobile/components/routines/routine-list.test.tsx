@@ -148,7 +148,7 @@ const routine = (id: string, name: string, partial: Partial<Routine> = {}): Rout
   githubEnabled: false,
   messageProvider: null,
   emailSenders: null,
-  eventContains: [],
+  eventFilters: {},
   modelProvider: null,
   modelId: null,
   thinkingLevel: null,

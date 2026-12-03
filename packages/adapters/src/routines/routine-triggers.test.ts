@@ -7,6 +7,7 @@ import {
   resolveRoutineEvents,
   routineEventsView,
   storeBotWebhookKey,
+  storedRoutinesStartedBy,
   toolEventsFromArg,
 } from "./routine-triggers.js";
 
@@ -21,7 +22,7 @@ vi.mock("../secrets/secret-persistence.js", () => ({
 }));
 
 const bot = { id: "bot-1", userId: "owner-1" };
-const none = { webhook: false, git: false, chat: null, email: null, contains: [] as string[] };
+const none = { webhook: false, git: false, chat: null, email: null, filters: {} };
 
 function triggerPrisma(options: { provider?: string; address?: boolean } = {}) {
   return {
@@ -48,7 +49,7 @@ describe("toolEventsFromArg", () => {
 
   it("refuses unknown fields and senders the editor does not offer", () => {
     expect(toolEventsFromArg({ cron: "0 9 * * *" })).toEqual({
-      error: "on takes webhook, git, chat, email or contains, not cron.",
+      error: "on takes webhook, git, chat or email, not cron.",
     });
     expect(toolEventsFromArg({ email: "anyone" })).toEqual({
       error: 'on.email is "owner" or "domain".',
@@ -71,30 +72,39 @@ describe("canonicalToolEvents", () => {
     expect(canonicalToolEvents({ chat: " Slack " })).toEqual({ ok: true, on: { chat: "Slack" } });
   });
 
-  it("shows the words that limit its events as they are saved", () => {
+  it("shows each trigger's words as they are saved, beside that trigger", () => {
     expect(
-      canonicalToolEvents({ webhook: true, contains: [" invoice ", "", "invoice", "past due"] }),
-    ).toEqual({ ok: true, on: { webhook: true, contains: ["invoice", "past due"] } });
-    expect(canonicalToolEvents({ git: true, contains: "release" })).toEqual({
+      canonicalToolEvents({
+        webhook: { contains: [" invoice ", "", "invoice", "past due"] },
+        chat: { app: " Slack ", contains: "help" },
+        email: "owner",
+      }),
+    ).toEqual({
       ok: true,
-      on: { git: true, contains: ["release"] },
+      on: {
+        webhook: { contains: ["invoice", "past due"] },
+        chat: { app: "Slack", contains: ["help"] },
+        email: "owner",
+      },
     });
-    expect(canonicalToolEvents({ webhook: true, contains: [] })).toEqual({
-      ok: true,
-      on: { webhook: true },
-    });
+    expect(canonicalToolEvents({ git: { contains: [] } })).toEqual({ ok: true, on: { git: true } });
   });
 
-  it("refuses words with no event to limit, and words the routine could not store", () => {
-    const error = expect.stringContaining("on.contains");
-    expect(canonicalToolEvents({ contains: ["invoice"] })).toEqual({ error });
-    expect(canonicalToolEvents({ webhook: true, contains: ["x".repeat(201)] })).toEqual({ error });
-    expect(canonicalToolEvents({ webhook: true, contains: [7] })).toEqual({ error });
+  it("refuses words the routine could not store, and a condition without its trigger", () => {
+    const error = expect.stringContaining("on.webhook.contains");
+    expect(canonicalToolEvents({ webhook: { contains: ["x".repeat(201)] } })).toEqual({ error });
+    expect(canonicalToolEvents({ webhook: { contains: [7] } })).toEqual({ error });
+    expect(canonicalToolEvents({ email: { contains: ["invoice"] } })).toEqual({
+      error: "on.email needs senders beside its condition.",
+    });
+    expect(canonicalToolEvents({ git: { branch: "main" } })).toEqual({
+      error: "on.git takes contains, not branch.",
+    });
   });
 
   it("states the limits the routine stores words under", () => {
     const long = "x".repeat(ROUTINE_EVENT_PHRASE_MAX_LENGTH + 1);
-    expect(canonicalToolEvents({ webhook: true, contains: [long] })).toEqual({
+    expect(canonicalToolEvents({ webhook: { contains: [long] } })).toEqual({
       error: expect.stringContaining(
         `up to ${ROUTINE_EVENT_CONTAINS_MAX} words or phrases, each at most ${ROUTINE_EVENT_PHRASE_MAX_LENGTH} characters`,
       ),
@@ -130,7 +140,7 @@ describe("resolveRoutineEvents", () => {
         githubEnabled: false,
         messageProvider: "slack",
         emailSenders: null,
-        eventContains: [],
+        eventFilters: {},
       },
     });
     expect(
@@ -174,16 +184,26 @@ describe("resolveRoutineEvents", () => {
 });
 
 describe("routineEventsView", () => {
-  it("names the chat app and leaves out events that are off", () => {
+  it("names the chat app, puts each condition beside its trigger and leaves out events that are off", () => {
     expect(
       routineEventsView({
         webhookEnabled: true,
         githubEnabled: false,
         messageProvider: "slack",
         emailSenders: "domain",
-        eventContains: ["invoice"],
+        eventFilters: { chat: { contains: ["invoice"] } },
       }),
-    ).toEqual({ webhook: true, chat: "Slack", email: "domain", contains: ["invoice"] });
+    ).toEqual({ webhook: true, chat: { app: "Slack", contains: ["invoice"] }, email: "domain" });
+  });
+});
+
+describe("storedRoutinesStartedBy", () => {
+  it("starts no routine whose stored condition cannot be read, rather than one with none", () => {
+    const every = { id: "every", eventFilters: {} };
+    const damaged = { id: "damaged", eventFilters: { webhook: { contains: "invoice" } } };
+    expect(storedRoutinesStartedBy([every, damaged], "webhook", { text: "lunch" })).toEqual([
+      every,
+    ]);
   });
 });
 

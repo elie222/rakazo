@@ -32,7 +32,7 @@ function routine(index: number): Routine {
     githubEnabled: false,
     messageProvider: null,
     emailSenders: null,
-    eventContains: [],
+    eventFilters: {},
     modelProvider: null,
     modelId: null,
     thinkingLevel: null,
@@ -150,13 +150,14 @@ it("says until when a routine ends", () => {
   );
 });
 
-it("says which words an event routine waits for", () => {
+it("says which words each event trigger waits for", () => {
   expect(
     routineTriggerSummary({
       ...routine(1),
       crons: [],
       webhookEnabled: true,
-      eventContains: ["invoice", "past due"],
+      githubEnabled: true,
+      eventFilters: { webhook: { contains: ["invoice", "past due"] } },
     }),
-  ).toBe('When a webhook fires, only when it contains "invoice" or "past due"');
+  ).toBe('When a webhook fires with "invoice" or "past due", Git event');
 });

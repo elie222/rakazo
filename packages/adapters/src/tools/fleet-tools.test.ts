@@ -650,12 +650,12 @@ describe("prepareFleetRequest create_child_routine", () => {
       bot_name: "Writer",
       name: "Invoices",
       prompt: "File it",
-      on: { webhook: true, contains: ["invoice", "receipt", "past due"] },
+      on: { webhook: { contains: ["invoice", "receipt", "past due"] }, git: true },
     });
     expect(prepared).toMatchObject({
       summary: {
         lines: [
-          'Starts on webhook, only when it contains "invoice", "receipt", or "past due"',
+          'Starts on webhook only when it contains "invoice", "receipt", or "past due", git',
           "Prompt: File it",
         ],
       },
@@ -1785,7 +1785,7 @@ describe("createChildRoutine", () => {
           githubEnabled: false,
           messageProvider: "slack",
           emailSenders: null,
-          eventContains: [],
+          eventFilters: {},
         },
       ],
     });

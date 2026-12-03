@@ -1,5 +1,5 @@
 import { ph, t } from "@lingui/core/macro";
-import type { Routine } from "@rakazo/contracts";
+import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
 import { formatCron, formatRoutineEnd, quotedEventPhrases } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
 import { dateLocaleForUi, getActiveUiLocale } from "../i18n/i18n";
@@ -25,16 +25,29 @@ export function routineWebTriggers(
   ];
 }
 
-/** The triggers that aren't schedules, by name. */
+const EVENT_TRIGGER: Partial<Record<RoutineWebTrigger, RoutineEventTrigger>> = {
+  webhookEnabled: "webhook",
+  githubEnabled: "git",
+  messageProvider: "chat",
+};
+
+/** The triggers that aren't schedules, by name, each with what narrows its events. */
 export function routineTriggerNames(routine: Routine): string[] {
+  const locale = getActiveUiLocale();
+  const narrowed = (label: string, trigger: RoutineEventTrigger | undefined) => {
+    const contains = trigger && routine.eventFilters[trigger]?.contains;
+    if (!contains) return label;
+    const words = quotedEventPhrases(contains, locale);
+    return t`${label}, only when it contains ${words}`;
+  };
   const web = routineWebTriggers(routine);
   const named = (keys: RoutineWebTrigger[]) =>
-    web.filter((trigger) => keys.includes(trigger.key)).map((trigger) => trigger.label);
-  const words = quotedEventPhrases(routine.eventContains, getActiveUiLocale());
+    web
+      .filter((trigger) => keys.includes(trigger.key))
+      .map((trigger) => narrowed(trigger.label, EVENT_TRIGGER[trigger.key]));
   return [
     ...named(["webhookEnabled", "githubEnabled", "messageProvider"]),
-    ...(routine.emailSenders ? [t`When an email arrives`] : []),
-    ...(routine.eventContains.length > 0 ? [t`Only when it contains ${words}`] : []),
+    ...(routine.emailSenders ? [narrowed(t`When an email arrives`, "email")] : []),
     ...named(["watch"]),
   ];
 }

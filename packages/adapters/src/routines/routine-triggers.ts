@@ -1,14 +1,29 @@
 import { randomBytes } from "node:crypto";
 import type { AdapterContext, SecretStore } from "@rakazo/adapter-kit";
-import type { RoutineEmailSenders } from "@rakazo/contracts";
+import type {
+  RoutineEmailSenders,
+  RoutineEventFilter,
+  RoutineEventFilters,
+  RoutineEventTrigger,
+} from "@rakazo/contracts";
 import {
   ROUTINE_EVENT_CONTAINS_MAX,
   ROUTINE_EVENT_PHRASE_MAX_LENGTH,
+  ROUTINE_EVENT_TRIGGERS,
   RoutineEmailSendersSchema,
   RoutineEventContainsSchema,
+  RoutineEventFiltersSchema,
+  routineEventTriggers,
 } from "@rakazo/contracts";
-import { messagingProviderName, messagingProviderNamed } from "@rakazo/core";
+import type { RoutineEvent } from "@rakazo/core";
+import {
+  messagingProviderName,
+  messagingProviderNamed,
+  quotedEventPhrases,
+  routinesStartedBy,
+} from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { JsonColumnMismatchError, readJsonColumn, reportJsonColumnOnce } from "@rakazo/db";
 import { persistPreparedSecret } from "../secrets/secret-persistence.js";
 
 export const EMAIL_NOT_RECEIVED = "This server doesn't receive email.";
@@ -19,8 +34,8 @@ export type RoutineEvents = {
   githubEnabled: boolean;
   messageProvider: string | null;
   emailSenders: RoutineEmailSenders | null;
-  /** Words or phrases an event must contain, any one of them, to start the routine. */
-  eventContains: string[];
+  /** Which events of each trigger start the routine. */
+  eventFilters: RoutineEventFilters;
 };
 
 export const NO_ROUTINE_EVENTS: RoutineEvents = {
@@ -28,27 +43,141 @@ export const NO_ROUTINE_EVENTS: RoutineEvents = {
   githubEnabled: false,
   messageProvider: null,
   emailSenders: null,
-  eventContains: [],
+  eventFilters: {},
 };
 
-type StoredRoutineEvents = Omit<RoutineEvents, "emailSenders"> & { emailSenders: string | null };
+type StoredRoutineEvents = Omit<RoutineEvents, "emailSenders" | "eventFilters"> & {
+  id: string;
+  emailSenders: string | null;
+  eventFilters: unknown;
+};
 
-export function hasRoutineEvents(events: Omit<StoredRoutineEvents, "eventContains">): boolean {
+const eventFiltersColumn = (id: string) => ({ table: "routines", column: "eventFilters", id });
+
+export function hasRoutineEvents(
+  events: Omit<StoredRoutineEvents, "id" | "eventFilters">,
+): boolean {
   return Boolean(
     events.webhookEnabled || events.githubEnabled || events.messageProvider || events.emailSenders,
   );
 }
 
-/** A routine's events as a bot reads and writes them (`on`); absent ones are left out. */
-export function routineEventsView(row: StoredRoutineEvents) {
-  const email = RoutineEmailSendersSchema.safeParse(row.emailSenders).data;
+/**
+ * A routine row's events as a tool carries them. Conditions that cannot be read stop the tool
+ * rather than being saved back as none, which would let every event start the routine.
+ */
+export function storedRoutineEvents(row: StoredRoutineEvents): RoutineEvents {
   return {
-    ...(row.webhookEnabled ? { webhook: true } : {}),
-    ...(row.githubEnabled ? { git: true } : {}),
-    ...(row.messageProvider ? { chat: messagingProviderName(row.messageProvider) } : {}),
-    ...(email ? { email } : {}),
-    ...(row.eventContains.length ? { contains: row.eventContains } : {}),
+    webhookEnabled: row.webhookEnabled,
+    githubEnabled: row.githubEnabled,
+    messageProvider: row.messageProvider,
+    emailSenders: RoutineEmailSendersSchema.safeParse(row.emailSenders).data ?? null,
+    eventFilters: readJsonColumn(
+      RoutineEventFiltersSchema,
+      row.eventFilters,
+      eventFiltersColumn(row.id),
+      "reject",
+    ),
   };
+}
+
+/**
+ * The conditions an update saves: the ones it sends, or else the stored ones. Either way a trigger
+ * the routine no longer has takes its condition with it, so the condition never narrows that
+ * trigger once it is added again. Undefined leaves the stored conditions as they are.
+ */
+export function eventFiltersAfterUpdate(
+  existing: StoredRoutineEvents,
+  requested: RoutineEventFilters | undefined,
+  triggers: Parameters<typeof routineEventTriggers>[0],
+): RoutineEventFilters | undefined {
+  const had = routineEventTriggers(existing);
+  const has = routineEventTriggers(triggers);
+  const removed = ROUTINE_EVENT_TRIGGERS.some((trigger) => had[trigger] && !has[trigger]);
+  if (!requested && !removed) return undefined;
+  const filters = requested ?? storedRoutineEvents(existing).eventFilters;
+  return Object.fromEntries(
+    ROUTINE_EVENT_TRIGGERS.filter((trigger) => has[trigger] && filters[trigger]).map((trigger) => [
+      trigger,
+      filters[trigger],
+    ]),
+  );
+}
+
+/**
+ * The routines an event of `trigger` starts (`routinesStartedBy`), over rows as stored. A row whose
+ * conditions cannot be read starts nothing and is reported, never started as if it had none.
+ */
+export function storedRoutinesStartedBy<T extends { id: string; eventFilters: unknown }>(
+  rows: readonly T[],
+  trigger: RoutineEventTrigger,
+  event: RoutineEvent,
+  max?: number,
+): T[] {
+  const readable = rows.flatMap((row) => {
+    try {
+      const filters = readJsonColumn(
+        RoutineEventFiltersSchema,
+        row.eventFilters,
+        eventFiltersColumn(row.id),
+        "reject",
+      );
+      return [{ row, eventFilters: filters }];
+    } catch (error) {
+      if (!(error instanceof JsonColumnMismatchError)) throw error;
+      reportJsonColumnOnce(
+        "A routine's event conditions cannot be read; it starts on none",
+        error.row,
+      );
+      return [];
+    }
+  });
+  return routinesStartedBy(readable, trigger, event, max).map(({ row }) => row);
+}
+
+/** A trigger as a bot reads and writes it: bare, or an object with its condition beside it. */
+function withFilter<K extends string>(
+  value: unknown,
+  key: K | undefined,
+  filter: RoutineEventFilter | undefined,
+) {
+  if (!filter) return value;
+  return { ...(key ? { [key]: value } : {}), ...filter };
+}
+
+/** A routine's events as a bot reads and writes them (`on`); absent ones are left out. */
+export function routineEventsView(row: Omit<StoredRoutineEvents, "id"> & { id?: string }) {
+  const email = RoutineEmailSendersSchema.safeParse(row.emailSenders).data;
+  const filters = readJsonColumn(
+    RoutineEventFiltersSchema,
+    row.eventFilters,
+    eventFiltersColumn(row.id ?? "unsaved"),
+    { fallback: {} },
+  );
+  return {
+    ...(row.webhookEnabled ? { webhook: withFilter(true, undefined, filters.webhook) } : {}),
+    ...(row.githubEnabled ? { git: withFilter(true, undefined, filters.git) } : {}),
+    ...(row.messageProvider
+      ? { chat: withFilter(messagingProviderName(row.messageProvider), "app", filters.chat) }
+      : {}),
+    ...(email ? { email: withFilter(email, "senders", filters.email) } : {}),
+  };
+}
+
+/** A routine's events (`routineEventsView`) in words, for a card the owner approves. */
+export function routineEventsInWords(on: ReturnType<typeof routineEventsView>): string {
+  return Object.entries(on)
+    .map(([key, value]) => {
+      if (typeof value !== "object" || value === null) {
+        return value === true ? key : `${key} ${value}`;
+      }
+      const { contains, ...named } = value as RoutineEventFilter & Record<string, unknown>;
+      const source = Object.values(named).find((item) => typeof item === "string");
+      return `${key}${source ? ` ${source}` : ""}${
+        contains ? ` only when it contains ${quotedEventPhrases(contains, "en")}` : ""
+      }`;
+    })
+    .join(", ");
 }
 
 /** An email trigger needs a server that receives mail and a bot with an address. */
@@ -71,10 +200,10 @@ type ToolEvents = {
   git: boolean;
   chat: string | null;
   email: RoutineEmailSenders | null;
-  contains: string[];
+  filters: RoutineEventFilters;
 };
 
-const CONTAINS_ERROR = `on.contains is up to ${ROUTINE_EVENT_CONTAINS_MAX} words or phrases, each at most ${ROUTINE_EVENT_PHRASE_MAX_LENGTH} characters, with webhook, git, chat or email.`;
+const CONTAINS_ERROR = `contains is up to ${ROUTINE_EVENT_CONTAINS_MAX} words or phrases, each at most ${ROUTINE_EVENT_PHRASE_MAX_LENGTH} characters.`;
 
 /** A tool's `contains` as the routine stores it: trimmed, without blanks or repeats. */
 function toolEventContains(value: unknown): string[] | undefined {
@@ -83,6 +212,32 @@ function toolEventContains(value: unknown): string[] | undefined {
   if (!Array.isArray(items) || items.some((item) => typeof item !== "string")) return undefined;
   const phrases = [...new Set((items as string[]).map((item) => item.trim()).filter(Boolean))];
   return RoutineEventContainsSchema.safeParse(phrases).data;
+}
+
+/**
+ * One trigger in a tool's `on`: its bare value, or an object holding that value under `key` (none
+ * for a trigger that is just on) and its condition. A condition that asks nothing is none.
+ */
+function toolTrigger(
+  value: unknown,
+  name: RoutineEventTrigger,
+  key: string | undefined,
+): { value: unknown; filter?: RoutineEventFilter } | { error: string } {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { value };
+  const fields = value as Record<string, unknown>;
+  const unknown = Object.keys(fields).find((field) => field !== key && field !== "contains");
+  if (unknown) {
+    return { error: `on.${name} takes ${key ? `${key} and ` : ""}contains, not ${unknown}.` };
+  }
+  if (key && (fields[key] === undefined || fields[key] === null || fields[key] === "")) {
+    return { error: `on.${name} needs ${key} beside its condition.` };
+  }
+  const contains = toolEventContains(fields.contains);
+  if (!contains) return { error: `on.${name}.${CONTAINS_ERROR}` };
+  return {
+    value: key ? fields[key] : true,
+    ...(contains.length ? { filter: { contains } } : {}),
+  };
 }
 
 /** Read a tool's `on` object (or its JSON text); blank fields count as absent. */
@@ -100,12 +255,23 @@ export function toolEventsFromArg(
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return { error: 'on must be an object like {"webhook":true}.' };
   }
-  const fields = raw as Record<string, unknown>;
-  const unknown = Object.keys(fields).filter(
-    (key) => !["webhook", "git", "chat", "email", "contains"].includes(key),
+  const given = raw as Record<string, unknown>;
+  const unknown = Object.keys(given).filter(
+    (key) => !["webhook", "git", "chat", "email"].includes(key),
   );
-  if (unknown.length) {
-    return { error: `on takes webhook, git, chat, email or contains, not ${unknown[0]}.` };
+  if (unknown.length) return { error: `on takes webhook, git, chat or email, not ${unknown[0]}.` };
+  const filters: RoutineEventFilters = {};
+  const fields: Record<string, unknown> = {};
+  for (const [name, key] of [
+    ["webhook", undefined],
+    ["git", undefined],
+    ["chat", "app"],
+    ["email", "senders"],
+  ] as const) {
+    const read = toolTrigger(given[name], name, key);
+    if ("error" in read) return read;
+    fields[name] = read.value;
+    if (read.filter) filters[name] = read.filter;
   }
   const flag = (key: "webhook" | "git") => {
     const field = fields[key];
@@ -132,12 +298,12 @@ export function toolEventsFromArg(
     if (!parsed.success) return { error: 'on.email is "owner" or "domain".' };
     email = parsed.data;
   }
-  const contains = toolEventContains(fields.contains);
-  // A condition with no event would narrow nothing, so it is refused before any card shows it.
-  if (!contains || (contains.length > 0 && !webhook && !git && !chat && !email)) {
-    return { error: CONTAINS_ERROR };
+  // A condition on a trigger left off would narrow nothing, so it is dropped with it.
+  const on = { webhook, git, chat, email };
+  for (const name of Object.keys(filters) as RoutineEventTrigger[]) {
+    if (!on[name]) delete filters[name];
   }
-  return { ok: true, on: { webhook, git, chat, email, contains } };
+  return { ok: true, on: { ...on, filters } };
 }
 
 /** A chat app's name is a word or two; anything longer is not one. */
@@ -155,13 +321,12 @@ export function canonicalToolEvents(
   if (value === undefined || value === null || value === "") return { ok: true, on: undefined };
   const parsed = toolEventsFromArg(value);
   if ("error" in parsed) return parsed;
-  const { webhook, git, chat, email, contains } = parsed.on;
+  const { webhook, git, chat, email, filters } = parsed.on;
   const on = {
-    ...(webhook ? { webhook: true } : {}),
-    ...(git ? { git: true } : {}),
-    ...(chat ? { chat } : {}),
-    ...(email ? { email } : {}),
-    ...(contains.length ? { contains } : {}),
+    ...(webhook ? { webhook: withFilter(true, undefined, filters.webhook) } : {}),
+    ...(git ? { git: withFilter(true, undefined, filters.git) } : {}),
+    ...(chat ? { chat: withFilter(chat, "app", filters.chat) } : {}),
+    ...(email ? { email: withFilter(email, "senders", filters.email) } : {}),
   };
   return { ok: true, on };
 }
@@ -193,7 +358,7 @@ export async function resolveRoutineEvents(
     githubEnabled: on.git,
     messageProvider: null,
     emailSenders: on.email,
-    eventContains: on.contains,
+    eventFilters: on.filters,
   };
   if (!on.webhook && !on.git && !on.chat && !on.email) return { ok: true, events };
   if (bot.userId !== userId) {

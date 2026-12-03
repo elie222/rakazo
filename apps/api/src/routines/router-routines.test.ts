@@ -419,30 +419,30 @@ describe("routines.update", () => {
     expect(data.active).toBe(false);
   });
 
-  it("keeps the words that limit its events until the last event trigger goes, and refuses them without one", async () => {
+  it("keeps each trigger's condition until that trigger goes, and refuses one without it", async () => {
     const limited = {
       crons: ["0 9 * * *"],
       active: true,
       nextRunAt: new Date(Date.now() + 60_000),
       webhookEnabled: true,
-      eventContains: ["invoice"],
+      githubEnabled: true,
+      eventFilters: { webhook: { contains: ["invoice"] }, git: { contains: ["release"] } },
     };
     const edit = { active: undefined, runAt: undefined };
     const renamed = fixture(false, false, limited);
     expect((await renamed.call({ ...edit, name: "Renamed" })).status).toBe(200);
-    expect(renamed.update.mock.calls[0]![0].data.eventContains).toBeUndefined();
+    expect(renamed.update.mock.calls[0]![0].data.eventFilters).toBeUndefined();
 
     const unhooked = fixture(false, false, limited);
     expect((await unhooked.call({ ...edit, webhookEnabled: false })).status).toBe(200);
-    expect(unhooked.update.mock.calls[0]![0].data.eventContains).toEqual([]);
-
-    const scheduled = fixture(false, false, {
-      ...limited,
-      webhookEnabled: false,
-      eventContains: [],
+    expect(unhooked.update.mock.calls[0]![0].data.eventFilters).toEqual({
+      git: { contains: ["release"] },
     });
-    expect((await scheduled.call({ ...edit, eventContains: ["invoice"] })).status).toBe(400);
-    expect(scheduled.update).not.toHaveBeenCalled();
+
+    const refused = fixture(false, false, limited);
+    const email = { email: { contains: ["invoice"] } };
+    expect((await refused.call({ ...edit, eventFilters: email })).status).toBe(400);
+    expect(refused.update).not.toHaveBeenCalled();
   });
 
   it("keeps its watch baseline when the owner edits it", async () => {

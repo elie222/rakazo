@@ -21,6 +21,7 @@ import {
   ownerStopKey,
   sealSettleText,
   stoppedSince,
+  storedRoutinesStartedBy,
   wakeRun,
 } from "@rakazo/adapters";
 import type { MessageBlock } from "@rakazo/contracts";
@@ -33,7 +34,6 @@ import {
   normalizeVoiceTranscript,
   parseMessagingCommand,
   promptTextForAttachments,
-  routinesStartedBy,
   sanitizeMessagingLabel,
 } from "@rakazo/core";
 import type {
@@ -974,14 +974,16 @@ export async function wakeMessageRoutines(
       modelProvider: true,
       modelId: true,
       thinkingLevel: true,
-      eventContains: true,
+      eventFilters: true,
     },
     orderBy: { updatedAt: "desc" },
   });
   // A message no routine asks for gets the bot's normal reply, as when it has no routine. What
   // was said in a voice message counts as its text.
   const said = options?.artifacts?.map((artifact) => artifact.transcript ?? "") ?? [];
-  const routines = routinesStartedBy(candidates, [event.content, ...said].join("\n"));
+  const routines = storedRoutinesStartedBy(candidates, "chat", {
+    text: [event.content, ...said].join("\n"),
+  });
   if (routines.length === 0) return false;
 
   const prompt = formatMessagingEventPrompt(event.provider, {

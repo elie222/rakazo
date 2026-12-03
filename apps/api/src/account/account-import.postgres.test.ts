@@ -256,7 +256,7 @@ function sourceRecords(): AccountExportRecord[] {
       notify: true,
       inChat: false,
       messageProvider: "slack",
-      eventContains: ["invoice"],
+      eventFilters: { chat: { contains: ["invoice"] }, webhook: { contains: ["deploy"] } },
       modelProvider: null,
       modelId: null,
       thinkingLevel: null,
@@ -571,7 +571,7 @@ describePostgres("account import (PostgreSQL)", () => {
           threadId: true,
           botId: true,
           messageProvider: true,
-          eventContains: true,
+          eventFilters: true,
         },
       }),
     ).toEqual({
@@ -579,9 +579,9 @@ describePostgres("account import (PostgreSQL)", () => {
       nextRunAt: null,
       threadId: thread.id,
       botId: child.id,
-      // The chat trigger comes over with the words that limit it.
+      // The chat trigger comes over with its condition; the webhook it had stays behind with its own.
       messageProvider: "slack",
-      eventContains: ["invoice"],
+      eventFilters: { chat: { contains: ["invoice"] } },
     });
     expect(await system.agentSkill.findFirstOrThrow({ where: { spaceId } })).toMatchObject({
       name: "triage",

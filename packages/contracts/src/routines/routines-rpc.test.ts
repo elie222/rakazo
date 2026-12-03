@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { AccountExportRecordSchema } from "../account/account-export.js";
 import { appContract } from "../rpc/app-contract.js";
-import { CreateRoutineInput, ROUTINE_EVENT_CONTAINS_NEEDS_EVENT } from "./routine.js";
+import { CreateRoutineInput, ROUTINE_EVENT_FILTER_NEEDS_TRIGGER } from "./routine.js";
 
 describe("routine name and instruction bounds", () => {
   const update = appContract.routines.update["~orpc"].inputSchema!;
@@ -32,24 +32,25 @@ describe("routine name and instruction bounds", () => {
   });
 });
 
-describe("the words that limit which events start a routine", () => {
+describe("the conditions that limit which events start a routine", () => {
   const update = appContract.routines.update["~orpc"].inputSchema!;
   const webhook = { botId: "bot-1", name: "Triage", prompt: "Check", webhookEnabled: true };
+  const words = (contains: string[]) => ({ eventFilters: { webhook: { contains } } });
 
-  it("trims them and refuses blanks, long phrases and more than ten", () => {
-    expect(CreateRoutineInput.parse({ ...webhook, eventContains: [" invoice "] })).toMatchObject({
-      eventContains: ["invoice"],
-    });
-    expect(CreateRoutineInput.safeParse({ ...webhook, eventContains: [" "] }).success).toBe(false);
-    expect(
-      CreateRoutineInput.safeParse({ ...webhook, eventContains: ["x".repeat(201)] }).success,
-    ).toBe(false);
+  it("trims words and refuses blanks, long phrases and more than ten", () => {
+    expect(CreateRoutineInput.parse({ ...webhook, ...words([" invoice "]) })).toMatchObject(
+      words(["invoice"]),
+    );
+    expect(CreateRoutineInput.safeParse({ ...webhook, ...words([" "]) }).success).toBe(false);
+    expect(CreateRoutineInput.safeParse({ ...webhook, ...words(["x".repeat(201)]) }).success).toBe(
+      false,
+    );
     const eleven = Array.from({ length: 11 }, (_, index) => `word ${index}`);
-    expect(update.safeParse({ routineId: "routine-1", eventContains: eleven }).success).toBe(false);
+    expect(update.safeParse({ routineId: "routine-1", ...words(eleven) }).success).toBe(false);
   });
 
   it("holds an exported routine to the same limits", () => {
-    const exported = (eventContains: string[]) =>
+    const exported = (eventFilters: unknown) =>
       AccountExportRecordSchema.safeParse({
         type: "routine",
         id: "routine-1",
@@ -62,25 +63,27 @@ describe("the words that limit which events start a routine", () => {
         active: true,
         notify: true,
         messageProvider: "slack",
-        eventContains,
+        eventFilters,
         modelProvider: null,
         modelId: null,
         thinkingLevel: null,
         watch: null,
         createdAt: "2026-01-01T00:00:00.000Z",
       }).success;
-    expect(exported(["invoice"])).toBe(true);
-    expect(exported(["x".repeat(201)])).toBe(false);
-    expect(exported(Array.from({ length: 11 }, (_, index) => `word ${index}`))).toBe(false);
+    expect(exported({ chat: { contains: ["invoice"] } })).toBe(true);
+    expect(exported({ chat: { contains: ["x".repeat(201)] } })).toBe(false);
+    expect(exported({ sms: { contains: ["invoice"] } })).toBe(false);
   });
 
-  it("refuses them on a routine that no event starts", () => {
-    const scheduled = { botId: "bot-1", name: "Daily", prompt: "Check", crons: ["0 9 * * *"] };
-    const result = CreateRoutineInput.safeParse({ ...scheduled, eventContains: ["invoice"] });
-    expect(result.error?.issues[0]).toMatchObject({
-      message: ROUTINE_EVENT_CONTAINS_NEEDS_EVENT,
-      path: ["eventContains"],
+  it("refuses a condition on a trigger the routine does not have", () => {
+    const result = CreateRoutineInput.safeParse({
+      ...webhook,
+      eventFilters: { email: { contains: ["invoice"] } },
     });
-    expect(CreateRoutineInput.parse(scheduled).eventContains).toEqual([]);
+    expect(result.error?.issues[0]).toMatchObject({
+      message: ROUTINE_EVENT_FILTER_NEEDS_TRIGGER,
+      path: ["eventFilters", "email"],
+    });
+    expect(CreateRoutineInput.parse(webhook).eventFilters).toEqual({});
   });
 });
