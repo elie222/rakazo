@@ -442,7 +442,9 @@ export async function buildTurnPrompt(
         userTimeZone,
         previousMessageAt(historyMessages, currentTurnMessage?.id),
       ),
-      unknownTimeZoneInstruction(userTimeZone),
+      ownerStartedRun && run.trigger !== "routine"
+        ? unknownTimeZoneInstruction(userTimeZone)
+        : undefined,
     ]
       .filter(Boolean)
       .join(" ")}\n</current_time>`,
