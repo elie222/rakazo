@@ -132,7 +132,7 @@ export function RedeemPage() {
     >
       <Field className="w-full">
         <FieldLabel htmlFor="redeem-code">
-          <Trans context="redeem code">Code</Trans>
+          <Trans>Code</Trans>
         </FieldLabel>
         <Input
           id="redeem-code"

@@ -3093,6 +3093,7 @@ msgstr "클라우드 컴퓨터"
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/web/src/components/account/ConfirmIdentityDialog.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
+#: apps/web/src/pages/auth/Redeem.tsx
 msgid "Code"
 msgstr "코드"
 
@@ -3100,11 +3101,6 @@ msgstr "코드"
 msgctxt "email sign-in"
 msgid "Code"
 msgstr "인증 코드"
-
-#: apps/web/src/pages/auth/Redeem.tsx
-msgctxt "redeem code"
-msgid "Code"
-msgstr "코드"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx

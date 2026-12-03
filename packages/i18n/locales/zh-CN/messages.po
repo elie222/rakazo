@@ -3093,18 +3093,14 @@ msgstr "云端电脑"
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/web/src/components/account/ConfirmIdentityDialog.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
+#: apps/web/src/pages/auth/Redeem.tsx
 msgid "Code"
-msgstr "验证码"
+msgstr "代码"
 
 #: apps/web/src/components/account/EmailCodeInput.tsx
 msgctxt "email sign-in"
 msgid "Code"
 msgstr "验证码"
-
-#: apps/web/src/pages/auth/Redeem.tsx
-msgctxt "redeem code"
-msgid "Code"
-msgstr "兑换码"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
@@ -6662,12 +6658,12 @@ msgstr "挂断"
 
 #: apps/web/src/lib/calls/call-session.ts
 msgid "Hang up first, then enter the code on screen."
-msgstr "请先挂断，再输入屏幕上的验证码。"
+msgstr "请先挂断，再在屏幕上输入所需内容。"
 
 #: apps/mobile/lib/calls/call-session.ts
 #: apps/web/src/lib/calls/call-session.ts
 msgid "Hang up, then enter the code on screen."
-msgstr "请挂断，再输入屏幕上的验证码。"
+msgstr "请挂断，再在屏幕上输入所需内容。"
 
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Haptics"
@@ -13119,7 +13115,7 @@ msgstr "此空间使用自己的保管库，因此其 Bot 无法使用账户项�
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This Space keeps its own vault. Its bots save and use items there, not here: open the Space's settings, then Vault."
-msgstr "此空间使用独立的保管库。其中的 Bot 会保存在该保管库中，而非此处：请打开该空间的设置，然后进入“保管库”。"
+msgstr "此空间使用独立的保管库。其中的 Bot 会在该保管库中保存和使用条目，而非此处：请打开该空间的设置，然后进入“保管库”。"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
@@ -13189,7 +13185,7 @@ msgstr "标题"
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "To"
-msgstr "至"
+msgstr "到"
 
 #. placeholder {0}: filters.dateRange.to
 #: apps/web/src/pages/space/ActivityList.tsx
