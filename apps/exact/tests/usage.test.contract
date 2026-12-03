@@ -53,3 +53,20 @@ test "A model filter clears when the report stops offering it"
   clock data
   clock settle
   expect tree missing "usage-clear"
+
+test "Usage totals are visible while model names are loading"
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"alpha","id":"model-1","label":"Alpha Swift","providerName":"Alpha"}]} after 2000
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/usage"
+  clock data
+  clock +2
+  clock data
+  expect text "usage-runs" == "4"
+  expect tree missing "usage-model-row"
+  clock +2000
+  clock data
+  expect text "usage-model-row-label" == "Alpha Swift"

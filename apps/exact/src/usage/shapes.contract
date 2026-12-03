@@ -1,8 +1,7 @@
 use LabeledChoice from "../shapes.contract"
 
-shape UsageModelChoice
+shape UsageModelRef
   key: string
-  label: string
   provider: string
   model: string
 
@@ -13,6 +12,18 @@ shape UsageLine
   count: string
   cost: string
 
+shape UsageModelLine
+  key: string
+  provider: string
+  model: string
+  count: string
+  cost: string
+
+shape NamedUsage
+  request: string
+  options: LabeledChoice[]
+  models: UsageLine[]
+
 shape UsageReport
   selection: string
   loaded: bool
@@ -22,7 +33,7 @@ shape UsageReport
   tokens: string
   cost: string
   bots: LabeledChoice[]
-  modelOptions: UsageModelChoice[]
-  models: UsageLine[]
+  modelOptions: UsageModelRef[]
+  models: UsageModelLine[]
   routines: UsageLine[]
   history: UsageLine[]

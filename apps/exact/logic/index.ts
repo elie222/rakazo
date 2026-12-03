@@ -1,3 +1,4 @@
+import { installConsoleLogger } from "@rakazo/logging/console-logger";
 import type { Answer, Overlay, Sources } from "../app.contract.d.ts";
 import { appDetailSources } from "./apps/app-detail.ts";
 import { appsSources } from "./apps/apps.ts";
@@ -68,6 +69,8 @@ export const grants = [
   "secret.keep session.chats",
   "secret.keep session.provider-sign-in",
 ].join("\n");
+
+installConsoleLogger("exact");
 
 const sources: Sources = {
   ...sessionSources,

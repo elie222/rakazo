@@ -32,6 +32,8 @@
     "../../../packages/core/src/runs/action-approval.ts",
     "../../../packages/core/src/billing/spending.ts",
     "../../../packages/core/src/billing/usage-model-labels.ts",
+    "../../../packages/logging/src/best-effort.ts",
+    "../../../packages/logging/src/console-logger.ts",
     "../../../packages/core/src/primitives/search.ts",
     "../../../packages/core/src/bots/bot-templates.ts",
     "../../../packages/core/src/bots/open-work-list.ts",

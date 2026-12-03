@@ -1,7 +1,8 @@
 import type { UsageBreakdown, UsageBreakdownInput, UsageDateRange } from "@rakazo/contracts";
 import { usageModelKey, usageModelLabels } from "@rakazo/core/usage-model-labels";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Result, Sources } from "../../app.contract.d.ts";
-import { ApiError, rethrowBake, rpc } from "../api/client.ts";
+import { rethrowBake, rpc } from "../api/client.ts";
 
 type Report = Result<"usageReport">;
 
@@ -34,17 +35,42 @@ function historyOf({ overTime, overTimeUnit }: UsageBreakdown): Report["history"
   }));
 }
 
-function catalogUnavailable(catalog: string, error: unknown): null {
-  rethrowBake(error);
-  console.warn(
-    "Could not read model names for Usage.",
-    catalog,
-    error instanceof ApiError ? error.status : "network",
-  );
-  return null;
-}
-
-export const usageSources: Pick<Sources, "usageReport"> = {
+export const usageSources: Pick<Sources, "usageNames" | "usageReport"> = {
+  usageNames: async ([request, options, models], store) => {
+    if (!request) return { request, options: [], models: [] };
+    const [chat, media] = await Promise.all([
+      bestEffort("read usage chat model names", rpc(store, "models/list", undefined)),
+      bestEffort("read usage media model names", rpc(store, "models/media", {})),
+    ]);
+    const catalog = [
+      ...(chat ?? []),
+      ...(media ? [...media.image.options, ...media.video.options] : []).map((option) => ({
+        provider: option.provider,
+        id: option.modelId,
+        label: option.label,
+      })),
+    ];
+    const names = usageModelLabels(
+      options,
+      catalog,
+      chat ? "Unlisted model" : "Model name unavailable",
+    );
+    return {
+      request,
+      options: names.options.map(({ key, label }) => ({ key, label })),
+      models: models.map(({ key, provider, model, count, cost }) => {
+        const display = names.byKey.get(key);
+        const title = names.labelsFor({ provider, model });
+        return {
+          key,
+          label: display?.label ?? title.modelLabel,
+          detail: (display ? display.providerLabel : title.providerLabel) ?? "",
+          count,
+          cost,
+        };
+      }),
+    };
+  },
   usageReport: async ([selection, range, spaceId, botId, provider, model], store) => {
     const input: UsageBreakdownInput = {
       range: range as UsageDateRange,
@@ -53,28 +79,7 @@ export const usageSources: Pick<Sources, "usageReport"> = {
       ...(provider && model ? { provider, model } : {}),
     };
     try {
-      const [report, chat, media] = await Promise.all([
-        rpc(store, "usage/breakdown", input),
-        rpc(store, "models/list", undefined).catch((error: unknown) =>
-          catalogUnavailable("chat", error),
-        ),
-        rpc(store, "models/media", {}).catch((error: unknown) =>
-          catalogUnavailable("media", error),
-        ),
-      ]);
-      const catalog = [
-        ...(chat ?? []),
-        ...(media ? [...media.image.options, ...media.video.options] : []).map((option) => ({
-          provider: option.provider,
-          id: option.modelId,
-          label: option.label,
-        })),
-      ];
-      const names = usageModelLabels(
-        report.modelOptions,
-        catalog,
-        chat ? "Unlisted model" : "Model name unavailable",
-      );
+      const report = await rpc(store, "usage/breakdown", input);
       return {
         selection,
         loaded: true,
@@ -87,26 +92,17 @@ export const usageSources: Pick<Sources, "usageReport"> = {
           key: bot.id,
           label: bot.name ? `${bot.name}${bot.deleted ? " (deleted)" : ""}` : "Deleted bot",
         })),
-        modelOptions: report.modelOptions.map((option) => {
-          const key = usageModelKey(option);
-          return {
-            ...option,
-            key,
-            label: names.byKey.get(key)?.label ?? names.labelsFor(option).modelLabel,
-          };
-        }),
-        models: report.models.map((row) => {
-          const key = usageModelKey(row);
-          const display = names.byKey.get(key);
-          const title = names.labelsFor(row);
-          return {
-            key,
-            label: display?.label ?? title.modelLabel,
-            detail: (display ? display.providerLabel : title.providerLabel) ?? "",
-            count: `${count(row.modelCalls)} calls · ${count(row.inputTokens)} input · ${count(row.cachedTokens)} cached · ${count(row.outputTokens)} output`,
-            cost: cost(row.costUsd),
-          };
-        }),
+        modelOptions: report.modelOptions.map((option) => ({
+          ...option,
+          key: usageModelKey(option),
+        })),
+        models: report.models.map((row) => ({
+          key: usageModelKey(row),
+          provider: row.provider,
+          model: row.model,
+          count: `${count(row.modelCalls)} calls · ${count(row.inputTokens)} input · ${count(row.cachedTokens)} cached · ${count(row.outputTokens)} output`,
+          cost: cost(row.costUsd),
+        })),
         routines: report.routines.some((row) => row.id)
           ? report.routines.map((row) => ({
               key: row.id ?? "other",
