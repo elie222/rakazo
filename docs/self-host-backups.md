@@ -138,14 +138,17 @@ and keep the identity file (the private key) offline, ideally with a second reci
 another operator:
 
 ```bash
-age-keygen -o rakazo-backup.key   # prints "Public key: age1..."
+age-keygen -pq -o rakazo-backup.key   # prints "Public key: age1pq1..."
 ```
 
-`harden-host.sh` installs `age`; on other hosts run `apt-get install age`. Then set the public keys in
+`-pq` makes a hybrid post-quantum key, so backups copied today stay private if quantum computers
+later break X25519. age refuses to mix post-quantum and classic recipients, so give every operator
+a `-pq` key. It needs age 1.3 or newer on the server: `harden-host.sh` installs it, while many
+distribution packages are older. Then set the public keys in
 `/etc/rakazo/backup.env`, separated by spaces, or point at a recipients file with one key per line:
 
 ```env
-RAKAZO_BACKUP_AGE_RECIPIENTS=age1exampleprimaryrecipient age1examplerecoveryrecipient
+RAKAZO_BACKUP_AGE_RECIPIENTS=age1pq1exampleprimaryrecipient age1pq1examplerecoveryrecipient
 # or: RAKAZO_BACKUP_AGE_RECIPIENTS_FILE=/etc/rakazo/backup-recipients.txt
 ```
 
@@ -310,7 +313,7 @@ PITR_ENDPOINT=https://s3.example.com
 PITR_REGION=example-region
 PITR_ACCESS_KEY_ID=replace-me
 PITR_SECRET_ACCESS_KEY=replace-me
-PITR_AGE_RECIPIENTS=age1exampleprimaryrecipient age1examplerecoveryrecipient
+PITR_AGE_RECIPIENTS=age1pq1exampleprimaryrecipient age1pq1examplerecoveryrecipient
 # Optional: PITR_PREFIX (a key prefix), PITR_PATH_STYLE=true (path-style bucket addressing),
 # PITR_RETAIN_DAYS, PITR_MAX_WAL_GB.
 ```
