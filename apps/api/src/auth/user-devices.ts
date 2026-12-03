@@ -198,8 +198,12 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
         409,
       );
     if ("sessionMismatch" in device) return c.json({ error: "Unauthorized" }, 401);
-    // Not a 401: this sign-in is fine, only the key belongs to another one.
-    if ("keyTaken" in device) return c.json({ error: "Pair again", code: PAIRING_KEY_TAKEN }, 409);
+    // Computers keep the 401 installed desktops pair again on. A phone's client reads a 401 as
+    // its own sign-in being rejected, so it gets a code instead.
+    if ("keyTaken" in device)
+      return kind === PAIRED_DEVICE_KIND.mobile
+        ? c.json({ error: "Pair again", code: PAIRING_KEY_TAKEN }, 409)
+        : c.json({ error: "Unauthorized" }, 401);
     if (!("reused" in device))
       await recordSecurityEvent({
         type: "device.paired",

@@ -109,7 +109,7 @@ class RakazoAppUsageModule : Module() {
     val pm = context.packageManager
     val rows =
       totals
-        .filter { it.value > 0 && it.key != context.packageName }
+        .filter { it.value > 0 }
         .map { (pkg, ms) -> Triple(label(pm, pkg), pkg, ms.coerceAtMost(end - start)) }
         .filter { (name, pkg) -> app == null || matches(app, name, pkg) }
         .sortedByDescending { it.third }

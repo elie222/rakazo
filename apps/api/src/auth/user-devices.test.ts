@@ -8,6 +8,7 @@ import {
   UserDevices,
   userDeviceForwardSecret,
 } from "@rakazo/adapters";
+import { PAIRING_KEY_TAKEN } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { installSecurityEventStore } from "@rakazo/db";
 import { Hono } from "hono";
@@ -241,7 +242,7 @@ describe("device pairing", () => {
     const body = { name: "Laptop", platform: "darwin", pairingKey: "b".repeat(64) };
     expect((await pair("user-1", { body, session: "desktop" })).status).toBe(201);
     expect((await pair("user-2", { body, session: "desktop" })).status).toBe(201);
-    expect((await pair("user-1", { body, session: "other" })).status).toBe(409);
+    expect((await pair("user-1", { body, session: "other" })).status).toBe(401);
     expect(
       (await pair("user-1", { body: { ...body, pairingKey: "c".repeat(64) }, session: "other" }))
         .status,
@@ -249,6 +250,15 @@ describe("device pairing", () => {
     rows[0]!.revokedAt = new Date();
     expect((await pair("user-1", { body, session: "desktop" })).status).toBe(409);
     expect(new Set(rows.map((row) => row.tokenHash)).size).toBe(3);
+  });
+
+  it("answers a phone's taken retry key with a code, not a rejected sign-in", async () => {
+    const { pair } = setup();
+    const body = { name: "Pixel", platform: "android", pairingKey: "d".repeat(64) };
+    expect((await pair("user-1", { body, session: "phone" })).status).toBe(201);
+    const taken = await pair("user-1", { body, session: "other" });
+    expect(taken.status).toBe(409);
+    expect(await taken.json()).toMatchObject({ code: PAIRING_KEY_TAKEN });
   });
 
   it.each([1, 10])(
@@ -267,7 +277,7 @@ describe("device pairing", () => {
       expect(recovered.status).toBe(201);
       expect(await recovered.json()).toEqual(first);
       expect(rows).toHaveLength(count);
-      expect((await pair("user-1", { body, session: "unrelated" })).status).toBe(409);
+      expect((await pair("user-1", { body, session: "unrelated" })).status).toBe(401);
     },
   );
 

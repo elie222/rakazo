@@ -1,7 +1,6 @@
 import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { PAIRING_KEY_TAKEN } from "@rakazo/contracts";
 import { MAX_RETRY_AFTER_MS } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
@@ -593,8 +592,7 @@ describe("remote computer access", () => {
       if (!url.endsWith("/api/devices/pair")) return new Response(null, { status: 204 });
       keys.push(JSON.parse(init!.body as string).pairingKey);
       if (keys.length === 1) throw new Error("response lost");
-      if (keys.length === 2)
-        return Response.json({ error: "Pair again", code: PAIRING_KEY_TAKEN }, { status: 409 });
+      if (keys.length === 2) return new Response(null, { status: 401 });
       return Response.json({ deviceId: "device-1", token: "server-token" });
     });
     const { access, clients } = setup({ fetch });
