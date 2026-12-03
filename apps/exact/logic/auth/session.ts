@@ -317,8 +317,8 @@ export const sessionSources: Pick<
         .get("set-cookie")
         ?.match(/(?:^|,\s*)(?:__Secure-)?better-auth\.oauth_state=([^;,]*)/)?.[1];
       if (state) params.set("oauthState", decodeURIComponent(state));
-      url = `${base}/api/auth/expo-authorization-proxy?${params}`;
       store.set(KEPT.providerSignIn, JSON.stringify({ attempt, server: base }));
+      url = `${base}/api/auth/expo-authorization-proxy?${params}`;
     });
     return { error, url };
   },
