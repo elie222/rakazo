@@ -450,7 +450,7 @@ export function botsRoutes(ctx: RouterContext) {
           input.modelCredentialId !== undefined
             ? input.modelCredentialId
             : provider === existing.modelProvider && model === existing.modelId
-              ? existing.modelCredentialId
+              ? (existing.modelCredentialId ?? null)
               : null;
         const modelChange = await validateBotModelChange(botModelValidation(context.actor), {
           userId: context.actor.userId,

@@ -40,9 +40,18 @@ export async function commitBotUpdate(
   },
   appendEvent: AppendEvent = appendEventInTransaction,
 ): Promise<{ id: string; name: string; description: string } | null> {
-  // A model change drops the old model's connection unless it names a new one.
+  // A new model drops the old model's connection unless it names one; resending the same keeps it.
   if (options.data.modelProvider !== undefined && options.data.modelCredentialId === undefined) {
-    options = { ...options, data: { ...options.data, modelCredentialId: null } };
+    const current = await options.prisma.bot.findUnique({
+      where: { id: options.botId },
+      select: { modelProvider: true, modelId: true },
+    });
+    if (
+      current?.modelProvider !== options.data.modelProvider ||
+      current?.modelId !== (options.data.modelId ?? null)
+    ) {
+      options = { ...options, data: { ...options.data, modelCredentialId: null } };
+    }
   }
   if (typeof options.data.name === "string") {
     options = {

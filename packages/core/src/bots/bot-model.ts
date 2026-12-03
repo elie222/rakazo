@@ -23,7 +23,11 @@ export function botModelKey(bot: {
     : "";
 }
 
-type SpaceDefault = { defaultProvider: string | null; defaultModel: string | null };
+type SpaceDefault = {
+  defaultProvider: string | null;
+  defaultModel: string | null;
+  defaultCredentialId?: string | null;
+};
 
 /**
  * A bot's model as its pickers show it: the models it can switch to, its own model as the catalog
@@ -69,6 +73,7 @@ export function botModelState({
           credentials,
           me.defaultProvider,
           resolveSelectableModelId(catalog, me.defaultProvider, me.defaultModel),
+          me.defaultCredentialId ?? undefined,
         )
       : "";
   // The model in effect: the bot's, or the Space default's while it follows it.

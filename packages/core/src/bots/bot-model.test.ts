@@ -154,6 +154,21 @@ describe("botModelState", () => {
     expect(state.savedModelKey("acme@sub::fast")).toBe("acme@sub::fast");
   });
 
+  it("tags the Space default on the connection it runs on", () => {
+    const state = botModelState({
+      credentials: [
+        { id: "key", provider: "acme", label: "Work", preferenceRank: 0 },
+        { id: "sub", provider: "acme", label: "Home", preferenceRank: 1 },
+      ] as unknown as ModelCredential[],
+      catalog,
+      me: { ...me, defaultCredentialId: "sub" },
+      modelKey: "",
+    });
+    expect(state.shownKey).toBe("acme@sub::fast");
+    expect(state.savedModelKey("acme@sub::fast")).toBe("");
+    expect(state.savedModelKey("acme@key::fast")).toBe("acme@key::fast");
+  });
+
   it("shows a saved model on a connection that lists it when the usual one does not", () => {
     const state = botModelState({
       credentials: [

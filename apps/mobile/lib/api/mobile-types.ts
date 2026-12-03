@@ -51,6 +51,7 @@ export type MobileMe = Pick<
   | "spaceId"
   | "defaultProvider"
   | "defaultModel"
+  | "defaultCredentialId"
   | "hostCredentialProvider"
   | "hostCredentialSource"
   | "needsModel"
