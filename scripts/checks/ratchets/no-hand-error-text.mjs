@@ -7,4 +7,4 @@ export const exclude = ["**/*.{test,spec}.*"];
 
 // A text element coloured red at rest; `hover:text-destructive` and other variants are tints.
 export const pattern =
-  /<(?:p|div|span)\b[^>]*?\bclassName=(?:"|\{`|\{"|\{cn\(")[^"`]*?(?<![\w:/-])text-destructive\b/g;
+  /<(?:p|div|span)\b[^>]*?\bclassName=(?:"[^"]*?|\{[^>]*?)(?<![\w:/-])text-destructive\b/g;

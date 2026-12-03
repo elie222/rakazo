@@ -200,7 +200,7 @@ export function CompatibleModelFields({
       ) : null}
       {probeError ? (
         <Notice tone="error" className="mt-2">
-          {probeError}{" "}
+          <span>{probeError}</span>{" "}
           <Button type="button" variant="text" onClick={discoverModels}>
             <Trans>Try again</Trans>
           </Button>

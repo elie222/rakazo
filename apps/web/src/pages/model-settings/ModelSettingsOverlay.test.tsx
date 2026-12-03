@@ -2087,9 +2087,12 @@ it("shows localized errorText guidance instead of raw error.message when saving 
 
   const view = await renderSettings();
   try {
-    const imageSection = view.container.querySelector('[data-testid="model-role-image"]');
-    expect(imageSection).not.toBeNull();
-    await click(imageSection!.querySelector('button[aria-label="Change Image model"]'));
+    const imageSection = await vi.waitFor(() => {
+      const section = view.container.querySelector('[data-testid="model-role-image"]');
+      expect(section).not.toBeNull();
+      return section!;
+    });
+    await click(imageSection.querySelector('button[aria-label="Change Image model"]'));
     await choose("Image Two");
     await act(flush);
 
