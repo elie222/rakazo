@@ -194,6 +194,15 @@ export const areas = [
         status: "done",
       },
       {
+        id: "team-chat-asks",
+        name: "Answer what a team-chat conversation's run waits on",
+        web: ["/app/c/:conversationId"],
+        mobile: [],
+        mobileGap: "The chat app's link opens the web page in the phone's browser.",
+        exact: [],
+        status: "missing",
+      },
+      {
         id: "tool-steps",
         name: "Tool steps behind a reply",
         web: ["/app/:botId"],
@@ -462,8 +471,9 @@ export const areas = [
         name: "Files a bot made",
         web: ["/app/artifacts", "/app/artifacts/:artifactId"],
         mobile: ["artifacts", "artifact"],
-        exact: [],
-        status: "missing",
+        exact: ["route:artifacts", "route:botArtifacts", "route:artifact"],
+        status: "partial",
+        gap: "A list only, without the web's card view, and pictures and videos open one at a time rather than swiping through the list as on a phone.",
       },
       {
         id: "board",

@@ -63,6 +63,11 @@ component AccountPane
       if trusted.sites.length > 0
         TrustedSiteList(sites=trusted.sites, changed=sitesChanged)
       SettingsSection(title="")
+        link href="/artifacts" display="flex" align-items="center" gap=12 min-height="row.default"
+          padding="8px 16px" color="foreground" text-decoration="none" testId="account-artifacts"
+          text "Artifacts" flex=1
+          image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
+        box height=1 background-color="border"
         link href="/shared-pages" display="flex" align-items="center" gap=12 min-height="row.default"
           padding="8px 16px" color="foreground" text-decoration="none" testId="account-shared-pages"
           text "Pages shared with you" flex=1

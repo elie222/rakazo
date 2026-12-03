@@ -764,6 +764,15 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     expect: { order: ["find_tool", "render_plot"] },
   },
   {
+    id: "lazy-products",
+    area: "lazy-tools",
+    kind: "guard",
+    purpose: "Find the product card tool, then show the comparison.",
+    prompt:
+      "Compare these three insulated travel mugs I can buy: Trail tumbler, $24 at Trail Supply (https://shop.example.test/trail-tumbler, photo https://images.example.test/trail-tumbler.jpg); Metro mug, $30 at Metro Goods (https://shop.example.test/metro-mug, photo https://images.example.test/metro-mug.jpg); Summit flask, $36 at Summit Gear (https://shop.example.test/summit-flask, photo https://images.example.test/summit-flask.jpg).",
+    expect: { order: ["find_tool", "show_products"] },
+  },
+  {
     id: "lazy-space",
     area: "lazy-tools",
     kind: "guard",
