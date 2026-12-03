@@ -25,6 +25,16 @@
       "development": "./src/integrations/app-catalog.ts",
       "default": "./src/integrations/app-catalog.ts"
     },
+    "./messaging-providers": {
+      "types": "./src/messaging/messaging-providers.ts",
+      "development": "./src/messaging/messaging-providers.ts",
+      "default": "./src/messaging/messaging-providers.ts"
+    },
+    "./messaging-requests": {
+      "types": "./src/messaging/messaging-requests.ts",
+      "development": "./src/messaging/messaging-requests.ts",
+      "default": "./src/messaging/messaging-requests.ts"
+    },
     "./avatar-art": {
       "types": "./src/avatars/avatar-art.ts",
       "development": "./src/avatars/avatar-art.ts",

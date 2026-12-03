@@ -669,8 +669,9 @@ export const areas = [
         name: "Messaging apps",
         web: ["settings:messaging"],
         mobile: ["(settings)/messaging"],
-        exact: [],
-        status: "missing",
+        exact: ["pane:messaging"],
+        status: "partial",
+        gap: "Manages links, workspace installs, requests, and connections. The external conversation list and policies are still missing.",
       },
       {
         id: "labs",
