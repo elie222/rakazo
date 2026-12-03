@@ -1,7 +1,9 @@
 import type { MessageBlock } from "@rakazo/contracts";
 
 // Served by the dev server, so product cards show real photos without reaching the web.
-const productPhoto = (name: string) => new URL(`products/${name}.webp`, location.href).href;
+// Cards load only https photos; the spec serves this host from the gallery's own files.
+const productPhoto = (name: string) =>
+  `https://images.example.test${new URL(`products/${name}.webp`, location.href).pathname}`;
 
 // Unbroken words that are too long for any card, so narrow screens can be checked.
 const longProduct = {

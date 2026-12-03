@@ -15,6 +15,11 @@ for (const width of [1280, 375, 320]) {
     });
     for (const theme of ["light", "dark"]) {
       test(`displays product cards in ${theme}`, async ({ page }, testInfo) => {
+        await page.route("https://images.example.test/**", async (route) =>
+          route.fulfill({
+            response: await page.request.get(new URL(route.request().url()).pathname),
+          }),
+        );
         // Phones see the chat alone, without the gallery's scenario list beside it.
         await page.goto(
           `/e2e/fixtures/gallery.html?${touch ? "embed&" : ""}scenario=rich&theme=${theme}`,
