@@ -9,7 +9,12 @@ the other clients.
 This is a first version. It covers the core: sign in to a server (or create an account there, or
 ask for a password reset email), the chats of a Space, a chat's
 transcript kept current by the live event stream, sending a message (typing `@` names a bot, and each chat keeps its own unsent draft), stopping a run, creating a
-bot (named, or from a template) or a group chat, connecting and disconnecting apps, connecting model providers and choosing the models each purpose runs, switching Space and signing out. Settings
+bot (named, or from a template) or a group chat, connecting model providers and choosing the models each purpose runs, switching Space and signing out. Connect apps lists the catalog, what the person
+added and the plugins they can install. An app's page renames, removes and adds accounts (for the
+person or their organization) and sets Allow, Ask or Block for each of its tools. MCP servers are
+added (by URL or a stdio command), edited, tested, signed in to and deleted; OpenAPI, GraphQL and
+preset sources are added and removed; plugins are previewed, installed and their parts switched;
+and the catalog is searched by domain or in the public MCP directory. Settings
 list every Space and make a new private one (also from the add menu); a Space's own settings rename
 it, invite people by email or link, add and remove members, leave it, choose which account settings
 it customizes, and delete it. The Organization section renames the organization, invites people,
@@ -76,7 +81,7 @@ shared with you.
 The app shares server address validation, a bot's email address names, which memory notes are empty or deletable, a group's member limits and default name, the Labs features, and types from `@rakazo/contracts` and the entries of
 `@rakazo/core`, so it behaves as the other clients do: `live-thread` folds thread events, `thread-cards` reads questions (and what answers them), tool work,
 files and failed runs, what a message offers (copy, reply, reactions), who a reply names, a chat's preview line and the bots a message names, `avatar-art` draws bot avatars, group avatars and chat colours,
-`app-catalog` orders the app catalog and tells what is connected, `routine-presets` holds the
+`app-catalog` orders the app catalog, tells what is connected and holds the server, plugin and source rules Connect apps shares, `routine-presets` holds the
 routine schedule presets, drafts, copies and run history the web's editor uses, `search` keys, dedupes and previews the Space search's results, `bot-sections` groups the chat list into pinned
 chats and sections, `chat-snooze` says when a snoozed chat wakes and offers the snooze presets,
 `signup-policy` tells a sign-up that waits for its email to be confirmed, `ui-locale` names the app languages, `device-timezone` compares timezones, `password-policy` holds the password length limits, and `bot-model` with

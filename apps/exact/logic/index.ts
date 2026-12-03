@@ -1,5 +1,9 @@
 import type { Answer, Overlay, Sources } from "../app.contract.d.ts";
+import { appDetailSources } from "./apps/app-detail.ts";
 import { appsSources } from "./apps/apps.ts";
+import { mcpServerSources } from "./apps/mcp-servers.ts";
+import { ownedSources } from "./apps/owned.ts";
+import { pluginSources } from "./apps/plugins.ts";
 import { sessionSources } from "./auth/session.ts";
 import { botModelSources } from "./bots/bot-model.ts";
 import { botSettingsSources } from "./bots/bot-settings.ts";
@@ -71,6 +75,10 @@ const sources: Sources = {
   ...routineInboundSources,
   ...routineRunSources,
   ...appsSources,
+  ...appDetailSources,
+  ...ownedSources,
+  ...mcpServerSources,
+  ...pluginSources,
   ...settingsSources,
   ...spaceSources,
   ...organizationSources,
