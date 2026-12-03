@@ -344,6 +344,7 @@ export default function Models() {
                 modelRole="computer"
                 title={t`Computer-use model`}
                 defaultLabel={t`Same as main model`}
+                onChanged={() => void load()}
               />
             )}
             {media && !firstConnection ? (

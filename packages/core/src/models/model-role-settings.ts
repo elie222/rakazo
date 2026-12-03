@@ -4,6 +4,7 @@ import type {
   ModelRoleChoice,
   ModelRoleSettings,
   ModelRoleView,
+  RpcInput,
   RpcOutput,
   SettingsScope,
 } from "@rakazo/contracts";
@@ -26,8 +27,18 @@ export function isFirstModelConnection(
 export interface ModelRoleTransport {
   load(): Promise<ModelRoleView>;
   catalog(): Promise<ModelCatalogEntry[]>;
-  save(patch: Partial<ModelRoleSettings>): Promise<ModelRoleView>;
+  save(patch: ModelRolePatch): Promise<ModelRoleView>;
 }
+export type ModelRolePatch = Partial<ModelRoleSettings> &
+  Pick<RpcInput<"models/setRole">, "enableImages">;
+
+export function modelRoleImageEnablement(
+  { credentialId, modelId }: ModelRoleChoice,
+  needsImages: boolean | undefined,
+): ModelRolePatch["enableImages"] {
+  return needsImages && credentialId ? { credentialId, modelId } : undefined;
+}
+
 export type ModelRoleState = {
   settings: ModelRoleView | null;
   catalog: ModelCatalogEntry[];
@@ -96,18 +107,15 @@ export function createModelRoleSettings(
       return loading;
     },
     /** A function patch reads the settings as they are once any in-flight load settles. */
-    async save(
-      update:
-        | Partial<ModelRoleSettings>
-        | ((settings: ModelRoleSettings) => Partial<ModelRoleSettings>),
-    ) {
+    async save(update: ModelRolePatch | ((settings: ModelRoleSettings) => ModelRolePatch)) {
       while (state.busy && loading) {
         const settled = loading;
         await settled;
         if (loading === settled) break;
       }
       if (state.busy || state.stale || !state.settings) return;
-      const patch = typeof update === "function" ? update(state.settings) : update;
+      const { enableImages, ...patch } =
+        typeof update === "function" ? update(state.settings) : update;
       const current = generation;
       publish({ settings: { ...state.settings, ...patch }, error: null });
       const queue = pendingWrites.get(scopeKey) ?? { tail: Promise.resolve(), failures: 0 };
@@ -115,7 +123,7 @@ export function createModelRoleSettings(
       const write = queue.tail.then(async () => {
         if (failures !== queue.failures) return;
         try {
-          confirmed = await transport.save(patch);
+          confirmed = await transport.save({ ...patch, ...(enableImages ? { enableImages } : {}) });
         } catch (error) {
           queue.failures += 1;
           if (current === generation)

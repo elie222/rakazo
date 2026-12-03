@@ -461,6 +461,8 @@ export type ChatModelChoice = {
   title?: string;
   detail?: string;
   images?: boolean;
+  /** Choosing it first says the model reads images. */
+  needsImages?: boolean;
 };
 
 /** Filter on full labels before shortening rows; saved/default choices stay first. */

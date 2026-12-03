@@ -70,6 +70,17 @@ function savedModelSettings(
   return settings;
 }
 
+export function withModelImages(
+  secret: StoredModelSecret,
+  modelId: string,
+  credential: LegacyCredential,
+): StoredModelSecret {
+  return withModelSettings(secret, modelId, {
+    ...savedModelSettings(secret, modelId, credential),
+    images: true,
+  });
+}
+
 /**
  * Store one model's settings on the connection. Empty settings return it to the model card: the
  * entry goes away, unless values saved for the whole connection would apply to it instead.

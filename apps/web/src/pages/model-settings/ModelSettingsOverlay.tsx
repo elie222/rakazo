@@ -21,7 +21,6 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DropdownMenuItem,
   Spinner,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
@@ -152,19 +151,11 @@ export function ModelSettingsOverlay({
   const approvalMode = useQuery(
     queries.autoReview.get.queryOptions({ input: scope === "account" ? { scope } : {} }),
   ).data?.mode;
-  // Screen work runs on the main model unless it cannot read images, so the computer-use
-  // list shows only then, once one is chosen, or when asked for from the main model's menu.
-  const [computerOpened, setComputerOpened] = useState(false);
   const mainRole = useModelRole(me, scope, "main");
   const firstConnection = isFirstModelConnection(scope, me?.needsModel, credentials.length);
-  const computerRole = useModelRole(me, scope, "computer");
   const mainChoice = mainRole?.primary ?? mainRole?.deploymentPrimary ?? null;
-  // The server answers as runs do. A model it could not check may not see, so the list shows.
+  // The server answers as runs do. A model it could not check may not see.
   const mainSeesImages = !mainChoice || mainRole?.seesImages === true;
-  const showComputer =
-    computerOpened ||
-    !mainSeesImages ||
-    Boolean(computerRole?.primary || computerRole?.backups.length);
 
   // A hosted preset shares the compatible provider id with a saved local server.
   const connected = Boolean(
@@ -216,10 +207,9 @@ export function ModelSettingsOverlay({
   const catalogEntry = (provider: string, modelId: string) =>
     catalogEntryFor(catalog, provider, modelId);
 
-  // Always the last thing on a connection's page.
-  const connectionFooter =
+  const connectionActions =
     connected && credential ? (
-      <div className="mt-8 flex flex-wrap items-center gap-2 border-t border-border pt-4">
+      <div className="flex items-center gap-1 sm:gap-2">
         <ConnectionNameField key={credential.id} credential={credential} disabled={busy} />
         <Button
           type="button"
@@ -228,7 +218,7 @@ export function ModelSettingsOverlay({
           disabled={busy}
           onClick={() => setConfirmDisconnect(true)}
         >
-          <Unplug data-icon="inline-start" />
+          <Unplug data-icon="inline-start" className="max-sm:hidden" />
           {pending === "disconnect" ? <Trans>Disconnecting…</Trans> : <Trans>Disconnect</Trans>}
         </Button>
       </div>
@@ -335,7 +325,7 @@ export function ModelSettingsOverlay({
       children: (
         <>
           {connectionPanel}
-          {connectionFooter}
+          {connectionActions ? <div className="mt-4">{connectionActions}</div> : null}
         </>
       ),
     });
@@ -401,13 +391,6 @@ export function ModelSettingsOverlay({
                 />
               ) : null
             }
-            primaryMenuItems={
-              showComputer ? null : (
-                <DropdownMenuItem onClick={() => setComputerOpened(true)}>
-                  <Trans>Computer-use model…</Trans>
-                </DropdownMenuItem>
-              )
-            }
           />
           {!firstConnection && approvalMode === "auto" ? (
             <ModelRoleSettings
@@ -426,7 +409,7 @@ export function ModelSettingsOverlay({
               panel={connectionAt === "approval" ? panelFor(true) : null}
             />
           ) : null}
-          {!firstConnection && showComputer ? (
+          {firstConnection ? null : (
             <ModelRoleSettings
               userId={me.userId}
               spaceId={me.spaceId}
@@ -444,7 +427,7 @@ export function ModelSettingsOverlay({
               onManageModel={(choice) => openModel(choice.credentialId, choice.modelId, null)}
               panel={connectionAt === "computer" ? panelFor(true) : null}
             />
-          ) : null}
+          )}
           {firstConnection ? null : (
             <MediaModelSettings
               userId={me.userId}
@@ -521,7 +504,7 @@ export function ModelSettingsOverlay({
           <ProviderPage
             title={connected ? selectedConnectionName : connectionName(pageCredential)}
             connection={connectionPanel}
-            footer={connectionFooter}
+            actions={connectionActions}
             models={providerModels(pageCredential)}
             onBack={() => setPage(null)}
             onOpenModel={(modelId) => openModel(pageCredential.id, modelId, page)}

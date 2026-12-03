@@ -12,6 +12,7 @@ export function SettingsPageHeader({
   subtitle,
   leading,
   trailing,
+  wrapTitle,
   onBack,
 }: {
   title: string;
@@ -19,11 +20,13 @@ export function SettingsPageHeader({
   leading?: ReactNode;
   /** An action for the whole page, at the end of the header. */
   trailing?: ReactNode;
+  wrapTitle?: boolean;
   onBack: () => void;
 }) {
   const { t } = useLingui();
+  const titleLayout = wrapTitle ? "wrap-anywhere max-sm:text-body" : "truncate";
   return (
-    <div className="flex items-center gap-3">
+    <div className={`flex items-center gap-3 ${wrapTitle ? "max-sm:gap-1.5" : ""}`}>
       <Button
         type="button"
         variant="ghost"
@@ -41,7 +44,7 @@ export function SettingsPageHeader({
       <div className="min-w-0">
         <h3
           data-testid="settings-page-title"
-          className="truncate text-body-lg font-medium text-foreground"
+          className={`text-body-lg font-medium text-foreground ${titleLayout}`}
         >
           {title}
         </h3>

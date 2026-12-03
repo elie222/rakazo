@@ -146,49 +146,55 @@ export async function updateModelRole(
   patch: Partial<ModelRoleSettings>,
 ): Promise<ModelRoleSettings> {
   return withTransactionRetry(() =>
-    prisma.$transaction(
-      async (tx) => {
-        await lockSpaceSettings(tx, target);
-        const resolved = await modelRoleTarget(
-          tx,
-          { userId: target.userId, spaceId: target.spaceId },
-          target.scope,
-        );
-        // The account's list is shared by every Space, so its saves also queue on the user.
-        // At ReadCommitted, the rewrite after these locks observes the previous writer's list.
-        if (resolved.scope === "account") {
-          const users = await tx.$queryRaw<Array<{ locked: number }>>`
-            SELECT 1 AS locked FROM "user" WHERE "id" = ${target.userId} FOR UPDATE
-          `;
-          if (users.length !== 1) throw new Error("Model settings owner not found");
-        }
-        const saved = await writeModelRole(tx, resolved, role, patch);
-        // A main model chosen for the list this Space runs replaces its organization model.
-        if (
-          role === "main" &&
-          patch.primary !== undefined &&
-          (target.scope === undefined ||
-            (await settingsTarget(tx, target, "models")) === resolved.scope)
-        )
-          await runAsSystemInTransaction(tx, "replace a Space's organization model", () =>
-            tx.spaceMember.updateMany({
-              where: {
-                spaceId: target.spaceId,
-                userId: target.userId,
-                organizationModelConnectionId: { not: null },
-              },
-              data: {
-                organizationModelConnectionId: null,
-                organizationModelProvider: null,
-                organizationModelId: null,
-              },
-            }),
-          );
-        return saved;
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
-    ),
+    prisma.$transaction((tx) => writeLockedModelRole(tx, target, role, patch), {
+      isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+    }),
   );
+}
+
+/** Serializes writers to the selected Space's or account's list within a transaction. */
+export async function writeLockedModelRole(
+  tx: Prisma.TransactionClient,
+  target: Scope & { scope?: SettingsScope },
+  role: StoredRole,
+  patch: Partial<ModelRoleSettings>,
+): Promise<ModelRoleSettings> {
+  await lockSpaceSettings(tx, target);
+  const resolved = await modelRoleTarget(
+    tx,
+    { userId: target.userId, spaceId: target.spaceId },
+    target.scope,
+  );
+  // The account's list is shared by every Space, so its saves also queue on the user.
+  // At ReadCommitted, the rewrite after these locks observes the previous writer's list.
+  if (resolved.scope === "account") {
+    const users = await tx.$queryRaw<Array<{ locked: number }>>`
+      SELECT 1 AS locked FROM "user" WHERE "id" = ${target.userId} FOR UPDATE
+    `;
+    if (users.length !== 1) throw new Error("Model settings owner not found");
+  }
+  const saved = await writeModelRole(tx, resolved, role, patch);
+  // A main model chosen for the list this Space runs replaces its organization model.
+  if (
+    role === "main" &&
+    patch.primary !== undefined &&
+    (target.scope === undefined || (await settingsTarget(tx, target, "models")) === resolved.scope)
+  )
+    await runAsSystemInTransaction(tx, "replace a Space's organization model", () =>
+      tx.spaceMember.updateMany({
+        where: {
+          spaceId: target.spaceId,
+          userId: target.userId,
+          organizationModelConnectionId: { not: null },
+        },
+        data: {
+          organizationModelConnectionId: null,
+          organizationModelProvider: null,
+          organizationModelId: null,
+        },
+      }),
+    );
+  return saved;
 }
 
 /**

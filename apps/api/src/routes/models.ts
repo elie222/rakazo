@@ -77,6 +77,7 @@ import {
   persistModelCredential,
   prepareAllowedThinkingLevels,
   prepareModelReconnectSettings,
+  saveComputerModelWithImages,
   saveConnectionModelSettings,
   throwIfAborted,
 } from "../models/model-credentials.js";
@@ -208,21 +209,36 @@ export function modelsRoutes(ctx: RouterContext) {
       setRole: authed.models.setRole.handler(async ({ context, input }) => {
         if (input.expectedUserId && input.expectedUserId !== context.actor.userId)
           throw new ORPCError("FORBIDDEN");
-        const { role, primary, backups, scope } = input;
+        const { role, primary, backups, scope, enableImages } = input;
+        const choices = [...(primary ? [primary] : []), ...(backups ?? [])];
+        if (
+          enableImages &&
+          (role !== "computer" ||
+            !choices.some(
+              (choice) =>
+                choice.provider === OPENAI_COMPATIBLE_PROVIDER_ID &&
+                !choice.creditOfferingId &&
+                choice.credentialId === enableImages.credentialId &&
+                choice.modelId === enableImages.modelId,
+            ))
+        ) {
+          throw new ClientError(
+            "BAD_REQUEST",
+            "Choose a compatible computer-use model to enable images",
+          );
+        }
         const reads: CatalogReads = new Map();
-        await validateRoleChoices(
-          context.actor,
-          role,
-          [...(primary ? [primary] : []), ...(backups ?? [])],
-          reads,
-        );
+        await validateRoleChoices(context.actor, role, choices, reads, enableImages);
         const deployment = await deploymentDefault(context.actor, role);
-        const settings = await updateModelRole(
-          deps.prisma,
-          { userId: context.actor.userId, spaceId: context.actor.spaceId, scope },
-          role,
-          { primary, backups },
-        );
+        const target = { ...context.actor, scope };
+        const patch = { primary, backups };
+        const settings = enableImages
+          ? await saveComputerModelWithImages(deps, target, patch, enableImages).catch(
+              (error: unknown) => {
+                throw secretStoreOutage(error);
+              },
+            )
+          : await updateModelRole(deps.prisma, target, role, patch);
         // The save may have replaced this Space's organization model.
         if (role === "main" && primary !== undefined)
           await deps.events?.publishSpaceChange?.(

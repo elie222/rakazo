@@ -122,7 +122,7 @@ describe("connected backup model choices", () => {
     const [withKey] = connectedBackupOptions([claude], [{ ...subscription, authKind: "api_key" }]);
     expect(withKey).toMatchObject({ providerName: "Anthropic", connectionName: "Anthropic" });
   });
-  it("offers computer use only seeing models on the member's own connections", () => {
+  it("offers computer-use models on the member's own connections", () => {
     const managed: ModelCatalogEntry = {
       provider: "openrouter",
       providerName: "OpenRouter",
@@ -136,29 +136,15 @@ describe("connected backup model choices", () => {
       enabledModelIds: ["custom-model", "custom-vision"],
       visionModelIds: ["custom-vision"],
     };
-    const offered = (computerUse: boolean) =>
-      connectedBackupOptions([...catalog, managed], [credentials[0]!, local], computerUse).map(
-        (option) => option.modelId,
-      );
-    expect(offered(false)).toEqual(expect.arrayContaining(["hosted-vision", "custom-model"]));
-    expect(offered(true)).toContain("custom-vision");
-    expect(offered(true)).not.toContain("custom-model");
-    expect(offered(true)).not.toContain("hosted-vision");
+    const options = connectedBackupOptions([...catalog, managed], [credentials[0]!, local], true);
+    expect(options.map((option) => option.modelId)).not.toContain("hosted-vision");
+    expect(
+      options.find((option) => option.modelId === "custom-vision")?.needsImages,
+    ).toBeUndefined();
+    expect(options).toContainEqual(
+      expect.objectContaining({ modelId: "custom-model", needsImages: true }),
+    );
   });
-  it.each([undefined, []])(
-    "keeps models with undeclared image support out of computer use (%j)",
-    (visionModelIds) => {
-      const local = {
-        ...credentials[1]!,
-        enabledModelIds: ["custom-model"],
-        visionModelIds,
-      };
-      expect(
-        connectedBackupOptions(catalog, [local], false).map((option) => option.modelId),
-      ).toContain("custom-model");
-      expect(connectedBackupOptions(catalog, [local], true)).toEqual([]);
-    },
-  );
   it("offers only non-placeholder catalog models for connected providers", () => {
     expect(connectedBackupOptions(catalog, credentials)).toEqual([
       {

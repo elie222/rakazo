@@ -14,10 +14,12 @@ import {
   modelConnectionNames,
   modelRoleChoiceKey,
 } from "@rakazo/contracts";
+import type { ModelRolePatch } from "@rakazo/core";
 import {
   catalogEntryFor,
   connectionForModelChoice,
   createModelRoleSettings,
+  modelRoleImageEnablement,
   modelRoleListPatch,
   modelSettingsEditable,
   modelThinkingLevels,
@@ -46,7 +48,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { GripVertical, MoreHorizontal, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { spaceQueries, useSave } from "../../lib/query/query";
+import { refreshStaleQueries, spaceQueries, useSave } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
 import type { ConnectableProvider, RoleModelOption } from "./role-model-picker";
@@ -84,8 +86,6 @@ type Props = {
   panel?: ReactNode;
   /** Sits at the end of the heading row. */
   headerAction?: ReactNode;
-  /** Extra items in the first row's menu. */
-  primaryMenuItems?: ReactNode;
 };
 
 let blankImage: HTMLImageElement | undefined;
@@ -139,7 +139,6 @@ export function ModelRoleSettings({
   onChanged,
   panel,
   headerAction,
-  primaryMenuItems,
 }: Props) {
   const rpc = useSpaceRpc();
   const queryClient = useQueryClient();
@@ -152,6 +151,12 @@ export function ModelRoleSettings({
     const input = { ...catalogInput, scope };
     const settingsKey = queries.models.role.queryKey({ input });
     const catalogKey = queries.models.forRole.queryKey({ input: catalogInput });
+    const staleAfterEnablingImages = [
+      queries.models.credentials.key(),
+      queries.models.list.key(),
+      queries.models.forRole.key(),
+      queries.models.role.key(),
+    ];
     const settings = queryClient.getQueryData(settingsKey);
     const catalog = queryClient.getQueryData(catalogKey);
     return createModelRoleSettings(
@@ -171,6 +176,7 @@ export function ModelRoleSettings({
         save: async (patch) => {
           const saved = await rpc.models.setRole({ ...input, ...patch }, { context: { spaceId } });
           queryClient.setQueryData(settingsKey, saved);
+          if (patch.enableImages) await refreshStaleQueries(queryClient, staleAfterEnablingImages);
           return saved;
         },
       },
@@ -212,6 +218,7 @@ export function ModelRoleSettings({
     creditOfferingId: choice.creditOfferingId,
     providerName: choice.creditOfferingId ? t`Rakazo credits` : choice.connectionName,
     ...(choice.credentialId ? { credentialId: choice.credentialId } : {}),
+    ...(choice.needsImages ? { needsImages: true } : {}),
   }));
   const queries = spaceQueries(userId, spaceId);
   const organizationQueries = queries.models.organizationConnections;
@@ -250,10 +257,12 @@ export function ModelRoleSettings({
   const pickPrimary = (option: RoleModelOption | null) => {
     const chosen = organizationChoiceId(option?.credentialId);
     if (chosen) return selectOrganization.run(chosen);
+    const choice = option ? choiceOf(option) : null;
     // Saving a main model replaces the organization model on the server.
-    void setPrimary(option ? choiceOf(option) : null).then(() =>
-      organizationId ? organizationQuery.refetch() : undefined,
-    );
+    void setPrimary(
+      choice,
+      choice && option ? modelRoleImageEnablement(choice, option.needsImages) : undefined,
+    ).then(() => (organizationId ? organizationQuery.refetch() : undefined));
   };
   // A pinned row runs on its connection; others on the provider's newest.
   const connectionFor = (choice: ModelRoleChoice) => connectionForModelChoice(credentials, choice);
@@ -289,9 +298,7 @@ export function ModelRoleSettings({
   // does not lock them; moves and removals use the rows on screen and wait for it.
   const pickerLocked = state.stale || !settings || organizationUnknown;
 
-  async function save(
-    update: (current: ModelRoleSettingsValue) => Partial<ModelRoleSettingsValue>,
-  ) {
+  async function save(update: (current: ModelRoleSettingsValue) => ModelRolePatch) {
     await controller.save(update);
     onChanged?.();
   }
@@ -302,25 +309,41 @@ export function ModelRoleSettings({
   const canMove = (index: number, target: number) =>
     target >= hiddenPrimaryCount && target < rows.length && target !== index;
   // A replaced row is found by its model in the loaded list, since a reload may reorder it.
-  const place = (slot: ModelRoleChoice | "add", choice: ModelRoleChoice) =>
+  const place = (
+    slot: ModelRoleChoice | "add",
+    choice: ModelRoleChoice,
+    enableImages?: ModelRolePatch["enableImages"],
+  ) =>
     save((current) => {
       const list = current.primary ? [current.primary, ...current.backups] : current.backups;
       // A pick made from rows that were still catching up may already be in the loaded
       // list; it keeps its place rather than moving and displacing the main model.
-      if (list.some((item) => sameModelRoleChoice(item, choice))) return {};
+      if (list.some((item) => sameModelRoleChoice(item, choice))) {
+        if (!enableImages) return {};
+        return sameModelRoleChoice(current.primary ?? choice, choice) && current.primary
+          ? { primary: current.primary, enableImages }
+          : { backups: current.backups, enableImages };
+      }
       const at = slot === "add" ? -1 : list.findIndex((item) => sameModelRoleChoice(item, slot));
-      return modelRoleListPatch(
-        current,
-        at < 0 ? [...list, choice] : list.map((item, index) => (index === at ? choice : item)),
-      );
+      return {
+        ...modelRoleListPatch(
+          current,
+          at < 0 ? [...list, choice] : list.map((item, index) => (index === at ? choice : item)),
+        ),
+        enableImages,
+      };
     });
   const setThinking = (level: ThinkingLevel | null) =>
     save((current) => ({
       primary: current.primary && { ...current.primary, thinkingLevel: level },
     }));
-  const setPrimary = (choice: ModelRoleChoice | null) =>
+  const setPrimary = (
+    choice: ModelRoleChoice | null,
+    enableImages?: ModelRolePatch["enableImages"],
+  ) =>
     save((current) => ({
       primary: choice,
+      enableImages,
       backups: choice
         ? current.backups.filter((item) => !sameModelRoleChoice(item, choice))
         : current.backups,
@@ -349,6 +372,10 @@ export function ModelRoleSettings({
     setDrag(null);
   };
   const remove = (index: number) => void commit(rows.filter((_, item) => item !== index));
+  const pick = (slot: ModelRoleChoice | "add", option: RoleModelOption) => {
+    const choice = choiceOf(option);
+    void place(slot, choice, modelRoleImageEnablement(choice, option.needsImages));
+  };
   const connectFor = (slot: "primary" | number | "add") => (provider: ConnectableProvider) =>
     onConnect(provider, {
       // Behind an organization model, the new connection waits for a pick that replaces it.
@@ -413,7 +440,7 @@ export function ModelRoleSettings({
               reopen={reopenFor("primary")}
               onReopened={() => setReopen(null)}
             />
-            {organizationId || (deployment && primaryMenuItems) ? (
+            {organizationId ? (
               <DropdownMenu>
                 <DropdownMenuTrigger
                   render={
@@ -421,26 +448,20 @@ export function ModelRoleSettings({
                       variant="ghost"
                       size="icon-sm"
                       className="shrink-0 text-muted-foreground"
-                      aria-label={optionsLabel(
-                        organizationId ? (organizationChoice?.label ?? title) : defaultName,
-                      )}
-                      disabled={organizationId ? selectOrganization.pending : busy}
+                      aria-label={optionsLabel(organizationChoice?.label ?? title)}
+                      disabled={selectOrganization.pending}
                     />
                   }
                 >
                   <MoreHorizontal />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="min-w-[200px]">
-                  {organizationId ? (
-                    <DropdownMenuItem
-                      variant="destructive"
-                      onClick={() => selectOrganization.run(null)}
-                    >
-                      <Trans>Remove</Trans>
-                    </DropdownMenuItem>
-                  ) : (
-                    primaryMenuItems
-                  )}
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onClick={() => selectOrganization.run(null)}
+                  >
+                    <Trans>Remove</Trans>
+                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             ) : null}
@@ -503,7 +524,7 @@ export function ModelRoleSettings({
                   isPrimary
                     ? pickPrimary(option)
                     : option
-                      ? void place(choice, choiceOf(option))
+                      ? pick(choice, option)
                       : void setPrimary(null)
                 }
                 onConnect={connectFor(isPrimary ? "primary" : index)}
@@ -574,12 +595,6 @@ export function ModelRoleSettings({
                       <DropdownMenuSeparator />
                     </>
                   ) : null}
-                  {isPrimary && primaryMenuItems ? (
-                    <>
-                      {primaryMenuItems}
-                      <DropdownMenuSeparator />
-                    </>
-                  ) : null}
                   {connection &&
                   onManageModel &&
                   modelSettingsEditable(connection, entryFor(choice), choice.modelId) ? (
@@ -626,7 +641,7 @@ export function ModelRoleSettings({
               )}
               providers={providers}
               disabled={pickerLocked}
-              onPick={(option) => (option ? void place("add", choiceOf(option)) : null)}
+              onPick={(option) => (option ? pick("add", option) : null)}
               onConnect={connectFor("add")}
               reopen={reopenFor("add")}
               onReopened={() => setReopen(null)}

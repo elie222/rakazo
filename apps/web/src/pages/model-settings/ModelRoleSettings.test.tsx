@@ -15,6 +15,8 @@ const api = vi.hoisted(() => ({
   role: vi.fn(),
   forRole: vi.fn(),
   setRole: vi.fn(),
+  credentials: vi.fn(),
+  list: vi.fn(),
   organizationConnections: { available: vi.fn(), select: vi.fn() },
 }));
 const spaceSettings = vi.hoisted(() => ({ overrides: vi.fn(async () => []) }));

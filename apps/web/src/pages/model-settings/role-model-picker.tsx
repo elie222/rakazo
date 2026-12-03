@@ -26,6 +26,8 @@ export type ConnectableProvider = { id: string; name: string; baseUrl?: string }
 export type RoleModelOption = ModelCatalogEntry & {
   credentialId?: string;
   creditOfferingId?: string;
+  /** Picking it first says the model reads images. */
+  needsImages?: boolean;
 };
 
 /** The row that opens a role's picker: the model's name, and what runs it beside. */
@@ -239,11 +241,17 @@ export function RoleModelPicker({
                     data-checked={optionValue(option) === currentValue}
                     onSelect={() => {
                       // The model in use is already saved; picking it again changes nothing.
-                      if (optionValue(option) !== currentValue) onPick(option);
+                      if (option.needsImages || optionValue(option) !== currentValue)
+                        onPick(option);
                       close();
                     }}
                   >
                     <span className="min-w-0 truncate">{option.label}</span>
+                    {option.needsImages ? (
+                      <CommandShortcut className="text-body-sm tracking-normal">
+                        <Trans>Turn on images</Trans>
+                      </CommandShortcut>
+                    ) : null}
                   </CommandItem>
                 ))}
               </CommandGroup>

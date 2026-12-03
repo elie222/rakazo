@@ -122,6 +122,11 @@ export function useSpaceQueries(): SpaceQueries {
   return spaceQueries(userId, spaceId);
 }
 
+/** Refresh reads after a successful write. A failed read still belongs to its query. */
+export async function refreshStaleQueries(queryClient: QueryClient, keys: readonly QueryKey[]) {
+  await Promise.allSettled(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+}
+
 /**
  * One save and the reads it makes out of date, under the contract of the mobile hook of the same
  * name. Only the save can fail it: once it succeeds those reads are marked stale and read again,
@@ -185,9 +190,7 @@ export function useSave<Input = void, Saved = unknown>(options: {
       void (async () => save(input, rpc))().then(
         async (saved) => {
           const reads = typeof stale === "function" ? stale(input) : stale;
-          await Promise.allSettled(
-            reads.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
-          );
+          await refreshStaleQueries(queryClient, reads);
           if (!closesScreen || !shown()) finish(null);
           if (!shown()) return;
           try {

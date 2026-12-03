@@ -287,7 +287,7 @@ async function rowMenu(item: string) {
 /** Opens a connection's name field from its Rename button. */
 async function renameField(container: HTMLElement) {
   await click(buttons(container, "Rename")[0]);
-  const input = container.querySelector<HTMLInputElement>("input[maxlength]");
+  const input = document.querySelector<HTMLInputElement>('[data-slot="popover-content"] input');
   if (!input) throw new Error("Missing name field");
   return input;
 }
@@ -691,23 +691,10 @@ it("shows the approval model only in Auto", async () => {
   }
 });
 
-it("keeps the computer-use model out of sight while the main model can see", async () => {
+it("shows the computer-use picker when it follows the main model", async () => {
   models.credentials.mockResolvedValue([deepseekCredential]);
   const view = await renderSettings();
   try {
-    expect(section("main").textContent).toContain("DeepSeek Chat");
-    expect(view.container.querySelector('[data-testid="model-role-computer"]')).toBeNull();
-    // Someone who wants screen work on another model asks for it from the main model's menu.
-    await click(
-      section("main").querySelector(
-        '[data-testid="model-role-row-1"] button[aria-label$=" options"]',
-      ),
-    );
-    await click(
-      [...document.querySelectorAll('[role="menuitem"]')].find(
-        (entry) => entry.textContent === "Computer-use model…",
-      ),
-    );
     expect(
       section("computer").querySelector('[data-testid="model-role-default"]')?.textContent,
     ).toBe("Same as main model");
@@ -716,17 +703,22 @@ it("keeps the computer-use model out of sight while the main model can see", asy
   }
 });
 
-it("shows the computer-use model when the server could not tell whether the main model sees", async () => {
-  models.credentials.mockResolvedValue([deepseekCredential]);
-  const role = models.role.getMockImplementation()!;
-  models.role.mockImplementation(async (input: { role: string }) => {
-    const { seesImages: _unknown, ...view } = (await role(input)) as Record<string, unknown>;
-    return view;
-  });
+it("enables image input when picking a compatible computer-use model", async () => {
+  models.credentials.mockResolvedValue([deepseekCredential, compatibleCredential]);
   const view = await renderSettings();
   try {
-    await vi.waitFor(() =>
-      expect(view.container.querySelector('[data-testid="model-role-computer"]')).not.toBeNull(),
+    await pick("Change Computer-use model", "model-aTurn on images", "computer");
+    expect(models.setRole).toHaveBeenCalledWith(
+      expect.objectContaining({
+        role: "computer",
+        primary: {
+          provider: "openai-compatible",
+          modelId: "model-a",
+          credentialId: "cred-compatible",
+        },
+        enableImages: { credentialId: "cred-compatible", modelId: "model-a" },
+      }),
+      expect.anything(),
     );
   } finally {
     await view.unmount();

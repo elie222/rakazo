@@ -419,9 +419,8 @@ describe("modelCredentialDto", () => {
           [{ name: "computer_observe" }, { name: "shell" }],
           modelAcceptsImageInput(row.provider, row.defaultModel, settings.images),
         );
-        expect(options.map((option) => option.modelId)).toEqual(
-          images === true ? [row.defaultModel] : [],
-        );
+        expect(options.map((option) => option.modelId)).toEqual([row.defaultModel]);
+        expect(options[0]?.needsImages).toBe(images === true ? undefined : true);
         expect(tools.map((tool) => tool.name)).toEqual(
           images === true ? ["computer_observe", "shell"] : ["shell"],
         );

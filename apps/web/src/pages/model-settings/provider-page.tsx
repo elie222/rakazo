@@ -12,7 +12,7 @@ type ProviderModel = ConnectionModel;
 export function ProviderPage({
   title,
   connection,
-  footer,
+  actions,
   models,
   onBack,
   onOpenModel,
@@ -20,8 +20,8 @@ export function ProviderPage({
   title: string;
   /** The connection's sign-in or key controls. */
   connection: ReactNode;
-  /** Rename and disconnect, after everything else. */
-  footer: ReactNode;
+  /** Actions for this connection, beside the title. */
+  actions: ReactNode;
   models: ProviderModel[];
   onBack: () => void;
   onOpenModel: (modelId: string) => void;
@@ -38,8 +38,8 @@ export function ProviderPage({
   });
   return (
     <div data-testid="model-provider-page">
-      <div className="mb-6">
-        <SettingsPageHeader title={title} onBack={onBack} />
+      <div className="mb-6" data-testid="model-provider-header">
+        <SettingsPageHeader title={title} onBack={onBack} trailing={actions} wrapTitle />
       </div>
       {connection}
       {models.length ? (
@@ -75,7 +75,6 @@ export function ProviderPage({
           </ul>
         </section>
       ) : null}
-      {footer}
     </div>
   );
 }

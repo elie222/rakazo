@@ -85,6 +85,9 @@ export const modelsRpc = {
           role: ModelRoleSchema,
           expectedUserId: Id.optional(),
           scope: SettingsScopeSchema.optional(),
+          enableImages: z
+            .object({ credentialId: Id, modelId: z.string().trim().min(1).max(512) })
+            .optional(),
         }),
       )
       .output(ModelRoleViewSchema),

@@ -10,6 +10,8 @@ export type ConnectedBackupOption = ModelBackupChoice & {
   creditOfferingId?: string;
   /** The connection's name, or the provider's for a deployment-managed model. */
   connectionName: string;
+  /** Offered for computer use once the member says this model reads images. */
+  needsImages?: boolean;
 };
 
 /** Provider and model only, so a model keeps its effort on whichever connection runs it. */
@@ -116,7 +118,10 @@ export function withConnectionName(label: string, connection: string): string {
 export function connectedBackupOptions(
   catalog: ModelCatalogEntry[],
   credentials: ModelCredential[],
-  /** Screen work needs a model that accepts images, on a connection of the member's own. */
+  /**
+   * Screen work needs a model that accepts images, on a connection of the member's own. A
+   * compatible model the member has not said reads images comes with `needsImages`.
+   */
   computerUse = false,
 ): ConnectedBackupOption[] {
   const connections = new Map<string, ModelCredential[]>();
@@ -174,7 +179,6 @@ export function connectedBackupOptions(
     for (const raw of credential.enabledModelIds ?? [credential.modelId ?? ""]) {
       const modelId = raw.trim();
       if (!modelId || seen.has(modelId)) continue;
-      if (computerUse && !credential.visionModelIds?.includes(modelId)) continue;
       seen.add(modelId);
       const entry = catalog.find(
         (candidate) =>
@@ -188,6 +192,9 @@ export function connectedBackupOptions(
         providerName,
         credentialId: credential.id,
         connectionName: connectionDisplayName(credential, providerName),
+        ...(computerUse && !credential.visionModelIds?.includes(modelId)
+          ? { needsImages: true }
+          : {}),
       });
     }
   }
