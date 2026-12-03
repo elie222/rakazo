@@ -759,10 +759,7 @@ export interface VoiceProvider {
    * replaces recognition and synthesis with one bidirectional audio connection, so it is
    * separate from synthesize and transcribe.
    */
-  openLive?(
-    request: LiveVoiceRequest,
-    context: AdapterContext,
-  ): Promise<LiveVoiceSession>;
+  openLive?(request: LiveVoiceRequest, context: AdapterContext): Promise<LiveVoiceSession>;
 }
 
 /** Settings for a live voice session: key, voice and model from the generic connection. */

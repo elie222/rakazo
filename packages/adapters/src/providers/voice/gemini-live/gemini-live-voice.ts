@@ -1,4 +1,3 @@
-import WebSocket from "ws";
 import type {
   AdapterContext,
   AdapterDescriptor,
@@ -14,6 +13,7 @@ import type {
   VoiceSynthesizeRequest,
   VoiceVerifyResult,
 } from "@rakazo/adapter-kit";
+import WebSocket from "ws";
 import { parsePcmContentType, pcmToWav } from "../../../voice/pcm-wav.js";
 import type { VoiceProviderDefinition } from "../../../voice/voice-provider-descriptor.js";
 
@@ -74,7 +74,10 @@ export class GeminiLiveSession implements LiveVoiceSession {
     socket.on("close", () => this.finish({}));
     this.request.signal?.addEventListener("abort", () => this.close(), { once: true });
     await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("The voice session did not connect in time.")), OPEN_TIMEOUT_MS);
+      const timer = setTimeout(
+        () => reject(new Error("The voice session did not connect in time.")),
+        OPEN_TIMEOUT_MS,
+      );
       socket.on("open", () => {
         clearTimeout(timer);
         const generationConfig: Record<string, unknown> = {
