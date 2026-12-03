@@ -235,7 +235,7 @@ function McpServerScreen({ id }: { id: string }) {
           {toolCount && toolsOpen ? (
             tools.error ? (
               <Text accessibilityRole="alert" style={styles.error}>
-                {t`Could not load permissions`}
+                {errorText(tools.error, t`Could not load permissions`)}
               </Text>
             ) : tools.data ? (
               tools.data.length > 0 ? (

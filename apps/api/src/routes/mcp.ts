@@ -680,8 +680,13 @@ export function mcpRoutes(ctx: RouterContext) {
           if (!server) throw new IsolationError();
           if (await mcpAwaitsOAuth(server, actor, await mcpOAuth.summaryFor(server, actor)))
             return [];
-          // The server's health line already says why a failed listing has no tools.
-          return (await probeMcpServer(server, actor, { recordHealth: false })).tools ?? [];
+          const probe = await probeMcpServer(server, actor, { recordHealth: false });
+          if (!probe.tools)
+            throw new ClientError(
+              "SERVICE_UNAVAILABLE",
+              probe.message ?? "Could not check this MCP server",
+            );
+          return probe.tools;
         }),
         agents: authed.mcp.servers.agents.handler(async ({ context, input }) => {
           const owner = { spaceId: context.actor.spaceId, userId: context.actor.userId };

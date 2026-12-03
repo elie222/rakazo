@@ -396,6 +396,15 @@ describe("MCP server health", () => {
       expect(h.updateMany).not.toHaveBeenCalled();
     });
 
+    it("says why a server could not list its tools", async () => {
+      const h = harness({ probe: async () => ({ status: "error", message: "401 Unauthorized" }) });
+
+      await expect(h.client.mcp.servers.tools({ id: "server-1" })).rejects.toMatchObject({
+        code: "SERVICE_UNAVAILABLE",
+        message: "401 Unauthorized",
+      });
+    });
+
     it("refuses another user's server without launching it", async () => {
       const { clientFor, probe } = harness();
 

@@ -43,7 +43,7 @@ import { desktopBridge } from "../../lib/platform/desktop";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { useBoundSpaceId, useSpaceRpc } from "../../lib/query/space-rpc";
 import type { ErrorDetails } from "../../lib/query/user-error";
-import { errorCode, errorDetails } from "../../lib/query/user-error";
+import { errorCode, errorDetails, errorText } from "../../lib/query/user-error";
 import { useOrganizations } from "../../lib/spaces/organizations";
 import { ToolPermissions } from "../plugins/tool-permissions";
 import {
@@ -590,7 +590,7 @@ function McpServerTools({ server, toolCount }: { server: McpServer; toolCount: n
     >
       {tools.isError ? (
         <p role="alert" className="text-body-sm text-destructive">
-          <Trans>Could not load permissions</Trans>
+          {errorText(tools.error, t`Could not load permissions`)}
         </p>
       ) : tools.data ? (
         tools.data.length > 0 ? (
