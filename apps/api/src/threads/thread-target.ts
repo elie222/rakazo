@@ -26,7 +26,7 @@ import {
   resolveGroupTargetBotIds,
   runReadsThreadHistory,
 } from "@rakazo/core";
-import { deriveMessageQuote, messageReplyPreview } from "@rakazo/core/message-quote";
+import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   answerWaitingRunWithTextInTransaction,
@@ -56,7 +56,7 @@ import {
   resolveGroupSendAttachments,
   resolveSendAttachments,
 } from "../content/artifacts.js";
-import { pickReplyQuotes } from "./reply-quotes.js";
+import { pickReplyQuotes, verifiedQuote } from "./reply-quotes.js";
 import type { ImageAdmissionRun } from "./thread-image-admission.js";
 import { assertThreadImageInput } from "./thread-image-admission.js";
 import { cancelThreadRuns, finishThreadStop, isStopMessage } from "./thread-stop.js";
@@ -635,16 +635,7 @@ export async function sendThreadMessage(
           // quote verification cannot lose a message.
           if (picked) replyQuote = picked.quotes[0]?.quote;
           else if (requestedReplyQuote && parsed.success) {
-            try {
-              replyQuote = deriveMessageQuote(
-                parsed.data,
-                requestedReplyQuote,
-                reply.role === "user" ? "plain-text" : "markdown",
-              );
-            } catch (error) {
-              getLogger().error("thread send quote derivation", error);
-              replyQuote = undefined;
-            }
+            replyQuote = verifiedQuote(parsed.data, reply.role, requestedReplyQuote);
           }
         }
       }

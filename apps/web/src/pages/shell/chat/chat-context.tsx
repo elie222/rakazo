@@ -76,21 +76,11 @@ export function UnreadDivider({ afterSeparator = false }: { afterSeparator?: boo
   );
 }
 
-export function ComposerReplyPreview({
-  author,
-  text,
-  attachment,
-  target,
-  onDismiss,
-}: {
-  author: string;
-  text: string;
-  attachment?: ReplyPreview["attachment"];
-  target?: ArtifactTarget;
-  onDismiss: () => void;
-}) {
-  const { t } = useLingui();
-  // Subscribed again whenever onDismiss changes, so it stays after Escape handlers mounted since.
+/**
+ * Escape dismisses the armed reply. Subscribed again whenever onDismiss changes, so it stays
+ * after Escape handlers mounted since.
+ */
+export function useDismissOnEscape(onDismiss: () => void) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (
@@ -106,6 +96,23 @@ export function ComposerReplyPreview({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onDismiss]);
+}
+
+export function ComposerReplyPreview({
+  author,
+  text,
+  attachment,
+  target,
+  onDismiss,
+}: {
+  author: string;
+  text: string;
+  attachment?: ReplyPreview["attachment"];
+  target?: ArtifactTarget;
+  onDismiss: () => void;
+}) {
+  const { t } = useLingui();
+  useDismissOnEscape(onDismiss);
   return (
     <div
       data-testid="reply-chip"

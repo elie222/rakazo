@@ -1,4 +1,4 @@
-import type { ReplyQuote } from "@rakazo/contracts";
+import type { MessageBlock, ReplyQuote } from "@rakazo/contracts";
 import { ClientError, replyTextWithComments } from "@rakazo/core";
 import { deriveMessageQuote } from "@rakazo/core/message-quote";
 import type { Prisma } from "@rakazo/db";
@@ -28,18 +28,7 @@ export async function pickReplyQuotes(
   const dropped: Array<string | undefined> = [];
   for (const { messageId, text: hint, comment } of requested) {
     const row = byId.get(messageId);
-    let quote: string | undefined;
-    try {
-      quote = row
-        ? deriveMessageQuote(
-            storedMessageBlocks(row),
-            hint,
-            row.role === "user" ? "plain-text" : "markdown",
-          )
-        : undefined;
-    } catch (error) {
-      getLogger().error("thread send quote derivation", error);
-    }
+    const quote = row ? verifiedQuote(storedMessageBlocks(row), row.role, hint) : undefined;
     if (quote) quotes.push({ messageId, quote, ...(comment ? { comment } : {}) });
     else dropped.push(comment);
   }
@@ -56,4 +45,14 @@ export async function pickReplyQuotes(
       ownText,
     ),
   };
+}
+
+/** The passage as its message holds it, or none when it is not real text of that message. */
+export function verifiedQuote(blocks: MessageBlock[], role: string, hint: string) {
+  try {
+    return deriveMessageQuote(blocks, hint, role === "user" ? "plain-text" : "markdown");
+  } catch (error) {
+    getLogger().error("thread send quote derivation", error);
+    return undefined;
+  }
 }
