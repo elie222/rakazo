@@ -1,0 +1,50 @@
+diff --git a/cjs/ObjectStorage.js b/cjs/ObjectStorage.js
+--- a/cjs/ObjectStorage.js
++++ b/cjs/ObjectStorage.js
+@@ -176,19 +176,17 @@
+                 // Normal case: extract the base prefix by removing archiveBasePath from the end
+                 basePrefix = normalizedSourcePath.slice(0, normalizedSourcePath.length - normalizedArchiveBasePath.length);
+             }
+-            const tarStream = tar.create({
++            const tarStream = await tar.create({
+                 cwd: basePrefix,
+                 portable: true,
+                 gzip: false,
+             }, [normalizedArchiveBasePath]);
+-            const pass = new stream.PassThrough();
+-            tarStream.pipe(pass);
+             const uploader = new lib_storage_1.Upload({
+                 client: this.s3Client,
+                 params: {
+                     Bucket: this.bucketName,
+                     Key: s3Key,
+-                    Body: pass,
++                    Body: stream.Readable.fromWeb(tarStream),
+                 },
+             });
+             await uploader.done();
+diff --git a/esm/ObjectStorage.js b/esm/ObjectStorage.js
+--- a/esm/ObjectStorage.js
++++ b/esm/ObjectStorage.js
+@@ -173,19 +173,17 @@
+                 // Normal case: extract the base prefix by removing archiveBasePath from the end
+                 basePrefix = normalizedSourcePath.slice(0, normalizedSourcePath.length - normalizedArchiveBasePath.length);
+             }
+-            const tarStream = tar.create({
++            const tarStream = await tar.create({
+                 cwd: basePrefix,
+                 portable: true,
+                 gzip: false,
+             }, [normalizedArchiveBasePath]);
+-            const pass = new stream.PassThrough();
+-            tarStream.pipe(pass);
+             const uploader = new Upload({
+                 client: this.s3Client,
+                 params: {
+                     Bucket: this.bucketName,
+                     Key: s3Key,
+-                    Body: pass,
++                    Body: stream.Readable.fromWeb(tarStream),
+                 },
+             });
+             await uploader.done();
