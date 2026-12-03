@@ -23,6 +23,8 @@ shape BillingSummary
   canManage: bool
   canCheckout: bool
   canBuyCredits: bool
+  canSelectCredits: bool
+  canStartMonthlyCredits: bool
   creditAmounts: LabeledChoice[]
 
 shape BillingBrowser
