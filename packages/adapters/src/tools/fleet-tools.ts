@@ -548,29 +548,30 @@ export async function listFleet(
   if (text(args.bot_id)) {
     const child = await resolveBot(prisma, run, { bot_id: args.bot_id });
     if ("error" in child) return { error: child.error };
-    const [row, fallback] = await Promise.all([
-      prisma.bot.findUniqueOrThrow({
-        where: { id: child.id },
-        select: {
-          description: true,
-          modelProvider: true,
-          modelId: true,
-          thinkingLevel: true,
-          notifyOnFinish: true,
-          dailyCheckIns: true,
-          autoSpeak: true,
-          replyMode: true,
-          instructions: true,
-          instructionHistory: true,
-        },
-      }),
-      deps.modelChange.defaultModel(),
-    ]);
+    const row = await prisma.bot.findUniqueOrThrow({
+      where: { id: child.id },
+      select: {
+        description: true,
+        modelProvider: true,
+        modelId: true,
+        thinkingLevel: true,
+        notifyOnFinish: true,
+        dailyCheckIns: true,
+        autoSpeak: true,
+        replyMode: true,
+        instructions: true,
+        instructionHistory: true,
+      },
+    });
+    const model =
+      row.modelProvider && row.modelId
+        ? modelLabel(row.modelProvider, row.modelId)
+        : botModelLabel(row, await deps.modelChange.defaultModel());
     detail = {
       id: child.id,
       name: singleLine(child.name),
       description: row.description,
-      model: botModelLabel(row, fallback),
+      model,
       thinkingLevel: row.thinkingLevel ?? "default",
       notifyOnFinish: row.notifyOnFinish,
       dailyCheckIns: row.dailyCheckIns,
