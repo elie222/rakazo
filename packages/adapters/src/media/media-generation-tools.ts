@@ -160,7 +160,7 @@ export async function generateMediaFromTool(options: {
                 spaceId: run.spaceId,
                 runId: run.id,
                 kind: MEDIA_JOB_KIND,
-                idempotencyKey: `media:${run.id}:${slot}`,
+                idempotencyKey: `media:${run.id}:${video ? "" : "image:"}${slot}`,
                 status: "media_submitting",
                 request: {
                   tool: options.name,
