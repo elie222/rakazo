@@ -59,6 +59,12 @@ export class GeminiLiveSession implements LiveVoiceSession {
   ) {}
 
   async open(): Promise<void> {
+    const preflight = await fetch(`${MODELS_URL}?key=${encodeURIComponent(this.request.apiKey)}`, {
+      signal: this.request.signal,
+    });
+    if (!preflight.ok) {
+      throw new Error("Google rejected the API key. Check the Gemini API key in Voice settings.");
+    }
     const socket = this.socketFactory(
       `${LIVE_WS_URL}?key=${encodeURIComponent(this.request.apiKey)}`,
     );

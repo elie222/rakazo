@@ -1,7 +1,15 @@
 import { EventEmitter } from "node:events";
 import type { AdapterContext } from "@rakazo/adapter-kit";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GeminiLiveSession, GeminiLiveVoiceProvider } from "./gemini-live-voice.js";
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", async () => Response.json({ models: [] }));
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 class StubSocket extends EventEmitter {
   readonly sent: string[] = [];
@@ -20,7 +28,7 @@ function stubbedSession() {
 }
 
 describe("GeminiLiveVoiceProvider", () => {
-  it("declares the live capability and static voices", () => {
+  it("declares the live capability and static voices", async () => {
     const provider = new GeminiLiveVoiceProvider();
     expect(provider.describe().capabilities).toEqual({
       catalog: true,
@@ -28,8 +36,8 @@ describe("GeminiLiveVoiceProvider", () => {
       transcribe: false,
       live: true,
     });
-    expect(provider.listVoices("", {} as AdapterContext)).resolves.toHaveLength(9);
-    expect(provider.listModels("", {} as AdapterContext)).resolves.toHaveLength(3);
+    await expect(provider.listVoices("", {} as AdapterContext)).resolves.toHaveLength(9);
+    await expect(provider.listModels("", {} as AdapterContext)).resolves.toHaveLength(3);
   });
 
   it("sends a setup frame with the selected voice and model on open", async () => {
@@ -90,6 +98,12 @@ describe("GeminiLiveVoiceProvider", () => {
     socket.close();
     expect((await events.next()).value).toMatchObject({ kind: "closed" });
     expect((await events.next()).done).toBe(true);
+  });
+
+  it("rejects the session when the key is refused", async () => {
+    vi.stubGlobal("fetch", async () => Response.json({ error: {} }, { status: 401 }));
+    const { session } = stubbedSession();
+    await expect(session.open()).rejects.toThrow("rejected the API key");
   });
 
   it("reports goAway as closing before the session ends", async () => {
