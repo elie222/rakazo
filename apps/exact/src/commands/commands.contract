@@ -243,11 +243,19 @@ component CommandRow
         :hover
           background-color = "muted"
         RowBody(row=row, chord=chord)
+    else if row.id.startsWith("appearance-")
+      button id=`command-row-${index}` press=choose appearance="none" display="flex" align-items="center" justify-content="flex-start" gap=12
+        min-height="row.default" padding="6px 10px" box-sizing="border-box" border-radius="radius.inset"
+        background-color=(active ? "secondary" : "transparent") color="foreground"
+        role="menuitemradio" aria-checked=row.checked testId=`command-${row.key}`
+        :hover
+          background-color = "muted"
+        RowBody(row=row, chord=chord)
     else
       button id=`command-row-${index}` press=choose appearance="none" display="flex" align-items="center" justify-content="flex-start" gap=12
         min-height="row.default" padding="6px 10px" box-sizing="border-box" border-radius="radius.inset"
         background-color=(active ? "secondary" : "transparent") color="foreground" aria-keyshortcuts=chord
-        aria-checked=row.checked testId=`command-${row.key}`
+        testId=`command-${row.key}`
         :hover
           background-color = "muted"
         RowBody(row=row, chord=chord)
