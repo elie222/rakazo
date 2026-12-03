@@ -18,6 +18,10 @@ import { WindowChrome } from "../../components/WindowChrome";
 import { authClient } from "../../lib/auth/auth";
 import type { AuthCapabilities } from "../../lib/auth/auth-capabilities";
 import { fetchAuthCapabilities } from "../../lib/auth/auth-capabilities";
+import {
+  readFirstAccountSetupToken,
+  storeFirstAccountSetupToken,
+} from "../../lib/auth/first-account-token";
 import { newAccountDestination, signInNext } from "../../lib/auth/sign-in-next";
 import { holdSsoAutoStart, ssoAutoStartAllowed } from "../../lib/auth/sso-auto-start";
 import { runSsoFlow } from "../../lib/auth/sso-flow";
@@ -55,7 +59,7 @@ export function AuthPage({
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const fragmentSetupToken = new URLSearchParams(location.hash.slice(1)).get("setup");
-  const [capturedSetupToken, setCapturedSetupToken] = useState<string | null>(null);
+  const [capturedSetupToken, setCapturedSetupToken] = useState(readFirstAccountSetupToken);
   const setupToken = fragmentSetupToken ?? capturedSetupToken;
   const [emailBlurred, setEmailBlurred] = useState(false);
   const [warnedEmail, setWarnedEmail] = useState<string | null>(null);
@@ -72,16 +76,30 @@ export function AuthPage({
   const sent = resetSent || searchParams.get("verify") === "email";
   const [reset, setReset] = useState<AuthCapabilities | null>(null);
   const firstAccountSetup = reset?.firstAccountSetup === true && mode !== "forgot" && !at;
+  const setupClosed = reset !== null && reset.firstAccountSetup !== true;
   const emailSuggestion = mode === "up" || firstAccountSetup ? suggestEmailCorrection(email) : null;
   useEffect(() => {
+    if (setupClosed && capturedSetupToken) {
+      storeFirstAccountSetupToken(null);
+      setCapturedSetupToken(null);
+    }
     if (firstAccountSetup && fragmentSetupToken) {
+      storeFirstAccountSetupToken(fragmentSetupToken);
       setCapturedSetupToken(fragmentSetupToken);
       navigate(
         { pathname: location.pathname, search: location.search, hash: "" },
         { replace: true },
       );
     }
-  }, [firstAccountSetup, fragmentSetupToken, location.pathname, location.search, navigate]);
+  }, [
+    capturedSetupToken,
+    firstAccountSetup,
+    fragmentSetupToken,
+    location.pathname,
+    location.search,
+    navigate,
+    setupClosed,
+  ]);
   const showAccountSwitch = mode !== "in" || reset?.registrationOpen !== false;
   const [capabilityError, setCapabilityError] = useState(false);
   const [capabilityAttempt, setCapabilityAttempt] = useState(0);
@@ -191,6 +209,7 @@ export function AuthPage({
           body: JSON.stringify({ email: email.trim(), password, token: setupToken }),
         });
         if (response.status === 409) {
+          storeFirstAccountSetupToken(null);
           setCapturedSetupToken(null);
           setPassword("");
           setReset({ ...reset, firstAccountSetup: false });
@@ -198,6 +217,7 @@ export function AuthPage({
           return;
         }
         if (!response.ok) {
+          if (response.status === 403) storeFirstAccountSetupToken(null);
           const problem =
             response.status === 400 &&
             response.headers.get("content-type")?.includes("application/json")
@@ -212,6 +232,8 @@ export function AuthPage({
           );
           return;
         }
+        storeFirstAccountSetupToken(null);
+        setCapturedSetupToken(null);
         const result = await authClient.signIn.email({ email: email.trim(), password });
         if (result.error) {
           navigate("/sign-in", { replace: true });

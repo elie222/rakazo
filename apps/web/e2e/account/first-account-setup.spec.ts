@@ -33,6 +33,20 @@ test("a fresh deployment explains where to get its first-account link", async ({
   await captureScreenshot(page, testInfo, "first-account-form");
 });
 
+test("the setup link still works after refreshing the form", async ({ page }) => {
+  await page.route("**/api/auth/first-account", (route) => route.fulfill({ status: 403 }));
+  await page.goto("/sign-up#setup=example");
+  await expect(page).toHaveURL(/\/sign-up$/);
+  await page.reload();
+  await page.getByLabel("Email").fill("setup@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("fake-owner-password-123");
+  const [request] = await Promise.all([
+    page.waitForRequest((request) => request.url().endsWith("/api/auth/first-account")),
+    page.getByRole("button", { name: "Create account" }).click(),
+  ]);
+  expect(request.postDataJSON()).toMatchObject({ token: "example" });
+});
+
 test("the setup form offers to correct a likely email typo before submitting", async ({
   page,
 }, testInfo) => {
