@@ -35,7 +35,7 @@ component ComputerSizeSetting
     if sizeError != ""
       SettingsError(message=sizeError, testId="computer-size-error")
     dialog id="computer-size-upgrade" role="alertdialog" aria-label="Upgrade for this computer size"
-      text "Your plan does not include this size."
+      text "Your plan does not include this size." testId="computer-size-upgrade-message"
       if billing
         button press=seePlans commandfor="computer-size-upgrade" command="close"
           text "See plans"
