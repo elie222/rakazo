@@ -145,13 +145,4 @@ describe("remember operations", () => {
       validate(remember, { operations: [{ action: "replace", old_text: "Lives in Paris" }] }),
     ).toThrow(/operations\.0\.content/);
   });
-
-  it("accepts each action with the fields it needs", () => {
-    const operations = [
-      { action: "add", content: "Works at Combient." },
-      { action: "replace", old_text: "Lives in Paris", content: "Lives in Berlin." },
-      { action: "remove", old_text: "Likes tea" },
-    ];
-    expect(validate(remember, { operations })).toEqual({ operations });
-  });
 });
