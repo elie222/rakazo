@@ -69,7 +69,7 @@ export function editMemory(
       return { ...result, error: `${which}${result.error} Nothing was saved.` };
     }
     if (operation.action === "add" && result.content === content)
-      alreadySaved.push(withoutSavedDate(unescapePromptData(operation.content).trim()));
+      alreadySaved.push(unescapePromptData(operation.content).trim());
     content = result.content;
   }
   const bytes = byteLength(content);
@@ -81,9 +81,13 @@ export function editMemory(
     };
   }
   // A later operation may have removed or replaced the entry an add found.
-  const stillSaved = [...new Set(alreadySaved)].filter(
-    (fact) => appendMemoryFact(content, fact) === content,
-  );
+  const stillSaved = [
+    ...new Set(
+      alreadySaved
+        .filter((fact) => appendMemoryFact(content, fact) === content)
+        .map(withoutSavedDate),
+    ),
+  ];
   return stillSaved.length ? { content, alreadySaved: stillSaved } : { content };
 }
 

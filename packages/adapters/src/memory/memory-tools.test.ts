@@ -308,6 +308,11 @@ describe("editMemory", () => {
       content: saved,
       alreadySaved: ["- Lives in London."],
     });
+    const multiline = "Office:\nBerlin (saved 2026-03-01)\n";
+    expect(editMemory(multiline, [add("Office:\nBerlin (saved 2026-03-01)")])).toEqual({
+      content: multiline,
+      alreadySaved: ["Office:\nBerlin"],
+    });
     expect(editMemory(saved, [add("- Lives in London."), remove("London")])).toEqual({
       content: "# Memory\n",
     });
