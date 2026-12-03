@@ -376,6 +376,21 @@ describe("bot media tools", () => {
       data: { status: "media_pending" },
     });
   });
+  it("backs out an image whose hold leaves the balance short once images started together count", async () => {
+    const { options, provider, externalEffect } = setup();
+    externalEffect.delete = vi.fn().mockResolvedValue({});
+    const generate = vi.spyOn(provider, "generateImage");
+    const charge = { organizationId: "org", micros: 40_000 };
+    const price = vi.fn(async (_kind: string, held?: boolean) =>
+      held ? { error: "No balance left." } : { charge },
+    );
+    expect(await generateMediaFromTool({ ...options, price })).toEqual({
+      error: "No balance left.",
+    });
+    expect(price).toHaveBeenLastCalledWith("image", true);
+    expect(externalEffect.delete).toHaveBeenCalledWith({ where: { id: "local-job" } });
+    expect(generate).not.toHaveBeenCalled();
+  });
   it("releases a failed image's hold on the balance", async () => {
     const { options, provider, externalEffect } = setup();
     vi.spyOn(provider, "generateImage").mockRejectedValue(new Error("refused"));

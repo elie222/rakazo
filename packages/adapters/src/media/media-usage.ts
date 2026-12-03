@@ -31,13 +31,15 @@ export async function mediaBalance(prisma: MediaPrisma, organizationId: string) 
 
 /**
  * What a new hosted generation will charge the Space's organization, or why it cannot be
- * submitted. Nothing is charged where billing is off or the provider costs nothing.
+ * submitted. Nothing is charged where billing is off or the provider costs nothing. `held` checks
+ * again once its own price already holds the balance, so images started together cannot overspend.
  */
 export async function priceMediaGeneration(
   prisma: MediaPrisma & Pick<PrismaClient, "space">,
   provider: MediaGenerationProvider,
   spaceId: string,
   kind: "image" | "video",
+  held = false,
 ): Promise<{ charge: MediaCharge | null } | { error: string }> {
   const micros = kind === "video" ? provider.prices.videoMicros : provider.prices.imageMicros;
   if (micros <= 0) return { charge: null };
@@ -50,7 +52,7 @@ export async function priceMediaGeneration(
   if (!balance) return { charge: null };
   if (balance.trial) return { error: MEDIA_REFUSALS.trial };
   if (!balance.limitMicros) return { error: MEDIA_REFUSALS.noPlan };
-  if (balance.limitMicros - balance.usedMicros < micros)
+  if (balance.limitMicros - balance.usedMicros < (held ? 0 : micros))
     return { error: MEDIA_REFUSALS.balance(kind) };
   return { charge: { organizationId: space.organizationId, micros } };
 }
@@ -66,7 +68,8 @@ export function hostedMediaPrice(
   spaceId: string,
 ) {
   if (source.record.kind !== "hosted") return undefined;
-  return (kind: "image" | "video") => priceMediaGeneration(prisma, source.provider, spaceId, kind);
+  return (kind: "image" | "video", held?: boolean) =>
+    priceMediaGeneration(prisma, source.provider, spaceId, kind, held);
 }
 
 /** Which media the provider offers at a price one monthly balance can pay at least once. */

@@ -84,7 +84,10 @@ export async function generateMediaFromTool(options: {
   /** Commits with a video's provider failure, so whatever follows it cannot be lost. */
   onSettled?: (tx: Prisma.TransactionClient, status: "failed") => Promise<void>;
   /** Prices a new submission, or refuses it; without one nothing is charged. */
-  price?: (kind: "image" | "video") => Promise<{ charge: MediaCharge | null } | { error: string }>;
+  price?: (
+    kind: "image" | "video",
+    held?: boolean,
+  ) => Promise<{ charge: MediaCharge | null } | { error: string }>;
 }) {
   const { provider, prisma, context, run, args } = options;
   const video = options.name === "generate_video";
@@ -190,6 +193,13 @@ export async function generateMediaFromTool(options: {
         }
         if (!reservation)
           return { error: `Media generation limit reached (${limit} submissions per run).` };
+        if (!video && priced.charge && options.price) {
+          const confirmed = await options.price("image", true);
+          if ("error" in confirmed) {
+            await prisma.externalEffect.delete({ where: { id: reservation.id } });
+            return { error: confirmed.error };
+          }
+        }
       }
     }
     const saved = savedJob.parse(reservation.result);
