@@ -239,11 +239,13 @@ describe("provider desktop preparation", () => {
   });
 
   it.each([
-    { hasPython: false, linked: true },
-    { hasPython: true, linked: false },
+    { hasPython: false, existing: false, linked: true },
+    { hasPython: true, existing: false, linked: false },
+    // A python the shell's PATH does not reach is still never replaced.
+    { hasPython: false, existing: true, linked: false },
   ])(
-    "links python to python3 only when the image has no python ($hasPython)",
-    ({ hasPython, linked }) => {
+    "links python to python3 only when the image has no python ($hasPython, $existing)",
+    ({ hasPython, existing, linked }) => {
       const bin = mkdtempSync(path.join(tmpdir(), "rakazo-prepare-"));
       try {
         const fakes: Record<string, string> = {
@@ -262,6 +264,7 @@ describe("provider desktop preparation", () => {
         const fontPath = path.join(bin, "NotoColorEmoji.ttf");
         writeFileSync(fontPath, "");
         const link = path.join(bin, "usr-local-bin-python");
+        if (existing) writeFileSync(link, "kept");
         const prepare = withNoVncIn(
           PREPARE_LINUX_DESKTOP.replaceAll(
             "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
@@ -274,8 +277,9 @@ describe("provider desktop preparation", () => {
           encoding: "utf8",
         });
         expect(result.status, result.stderr).toBe(0);
-        expect(existsSync(link)).toBe(linked);
         if (linked) expect(readlinkSync(link)).toBe(path.join(bin, "python3"));
+        else if (existing) expect(readFileSync(link, "utf8")).toBe("kept");
+        else expect(existsSync(link)).toBe(false);
       } finally {
         rmSync(bin, { recursive: true, force: true });
       }

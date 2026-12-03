@@ -597,7 +597,7 @@ const APT = "apt-get -o DPkg::Lock::Timeout=60";
  * `root` prefixes the link when the setup is not already running as root.
  */
 export function linkPythonCommand(root = ""): string {
-  return `command -v python >/dev/null 2>&1 || ${root}ln -sf "$(command -v python3)" /usr/local/bin/python || echo "could not link python to python3" >&2`;
+  return `command -v python >/dev/null 2>&1 || ${root}ln -s "$(command -v python3)" /usr/local/bin/python || echo "could not link python to python3" >&2`;
 }
 
 export const PREPARE_LINUX_DESKTOP = [

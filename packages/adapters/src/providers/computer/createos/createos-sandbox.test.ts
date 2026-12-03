@@ -504,7 +504,7 @@ describe("CreateOSSandboxProvider", () => {
     const fixture = createosFixture();
     await provider(fixture).prepare(computer, context);
     expect(fixture.execs.map((exec) => exec.command).join("\n")).toContain(
-      'ln -sf "$(command -v python3)" /usr/local/bin/python',
+      'ln -s "$(command -v python3)" /usr/local/bin/python',
     );
   });
 
