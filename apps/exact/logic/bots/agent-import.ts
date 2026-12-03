@@ -119,7 +119,9 @@ export const agentImportSources: Pick<
         ...[...plan.instructions, ...plan.memory, ...plan.skills]
           .filter((item) => !included.has(item.id))
           .map((item) => item.id),
-        ...[...plan.mcpServers, ...plan.routines, ...plan.apiKeys, ...plan.leftovers].map((item) => item.id),
+        ...[...plan.mcpServers, ...plan.routines, ...plan.apiKeys, ...plan.leftovers].map(
+          (item) => item.id,
+        ),
         ...agentImportUncheckedByDefault(plan),
       ]);
       const bot = await rpc(
