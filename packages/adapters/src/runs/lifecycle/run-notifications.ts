@@ -111,8 +111,7 @@ export async function notifyRun(
     recipients,
     message,
     groupId: notice.groupId,
-    // Only the person whose run it is can open the conversation's page; news goes to everyone.
-    externalConversationId: message.kind === "completion" ? null : notice.externalConversationId,
+    externalConversationId: notice.externalConversationId,
     bot: notice.bot,
     retryOnFailure: options.retryOnFailure,
   });
@@ -268,7 +267,7 @@ export function publishChatAlert(
   run: { spaceId: string; userId: string },
   message: NotificationMessage,
   groupId: string | null,
-  /** A team-chat conversation's thread, which the app opens apart from the bot's chat. */
+  /** A team-chat conversation's thread, whose page answers what its runs ask. */
   externalConversationId?: string | null,
 ) {
   void (async () =>
@@ -280,7 +279,8 @@ export function publishChatAlert(
       botId: message.botId,
       threadId: message.threadId,
       ...(groupId ? { groupId } : {}),
-      ...(externalConversationId ? { externalConversationId } : {}),
+      // Only a question goes to that page: it answers asks, and only the run's own person sees it.
+      ...(externalConversationId && message.kind === "help" ? { externalConversationId } : {}),
     }))().catch((error) => getLogger().error("chat alert publish", error));
 }
 
