@@ -18,7 +18,9 @@ import {
   RoutineEventContainsSchema,
   RoutineEventFiltersSchema,
   RoutineEventWhereSchema,
+  RoutineWatchSchema,
   routineEventTriggers,
+  routineWatchNarrowable,
 } from "@rakazo/contracts";
 import type { RoutineEvent } from "@rakazo/core";
 import {
@@ -57,6 +59,11 @@ type StoredRoutineEvents = Omit<RoutineEvents, "emailSenders" | "eventFilters"> 
   eventFilters: unknown;
 };
 
+/** A stored change trigger as far as `routineWatchNarrowable` reads it. */
+function storedWatch(watch: unknown) {
+  return RoutineWatchSchema.safeParse(watch).data;
+}
+
 const eventFiltersColumn = (id: string) => ({ table: "routines", column: "eventFilters", id });
 
 export function hasRoutineEvents(
@@ -92,11 +99,11 @@ export function storedRoutineEvents(row: StoredRoutineEvents): RoutineEvents {
  * trigger once it is added again. Undefined leaves the stored conditions as they are.
  */
 export function eventFiltersAfterUpdate(
-  existing: StoredRoutineEvents,
+  existing: StoredRoutineEvents & { watch: unknown },
   requested: RoutineEventFilters | undefined,
   triggers: Parameters<typeof routineEventTriggers>[0],
 ): RoutineEventFilters | undefined {
-  const had = routineEventTriggers(existing);
+  const had = routineEventTriggers({ ...existing, watch: storedWatch(existing.watch) });
   const has = routineEventTriggers(triggers);
   const removed = ROUTINE_EVENT_TRIGGERS.some((trigger) => had[trigger] && !has[trigger]);
   if (!requested && !removed) return undefined;
@@ -107,6 +114,24 @@ export function eventFiltersAfterUpdate(
       filters[trigger],
     ]),
   );
+}
+
+/**
+ * One trigger's stored condition. One that cannot be read stops the check that needs it, rather
+ * than letting every change through.
+ */
+export function storedRoutineFilter(
+  row: { id: string; eventFilters?: unknown },
+  trigger: RoutineEventTrigger,
+): RoutineEventFilter | undefined {
+  if (row.eventFilters === undefined) return undefined;
+  const filters = readJsonColumn(
+    RoutineEventFiltersSchema,
+    row.eventFilters,
+    eventFiltersColumn(row.id),
+    "reject",
+  );
+  return filters[trigger];
 }
 
 /**
@@ -273,18 +298,64 @@ function toolTrigger(
   if (key && (fields[key] === undefined || fields[key] === null || fields[key] === "")) {
     return { error: `on.${name} needs ${key} beside its condition.` };
   }
+  const read = toolCondition(fields, name, `on.${name}`);
+  return "error" in read ? read : { value: key ? fields[key] : true, ...read };
+}
+
+/** The `contains` and `where` of a tool's trigger object, as `name`'s stored condition. */
+function toolCondition(
+  fields: Record<string, unknown>,
+  name: RoutineEventTrigger,
+  label: string,
+): { filter?: RoutineEventFilter } | { error: string } {
   const contains = toolEventContains(fields.contains);
-  if (!contains) return { error: `on.${name}.${CONTAINS_ERROR}` };
+  if (!contains) return { error: `${label}.${CONTAINS_ERROR}` };
   const where = toolEventWhere(fields.where);
-  if (!where) return { error: `on.${name}.${WHERE_ERROR}` };
+  if (!where) return { error: `${label}.${WHERE_ERROR}` };
   const named = ROUTINE_EVENT_FIELDS[name];
   const field = named && Object.keys(where).find((item) => !named.includes(item));
-  if (field) return { error: `on.${name}.where takes ${named.join(", ")}, not ${field}.` };
+  if (field) return { error: `${label}.where takes ${named.join(", ")}, not ${field}.` };
   const filter = {
     ...(contains.length ? { contains } : {}),
     ...(Object.keys(where).length ? { where } : {}),
   };
-  return { value: key ? fields[key] : true, ...(Object.keys(filter).length ? { filter } : {}) };
+  return Object.keys(filter).length ? { filter } : {};
+}
+
+/**
+ * A `schedule_create` routine's events with its watch's own condition (`watch.contains`,
+ * `watch.where`) beside those `on` gives. Only a watch whose items are compared can carry one.
+ */
+export function withToolWatchFilter(
+  events: RoutineEvents,
+  watch: unknown,
+): { ok: true; events: RoutineEvents } | { error: string } {
+  let raw = watch;
+  if (typeof raw === "string") {
+    try {
+      raw = JSON.parse(raw);
+    } catch {
+      // The watch itself refuses this, with its own message.
+      return { ok: true, events };
+    }
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: true, events };
+  const read = toolCondition(raw as Record<string, unknown>, "watch", "watch");
+  if ("error" in read) return read;
+  if (!read.filter) return { ok: true, events };
+  if (!routineWatchNarrowable(RoutineWatchSchema.safeParse(raw).data)) {
+    return { error: "watch.contains and watch.where need a tool or command watch with track." };
+  }
+  return {
+    ok: true,
+    events: { ...events, eventFilters: { ...events.eventFilters, watch: read.filter } },
+  };
+}
+
+/** New events for a routine, keeping the condition its watch already had. */
+export function withStoredWatchFilter(events: RoutineEvents, stored: RoutineEvents): RoutineEvents {
+  const watch = stored.eventFilters.watch;
+  return watch ? { ...events, eventFilters: { ...events.eventFilters, watch } } : events;
 }
 
 /** Read a tool's `on` object (or its JSON text); blank fields count as absent. */
@@ -347,7 +418,7 @@ export function toolEventsFromArg(
   }
   // A condition on a trigger left off would narrow nothing, so it is dropped with it.
   const on = { webhook, git, chat, email };
-  for (const name of Object.keys(filters) as RoutineEventTrigger[]) {
+  for (const name of ["webhook", "git", "chat", "email"] as const) {
     if (!on[name]) delete filters[name];
   }
   return { ok: true, on: { ...on, filters } };

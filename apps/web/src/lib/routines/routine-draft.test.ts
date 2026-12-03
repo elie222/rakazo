@@ -131,6 +131,7 @@ it("reads each trigger's words as a comma list, keeping only the triggers it sti
       githubEnabled: false,
       messageProvider: null,
       emailSenders: null,
+      watch: null,
     });
   expect(read(" invoice, past due ,, invoice")).toEqual({
     filters: { webhook: { contains: ["invoice", "past due"] } },
@@ -156,6 +157,7 @@ it("keeps a trigger's field conditions with its words, and sends the change when
       githubEnabled: false,
       messageProvider: null,
       emailSenders: null,
+      watch: null,
     });
   expect(read({})).toEqual({ filters: savedEventFilters, edited: false });
   expect(read({ webhook: { status: ["open"] } })).toEqual({

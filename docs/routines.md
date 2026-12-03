@@ -84,12 +84,37 @@ whose CI failed" or "only webhooks whose `data.object.status` is `past_due`". Ev
 must match one of its values: text that contains one, whatever its capitals, or a number or
 yes/no that equals it. The card lists these conditions, and each can be removed there.
 
-| Trigger      | Fields                                                                                                                                           |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Email        | `from` (name and address), `subject`, `reply`, `authenticated`, `attachments` (yes or no)                                                        |
-| Chat message | `from` (name and handle), `channel`                                                                                                              |
-| Git event    | `event`, `action`, `repository` (`owner/name`), `pull_request` (number), `from` (login), `branch`, `result` (CI conclusion, or a status's state) |
-| Webhook      | Any body key by dotted path, such as `data.object.status` or `labels.0.name`; a form's keys; `headers.<name>` for a request header               |
+| Trigger                | Fields                                                                                                                                           |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Email                  | `from` (name and address), `subject`, `reply`, `authenticated`, `attachments` (yes or no)                                                        |
+| Chat message           | `from` (name and handle), `channel`                                                                                                              |
+| Git event              | `event`, `action`, `repository` (`owner/name`), `pull_request` (number), `from` (login), `branch`, `result` (CI conclusion, or a status's state) |
+| Webhook                | Any body key by dotted path, such as `data.object.status` or `labels.0.name`; a form's keys; `headers.<name>` for a request header               |
+| When something changes | Any field of a changed item or connected-app event by dotted path                                                                                |
+
+A change trigger can be narrowed when it compares items one by one (a tool or command with
+tracked fields) or when it waits for a connected-app event. It then runs only when a new or updated
+item, or a new event, matches; a removed item never does. When nothing matches, no model is used:
+the check is recorded with what it saw and moves past that change, so it is not judged again. The
+first check only records what is there. A connected-app event's own arguments, offered when the
+app declares them, still narrow what the app sends; words and fields narrow what arrives. With more
+items than a watch keeps track of, any change runs the routine.
+
+### Which apps start a routine
+
+| App                              | How it starts a routine                                   | Fields to narrow it by                                                                                            |
+| -------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| GitHub                           | Git event trigger                                         | See Git event above                                                                                               |
+| Slack, Teams and other chat apps | Chat message trigger                                      | `from`, `channel`, words                                                                                          |
+| Email to the bot                 | Email trigger                                             | See Email above                                                                                                   |
+| Gmail and other connected apps   | A change trigger on a connected app's tool, or its events | The item's or event's fields, such as `from` or `subject`; the account is the connected one                       |
+| Linear                           | Webhook (issue events)                                    | `data.team.name`, `data.project.name`, `data.title`, `data.state.name`, `data.cycle.number`, `data.assignee.name` |
+| Sentry                           | Webhook (issue events)                                    | `data.issue.project.slug`, `data.issue.title`, `data.issue.status`                                                |
+| PagerDuty                        | Webhook (V3 subscription)                                 | `event.data.service.summary`, `event.data.title`, `event.data.status`                                             |
+
+Linear, Sentry and PagerDuty have no app of their own here: point their webhook at the routine's
+webhook URL. A Teams message narrowed by team, a Slack emoji reaction, and an instant Gmail
+notification are not triggers here.
 
 ## Test, pause and review
 

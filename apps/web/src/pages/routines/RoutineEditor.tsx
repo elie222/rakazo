@@ -22,6 +22,7 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { useSpaceQueries } from "../../lib/query/query";
 import type { RoutineDraftState } from "../../lib/routines/routine-draft";
 import {
+  draftEventTriggers,
   eventContainsText,
   routineDraftDirty,
   routineDraftEventTriggered,
@@ -325,7 +326,9 @@ export function RoutineEditor({
                 state={editing?.watch ? editing.watchState : null}
                 onChange={(watch) => onChange({ ...draft, watch })}
                 onRemove={() => onChange({ ...draft, watch: null })}
-              />
+              >
+                {draftEventTriggers(draft).watch ? condition("watch") : null}
+              </WatchTriggerCard>
             ) : null}
 
             {draft.messageProvider ? (

@@ -109,6 +109,48 @@ describe("compareReading", () => {
   });
 });
 
+describe("compareReading with a condition", () => {
+  const read = (items: unknown[]) => readItems(items, ["id", "status"]);
+  const previous = compareReading(
+    null,
+    read([
+      { id: 1, status: "open", title: "Refund" },
+      { id: 2, status: "open", title: "Bug" },
+      { id: 3, status: "urgent", title: "Outage" },
+    ]),
+    NOW,
+  ).state;
+  const filter = { where: { status: ["urgent"] } };
+
+  it("runs on a new or updated item that matches, naming only those", () => {
+    const after = read([
+      { id: 1, status: "urgent", title: "Refund" },
+      { id: 2, status: "closed", title: "Bug" },
+      { id: 3, status: "urgent", title: "Outage" },
+    ]);
+    expect(compareReading(previous, after, NOW, filter)).toMatchObject({
+      changed: true,
+      state: { outcome: "changed", detail: "Updated: Refund" },
+    });
+  });
+
+  it("records a change no new or updated item matches, never counting a removed one", () => {
+    const after = read([
+      { id: 1, status: "open", title: "Refund" },
+      { id: 2, status: "closed", title: "Bug" },
+    ]);
+    expect(after.fingerprint).not.toBe(previous.fingerprint);
+    expect(compareReading(previous, after, NOW, filter)).toMatchObject({
+      changed: false,
+      state: {
+        outcome: "unchanged",
+        fingerprint: after.fingerprint,
+        detail: "No new or updated item matched the condition.",
+      },
+    });
+  });
+});
+
 describe("describeEntryChanges", () => {
   it("names what was added, edited and removed", () => {
     const text = describeEntryChanges(

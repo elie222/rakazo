@@ -73,6 +73,23 @@ export function routineDraftEventTriggered(draft: RoutineDraftState): boolean {
   return routineEventTriggered(draft);
 }
 
+/** Which of the draft's triggers can carry a condition; a watch needs tracked fields. */
+export function draftEventTriggers(
+  draft: Pick<
+    RoutineDraftState,
+    "webhookEnabled" | "githubEnabled" | "messageProvider" | "emailSenders" | "watch"
+  >,
+) {
+  const track = draft.watch?.track
+    .split(",")
+    .map((field) => field.trim())
+    .filter(Boolean);
+  return routineEventTriggers({
+    ...draft,
+    watch: draft.watch && { kind: draft.watch.kind, track },
+  });
+}
+
 /** A trigger's words as its field shows them. */
 export function eventContainsText(filters: RoutineEventFilters, trigger: RoutineEventTrigger) {
   return filters[trigger]?.contains?.join(", ") ?? "";
@@ -93,9 +110,10 @@ export function eventFiltersFromDraft(
     | "githubEnabled"
     | "messageProvider"
     | "emailSenders"
+    | "watch"
   >,
 ): { filters: RoutineEventFilters; edited: boolean } | { error: string } {
-  const has = routineEventTriggers(draft);
+  const has = draftEventTriggers(draft);
   const filters: RoutineEventFilters = {};
   let edited = false;
   for (const trigger of ROUTINE_EVENT_TRIGGERS) {

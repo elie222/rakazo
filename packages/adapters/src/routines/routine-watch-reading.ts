@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import type { RoutineWatchState } from "@rakazo/contracts";
-import { redactSecrets } from "@rakazo/core";
+import type { RoutineEventFilter, RoutineWatchState } from "@rakazo/contracts";
+import { eventPassesFilter, jsonRoutineEvent, redactSecrets } from "@rakazo/core";
 import { RoutineWatchError } from "./routine-watch-errors.js";
 
 /** Above this, a watch keeps only the fingerprint and reports a count. */
@@ -14,13 +14,24 @@ export type Reading = {
   detail: string | null;
   /** Hidden from a change description, which can name items from the last reading. */
   secrets?: readonly string[];
+  /** Each tracked item as read, for a condition to ask about; never stored. */
+  items?: Record<string, unknown[]>;
 };
 
-/** Pure: decides baseline / unchanged / changed and describes the change. */
+/** What a check records when something changed but nothing the condition asks for. */
+export const NO_MATCHING_ITEM = "No new or updated item matched the condition.";
+
+/**
+ * Pure: decides baseline / unchanged / changed and describes the change. With a condition, a
+ * change counts only when a new or updated item passes it; removed items never do. One that none
+ * passes is recorded as unchanged with what was seen, so the same change is not judged again.
+ * Without items to read (more than the watch keeps), any change counts.
+ */
 export function compareReading(
   previous: RoutineWatchState | null,
   reading: Reading,
   now: Date,
+  filter?: RoutineEventFilter,
 ): { changed: boolean; state: RoutineWatchState } {
   const base = {
     checkedAt: now.toISOString(),
@@ -34,12 +45,29 @@ export function compareReading(
   if (previous.fingerprint === reading.fingerprint) {
     return { changed: false, state: { ...base, outcome: "unchanged", detail: null } };
   }
+  let before = previous.entries;
+  let after = reading.entries;
+  if (filter && before && after && reading.items) {
+    const was = before;
+    const changed = Object.keys(after).filter(
+      (id) => !(id in was) || itemFields(was[id]) !== itemFields(after?.[id]),
+    );
+    const matched = new Set(
+      changed.filter((id) =>
+        reading.items?.[id]?.some((item) => eventPassesFilter(filter, jsonRoutineEvent(item))),
+      ),
+    );
+    if (matched.size === 0) {
+      return { changed: false, state: { ...base, outcome: "unchanged", detail: NO_MATCHING_ITEM } };
+    }
+    const only = (entries: Record<string, string>) =>
+      Object.fromEntries(Object.entries(entries).filter(([id]) => matched.has(id)));
+    before = only(before);
+    after = only(after);
+  }
   const detail =
-    reading.entries && previous.entries
-      ? redactSecrets(
-          describeEntryChanges(previous.entries, reading.entries),
-          reading.secrets ?? [],
-        )
+    after && before
+      ? redactSecrets(describeEntryChanges(before, after), reading.secrets ?? [])
       : reading.detail;
   return { changed: true, state: { ...base, outcome: "changed", detail } };
 }
@@ -116,7 +144,7 @@ export function readJsonItems(
   secrets: readonly string[] = [],
 ): Reading {
   const [identity, ...fields] = track;
-  const items = new Map<string, { fields: string[]; titles: string[] }>();
+  const items = new Map<string, { fields: string[]; titles: string[]; records: unknown[] }>();
   let count = 0;
   const visit = (value: unknown) => {
     if (Array.isArray(value)) {
@@ -128,8 +156,9 @@ export function readJsonItems(
     const id = identity ? record[identity] : undefined;
     if (typeof id === "string" || typeof id === "number") {
       const key = String(id);
-      const item = items.get(key) ?? { fields: [], titles: [] };
+      const item = items.get(key) ?? { fields: [], titles: [], records: [] };
       item.fields.push(stableStringify(fields.map((field) => record[field] ?? null)));
+      item.records.push(record);
       const titleField = TITLE_FIELDS.find((field) => typeof record[field] === "string");
       if (titleField) item.titles.push(String(record[titleField]).slice(0, 120));
       items.set(key, item);
@@ -154,7 +183,13 @@ export function readJsonItems(
   );
   return count > MAX_TRACKED_ENTRIES
     ? { fingerprint, detail: `${count} watched items; something among them changed.` }
-    : { fingerprint, entries, detail: null, secrets };
+    : {
+        fingerprint,
+        entries,
+        detail: null,
+        secrets,
+        items: Object.fromEntries([...items].map(([id, item]) => [id, item.records])),
+      };
 }
 
 /** A result as JSON: the parsed text of an MCP or text result, or the data itself. */

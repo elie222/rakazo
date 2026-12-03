@@ -40,6 +40,8 @@ import {
   storeBotWebhookKey,
   storedRoutineEvents,
   toolEventsFromArg,
+  withStoredWatchFilter,
+  withToolWatchFilter,
 } from "../routines/routine-triggers.js";
 import {
   ROUTINE_CHAT_TRIGGER_NOTE,
@@ -903,6 +905,8 @@ async function createWatchFromTool(
 ) {
   const parsed = scheduleWatch(input.schedule);
   if (!parsed.success) return { error: parsed.error };
+  const watched = withToolWatchFilter(input.events, input.schedule.watch);
+  if ("error" in watched) return watched;
   try {
     // Match routine editing's space boundary before creating unattended work.
     const bot = await deps.prisma.bot.findFirst({
@@ -950,7 +954,7 @@ async function createWatchFromTool(
         notify: true,
         active: true,
         watch: parsed.data as Prisma.InputJsonValue,
-        ...input.events,
+        ...watched.events,
         nextRunAt,
         endsAt: end.endsAt,
       },
@@ -1298,7 +1302,7 @@ export async function updateScheduleFromTool(
       oneShot: isOneShotRoutineCrons(crons),
     });
     if ("error" in resolved) return { error: resolved.error };
-    events = resolved.events;
+    events = withStoredWatchFilter(resolved.events, events);
   } else if (isOneShotRoutineCrons(crons) && hasRoutineEvents(events)) {
     return { error: "A one-time schedule takes no events; remove them with on {} first." };
   }

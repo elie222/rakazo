@@ -23,11 +23,6 @@ export function routineTriggerSummary(
   if (!routine.active) return t`Paused`;
   // Schedules first: they say when it runs, so they matter most when the line is cut off.
   const parts: string[] = routine.crons.map((cron) => formatCron(cron, labels));
-  if (routine.watch) parts.push(t`When something changes`);
-  if (routine.endsAt) {
-    const end = formatRoutineEnd(routine.endsAt, routine.timezone, locale);
-    parts.push(t`until ${end}`);
-  }
   // Each event trigger says what narrows it, so two conditions never read as one.
   const event = (label: string, trigger: RoutineEventTrigger) => {
     const filter = routine.eventFilters[trigger];
@@ -40,6 +35,11 @@ export function routineTriggerSummary(
     ].join("; ");
     parts.push(words ? t`${label} with ${words}` : label);
   };
+  if (routine.watch) event(t`When something changes`, "watch");
+  if (routine.endsAt) {
+    const end = formatRoutineEnd(routine.endsAt, routine.timezone, locale);
+    parts.push(t`until ${end}`);
+  }
   if (routine.messageProvider === "slack") event(t`Slack message`, "chat");
   else if (routine.messageProvider === "teams") event(t`Teams message`, "chat");
   else if (routine.messageProvider) event(t`Message event`, "chat");

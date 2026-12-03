@@ -84,6 +84,11 @@ export function jsonEventField(
   return undefined;
 }
 
+/** A JSON item or event as a condition reads it: its JSON as text, its fields by dotted path. */
+export function jsonRoutineEvent(value: unknown): RoutineEvent {
+  return { text: JSON.stringify(value) ?? "", field: (name) => jsonEventField(value, name) };
+}
+
 const YES = ["true", "yes"];
 const NO = ["false", "no"];
 

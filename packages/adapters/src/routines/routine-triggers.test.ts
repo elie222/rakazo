@@ -9,6 +9,7 @@ import {
   storeBotWebhookKey,
   storedRoutinesStartedBy,
   toolEventsFromArg,
+  withToolWatchFilter,
 } from "./routine-triggers.js";
 
 // Cleanup of an unheld key is covered against PostgreSQL in webhook-key.postgres.test.ts.
@@ -215,6 +216,27 @@ describe("routineEventsView", () => {
         eventFilters: { chat: { contains: ["invoice"] } },
       }),
     ).toEqual({ webhook: true, chat: { app: "Slack", contains: ["invoice"] }, email: "domain" });
+  });
+});
+
+describe("withToolWatchFilter", () => {
+  const events = {
+    webhookEnabled: false,
+    githubEnabled: false,
+    messageProvider: null,
+    emailSenders: null,
+    eventFilters: {},
+  };
+
+  it("puts a watch's words and fields beside its events, only on a watch that tracks items", () => {
+    const tracked = { kind: "tool", tool: "mail_search", track: ["id"], contains: " refund " };
+    expect(withToolWatchFilter(events, JSON.stringify(tracked))).toEqual({
+      ok: true,
+      events: { ...events, eventFilters: { watch: { contains: ["refund"] } } },
+    });
+    expect(
+      withToolWatchFilter(events, { kind: "files", paths: ["inbox/"], contains: "x" }),
+    ).toEqual({ error: "watch.contains and watch.where need a tool or command watch with track." });
   });
 });
 

@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { AccountExportRecordSchema } from "../account/account-export.js";
 import { appContract } from "../rpc/app-contract.js";
-import { CreateRoutineInput, ROUTINE_EVENT_FILTER_NEEDS_TRIGGER } from "./routine.js";
+import {
+  CreateRoutineInput,
+  ROUTINE_EVENT_FILTER_NEEDS_TRACK,
+  ROUTINE_EVENT_FILTER_NEEDS_TRIGGER,
+} from "./routine.js";
 
 describe("routine name and instruction bounds", () => {
   const update = appContract.routines.update["~orpc"].inputSchema!;
@@ -95,6 +99,24 @@ describe("the conditions that limit which events start a routine", () => {
     const six = Object.fromEntries(Array.from({ length: 6 }, (_, index) => [`f${index}`, ["x"]]));
     expect(where("webhook", six).success).toBe(false);
     expect(where("webhook", { status: [] }).success).toBe(false);
+  });
+
+  it("lets a change trigger carry a condition only when it compares items or events", () => {
+    const watched = (watch: Record<string, unknown>) =>
+      CreateRoutineInput.safeParse({
+        botId: "bot-1",
+        name: "Inbox",
+        prompt: "Check",
+        watch,
+        eventFilters: { watch: { where: { "from.address": ["billing@"] } } },
+      });
+    expect(watched({ kind: "tool", tool: "mail_search", track: ["id"] }).success).toBe(true);
+    expect(watched({ kind: "tool", tool: "mail_search" }).error?.issues[0]?.message).toBe(
+      ROUTINE_EVENT_FILTER_NEEDS_TRACK,
+    );
+    expect(watched({ kind: "http", url: "https://example.com/feed", track: ["id"] }).success).toBe(
+      false,
+    );
   });
 
   it("refuses a condition on a trigger the routine does not have", () => {

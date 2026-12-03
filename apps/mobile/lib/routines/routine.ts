@@ -29,6 +29,7 @@ const EVENT_TRIGGER: Partial<Record<RoutineWebTrigger, RoutineEventTrigger>> = {
   webhookEnabled: "webhook",
   githubEnabled: "git",
   messageProvider: "chat",
+  watch: "watch",
 };
 
 /** The triggers that aren't schedules, by name, each with what narrows its events. */

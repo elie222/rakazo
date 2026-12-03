@@ -280,7 +280,13 @@ export function routinesRoutes(ctx: RouterContext) {
         if (input.emailSenders && input.emailSenders !== existing.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
-        const triggers = { webhookEnabled, githubEnabled, messageProvider, emailSenders };
+        const triggers = {
+          webhookEnabled,
+          githubEnabled,
+          messageProvider,
+          emailSenders,
+          watch: input.watch === undefined ? parseRoutineWatch(existing.watch) : input.watch,
+        };
         const filterIssue =
           input.eventFilters && routineEventFiltersIssue(input.eventFilters, triggers);
         if (filterIssue) throw new ClientError("BAD_REQUEST", filterIssue.message);

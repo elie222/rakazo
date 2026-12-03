@@ -47,7 +47,7 @@ export const ROUTINE_EVENT_CONTAINS_MAX = 10;
 export const ROUTINE_EVENT_PHRASE_MAX_LENGTH = 200;
 
 /** The triggers whose events a routine can narrow, each on its own. */
-export const ROUTINE_EVENT_TRIGGERS = ["webhook", "git", "email", "chat"] as const;
+export const ROUTINE_EVENT_TRIGGERS = ["webhook", "git", "email", "chat", "watch"] as const;
 export type RoutineEventTrigger = (typeof ROUTINE_EVENT_TRIGGERS)[number];
 
 /** Words or phrases an event must contain, any one of them, to start the routine. */
@@ -61,7 +61,8 @@ export const ROUTINE_EVENT_FIELD_VALUES_MAX = 50;
 
 /**
  * The fields each trigger's events have by name. A webhook's are its body's keys by dotted path
- * and its request headers (`headers.<name>`), so any name is one.
+ * and its request headers (`headers.<name>`), and a watch's are those of each changed item or
+ * connected-app event by dotted path, so any name is one.
  */
 export const ROUTINE_EVENT_FIELDS: Partial<Record<RoutineEventTrigger, readonly string[]>> = {
   email: ["from", "subject", "reply", "authenticated", "attachments"],
@@ -121,6 +122,21 @@ export type RoutineEventFilters = z.infer<typeof RoutineEventFiltersSchema>;
 
 export const ROUTINE_EVENT_FILTER_NEEDS_TRIGGER =
   "Add this trigger before limiting which of its events start the routine";
+export const ROUTINE_EVENT_FILTER_NEEDS_TRACK =
+  "Track the fields of the watched items before limiting which changes start the routine";
+
+/**
+ * Whether a change trigger can be narrowed: a connected-app event, or a tool or command whose
+ * tracked items are compared one by one. A file or HTTPS check only knows that something changed.
+ */
+export function routineWatchNarrowable(
+  watch: { kind: string; track?: readonly string[] | undefined } | null | undefined,
+): boolean {
+  return (
+    watch?.kind === "mcp" ||
+    ((watch?.kind === "tool" || watch?.kind === "command") && Boolean(watch.track?.length))
+  );
+}
 
 /** Whether a routine has each trigger a condition can narrow. */
 export function routineEventTriggers(triggers: {
@@ -128,12 +144,14 @@ export function routineEventTriggers(triggers: {
   githubEnabled: boolean;
   messageProvider: string | null;
   emailSenders: string | null;
+  watch?: Parameters<typeof routineWatchNarrowable>[0];
 }): Record<RoutineEventTrigger, boolean> {
   return {
     webhook: triggers.webhookEnabled,
     git: triggers.githubEnabled,
     email: Boolean(triggers.emailSenders),
     chat: Boolean(triggers.messageProvider),
+    watch: routineWatchNarrowable(triggers.watch),
   };
 }
 
@@ -145,7 +163,11 @@ export function routineEventFiltersIssue(
   const has = routineEventTriggers(triggers);
   for (const trigger of ROUTINE_EVENT_TRIGGERS) {
     if (filters[trigger] && !has[trigger]) {
-      return { trigger, message: ROUTINE_EVENT_FILTER_NEEDS_TRIGGER };
+      const message =
+        trigger === "watch" && triggers.watch
+          ? ROUTINE_EVENT_FILTER_NEEDS_TRACK
+          : ROUTINE_EVENT_FILTER_NEEDS_TRIGGER;
+      return { trigger, message };
     }
   }
   return undefined;

@@ -52,6 +52,7 @@ export function WatchTriggerCard({
   state,
   onChange,
   onRemove,
+  children,
 }: {
   botId: string;
   watch: RoutineWatchDraft;
@@ -59,6 +60,8 @@ export function WatchTriggerCard({
   state: Routine["watchState"];
   onChange: (watch: RoutineWatchDraft) => void;
   onRemove: () => void;
+  /** What narrows which changes start it. */
+  children?: ReactNode;
 }) {
   const { i18n, t } = useLingui();
   const id = useId();
@@ -76,7 +79,9 @@ export function WatchTriggerCard({
       ? t`Check failed: ${state.detail ?? ""}`
       : state.outcome === "changed"
         ? t`Last check ${checkedAt}: changed`
-        : t`Last check ${checkedAt}: no changes`;
+        : state.outcome === "unchanged" && state.detail
+          ? t`Last check ${checkedAt}: ${state.detail}`
+          : t`Last check ${checkedAt}: no changes`;
   return (
     <div className="rounded-xl border border-border p-3" data-testid="routine-watch-card">
       <div className="flex items-center gap-2.5 px-0.5">
@@ -269,6 +274,7 @@ export function WatchTriggerCard({
           {status}
         </p>
       ) : null}
+      {children}
     </div>
   );
 }
