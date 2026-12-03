@@ -1,4 +1,4 @@
-use IconButton, RoundAction from "../ui/buttons.contract"
+use IconButton, IconButtonContent, RoundAction from "../ui/buttons.contract"
 use DictateIcon from "../ui/icons.contract"
 use getUserMedia, stopTrack, MediaStream, MediaStreamTrack from "@exact/media-capture"
 use startMediaRecorder, stopMediaRecorder, MediaRecorderInfo, RecordedMedia from "@exact/recording"
@@ -10,6 +10,7 @@ shape DictationAccess
 
 shape DictationText
   text: string
+  settings: string
   error: string
 
 shape DictationView
@@ -29,6 +30,7 @@ members App
   mutation dictationStarted as shape MediaRecorderInfo then dictationBegan
   mutation dictationFinished as shape RecordedMedia then transcribeDictation
   mutation dictationReleased as shape MediaStreamTrack
+  mutation dictationCleaned as shape DictationText
   mutation dictationTranscript as shape DictationText then receiveDictation
   state dictationChat = ""
   state dictationSpace = ""
@@ -42,7 +44,7 @@ members App
   state dictationRevision = 0
   derive activeDictationChat = top(nav).name == "chat" ? `${top(nav).params.kind}:${top(nav).params.id}` : (top(nav).name == "inbox" and not nativeBar and pickedChat.id != "" ? `${pickedChat.kind}:${pickedChat.id}` : "")
   derive currentDictation = session.signedIn and dictationChat != "" and activeDictationChat == dictationChat and inbox.spaceId == dictationSpace and page.visibilityState != "hidden"
-  derive dictationWaiting = pending(dictationAccess) or pending(dictationMic) or pending(dictationStarted) or pending(dictationFinished) or pending(dictationTranscript)
+  derive dictationWaiting = pending(dictationAccess) or pending(dictationMic) or pending(dictationStarted) or pending(dictationFinished) or pending(dictationReleased) or pending(dictationCleaned) or pending(dictationTranscript)
   derive dictation = DictationView(chat=dictationChat, busy=(dictationWaiting or dictationRecorder != ""),
     waiting=dictationWaiting, recording=(dictationRecorder != ""), error=dictationError, settings=dictationSettings, text=dictationText, revision=dictationRevision)
   task leaveDictation when not currentDictation key=currentDictation
@@ -64,6 +66,7 @@ members App
       dictationChat = activeDictationChat
       dictationSpace = inbox.spaceId
       dictationCanceled = false
+      dictationPath = ""
       dictationError = ""
       dictationSettings = ""
       dictationText = ""
@@ -122,19 +125,23 @@ members App
     if currentDictation and not dictationCanceled
       dictationError = "Could not record dictation."
     releaseDictationMic(dictationTrack)
+    if dictationPath != "" and not pending(dictationCleaned)
+      send dictationCleaned = finishDictation(dictationSpace, dictationPath, "", true)
+      dictationPath = ""
   action transcribeDictation
-    releaseDictationMic(dictationTrack)
     match dictationFinished
       case some(clip)
+        releaseDictationMic(dictationTrack)
         send dictationTranscript = finishDictation(dictationSpace, clip.path, clip.mimeType, (dictationCanceled or not currentDictation))
+        dictationPath = ""
       case none
-        if currentDictation and not dictationCanceled
-          dictationError = "Could not record dictation."
+        couldNotRecordDictation()
   action receiveDictation
     if currentDictation and not dictationCanceled
       match dictationTranscript
         case some(result)
           dictationText = result.text
+          dictationSettings = result.settings
           dictationError = result.error == "" and result.text == "" ? "No speech detected." : result.error
           dictationRevision = dictationRevision + 1
         case none
@@ -155,9 +162,5 @@ component DictationButton
         IconButton(symbol="symbol:close", label="Discard dictation", fill="transparent", press=dictate("discard"), testId="dictation-discard")
         RoundAction(symbol="symbol:stop", label="Finish dictation", enabled=true, tint="", press=dictate("stop"), testId="dictation-stop")
       else if enabled and not dictation.busy
-        button press=dictate("start") aria-label="Dictate" testId="dictation-start" appearance="none" retainFocus=true
-          width="control.sm" height="control.sm" border-radius="radius.full" flex-shrink=0 display="flex" align-items="center"
-          justify-content="center" background-color="transparent" box-shadow="0 0 0 1px border" color="foreground"
-          :active
-            opacity = 0.6
+        IconButtonContent(label="Dictate", fill="transparent", holdFocus=true, press=dictate("start"), testId="dictation-start")
           DictateIcon(size=16, ink="currentColor")

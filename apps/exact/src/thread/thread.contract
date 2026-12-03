@@ -727,8 +727,8 @@ component ThreadPane
                   Avatar(avatar=o.avatar, initial=o.initial, size=22)
                   text o.name line-clamp=1 min-width=0
           if ownDictation and dictation.error != ""
-            row gap=8 align-items="center" padding="10px 12px 0"
-              text dictation.error color="destructive" role="alert" font="-exact-footnote" flex=1 testId="dictation-error"
+            column align-items="center" gap=4 padding="6px 12px 0"
+              Refusal(message=dictation.error, testId="dictation-error")
               if dictation.settings != ""
                 link href=path("settingsPane", dictation.settings) color="link-ink" testId="dictation-settings"
                   text "Open settings"
@@ -779,7 +779,7 @@ component Refusal
     message: string
     testId: string
   view
-    text message color="destructive" font="-exact-footnote" padding="4px 16px" text-align="center" testId=testId
+    text message color="destructive" role="alert" font="-exact-footnote" padding="4px 16px" text-align="center" testId=testId
 
 // A bot chat's model beside Send, for people who turned on the model picker in chat. Each pick
 // saves to the bot.

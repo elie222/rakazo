@@ -49,6 +49,7 @@ import type { DeploymentVoice } from "../voice/deployment-config.js";
 import { hasDeploymentVoiceConsent } from "../voice/deployment-consent.js";
 import { voiceHttpError } from "../voice/http-errors.js";
 import { TRANSCRIBE, withSpeechCost } from "../voice/operator-cost.js";
+import { requireCredentialTranscriptionConsent } from "../voice/transcription-consent.js";
 import type { SpeechSummarizer } from "./speech-summary.js";
 import { voiceLinkOf } from "./voice-model-connection.js";
 
@@ -801,6 +802,14 @@ export async function transcribeVoice(
     "transcribe",
   );
   if (!loaded) throw new NoVoiceConfigured("key");
+  if (!loaded.deployment) {
+    await requireCredentialTranscriptionConsent(
+      deps.prisma,
+      actor,
+      loaded.cred.provider,
+      loaded.apiKey,
+    );
+  }
   const provider = await voiceProviderFor(deps, loaded.cred.provider);
   if (!provider.transcribe) {
     throw new ORPCError("BAD_REQUEST", {

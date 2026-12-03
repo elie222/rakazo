@@ -57,12 +57,24 @@ component IconButton
     press: action
     testId: string
   view
+    IconButtonContent(label=label, fill=fill, holdFocus=false, press=press, testId=testId)
+      image symbol font="-exact-subheadline"
+
+component IconButtonContent
+  props
+    label: string
+    fill: string
+    holdFocus: bool
+    press: action
+    testId: string
+  slot
+  view
     button press=press appearance="none" width="control.sm" height="control.sm" border-radius="radius.full" flex-shrink=0 display="flex"
       align-items="center" justify-content="center" background-color=fill color="foreground"
-      box-shadow="0 0 0 1px border" aria-label=label testId=testId
+      box-shadow="0 0 0 1px border" retainFocus=holdFocus aria-label=label testId=testId
       :active
         opacity = 0.6
-      image symbol font="-exact-subheadline"
+      children
 
 // A small outlined button beside what it acts on. `height`, `inset` and `font` fit it to its row,
 // and `fill` is the surface it sits on.
