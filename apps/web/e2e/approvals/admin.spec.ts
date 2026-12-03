@@ -53,12 +53,30 @@ test("an admin can retry a failed access check on server defaults", async ({ pag
   await completeOnboarding(page);
   let online = false;
   await page.route("**/rpc/me", (route) => (online ? makeAdmin(route, "me") : route.abort()));
+  await page.route(/\/rpc\/models\/deployment\/get(\?|$)/, (route) =>
+    route.fulfill({
+      json: {
+        json: {
+          provider: null,
+          modelId: null,
+          keySaved: false,
+          providers: [
+            {
+              id: "example-provider",
+              name: "Example Provider",
+              models: [{ id: "example-small", label: "Example Small" }],
+            },
+          ],
+        },
+      },
+    }),
+  );
   await page.goto("/admin/defaults");
   const retry = page.getByRole("alert").getByRole("button", { name: "Retry" });
   await expect(retry).toBeEnabled();
   await expect(page).toHaveURL(/\/admin\/defaults$/);
   online = true;
   await retry.click();
-  await expect(retry).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Default model" })).toBeVisible();
   await expect(page).toHaveURL(/\/admin\/defaults$/);
 });
