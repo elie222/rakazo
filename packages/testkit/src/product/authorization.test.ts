@@ -519,6 +519,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["memory/setDefaultScope"],
       ["memory/disconnectProvider"],
       ["routines/list", { botId: "missing-bot" }],
+      [
+        "routines/stopRun",
+        { botId: "missing-bot", routineId: "missing-routine", runId: "missing-run" },
+      ],
       ["routines/mcpEventServers", { botId: "missing-bot" }],
       ["routines/mcpEventTypes", { botId: "missing-bot", serverId: "missing-server" }],
       ["routines/listForMentions", { botIds: ["missing-bot"] }],
@@ -925,6 +929,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["computer/preview", { botId: ownerBot.id }],
       ["computer/heartbeat", { botId: ownerBot.id }],
       ["routines/list", { botId: ownerBot.id }],
+      [
+        "routines/stopRun",
+        { botId: ownerBot.id, routineId: "missing-routine", runId: "missing-run" },
+      ],
       ["routines/mcpEventServers", { botId: ownerBot.id }],
       ["routines/mcpEventTypes", { botId: ownerBot.id, serverId: "missing-server" }],
       ["routines/create", routineInput(ownerBot.id)],

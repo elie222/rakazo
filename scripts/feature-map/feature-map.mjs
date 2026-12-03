@@ -435,6 +435,7 @@ export const areas = [
         name: "A bot's routines",
         web: ["panel:routines"],
         mobile: ["routines"],
+        mobileGap: "The routine list manages schedules. The bot chat can stop its current turn.",
         exact: ["src/panel/right-panel.contract", "route:botRoutines"],
         status: "done",
       },

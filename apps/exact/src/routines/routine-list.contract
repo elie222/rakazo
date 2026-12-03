@@ -1,6 +1,6 @@
 use Page, Reply from "../shapes.contract"
 use Routine from "./shapes.contract"
-use SmallButton from "../ui/buttons.contract"
+use NamedSmallButton, SmallButton from "../ui/buttons.contract"
 use Switch from "../ui/switch.contract"
 use SettingsError from "../ui/settings.contract"
 
@@ -64,7 +64,7 @@ component RoutineList
                 text (r.owner != "" and r.model != "" ? `${r.owner}, ${r.model}` : r.owner + r.model) font="-exact-footnote"
                   color="muted-foreground" line-clamp=1
           if r.activeRunId != ""
-            SmallButton(label="Stop", height=26, inset=9, font="-exact-subheadline", fill="transparent",
+            NamedSmallButton(label="Stop", accessibleName=`Stop ${r.name}`, height=26, inset=9, font="-exact-subheadline", fill="transparent",
               busy=pending(stopped), press=stop(r.id, r.activeRunId), testId=`routine-stop-${r.id}`)
           Switch(checked=r.active, label=`Turn ${r.name} on or off`, enabled=(r.canToggle and not pending(changed)),
             native=(page.platform == "ios"), toggle=toggle(r.id), testId=`routine-toggle-${r.id}`)
