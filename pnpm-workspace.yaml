@@ -102,6 +102,9 @@ auditConfig:
     - GHSA-qv2w-fc3h-pm27
     - GHSA-rgjp-p5j7-w36x
     - GHSA-wpwg-r92p-fjjh
+    # The local tar patch bounds link targets before extraction reserves paths. The
+    # registry audit only sees the upstream version. Remove this with the patch.
+    - GHSA-xm6h-2993-3ch9
 
 patchedDependencies:
   "@expo/ui@58.0.29": patches/@expo__ui@58.0.29.patch
@@ -111,6 +114,7 @@ patchedDependencies:
   fflate@0.8.3: patches/fflate@0.8.3.patch
   react-native-enriched-markdown@1.2.0: patches/react-native-enriched-markdown@1.2.0.patch
   react-native-screens@4.30.1: patches/react-native-screens@4.30.1.patch
+  tar@7.5.22: patches/tar@7.5.22.patch
 
 # Dependency install scripts run only when listed true. The false entries are
 # no-ops on supported Node versions or optional native speedups with JS fallbacks.
