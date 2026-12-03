@@ -18,7 +18,7 @@ type Item = Result<"artifactList">["items"][number];
 type Shown = Result<"artifactShown">;
 
 const PAGE_SIZE = 60;
-/** How many more pages a search or date filter reads on its own while nothing read so far matches. */
+/** How many pages, in all, searches and date filters read on their own while nothing read matches. */
 const FILTER_PAGES = 5;
 const DAY_MS = 86_400_000;
 const TRANSFER_TIMEOUT_MS = 60_000;
@@ -57,7 +57,7 @@ function item(file: Summary): Item {
  * The pages read for one Space, bot and source, so typing a search or changing the date filter
  * reads nothing again. A new signal, or another Space, bot or source, starts over. `asked` is how
  * many pages the screen last asked for: each one more is a page past those read, which a search
- * may already have read ahead.
+ * may already have read ahead. `ahead` counts the pages filters read ahead, up to FILTER_PAGES.
  */
 let listed: {
   key: string;
@@ -66,7 +66,10 @@ let listed: {
   cursor: string | null;
   pages: number;
   asked: number;
+  ahead: number;
 } | null = null;
+/** Moves at sign-out, so a list read for the session that ended is not kept for the next. */
+let session = 0;
 
 async function readPage(store: Store, botId: string, madeBy: string, cursor: string | null) {
   return rpc(store, "artifacts/listSpace", {
@@ -156,6 +159,7 @@ async function showVersion(store: Store, storage: Storage, versionId: string) {
 }
 
 export function forgetArtifacts(): void {
+  session += 1;
   listed = null;
   shownFiles.clear();
 }
@@ -163,6 +167,7 @@ export function forgetArtifacts(): void {
 export const artifactSources: Pick<Sources, "artifactList" | "artifactShown" | "removeArtifact"> = {
   // The files the filters leave of every page read so far, reading on while a filter leaves none.
   artifactList: async ([botId, madeBy, query, when, utcOffset, pages, revision], store) => {
+    const reading = session;
     const key = `${store.get(KEPT.space) ?? ""}\n${botId}\n${madeBy}`;
     const kept = listed && listed.key === key && listed.revision === revision ? listed : null;
     const wanted = kept ? kept.pages + Math.max(0, pages - kept.asked) : pages;
@@ -173,27 +178,29 @@ export const artifactSources: Pick<Sources, "artifactList" | "artifactShown" | "
         files: [] as Summary[],
         cursor: null as string | null,
         pages: 0,
+        ahead: 0,
       }),
       asked: pages,
     };
     const now = Date.now();
     const shows = (file: Summary) =>
       matchesArtifactQuery(file, query) && matchesWhen(file.createdAt, when, now, utcOffset);
-    let extra = 0;
     while (
       read.pages === 0 ||
-      (read.cursor && (read.pages < wanted || (!read.files.some(shows) && extra < FILTER_PAGES)))
+      (read.cursor &&
+        (read.pages < wanted || (!read.files.some(shows) && read.ahead < FILTER_PAGES)))
     ) {
-      if (read.pages >= wanted) extra += 1;
+      const ahead = read.pages >= wanted ? 1 : 0;
       const page = await readPage(store, botId, madeBy, read.cursor);
       read = {
         ...read,
         files: [...read.files, ...page.items],
         cursor: page.nextCursor,
         pages: read.pages + 1,
+        ahead: read.ahead + ahead,
       };
     }
-    listed = read;
+    if (reading === session) listed = read;
     return { items: read.files.filter(shows).map(item), more: read.cursor !== null };
   },
 
