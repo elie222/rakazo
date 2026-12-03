@@ -36,6 +36,8 @@ import { templateSources } from "./templates/templates.ts";
 import { draftSources } from "./thread/drafts.ts";
 import { mentionSources } from "./thread/mentions.ts";
 import { threadOverlay, threadSources } from "./thread/thread.ts";
+import { vaultSources } from "./vault/vault.ts";
+import { vaultImportSources } from "./vault/vault-import.ts";
 
 // A person names their own server at run time, so any HTTPS host is allowed, and plain HTTP only
 // to this machine (a local server in development). The kept names are KEPT's, in api/client.ts.
@@ -98,6 +100,8 @@ const sources: Sources = {
   ...pagesSources,
   ...pageViewSources,
   ...artifactSources,
+  ...vaultSources,
+  ...vaultImportSources,
 };
 
 export const answer: Answer = (source, args, store, storage, native) =>

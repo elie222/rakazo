@@ -26,13 +26,13 @@ an archived chat is restored or deleted from the list. A transcript draws what
 chats hold besides text: questions and approvals with their choices, requests for a code, a key,
 a login, a card or an address typed into the card, a tool's questions, the tools a bot used, a failed
 run with its retry, pictures and files (and attaching them from the composer), each bot's name in a
-group, and Markdown tables. Settings (account, models, general, approvals, skills, memory, Spaces, organization, AI data sharing, Labs, server) open in the
+group, and Markdown tables. Settings (account, models, general, approvals, vault, skills, memory, Spaces, organization, AI data sharing, Labs, server) open in the
 Mac's Settings window, a sheet on a phone and a dialog on the web. Account changes the name and
 password, renames or deletes the account's passkeys, removes trusted sites and deletes the account.
 General sets the appearance, bot style, language, timezone and the account's chat preferences. Skills lists your own and the built-in skills, and creates, edits, shares with
 the organization and deletes them. Memory lists the notes the Space's bots share, each edited (a note
 changed meanwhile asks whether to save this edit or take the latest) or deleted. Approvals sets how much bots ask
-before acting, the rules that allow, ask about or block a tool, and the spending limit. A chat's title opens its bot's
+before acting, the rules that allow, ask about or block a tool, and the spending limit. Vault lists the logins, cards, contacts, API keys and variables bots can use, by kind and by search: each opens with its protected values shown after the person confirms it's them, its recent uses, Edit, which bots may use it, and Remove, and a password manager's CSV export is imported. A chat's title opens its bot's
 settings: name and email address, model and thinking, its switches (notifications, own computer,
 read aloud and its voice, check-ins, other bots), instructions and their history, how other bots
 see it, its open work (added, completed, reopened) and its memory notes, export, clear conversation, archive and delete. A group chat's title opens its settings: rename it, change its members, or delete it. A bot's routines are listed beside its chat, where
@@ -96,7 +96,9 @@ Space's invite belongs to, `bot-templates` names the apps a template works with,
 `page-review` and `page-links` build a page's sandboxed document, read what it posts, say what
 each review comment allows and which page card is a page's newest. The `model-*` entries of both
 packages build the Models settings: connection forms, model settings, role lists, compatible-server
-discovery, subscription sign-in and how connections are named.
+discovery, subscription sign-in and how connections are named. `vault` with the contracts'
+`vault-items`, `vault-import` and `bot-secrets` tells which bots may use a vault item, what a save
+sends and what an import adds.
 
 Exact reads a package's types only from `.d.ts` files, and those packages export source.
 `bun run shared` compiles what the app uses into `shared/`. Run it after changing either package.

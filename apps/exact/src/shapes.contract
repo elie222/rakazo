@@ -26,6 +26,11 @@ shape Session
   // Whether they turned on the model picker in chat.
   modelPicker: bool
 
+// A choice a control offers: what it saves and what it reads as.
+shape LabeledChoice
+  key: string
+  label: string
+
 // A write's outcome: `error` says why it was refused, "" when it was not.
 shape Reply
   error: string

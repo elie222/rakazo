@@ -16,8 +16,10 @@ use ConnectionRoute, ConnectionBody from "../models/connection.contract"
 use ModelOptionsRoute, OptionsBody from "../models/model-options.contract"
 use AccountPane from "./account.contract"
 use GeneralPane, LabsPane, AiSharingPane from "./general.contract"
+use VaultPane from "../vault/vault.contract"
+use VaultIcon from "../ui/icons.contract"
 
-fn panes(): Pane[] = [Pane(id="account", title="Account", symbol="symbol:person"), Pane(id="models", title="Models", symbol="symbol:sparkles"), Pane(id="general", title="General", symbol="symbol:settings"), Pane(id="approvals", title="Approvals", symbol="symbol:lock"), Pane(id="skills", title="Skills", symbol="symbol:book"), Pane(id="memory", title="Memory", symbol="symbol:bookmark"), Pane(id="spaces", title="Spaces", symbol="symbol:layers"), Pane(id="organization", title="Organization", symbol="symbol:people"), Pane(id="ai-data-sharing", title="AI data sharing", symbol="symbol:info"), Pane(id="labs", title="Labs", symbol="symbol:package"), Pane(id="server", title="Server", symbol="symbol:globe")]
+fn panes(): Pane[] = [Pane(id="account", title="Account", symbol="symbol:person"), Pane(id="models", title="Models", symbol="symbol:sparkles"), Pane(id="general", title="General", symbol="symbol:settings"), Pane(id="approvals", title="Approvals", symbol="symbol:lock"), Pane(id="vault", title="Vault", symbol=""), Pane(id="skills", title="Skills", symbol="symbol:book"), Pane(id="memory", title="Memory", symbol="symbol:bookmark"), Pane(id="spaces", title="Spaces", symbol="symbol:layers"), Pane(id="organization", title="Organization", symbol="symbol:people"), Pane(id="ai-data-sharing", title="AI data sharing", symbol="symbol:info"), Pane(id="labs", title="Labs", symbol="symbol:package"), Pane(id="server", title="Server", symbol="symbol:globe")]
 
 fn paneTitle(id: string): string = match first(panes().filter(p => p.id == id)) { case some(p) => p.title, case none => "Settings" }
 
@@ -86,7 +88,7 @@ component SettingsScreen
             text title font="-exact-title3" font-weight=600 role="heading" aria-level=2
               testId="settings-title"
           PaneBody(pane=shown, inset=32, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
-            scheme=scheme, chooseScheme=chooseScheme, signOut=signOut, moved=moved, renamed=renamed,
+            scheme=scheme, chooseScheme=chooseScheme, done=done, signOut=signOut, moved=moved, renamed=renamed,
             revision=revision, sub=sub, subId=subId, subKey=subKey, modelsRevision=modelsRevision,
             modelsChanged=modelsChanged, go=go, native=(page.platform == "ios"),
             profileChanged=profileChanged, deleted=deleted)
@@ -103,7 +105,7 @@ component SettingsScreen
           SectionList(panes=listed, shown=sectionOf(shown), top=12)
           column flex=1 min-width=0 min-height=0
             PaneBody(pane=shown, inset=32, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
-              scheme=scheme, chooseScheme=chooseScheme, signOut=signOut, moved=moved, renamed=renamed,
+              scheme=scheme, chooseScheme=chooseScheme, done=done, signOut=signOut, moved=moved, renamed=renamed,
               revision=revision, sub=sub, subId=subId, subKey=subKey, modelsRevision=modelsRevision,
               modelsChanged=modelsChanged, go=go, native=(page.platform == "ios"),
               profileChanged=profileChanged, deleted=deleted)
@@ -127,7 +129,10 @@ component SettingsScreen
                   :active
                     background-color="secondary"
                   row width=24 justify-content="center" flex-shrink=0
-                    image p.symbol color="muted-foreground" aria-hidden="true"
+                    if p.symbol == ""
+                      VaultIcon(size=17, ink="muted-foreground")
+                    else
+                      image p.symbol color="muted-foreground" aria-hidden="true"
                   text p.title flex=1
                   image "symbol:forward-chevron" color="faint-foreground" font="-exact-footnote" aria-hidden="true"
     else if sub == "connection" or sub == "add"
@@ -136,13 +141,17 @@ component SettingsScreen
         native=(page.platform == "ios"), go=go, changed=modelsChanged, done=done)
     else if sub == "model"
       ModelOptionsRoute(entry=entry, width=sheetWidth, height=sheetHeight, credentialId=subId, modelRef=subKey, native=(page.platform == "ios"), changed=modelsChanged, done=done)
+    else if pane == "vault"
+      column navigationKey=`${entry.id}` position="absolute" inset=0 width=sheetWidth height=sheetHeight display="flex"
+        flex-direction="column" background-color="background" testId="settings-pane"
+        VaultPane(inset=16, routed=true, leave=done)
     else
       column navigationKey=`${entry.id}` position="absolute" inset=0 width=sheetWidth height=sheetHeight display="flex" flex-direction="column" background-color="background"
         testId="settings-pane"
         header display="flex" align-items="center" padding="8px 16px"
           text title role="heading" aria-level=2 testId="settings-title"
         PaneBody(pane=shown, inset=16, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
-          scheme=scheme, chooseScheme=chooseScheme, signOut=signOut, moved=moved, renamed=renamed,
+          scheme=scheme, chooseScheme=chooseScheme, done=done, signOut=signOut, moved=moved, renamed=renamed,
           revision=revision, sub="", subId="", subKey="", modelsRevision=modelsRevision,
           modelsChanged=modelsChanged, go=go, native=(page.platform == "ios"),
           profileChanged=profileChanged, deleted=deleted)
@@ -178,7 +187,10 @@ component SectionList
           :hover
             background-color="secondary"
           row width=20 justify-content="center" flex-shrink=0
-            image p.symbol aria-hidden="true"
+            if p.symbol == ""
+              VaultIcon(size=16, ink=(p.id == shown ? "foreground" : "muted-foreground"))
+            else
+              image p.symbol aria-hidden="true"
           text p.title font-weight=(p.id == shown ? 500 : 400)
 
 component PaneBody
@@ -191,6 +203,7 @@ component PaneBody
     subject: string
     scheme: string
     chooseScheme: action
+    done: action
     signOut: action
     moved: action
     renamed: action
@@ -225,6 +238,8 @@ component PaneBody
       MemoryPane(inset=inset, spaceId=spaceId)
     else if pane == "spaces"
       SpacesPane(inset=inset, spaces=spaces)
+    else if pane == "vault"
+      VaultPane(inset=inset, routed=false, leave=done)
     else if pane == "space"
       SpacePane(inset=inset, spaceId=(subject == "" ? spaceId : subject), shownSpaceId=spaceId, lone=(spaces.length == 1), nameChanged=renamed,
         moved=moved, revision=revision)

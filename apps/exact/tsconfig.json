@@ -7,6 +7,9 @@
       "@rakazo/contracts/network-host": ["./shared/network-host"],
       "@rakazo/contracts/groups": ["./shared/groups"],
       "@rakazo/contracts/labs": ["./shared/labs"],
+      "@rakazo/contracts/bot-secrets": ["./shared/bot-secrets"],
+      "@rakazo/contracts/vault-items": ["./shared/vault-items"],
+      "@rakazo/contracts/vault-import": ["./shared/vault-import"],
       "@rakazo/core/action-approval": ["./shared/action-approval"],
       "@rakazo/contracts/model-backups": ["./shared/model-backups"],
       "@rakazo/contracts/model-connections": ["./shared/model-connections"],
@@ -38,7 +41,8 @@
       "@rakazo/core/signup-policy": ["./shared/signup-policy"],
       "@rakazo/core/spending": ["./shared/spending"],
       "@rakazo/core/thread-cards": ["./shared/thread-cards"],
-      "@rakazo/core/ui-locale": ["./shared/ui-locale"]
+      "@rakazo/core/ui-locale": ["./shared/ui-locale"],
+      "@rakazo/core/vault": ["./shared/vault"]
     }
   }
 }
