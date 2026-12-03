@@ -363,6 +363,63 @@ describePostgres("content encryption (PostgreSQL)", () => {
       await prisma.message.delete({ where: { id }, select: { id: true } });
     }));
 
+  it("seals a reply's quotes and keeps the reply findable by its comments", () =>
+    runAsSystem("test fixture", async () => {
+      const replyQuotes = [{ messageId: `enc-q-${suffix}`, quote: "WISTERIA", comment: "Gentian" }];
+      const message = await createThreadMessage(prisma, {
+        threadId,
+        role: "user",
+        blocks: [{ kind: "text", text: "Gentian" }],
+        replyQuote: "WISTERIA",
+        replyQuotes,
+      });
+      const {
+        rows: [stored],
+      } = await raw.query<{ quotes: string }>(
+        `SELECT "replyQuotes"::text AS quotes FROM messages WHERE id = $1`,
+        [message.id],
+      );
+      expect(stored!.quotes).not.toMatch(/WISTERIA|Gentian/);
+      const read = await prisma.message.findUniqueOrThrow({
+        where: { id: message.id },
+        select: { replyQuotes: true },
+      });
+      expect(read.replyQuotes).toEqual(replyQuotes);
+      const found = await searchHistory(prisma, scope, { query: "gentian" });
+      expect(found.messages.map((m) => m.messageId)).toEqual([message.id]);
+      await prisma.message.delete({ where: { id: message.id }, select: { id: true } });
+    }));
+
+  it("migrates a reply's quotes written with encryption off together with its blocks", () =>
+    runAsSystem("test fixture", async () => {
+      const id = `enc-quotes-plain-${suffix}`;
+      const replyQuotes = [{ messageId: `enc-q-${suffix}`, quote: "LARKSPUR passage" }];
+      await raw.query(
+        `INSERT INTO messages (id, "threadId", seq, role, blocks, "replyQuotes") VALUES ($1, $2, 9200, 'user', $3::jsonb, $4::jsonb)`,
+        [
+          id,
+          threadId,
+          JSON.stringify([{ kind: "text", text: "About the cormorants" }]),
+          JSON.stringify(replyQuotes),
+        ],
+      );
+      const stored = async () =>
+        (
+          await raw.query<{ quotes: string }>(
+            `SELECT "replyQuotes"::text AS quotes FROM messages WHERE id = $1`,
+            [id],
+          )
+        ).rows[0]!.quotes;
+      await migrateContent(prisma, { mode: "encrypt" });
+      expect(await stored()).not.toContain("LARKSPUR");
+      const found = await searchHistory(prisma, scope, { query: "cormorants" });
+      expect(found.messages.map((m) => m.messageId)).toEqual([id]);
+      await migrateContent(prisma, { mode: "decrypt" });
+      expect(JSON.parse(await stored())).toEqual(replyQuotes);
+      await migrateContent(prisma, { mode: "encrypt" });
+      await prisma.message.delete({ where: { id }, select: { id: true } });
+    }));
+
   it("encrypts the text that starts a run, reads older plaintext and migrates it both ways", () =>
     runAsSystem("test fixture", async () => {
       const stored = async (id: string) =>

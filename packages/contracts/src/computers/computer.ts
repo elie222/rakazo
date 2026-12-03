@@ -67,10 +67,13 @@ export const ComputerStatusSchema = z.object({
   controlLeaseId: Id.optional(),
 });
 export type ComputerStatus = z.infer<typeof ComputerStatusSchema>;
+export const COMPUTER_CONTROL_ALREADY_HELD = "COMPUTER_CONTROL_ALREADY_HELD";
 
 /** A computer screen to load, and how its URL signs the viewer in. */
 export const ComputerScreenSchema = z.object({
   url: z.string().nullable(),
+  /** A top-level web viewer for a read-only screen that requires its own origin. */
+  externalUrl: z.string().optional(),
   /**
    * Set when the URL signs in with a code that works once and ends the session an earlier code
    * opened, so loading it a second time, or loading a newer one beside it, loses the screen.

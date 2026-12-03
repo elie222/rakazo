@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { TicketListScope, TicketStatus } from "@rakazo/contracts";
 import { TICKET_LIST_SCOPES, ticketInScope } from "@rakazo/contracts";
+import { useIsFocused } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Alert, Platform, StyleSheet, Text, View } from "react-native";
 import { NativeActionButton } from "../components/native/native-action-button";
@@ -61,7 +62,7 @@ export default function BoardScreen() {
         errorText(cause, t`Try again.`),
       ),
   });
-  useSpaceChanges("board", () => refreshRpcQueries("tickets/list"), true);
+  useSpaceChanges("board", () => refreshRpcQueries("tickets/list"), useIsFocused());
   const labels = {
     board: t`All on board`,
     open: t`Open tickets`,

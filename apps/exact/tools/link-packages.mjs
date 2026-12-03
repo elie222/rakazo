@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const PACKAGES = ["in-app-browser", "window-management"];
+const PACKAGES = ["in-app-browser", "notifications", "window-management"];
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const checkout = join(app, ".exact/checkout/packages");

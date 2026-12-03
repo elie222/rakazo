@@ -459,7 +459,7 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
     const host = new GraphileJobWorkerHost(testPool(), { concurrency: 4, pollInterval: 25 });
     const userId = `lifecycle-user-${Date.now()}`;
     const payload = {
-      kind: "model-connection",
+      kind: "model-credit",
       organizationId: "lifecycle-organization",
       userId,
       message: { subject: "Subject", text: "Text" },

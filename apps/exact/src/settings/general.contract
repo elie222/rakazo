@@ -18,7 +18,7 @@ component GeneralPane
     inset: number
     scheme: string
     chooseScheme: action
-    // The account's model picker changed, which the chat reads from the session.
+    // The account's model picker or alert sounds changed, which the session holds.
     profileChanged: action
   // The switch being saved and where to, shown until the account answers.
   state switching = ""
@@ -47,7 +47,7 @@ component GeneralPane
       switchingTo = on
       send saved = setChatPreference(key, on)
   action afterSave
-    if switching == "composerModelPicker" and problem == ""
+    if (switching == "composerModelPicker" or switching == "notificationSounds") and problem == ""
       profileChanged()
     switching = ""
   view

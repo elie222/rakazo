@@ -1611,7 +1611,7 @@ describe("VaultSettings item details", () => {
     });
     await act(flush);
     // The first login was saved before the server failed on the second.
-    vault.import.mockRejectedValueOnce(new Error("Internal server error"));
+    vault.import.mockRejectedValueOnce(new Error("Vault is full"));
     const saved = item({
       name: "a",
       origin: "https://a.example.com",
@@ -1624,7 +1624,7 @@ describe("VaultSettings item details", () => {
     // Two sentences on two lines: joining them would need punctuation each language writes its way.
     const alert = find("vault-import-page")?.querySelector("[role=alert]");
     expect(alert?.textContent).toBe(
-      "Internal server error\nSome logins may have been saved. Importing the file again skips them.",
+      "Vault is full\nSome logins may have been saved. Importing the file again skips them.",
     );
     expect(alert?.className).toContain("whitespace-pre-line");
     const counts = [...document.querySelectorAll("[data-testid=vault-import-count]")].map(
