@@ -27,6 +27,11 @@ body {
   border-radius: 0 0 18px 18px;
 }
 
+/* Under a physical notch: the content starts below the cutout. */
+html[data-edge="notch"] .notch {
+  padding-top: calc(var(--notch-height) + 8px);
+}
+
 .notch[hidden] {
   display: none;
 }

@@ -38,6 +38,7 @@ vi.mock("electron", () => ({
   },
 }));
 vi.mock("../ipc/ipc.js", () => ({ handleIpc: native.handleIpc }));
+vi.mock("./notch.js", () => ({ registerDesktopNotch: vi.fn() }));
 
 const currentPlatform = process.platform;
 
