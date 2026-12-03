@@ -33,6 +33,7 @@ const {
   afterChatNotifyChange,
   listSpaceArtifacts,
   removeArtifact,
+  pinArtifact,
   params,
   color,
   focus,
@@ -46,6 +47,7 @@ const {
   afterChatNotifyChange: vi.fn(async () => undefined),
   listSpaceArtifacts: vi.fn(),
   removeArtifact: vi.fn(),
+  pinArtifact: vi.fn(),
   params: { current: {} as Record<string, string> },
   color: new Proxy({}, { get: (_, key) => String(key) }),
   focus: new Set<() => (() => void) | undefined>(),
@@ -98,6 +100,7 @@ vi.mock("../artifacts/artifacts", () => ({
   listSpaceArtifacts,
   matchesArtifactQuery: (item: { name: string }, query: string) => item.name.includes(query),
   removeArtifact,
+  pinArtifact,
 }));
 vi.mock("expo-router", () => ({
   Stack: {
@@ -205,6 +208,35 @@ vi.mock("react-native", () => {
   };
 });
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
+vi.mock("../../components/ui/long-press-menu", () => ({
+  LongPressMenu: ({
+    children,
+    actions,
+    onPressAction,
+    title,
+  }: {
+    children: (onLongPress: undefined) => ReactNode;
+    actions: { id: string; title: string }[];
+    onPressAction: (event: { nativeEvent: { event: string } }) => void;
+    title: string;
+  }) =>
+    createElement(
+      "div",
+      null,
+      children(undefined),
+      actions.map((action) =>
+        createElement(
+          "button",
+          {
+            key: action.id,
+            type: "button",
+            onClick: () => onPressAction({ nativeEvent: { event: action.id } }),
+          },
+          `${action.title} ${title}`,
+        ),
+      ),
+    ),
+}));
 vi.mock("../native/native", () => ({
   native: color,
   useMobileTokens: () => color,
@@ -1438,9 +1470,7 @@ describe("artifacts opened for one bot", () => {
       removeArtifact.mockResolvedValue(undefined);
       await render(createElement(ArtifactsScreen));
       await act(async () => button(mode === "refresh" ? "Refresh files" : "End of list").click());
-      act(() =>
-        button("report.md").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })),
-      );
+      act(() => button("Delete report.md").click());
       await act(async () =>
         alert.mock.lastCall?.[2]
           .find((action: { style?: string }) => action.style === "destructive")
@@ -1453,6 +1483,7 @@ describe("artifacts opened for one bot", () => {
       expect(listSpaceArtifacts).toHaveBeenLastCalledWith({
         botId: "bot-fixture",
         madeByBots: false,
+        pinned: false,
         limit: 30,
       });
       await act(async () => button("End of list").click());
@@ -1483,9 +1514,7 @@ describe("artifacts opened for one bot", () => {
       listSpaceArtifacts.mockReturnValueOnce(fresh.promise);
       removeArtifact.mockResolvedValueOnce(undefined);
       await render(createElement(ArtifactsScreen));
-      act(() =>
-        button("report.md").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })),
-      );
+      act(() => button("Delete report.md").click());
       await act(async () =>
         alert.mock.lastCall?.[2]
           .find((action: { style?: string }) => action.style === "destructive")
@@ -1525,7 +1554,7 @@ describe("artifacts opened for one bot", () => {
     removeArtifact.mockRejectedValueOnce(new Error("Deletion failed"));
     await render(createElement(ArtifactsScreen));
     await act(async () => button("Refresh files").click());
-    act(() => button("report.md").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })));
+    act(() => button("Delete report.md").click());
     await act(async () =>
       alert.mock.lastCall?.[2]
         .find((action: { style?: string }) => action.style === "destructive")
@@ -1560,7 +1589,7 @@ describe("artifacts opened for one bot", () => {
     listSpaceArtifacts.mockReturnValueOnce(stale.promise);
     removeArtifact.mockReturnValueOnce(deletion.promise);
     await render(createElement(ArtifactsScreen));
-    act(() => button("report.md").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })));
+    act(() => button("Delete report.md").click());
     await act(async () =>
       alert.mock.lastCall?.[2]
         .find((action: { style?: string }) => action.style === "destructive")
@@ -1571,6 +1600,7 @@ describe("artifacts opened for one bot", () => {
     expect(listSpaceArtifacts).toHaveBeenLastCalledWith({
       botId: "other-bot",
       madeByBots: false,
+      pinned: false,
       limit: 30,
     });
     await act(async () => stale.resolve({ items: [file], nextCursor: null }));
@@ -1600,7 +1630,7 @@ describe("artifacts opened for one bot", () => {
     listSpaceArtifacts.mockRejectedValueOnce(new Error("Could not load artifacts."));
     removeArtifact.mockReturnValueOnce(deletion.promise);
     await render(createElement(ArtifactsScreen));
-    act(() => button("report.md").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })));
+    act(() => button("Delete report.md").click());
     await act(async () =>
       alert.mock.lastCall?.[2]
         .find((action: { style?: string }) => action.style === "destructive")
@@ -1611,6 +1641,7 @@ describe("artifacts opened for one bot", () => {
     expect(listSpaceArtifacts).toHaveBeenLastCalledWith({
       botId: "other-bot",
       madeByBots: false,
+      pinned: false,
       limit: 30,
     });
     await act(async () => stale.resolve({ items: [file], nextCursor: null }));
@@ -1715,8 +1746,33 @@ describe("artifacts opened for one bot", () => {
     expect(listSpaceArtifacts).toHaveBeenCalledWith({
       botId: "bot-fixture",
       madeByBots: false,
+      pinned: false,
       limit: 30,
     });
+  });
+
+  it("pins a file from its menu and reads the list again", async () => {
+    const file = {
+      id: "file-a",
+      name: "report.md",
+      botId: "bot-fixture",
+      groupId: null,
+      runId: null,
+      description: null,
+      mimeType: "text/markdown",
+      size: 6,
+      version: 1,
+      versionCount: 1,
+      pinned: false,
+      createdAt: "2026-11-01T00:00:00.000Z",
+    };
+    listSpaceArtifacts.mockResolvedValue({ items: [file], nextCursor: null });
+    pinArtifact.mockResolvedValue({ ok: true });
+    await render(createElement(ArtifactsScreen));
+    listSpaceArtifacts.mockResolvedValue({ items: [{ ...file, pinned: true }], nextCursor: null });
+    await act(async () => button("Pin report.md").click());
+    expect(pinArtifact).toHaveBeenCalledWith("file-a", true);
+    expect(button("Unpin report.md")).toBeDefined();
   });
 
   it("lists only what bots made while Made by bots is chosen", async () => {
@@ -1726,6 +1782,7 @@ describe("artifacts opened for one bot", () => {
     expect(listSpaceArtifacts).toHaveBeenLastCalledWith({
       botId: "bot-fixture",
       madeByBots: true,
+      pinned: false,
       limit: 30,
     });
     expect(container.textContent).toContain("No matching artifacts");
@@ -1734,6 +1791,7 @@ describe("artifacts opened for one bot", () => {
     expect(listSpaceArtifacts).toHaveBeenLastCalledWith({
       botId: "bot-fixture",
       madeByBots: false,
+      pinned: false,
       limit: 30,
     });
     expect(container.textContent).toContain("No artifacts yet");
@@ -1769,6 +1827,7 @@ describe("artifacts opened for one bot", () => {
     expect(listSpaceArtifacts).toHaveBeenLastCalledWith({
       botId: "bot-fixture",
       madeByBots: true,
+      pinned: false,
       cursor: "page-2",
       limit: 30,
     });
@@ -1784,8 +1843,8 @@ describe("artifacts opened for one bot", () => {
       for (const listener of spaceChangeListeners.get("artifacts") ?? []) await listener();
     });
     expect(listSpaceArtifacts.mock.calls.slice(readsBeforeSignal)).toEqual([
-      [{ botId: "bot-fixture", madeByBots: true, limit: 30 }],
-      [{ botId: "bot-fixture", madeByBots: true, limit: 30, cursor: "page-2" }],
+      [{ botId: "bot-fixture", madeByBots: true, pinned: false, limit: 30 }],
+      [{ botId: "bot-fixture", madeByBots: true, pinned: false, limit: 30, cursor: "page-2" }],
     ]);
     expect(container.textContent).toContain("first-report.md");
     expect(container.textContent).toContain("second-report.md");
@@ -1796,6 +1855,7 @@ describe("artifacts opened for one bot", () => {
     expect(listSpaceArtifacts).toHaveBeenLastCalledWith({
       botId: "bot-fixture",
       madeByBots: true,
+      pinned: false,
       limit: 30,
     });
     expect(container.textContent).not.toContain("second-report.md");
@@ -1805,7 +1865,7 @@ describe("artifacts opened for one bot", () => {
       for (const listener of spaceChangeListeners.get("artifacts") ?? []) await listener();
     });
     expect(listSpaceArtifacts.mock.calls.slice(readsAfterFocus)).toEqual([
-      [{ botId: "bot-fixture", madeByBots: true, limit: 30 }],
+      [{ botId: "bot-fixture", madeByBots: true, pinned: false, limit: 30 }],
     ]);
   });
 

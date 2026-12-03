@@ -30,7 +30,9 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   HIDDEN_ARTIFACT_MIME_TYPES,
   IsolationError,
+  isForeignKeyViolation,
   isRecordNotFound,
+  LISTED_ARTIFACT,
   Prisma,
   withResolvedArtifactVersion,
 } from "@rakazo/db";
@@ -391,6 +393,7 @@ type ListSpaceRow = {
   version: number;
   createdAt: Date;
   versionCount: bigint | number;
+  pinned: boolean;
 };
 
 export class ArtifactListCursorError extends ClientError {
@@ -405,6 +408,7 @@ type ArtifactListCursor = {
   id: string;
   botId: string | null;
   madeByBots: boolean;
+  pinned: boolean;
   // Freezes the version set for this page sequence.
   asOf: string;
 };
@@ -440,7 +444,9 @@ function decodeArtifactListCursor(value: string): ArtifactListCursor {
   }
   const botId = cursorBotId(record.botId);
   const madeByBots = record.madeByBots ?? false;
-  if (typeof madeByBots !== "boolean") throw new ArtifactListCursorError();
+  const pinned = record.pinned ?? false;
+  if (typeof madeByBots !== "boolean" || typeof pinned !== "boolean")
+    throw new ArtifactListCursorError();
   const createdAt = new Date(record.createdAt);
   const asOf = new Date(record.asOf);
   if (Number.isNaN(createdAt.getTime()) || Number.isNaN(asOf.getTime())) {
@@ -451,6 +457,7 @@ function decodeArtifactListCursor(value: string): ArtifactListCursor {
     id: record.id,
     botId,
     madeByBots,
+    pinned,
     asOf: asOf.toISOString(),
   };
 }
@@ -463,7 +470,13 @@ function cursorBotId(value: unknown): string | null {
 export async function listSpaceArtifacts(
   deps: { prisma: Pick<PrismaClient, "artifact" | "$queryRaw"> },
   actor: Actor,
-  input: { botId?: string; madeByBots?: boolean; cursor?: string; limit?: number },
+  input: {
+    botId?: string;
+    madeByBots?: boolean;
+    pinned?: boolean;
+    cursor?: string;
+    limit?: number;
+  },
 ) {
   const take = Math.min(Math.max(input.limit ?? 30, 1), 60);
   const scopeBotId = input.botId ?? null;
@@ -472,13 +485,15 @@ export async function listSpaceArtifacts(
   const madeByBotsFilter = madeByBots
     ? Prisma.sql`AND (latest."runId" IS NOT NULL OR latest."meetingSessionId" IS NOT NULL)`
     : Prisma.empty;
+  const pinned = input.pinned ?? false;
+  const pinnedFilter = pinned ? Prisma.sql`AND pin."artifactId" IS NOT NULL` : Prisma.empty;
 
   let asOf = new Date();
   let cursorFilter = Prisma.empty;
   if (input.cursor) {
     // Position is stored on the cursor so a deleted row cannot replay the first page.
     const cursor = decodeArtifactListCursor(input.cursor);
-    if (cursor.botId !== scopeBotId || cursor.madeByBots !== madeByBots)
+    if (cursor.botId !== scopeBotId || cursor.madeByBots !== madeByBots || cursor.pinned !== pinned)
       throw new ArtifactListCursorError();
     asOf = new Date(cursor.asOf);
     cursorFilter = Prisma.sql`AND (latest."createdAt", latest.id) < (${new Date(cursor.createdAt)}, ${cursor.id})`;
@@ -504,10 +519,12 @@ export async function listSpaceArtifacts(
     SELECT latest.id, COALESCE(latest."rootArtifactId", latest.id) AS "familyId",
            latest."botId", latest."groupId", latest."runId", latest.name,
            latest.description, latest."mimeType", latest.size, latest.version, latest."createdAt",
-           counts."versionCount"
+           counts."versionCount", pin."artifactId" IS NOT NULL AS pinned
     FROM latest
     JOIN counts ON counts."familyId" = COALESCE(latest."rootArtifactId", latest.id)
-    WHERE true ${madeByBotsFilter} ${cursorFilter}
+    LEFT JOIN "artifact_pins" pin
+      ON pin."artifactId" = COALESCE(latest."rootArtifactId", latest.id) AND pin."userId" = ${actor.userId}
+    WHERE true ${madeByBotsFilter} ${pinnedFilter} ${cursorFilter}
     ORDER BY latest."createdAt" DESC, latest.id DESC
     LIMIT ${take + 1}
   `);
@@ -529,6 +546,7 @@ export async function listSpaceArtifacts(
       size: row.size,
       version: row.version,
       versionCount: Number(row.versionCount),
+      pinned: row.pinned,
       createdAt: row.createdAt.toISOString(),
     })),
     nextCursor:
@@ -538,6 +556,7 @@ export async function listSpaceArtifacts(
             id: last.id,
             botId: scopeBotId,
             madeByBots,
+            pinned,
             asOf: asOf.toISOString(),
           })
         : null,
@@ -571,6 +590,36 @@ export async function listArtifactVersions(
     name: row.name,
     createdAt: row.createdAt.toISOString(),
   }));
+}
+
+export async function pinArtifact(
+  deps: { prisma: Pick<PrismaClient, "artifact" | "artifactPin"> },
+  actor: Actor,
+  input: { artifactId: string; pinned: boolean },
+) {
+  const anchor = await deps.prisma.artifact.findFirst({
+    where: {
+      id: input.artifactId,
+      spaceId: actor.spaceId,
+      ...LISTED_ARTIFACT,
+    },
+    select: { id: true, rootArtifactId: true },
+  });
+  if (!anchor) throw new IsolationError();
+  const artifactId = anchor.rootArtifactId ?? anchor.id;
+  const mine = { userId: actor.userId, spaceId: actor.spaceId, artifactId };
+  if (!input.pinned) {
+    await deps.prisma.artifactPin.deleteMany({ where: mine });
+    return { ok: true as const };
+  }
+  try {
+    await deps.prisma.artifactPin.createMany({ data: [mine], skipDuplicates: true });
+  } catch (error) {
+    // Deleted between the read and the pin.
+    if (isForeignKeyViolation(error)) throw new IsolationError();
+    throw error;
+  }
+  return { ok: true as const };
 }
 
 type ArtifactMember = { id: string; storageKey: string; botId: string | null };

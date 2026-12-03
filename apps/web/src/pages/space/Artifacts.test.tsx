@@ -11,6 +11,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 const api = vi.hoisted(() => ({
   listSpace: vi.fn(),
   remove: vi.fn(),
+  pin: vi.fn(),
   listVersions: vi.fn(),
   getById: vi.fn(),
   copy: vi.fn(),
@@ -64,6 +65,16 @@ vi.mock("@rakazo/ui-web", () => {
     Spinner: (props: ComponentProps<"svg">) => <svg role="status" {...props} />,
     Button: (props: ComponentProps<"button">) => <button {...props} />,
     buttonVariants: () => "",
+    DropdownMenu: Container,
+    DropdownMenuContent: Container,
+    DropdownMenuItem: ({
+      variant: _variant,
+      ...props
+    }: ComponentProps<"button"> & { variant?: string }) => <button {...props} />,
+    DropdownMenuTrigger: ({
+      render: _render,
+      ...props
+    }: ComponentProps<"button"> & { render?: ReactNode }) => <button {...props} />,
     Empty: Container,
     EmptyDescription: Container,
     EmptyHeader: Container,
@@ -114,6 +125,7 @@ vi.mock("@rakazo/ui-web", () => {
     Tooltip: Container,
     TooltipContent: () => null,
     TooltipTrigger: ({ render }: { render: ReactNode }) => render,
+    toast: { error: vi.fn() },
   };
 });
 
@@ -132,6 +144,7 @@ function artifact(name: string, id: string, createdAt = new Date().toISOString()
     version: 1,
     createdAt,
     versionCount: 1,
+    pinned: false,
   };
 }
 
@@ -434,10 +447,12 @@ it.each([
   }
 });
 
+function menuItem(container: HTMLElement, label: string) {
+  return [...container.querySelectorAll("button")].find((button) => button.textContent === label)!;
+}
+
 async function askToDelete(page: { container: HTMLElement }) {
-  await act(async () =>
-    page.container.querySelector<HTMLButtonElement>('button[aria-label^="Delete"]')!.click(),
-  );
+  await act(async () => menuItem(page.container, "Delete").click());
   const dialog = () => page.container.querySelector('[role="alertdialog"]');
   return { dialog, confirm: () => dialog()?.querySelector("button") };
 }
@@ -516,6 +531,29 @@ it("says why an artifact was not deleted and offers the confirmation again", asy
     expect(confirm()?.disabled).toBe(false);
     expect(page.container.textContent).toContain("notes.md");
     expect(api.listSpace).toHaveBeenCalledTimes(1);
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("pins an artifact from its menu and reads the list again", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.listSpace.mockReset().mockResolvedValue({
+    items: [artifact("notes.md", "artifact-1")],
+    nextCursor: null,
+  });
+  api.pin.mockReset().mockResolvedValue({ ok: true });
+  const page = await renderArtifacts();
+  try {
+    api.listSpace.mockResolvedValue({
+      items: [{ ...artifact("notes.md", "artifact-1"), pinned: true }],
+      nextCursor: null,
+    });
+    await act(async () => menuItem(page.container, "Pin").click());
+    expect(api.pin.mock.calls).toEqual([[{ artifactId: "artifact-1", pinned: true }]]);
+    await vi.waitFor(() => expect(menuItem(page.container, "Unpin")).toBeDefined());
+    expect(page.container.querySelector('[aria-label="Pinned"]')).not.toBeNull();
   } finally {
     await page.cleanup();
     vi.unstubAllGlobals();
