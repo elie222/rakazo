@@ -89,7 +89,7 @@ export function useSidebarView({
     [sidebarSpaces, now],
   );
   useDesktopBadge(userId ? unreadChatCount : 0);
-  useDesktopNotch({ userId, bots, groups, now });
+  useDesktopNotch({ userId, bots, groups, spaceId: bootstrapMe?.spaceId, spaces, now });
   const snoozed: SnoozedChat[] = sidebarSpaces.flatMap((space) => [
     ...space.bots
       .filter((chat) => chatSnoozed(chat, now))

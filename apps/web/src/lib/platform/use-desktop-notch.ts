@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { Bot, Group } from "@rakazo/contracts";
+import type { Bot, Group, Space } from "@rakazo/contracts";
 import { notchState } from "@rakazo/core";
 import { activityPreview } from "@rakazo/i18n/activity";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -9,16 +9,21 @@ import { useSpaceQueries } from "../query/query";
 import { desktopBridge } from "./desktop";
 import { notchPreference } from "./notch-preference";
 
-/** Pushes the open Space's Working and Needs you chats to the desktop Notch when the user turned it on. */
+/** Pushes the Working and Needs you chats to the desktop Notch when the user turned it on. */
 export function useDesktopNotch({
   userId,
   bots,
   groups,
+  spaceId,
+  spaces,
   now,
 }: {
   userId: string | undefined;
   bots: Bot[];
   groups: Group[];
+  spaceId: string | undefined;
+  /** Every Space, as the sidebar already loaded them: the other Spaces' chats come from here. */
+  spaces: Space[];
   now: number;
 }) {
   const { t } = useLingui();
@@ -37,12 +42,14 @@ export function useDesktopNotch({
       active: data.runs,
       bots,
       groups,
+      spaceId,
+      spaces,
       now,
       waitingLine: t`Needs you`,
       lineOf: activityPreview,
     });
     return next.count > 0 ? next : null;
-  }, [enabled, data, bots, groups, now, t]);
+  }, [enabled, data, bots, groups, spaceId, spaces, now, t]);
   const sent = useRef("null");
   useEffect(() => {
     return () => {

@@ -109,12 +109,21 @@ export interface RakazoDesktopPageAppInstall extends RakazoDesktopPageApp {
 
 /** What the Notch shows, already in the page's language: the Notch window has no translations. */
 export interface DesktopNotchState {
-  /** Chats Working or Needs you. */
+  /** Chats Working or Needs you, in every Space, not only the rows shown. */
   count: number;
   /** How many of them Need you. */
   waiting: number;
-  /** One per chat, Needs you first. */
-  rows: { chatKey: string; title: string; line: string; status: "working" | "waiting" }[];
+  /** One per chat, Needs you first, at most six. */
+  rows: {
+    chatKey: string;
+    title: string;
+    line: string;
+    status: "working" | "waiting";
+    /** Only for chats in a Space other than the open one. */
+    spaceName?: string;
+  }[];
+  /** Chats beyond `rows`. */
+  more?: number;
 }
 
 export interface RakazoDesktop {
