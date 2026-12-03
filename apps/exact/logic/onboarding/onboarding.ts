@@ -22,7 +22,7 @@ const pick = <Key extends string>(choices: { key: Key }[], key: string): Key | u
 
 export const onboardingSources: Pick<
   Sources,
-  "welcome" | "surveyChoices" | "saveSignupSurvey" | "makeFirstBot"
+  "welcome" | "surveyChoices" | "saveSignupSurvey" | "makeFirstBot" | "fundFirstModel"
 > = {
   // What a new account is still asked before it starts: the signup survey, then a model to run.
   welcome: async ([signedIn], store) => {
@@ -35,6 +35,23 @@ export const onboardingSources: Pick<
       rethrowBake(error);
       return none;
     }
+  },
+
+  fundFirstModel: async ([spaceId, afterCheckout], store) => {
+    let funded = false;
+    const { error } = await reply(async () => {
+      const options = { space: spaceId };
+      if (!afterCheckout)
+        await rpc(store, "billing/selectFunding", { funding: "credits" }, options);
+      const status = await rpc(
+        store,
+        afterCheckout ? "billing/refresh" : "billing/status",
+        undefined,
+        options,
+      );
+      funded = status.funding === "credits" && (status.balanceUsd ?? 0) > 0;
+    });
+    return { spaceId, funded, error };
   },
 
   surveyChoices: () => ({

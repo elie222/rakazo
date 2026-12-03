@@ -20,6 +20,7 @@ import { useQuery } from "@tanstack/react-query";
 import { XIcon } from "lucide-react";
 import { useCallback, useMemo, useRef } from "react";
 import { ArtifactFileCard } from "../../components/messages/ArtifactFileCard";
+import { Notice } from "../../components/Notice";
 import { PageBlockCard } from "../../components/pages/PageBlockCard";
 import { WindowChrome } from "../../components/WindowChrome";
 import { TRANSCRIPT_CONTENT_PADDING } from "../../lib/chat/transcript-layout";
@@ -152,14 +153,13 @@ export function PeerMessagesOverlay({
         </div>
 
         {history.data !== undefined && history.isError && !history.isFetching ? (
-          <div
-            role="alert"
-            className="flex items-center justify-center gap-2 px-4 pt-3 text-body-sm text-destructive"
-          >
-            <Trans>Could not load this chat.</Trans>
-            <Button variant="link" size="xs" onClick={() => void history.refetch()}>
-              <Trans>Retry now</Trans>
-            </Button>
+          <div className="px-4 pt-3">
+            <Notice tone="error">
+              <Trans>Could not load this chat.</Trans>{" "}
+              <Button variant="link" size="xs" onClick={() => void history.refetch()}>
+                <Trans>Retry now</Trans>
+              </Button>
+            </Notice>
           </div>
         ) : null}
         {!historyReady ? (
@@ -170,7 +170,7 @@ export function PeerMessagesOverlay({
           <div className="grid flex-1 place-items-center px-8 text-center text-body text-muted-foreground/80">
             <div className="flex flex-col items-center gap-3">
               <Trans>Could not load this chat.</Trans>
-              <Button variant="outline" size="sm" onClick={() => void history.refetch()}>
+              <Button variant="secondary" size="sm" onClick={() => void history.refetch()}>
                 <Trans>Retry now</Trans>
               </Button>
             </div>

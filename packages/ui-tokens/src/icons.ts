@@ -34,11 +34,13 @@ export const iconRoles = {
   hide: { lucide: "eye-off", sf: "eye.slash" },
   history: { lucide: "history", sf: "clock.arrow.circlepath", exact: "history" },
   import: { lucide: "file-up", sf: "square.and.arrow.down" },
-  lock: { lucide: "lock", sf: "lock", exact: "lock" },
-  memory: { lucide: "brain", sf: "brain", exact: "bookmark" },
   /** No Exact symbol draws a key, so Exact draws Lucide's. */
   key: { lucide: "key-round", sf: "key" },
+  keyboard: { lucide: "keyboard", sf: "keyboard" },
   labs: { lucide: "flask-conical", sf: "flask", exact: "package" },
+  light: { lucide: "sun", sf: "sun.max" },
+  lock: { lucide: "lock", sf: "lock", exact: "lock" },
+  memory: { lucide: "brain", sf: "brain", exact: "bookmark" },
   message: { lucide: "message-square", sf: "message", exact: "messages" },
   /** No Exact symbol draws a building, so Exact shows its people. */
   organization: { lucide: "building-2", sf: "building.2", exact: "people" },
@@ -66,6 +68,8 @@ export const iconRoles = {
   skill: { lucide: "scroll-text", sf: "scroll", exact: "book" },
   sparkles: { lucide: "sparkles", sf: "sparkles", exact: "sparkles" },
   stop: { lucide: "square", sf: "stop.fill", exact: "stop" },
+  system: { lucide: "monitor", sf: "display" },
+  template: { lucide: "layout-template", sf: "rectangle.3.group" },
   vault: { lucide: "key-round", sf: "key" },
   variable: { lucide: "square-terminal", sf: "terminal" },
 } as const satisfies Record<string, { lucide: string; sf?: string; exact?: string }>;

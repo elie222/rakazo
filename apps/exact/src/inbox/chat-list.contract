@@ -50,7 +50,7 @@ component ChatList
     column navigationKey=`${entry.id}` navigationScroll="chats" position="absolute" inset=0 display="flex"
       flex-direction="column" background-color="background"
       header display="flex" align-items="center" gap=8 padding="8px 16px"
-        link href="/settings" target=(page.platform == "macos" ? "settings" : "_self") aria-keyshortcuts="Meta+," aria-label="Settings" testId="open-settings"
+        link href="/settings" target=(page.platform == "macos" ? "settings" : "_self") aria-keyshortcuts="Meta+, Control+," aria-label="Settings" testId="open-settings"
           image "symbol:person"
         text (inbox.spaceName == "" ? "Rakazo" : inbox.spaceName) role="heading" aria-level=2 flex=1
           contextPopover="space-menu" testId="space-name"
@@ -121,7 +121,7 @@ component Sidebar
         IconButton(symbol="symbol:search", label="Search", fill="sidebar-accent", press=toggleSearch, testId="toggle-search")
         button popovertarget="create-menu" appearance="none" width="control.sm" height="control.sm" border-radius="radius.full"
           flex-shrink=0 display="flex" align-items="center" justify-content="center" background-color="sidebar-accent"
-          color="foreground" box-shadow="0 0 0 1px border" aria-label="New" testId="create"
+          color="foreground" box-shadow="0 0 0 1px border" aria-label="New" aria-keyshortcuts="Mod+N" testId="create"
           image "symbol:add" font="-exact-subheadline"
       button popovertarget="space-menu" appearance="none" display="flex" align-items="center" gap=4
         align-self="flex-start" margin="2px 10px 4px" padding="4px 8px" border-radius="radius.control" background-color="transparent"
@@ -139,7 +139,7 @@ component Sidebar
         row position="absolute" left=0 right=0 bottom=0 align-items="center" padding="28px 0 12px 12px"
           pointer-events="none"
           background-image="linear-gradient(to top, sidebar 0%, sidebar 55%, transparent 100%)"
-          link href="/settings" target=(page.platform == "macos" ? "settings" : "_self") aria-keyshortcuts="Meta+,"
+          link href="/settings" target=(page.platform == "macos" ? "settings" : "_self") aria-keyshortcuts="Meta+, Control+,"
             width="2.75rem" height="2.75rem" border-radius="radius.full" flex-shrink=0 display="flex" align-items="center"
             justify-content="center" background-color="sidebar-accent" box-shadow="0 0 0 1px border"
             color="foreground" text-decoration="none" pointer-events="auto"

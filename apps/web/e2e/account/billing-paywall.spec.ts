@@ -134,9 +134,7 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
     times: 1,
   });
   await page.getByRole("menuitem", { name: "Log out" }).click();
-  await expect(
-    page.getByRole("alert").filter({ hasText: "Could not log out. Try again." }),
-  ).toBeVisible();
+  await expect(page.getByText("Could not log out. Try again.", { exact: true })).toBeVisible();
   await page.unroute("**/api/auth/sign-out");
   // The failed log out reloaded the page; reopen the menu to reach deletion.
   await page.getByRole("button", { name: "Account", exact: true }).click();

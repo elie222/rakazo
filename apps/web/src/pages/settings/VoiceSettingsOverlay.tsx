@@ -31,13 +31,17 @@ import {
   Input,
   OptionSelect,
   Spinner,
-  Switch,
+  toast,
 } from "@rakazo/ui-web";
 import { useQueryClient } from "@tanstack/react-query";
 import { Play, XIcon } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Notice } from "../../components/Notice";
-import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
+import {
+  SettingsGroup,
+  SettingsRow,
+  SettingsSwitchRow,
+} from "../../components/settings/SettingsRows";
 import { callAutoLanguage } from "../../lib/calls/call-language-preference";
 import { useCallSession } from "../../lib/calls/call-session";
 import { speaker } from "../../lib/calls/tts";
@@ -151,7 +155,6 @@ export function VoiceSettingsOverlay({
   const [loading, setLoading] = useState(!cached);
   const [pending, setPending] = useState<"connect" | "disconnect" | "voice" | "test" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   // With a model connection on offer, the key form stays folded until asked for.
   const [keyShownFor, setKeyShownFor] = useState<string | null>(null);
   // The Models sign-in saves a model connection, which this provider's voice then uses.
@@ -254,7 +257,6 @@ export function VoiceSettingsOverlay({
     setApiKey("");
     setSttApiKey("");
     setError(null);
-    setNotice(null);
     const cred = credentials.find((entry) => entry.provider === nextProvider);
     if (
       catalog.find((entry) => entry.id === nextProvider)?.keyless &&
@@ -343,7 +345,6 @@ export function VoiceSettingsOverlay({
   async function connect(modelCredentialId?: string): Promise<boolean> {
     if (!selected || (!modelCredentialId && !canConnect)) return false;
     setError(null);
-    setNotice(null);
     // What this connect carries; anything typed after this point was not saved.
     const sentApiKey = modelCredentialId ? "" : apiKey;
     const sentSttApiKey = sttApiKey;
@@ -385,7 +386,7 @@ export function VoiceSettingsOverlay({
       // disabled field cannot hold a newer edit, so the voice follows the saved one.
       edited.current.delete("voiceId");
       edited.current = remainingVoiceDraftEdits(edited.current, sent, connection.current);
-      setNotice(t`Connected ${selected.name}.`);
+      toast.success(t`Connected ${selected.name}`);
       // The saved connection (the server may have picked another voice for a new address) shows
       // at once in untouched fields, so a failed read after it cannot leave stale values to send.
       const nextCredentials = credentials.some((entry) => entry.provider === connected.provider)
@@ -407,7 +408,6 @@ export function VoiceSettingsOverlay({
   async function disconnectProvider(providerId = credential?.provider) {
     if (!providerId) return;
     setError(null);
-    setNotice(null);
     markPending("disconnect");
     try {
       try {
@@ -514,7 +514,6 @@ export function VoiceSettingsOverlay({
     // The sample uses the call's speaker, so it would cut off the reply.
     if (call) return;
     setError(null);
-    setNotice(null);
     markPending("test");
     try {
       await speaker.speak(t`Hi, this is how I'll sound when I read replies out loud.`, {
@@ -526,7 +525,7 @@ export function VoiceSettingsOverlay({
         return;
       }
       const served = speaker.substitutedVoice;
-      setNotice(
+      toast.success(
         served
           ? t`That voice isn't offered by this server, so it used ${served} instead.`
           : t`If you heard that, voice is ready.`,
@@ -549,17 +548,17 @@ export function VoiceSettingsOverlay({
         </div>
       ) : null}
       {error ? <Notice tone="error">{error}</Notice> : null}
-      {notice ? <Notice tone="success">{notice}</Notice> : null}
       {catalog.length || scope === "account" ? (
         <SettingsGroup>
           {catalog.length ? (
             <SettingsRow
-              label={<label htmlFor={providerSelectId}>{t`Provider`}</label>}
+              label={t`Provider`}
+              labelFor={providerSelectId}
               control={
                 <>
                   <OptionSelect
                     id={providerSelectId}
-                    className="w-56"
+                    className="w-56 max-w-full"
                     value={provider}
                     disabled={busy || signingIn}
                     options={catalog.map((entry) => ({
@@ -792,7 +791,8 @@ export function VoiceSettingsOverlay({
           ) : null}
           {selected && credential ? (
             <SettingsRow
-              label={<label htmlFor={voiceSelectId}>{t`Voice`}</label>}
+              label={t`Voice`}
+              labelFor={voiceSelectId}
               control={
                 <>
                   <div className="w-56">
@@ -857,7 +857,8 @@ export function VoiceSettingsOverlay({
           ) : null}
           {selected && credential && selected.speechModel ? (
             <SettingsRow
-              label={<label htmlFor={speechModelId}>{t`Speech model`}</label>}
+              label={t`Speech model`}
+              labelFor={speechModelId}
               control={
                 <div className="w-56">
                   {listsSpeechModels && speechModelChoices.length ? (
@@ -908,15 +909,10 @@ export function VoiceSettingsOverlay({
             />
           ) : null}
           {scope === "account" ? (
-            <SettingsRow
+            <SettingsSwitchRow
               label={t`Detect call language automatically`}
-              control={
-                <Switch
-                  aria-label={t`Detect call language automatically`}
-                  checked={autoLanguage}
-                  onCheckedChange={(checked) => callAutoLanguage.set(checked)}
-                />
-              }
+              checked={autoLanguage}
+              onCheckedChange={(checked) => callAutoLanguage.set(checked)}
             />
           ) : null}
         </SettingsGroup>
