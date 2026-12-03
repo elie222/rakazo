@@ -148,4 +148,19 @@ describe("selectBuiltinToolsForRun", () => {
     expect(shellFor(false, true)).toContain("call browser_snapshot,");
     expect(shellFor(false, false)).not.toContain("open a display");
   });
+
+  it("names create_child_routine in schedule_create only when the run is offered it", () => {
+    const scheduleFor = (fleetManagement: boolean) =>
+      selectBuiltinToolsForRun({
+        graphicalToolsAllowed: true,
+        groupId: null,
+        trigger: "user",
+        semanticMemoryEnabled: false,
+        messagingChannelRun: false,
+        fleetManagement,
+      }).find((tool) => tool.name === "schedule_create")?.description;
+
+    expect(scheduleFor(true)).toContain("create_child_routine");
+    expect(scheduleFor(false)).not.toContain("create_child_routine");
+  });
 });
