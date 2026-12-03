@@ -41,6 +41,7 @@ import { useAppForeground } from "../../lib/platform/app-foreground";
 import { rpcQuery } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { useInboxBot } from "../../lib/search/search-inbox";
+import { useContextMeter } from "../../lib/thread/context-meter";
 import {
   THREAD_HEADER_PILL_BOTTOM_INSET,
   threadColumnPadding,
@@ -296,6 +297,10 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     snap && (!showingSaved || error)
       ? snap.run?.status
       : (titleBot?.threadStatus ?? snap?.run?.status);
+  const contextMeter = useContextMeter(
+    inGroup || readOnly ? undefined : botId,
+    `${snap?.run?.id ?? ""}:${currentBotStatus ?? ""}`,
+  );
   // Only reply text being written replaces the footer; earlier sentences above a tool call don't.
   const hasLiveProgress = visibleMessages.some(
     (message) => message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
@@ -719,6 +724,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               onSlashAction={composer.runSlashAction}
               onEmptied={composer.composerEmptied}
               model={composerModel}
+              contextMeter={contextMeter}
             />
           </ThreadComposerDock>
         </View>

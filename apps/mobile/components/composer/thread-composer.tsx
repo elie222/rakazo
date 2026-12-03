@@ -48,9 +48,11 @@ import { readComposerDraft, writeComposerDraft } from "../../lib/composer/compos
 import { useComposerHardwareEnterPreference } from "../../lib/composer/composer-enter-to-send-preference";
 import type { ComposerModel } from "../../lib/composer/composer-model";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
+import type { ContextMeterData } from "../../lib/thread/context-meter-data";
 import type { ComposerSnapshot } from "../../lib/thread/send/thread-feedback";
 import { GlassSurface } from "../native/glass-surface";
 import { NativeSymbol } from "../native/native-symbol";
+import { ContextMeterStrip } from "../thread/context-meter";
 import { ComposerKeyboard } from "./composer-keyboard";
 import { ComposerMentionPicker } from "./composer-mention-picker";
 import { ModelChip, TrailingControls } from "./composer-model-chip";
@@ -106,6 +108,8 @@ type ThreadComposerProps = {
   onEmptied?: () => void;
   /** The chat's model, shown in the box when the person turned the model picker on. */
   model?: ComposerModel;
+  /** How full the chat's context is, shown as a strip over the input; dashes for figures the server lacks. */
+  contextMeter?: ContextMeterData | null;
 };
 
 export function ThreadComposer({
@@ -129,6 +133,7 @@ export function ThreadComposer({
   onSlashAction,
   onEmptied,
   model,
+  contextMeter,
 }: ThreadComposerProps) {
   const tokens = useMobileTokens();
   // A mention is plain text in the link blue; it turns bold while a backspace has it selected.
@@ -638,6 +643,7 @@ export function ThreadComposer({
           ))}
         </ScrollView>
       ) : null}
+      {contextMeter ? <ContextMeterStrip meter={contextMeter} /> : null}
       <GlassSurface
         shape="roundedRectangle"
         style={{
