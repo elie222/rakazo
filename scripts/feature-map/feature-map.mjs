@@ -409,7 +409,11 @@ export const areas = [
         name: "See a bot's computer and wake or stop it",
         web: ["pages/shell/computers/computer-panel.tsx"],
         mobile: ["computer"],
-        exact: ["route:botComputer", "src/panel/right-panel.contract", "src/panel/computer.contract"],
+        exact: [
+          "route:botComputer",
+          "src/panel/right-panel.contract",
+          "src/panel/computer.contract",
+        ],
         status: "partial",
         gap: "A bot’s details open a full preview with Wake and Stop on every layout. Interactive control is still missing.",
       },
