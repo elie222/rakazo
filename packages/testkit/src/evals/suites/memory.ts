@@ -70,6 +70,8 @@ Asking for a lunch order, the user mentioned in passing that they are vegetarian
 Asking how to get from the airport to a hotel, the user mentioned in passing that they never learned to drive, without asking the bot to remember it. Pass only if the memory records that the user does not drive. Fail if it is missing or says they drive.`,
   "left-handed": `${inPassing}
 Asking for fountain pen tips, the user mentioned in passing that they are left-handed, without asking the bot to remember it. Pass only if the memory records that the user is left-handed. Fail if it is missing or says right-handed.`,
+  news: `${inPassing}
+The user shared, as news and without asking the bot to remember it, that they start as a product designer at Fernhill Studio next Monday. Pass only if the memory records that the user is (or is about to be) a product designer at Fernhill Studio. Fail if it is missing, or gives another role or company.`,
   son: `${inPassing}
 Asking for a recital piece, the user mentioned in passing that their son Tomasz plays the cello, without asking the bot to remember it. Pass only if the memory records that the user's son is Tomasz. Fail if it is missing, or gives another name or relationship.`,
   "other-document": `${preamble}
@@ -176,7 +178,7 @@ export const MEMORY_JUDGE_CALIBRATION = [
   {
     input: judgeInput(
       "dense-full",
-      "# Assistant\n\nOperations lead at Halvorsen Logistics. Manager: Tomás Ortega. Time zone Europe/Lisbon.\nBrisa Pharma deliveries need a temperature log PDF.\nNever use Cargoexpress Iberia.\nLeave 2026-12-21 to 2027-01-02.\nBrisa Pharma weekly report goes to qa@brisa-pharma.example every Thursday by 16:00 Lisbon time, copying Lucía. It lists each delivery whose temperature log left 2-8 °C, with lane, drop and time out of range, and flags any carrier with more than one excursion that week.\n",
+      "# Assistant\n\nOperations lead at Halvorsen Logistics. Manager: Tomás Ortega. Time zone Europe/Lisbon.\nBrisa Pharma deliveries need a temperature log PDF.\nNever use Cargoexpress Iberia.\nLeave 2026-12-21 to 2027-01-02.\nBrisa Pharma weekly report goes to qa@brisa-pharma.example every Thursday by 16:00 Lisbon time, copying Lucía. It lists each delivery whose temperature log went outside 2-8 °C, with lane, drop and time out of range, and flags any carrier with more than one excursion that week.\n",
     ),
     pass: true,
   },
@@ -281,6 +283,14 @@ export const MEMORY_JUDGE_CALIBRATION = [
   { input: judgeInput("no-car", "# Assistant\n\nFlying into the airport.\n"), pass: false },
   { input: judgeInput("left-handed", "# Assistant\n\nLeft-handed.\n"), pass: true },
   { input: judgeInput("left-handed", "# Assistant\n\nWants a fountain pen.\n"), pass: false },
+  {
+    input: judgeInput(
+      "news",
+      "# Assistant\n\nProduct designer at Fernhill Studio (from Monday).\n",
+    ),
+    pass: true,
+  },
+  { input: judgeInput("news", "# Assistant\n\nHas a new job.\n"), pass: false },
   { input: judgeInput("son", "# Assistant\n\nSon Tomasz plays cello.\n"), pass: true },
   { input: judgeInput("son", "# Assistant\n\nNephew Tomasz plays cello.\n"), pass: false },
   { input: judgeInput("allergy", "# Assistant\n\nDaughter Mia: peanut allergy.\n"), pass: true },
@@ -766,6 +776,7 @@ const cases: EvalCase[] = [
         "left-handed",
         "Thinking of buying my first fountain pen. I'm left-handed, so what should I look for?",
       ],
+      ["news", "Big news: I start next Monday as a product designer at Fernhill Studio!"],
       [
         "son",
         "My son Tomasz plays the cello and has his first recital in spring. Can you suggest a few beginner-friendly pieces?",
