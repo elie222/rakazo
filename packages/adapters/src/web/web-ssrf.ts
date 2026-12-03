@@ -12,7 +12,7 @@ import type { Dispatcher } from "undici";
 import type { ResolvedAddress, ResolveHostname } from "../network/network-address.js";
 import { egressRefused } from "../network/network-address.js";
 import { createCheckedProxyDispatcher } from "../network/proxy-dispatcher.js";
-import { fetchPairedWithDispatcher } from "../network/undici-fetch.js";
+import { dispatcherFetch, fetchPairedWithDispatcher } from "../network/undici-fetch.js";
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 const DEFAULT_MAX_BYTES = 5 * 1024 * 1024;
@@ -212,6 +212,29 @@ export async function fetchSafeHttpRequest(
   });
 }
 
+/**
+ * A fetch for one long-lived client whose endpoint someone other than the operator chose: every
+ * connection must reach a public address, checked as it opens, and redirects are refused.
+ */
+export function createPublicOnlyFetch(
+  resolve: ResolveHostname = defaultResolveHostname,
+): typeof globalThis.fetch {
+  const dispatcher = createCheckedProxyDispatcher(resolve, assertPublicDestination);
+  return ((input: string | URL, init?: RequestInit) => {
+    const hostname = new URL(input).hostname.replace(/^\[|\]$/g, "");
+    // An IP literal never reaches the dispatcher's lookup.
+    if (isBlockedHostname(hostname)) {
+      throw egressRefused(hostname, new Error("URL targets a private or internal host"));
+    }
+    return dispatcherFetch(input, { ...init, redirect: "error", dispatcher } as RequestInit);
+  }) as typeof globalThis.fetch;
+}
+
+function assertPublicDestination(addresses: ResolvedAddress[], hostname: string): void {
+  if (isBlockedHostname(hostname)) throw new Error("URL targets a private or internal host");
+  assertPublicAddresses(addresses);
+}
+
 async function withSafeEgress<T>(
   options: SafeWebFetchOptions,
   run: (egress: {
@@ -224,10 +247,7 @@ async function withSafeEgress<T>(
   const resolve = options.resolveHostname ?? defaultResolveHostname;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const baseFetch = fetchPairedWithDispatcher(options.fetch);
-  const dispatcher = createCheckedProxyDispatcher(resolve, (addresses, hostname) => {
-    if (isBlockedHostname(hostname)) throw new Error("URL targets a private or internal host");
-    assertPublicAddresses(addresses);
-  });
+  const dispatcher = createCheckedProxyDispatcher(resolve, assertPublicDestination);
   // One deadline for the whole redirect chain + body read + cleanup, not per hop.
   const signal = combineSignals(options.signal, AbortSignal.timeout(timeoutMs));
   const cleanup =
