@@ -1,0 +1,155 @@
+// The command menu and the window's keyboard shortcuts, against fixtures only.
+// They belong to the window layout, which a phone does not have.
+size 1100x760
+answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth": true, "passwordReset": false, "resetUrl": null, "demoAccount": null}
+answer fetch "https://rakazo.test/api/auth/sign-in/email" with 200 {"token": "fixture-token.signature"}
+answer fetch "https://rakazo.test/api/auth/sign-out" with 200 {}
+answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1"}}
+answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": [{"id": "b1", "name": "Research", "preview": "The report is ready.", "unread": true, "status": "idle", "color": "#3EC5A8", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}, {"id": "b2", "name": "Standup", "preview": "", "unread": false, "status": "idle", "color": "#F5A03C", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T08:00:00.000Z"}]}, {"id": "s2", "name": "Work", "groups": [], "bots": []}]}}
+answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Is the report done?"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "The report is ready."}]}]}}
+answer fetch "https://rakazo.test/rpc/threads/markRead" with 200 {"json": {"ok": true, "unreadAfterSeq": null}}
+answer fetch "https://rakazo.test/rpc/bots/listArchived" with 200 {"json": []}
+answer fetch "https://rakazo.test/rpc/groups/listArchived" with 200 {"json": []}
+answer fetch "https://rakazo.test/rpc/connections/catalog" with 200 {"json": []}
+answer fetch "https://rakazo.test/rpc/connections/list" with 200 {"json": []}
+answer fetch "https://rakazo.test/rpc/pages/list" with 200 {"json": {"items": [{"id": "p1", "title": "Quarterly report", "botId": "b1", "groupId": null, "visibility": "private", "pinned": false, "updatedAt": "2026-01-01T09:00:00.000Z", "createdAt": "2026-01-01T09:00:00.000Z", "currentVersion": 1}], "nextCursor": null}}
+
+test "the command menu opens a chat typed into it" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" key "Meta+k"
+  clock data
+  expect tree has "command-search"
+  expect tree has "command-chat:b1"
+  expect tree has "command-page:p1"
+  expect tree has "command-space:s2"
+  type "command-search" "stand"
+  expect tree missing "command-chat:b1"
+  type "command-search" key "Enter"
+  clock data
+  clock settle
+  expect tree missing "command-search"
+  expect text "thread-title" == "Standup"
+
+test "arrow keys choose a row of the command menu" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" key "Meta+k"
+  clock data
+  type "command-search" "new"
+  type "command-search" key "ArrowDown"
+  type "command-search" key "Enter"
+  clock settle
+  expect tree has "new-group-screen"
+
+test "a page title the search starts with leads the command menu" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" key "Meta+k"
+  type "command-search" "quarter"
+  clock +300
+  clock data
+  expect tree has "command-page:p1"
+  type "command-search" key "Enter"
+  clock settle
+  expect tree has "page-screen"
+
+test "the next and previous chat shortcuts go round the list" on web
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" key "Meta+Shift+ArrowDown"
+  clock data
+  expect text "thread-title" == "Research"
+  type "home" key "Meta+Shift+ArrowDown"
+  clock data
+  expect text "thread-title" == "Standup"
+  type "home" key "Meta+Shift+ArrowUp"
+  clock data
+  expect text "thread-title" == "Research"
+  type "home" key "Meta+Shift+ArrowUp"
+  clock data
+  expect text "thread-title" == "Standup"
+
+test "the browser's chat-switch chords leave the composer's text selection alone" on web
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" key "Meta+Shift+ArrowDown"
+  clock data
+  type "home" key "Meta+i"
+  expect focused "composer"
+  type "composer" key "Meta+Shift+ArrowDown"
+  clock data
+  expect text "thread-title" == "Research"
+
+test "the shortcuts list opens from its chord and from the command menu" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" key "Meta+/"
+  expect tree has "keyboard-shortcuts-done"
+  tap "keyboard-shortcuts-done"
+  clock settle
+  expect tree missing "keyboard-shortcuts-done"
+  type "home" key "Meta+k"
+  type "command-search" "keyboard"
+  tap "command-action:keyboard-shortcuts"
+  clock settle
+  expect tree missing "command-search"
+  expect tree has "keyboard-shortcuts-done"
+
+test "the command menu switches the appearance and marks the one chosen" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" key "Meta+k"
+  type "command-search" "appearance: dark"
+  tap "command-action:appearance-dark"
+  type "home" key "Meta+k"
+  type "command-search" "appearance"
+  expect tree has "command-check-action:appearance-dark"
+  expect tree missing "command-check-action:appearance-system"
+
+test "the command menu opens a settings pane" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" key "Meta+k"
+  type "command-search" "settings: memory"
+  type "command-search" key "Enter"
+  clock data
+  clock settle
+  expect text "settings-title" == "Memory"
+
+test "the new and focus shortcuts open the create menu and the composer" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  type "home" key "Meta+i"
+  expect focused "composer"
+  type "home" key "Meta+n"
+  expect tree has "new-bot"

@@ -23,6 +23,7 @@ use PagesScreen from "./src/pages/pages.contract"
 use PageScreen from "./src/pages/page-view.contract"
 use PageShareScreen from "./src/pages/page-share.contract"
 use PageReviewScreen, SharedPagesScreen from "./src/pages/page-review.contract"
+use Commands from "./src/commands/commands.contract"
 use ArtifactsScreen from "./src/files/artifacts.contract"
 use ArtifactScreen from "./src/files/artifact.contract"
 use Welcome from "./src/onboarding/shapes.contract"
@@ -110,6 +111,8 @@ component App
   // The palette a page draws in, as the app's own.
   derive pageTheme = scheme == "system" ? (viewport.prefersColorScheme == "dark" ? "dark" : "light") : scheme
   state searching = false
+  // The window's focused element, so the web's chat-switch chords can leave the composer alone.
+  state focusedId = ""
   // The chat a window shows in its middle pane. A phone opens a chat as a route instead.
   state picked = ""
   // Windows share kept state, so session changes in one make the others read it again.
@@ -326,6 +329,14 @@ component App
   action toggleSearch
     searching = not searching
     query = ""
+  action focusedIn(event: FocusEvent)
+    focusedId = event.target
+  action focusedOut
+    focusedId = ""
+  action openSearch
+    if not searching
+      searching = true
+      query = ""
   action endSearch
     if query.trim() == ""
       query = ""
@@ -541,6 +552,9 @@ component App
   action openTemplates
     templateTried = ""
     nav = replace(nav, "/templates")
+  action openTemplatesOver
+    templateTried = ""
+    nav = push(nav, "/templates")
   action makeFromTemplate(id: string, version: number, name: string)
     if not pending(templateCreated)
       templateTried = id
@@ -633,7 +647,7 @@ component App
             else
               // A window: the chats, the chat picked, and what belongs to its bot, side by side.
               row navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0
-                background-color="background" testId="window"
+                background-color="background" focusin=focusedIn focusout=focusedOut testId="window"
                 Sidebar(inbox=inbox, selected=picked, searching=searching, loading=pending(inbox),
                   failed=failed(inbox), query=query, time=time,
                   account=(session.name == "" ? session.email : session.name), search=search, toggleSearch=toggleSearch,
@@ -674,6 +688,10 @@ component App
                         routineRevision=routineRevision, openRoutine=openRoutinePanel(pickedChat.id),
                         openSaved=openSavedRoutinePanel(pickedChat.id), pagesRevision=signals.pages,
                         openPage=openPage, sharePage=openPageShare)
+                Commands(inbox=inbox, picked=picked, time=time, scheme=scheme, desktop=(page.platform != "web"), mac=(page.platform == "macos"),
+                  typing=(searching or focusedId == "composer"), pagesRevision=signals.pages, pick=pick, openNew=openNew, openNewGroup=openNewGroup, openNewSpace=openNewSpace, openApps=openApps,
+                  openTemplates=openTemplatesOver, openSearch=openSearch, openPage=openPage, openSettings=follow,
+                  chooseSpace=chooseSpace, chooseScheme=chooseScheme)
         if e.name == "signInReturn"
           column navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0 align-items="center"
             justify-content="center" background-color="background"
