@@ -870,7 +870,6 @@ function unsupportedParts(paths: string[]): string[] {
 
 /** Editor-only parts and unknown manifest fields never ran here, so leaving them out loses nothing. */
 const IGNORABLE_SKIPS = new Set<PluginSkippedEntry["kind"]>(["unsupported_field", "editor_only"]);
-
 export function installsInPart(plugin: Pick<ParsedPlugin, "skipped">): boolean {
   return plugin.skipped.some((part) => !IGNORABLE_SKIPS.has(part.kind));
 }
