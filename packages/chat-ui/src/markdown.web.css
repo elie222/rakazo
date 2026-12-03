@@ -60,13 +60,14 @@
   padding-inline-start: 0;
 }
 
-/* Auto direction skips independently directed blocks. Follow the leading block for markers
-   in loose list items and for quote borders. */
-.rk-chat-markdown :is(li, blockquote):has(> :nth-child(1 of [dir="auto"]):dir(rtl)) {
+/* Auto direction skips independently directed blocks. Follow an opening directed block for
+   markers in loose list items and for quote borders, without skipping past an opening list or
+   code block to a later paragraph. */
+.rk-chat-markdown :is(li, blockquote):has(> :first-child[dir="auto"]:dir(rtl)) {
   direction: rtl;
 }
 
-.rk-chat-markdown :is(li, blockquote):has(> :nth-child(1 of [dir="auto"]):dir(ltr)) {
+.rk-chat-markdown :is(li, blockquote):has(> :first-child[dir="auto"]:dir(ltr)) {
   direction: ltr;
 }
 

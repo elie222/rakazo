@@ -798,11 +798,12 @@ describe("web markdown direction", () => {
     );
   });
 
-  it("isolates inline code while leaving code and prose fences to their own styles", () => {
+  it("isolates inline code and math while leaving code and prose fences to their own styles", () => {
     const holder = renderDirection(
-      "`npm install` لتثبيت الحزم.\n\n```sh\nnpm install\n```\n\n```text\nمرحبا\n```",
+      "`npm install` لتثبيت الحزم.\n\n$x + y$ يساوي الصفر.\n\n```sh\nnpm install\n```\n\n```text\nمرحبا\n```",
     );
     expect(holder.querySelector("p > code")?.getAttribute("dir")).toBe("ltr");
+    expect(holder.querySelectorAll("p")[1]?.querySelector("span")?.getAttribute("dir")).toBe("ltr");
     expect(holder.querySelectorAll("pre > code[dir], pre[dir]")).toHaveLength(0);
     expect(holder.querySelector("pre.rk-chat-markdown-pre-prose")).not.toBeNull();
   });

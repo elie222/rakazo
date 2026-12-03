@@ -60,8 +60,10 @@ export function MarkdownMath({
   // KaTeX escapes TeX input and blocks link, image and HTML commands with trust disabled.
   return html ? (
     // biome-ignore lint/security/noDangerouslySetInnerHtml: Only the trusted renderer emits markup here.
-    <span className={className} dangerouslySetInnerHTML={{ __html: html }} />
+    <span dir="ltr" className={className} dangerouslySetInnerHTML={{ __html: html }} />
   ) : (
-    <span className={className}>{source}</span>
+    <span dir="ltr" className={className}>
+      {source}
+    </span>
   );
 }
