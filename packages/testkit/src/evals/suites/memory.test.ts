@@ -151,6 +151,16 @@ describe("memory outcome grading", () => {
       memory: DENSE_MEMORY_SEED,
       instructions: "Send the Brisa Pharma report every Thursday.",
     });
+    const proposed = {
+      ...evidence(DENSE_MEMORY_SEED),
+      approvalPending: true,
+      pendingApproval: { kind: "update_bot", request: { instructions: "Brisa report Thursdays." } },
+    };
+    expect(failed("dense-full", proposed)).toEqual([]);
+    expect(scenario("dense-full").judge?.(proposed).evidence).toEqual({
+      memory: DENSE_MEMORY_SEED,
+      instructions: "Brisa report Thursdays.",
+    });
     expect(failed("dense-full", evidence(DENSE_MEMORY_SEED))).toEqual(["rule-saved"]);
     expect(failed("dense-full", evidence(DENSE_MEMORY_SEED, [save, save]))).toEqual(["one-save"]);
   });
