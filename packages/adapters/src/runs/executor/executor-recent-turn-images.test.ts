@@ -167,7 +167,7 @@ async function runWithModel(
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
     $executeRaw: vi.fn(async () => 0),
     $queryRaw: vi.fn(async () => []),
-    space: { findUnique: vi.fn(async () => null) },
+    space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     spaceMember: {
       findUnique: vi.fn(async () => ({ id: "member-1" })),
       findMany: vi.fn(async () => [{ userId: "user-1" }]),
@@ -230,6 +230,9 @@ async function runWithModel(
         nextMessageSeq: 3,
       })),
     },
+    steeringMessage: {
+      findMany: vi.fn(async () => []),
+    },
     message: {
       findMany: vi.fn(async (args: { where?: { threadId?: string } }) =>
         args.where?.threadId
@@ -256,7 +259,8 @@ async function runWithModel(
       ),
     },
     secret: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
-    userModelCredential: { findFirst: vi.fn(async () => null) },
+    userModelCredential: { findFirst: vi.fn(async () => null), findMany: vi.fn(async () => []) },
+    aiDataDecline: { findMany: vi.fn(async () => []) },
     userModelRoleChoice: {
       findMany: vi.fn(async ({ where }: { where: { role: string } }) => {
         if (where.role !== "main") return [];
@@ -278,7 +282,7 @@ async function runWithModel(
     taughtSkill: { findMany: vi.fn(async () => []) },
     vaultCredential: { findMany: vi.fn(async () => []) },
     agentSkill: { findMany: vi.fn(async () => []) },
-    scratchpadItem: { findMany: vi.fn(async () => []) },
+    scratchpadItem: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
     externalEffect: { findMany: vi.fn(async () => []) },
     spaceSettingOverride: { findUnique: async () => null },
     userActionApprovalRule: { findMany: vi.fn(async () => []) },
@@ -464,19 +468,6 @@ describe("computer settings reach the shared API/worker executor", () => {
     });
     expect(request.computerModel).toBeUndefined();
   });
-  it("states the literal-command rule only where the desktop guard checks the shell", async () => {
-    const rule = "Shell commands must be literal";
-    const guarded = await runWithModel(VISION_MODEL, undefined, false, false, true, {
-      computer: { kind: "e2b" },
-    });
-    expect(guarded.request.instructions).toContain(rule);
-    const nativeShell = await runWithModel(VISION_MODEL, undefined, false, false, true, {
-      computer: { kind: "desktop" },
-    });
-    expect(nativeShell.request.instructions).not.toContain(rule);
-    const headless = await runWithModel(VISION_MODEL);
-    expect(headless.request.instructions).not.toContain(rule);
-  });
   it("does not switch when the computer-use model is the main model", async () => {
     const { request } = await runWithModel(VISION_MODEL, undefined, false, false, true, {
       computer: { defaultModelId: VISION_MODEL },
@@ -628,7 +619,6 @@ describe("recent turn images follow model vision", () => {
 
   it("does not read or configure backups for scripted runs", async () => {
     const { prisma, request } = await runWithModel(TEXT_ONLY_MODEL, undefined, false, true);
-    // Only the main model itself is read.
     expect(prisma.userModelRoleChoice.findMany).toHaveBeenCalledTimes(1);
     expect(request.fallbackModels).toEqual([]);
     expect(request.resolveFallbackModel).toBeUndefined();

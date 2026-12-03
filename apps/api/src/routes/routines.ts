@@ -1,9 +1,24 @@
 import { ORPCError } from "@orpc/server";
 import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
 import {
-  finishRoutineHandover,
+  botEventRoutines,
+  firstWatchCheck,
+  hasRoutineEvents,
+  isMcpEventRetryable,
+  listAgentSkillRecords,
+  lockOwnerComputerApproval,
+  McpEventRequestError,
+  ownerComputerRefusal,
   parseRoutineWatch,
+  postRoutineNotice,
   RoutineWatchError,
+  routineComputerFingerprint,
+  routineEditChange,
+  routineEdited,
+  routineEndError,
+  routineEnded,
+  routineEndInZone,
+  runBeforeEnd,
   stableStringify,
   validateRoutineWatch,
   wakeRun,
@@ -16,6 +31,7 @@ import {
   hasMixedOneShotSchedule,
   isOneShotRoutineCrons,
 } from "@rakazo/core";
+import type { PrismaClient } from "@rakazo/db";
 import { IsolationError, isRecordNotFound, Prisma } from "@rakazo/db";
 import { assertRoutineModel } from "../bots/model-pins.js";
 import { assertEmailTrigger } from "../email/bot-email-address.js";
@@ -23,14 +39,15 @@ import { listRoutineRuns } from "../routines/routine-runs.js";
 import {
   assertRoutineSchedule,
   createRoutineTestRun,
-  firstWatchCheck,
+  findRoutineTestRun,
   listRoutinesDto,
-  mapRoutine,
   nextRoutineDate,
   routineNextRunAt,
   routineRowData,
+  routineRunNowTarget,
   routineTestRunNonce,
-  routineTestTarget,
+  routineView,
+  routineViews,
 } from "../routines/routines.js";
 import type { RouterContext } from "./context.js";
 
@@ -48,10 +65,105 @@ async function assertRoutineWatch(
   );
 }
 
+async function readMcpEvents<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if (isMcpEventRetryable(error))
+      throw new ClientError("SERVICE_UNAVAILABLE", "Could not read MCP events. Try again.");
+    if (error instanceof McpEventRequestError) throw new ClientError("BAD_REQUEST", error.message);
+    throw error;
+  }
+}
+
 export function routinesRoutes(ctx: RouterContext) {
   const { deps, repos, announceRoutine, codexCatalog, agentSkills, authed } = ctx;
+
+  async function validateWatch(
+    watch: RoutineWatch,
+    actor: Actor,
+    bot: { id: string; computer?: { scope: string } | null },
+  ) {
+    if (watch.kind !== "mcp") return assertRoutineWatch(watch, actor, bot);
+    const { mcpEvents } = deps;
+    const event = watch.mcpEvent;
+    if (!event || !mcpEvents) throw new ClientError("BAD_REQUEST", "MCP events are unavailable.");
+    return readMcpEvents(() => mcpEvents.validate({ ...actor, botId: bot.id }, event));
+  }
+
+  /**
+   * "Use my computer" on: the fingerprint of the prompt the owner's editor showed, which this same
+   * update stores, while they have a computer paired and the routine may use it (see
+   * ownerComputerRefusal).
+   */
+  async function approveComputerPrompt(routine: {
+    id: string;
+    spaceId: string;
+    userId: string;
+    botId: string;
+    botUserId: string;
+    threadId: string | null;
+    prompt: string | undefined;
+    inChat: boolean;
+    watch: RoutineWatch | null;
+    eventTriggered: boolean;
+  }): Promise<string> {
+    const { prompt } = routine;
+    if (prompt === undefined || !(await deps.userDevices?.pairedSince(routine.userId))) {
+      throw new ClientError("BAD_REQUEST", "This routine can't use your computer.");
+    }
+    const [otherEventRoutines, thread, skills] = await Promise.all([
+      deps.prisma.routine.count({
+        where: { ...botEventRoutines([routine.botId]), id: { not: routine.id } },
+      }),
+      routine.threadId
+        ? deps.prisma.thread.findUnique({
+            where: { id: routine.threadId },
+            select: { groupId: true },
+          })
+        : null,
+      listAgentSkillRecords(deps.prisma, routine),
+    ]);
+    const fingerprint = routineComputerFingerprint(prompt, skills);
+    const refused = ownerComputerRefusal({
+      ownerId: routine.userId,
+      userId: routine.userId,
+      botUserId: routine.botUserId,
+      inChat: routine.inChat,
+      watch: routine.watch,
+      groupThread: Boolean(thread?.groupId),
+      botEventRoutines: routine.eventTriggered || otherEventRoutines > 0,
+      current: fingerprint,
+    });
+    if (refused === "event_routines") {
+      throw new ClientError(
+        "BAD_REQUEST",
+        "A bot with webhook, email, git or chat app triggers can't use your computer.",
+      );
+    }
+    if (refused === "text_changed") {
+      throw new ClientError("BAD_REQUEST", "A routine that uses a skill can't use your computer.");
+    }
+    if (refused || !fingerprint) {
+      throw new ClientError("BAD_REQUEST", "This routine can't use your computer.");
+    }
+    return fingerprint;
+  }
+
   return {
     routines: {
+      mcpEventServers: authed.routines.mcpEventServers.handler(async ({ context, input }) => {
+        await repos.getBot(context.actor, input.botId);
+        return deps.mcpEvents?.servers({ ...context.actor, botId: input.botId }) ?? [];
+      }),
+      mcpEventTypes: authed.routines.mcpEventTypes.handler(async ({ context, input }) => {
+        await repos.getBot(context.actor, input.botId);
+        const { mcpEvents } = deps;
+        if (!mcpEvents) return [];
+        return readMcpEvents(() =>
+          mcpEvents.types({ ...context.actor, botId: input.botId }, input.serverId),
+        );
+      }),
       listForMentions: authed.routines.listForMentions.handler(async ({ context, input }) => {
         const { actor } = context;
         // Same ownership predicates as getBot, so a batch never widens what routines/list allows.
@@ -61,36 +173,64 @@ export function routinesRoutes(ctx: RouterContext) {
             spaceId: actor.spaceId,
             archivedAt: null,
           },
-          select: { id: true },
+          select: { id: true, userId: true },
         });
         const rows = await deps.prisma.routine.findMany({
           where: { botId: { in: bots.map((bot) => bot.id) }, spaceId: actor.spaceId },
         });
+        const botOwners = new Map(bots.map((bot) => [bot.id, bot.userId]));
+        const views = await routineViews(deps, actor, rows, botOwners);
         return bots.map((bot) => ({
           botId: bot.id,
-          routines: rows.filter((row) => row.botId === bot.id).map(mapRoutine),
+          routines: views.filter((routine) => routine.botId === bot.id),
         }));
       }),
       history: authed.routines.history.handler(async ({ context, input }) =>
         listRoutineRuns(deps.prisma, context.actor, input.routineId, input.before, input.limit),
       ),
       list: authed.routines.list.handler(async ({ context, input }) => {
-        await repos.getBot(context.actor, input.botId);
-        return listRoutinesDto(deps, context.actor, input.botId);
+        const bot = await repos.getBot(context.actor, input.botId);
+        return listRoutinesDto(deps, context.actor, input.botId, new Map([[bot.id, bot.userId]]));
       }),
       create: authed.routines.create.handler(async ({ context, input }) => {
         assertRoutineSchedule(input);
         const bot = await repos.getBot(context.actor, input.botId);
-        if (input.watch) await assertRoutineWatch(input.watch, context.actor, bot);
+        // Webhook, GitHub, and email deliveries run as the bot's creator and select only their routines.
+        if (
+          (input.webhookEnabled || input.githubEnabled || input.emailSenders) &&
+          context.actor.userId !== bot.userId
+        ) {
+          throw new ClientError(
+            "FORBIDDEN",
+            "Only the bot's creator can add a webhook, GitHub, or email trigger to its routines.",
+          );
+        }
+        if (input.watch) await validateWatch(input.watch, context.actor, bot);
         if (input.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
         await assertRoutineModel(deps, context.actor, input, codexCatalog);
-        const row = await deps.prisma.routine.create({
-          data: routineRowData(context.actor, input, routineNextRunAt(input)),
-        });
+        const data = routineRowData(context.actor, input, routineNextRunAt(input));
+        const endError = routineEndError(
+          {
+            ...data,
+            watch: input.watch,
+            events: hasRoutineEvents(input),
+          },
+          { end: true, nextRun: true },
+        );
+        if (endError) throw new ClientError("BAD_REQUEST", endError);
+        const row = await deps.prisma.routine.create({ data });
         await announceRoutine(context.actor, bot, row);
-        return mapRoutine(row);
+        await postRoutineNotice(deps, {
+          spaceId: context.actor.spaceId,
+          threadId: row.threadId ?? bot.thread?.id,
+          botId: bot.id,
+          change: "created",
+          name: row.name,
+          routine: { webhookEnabled: row.webhookEnabled, active: row.active },
+        });
+        return await routineView(deps, context.actor, row, new Map([[bot.id, bot.userId]]));
       }),
       update: authed.routines.update.handler(async ({ context, input }) => {
         // Archived bots keep their routines paused, so resolve an active parent before any write.
@@ -102,6 +242,14 @@ export function routinesRoutes(ctx: RouterContext) {
           },
         });
         if (!existing) throw new ORPCError("NOT_FOUND");
+        // A routine runs with its owner's accounts, so only they change what it does. Anyone in
+        // the Space may still turn it on or off, which keeps it theirs.
+        if (existing.userId !== context.actor.userId) {
+          const { routineId: _routineId, active: _active, ...changes } = input;
+          if (Object.values(changes).some((value) => value !== undefined)) {
+            throw new ClientError("FORBIDDEN", "Only the routine's owner can change it.");
+          }
+        }
         const bot = await repos.getBot(context.actor, existing.botId);
         const active = input.active ?? existing.active;
         const crons = input.crons ?? existing.crons;
@@ -112,6 +260,18 @@ export function routinesRoutes(ctx: RouterContext) {
           input.messageProvider === undefined ? existing.messageProvider : input.messageProvider;
         const emailSenders =
           input.emailSenders === undefined ? existing.emailSenders : input.emailSenders;
+        // Webhook, GitHub, and email deliveries run as the bot's creator and select only their routines.
+        if (
+          ((input.webhookEnabled && !existing.webhookEnabled) ||
+            (input.githubEnabled && !existing.githubEnabled) ||
+            (input.emailSenders && input.emailSenders !== existing.emailSenders)) &&
+          existing.userId !== bot.userId
+        ) {
+          throw new ClientError(
+            "FORBIDDEN",
+            "Only the bot's creator can add a webhook, GitHub, or email trigger to its routines.",
+          );
+        }
         if (input.emailSenders && input.emailSenders !== existing.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
@@ -145,11 +305,16 @@ export function routinesRoutes(ctx: RouterContext) {
         if (modelChanged) {
           await assertRoutineModel(deps, context.actor, { modelProvider, modelId }, codexCatalog);
         }
-        const watch = input.watch === undefined ? parseRoutineWatch(existing.watch) : input.watch;
-        if (input.watch) await assertRoutineWatch(input.watch, context.actor, bot);
+        const previousWatch = parseRoutineWatch(existing.watch);
+        const watch = input.watch === undefined ? previousWatch : input.watch;
         const watchChanged =
           input.watch !== undefined &&
-          stableStringify(input.watch) !== stableStringify(parseRoutineWatch(existing.watch));
+          stableStringify(input.watch) !== stableStringify(previousWatch);
+        const sameMcpEvent =
+          watch?.kind === "mcp" &&
+          previousWatch?.kind === "mcp" &&
+          stableStringify(watch.mcpEvent) === stableStringify(previousWatch.mcpEvent);
+        if (input.watch && !sameMcpEvent) await validateWatch(input.watch, context.actor, bot);
         if (
           crons.length === 0 &&
           !webhookEnabled &&
@@ -187,11 +352,22 @@ export function routinesRoutes(ctx: RouterContext) {
           (input.crons !== undefined &&
             JSON.stringify(input.crons) !== JSON.stringify(existing.crons)) ||
           (input.timezone !== undefined && input.timezone !== existing.timezone);
+        const endsAt =
+          input.endsAt === undefined
+            ? routineEndInZone(existing.endsAt, existing.timezone, timezone)
+            : input.endsAt === null
+              ? null
+              : new Date(input.endsAt);
+        const endChanged = endsAt?.getTime() !== existing.endsAt?.getTime();
+        const onLastRun = routineEnded(existing);
+        const resumes = !existing.nextRunAt && (!onLastRun || endChanged);
         const recalculatedNextRunAt =
           crons.length > 0 &&
           !isOneShotRoutineCrons(crons) &&
-          (scheduleChanged || (active && !existing.nextRunAt))
-            ? nextRoutineDate(crons, timezone)
+          (scheduleChanged || (active && resumes))
+            ? onLastRun
+              ? runBeforeEnd(nextRoutineDate(crons, timezone), endsAt)
+              : nextRoutineDate(crons, timezone)
             : null;
         let armedOneShotAt: Date | null = null;
         if (active && isOneShotRoutineCrons(crons) && !existing.nextRunAt && !existing.lastRunAt) {
@@ -216,7 +392,7 @@ export function routinesRoutes(ctx: RouterContext) {
           ? null
           : watch
             ? // Turning a watch on, or changing it, checks right away; otherwise keep its rhythm.
-              !existing.active || watchChanged || !existing.nextRunAt
+              !existing.active || watchChanged || resumes
               ? firstWatchCheck()
               : existing.nextRunAt
             : crons.length === 0
@@ -224,6 +400,43 @@ export function routinesRoutes(ctx: RouterContext) {
               : isOneShotRoutineCrons(crons)
                 ? (armedOneShotAt ?? existing.nextRunAt)
                 : (recalculatedNextRunAt ?? existing.nextRunAt);
+        const endError = routineEndError(
+          {
+            endsAt,
+            crons,
+            watch,
+            nextRunAt,
+            events: hasRoutineEvents({
+              webhookEnabled,
+              githubEnabled,
+              messageProvider,
+              emailSenders,
+            }),
+          },
+          {
+            end: input.endsAt !== undefined && endChanged,
+            nextRun: endChanged || nextRunAt?.getTime() !== existing.nextRunAt?.getTime(),
+          },
+        );
+        if (endError) throw new ClientError("BAD_REQUEST", endError);
+        // What a watch read is not the owner's words, so it never runs as a turn in the chat.
+        const inChat = watch ? false : input.inChat;
+        const computerPromptHash =
+          input.useComputer === undefined
+            ? undefined
+            : input.useComputer
+              ? await approveComputerPrompt({
+                  ...existing,
+                  // The text the owner's editor showed, never a stored one they may not have seen.
+                  prompt: input.prompt,
+                  inChat: inChat ?? existing.inChat,
+                  watch,
+                  botUserId: bot.userId,
+                  eventTriggered: Boolean(
+                    webhookEnabled || githubEnabled || messageProvider || emailSenders,
+                  ),
+                })
+              : null;
         const writesSchedule = nextRunAt?.getTime() !== existing.nextRunAt?.getTime();
         // An explicit on/off must not undo an enable, a disable or a finished one-shot that landed
         // after the read; neither may a schedule change computed from the old on/off state.
@@ -231,8 +444,8 @@ export function routinesRoutes(ctx: RouterContext) {
         // Re-check the parent in the write itself so an archive that lands after the read wins.
         // Model and schedule patches must also match the snapshot they were computed from, so a
         // tick that fired after the read is not rewound onto an occurrence that already ran.
-        const row = await deps.prisma.routine
-          .update({
+        const writeRoutine = (client: Prisma.TransactionClient) =>
+          client.routine.update({
             where: {
               id: existing.id,
               bot: { archivedAt: null },
@@ -251,57 +464,64 @@ export function routinesRoutes(ctx: RouterContext) {
               ...(writesActive ? { active: existing.active } : {}),
             },
             data: {
-              // A routine runs with its owner's accounts, so whoever edits it takes it over.
-              userId: context.actor.userId,
               name: input.name,
               prompt: input.prompt,
               crons: input.crons,
               timezone: input.timezone,
               active: input.active,
+              // An explicit on or off is the member's own choice, so a restore must not undo it.
+              ...(input.active !== undefined ? { resumeOnRestore: false } : {}),
               notify: input.notify,
-              // What a watch read is not the owner's words, so it never runs as a turn in the chat.
-              inChat: watch ? false : input.inChat,
+              inChat,
+              // Changing the prompt without this clears it (see the routines table's trigger).
+              ...(computerPromptHash === undefined ? {} : { computerPromptHash }),
               webhookEnabled: input.webhookEnabled,
               githubEnabled: input.githubEnabled,
               messageProvider: input.messageProvider,
               emailSenders: input.emailSenders,
               ...(touchesModel ? { modelProvider, modelId, thinkingLevel } : {}),
-              // A changed watch starts from a fresh baseline, and so does one that now reads
-              // a different person's accounts.
+              // Changing an MCP watch's interval preserves its subscription cursor.
               ...(input.watch === undefined
                 ? {}
                 : { watch: (input.watch as Prisma.InputJsonValue | null) ?? Prisma.DbNull }),
-              ...(watchChanged || existing.userId !== context.actor.userId
-                ? { watchState: Prisma.DbNull }
-                : {}),
+              ...(watchChanged && !sameMcpEvent ? { watchState: Prisma.DbNull } : {}),
               ...(writesSchedule ? { nextRunAt } : {}),
+              ...(endChanged ? { endsAt } : {}),
             },
-          })
-          .catch(async (error: unknown) => {
-            if (isRecordNotFound(error)) {
-              if (
-                await deps.prisma.routine.findFirst({
-                  where: {
-                    id: existing.id,
-                    spaceId: context.actor.spaceId,
-                    bot: { archivedAt: null },
-                  },
-                  select: { id: true },
-                })
-              ) {
-                throw new ClientError("CONFLICT", "Routine changed; retry.");
-              }
-              throw new ClientError("NOT_FOUND", "Not Found");
+          });
+        const write =
+          typeof computerPromptHash === "string"
+            ? deps.prisma.$transaction(async (tx) => {
+                // Pairing checked again under the lock a device change takes, so a computer
+                // paired or unpaired since the check above can't leave this approval standing.
+                await lockOwnerComputerApproval(tx, existing.userId);
+                if (!(await deps.userDevices?.pairedSince(existing.userId))) {
+                  throw new ClientError("BAD_REQUEST", "This routine can't use your computer.");
+                }
+                // The table's trigger clears an approval left unchanged by a rename; this
+                // update approves the routine afresh, so it starts from none.
+                await tx.$executeRaw`UPDATE "routines" SET "computerPromptHash" = NULL WHERE "id" = ${existing.id}`;
+                return writeRoutine(tx);
+              })
+            : writeRoutine(deps.prisma);
+        const row = await write.catch(async (error: unknown) => {
+          if (isRecordNotFound(error)) {
+            if (
+              await deps.prisma.routine.findFirst({
+                where: {
+                  id: existing.id,
+                  spaceId: context.actor.spaceId,
+                  bot: { archivedAt: null },
+                },
+                select: { id: true },
+              })
+            ) {
+              throw new ClientError("CONFLICT", "Routine changed; retry.");
             }
-            throw error;
-          });
-        if (existing.userId !== context.actor.userId) {
-          await finishRoutineHandover(deps, {
-            id: row.id,
-            previousUserId: existing.userId,
-            userId: context.actor.userId,
-          });
-        }
+            throw new ClientError("NOT_FOUND", "Not Found");
+          }
+          throw error;
+        });
         if (bot.thread) {
           await deps.events.append({
             spaceId: context.actor.spaceId,
@@ -324,54 +544,71 @@ export function routinesRoutes(ctx: RouterContext) {
             await deps.jobs.cancel(routineJobKey(row.id));
           }
         }
-        return mapRoutine(row);
+        if (routineEdited(existing, row)) {
+          await postRoutineNotice(deps, {
+            spaceId: context.actor.spaceId,
+            threadId: existing.threadId ?? bot.thread?.id,
+            botId: bot.id,
+            change: routineEditChange(existing, row),
+            name: row.name,
+            routine: { webhookEnabled: row.webhookEnabled, active: row.active },
+          });
+        }
+        return await routineView(deps, context.actor, row, new Map([[bot.id, bot.userId]]));
       }),
       remove: authed.routines.remove.handler(async ({ context, input }) => {
-        // Any member can change a routine, so any member can delete one.
+        // Any member can delete a routine, as they can turn it off.
         const existing = await deps.prisma.routine.findFirst({
           where: { id: input.routineId, spaceId: context.actor.spaceId },
         });
         if (!existing) throw new IsolationError();
         await deps.prisma.routine.delete({ where: { id: existing.id } });
         await deps.jobs.cancel(routineJobKey(existing.id));
+        await postRoutineNotice(deps, {
+          spaceId: context.actor.spaceId,
+          threadId: existing.threadId,
+          botId: existing.botId,
+          change: "deleted",
+          name: existing.name,
+        });
         return { ok: true as const };
       }),
       testRun: authed.routines.testRun.handler(async ({ context, input }) => {
-        const target = await routineTestTarget(deps.prisma, repos, context.actor, input.routineId);
-        const { threadId } = target;
         const nonce = input.clientNonce
           ? routineTestRunNonce(context.actor, input.clientNonce)
           : undefined;
-        const findExisting = async () =>
-          nonce
-            ? deps.prisma.run.findFirst({
-                where: { threadId, userId: context.actor.userId, clientNonce: nonce },
-                select: { id: true },
-              })
-            : null;
+        const findExisting = (db: Pick<PrismaClient, "run"> = deps.prisma) =>
+          findRoutineTestRun(db, context.actor, input.routineId, nonce);
+        // Access is checked first, so a retry can't return a run for a bot the caller lost.
+        const target = await routineRunNowTarget(
+          deps.prisma,
+          repos,
+          context.actor,
+          input.routineId,
+        );
+        // The group chat a run went to, so the client can follow it there.
+        const runResult = (run: { id: string; thread: { groupId: string | null } }) => ({
+          runId: run.id,
+          groupId: run.thread.groupId,
+        });
         const existing = await findExisting();
-        if (existing) return { runId: existing.id };
+        if (existing) return runResult(existing);
         const skillRecords = await agentSkills.listWithContent(context.actor);
         const prompt = expandSkillReferencesInPrompt(target.routine.prompt, skillRecords);
-        let run: { id: string };
+        let run: { id: string; thread: { groupId: string | null } };
         try {
           // Task + run must commit together so a nonce collision cannot leave an orphan queued Task.
           run = await deps.prisma.$transaction(async (tx) => {
-            const existing = nonce
-              ? await tx.run.findFirst({
-                  where: { threadId, clientNonce: nonce },
-                  select: { id: true },
-                })
-              : null;
+            const existing = await findExisting(tx);
             return existing ?? createRoutineTestRun(tx, context.actor, target, prompt, nonce);
           });
         } catch (error) {
           const existing = await findExisting();
-          if (existing) return { runId: existing.id };
+          if (existing) return runResult(existing);
           throw error;
         }
         await wakeRun(deps.jobs, run.id);
-        return { runId: run.id };
+        return runResult(run);
       }),
     },
   };

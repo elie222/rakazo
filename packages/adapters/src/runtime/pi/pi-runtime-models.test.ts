@@ -229,6 +229,41 @@ describe("reasoning efforts an endpoint refuses", () => {
     });
   });
 
+  it.each([
+    ["reasoning.effort", "Supported values are:"],
+    ["reasoning_effort", "Supported values are:"],
+    ["reasoning.effort", "Must be one of:"],
+    ["reasoning_effort", "Must be one of:"],
+  ])("reads choices when parameter %s follows wording %s", (param, wording) => {
+    const error = `Compatible API error (400): ${JSON.stringify({
+      message: `Unsupported value: 'minimal' is not supported with this model. ${wording} 'medium'.`,
+      type: "invalid_request_error",
+      param,
+      code: "unsupported_value",
+    })}`;
+    const levels = acceptedReasoningEfforts(model({ off: "none" }), error);
+    expect(getSupportedThinkingLevels(model(levels))).toEqual(["off", "medium"]);
+    expect(clampThinkingLevel(model(levels), "minimal")).toBe("medium");
+    expect(
+      acceptedReasoningEfforts(model({ off: "none" }), error.replace(param, "response_format")),
+    ).toBeUndefined();
+  });
+
+  it("reads a list that follows must be without one of", () => {
+    const levels = acceptedReasoningEfforts(
+      model({ off: "none", xhigh: "xhigh", max: "max" }),
+      `400: {"error":{"message":"reasoning_effort must be low, high, xhigh, max, or an integer within [1, 100] in chat_template_kwargs","type":"invalid_request_error","param":null,"code":"invalid_request_error"}}`,
+    );
+    expect(getSupportedThinkingLevels(model(levels))).toEqual([
+      "off",
+      "low",
+      "high",
+      "xhigh",
+      "max",
+    ]);
+    expect(levels?.off).toBeUndefined();
+  });
+
   it("reads a list that follows a colon instead of the word are", () => {
     const levels = acceptedReasoningEfforts(
       model({ off: "none" }),
@@ -257,6 +292,7 @@ describe("reasoning efforts an endpoint refuses", () => {
     for (const message of [
       "400: Invalid reasoning effort",
       "400: reasoning_effort is not supported for this model",
+      "400: Unsupported reasoning_effort: it must be omitted for this model",
     ])
       expect(acceptedReasoningEfforts(model({ off: "none" }), message)).toEqual({ off: null });
     expect(

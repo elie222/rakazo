@@ -4,6 +4,7 @@ import type {
   ArtifactStore,
   BackgroundJob,
   JobPublisher,
+  JobQueueOrder,
   SandboxProvider,
 } from "@rakazo/adapter-kit";
 import { memoryRetainTurnJob, SandboxUnresponsiveError } from "@rakazo/adapter-kit";
@@ -39,6 +40,8 @@ vi.mock("../../computers/screens/computer-control.js", async (importOriginal) =>
 
 const owner = { spaceId: "space-1", userId: "user-1" };
 const owned = () => ({ findUnique: vi.fn(async () => owner) });
+const unpaused = () => ({ findUnique: vi.fn(async () => ({ pausedAt: null })) });
+const missing = () => ({ findUnique: vi.fn(async () => null) });
 
 it("runs post-clear memory purge as its captured tenant after source rows are deleted", async () => {
   const purgeHistory = vi.fn(async () => {
@@ -87,7 +90,13 @@ describe("createBackgroundJobHandlers", () => {
     };
     const handlers = createBackgroundJobHandlers({
       executor: { continueRun },
-      prisma: { run: owned() },
+      prisma: {
+        run: owned(),
+        space: unpaused(),
+        messagingOutbound: missing(),
+        externalMessage: missing(),
+        externalConversation: missing(),
+      },
       events: { publishSpaceChange },
       workerId: "worker-1",
       messagingDelivery: delivery,
@@ -151,9 +160,9 @@ describe("createBackgroundJobHandlers", () => {
   });
 
   it("compacts the requested thread with the runtime, job publisher, and model key it was given", async () => {
-    const prisma = { thread: owned() } as unknown as PrismaClient;
+    const prisma = { thread: owned(), space: unpaused() } as unknown as PrismaClient;
     const runtime = {} as unknown as AgentRuntime;
-    const jobs = {} as unknown as JobPublisher;
+    const jobs = {} as unknown as JobPublisher & JobQueueOrder;
     const secretStore = {} as unknown as EncryptedSecretStore;
     const memoryProviders = { resolve: vi.fn(async () => null) };
     const resolveModel = vi.fn();
@@ -204,11 +213,11 @@ describe("createBackgroundJobHandlers", () => {
                 typeof createRunExecutor
               >[0])
             : ({ contextStrategy } as ReturnType<typeof createRunExecutor>),
-        prisma: { thread: owned() } as unknown as PrismaClient,
+        prisma: { thread: owned(), space: unpaused() } as unknown as PrismaClient,
         sandbox: {} as unknown as SandboxProvider,
         home: {} as unknown as AgentHomeStore,
         artifacts: {} as unknown as ArtifactStore,
-        jobs: {} as unknown as JobPublisher,
+        jobs: {} as unknown as JobPublisher & JobQueueOrder,
         events: {} as unknown as ThreadEvents,
         workerId: "worker-fixture",
         runtime,
@@ -235,7 +244,7 @@ describe("createBackgroundJobHandlers", () => {
       sandbox: {} as unknown as SandboxProvider,
       home: {} as unknown as AgentHomeStore,
       artifacts: {} as unknown as ArtifactStore,
-      jobs: {} as unknown as JobPublisher,
+      jobs: {} as unknown as JobPublisher & JobQueueOrder,
       events: {} as unknown as ThreadEvents,
       workerId: "worker-1",
       runtime: {} as unknown as AgentRuntime,
@@ -259,6 +268,39 @@ describe("createBackgroundJobHandlers", () => {
     expect(continueRun).toHaveBeenCalledTimes(2);
   });
 
+  it("holds a paused Space's jobs without running them, but still stops its runs", async () => {
+    const wakeRoutine = vi.fn(async () => undefined);
+    const continueRun = vi.fn(async () => undefined);
+    const sendJob = vi.fn(async () => undefined);
+    const handlers = createBackgroundJobHandlers({
+      executor: { wakeRoutine, continueRun } as unknown as ReturnType<typeof createRunExecutor>,
+      prisma: {
+        routine: owned(),
+        run: owned(),
+        thread: owned(),
+        messagingOutbound: {
+          findUnique: vi.fn(async () => ({ threadId: "thread-1", identityId: null })),
+        },
+        space: { findUnique: vi.fn(async () => ({ pausedAt: new Date() })) },
+      } as unknown as PrismaClient,
+      events: { publishSpaceChange: vi.fn(async () => undefined) } as unknown as ThreadEvents,
+      workerId: "worker-1",
+      messagingDelivery: { sendJob, deliverRun: vi.fn(async () => undefined) },
+    } as unknown as Parameters<typeof createBackgroundJobHandlers>[0]);
+
+    const held = expect.objectContaining({ name: "RetryJobLaterError", held: true });
+    await expect(
+      handlers["routine.wakeup"]({ routineId: "routine-1", scheduledFor: "2026-12-02T09:00Z" }),
+    ).rejects.toEqual(held);
+    await expect(handlers["messaging.send"]({ outboundId: "outbound-1" })).rejects.toEqual(held);
+    expect(wakeRoutine).not.toHaveBeenCalled();
+    expect(sendJob).not.toHaveBeenCalled();
+
+    // The executor cancels a run of a paused Space rather than leaving it queued.
+    await handlers["run.continue"]({ runId: "run-1" });
+    expect(continueRun).toHaveBeenCalledExactlyOnceWith("run-1", "worker-1");
+  });
+
   it("tries a control release again later when the computer provider is unreachable", async () => {
     const sink = createTestSink();
     installLogger(createLogger({ service: "rakazo-worker", sinks: [sink] }));
@@ -275,7 +317,7 @@ describe("createBackgroundJobHandlers", () => {
       sandbox: {} as unknown as SandboxProvider,
       home: {} as unknown as AgentHomeStore,
       artifacts: {} as unknown as ArtifactStore,
-      jobs: { enqueue } as unknown as JobPublisher,
+      jobs: { enqueue } as unknown as JobPublisher & JobQueueOrder,
       events: {} as unknown as ThreadEvents,
       workerId: "worker-1",
       runtime: {} as unknown as AgentRuntime,
@@ -299,6 +341,7 @@ describe("createBackgroundJobHandlers", () => {
   it("resolves the deployment model when no user credential is configured", async () => {
     const prisma = {
       userModelPreference: { findFirst: vi.fn(async () => null) },
+      spaceMember: { findUnique: vi.fn(async () => null) },
       spaceSettingOverride: { findUnique: vi.fn(async () => null) },
       userModelRoleChoice: { findMany: vi.fn(async () => []) },
       userModelCredential: { findFirst: vi.fn(async () => null) },
@@ -319,12 +362,14 @@ describe("createBackgroundJobHandlers", () => {
       baseUrl: undefined,
       thinkingLevel: null,
       oauth: undefined,
+      billing: "deployment",
     });
   });
 
   it("preserves a configured local model when resolving background compaction", async () => {
     const prisma = {
       userModelPreference: { findFirst: vi.fn(async () => null) },
+      spaceMember: { findUnique: vi.fn(async () => null) },
       spaceSettingOverride: { findUnique: vi.fn(async () => null) },
       userModelRoleChoice: { findMany: vi.fn(async () => []) },
       userModelCredential: { findFirst: vi.fn(async () => null) },
@@ -348,6 +393,7 @@ describe("createBackgroundJobHandlers", () => {
       baseUrl: undefined,
       thinkingLevel: null,
       oauth: undefined,
+      billing: "deployment",
     });
   });
 });
@@ -412,11 +458,11 @@ describe("memory.retain-turn", () => {
     const run = { findUnique: vi.fn(async () => (runExists ? owner : null)) };
     const handlers = createBackgroundJobHandlers({
       executor: {} as unknown as ReturnType<typeof createRunExecutor>,
-      prisma: { run } as unknown as PrismaClient,
+      prisma: { run, space: unpaused() } as unknown as PrismaClient,
       sandbox: {} as unknown as SandboxProvider,
       home: {} as unknown as AgentHomeStore,
       artifacts: {} as unknown as ArtifactStore,
-      jobs: jobs as unknown as JobPublisher,
+      jobs: jobs as unknown as JobPublisher & JobQueueOrder,
       events: {} as unknown as ThreadEvents,
       workerId: "worker-1",
       runtime: {} as unknown as AgentRuntime,

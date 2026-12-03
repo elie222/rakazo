@@ -54,7 +54,8 @@ can answer later.
 
 ## Bot settings
 
-Click the bot's name at the top of the chat to open its settings.
+On web and desktop, click the bot's name at the top of the chat to open its settings. On mobile,
+tap the bot's name to open its profile, then tap **Edit** to open **Chat settings**.
 
 - **Name** and avatar: pick a shape and color, or upload an image.
 - **Notifications**: **When it finishes or needs input**.
@@ -74,7 +75,8 @@ Under **Advanced**:
   **Instruction history** lets you restore an earlier version.
 - **How other bots see it**: a short description other bots read when deciding whom to ask.
 - **Tools**: **Disable a tool** the bot should never use.
-- **Export** downloads the bot's setup as a file. **Clear conversation** empties the chat.
+- **Export** downloads the bot's setup as a file, which [Import an agent](./import-an-agent.md#from-rakazo)
+  can read. **Clear conversation** empties the chat.
 
 ## Organize the sidebar
 

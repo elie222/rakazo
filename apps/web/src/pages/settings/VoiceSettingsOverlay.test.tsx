@@ -18,6 +18,17 @@ const voice = vi.hoisted(() => ({
   setSpeechModel: vi.fn(),
 }));
 
+const models = vi.hoisted(() => ({
+  beginOAuth: vi.fn(),
+  completeOAuth: vi.fn(),
+  finishOAuth: vi.fn(),
+  cancelOAuth: vi.fn(),
+  submitOAuthCode: vi.fn(),
+  // Read keys for the Models data a sign-in here makes stale.
+  credentials: vi.fn(),
+  list: vi.fn(),
+}));
+
 const { speak, activeCall } = vi.hoisted(() => ({
   speak: vi.fn(async () => undefined),
   activeCall: { current: null as { phase: string } | null },
@@ -25,17 +36,23 @@ const { speak, activeCall } = vi.hoisted(() => ({
 vi.mock("../../lib/calls/tts.js", () => ({ speaker: { speak, state: {} } }));
 vi.mock("../../lib/calls/call-session", () => ({ useCallSession: () => activeCall.current }));
 vi.mock("../../lib/query/rpc", () => ({
-  rpc: { voice },
-  rpcForSpace: () => ({ voice }),
-  createSpaceRpc: () => ({ voice }),
+  rpc: { voice, models },
+  rpcForSpace: () => ({ voice, models }),
+  createSpaceRpc: () => ({ voice, models }),
   selectedSpaceId: () => null,
 }));
 vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray) => parts.join("");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
+  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
+    parts.reduce((text, part, index) => text + String(values[index - 1]) + part);
+  return {
+    useLingui: () => ({ t }),
+    Trans: ({ children }: { children: ReactNode }) => children,
+    Plural: ({ one, other, value }: { one: string; other: string; value: number }) =>
+      (value === 1 ? one : other).replace("#", String(value)),
+  };
 });
 vi.mock("@rakazo/ui-web", async (importOriginal) => {
-  const { OptionSelect } = await importOriginal<typeof UiWeb>();
+  const { Disclosure, OptionSelect, Switch, useCopyText } = await importOriginal<typeof UiWeb>();
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     Spinner: (props: ComponentProps<"svg">) => <svg role="status" {...props} />,
@@ -48,12 +65,15 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
     DialogClose: Container,
     DialogContent: Container,
     DialogTitle: Container,
+    Disclosure,
     Field: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
     FieldLabel: ({ children, htmlFor }: { children?: ReactNode; htmlFor?: string }) => (
       <label htmlFor={htmlFor}>{children}</label>
     ),
     Input: (props: ComponentProps<"input">) => <input {...props} />,
     OptionSelect,
+    Switch,
+    useCopyText,
   };
 });
 
@@ -231,7 +251,13 @@ it("connects a self-hosted speech server by URL without a key", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   voice.connect.mockReset();
   voice.catalog.mockResolvedValue([
-    { id: "openai-compatible", name: "Self-hosted", description: "", transcribe: true },
+    {
+      id: "openai-compatible",
+      name: "Self-hosted",
+      description: "",
+      transcribe: true,
+      freeformVoice: true,
+    },
   ]);
   voice.credentials.mockResolvedValue([]);
   voice.status.mockResolvedValue({
@@ -315,8 +341,11 @@ it("connects a self-hosted speech server by URL without a key", async () => {
 
 it.each([
   { field: "Server URL", value: "http://100.64.0.11:8880/v1" },
+  { field: "Transcription server URL", value: "http://100.64.0.12:9000" },
   { field: "Speech model", value: "new-model" },
   { field: "Transcription model", value: "new-transcriber" },
+  { field: "Transcription vocabulary", value: "Acme, Xyla" },
+  { field: "Transcription vocabulary", value: "" },
   { field: "API key", value: "replacement-test-key" },
 ])(
   "restores saved self-hosted fields and reconnects after editing $field",
@@ -329,9 +358,16 @@ it.each([
       endpoint: "http://100.64.0.10:8810/v1",
       ttsModel: "saved-speech",
       sttModel: "saved-transcription",
+      transcriptionVocabulary: "Saved term",
     };
     voice.catalog.mockResolvedValue([
-      { id: saved.provider, name: "Self-hosted", description: "", transcribe: true },
+      {
+        id: saved.provider,
+        name: "Self-hosted",
+        description: "",
+        transcribe: true,
+        transcriptionVocabulary: true,
+      },
     ]);
     voice.credentials.mockResolvedValue([saved]);
     voice.status.mockResolvedValue({
@@ -354,6 +390,9 @@ it.each([
       expect(labelledInput(container, "Server URL").value).toBe(saved.endpoint);
       expect(labelledInput(container, "Speech model").value).toBe(saved.ttsModel);
       expect(labelledInput(container, "Transcription model").value).toBe(saved.sttModel);
+      expect(labelledInput(container, "Transcription vocabulary").value).toBe(
+        saved.transcriptionVocabulary,
+      );
       expect(labelledInput(container, "API key").value).toBe("");
       await act(async () => {
         const input = labelledInput(container, field);
@@ -363,6 +402,9 @@ it.each([
         );
         input.dispatchEvent(new Event("input", { bubbles: true }));
       });
+      if (field === "Server URL" || field === "Transcription server URL") {
+        expect(labelledInput(container, "Transcription vocabulary").value).toBe("");
+      }
       await act(async () => {
         [...container.querySelectorAll("button")]
           .find((button) => button.textContent === "Reconnect")
@@ -378,6 +420,12 @@ it.each([
           sttModel: field === "Transcription model" ? value : saved.sttModel,
         }),
       );
+      const sent = voice.connect.mock.calls[0]?.[0];
+      if (field === "Transcription vocabulary") {
+        expect(sent).toHaveProperty("transcriptionVocabulary", value);
+      } else {
+        expect(sent).not.toHaveProperty("transcriptionVocabulary");
+      }
     } finally {
       await act(async () => root.unmount());
       container.remove();
@@ -396,11 +444,15 @@ it("keeps self-hosted edits typed while a reconnect is in flight", async () => {
     ttsModel: "saved-speech",
     sttModel: "saved-transcription",
   };
-  voice.catalog
-    .mockReset()
-    .mockResolvedValue([
-      { id: "openai-compatible", name: "Self-hosted", description: "", transcribe: true },
-    ]);
+  voice.catalog.mockReset().mockResolvedValue([
+    {
+      id: "openai-compatible",
+      name: "Self-hosted",
+      description: "",
+      transcribe: true,
+      freeformVoice: true,
+    },
+  ]);
   voice.credentials.mockReset().mockResolvedValue([saved]);
   voice.status.mockReset().mockResolvedValue({ ready: true, provider: "openai-compatible" });
   voice.voices.mockReset().mockResolvedValue([]);
@@ -470,11 +522,15 @@ it("shows what a reconnect saved for fields edited before it started", async () 
     ttsModel: "saved-speech",
     sttModel: "saved-transcription",
   };
-  voice.catalog
-    .mockReset()
-    .mockResolvedValue([
-      { id: "openai-compatible", name: "Self-hosted", description: "", transcribe: true },
-    ]);
+  voice.catalog.mockReset().mockResolvedValue([
+    {
+      id: "openai-compatible",
+      name: "Self-hosted",
+      description: "",
+      transcribe: true,
+      freeformVoice: true,
+    },
+  ]);
   // The server adds the missing /v1 and keeps the speech model the blank field left out.
   voice.credentials
     .mockReset()
@@ -545,11 +601,15 @@ it("follows the voice a reconnect saves when the voice field was edited and reve
     ttsModel: "saved-speech",
     sttModel: "saved-transcription",
   };
-  voice.catalog
-    .mockReset()
-    .mockResolvedValue([
-      { id: "openai-compatible", name: "Self-hosted", description: "", transcribe: true },
-    ]);
+  voice.catalog.mockReset().mockResolvedValue([
+    {
+      id: "openai-compatible",
+      name: "Self-hosted",
+      description: "",
+      transcribe: true,
+      freeformVoice: true,
+    },
+  ]);
   // The connect on a new endpoint drops the old voice; the server picks another.
   voice.credentials
     .mockReset()
@@ -618,7 +678,7 @@ it.each([null, "space-edited"])("plays a sample for the bound space %s", async (
     });
     await act(async () => {
       [...container.querySelectorAll("button")]
-        .find((button) => button.textContent === "Hear a sample")
+        .find((button) => button.getAttribute("aria-label") === "Hear a sample")
         ?.click();
     });
     await vi.waitFor(() =>
@@ -654,7 +714,7 @@ it("does not play a sample during a call", async () => {
       );
     });
     const sample = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Hear a sample",
+      (button) => button.getAttribute("aria-label") === "Hear a sample",
     );
     if (!sample) throw new Error("Missing sample button");
     expect(sample.disabled).toBe(true);
@@ -863,7 +923,7 @@ it("reports a disconnect as disconnected when the read after it fails", async ()
     if (!disconnect) throw new Error("Missing disconnect button");
     await act(async () => disconnect.click());
     await vi.waitFor(() => expect(voice.credentials).toHaveBeenCalledTimes(2));
-    expect(container.querySelector("p.text-destructive")?.textContent).toBe(
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
       "Could not load voice settings",
     );
     expect(container.textContent).not.toContain("(Connected)");
@@ -883,6 +943,7 @@ it("lets a background refresh update untouched fields but keeps edited ones", as
       name: "Self-hosted",
       description: "",
       transcribe: true,
+      freeformVoice: true,
     },
   ];
   const saved = {
@@ -957,11 +1018,15 @@ it("keeps a typed transcription key with the address it was typed for", async ()
     endpoint: "http://127.0.0.1:8000/v1",
     sttEndpoint: "http://127.0.0.1:9000/v1",
   };
-  voice.catalog
-    .mockReset()
-    .mockResolvedValue([
-      { id: "openai-compatible", name: "Self-hosted", description: "", transcribe: true },
-    ]);
+  voice.catalog.mockReset().mockResolvedValue([
+    {
+      id: "openai-compatible",
+      name: "Self-hosted",
+      description: "",
+      transcribe: true,
+      freeformVoice: true,
+    },
+  ]);
   voice.credentials.mockReset().mockResolvedValue([saved]);
   voice.status.mockReset().mockResolvedValue({ ready: true, provider: "openai-compatible" });
   voice.voices.mockReset().mockResolvedValue([]);
@@ -1038,7 +1103,9 @@ it("picks a Space's own voice from the account's connections without managing th
         withQueries(<VoiceSettingsOverlay embedded scope="space" onClose={() => undefined} />),
       );
     });
-    await vi.waitFor(() => expect(container.textContent).toContain("Hear a sample"));
+    await vi.waitFor(() =>
+      expect(container.querySelector('[aria-label="Hear a sample"]')).not.toBeNull(),
+    );
     expect(voice.credentials).toHaveBeenCalledWith({ scope: "space" }, expect.anything());
     expect(voice.status).toHaveBeenCalledWith({ scope: "space" }, expect.anything());
     // The connection itself belongs to the account.
@@ -1070,11 +1137,15 @@ it("saves a typed self-hosted voice on blur without dropping other unsaved edits
     ttsModel: "",
     sttModel: "",
   };
-  voice.catalog
-    .mockReset()
-    .mockResolvedValue([
-      { id: "openai-compatible", name: "Self-hosted", description: "", transcribe: true },
-    ]);
+  voice.catalog.mockReset().mockResolvedValue([
+    {
+      id: "openai-compatible",
+      name: "Self-hosted",
+      description: "",
+      transcribe: true,
+      freeformVoice: true,
+    },
+  ]);
   voice.credentials.mockReset().mockResolvedValue([saved]);
   voice.status.mockReset().mockResolvedValue({ ready: true, provider: "openai-compatible" });
   voice.voices.mockReset().mockResolvedValue([{ id: "af_heart", label: "Heart" }]);
@@ -1163,98 +1234,6 @@ it("connects a keyless provider without asking for a key", async () => {
   }
 });
 
-describe("a provider the account's model connection can authenticate", () => {
-  const xai = { id: "xai", name: "xAI", description: "", transcribe: true };
-  const type = async (input: HTMLInputElement, value: string) => {
-    await act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-      setter?.call(input, value);
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-  };
-  const button = (container: HTMLElement, text: string) =>
-    [...container.querySelectorAll("button")].find((entry) => entry.textContent === text);
-
-  async function open(catalogEntry: object, credentials: object[] = []) {
-    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    voice.catalog.mockReset().mockResolvedValue([catalogEntry]);
-    voice.credentials.mockReset().mockResolvedValue(credentials);
-    voice.status.mockReset().mockResolvedValue({
-      configured: credentials.length > 0,
-      ready: credentials.length > 0,
-      transcribe: false,
-      provider: credentials.length ? "xai" : null,
-      voiceId: "",
-    });
-    voice.voices.mockReset().mockResolvedValue([{ id: "eve", label: "Eve" }]);
-    voice.connect
-      .mockReset()
-      .mockResolvedValue({ ...fish, provider: "xai", voiceId: "eve", hasKey: false });
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-    await act(async () => {
-      root.render(
-        withQueries(<VoiceSettingsOverlay embedded scope="account" onClose={() => undefined} />),
-      );
-    });
-    await act(async () => {
-      await Promise.resolve();
-    });
-    return {
-      container,
-      async close() {
-        await act(async () => root.unmount());
-        container.remove();
-        vi.unstubAllGlobals();
-      },
-    };
-  }
-
-  it("connects with an empty key through the model connection", async () => {
-    const { container, close } = await open({ ...xai, modelConnection: true });
-    try {
-      const key = labelledInput(container, "API key");
-      expect(key.placeholder).toBe("Optional");
-      expect(button(container, "Connect")?.disabled).toBe(false);
-      // A typed key still has to look like one.
-      await type(key, "short");
-      expect(button(container, "Connect")?.disabled).toBe(true);
-      await type(key, "   ");
-      await act(async () => button(container, "Connect")!.click());
-      expect(voice.connect).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ provider: "xai", apiKey: "" }),
-      );
-    } finally {
-      await close();
-    }
-  });
-
-  it("still requires a key when the account has no model connection", async () => {
-    const { container, close } = await open(xai);
-    try {
-      expect(labelledInput(container, "API key").placeholder).toBe("Paste your API key");
-      expect(button(container, "Connect")?.disabled).toBe(true);
-    } finally {
-      await close();
-    }
-  });
-
-  it("offers only Disconnect once linked to the model connection", async () => {
-    const { container, close } = await open({ ...xai, modelConnection: true }, [
-      { ...fish, provider: "xai", voiceId: "eve", hasKey: false },
-    ]);
-    try {
-      expect(container.textContent).not.toContain("API key");
-      expect(button(container, "Replace key")).toBeUndefined();
-      expect(button(container, "Connect")).toBeUndefined();
-      expect(button(container, "Disconnect")).toBeTruthy();
-    } finally {
-      await close();
-    }
-  });
-});
-
 it.each(["account", "space"] as const)(
   "activates a connected keyless provider with one voice in %s settings",
   async (scope) => {
@@ -1331,11 +1310,15 @@ describe("the API key stays with the server URL it was typed for", () => {
 
   beforeEach(() => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    voice.catalog
-      .mockReset()
-      .mockResolvedValue([
-        { id: "openai-compatible", name: "Self-hosted", description: "", transcribe: true },
-      ]);
+    voice.catalog.mockReset().mockResolvedValue([
+      {
+        id: "openai-compatible",
+        name: "Self-hosted",
+        description: "",
+        transcribe: true,
+        freeformVoice: true,
+      },
+    ]);
     voice.status.mockReset().mockResolvedValue({ ready: true, provider: "openai-compatible" });
     voice.voices.mockReset().mockResolvedValue([]);
     voice.connect.mockReset().mockResolvedValue(saved);

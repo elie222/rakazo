@@ -5,11 +5,13 @@ that needs more than a chat.
 
 ## Watch it work
 
-Choose **Agent computer** at the top of the chat to open the bot's screen beside the conversation.
-Choose **Open in full window** for a larger view. The computer starts when a bot needs it and goes
-to sleep when idle; opening it wakes it.
+On web and desktop, select the bot's name at the top of its chat and find **Computer** in the bot
+panel. The preview shows the running screen beside the chat. Choose **Open** on the preview for a
+full-window view, or **Wake** if the computer is asleep. The computer also starts when the bot needs
+it and goes to sleep when idle. In the full-window view, choose **Save screenshot** to download a
+picture of what the screen shows right now, such as a code or an error you want to keep.
 
-On mobile, open the bot's profile and choose **Open computer**.
+On mobile, tap the bot's name at the top of its chat to open its profile, then tap **Computer**.
 
 ## Take control
 
@@ -34,6 +36,27 @@ In the bot's settings under **Advanced**, **Computer** is **Team** or **Private*
 - **Private**: the bot gets a computer of its own. Use it when files or sign-ins must not be shared
   with other bots.
 
+## Run computers on your own Boat account
+
+If you have a [Boat](https://boat.dev) account, your Team Computers can run there instead of on the
+machines Rakazo provides. Boat bills you for the time they run, and that time doesn't count against
+your Rakazo computer allowance.
+
+1. Open **Settings → Computers**.
+2. Under **New computers run on**, choose **Boat**, then **Sign in to Boat**.
+3. On Boat, check what Rakazo asks for and choose **Allow**.
+
+Each Team Computer moves to your Boat account the next time it starts, with its files. Private
+Computers stay on Rakazo's machines. The computers appear in your Boat account like any other
+sandbox. Rakazo can delete only the ones it created.
+
+To stop, choose **Default** under **New computers run on**. Rakazo signs out of Boat straight away,
+and your computers run on Rakazo's machines again the next time they start. If Boat ends the
+sign-in, Settings shows **Sign in to Boat again**.
+
+On a self-hosted server, the operator turns this on first. See
+[Computer providers](./self-host-sandbox-providers.md#signing-in-instead-of-pasting-keys).
+
 ## Files
 
 Bots save their work on the computer and send you the results as files in the chat. Every file a bot
@@ -43,18 +66,20 @@ To have a bot react to files changing, use a [routine](./routines.md) that watch
 
 ## Fix a computer
 
-Open the computer and choose **More computer actions**:
+On web and desktop, open the bot's computer. If the screen cannot connect, try **Retry screen**.
+If a repair is available, its button appears with the error.
 
-- **Stop computer**: shut it down now. It starts again when needed.
-- **Update computer**: save the workspace and install current software.
-- **Recover computer**: recreate a computer that is not working.
-- **Reset computer**: go back to the last saved workspace. Unsaved work on the computer is lost.
+On mobile, open the bot's profile and choose **Edit**, then **Advanced**. A repair action appears
+when the computer is in an error state.
+
+- **Recover computer** rebuilds the computer and restores the last saved workspace. Unsaved work may be lost.
+- **Reset computer** restores the last saved workspace. Unsaved work is lost.
 
 ## Use your own computer
 
 In the [desktop app](./desktop-app.md), bots can also run commands and use apps on the computer the
-app is installed on. Turn on **Let bots use this computer** in **Settings → General** under
-**Computers**. This works with Rakazo Cloud, an HTTPS server you connect to, and a
+app is installed on. Turn on **Let bots use this computer** in **Settings → Computers** under
+**Your devices**. This works with Rakazo Cloud, an HTTPS server you connect to, and a
 loopback server.
 Using apps on screen works on Mac and Windows; on a Mac, allow Rakazo under **Accessibility** and
 **Screen Recording** in System Settings.

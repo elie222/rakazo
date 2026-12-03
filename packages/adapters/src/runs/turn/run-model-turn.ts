@@ -1,8 +1,9 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { modelRoleConnectionId } from "@rakazo/contracts";
-import { BACKGROUND_HELPER_TRIGGER, redactSecrets } from "@rakazo/core";
+import { BACKGROUND_HELPER_TRIGGER, isAppConnectionFollowUp, redactSecrets } from "@rakazo/core";
 import { isDatabaseUnavailable, recordUsage } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { noteToolLookup } from "../../credential-providers/external-login-use.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { personSpeaker } from "../../runtime/context/history-speakers.js";
 import { backgroundHelpersAllowed } from "../../tasks/background-helpers.js";
@@ -11,6 +12,7 @@ import { promptVersion } from "../assembly/prompt-version.js";
 import type { AssembledTurn } from "../assembly/run-assembly.js";
 import {
   botEmailInstruction,
+  currentTurnDataPrompt,
   runIdentityInstruction,
   userTurnInstructions,
 } from "../assembly/run-instructions.prompt.js";
@@ -21,6 +23,7 @@ import {
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { completeRun } from "../lifecycle/run-complete.js";
 import { failRun, handoffEndedTurn, requeueRunAfterDatabaseOutage } from "../lifecycle/run-fail.js";
+import { searchRunTools } from "../tools/run-tool-search.js";
 import { followUpsOffered, offeredFleetTools } from "../tools/run-tool-selection.js";
 import { applyTool } from "../tools/run-tools.js";
 import { consumeRunEvents } from "./run-turn.js";
@@ -131,15 +134,17 @@ function modelTurnRequest(
     sourceMessage,
     userComputer,
   } = turn.capabilities;
-  const { strategicBuiltins, taskCatalogInstruction, tools } = turn.tools;
+  const { strategicBuiltins, taskCatalogInstruction, tools, unavailableToolReasons } = turn.tools;
   const { computerInstruction, workspaceInstruction } = turn.computerInstructions;
   const {
     agentSkillsLine,
     botDirectory,
-    historicalContext,
+    hasHistoricalContext,
     pluginLine,
     prompt,
     runtimeHistory,
+    resumeHistoryMessageIds,
+    resumeAnswerReplyContexts,
     taskPrompt,
     taughtSkillsLine,
     turnCheckpoint,
@@ -155,6 +160,19 @@ function modelTurnRequest(
   const { ctx } = turn;
   const { script, state } = turn.ctx;
   const { effects } = turn.ctx.state;
+  // The scripted runtime interprets the prompt as fixture commands.
+  const currentTurnDataInPrompt =
+    !scripted && (run.trigger === "user" || run.trigger === "follow_up");
+  const redactedMemoryContext = memoryContext
+    ? redactSecrets(memoryContext, runSecrets)
+    : undefined;
+  const redactedScratchpadContext = scratchpadContext
+    ? redactSecrets(scratchpadContext, runSecrets)
+    : undefined;
+  // Keep these snapshots on the live turn. Replayed history comes from stored chat messages.
+  const turnData = currentTurnDataInPrompt
+    ? currentTurnDataPrompt(redactedMemoryContext, redactedScratchpadContext)
+    : undefined;
   return {
     botId: bot.id,
     verbatimMcpServers,
@@ -162,7 +180,8 @@ function modelTurnRequest(
     runId,
     usageOperationKind: run.trigger === BACKGROUND_HELPER_TRIGGER ? "subagent" : "answer",
     routineId: run.routineId,
-    sourceMessageId: run.sourceMessageId,
+    // Runtimes replay the original request because the new prompt only announces the connection.
+    sourceMessageId: isAppConnectionFollowUp(run) ? null : run.sourceMessageId,
     onUsage: async (event) => {
       await recordUsage(deps.prisma, event, {
         spaceId: run.spaceId,
@@ -173,7 +192,7 @@ function modelTurnRequest(
         operationId: runId,
       });
     },
-    prompt,
+    prompt: turnData ? `${prompt}\n\n${turnData}` : prompt,
     ...(speakers &&
     (run.trigger === "user" || (run.trigger === "follow_up" && sourceMessage?.role === "user"))
       ? { promptSpeaker: personSpeaker(people, run.userId) }
@@ -199,15 +218,15 @@ function modelTurnRequest(
         ? [groupContext, GROUP_UNADDRESSED_REPLY_GUIDANCE].filter(Boolean).join("\n")
         : groupContext,
       messagingContext,
-      redactedMemoryContext: memoryContext ? redactSecrets(memoryContext, runSecrets) : undefined,
-      redactedScratchpadContext: scratchpadContext
-        ? redactSecrets(scratchpadContext, runSecrets)
-        : undefined,
+      redactedMemoryContext,
+      redactedScratchpadContext,
+      currentTurnDataInPrompt,
       redactedTicketContext: ticketContext ? redactSecrets(ticketContext, runSecrets) : undefined,
-      hasHistoricalContext: historicalContext.length > 0,
+      hasHistoricalContext,
       // A background helper is not offered the history tools, so it gets no guidance on them.
       historyRetrievalEnabled:
         contextStrategy !== "current" && tools.some((tool) => tool.name === "search_history"),
+      historyMyChats: ctx.source.myChatsAllowed,
       computerInstruction,
       pageBrowserAllowed,
       taskCatalogInstruction,
@@ -245,6 +264,7 @@ function modelTurnRequest(
         !turnBlocks?.some((block) => block.kind === "image" && block.imageHandling === "confirm"),
     ),
     tools,
+    unavailableToolReasons,
     // The live array: secrets learned later in the run redact too.
     secrets: runSecrets,
     model: mainRunModel,
@@ -312,6 +332,7 @@ function modelTurnRequest(
       effects.pendingTurnCheckpoints.set(executionId, capture);
     },
     resumeToolResult: {
+      historyMessageIds: resumeHistoryMessageIds,
       content: [{ type: "text", text: takeoverResume?.promptNote ?? taskPrompt }],
     },
     script,
@@ -321,10 +342,14 @@ function modelTurnRequest(
       ? undefined
       : (name, args, executionId, route, observer) =>
           applyTool(ctx, name, args, executionId, route, observer),
+    searchTools: scripted ? undefined : (request) => searchRunTools(ctx, request),
     resolveModel: scripted
       ? undefined
       : (provider, modelId) =>
           resolveConnectedModel(run, provider, modelId, (values) => runSecrets.push(...values)),
+    onTranscript: (transcript) => {
+      state.reply.transcript = transcript;
+    },
     onToolCompleted: (completion) => {
       if (effects.restoredPending?.executionId === completion.executionId)
         effects.restoredPending = undefined;
@@ -332,6 +357,7 @@ function modelTurnRequest(
       const outcome = toolCompletionOutcome(completion);
       if (outcome) state.reply.toolOutcomes.set(completion.executionId, outcome);
       keepToolStepResult(state.reply, completion, runSecrets);
+      noteToolLookup(ctx, completion);
       const audited = appendToolCompletionAudit(
         deps,
         {
@@ -365,6 +391,7 @@ function modelTurnRequest(
         {
           messageId: currentTurnMessage?.id,
           hasImages: Boolean(currentTurnImages?.length),
+          resumeAnswerReplyContexts,
         },
       ),
   };

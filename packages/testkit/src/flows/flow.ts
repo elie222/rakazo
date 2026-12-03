@@ -1,4 +1,5 @@
 import type { AdapterContext, ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
+import type { RoutineWatch } from "@rakazo/contracts";
 import type { JudgeInput } from "../evals/judge.js";
 
 export type Criterion = { id: string; pass: boolean; detail?: string };
@@ -20,6 +21,8 @@ export type TranscriptEntry = {
   at: string;
 };
 
+export type FlowPage = { title: string; source: string };
+
 export type FlowEvidence<World> = {
   world: World;
   transcript: TranscriptEntry[];
@@ -31,8 +34,14 @@ export type FlowEvidence<World> = {
     timezone: string;
     /** When the routine next runs, as stored; a start date the bot chose lives here. */
     nextRunAt: string | null;
+    /** A routine cancelled and created again shows only as a later creation time. */
+    createdAt: string;
+    /** What a change watch checks and how; null for a timed routine. */
+    watch: RoutineWatch | null;
   }>;
   toolNames: string[];
+  /** The bot's saved pages as they stand at the end, each at its current version. */
+  pages?: FlowPage[];
   /** Site or computer state the flow reads after each phase, keyed by phase name. */
   observations: Record<string, unknown>;
   endedBy: "user-done" | "turn-limit" | "deadline" | "spend-cap" | "takeover" | "error";
@@ -51,10 +60,27 @@ export type Flow<World = unknown> = {
   persona(world: World): string;
   /** The person's IANA timezone, adopted on first sign-in as the web app does. */
   timezone: string;
+  /**
+   * Remote MCP servers the person has already added for this bot in settings, before the
+   * conversation starts, as they would connect an account such as their mailbox.
+   */
+  connections?(world: World): Array<{ name: string; endpoint: string; token: string }>;
   /** Facts that change while the flow runs, such as a code texted to the person's phone. */
   liveFacts?(computer: FlowComputer, world: World): Promise<string | undefined>;
+  /**
+   * Conversations the person holds. Each one after the first starts by clearing the chat, as a
+   * person does to start fresh; what the bot keeps across that is up to the product.
+   */
+  conversations?: number;
+  /**
+   * A message the person sends while the bot is still working, such as "stop" once the site
+   * shows it started. Checked while the bot works; each distinct message is sent once.
+   */
+  interjection?(computer: FlowComputer, world: World): Promise<string | undefined>;
   /** Routine wakes to force after the conversation, standing in for real time passing. */
   routineWakes?: number;
+  /** Changes the world before a forced wake, such as a price that moved since the last run. */
+  beforeWake?(computer: FlowComputer, world: World, wake: number): Promise<void>;
   /**
    * Only force a wake when the routine is due this soon. The bot's clock does not move, so a
    * routine the bot scheduled further out is left alone rather than run early.

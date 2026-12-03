@@ -3,6 +3,11 @@ import { isCloudMetadataHost, isPrivateNetworkHost } from "../clients/network-ho
 import { Id } from "../ids.js";
 import { settingsScopeInput } from "../settings-scope.js";
 import { AGENT_SECRET_NAME_PATTERN } from "./agent-secret-name.js";
+import { BotAvatarSetSchema } from "./bot-avatar.js";
+import { isExternalLoginValue } from "./external-credentials.js";
+import { isIdentifierLabel } from "./login-identifier-label.js";
+
+export { isIdentifierLabel };
 
 // An opaque reference handle: matched exactly by secret_request/forget_secret,
 // displayed in list_secrets. Never interpolated into shells, env, or URLs, so
@@ -392,6 +397,7 @@ export function encodeLoginSecret(value: z.input<typeof LoginSecretValue>): stri
 
 export function decodeLoginSecret(plaintext: string): LoginSecretValue {
   const parsed: unknown = JSON.parse(plaintext);
+  if (isExternalLoginValue(parsed)) return { fields: [] };
   const legacy = LegacyLoginSecretValue.safeParse(parsed);
   if (!legacy.success) return LoginSecretValue.parse(parsed);
   const [username, password] = DEFAULT_LOGIN_FIELD_LABELS;
@@ -401,105 +407,6 @@ export function decodeLoginSecret(plaintext: string): LoginSecretValue {
       { label: password, value: legacy.data.password, hidden: true },
     ],
   };
-}
-
-// A field starts visible only when every word of its label is one of these and at least one is
-// an identifier. Any other word, a misspelling or a look-alike letter included, keeps it hidden.
-// English and Hebrew.
-const IDENTIFIER_WORDS = new Set([
-  "id",
-  "user",
-  "username",
-  "login",
-  "email",
-  "mail",
-  "phone",
-  "mobile",
-  "cell",
-  "tel",
-  "telephone",
-  "account",
-  "member",
-  "customer",
-  "זהות",
-  "תז",
-  "טלפון",
-  "נייד",
-  "פלאפון",
-  "סלולרי",
-  "מייל",
-  "אימייל",
-  "דואל",
-  "משתמש",
-  "חשבון",
-  "לקוח",
-  "חבר",
-]);
-const FILLER_WORDS = new Set([
-  "number",
-  "no",
-  "num",
-  "name",
-  "address",
-  "or",
-  "and",
-  "of",
-  "your",
-  "the",
-  "last",
-  "first",
-  "digit",
-  "digits",
-  "national",
-  "tax",
-  "employee",
-  "e",
-  "תעודת",
-  "מספר",
-  "שם",
-  "כתובת",
-  "או",
-  "של",
-  "ו",
-  "אחרונות",
-  "ספרות",
-  "לאומי",
-  "עובד",
-  "מס",
-]);
-
-function labelWords(label: string): string[] {
-  return (
-    label
-      .normalize("NFKC")
-      .normalize("NFD")
-      .replace(/[\p{M}\p{Cf}]/gu, "")
-      .toLowerCase()
-      // Spaces and punctuation separate words; any other symbol or emoji is a word of its own, so a
-      // label with one is not made only of known words.
-      .match(/[\p{L}\p{N}.'"׳״]+|[^\p{L}\p{N}\p{Z}\s\p{P}№]/gu)
-      ?.map((word) => word.replace(/[.'"׳״]/g, ""))
-      .filter(Boolean) ?? []
-  );
-}
-
-function knownWord(word: string, known: ReadonlySet<string>): boolean {
-  // Hebrew attaches "the" to a word: הטלפון.
-  return known.has(word) || (word.startsWith("ה") && known.has(word.slice(1)));
-}
-
-/** Whether a label is made only of identifier and plain filler words, such as "Phone number". */
-export function isIdentifierLabel(label: string): boolean {
-  const words = labelWords(label);
-  return (
-    words.some((word) => knownWord(word, IDENTIFIER_WORDS)) &&
-    words.every(
-      (word) =>
-        /^\p{N}+$/u.test(word) ||
-        knownWord(word, IDENTIFIER_WORDS) ||
-        knownWord(word, FILLER_WORDS),
-    )
-  );
 }
 
 /**
@@ -656,8 +563,6 @@ export const BotSecretPutInput = z.object({
 });
 export type BotSecretPutInput = z.infer<typeof BotSecretPutInput>;
 
-// ---- Cards and contacts ----
-
 /** Trimmed text, or undefined when empty, so an untouched form field is not saved as "". */
 function optionalText(max: number) {
   return z
@@ -800,7 +705,7 @@ export const VaultItemNote = z.string().trim().max(200);
 
 export const VAULT_ALSO_ON_LIMIT = 10;
 /** The most items one vault holds. */
-export const VAULT_ITEM_LIMIT = 100;
+export const VAULT_ITEM_LIMIT = 1_000;
 
 // A blocked item's value is still hidden in every run; a saved card still asks before each use.
 // "ask" is for a website login: each browser_act call that signs in with it asks the user first.
@@ -825,13 +730,32 @@ export const VaultPutInput = settingsScopeInput.extend({
    * bot use it and forgets the choice. Both left out, the bots stay as they are.
    */
   allBots: z.boolean().optional(),
-  botIds: z.array(Id).max(100).optional(),
+  botIds: z.array(Id).max(1000).optional(),
+  /** For an account item: the bots are chosen across every Space that uses the account vault. */
+  everySpace: z.boolean().optional(),
   /** A login's other sites; left as they are when omitted. */
   alsoOn: z.array(z.string().max(2048)).max(VAULT_ALSO_ON_LIMIT).optional(),
 });
 export type VaultPutInput = z.infer<typeof VaultPutInput>;
 
 export const VaultRevealInput = settingsScopeInput.extend({ name: StoredBotSecretName });
+
+export const VaultListInput = settingsScopeInput.extend({
+  /** Account items' bots as every Space that uses the account vault sees them. */
+  everySpace: z.boolean().optional(),
+});
+
+/** A bot an account item can be limited to, in one of the Spaces that use the account vault. */
+export const VaultBotSchema = z.object({
+  id: Id,
+  name: z.string(),
+  color: z.string(),
+  avatarSet: BotAvatarSetSchema.optional(),
+  spaceId: Id,
+  spaceName: z.string(),
+  archived: z.boolean(),
+});
+export type VaultBot = z.infer<typeof VaultBotSchema>;
 
 /**
  * A saved value shown to its owner after they confirm it's them: a login's fields, a card, or the
@@ -913,6 +837,11 @@ export const BLOCKED_ITEM_ANSWER =
 /** As BLOCKED_ITEM_ANSWER, for an item allowed but limited to other bots. */
 export const UNCHOSEN_ITEM_ANSWER =
   "This bot can't use this item. Change it in the Vault, or dismiss the request.";
+/**
+ * As BLOCKED_ITEM_ANSWER, for an answer whose new item doesn't fit in a full vault. Bots read this
+ * error too, so it stays the server's short text and the card shows its own removal guidance.
+ */
+export const FULL_VAULT_ANSWER = "Credential limit reached";
 
 export const SecretHttpRequest = z
   .object({

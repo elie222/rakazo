@@ -107,6 +107,19 @@ export function canPublishDurableProgress(reply: ReplyState) {
   );
 }
 
+/**
+ * A scheduled or delivered run has nobody watching its working line, so an update meant for the
+ * person is posted at once, within the run's cap.
+ */
+export function canPostUnwatchedUpdate(ctx: RunContext) {
+  const { trigger } = ctx.run;
+  return (
+    runAllowsSilentEmpty(trigger) &&
+    !isConversationalRun(trigger) &&
+    midTurnProgressBudgetAllows(progressSinceBudgetStart(ctx.state.reply), Infinity)
+  );
+}
+
 const BROWSER_AND_DESKTOP_TOOLS = new Set([
   ...IMAGE_RETURNING_COMPUTER_TOOLS,
   ...PAGE_BROWSER_TOOL_NAMES,
@@ -131,7 +144,7 @@ export function canPostLongTaskHeadsUp(ctx: RunContext) {
   );
 }
 
-export function progressSinceBudgetStart(reply: ReplyState) {
+function progressSinceBudgetStart(reply: ReplyState) {
   return reply.midTurnProgressCount - reply.progressBudgetStart;
 }
 
@@ -159,6 +172,8 @@ export async function publishInterimMessage(ctx: RunContext, text: string, markU
   );
   reply.midTurnUserTexts.push(text);
   reply.publishedMidTurnUserMessage = true;
+  // Text held back earlier is older than what the person now has, so it is no reply.
+  reply.lastDiscardedMidTurnNarration = "";
   if (run.trigger === "messaging" && !ctx.source.channelId) {
     // Sent from here while the turn carries on; its rows' backup jobs cover a failed send.
     const delivery = deps.messagingDelivery;
@@ -236,16 +251,25 @@ export function mayBeSilentEnding(
 export function holdsTransientProgress(ctx: Pick<RunContext, "run" | "allowSilentEmptyRun">) {
   return (
     ctx.run.trigger === "routine" ||
+    ctx.run.trigger === "webhook" ||
     isBackgroundRunTrigger(ctx.run.trigger) ||
     (ctx.allowSilentEmptyRun && ctx.run.trigger === "follow_up")
   );
 }
 
+/**
+ * Marks streamed text the person reads as the reply, so a call can say it while it is written.
+ * Messages-mode text stays private and is never marked.
+ */
+export function shownProgress(ctx: Pick<RunContext, "replyMode">) {
+  return ctx.replyMode === "chat" ? { shown: true as const } : {};
+}
+
 export async function flushProgress(ctx: RunContext) {
   const { deps, run, runId, bot, thread } = ctx;
   const { reply } = ctx.state;
-  // Routines may finish silently. Do not leak narration or a partial silence
-  // sentinel before the final outcome is known.
+  // Routines and webhook deliveries may finish silently. Do not leak narration or a
+  // partial silence sentinel before the final outcome is known.
   if (
     ctx.scripted ||
     !reply.pendingProgress ||
@@ -262,8 +286,8 @@ export async function flushProgress(ctx: RunContext) {
     // The first flush replaces the "working…" placeholder outright — a delta here
     // would otherwise get appended straight onto it with no separator.
     payload: reply.hasStreamedText
-      ? { delta: reply.pendingProgress, streaming: true }
-      : { text: reply.pendingProgress, streaming: true },
+      ? { delta: reply.pendingProgress, streaming: true, ...shownProgress(ctx) }
+      : { text: reply.pendingProgress, streaming: true, ...shownProgress(ctx) },
   });
   reply.hasStreamedText = true;
   reply.pendingProgress = "";

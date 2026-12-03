@@ -9,11 +9,14 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vitest";
 import { connectMcpOauth } from "../../lib/integrations/mcp-connect";
+import { SpaceRpcProvider } from "../../lib/query/space-rpc";
 import { McpServersOverlay } from "./McpServersOverlay";
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   create: vi.fn(),
+  createForBots: vi.fn(),
+  createForOrganization: vi.fn(),
   test: vi.fn(),
   update: vi.fn(),
   agents: vi.fn(),
@@ -22,6 +25,7 @@ const access = vi.hoisted(() => ({ all: vi.fn(), bots: vi.fn() }));
 const api = vi.hoisted(() => ({
   mcp: { servers: mocks, assignments: { all: access.all }, oauth: { disconnect: vi.fn() } },
   bots: { list: access.bots },
+  me: vi.fn(),
 }));
 // One space, so no "Available in" choice appears.
 vi.mock("../../components/integrations/space-availability", () => ({
@@ -29,6 +33,22 @@ vi.mock("../../components/integrations/space-availability", () => ({
   AvailabilityLabel: () => null,
   reachesOtherSpaces: () => false,
   useOwnSpaces: () => [],
+}));
+
+const organizations = vi.hoisted(() => ({
+  current: {
+    organizations: [] as Array<{
+      id: string;
+      name: string;
+      role: string;
+      memberCount: number;
+      spaceIds?: string[];
+    }>,
+    activeOrganizationId: null as string | null,
+  },
+}));
+vi.mock("../../lib/spaces/organizations", () => ({
+  useOrganizations: () => organizations.current,
 }));
 
 vi.mock("../../lib/query/rpc", () => ({
@@ -137,14 +157,45 @@ vi.mock("@rakazo/ui-web", async () => {
         value,
         placeholder,
         onChange,
+        "aria-label": label,
       }: {
         id?: string;
         value?: string;
         placeholder?: string;
         onChange?: () => void;
-      }) => createElement("input", { id, value, placeholder, onChange, readOnly: !onChange }),
+        "aria-label"?: string;
+      }) =>
+        createElement("input", {
+          id,
+          value,
+          placeholder,
+          onChange,
+          readOnly: !onChange,
+          "aria-label": label,
+        }),
     ],
     ["Textarea", () => null],
+    [
+      "OptionSelect",
+      ({
+        options,
+        onValueChange,
+      }: {
+        options: Array<{ value: string; label: string }>;
+        onValueChange: (value: string) => void;
+      }) =>
+        createElement(
+          "div",
+          null,
+          options.map((option) =>
+            createElement(
+              "button",
+              { key: option.value, onClick: () => onValueChange(option.value) },
+              option.label,
+            ),
+          ),
+        ),
+    ],
     [
       "Checkbox",
       ({
@@ -173,6 +224,7 @@ beforeEach(() => {
   access.all.mockReset().mockResolvedValue([]);
   mocks.agents.mockReset();
   access.bots.mockReset().mockResolvedValue([]);
+  organizations.current = { organizations: [], activeOrganizationId: null };
 });
 
 function overlay(editServerId?: string, stdioEnabled = true) {
@@ -618,6 +670,64 @@ it.each([
   }
 });
 
+it("waits for one bot access change before taking the next", async () => {
+  // Each change sends the whole list, so a second one built on the old list would undo the first.
+  mocks.list.mockReset().mockResolvedValue([server("docs")]);
+  mocks.agents.mockReturnValue(deferred().promise);
+  access.bots.mockResolvedValue([
+    { id: "bot_1", name: "Ada", color: "#F97316" },
+    { id: "bot_2", name: "Grace", color: "#6366F1" },
+  ]);
+  access.all.mockResolvedValue(
+    ["bot_1", "bot_2"].map((botId) => ({
+      botId,
+      serverId: "docs",
+      allowAllTools: true,
+      allowedTools: [],
+    })),
+  );
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(overlay()));
+    const option = (name: string) =>
+      Array.from(host.querySelectorAll<HTMLButtonElement>("button[aria-checked]")).find(
+        (item) => item.textContent === name,
+      );
+    await vi.waitFor(() => expect(option("Ada")?.getAttribute("aria-checked")).toBe("true"));
+    await act(async () => option("Ada")!.click());
+    await act(async () => option("Grace")!.click());
+    expect(mocks.agents.mock.calls).toEqual([[{ id: "docs", allBots: false, botIds: ["bot_2"] }]]);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("says that a bot access change failed and takes another", async () => {
+  mocks.list.mockReset().mockResolvedValue([{ ...server("docs"), allBots: true }]);
+  mocks.agents.mockRejectedValue(new Error("offline"));
+  access.bots.mockResolvedValue([
+    { id: "bot_1", name: "Ada", color: "#F97316" },
+    { id: "bot_2", name: "Grace", color: "#6366F1" },
+  ]);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(overlay()));
+    const option = () =>
+      Array.from(host.querySelectorAll<HTMLButtonElement>("button[aria-checked]")).find(
+        (item) => item.textContent === "Ada",
+      );
+    await vi.waitFor(() => expect(option()?.disabled).toBe(false));
+    await act(async () => option()!.click());
+    await vi.waitFor(() => expect(host.textContent).toContain("offline"));
+    await act(async () => option()!.click());
+    expect(mocks.agents).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("narrows a server shared with every agent to the ones left selected", async () => {
   const shared = { ...server("docs"), allBots: true };
   mocks.list.mockReset().mockResolvedValue([shared]);
@@ -756,6 +866,186 @@ it("links callback mismatches in MCP settings to the shared recovery guide", asy
       "https://rakazo.com/docs/troubleshooting/#mcp-oauth-redirect-mismatch",
     );
     expect(connectButton()?.disabled).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("keeps Save off while a stored header is renamed without a new value", async () => {
+  const server = {
+    id: "srv_1",
+    slug: "docs",
+    name: "docs",
+    description: "",
+    transport: "streamable_http",
+    endpoint: "https://mcp.example.test/mcp",
+    command: null,
+    hasArgs: false,
+    envKeys: [],
+    fileKeys: [],
+    headerKeys: ["X-Api-Key"],
+    oauthStatus: "none",
+    oauthClientId: null,
+    hasSecret: false,
+    health: { status: "unknown" },
+    enabled: true,
+  } as unknown as McpServer;
+  mocks.list.mockReset().mockResolvedValue([server]);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const type = (label: string, value: string) => {
+    const input = host.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const saveButton = () =>
+    Array.from(host.querySelectorAll("button")).find((item) => item.textContent === "Save");
+  try {
+    await act(async () => root.render(overlay("srv_1")));
+    const advanced = await vi.waitFor(() => {
+      const button = Array.from(host.querySelectorAll("button")).find(
+        (item) => item.textContent === "Advanced",
+      );
+      expect(button).toBeDefined();
+      return button;
+    });
+    await act(async () => advanced?.click());
+    await vi.waitFor(() =>
+      expect(host.querySelector('input[aria-label="Header name"]')).not.toBeNull(),
+    );
+    await act(async () => type("Header name", "X-Key"));
+    expect(saveButton()?.disabled).toBe(true);
+    await act(async () => type("Header value", "new"));
+    expect(saveButton()?.disabled).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("adds a server for chosen bots in one call that an older API refuses", async () => {
+  const created = { ...server("docs"), allBots: false } as McpServer;
+  mocks.list.mockReset().mockResolvedValue([]);
+  mocks.list.mockResolvedValueOnce([]).mockResolvedValue([created]);
+  mocks.create.mockReset();
+  mocks.createForBots.mockReset().mockResolvedValue(created);
+  mocks.agents.mockReset();
+  mocks.test.mockReset().mockResolvedValue(created);
+  access.bots.mockResolvedValue([
+    { id: "bot_1", name: "Ada", color: "#F97316" },
+    { id: "bot_2", name: "Grace", color: "#6366F1" },
+  ]);
+  access.all.mockResolvedValue([]);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const type = (selector: string, value: string) => {
+    const input = host.querySelector<HTMLInputElement>(selector)!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const option = (name: string) =>
+    Array.from(host.querySelectorAll<HTMLButtonElement>("button[aria-checked]")).find(
+      (item) => item.textContent === name,
+    );
+  try {
+    await act(async () => root.render(overlay()));
+    await vi.waitFor(() => expect(host.querySelector("#mcp-name")).not.toBeNull());
+    await vi.waitFor(() => expect(option("Ada")?.disabled).toBe(false));
+    await act(async () => {
+      type("#mcp-name", "docs");
+      type("#mcp-endpoint", "https://mcp.example.test/mcp");
+    });
+    await act(async () => option("Ada")!.click());
+    const addServer = Array.from(host.querySelectorAll("button")).find(
+      (item) => item.textContent === "Add server",
+    );
+    await act(async () => addServer?.click());
+    await vi.waitFor(() =>
+      expect(mocks.createForBots).toHaveBeenCalledWith(
+        expect.objectContaining({ botIds: ["bot_2"] }),
+      ),
+    );
+    // The form closes once the save has finished, with no error.
+    await vi.waitFor(() => expect(host.querySelector("#mcp-name")).toBeNull());
+    expect(host.textContent).not.toContain("Could not add MCP server");
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(mocks.agents).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("shows an organization server the member cannot manage without its actions", async () => {
+  mocks.list
+    .mockReset()
+    .mockResolvedValue([
+      { ...oauthServer("Shared"), organization: true, manageable: false, oauthStatus: "reconnect" },
+    ]);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(overlay("Shared")));
+    await vi.waitFor(() => expect(host.textContent).toContain("Organization"));
+    expect(host.textContent).toContain("https://provider.example.com/mcp");
+    expect(host.querySelector("#mcp-name")).toBeNull();
+    expect(host.querySelector('button[aria-label="Actions for Shared"]')).toBeNull();
+    expect(host.textContent).not.toContain("Reconnect OAuth");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it.each([
+  ["its shell's Space", "space_1"],
+  ["the Space a shell without a saved one acts in", null],
+])("lets an organization admin add a server for the organization of %s", async (_, bound) => {
+  // Another tab selected a Space in Globex; this overlay saves to space_1, in Acme.
+  api.me.mockReset().mockResolvedValue({ spaceId: "space_1" });
+  organizations.current = {
+    organizations: [
+      { id: "org_1", name: "Acme", role: "admin", memberCount: 3, spaceIds: ["space_1"] },
+      { id: "org_2", name: "Globex", role: "admin", memberCount: 3, spaceIds: ["space_2"] },
+    ],
+    activeOrganizationId: "org_2",
+  };
+  const created = { ...server("docs"), organization: true } as McpServer;
+  mocks.list.mockReset().mockResolvedValueOnce([]).mockResolvedValue([created]);
+  mocks.create.mockReset();
+  mocks.createForOrganization.mockReset().mockResolvedValue(created);
+  mocks.test.mockReset().mockResolvedValue(created);
+  access.bots.mockResolvedValue([
+    { id: "bot_1", name: "Ada", color: "#F97316" },
+    { id: "bot_2", name: "Grace", color: "#6366F1" },
+  ]);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const type = (selector: string, value: string) => {
+    const input = host.querySelector<HTMLInputElement>(selector)!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const button = (label: string) =>
+    Array.from(host.querySelectorAll("button")).find((item) => item.textContent === label);
+  try {
+    await act(async () =>
+      root.render(<SpaceRpcProvider spaceId={bound}>{overlay()}</SpaceRpcProvider>),
+    );
+    await vi.waitFor(() => expect(button("Ada")).toBeDefined());
+    await vi.waitFor(() => expect(button("Acme")).toBeDefined());
+    expect(button("Globex")).toBeUndefined();
+    await act(async () => {
+      type("#mcp-name", "docs");
+      type("#mcp-endpoint", "https://mcp.example.test/mcp");
+    });
+    await act(async () => button("Acme")?.click());
+    // Every agent can use an organization server, so there is no agent choice.
+    expect(button("Ada")).toBeUndefined();
+    await act(async () => button("Add server")?.click());
+    await vi.waitFor(() =>
+      expect(mocks.createForOrganization).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "docs", endpoint: "https://mcp.example.test/mcp" }),
+      ),
+    );
+    expect(mocks.create).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
   }

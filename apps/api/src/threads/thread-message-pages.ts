@@ -97,8 +97,6 @@ export async function loadMessagePage(
         olderCursor: hasOlder ? (pageRows[0]?.seq ?? null) : null,
       };
     }
-    // TODO: only rescan when a raw page is entirely peer output. Consider a run relation if
-    // long peer-only histories make this path hot.
     cursor = pageRows[0]?.seq;
   }
 }
@@ -164,36 +162,24 @@ async function withoutPeerRunMessages<
   });
 }
 
-export async function isPeerRun(
-  prisma: MessageDb,
-  runId: string | undefined,
-  cache: Map<string, Promise<boolean>>,
-): Promise<boolean> {
-  if (!runId) return false;
-  let peerRun = cache.get(runId);
-  if (!peerRun) {
-    peerRun = prisma.run
-      .findUnique({ where: { id: runId }, select: { trigger: true } })
-      .then((run) => run?.trigger === "bot_message");
-    cache.set(runId, peerRun);
-  }
-  return peerRun;
-}
+type ThreadRunKind = "peer" | "background" | "ordinary";
 
-export async function isBackgroundRun(
-  prisma: MessageDb,
-  runId: string | undefined,
-  cache: Map<string, Promise<boolean>>,
-): Promise<boolean> {
-  if (!runId) return false;
-  let backgroundRun = cache.get(runId);
-  if (!backgroundRun) {
-    backgroundRun = prisma.run
-      .findUnique({ where: { id: runId }, select: { trigger: true } })
-      .then((run) => isBackgroundRunTrigger(run?.trigger));
-    cache.set(runId, backgroundRun);
-  }
-  return backgroundRun;
+export function createThreadRunClassifier(prisma: MessageDb) {
+  const cache = new Map<string, Promise<ThreadRunKind>>();
+  return async (runId: string | undefined): Promise<ThreadRunKind> => {
+    if (!runId) return "ordinary";
+    let kind = cache.get(runId);
+    if (!kind) {
+      kind = prisma.run
+        .findUnique({ where: { id: runId }, select: { trigger: true } })
+        .then((run) => {
+          if (run?.trigger === "bot_message") return "peer";
+          return isBackgroundRunTrigger(run?.trigger) ? "background" : "ordinary";
+        });
+      cache.set(runId, kind);
+    }
+    return kind;
+  };
 }
 
 /** Peer-run SSE events that must still reach an open thread (terminals, waits, receipts, asks, text, charts, attachments). */

@@ -128,11 +128,28 @@ export function organizationMembersQuery(userId: string | null, organizationId: 
 }
 
 /**
- * Reads again the organization list and members the server says may have changed; only screens
- * showing them refetch.
+ * Refreshes organization lists, billing settings and computer sizes on screens showing them.
  */
 export function organizationsChanged(client = queryClient): Promise<void> {
   return client.invalidateQueries({
-    predicate: ({ queryKey }) => queryKey[1] === ORGANIZATIONS_KEY,
+    predicate: ({ queryKey }) =>
+      queryKey[1] === ORGANIZATIONS_KEY ||
+      (Array.isArray(queryKey[0]) &&
+        (queryKey[0].slice(-2).join(".") === "billing.status" ||
+          [
+            "organizations.vault.settings",
+            "models.organizationConnections.available",
+            "cloudComputers.size.get",
+          ].includes(queryKey[0].slice(-3).join(".")))),
+  });
+}
+
+/** On a roster signal, someone in several organizations re-reads which ones have unread chats. */
+export function organizationUnreadMayHaveChanged(client = queryClient): Promise<void> {
+  return client.invalidateQueries({
+    predicate: ({ queryKey, state }) =>
+      queryKey.length === 2 &&
+      queryKey[1] === ORGANIZATIONS_KEY &&
+      ((state.data as OrganizationList | undefined)?.organizations.length ?? 0) > 1,
   });
 }

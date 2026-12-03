@@ -5,6 +5,13 @@ for you.
 
 English | [简体中文](./zh-CN/self-host-upgrading.md)
 
+## Knowing you are behind
+
+When the server was built from an official commit (`GIT_SHA` is set, as in published images), the
+`/admin` page shows how many days that build is behind the newest stable release. The API looks
+this up from the public GitHub API at most once every six hours, only when an admin opens the page.
+Without network access the lookup fails quietly and no notice appears.
+
 ## Upgrade
 
 A Compose deployment on a published release tag upgrades by moving that tag:
@@ -131,6 +138,21 @@ The migration renames columns used by the API and worker and is therefore a coor
 not an online rolling migration. Stop the old API and worker, apply the migration, and start the new
 versions together. Its lock waits are bounded so contention fails the migration instead of leaving
 application traffic queued indefinitely.
+
+## Integrations connected before 30 October 2026
+
+Integrations connected through Pipedream before 30 October 2026 saved only the app's name, not
+which account was signed in. Releases since then use a connection only when it names its account,
+so these apps give bots no tools; the first time a bot tries one, it asks the user to reconnect.
+To find them ahead of time, run:
+
+```sql
+SELECT "id", "spaceId", "provider" FROM "connections"
+WHERE "connectorId" = 'pipedream' AND "status" = 'connected' AND "providerRef" = "provider";
+```
+
+Reconnect each listed app from its Space's Integrations page. Nothing is backfilled automatically,
+because a Space can have more than one account for the same app.
 
 ## Published images and tags
 

@@ -75,6 +75,7 @@ function messagingDeps(
   const defaultChannel = { id: "ch-1", provider: "sendblue", name: "Family", members: [] };
   const connectionState = connection ? { ...connection } : null;
   const prisma = {
+    space: { findUnique: vi.fn(async () => null) },
     spaceMember: { count: vi.fn(async () => 1) },
     messagingIdentity: {
       findFirst: vi.fn(async () => resolvedIdentity),
@@ -640,6 +641,7 @@ describe("messaging.connections", () => {
       json: [
         {
           id: "ac-1",
+          botId: "bot-1",
           peerBotName: "Helper",
           peerOwnerLabel: "Bob",
           status: "pending",
@@ -656,7 +658,12 @@ describe("messaging.connections", () => {
     const response = await call(handler, actor, "messaging/connections/list");
     await expect(response.json()).resolves.toEqual({
       json: [
-        expect.objectContaining({ peerBotName: "agent", peerOwnerLabel: "owner", incoming: false }),
+        expect.objectContaining({
+          botId: "bot-1",
+          peerBotName: "agent",
+          peerOwnerLabel: "owner",
+          incoming: false,
+        }),
       ],
     });
   });

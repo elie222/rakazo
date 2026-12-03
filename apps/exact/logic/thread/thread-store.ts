@@ -1,0 +1,69 @@
+import type { ThreadSnapshot } from "@rakazo/contracts";
+import type { LiveThreadSnapshot } from "@rakazo/core/live-thread";
+
+/** One open chat: its snapshot as live events have patched it, and the state of its stream. */
+export type OpenThread = {
+  snapshot: (ThreadSnapshot & LiveThreadSnapshot) | null;
+  /** Counts applied changes, so the view re-reads when it moves. */
+  seq: number;
+  connected: boolean;
+  /** The stream has opened at least once. */
+  opened: boolean;
+  /** The status that ended the stream, 0 for a dropped connection. */
+  endStatus: number;
+  /** A lifecycle event or a gap means the server's snapshot now says more than the events did. */
+  stale: boolean;
+  /** Counts clears, so a read that started before one is dropped. */
+  cleared: number;
+  terminalRuns: Set<string>;
+};
+
+const threads = new Map<string, OpenThread>();
+
+export function threadTarget(kind: string, id: string): { botId: string } | { groupId: string } {
+  return kind === "group" ? { groupId: id } : { botId: id };
+}
+
+export function openThread(kind: string, id: string): OpenThread {
+  const key = `${kind}:${id}`;
+  let thread = threads.get(key);
+  if (!thread) {
+    thread = {
+      snapshot: null,
+      seq: 0,
+      connected: false,
+      opened: false,
+      endStatus: 0,
+      stale: false,
+      cleared: 0,
+      terminalRuns: new Set(),
+    };
+    threads.set(key, thread);
+  }
+  return thread;
+}
+
+/** Who is signed in, which decides whose questions and retries these are. "" until it is read. */
+let viewerId = "";
+
+export function viewer(): string {
+  return viewerId;
+}
+
+export function rememberViewer(id: string): void {
+  viewerId = id;
+}
+
+/** Drops what a chat holds here, so its transcript is read again from the server. */
+export function forgetThread(kind: string, id: string): void {
+  const thread = threads.get(`${kind}:${id}`);
+  if (!thread) return;
+  thread.snapshot = null;
+  thread.cleared += 1;
+  thread.seq += 1;
+}
+
+export function forgetThreads(): void {
+  threads.clear();
+  viewerId = "";
+}

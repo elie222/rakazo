@@ -25,6 +25,7 @@ import {
   WEBHOOK_SECRET_KIND,
 } from "./webhook.js";
 import { loadWebhookTarget } from "./webhook-inbound.js";
+import { hasValidWebhookSignature } from "./webhook-signature.js";
 
 const SECRET = "webhook-test-secret-value-32chars!!";
 const WEBHOOK_ROUTINE = { id: "routine-1", name: "Triage", prompt: "Triage this event." };
@@ -48,6 +49,8 @@ function createDeps(
     load?: (ciphertext: string) => string | Promise<string>;
     /** The bot owner's account is deactivated. */
     deactivated?: boolean;
+    /** The bot's Space is paused. */
+    paused?: boolean;
     routines?: Array<{
       id: string;
       name: string;
@@ -100,6 +103,9 @@ function createDeps(
       },
       bot: {
         findUnique: vi.fn(async () => bot),
+      },
+      space: {
+        findUnique: vi.fn(async () => ({ pausedAt: overrides.paused ? new Date() : null })),
       },
       secret: {
         findUnique: vi.fn(async () => secret),
@@ -208,16 +214,93 @@ describe("GitHub webhook signatures", () => {
   it("accepts an HMAC over the exact raw request body", () => {
     const raw = '{"ref":"refs/heads/main"}';
     const signature = `sha256=${createHmac("sha256", SECRET).update(raw).digest("hex")}`;
+    expect(hasValidGithubSignature(signature, SECRET, Buffer.from(raw))).toBe(true);
+    expect(hasValidGithubSignature(signature, SECRET, Buffer.from(`${raw}\n`))).toBe(false);
+  });
+
+  it("verifies the bytes even when they are not valid UTF-8", () => {
+    // GitHub signs the octets it sent; decoding first would replace this byte with U+FFFD.
+    const raw = Uint8Array.from([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xff, 0x22, 0x7d]);
+    const signature = `sha256=${createHmac("sha256", SECRET).update(raw).digest("hex")}`;
     expect(hasValidGithubSignature(signature, SECRET, raw)).toBe(true);
-    expect(hasValidGithubSignature(signature, SECRET, `${raw}\n`)).toBe(false);
+    expect(
+      hasValidGithubSignature(signature, SECRET, Buffer.from(new TextDecoder().decode(raw))),
+    ).toBe(false);
   });
 
   it.each([undefined, "sha1=abc", "sha256=not-hex", `sha256=${"a".repeat(63)}`])(
     "rejects malformed signatures without throwing: %s",
     (signature) => {
-      expect(hasValidGithubSignature(signature, SECRET, "{}")).toBe(false);
+      expect(hasValidGithubSignature(signature, SECRET, Buffer.from("{}"))).toBe(false);
     },
   );
+});
+
+function signDelivery(id: string, timestamp: string, body: string, secret = SECRET) {
+  return `v1,${createHmac("sha256", secret).update(`${id}.${timestamp}.${body}`).digest("base64")}`;
+}
+
+describe("signed webhook deliveries", () => {
+  const body = JSON.stringify({ id: "order-42", status: "paid" });
+  const raw = new TextEncoder().encode(body);
+  const now = 1_800_000_000_000;
+  const timestamp = String(now / 1000);
+
+  it("rejects a signature made with another key", () => {
+    const signature = signDelivery("msg_1", timestamp, body, "another-key");
+    expect(hasValidWebhookSignature({ id: "msg_1", timestamp, signature }, SECRET, raw, now)).toBe(
+      false,
+    );
+  });
+
+  it("rejects a signature for a different delivery id", () => {
+    const signature = signDelivery("msg_1", timestamp, body);
+    expect(hasValidWebhookSignature({ id: "msg_2", timestamp, signature }, SECRET, raw, now)).toBe(
+      false,
+    );
+  });
+
+  it("rejects a correctly signed delivery outside the five minute window", () => {
+    for (const seconds of [now / 1000 - 301, now / 1000 + 301]) {
+      const stale = String(seconds);
+      const signature = signDelivery("msg_1", stale, body);
+      expect(
+        hasValidWebhookSignature({ id: "msg_1", timestamp: stale, signature }, SECRET, raw, now),
+      ).toBe(false);
+    }
+  });
+
+  it("accepts a match among several listed signatures", () => {
+    const signature = `${signDelivery("msg_1", timestamp, body, "previous-key")} ${signDelivery("msg_1", timestamp, body)}`;
+    expect(hasValidWebhookSignature({ id: "msg_1", timestamp, signature }, SECRET, raw, now)).toBe(
+      true,
+    );
+  });
+
+  it("starts the routine without the key in the request and deduplicates on the signed id", async () => {
+    const deps = createDeps({ routines: [WEBHOOK_ROUTINE] });
+    const app = mount(deps);
+    const sentAt = String(Math.floor(Date.now() / 1000));
+    for (const prefix of ["webhook", "svix"]) {
+      const res = await app.request("/api/v1/bots/bot-1/webhook", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "idempotency-key": `changed-by-a-replay-${prefix}`,
+          [`${prefix}-id`]: "msg_signed-1",
+          [`${prefix}-timestamp`]: sentAt,
+          [`${prefix}-signature`]: signDelivery("msg_signed-1", sentAt, body),
+        },
+        body,
+      });
+      expect(res.status).toBe(200);
+    }
+    const digest = createHash("sha256").update("msg_signed-1").digest("base64url");
+    expect(deps.sendUserMessage.mock.calls.map((call) => call[0].clientNonce)).toEqual([
+      `webhook:bot-1:${digest}`,
+      `webhook:bot-1:${digest}`,
+    ]);
+  });
 });
 
 describe("inbound webhook HTTP route", () => {
@@ -876,6 +959,43 @@ describe("deliveries to a Space that is being deleted", () => {
 
       expect(res.status).toBe(409);
       expect(sink.events.filter((event) => event.level === "error")).toEqual([]);
+    },
+  );
+});
+
+describe("deliveries to a paused Space", () => {
+  const githubEmulator = new GithubWebhookEmulator();
+
+  it.each(["webhook", "github"] as const)(
+    "accepts an authenticated %s delivery and starts nothing",
+    async (route) => {
+      const deps = createDeps({
+        paused: true,
+        routines: [{ id: "routine-1", name: "Review PRs", prompt: "Inspect the change" }],
+      });
+      const app = mount(deps);
+
+      const res =
+        route === "webhook"
+          ? await app.request("/api/v1/bots/bot-1/webhook", {
+              method: "POST",
+              headers: { authorization: `Bearer ${SECRET}`, "content-type": "application/json" },
+              body: JSON.stringify({ event: "ci.failed" }),
+            })
+          : await app.request(
+              githubEmulator.buildDeliveryRequest({
+                botId: "bot-1",
+                event: "push",
+                deliveryId: "delivery-paused",
+                secret: SECRET,
+                payload: { ref: "refs/heads/main" },
+              }),
+            );
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: true, ignored: true });
+      expect(deps.findRoutines).not.toHaveBeenCalled();
+      expect(deps.sendUserMessage).not.toHaveBeenCalled();
     },
   );
 });

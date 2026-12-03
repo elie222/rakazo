@@ -1,16 +1,39 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
-import { expect, it } from "vitest";
+import type * as DbModule from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db";
+import { loadRunTurnState, retireIntroTurnCheckpoint } from "@rakazo/db";
+import { expect, it, vi } from "vitest";
 import { namedAgentTools } from "../../runtime/pi/tools/pi-runtime-tools.js";
 import { PausedTurnToolsUnavailableError } from "../lifecycle/run-lifecycle.js";
 import type { RunContext } from "./run-context.js";
-import { nextMutatingEffectOccurrence, restoreTurnCheckpointEffects } from "./run-context.js";
+import {
+  nextMutatingEffectOccurrence,
+  restoreTurnCheckpointEffects,
+  saveTurnCheckpoint,
+  seedIntroEffectOccurrences,
+} from "./run-context.js";
+
+const saved = vi.hoisted(() => ({ blob: "" }));
+vi.mock("@rakazo/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof DbModule>()),
+  saveRunTurnCheckpoint: async (...args: unknown[]) => {
+    saved.blob = String(args[4]);
+  },
+}));
 
 function fixture(tools: ConnectorTool[] = []) {
   return {
     runId: "run-1",
     tools: { offered: tools },
-    state: { effects: { occurrences: [], counts: new Map(), restoredPending: undefined } },
+    state: {
+      effects: {
+        occurrences: [],
+        counts: new Map(),
+        consumedIds: new Set(),
+        restoredPending: undefined,
+      },
+    },
   } as unknown as RunContext;
 }
 const tool = (name: string): ConnectorTool => ({
@@ -92,6 +115,47 @@ it("keeps canonical wire names and saved effect occurrences unchanged", () => {
   expect(nextMutatingEffectOccurrence(ctx, "destination.write", {}, "later")).toBe(4);
   expect(ctx.state.effects.occurrences[0]).toEqual(saved.effectOccurrences[0]);
 });
+it("retires the intro transcript and gives an identical user tool call a fresh effect key", async () => {
+  const intro = fixture();
+  const run = { id: intro.runId, spaceId: "space-1" };
+  const name = "destination.write";
+  const args = { body: "Saved note" };
+  const introOccurrence = nextMutatingEffectOccurrence(intro, name, args, "write");
+  const introKey = toolEffectIdempotencyKey(run.id, name, args, introOccurrence);
+  const receipt = { id: "intro-write", kind: name, idempotencyKey: introKey };
+  const ask = JSON.parse(checkpoint("ask_user"));
+  ask.messages.unshift(
+    { role: "assistant", content: [{ type: "toolCall", id: "write", name, arguments: args }] },
+    {
+      role: "toolResult",
+      toolCallId: "write",
+      toolName: name,
+      content: [{ type: "text", text: "Saved" }],
+    },
+  );
+  ask.effectOccurrences = intro.state.effects.occurrences;
+  const row: { request: unknown; result: unknown } = { request: {}, result: JSON.stringify(ask) };
+  const prisma = {
+    externalEffect: {
+      findMany: vi
+        .fn()
+        .mockResolvedValueOnce([receipt])
+        .mockImplementation(async () => [row]),
+      upsert: vi.fn(async ({ update }) => Object.assign(row, update)),
+    },
+  } as unknown as PrismaClient;
+
+  await retireIntroTurnCheckpoint(prisma, run);
+  const saved = await loadRunTurnState(prisma, run);
+  expect(saved.turnCheckpoint).toBeUndefined();
+  const user = fixture();
+  seedIntroEffectOccurrences(user.state.effects, run.id, saved.introEffects);
+  const userOccurrence = nextMutatingEffectOccurrence(user, name, args, "write");
+  expect(introOccurrence).toBe(0);
+  expect(userOccurrence).toBe(1);
+  expect(toolEffectIdempotencyKey(run.id, name, args, userOccurrence)).not.toBe(introKey);
+});
+
 it("reserves the original occurrence when an edited approval replays without a checkpoint", () => {
   const ctx = fixture();
   const toolName = "destination.write";
@@ -118,4 +182,26 @@ it("reports a pinned turn whose pending tool is offline as unavailable, not inco
     ),
   ).toThrow(PausedTurnToolsUnavailableError);
   expect(restoreTurnCheckpointEffects(fixture(), checkpoint("desktop_run"), model)).toBeUndefined();
+});
+
+it("keeps the sites each page tool call read across a pause", async () => {
+  const paused = Object.assign(fixture([tool("browser_act")]), { deps: {}, run: {} });
+  paused.state.resultOrigins = new Map([["call-1", new Set(["https://site.example.test"])]]);
+  await saveTurnCheckpoint(paused, checkpoint("browser_act"));
+  const resumed = fixture([tool("browser_act")]);
+  expect(restoreTurnCheckpointEffects(resumed, saved.blob, model)).toBe(saved.blob);
+  expect(resumed.state.resultOrigins).toEqual(paused.state.resultOrigins);
+  expect(resumed.state.markedOutsideContent).toBe(false);
+});
+
+it("keeps across a pause that a tool marked outside content, and counts it on an older save", async () => {
+  const paused = Object.assign(fixture([tool("browser_act")]), { deps: {}, run: {} });
+  paused.state.markedOutsideContent = true;
+  await saveTurnCheckpoint(paused, checkpoint("browser_act"));
+  const resumed = fixture([tool("browser_act")]);
+  restoreTurnCheckpointEffects(resumed, saved.blob, model);
+  expect(resumed.state.markedOutsideContent).toBe(true);
+  const older = fixture([tool("browser_act")]);
+  restoreTurnCheckpointEffects(older, checkpoint("browser_act"), model);
+  expect(older.state.markedOutsideContent).toBe(true);
 });

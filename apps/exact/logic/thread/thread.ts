@@ -1,0 +1,406 @@
+import type { MessageReaction } from "@rakazo/contracts";
+import type { ThreadSnapshotEvent } from "@rakazo/core/live-thread";
+import {
+  applyThreadSendReceipt,
+  mergeThreadSnapshot,
+  needsThreadSnapshotAfterEvent,
+  prependThreadHistoryPage,
+  reduceThreadSnapshot,
+  rememberTerminalRun,
+} from "@rakazo/core/live-thread";
+import { isSecretAskBlock, MESSAGE_REACTIONS } from "@rakazo/core/thread-cards";
+import type { Overlay, Result, Sources, Store } from "../../app.contract.d.ts";
+import type { LiveEnd } from "../api/client.ts";
+import { ApiError, Refusal, reply, rethrowBake, rpc, rpcStream } from "../api/client.ts";
+import { readProfile } from "../auth/session.ts";
+import { DECLINE, DISMISS, secretAnswer, secretRefusal, toolQuestionAnswer } from "./ask-forms.ts";
+import { keepFile, keepPictures, upload } from "./attachments.ts";
+import { sentDraft } from "./drafts.ts";
+import { messageMentions } from "./mentions.ts";
+import {
+  blankRow,
+  messageRowId,
+  missingPictures,
+  replyTargetLabel,
+  rowBlock,
+  threadView,
+} from "./thread-rows.ts";
+import type { OpenThread } from "./thread-store.ts";
+import { openThread, rememberViewer, threadTarget, viewer } from "./thread-store.ts";
+
+type Thread = Result<"thread">;
+
+let composers = 0;
+
+/** `Live.status` once the snapshot is read and the stream can open. */
+const READY_TO_OPEN = -1;
+
+const MAX_JUMP_PAGES = 20;
+
+/** Without it the transcript still reads; only a retry, which needs to be yours, is not offered. */
+async function readViewer(store: Store): Promise<void> {
+  if (viewer()) return;
+  try {
+    rememberViewer((await readProfile(store)).userId);
+  } catch (error) {
+    rethrowBake(error);
+  }
+}
+
+async function readSnapshot(
+  store: Store,
+  kind: string,
+  id: string,
+  thread: OpenThread,
+): Promise<void> {
+  const cleared = thread.cleared;
+  const [next] = await Promise.all([
+    rpc(store, "threads/get", threadTarget(kind, id)),
+    readViewer(store),
+  ]);
+  if (thread.cleared !== cleared) return;
+  // Pages the reader already loaded stay; a snapshot older than what the events built is dropped.
+  thread.snapshot = mergeThreadSnapshot(thread.snapshot, next, true);
+  thread.stale = false;
+  thread.seq += 1;
+}
+
+const snapshotReads = new Map<OpenThread, { cleared: number; read: Promise<void> }>();
+
+/**
+ * Share the snapshot read between the transcript, stream, and picture loader. A read that started
+ * before the chat was cleared is not shared: a new one asks for what the chat holds now.
+ */
+async function fresh(store: Store, kind: string, id: string, thread: OpenThread): Promise<void> {
+  if (thread.snapshot && !thread.stale) return;
+  let pending = snapshotReads.get(thread);
+  if (!pending || pending.cleared !== thread.cleared) {
+    const started = {
+      cleared: thread.cleared,
+      read: readSnapshot(store, kind, id, thread).finally(() => {
+        if (snapshotReads.get(thread) === started) snapshotReads.delete(thread);
+      }),
+    };
+    pending = started;
+    snapshotReads.set(thread, started);
+  }
+  await pending.read;
+}
+
+const live = (thread: OpenThread) => ({
+  seq: thread.seq,
+  connected: thread.connected,
+  status: thread.endStatus,
+});
+
+export const threadSources: Pick<
+  Sources,
+  | "thread"
+  | "threadLive"
+  | "composerIdentity"
+  | "sendMessage"
+  | "replyTarget"
+  | "reactToMessage"
+  | "loadOlder"
+  | "findMessage"
+  | "markRead"
+  | "stopRun"
+  | "answerAsk"
+  | "retryRun"
+  | "missingPictures"
+  | "keptPictures"
+  | "keptFile"
+> = {
+  // After the first snapshot, only a lifecycle event or a gap needs another read. Other events
+  // patch the cached snapshot in place.
+  thread: async ([kind, id, utcOffset, botName], store) => {
+    const thread = openThread(kind, id);
+    await fresh(store, kind, id, thread);
+    return threadView(thread, utcOffset, viewer(), botName);
+  },
+
+  replyTarget: ([kind, id, messageId, botName]) => ({
+    label: messageId ? replyTargetLabel(openThread(kind, id), messageId, botName, viewer()) : "",
+  }),
+
+  // The first ask reads the snapshot, which gives the stream its cursor; the view then asks
+  // again to open the stream, which replays what followed and stays open.
+  threadLive: async ([kind, id, _attempt], store) => {
+    const thread = openThread(kind, id);
+    if (!thread.snapshot) {
+      await fresh(store, kind, id, thread);
+      thread.endStatus = READY_TO_OPEN;
+      return live(thread);
+    }
+    // A reconnect may have missed events the server no longer replays, so the snapshot is read again.
+    if (thread.opened) {
+      thread.stale = true;
+      try {
+        await fresh(store, kind, id, thread);
+      } catch (error) {
+        rethrowBake(error);
+        thread.endStatus = error instanceof ApiError ? error.status : 0;
+        return live(thread);
+      }
+    }
+    thread.opened = true;
+    thread.connected = true;
+    thread.endStatus = 0;
+    return rpcStream(
+      store,
+      "threads/subscribe",
+      // One event before the cursor is replayed and ignored, so the stream answers as it opens
+      // rather than at the next event.
+      { ...threadTarget(kind, id), cursor: Math.max(-1, thread.snapshot.cursor - 1) },
+      {
+        onEvent: (event) => {
+          const threadEvent = event as ThreadSnapshotEvent;
+          rememberTerminalRun(thread.terminalRuns, threadEvent);
+          thread.snapshot = reduceThreadSnapshot(thread.snapshot, threadEvent);
+          if (needsThreadSnapshotAfterEvent(threadEvent)) thread.stale = true;
+          thread.seq += 1;
+        },
+        onEnd: (end: LiveEnd) => {
+          thread.connected = false;
+          thread.endStatus = end.status;
+          thread.seq += 1;
+        },
+        value: () => live(thread),
+      },
+    );
+  },
+
+  missingPictures: async ([kind, id], store) => {
+    const thread = openThread(kind, id);
+    await fresh(store, kind, id, thread);
+    return missingPictures(thread);
+  },
+
+  keptPictures: ([kind, id, artifactIds], store, storage) =>
+    keepPictures(store, storage, kind, id, artifactIds),
+
+  keptFile: async ([kind, id, artifactId, name], store, storage) => {
+    let path = "";
+    const answer = await reply(async () => {
+      path = await keepFile(store, storage, kind, id, artifactId, name);
+    });
+    return { ...answer, path };
+  },
+
+  composerIdentity: () => {
+    composers += 1;
+    return { id: `${Date.now().toString(36)}-${composers}-${Math.random().toString(36).slice(2)}` };
+  },
+
+  // The files are saved first, each as an artifact of the chat, and the message names them.
+  sendMessage: (
+    [kind, id, text, paths, names, types, clientNonce, replyTo, picked],
+    store,
+    storage,
+  ) =>
+    reply(async () => {
+      const thread = openThread(kind, id);
+      // Named first: a send that fails here leaves no uploaded file behind.
+      const mentions = await messageMentions(store, kind, id, text, picked);
+      const artifactIds: string[] = [];
+      for (const [at, path] of paths.entries()) {
+        const file = { path, name: names[at] ?? "File", type: types[at] ?? "" };
+        artifactIds.push(await upload(store, storage, kind, id, file, `${clientNonce}-${at}`));
+      }
+      const receipt = await rpc(store, "threads/send", {
+        ...threadTarget(kind, id),
+        text,
+        ...(mentions.length > 0 ? { mentions } : {}),
+        ...(artifactIds.length > 0 ? { artifactIds } : {}),
+        ...(replyTo ? { replyToMessageId: replyTo } : {}),
+        clientNonce,
+      });
+      thread.snapshot = applyThreadSendReceipt(
+        thread.snapshot,
+        { botId: id, runId: receipt.runId, taskId: receipt.taskId },
+        thread.terminalRuns,
+      );
+      // With the stream down the message would not arrive on its own.
+      if (!thread.connected) thread.stale = true;
+      thread.seq += 1;
+      await sentDraft(storage, kind, id, text);
+    }),
+
+  loadOlder: ([kind, id], store) =>
+    reply(async () => {
+      const thread = openThread(kind, id);
+      const before = thread.snapshot?.olderCursor;
+      if (before == null) return;
+      const page = await rpc(store, "threads/messages", { ...threadTarget(kind, id), before });
+      thread.snapshot = prependThreadHistoryPage(thread.snapshot, page);
+      thread.seq += 1;
+    }),
+
+  // A message further back than the pages read is reached by reading earlier pages, as far as a
+  // search can sensibly reach.
+  findMessage: async ([kind, id, messageId], store) => {
+    let rowId = "";
+    const answer = await reply(async () => {
+      const thread = openThread(kind, id);
+      await fresh(store, kind, id, thread);
+      const cleared = thread.cleared;
+      for (let pages = 0; ; pages += 1) {
+        rowId = messageRowId(thread, messageId, viewer());
+        const before = thread.snapshot?.olderCursor;
+        if (rowId || before == null || pages >= MAX_JUMP_PAGES) return;
+        const page = await rpc(store, "threads/messages", { ...threadTarget(kind, id), before });
+        // A chat cleared meanwhile no longer holds the message.
+        if (thread.cleared !== cleared) return;
+        thread.snapshot = prependThreadHistoryPage(thread.snapshot, page);
+        thread.seq += 1;
+      }
+    });
+    return { ...answer, rowId };
+  },
+
+  // An emoji is a reply to the message, which every client shows as a count under it.
+  reactToMessage: ([kind, id, messageId, reaction], store) =>
+    reply(async () => {
+      const thread = openThread(kind, id);
+      if (!(MESSAGE_REACTIONS as readonly string[]).includes(reaction))
+        throw new Refusal("That reaction is not available.");
+      await rpc(store, "threads/react", {
+        ...threadTarget(kind, id),
+        messageId,
+        reaction: reaction as MessageReaction,
+        clientNonce: `${messageId}:${reaction}:${Date.now().toString(36)}`,
+      });
+      // The reaction arrives as an event; without the stream it has to be read.
+      thread.stale = true;
+      thread.seq += 1;
+    }),
+
+  markRead: ([kind, id], store) =>
+    reply(async () => {
+      await rpc(store, "threads/markRead", threadTarget(kind, id));
+    }),
+
+  stopRun: ([kind, id], store) =>
+    reply(async () => {
+      await rpc(store, "threads/stop", threadTarget(kind, id));
+    }),
+
+  // The row names its message and block; what kind of question it is decides where the answer goes.
+  answerAsk: ([kind, id, rowId, optionId, values], store) =>
+    reply(async () => {
+      const thread = openThread(kind, id);
+      const { messageId, index } = rowBlock(rowId);
+      const message = thread.snapshot?.messages.find((entry) => entry.id === messageId);
+      const block = message?.blocks[index];
+      if (!message || !block) throw new Refusal("This question is no longer here.");
+      if (block.kind === "choice") {
+        await rpc(store, "onboarding/choose", { botId: id, optionId });
+      } else if (block.kind === "tool_question") {
+        await rpc(store, "threads/answerToolQuestion", {
+          ...threadTarget(kind, id),
+          messageId,
+          ...toolQuestionAnswer(block, optionId, values),
+        });
+      } else if (block.kind === "ask" && isSecretAskBlock(block)) {
+        try {
+          await rpc(store, "threads/answer", {
+            ...threadTarget(kind, id),
+            runId: message.runId ?? "",
+            messageId,
+            ...secretAnswer(block, optionId, values),
+          });
+        } catch (error) {
+          rethrowBake(error);
+          throw secretRefusal(error);
+        }
+      } else {
+        await rpc(store, "threads/answer", {
+          ...threadTarget(kind, id),
+          runId: message.runId ?? "",
+          messageId,
+          answer: optionId,
+        });
+      }
+      // The answered card arrives as an event; without the stream it has to be read.
+      thread.stale = true;
+      thread.seq += 1;
+    }),
+
+  retryRun: ([kind, id, runId], store) =>
+    reply(async () => {
+      const thread = openThread(kind, id);
+      await rpc(store, "threads/retry", { ...threadTarget(kind, id), runId });
+      thread.stale = true;
+      thread.seq += 1;
+    }),
+};
+
+/**
+ * What the person just did shows from the tap until the server's copy arrives: a sent message in
+ * its chat, and the option picked on a question.
+ */
+export const threadOverlay: Overlay = (source, args, answer, writes) => {
+  if (source !== "thread") return undefined;
+  const [kind, id] = args as unknown as [string, string, number, number];
+  const shown = answer as Thread;
+  const here = (write: (typeof writes)[number], name: string) => {
+    const [writeKind, writeId] = write.args as unknown as [string, string];
+    return write.source === name && !write.reply && writeKind === kind && writeId === id;
+  };
+  const picked = new Map(
+    writes
+      .filter((write) => here(write, "answerAsk"))
+      .map((write) => {
+        const [, , rowId, optionId] = write.args as unknown as [string, string, string, string];
+        return [rowId, optionId] as const;
+      }),
+  );
+  const sending = writes
+    .filter((write) => here(write, "sendMessage"))
+    .flatMap((write) => {
+      const [, , text, , names] = write.args as unknown as [
+        string,
+        string,
+        string,
+        string[],
+        string[],
+      ];
+      const at = shown.rows.at(-1)?.at ?? 0;
+      return [
+        ...(text ? [{ ...blankRow(`sending:${write.id}`, "mine", at), text }] : []),
+        ...names.map((name, index) => ({
+          ...blankRow(`sending:${write.id}:${index}`, "file", at),
+          text: name,
+          mine: true,
+        })),
+      ];
+    });
+  if (sending.length === 0 && picked.size === 0) return undefined;
+  const rows = [
+    ...shown.rows
+      .filter((entry) => sending.length === 0 || entry.id !== "working")
+      .map((entry) => {
+        const optionId = picked.get(entry.id);
+        if (optionId === undefined || entry.state !== "open") return entry;
+        // A form's card says what was done with it until the server's copy says so.
+        if (entry.kind === "form" || entry.fields.length > 0) {
+          const declined = optionId === DISMISS || optionId === DECLINE;
+          return {
+            ...entry,
+            state: declined ? "closed" : "approved",
+            note: optionId === DISMISS ? "Dismissed" : declined ? "Declined" : "Sent",
+            options: [],
+            fields: [],
+          };
+        }
+        return {
+          ...entry,
+          state: "chosen",
+          options: entry.options.map((option) => ({ ...option, chosen: option.id === optionId })),
+        };
+      }),
+    ...sending,
+  ];
+  const next: Thread = { ...shown, rows, lastId: rows.at(-1)?.id ?? "" };
+  return next as never;
+};

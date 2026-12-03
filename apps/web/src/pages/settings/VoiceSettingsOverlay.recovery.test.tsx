@@ -35,7 +35,7 @@ vi.mock("@lingui/react/macro", () => {
   return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
 });
 vi.mock("@rakazo/ui-web", async (importOriginal) => {
-  const { OptionSelect } = await importOriginal<typeof UiWeb>();
+  const { Disclosure, OptionSelect, Switch, useCopyText } = await importOriginal<typeof UiWeb>();
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     Spinner: (props: ComponentProps<"svg">) => <svg role="status" {...props} />,
@@ -54,6 +54,9 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
     ),
     Input: (props: ComponentProps<"input">) => <input {...props} />,
     OptionSelect,
+    Switch,
+    Disclosure,
+    useCopyText,
   };
 });
 
@@ -117,15 +120,19 @@ describe("a save that succeeded stays a success when the read after it fails", (
     });
   };
   const errorShown = (container: HTMLElement) =>
-    container.querySelector("p.text-destructive")?.textContent ?? null;
+    container.querySelector('[role="alert"]')?.textContent ?? null;
 
   beforeEach(() => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    voice.catalog
-      .mockReset()
-      .mockResolvedValue([
-        { id: "openai-compatible", name: "Self-hosted", description: "", transcribe: true },
-      ]);
+    voice.catalog.mockReset().mockResolvedValue([
+      {
+        id: "openai-compatible",
+        name: "Self-hosted",
+        description: "",
+        transcribe: true,
+        freeformVoice: true,
+      },
+    ]);
     // The first read opens the form; the one after the save fails.
     voice.credentials.mockReset().mockResolvedValueOnce([saved]).mockRejectedValue(failure);
     voice.status.mockReset().mockResolvedValue({ ready: true, provider: "openai-compatible" });
@@ -167,7 +174,7 @@ describe("a save that succeeded stays a success when the read after it fails", (
       await vi.waitFor(() => expect(voice.credentials).toHaveBeenCalledTimes(2));
       // The test catalog leaves the provider name out of "Connected {name}.".
       await vi.waitFor(() =>
-        expect(container.querySelector("p.text-success")?.textContent).toBe("Connected ."),
+        expect(container.querySelector('div[role="status"]')?.textContent).toBe("Connected ."),
       );
       expect(errorShown(container)).not.toBe("Could not connect this voice provider");
     } finally {
@@ -206,11 +213,15 @@ it("applies the voice a reconnect saved when the read after it fails", async () 
   };
   // The new address makes the server pick another voice.
   const connected = { ...saved, endpoint: "https://speech-b.example/v1", voiceId: "voice_new" };
-  voice.catalog
-    .mockReset()
-    .mockResolvedValue([
-      { id: "openai-compatible", name: "Self-hosted", description: "", transcribe: true },
-    ]);
+  voice.catalog.mockReset().mockResolvedValue([
+    {
+      id: "openai-compatible",
+      name: "Self-hosted",
+      description: "",
+      transcribe: true,
+      freeformVoice: true,
+    },
+  ]);
   voice.credentials.mockReset().mockResolvedValueOnce([saved]).mockRejectedValue({});
   voice.status.mockReset().mockResolvedValue({ ready: true, provider: "openai-compatible" });
   voice.voices.mockReset().mockResolvedValue([]);

@@ -14,6 +14,15 @@ export function imageNotKeptNote(ended: string, quote: string): string {
     : `[${ended} You looked at this image then; it is not kept.]`;
 }
 
+/**
+ * Leads the pictures of an earlier message, which go back to the model with it, so a picture
+ * already answered is not taken for one just sent.
+ */
+export function earlierImagesNote(count: number, sentAt?: Date): string {
+  const sent = sentAt ? `, sent ${sentAt.toISOString().slice(0, 16).replace("T", " ")} UTC` : "";
+  return `[${count === 1 ? "image" : "images"} from this earlier message${sent}:]`;
+}
+
 /** Leads the most recent replayed screenshot, which is sent again. */
 export const REPLAYED_SCREENSHOT_LEAD = "[the screenshot you took:]";
 

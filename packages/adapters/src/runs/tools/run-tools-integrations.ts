@@ -9,8 +9,8 @@ import {
   sanitizeConnectorError,
 } from "../../integrations/connector-safety.js";
 import { mcpAppViewArguments, mcpAppViewResult } from "../../mcp/mcp-app.js";
-import { addMcpServerFromTool } from "../../mcp/mcp-server-tool.js";
-import { serviceCallFromTool, serviceSearchFromTool } from "../../payments/paid-service-tools.js";
+import { addMcpServerFromTool, removeMcpServerFromTool } from "../../mcp/mcp-server-tool.js";
+import { serviceCallFromTool } from "../../payments/paid-service-tools.js";
 import { collectLogIds } from "../../providers/integration/composio/composio-connector.js";
 import { storeMcpAppHtml } from "../../storage/thread-artifacts.js";
 import { webFetchFromTool, webSearchFromTool } from "../../web/web-tools.js";
@@ -25,6 +25,7 @@ import {
 import { modelCreditBillingEnabled } from "../turn/run-model.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { toolAskFor } from "./run-tool-questions.js";
+import { connectorFileReader } from "./run-tools-files.js";
 
 export async function cloudAgentTool(ctx: RunContext, call: ToolCall) {
   const { deps, run, bot, context } = ctx;
@@ -49,7 +50,7 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
     const withApp = Boolean(deps.artifacts) && !isBackgroundRunTrigger(run.trigger);
     for await (const event of deps.connector.execute(
       { ...connectorCall, tool: name, args, executionId: effectKey, withApp },
-      { ...context, askPerson: toolAskFor(ctx) },
+      { ...context, askPerson: toolAskFor(ctx), readComputerFile: connectorFileReader(ctx, call) },
     )) {
       if (event.type === "app") {
         await showConnectorApp(ctx, call, event.app, result);
@@ -71,6 +72,14 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
       }
       if (event.type === "error") {
         result = { error: event.message };
+        // Without this a broken integration goes unnoticed: the model sees the error and may work
+        // around it. The message stays out because provider errors can echo the user's content.
+        getLogger().warn("connector.tool_failed", {
+          "tool.name": connectorCall.route?.toolName ?? name,
+          "connector.id": connectorCall.route?.connectorId,
+          "run.id": run.id,
+          "space.id": run.spaceId,
+        });
         for (const logId of event.logIds ?? []) {
           await deps.events.append({
             spaceId: run.spaceId,
@@ -172,20 +181,8 @@ export const integrationTools: ToolHandlers = {
   async web_fetch(ctx, call) {
     const { context } = ctx;
     const { args } = call;
-    return call.finish(await webFetchFromTool(ctx.providers.web, context, args));
-  },
-  async service_search(ctx, call) {
-    const provider = ctx.providers.paidServices;
-    if (!provider || !paidServicesOffered(ctx)) {
-      return call.finish({ error: "Paid services are unavailable." });
-    }
     return call.finish(
-      await serviceSearchFromTool(
-        provider,
-        ctx.context,
-        call.args,
-        await modelCreditBillingEnabled(ctx.deps),
-      ),
+      await webFetchFromTool(ctx.providers.web, context, args, ctx.computer.modelSeesImages),
     );
   },
   async service_call(ctx, call) {
@@ -196,6 +193,9 @@ export const integrationTools: ToolHandlers = {
     const { deps, run, bot } = ctx;
     const { args, executionId } = call;
     return call.finish(await addMcpServerFromTool(deps, run, bot.id, args, executionId));
+  },
+  async remove_mcp_server(ctx, call) {
+    return call.finish(await removeMcpServerFromTool(ctx.deps, ctx.run, call.args));
   },
   async connect_app(ctx, call) {
     const { deps, run, runId, context } = ctx;

@@ -1,5 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { AccountSecurity, BotAvatarSet, SignInProvider } from "@rakazo/contracts";
+import type {
+  AccountChatPreferencesPatch,
+  AccountSecurity,
+  BotAvatarSet,
+  SignInProvider,
+} from "@rakazo/contracts";
 import {
   APP_LOCALE_LABELS,
   accountDisplay,
@@ -16,16 +21,16 @@ import {
   Input,
   Label,
   OptionSelect,
-  SectionHeading,
   Switch,
   ToggleGroup,
   ToggleGroupItem,
+  toast,
 } from "@rakazo/ui-web";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";
 import { AccountAccess, LinkSsoRow } from "../../components/account/AccountAccess";
 import { PasskeySettings } from "../../components/account/PasskeySettings";
-import { SuccessPop } from "../../components/ai/primitives";
-import { ComputerDeviceSettings } from "../../components/computers/ComputerDeviceSettings";
 import { ComputerProviderSettings } from "../../components/computers/ComputerProviderSettings";
 import {
   ComputersUnavailableHint,
@@ -33,6 +38,8 @@ import {
 } from "../../components/computers/ComputersUnavailableHint";
 import { DesktopUpdateSection } from "../../components/DesktopUpdates";
 import { AccountDataSettings } from "../../components/settings/AccountDataSettings";
+import { ApiKeysSettings } from "../../components/settings/ApiKeysSettings";
+import { McpClientsSettings } from "../../components/settings/McpClientsSettings";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
 import { TrustedLinkSitesSettings } from "../../components/settings/TrustedLinkSitesSettings";
 import { authClient } from "../../lib/auth/auth";
@@ -45,16 +52,21 @@ import { keepTimezone } from "../../lib/locale/kept-timezone";
 import { timezoneOptions } from "../../lib/locale/local-timezone";
 import type { UiLocale } from "../../lib/locale/ui-locale";
 import { UI_LOCALES } from "../../lib/locale/ui-locale";
-import { composerModelPickerPreference } from "../../lib/models/composer-model-picker-preference";
+import { desktopBridge } from "../../lib/platform/desktop";
 import type { BotsSidebarDensity } from "../../lib/preferences/bots-sidebar-density-pref";
 import { botsSidebarDensityPreference } from "../../lib/preferences/bots-sidebar-density-pref";
+import {
+  chatPreferencesQuery,
+  deviceChatPreferences,
+  useChatPreferences,
+} from "../../lib/preferences/chat-preferences";
 import { remoteImagesPreference } from "../../lib/preferences/remote-images-preference";
-import { responseStreamingPreference } from "../../lib/preferences/response-streaming";
 import type { AppearancePreference } from "../../lib/preferences/ui-appearance";
 import { getUiAppearancePreference, setUiAppearance } from "../../lib/preferences/ui-appearance";
 import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { authErrorText } from "../../lib/query/user-error";
+import { AppIconPicker } from "./AppIconPicker";
 
 export type SettingsGeneralProps = {
   email?: string | null;
@@ -130,13 +142,12 @@ export function GeneralSettingsPanels({
   const sidebarDensityLabelId = useId();
   const botStyleLabelId = useId();
   const [botStyleError, setBotStyleError] = useState<string | null>(null);
-  const streamReplies = responseStreamingPreference.use();
   const streamRepliesId = useId();
   const showToolActivity = toolActivityPreference.use();
   const showToolActivityId = useId();
   const enterToSend = composerEnterToSendPreference.use();
   const enterToSendId = useId();
-  const composerModel = composerModelPickerPreference.use();
+  const notificationSoundsId = useId();
   const composerModelId = useId();
   const loadRemoteImages = remoteImagesPreference.use();
   const loadRemoteImagesId = useId();
@@ -166,6 +177,27 @@ export function GeneralSettingsPanels({
   const canLinkSso = Boolean(accountSecurity?.sso && !accountSecurity.ssoLinked);
   const queries = useSpaceQueries();
   const queryUserId = useQueryUserId();
+  const queryClient = useQueryClient();
+  const meRead = chatPreferencesQuery(queries, queryUserId);
+  const { data: me, isLoading: loadingAccount } = useQuery(meRead);
+  const chat = useChatPreferences(me?.chatPreferences);
+  const chatSave = useSave({
+    save: async (chatPreferences: AccountChatPreferencesPatch, client) => {
+      const saved = await client.preferences.update({ chatPreferences });
+      queryClient.setQueryData(
+        meRead.queryKey,
+        (current) => current && { ...current, chatPreferences: saved.chatPreferences },
+      );
+    },
+    stale: [meRead.queryKey],
+  });
+  const chatSaveDisabled = chatSave.pending || loadingAccount;
+
+  function changeChatPreference(key: keyof typeof deviceChatPreferences, value: boolean) {
+    if (me?.chatPreferences) chatSave.run({ [key]: value });
+    else deviceChatPreferences[key].set(value);
+  }
+
   const deviceTimezone = localTimezone();
   const timezoneSave = useSave({
     save: async (next: string, client) => {
@@ -314,18 +346,13 @@ export function GeneralSettingsPanels({
                     );
                   }}
                   spacing={1}
-                  className="grid min-w-0 grid-cols-2 rounded-lg bg-muted p-1"
+                  variant="segmented"
+                  className="grid min-w-0 grid-cols-2"
                 >
-                  <ToggleGroupItem
-                    value="organic"
-                    className="text-body-sm aria-pressed:bg-background aria-pressed:shadow-sm"
-                  >
+                  <ToggleGroupItem value="organic">
                     <Trans>Original</Trans>
                   </ToggleGroupItem>
-                  <ToggleGroupItem
-                    value="rakazo"
-                    className="text-body-sm aria-pressed:bg-background aria-pressed:shadow-sm"
-                  >
+                  <ToggleGroupItem value="rakazo">
                     <Trans>Rakazo</Trans>
                   </ToggleGroupItem>
                 </ToggleGroup>
@@ -338,6 +365,7 @@ export function GeneralSettingsPanels({
             }
           />
         ) : null}
+        <AppIconPicker />
         <SettingsRow
           label={
             <span id={sidebarDensityLabelId}>
@@ -353,20 +381,13 @@ export function GeneralSettingsPanels({
                 if (next) botsSidebarDensityPreference.set(next as BotsSidebarDensity);
               }}
               spacing={1}
-              className="grid min-w-0 grid-cols-2 rounded-lg bg-muted p-1"
+              variant="segmented"
+              className="grid min-w-0 grid-cols-2"
             >
-              <ToggleGroupItem
-                value="comfortable"
-                data-testid="bots-sidebar-density-comfortable"
-                className="text-body-sm aria-pressed:bg-background aria-pressed:shadow-sm"
-              >
+              <ToggleGroupItem value="comfortable" data-testid="bots-sidebar-density-comfortable">
                 <Trans>Comfortable</Trans>
               </ToggleGroupItem>
-              <ToggleGroupItem
-                value="compact"
-                data-testid="bots-sidebar-density-compact"
-                className="text-body-sm aria-pressed:bg-background aria-pressed:shadow-sm"
-              >
+              <ToggleGroupItem value="compact" data-testid="bots-sidebar-density-compact">
                 <Trans>Compact</Trans>
               </ToggleGroupItem>
             </ToggleGroup>
@@ -451,8 +472,9 @@ export function GeneralSettingsPanels({
             <Switch
               id={composerModelId}
               data-testid="composer-model-picker-toggle"
-              checked={composerModel}
-              onCheckedChange={(checked) => composerModelPickerPreference.set(checked)}
+              checked={chat.composerModelPicker}
+              disabled={chatSaveDisabled}
+              onCheckedChange={(checked) => changeChatPreference("composerModelPicker", checked)}
             />
           }
         />
@@ -466,8 +488,9 @@ export function GeneralSettingsPanels({
             <Switch
               id={streamRepliesId}
               data-testid="response-streaming-toggle"
-              checked={streamReplies}
-              onCheckedChange={(checked) => responseStreamingPreference.set(checked)}
+              checked={chat.streamReplies}
+              disabled={chatSaveDisabled}
+              onCheckedChange={(checked) => changeChatPreference("streamReplies", checked)}
             />
           }
         />
@@ -503,8 +526,34 @@ export function GeneralSettingsPanels({
         />
       </SettingsGroup>
 
+      {desktopBridge() && me?.chatPreferences?.notificationSounds !== undefined ? (
+        <SettingsGroup title={<Trans>Notifications</Trans>}>
+          <SettingsRow
+            label={
+              <Label
+                htmlFor={notificationSoundsId}
+                className="text-body font-normal text-foreground"
+              >
+                <Trans>Sound for alerts that need attention</Trans>
+              </Label>
+            }
+            control={
+              <Switch
+                id={notificationSoundsId}
+                checked={me.chatPreferences.notificationSounds}
+                disabled={chatSaveDisabled}
+                onCheckedChange={(notificationSounds) => chatSave.run({ notificationSounds })}
+              />
+            }
+          />
+        </SettingsGroup>
+      ) : null}
+
+      {chatSave.error ? (
+        <p role="alert" className="text-body-sm text-destructive">{t`Could not save`}</p>
+      ) : null}
+
       <TrustedLinkSitesSettings />
-      <ComputerDeviceSettings />
 
       {showPassword || canLinkSso || passkeysSupported || unlinkedProviders.length > 0 ? (
         <SettingsGroup title={<Trans>Security</Trans>}>
@@ -524,6 +573,9 @@ export function GeneralSettingsPanels({
         </SettingsGroup>
       ) : null}
 
+      <ApiKeysSettings />
+      <McpClientsSettings />
+
       <SettingsGroup title={<Trans>Data</Trans>} data-testid="account-data">
         <AccountDataSettings onImported={onAccountImported} onImportAgent={onImportAgent} />
         <AccountAccess onSecurity={setAccountSecurity} />
@@ -536,42 +588,43 @@ export function ComputerSettingsPanel({
   sandboxProvider,
   onSandboxProviderChange,
   onRecoveryDismissed,
-  canConfigureComputers = false,
   computerSettingsEnabled = false,
+  setup = true,
+  children,
 }: {
   sandboxProvider?: string | null;
   onSandboxProviderChange?: (sandboxProvider: string) => void;
   onRecoveryDismissed?: () => void;
-  canConfigureComputers?: boolean;
   computerSettingsEnabled?: boolean;
+  /** Whether the account may choose where its cloud computer runs, or must recover it. */
+  setup?: boolean;
+  /** The cloud computer's other rows, such as its size. */
+  children?: ReactNode;
 }) {
   // Once shown, the hint stays mounted so a successful check can show its confirmation.
   const unavailable = computersAreUnavailable(sandboxProvider);
   const [hintShown, setHintShown] = useState(unavailable);
   if (unavailable && !hintShown) setHintShown(true);
   return (
-    <div
-      data-testid="computers-setup-settings"
-      className="rounded-xl border border-border px-4 py-4"
-    >
-      <SectionHeading variant="heading">
-        <Trans>Computers</Trans>
-      </SectionHeading>
-      {hintShown ? (
+    <div data-testid="computers-setup-settings" className="space-y-4">
+      {setup && hintShown ? (
         <ComputersUnavailableHint
-          className="mt-3 text-body-sm leading-relaxed text-muted-foreground"
+          className="text-body-sm leading-relaxed text-muted-foreground"
           sandboxProvider={sandboxProvider}
           onRecovered={onSandboxProviderChange}
           onRecoveryDismissed={onRecoveryDismissed}
         />
       ) : null}
-      {/* The server decides what an account may change, including removing keys it saved. */}
-      {computerSettingsEnabled && (canConfigureComputers || sandboxProvider) ? (
-        <ComputerProviderSettings
-          scope={canConfigureComputers ? "deployment" : "account"}
-          onProviderChange={onSandboxProviderChange}
-        />
-      ) : null}
+      {/* Shown once any of its rows is: each loads on its own and may have nothing to show. */}
+      <div className="[&:not(:has([data-slot=settings-row]))]:hidden">
+        <SettingsGroup title={<Trans>Cloud computer</Trans>}>
+          {/* The server decides what an account may change, including removing keys it saved. */}
+          {setup && computerSettingsEnabled && sandboxProvider ? (
+            <ComputerProviderSettings scope="account" />
+          ) : null}
+          {children}
+        </SettingsGroup>
+      </div>
     </div>
   );
 }
@@ -590,7 +643,6 @@ function ChangePasswordRow({ email }: { email?: string | null }) {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
-  const [saved, setSaved] = useState(false);
   const [mismatch, setMismatch] = useState(false);
   const change = useSave({
     save: async (passwords: { currentPassword: string; newPassword: string }) => {
@@ -606,7 +658,7 @@ function ChangePasswordRow({ email }: { email?: string | null }) {
       setNewPassword("");
       setConfirmation("");
       setOpen(false);
-      setSaved(true);
+      toast.success(t`Password updated`);
     },
   });
   const pending = change.pending;
@@ -620,7 +672,6 @@ function ChangePasswordRow({ email }: { email?: string | null }) {
       return;
     }
     setMismatch(false);
-    setSaved(false);
     change.run({ currentPassword, newPassword });
   }
 
@@ -638,19 +689,15 @@ function ChangePasswordRow({ email }: { email?: string | null }) {
       label={<Trans>Password</Trans>}
       control={
         open ? null : (
-          <>
-            {saved ? <SuccessPop label={t`Password updated`} /> : null}
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                setSaved(false);
-                setOpen(true);
-              }}
-            >
-              <Trans>Change password</Trans>
-            </Button>
-          </>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setOpen(true);
+            }}
+          >
+            <Trans>Change password</Trans>
+          </Button>
         )
       }
     >
@@ -772,14 +819,14 @@ function AppearancePicker({
         if (next) onChange(next as AppearancePreference);
       }}
       spacing={1}
-      className="grid min-w-0 grid-cols-3 rounded-lg bg-muted p-1"
+      variant="segmented"
+      className="grid min-w-0 grid-cols-3"
     >
       {options.map((option) => (
         <ToggleGroupItem
           key={option.value}
           value={option.value}
           data-testid={`ui-appearance-${option.value}`}
-          className="text-body-sm aria-pressed:bg-background aria-pressed:shadow-sm"
         >
           {option.label}
         </ToggleGroupItem>

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { runJobKey } from "@rakazo/adapter-kit";
@@ -64,7 +64,7 @@ describeJourneys("required product journeys", () => {
   let jobs: Awaited<ReturnType<typeof createApp>>["jobs"];
   let sandbox: Awaited<ReturnType<typeof createApp>>["sandbox"];
   const stamp = Date.now();
-  const dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-journey-"));
+  let dataDir = "";
 
   /** Runs every action without a card, for journeys about something other than approvals. */
   async function runWithoutAsking(cookie: string) {
@@ -150,6 +150,7 @@ describeJourneys("required product journeys", () => {
   }
 
   beforeAll(async () => {
+    dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-journey-"));
     const { createApp } = await import("@rakazo/api/app");
     const handles = await createApp({
       modelConnectionFetch: createModelConnectionFixtureFetch(listPiCatalog()),
@@ -171,7 +172,11 @@ describeJourneys("required product journeys", () => {
   });
 
   afterAll(async () => {
-    await stop?.();
+    try {
+      await stop?.();
+    } finally {
+      if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
   it("computer updates preserve the workspace and reserve the shared computer until completion", async () => {
@@ -189,6 +194,11 @@ describeJourneys("required product journeys", () => {
           where: { botId: bot.id, status: { in: [...ACTIVE_RUN_STATUSES] } },
         })) === 0,
     );
+    // A bot without a computer simply has no earlier versions.
+    const { computerId } = await prisma.bot.findUniqueOrThrow({ where: { id: bot.id } });
+    await prisma.bot.update({ where: { id: bot.id }, data: { computerId: null } });
+    expect(await rpc(app, cookie, "computer/homeVersions", { botId: bot.id })).toEqual([]);
+    await prisma.bot.update({ where: { id: bot.id }, data: { computerId } });
     await rpc(app, cookie, "computer/boot", { botId: bot.id });
     const original = await prisma.bot.findUniqueOrThrow({
       where: { id: bot.id },
@@ -663,6 +673,24 @@ describeJourneys("required product journeys", () => {
     expect(
       await rpc(app, cookie, "memory/update", { documentId: doc.id, content: "legacy" }),
     ).toMatchObject({ content: "legacy", revision: doc.revision + 3 });
+  });
+
+  it("keeps saved memory from triggering scripted run commands", async () => {
+    const cookie = await signup(app, `memory-scripted-${stamp}@rakazo.test`, "Memory fixture");
+    const bot = await rpc<Bot>(app, cookie, "bots/create", {
+      name: "Keeper",
+      title: "Memory",
+      description: "",
+      instructions: "",
+    });
+    const [doc] = await rpc<Array<{ id: string }>>(app, cookie, "memory/list", {
+      botId: bot.id,
+    });
+    await rpc(app, cookie, "memory/update", {
+      documentId: doc!.id,
+      content: "The phrase for the failure drill is “fail this run”.",
+    });
+    await sendAndWait(app, cookie, bot.id, "Are you ready?");
   });
 
   it("clears a conversation without removing the bot, computer, memory, or routines", async () => {
@@ -1650,6 +1678,40 @@ describeJourneys("required product journeys", () => {
     expect(JSON.stringify(snap)).not.toContain(secret);
   });
 
+  it("keeps the zero data retention choice across a key replacement until it is turned off", async () => {
+    const cookie = await signup(app, `zdr-j-${stamp}@rakazo.test`, "Retention");
+    const connect = (extra: Record<string, unknown>) =>
+      rpc<{ id: string; zeroDataRetention?: boolean }>(app, cookie, "models/connect", {
+        provider: "openrouter",
+        modelId: "scripted",
+        ...extra,
+      });
+    const saved = async () =>
+      (
+        await rpc<Array<{ provider: string; zeroDataRetention?: boolean }>>(
+          app,
+          cookie,
+          "models/credentials",
+        )
+      ).find((credential) => credential.provider === "openrouter");
+
+    await connect({ apiKey: "test-zdr-key-one-not-real", zeroDataRetention: true });
+    expect((await saved())?.zeroDataRetention).toBe(true);
+    // A replacement key that does not mention the choice keeps it.
+    await connect({ apiKey: "test-zdr-key-two-not-real" });
+    expect((await saved())?.zeroDataRetention).toBe(true);
+    await connect({ apiKey: "test-zdr-key-three-not-real", zeroDataRetention: false });
+    expect((await saved())?.zeroDataRetention).toBeUndefined();
+
+    const refused = await raw(app, cookie, "models/connect", {
+      provider: "anthropic",
+      apiKey: "test-zdr-anthropic-not-real",
+      modelId: "claude-sonnet-4-5",
+      zeroDataRetention: true,
+    });
+    expect(refused.status).toBe(400);
+  });
+
   it("8: retrying a completed effect does not duplicate the destination write", async () => {
     const cookie = await signup(app, `crash-j-${stamp}@rakazo.test`, "Crash");
     await runWithoutAsking(cookie);
@@ -1945,7 +2007,7 @@ describeJourneys("required product journeys", () => {
     expect(bots.find((bot) => bot.id === source.id)?.fleetManagement).toBe(false);
   });
 
-  it("untrusted bot_message run cannot rewrite a child's instructions", async () => {
+  it("a bot_message run cannot rewrite a child's instructions without the owner", async () => {
     const cookie = await signup(app, `bot-management-trust-j-${stamp}@rakazo.test`, "Bot Manager");
     const parent = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Chief",
@@ -1981,25 +2043,20 @@ describeJourneys("required product journeys", () => {
         select: { id: true, status: true },
       });
       peerRunId = peerRun?.id;
-      return Boolean(peerRun && ["completed", "failed", "cancelled"].includes(peerRun.status));
+      return Boolean(
+        peerRun && ["waiting_input", "completed", "failed", "cancelled"].includes(peerRun.status),
+      );
     });
-    const attempts = await prisma.event.findMany({
-      where: { runId: peerRunId, type: "agent.tool.completed" },
-      select: { payload: true },
-    });
-    expect(attempts.map((event) => event.payload)).toEqual([
-      expect.objectContaining({
-        name: "set_child_instructions",
-        outcome: "error",
-        error: "Bot management tools need a run you started.",
+    expect(
+      await prisma.externalEffect.count({
+        where: { runId: peerRunId, status: { in: ["approved", "completed"] } },
       }),
-    ]);
+    ).toBe(0);
     const after = await prisma.bot.findUniqueOrThrow({
       where: { id: scout!.id },
       select: { instructions: true },
     });
     expect(after.instructions).toBe(before.instructions);
-    await waitForDatabase(settled);
   });
 
   it("12b: a bot can silence and resume its own finish notifications", async () => {

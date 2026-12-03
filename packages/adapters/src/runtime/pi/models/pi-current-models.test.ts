@@ -13,11 +13,22 @@ describe("current model compatibility", () => {
   });
 
   it.each([
+    ["anthropic", "claude-fable-5-2"],
     ["anthropic", "claude-sonnet-5-5"],
+    ["openrouter", "anthropic/claude-fable-5.2"],
+    ["vercel-ai-gateway", "anthropic/claude-fable-5.2"],
+    ["amazon-bedrock", "global.anthropic.claude-fable-5-2"],
+    ["amazon-bedrock", "us.anthropic.claude-fable-5-2"],
     ["opencode", "claude-haiku-5-5"],
     ["opencode", "claude-sonnet-5-5"],
     ["opencode-go", "claude-haiku-5-5"],
+    ["openai", "gpt-6.2-sol"],
+    ["openai", "gpt-6.2-astra"],
+    ["azure", "gpt-6.2-sol"],
+    ["azure", "gpt-6.2-astra"],
     ["openai-codex", "gpt-6.1-sol"],
+    ["openai-codex", "gpt-6.2-sol"],
+    ["openai-codex", "gpt-6.2-astra"],
     ["openrouter", "deepseek/deepseek-v4.1-flash-1017"],
     ["amazon-bedrock", "anthropic.claude-sonnet-5-5"],
     ["amazon-bedrock", "eu.anthropic.claude-sonnet-5-5"],
@@ -41,6 +52,8 @@ describe("current model compatibility", () => {
     ["amazon-bedrock", "us.openai.gpt-6.1-sol"],
     ["amazon-bedrock", "us.xai.grok-4.7"],
     ["amazon-bedrock", "us.zai.glm-5.3"],
+    ["zai", "glm-5.4"],
+    ["zai-coding-cn", "glm-5.4"],
   ])("ships %s/%s natively", (provider, id) => {
     expect(builtinModels().getModel(provider, id)).toBeDefined();
     expect(listPiCatalog().some((entry) => entry.provider === provider && entry.id === id)).toBe(
@@ -55,7 +68,13 @@ describe("current model compatibility", () => {
   });
   it.each([
     ["anthropic", "claude-sonnet-5-5"],
+    ["openai", "gpt-6.2-sol"],
+    ["openai", "gpt-6.2-astra"],
+    ["azure", "gpt-6.2-sol"],
+    ["azure", "gpt-6.2-astra"],
     ["openai-codex", "gpt-6.1-sol"],
+    ["openai-codex", "gpt-6.2-sol"],
+    ["openai-codex", "gpt-6.2-astra"],
   ])("exposes %s/%s in the picker and runtime with valid efforts", (provider, id) => {
     const model = modelsForRequest(
       { model: { provider, id } } as Parameters<typeof modelsForRequest>[0],
@@ -77,17 +96,23 @@ describe("current model compatibility", () => {
         ?.thinkingLevels,
     ).toEqual(levels);
   });
+  const allLevels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+  // Sonnet 5.5 always thinks, as on Anthropic's own API.
+  const alwaysThinking = allLevels.filter((level) => level !== "off");
   it.each([
-    ["us.anthropic.claude-sonnet-5-5", "us.anthropic.claude-sonnet-5"],
-    ["global.anthropic.claude-sonnet-5-5", "global.anthropic.claude-sonnet-5"],
-    ["us.openai.gpt-6.1-sol", "us.openai.gpt-6-astra"],
-  ])("lists Bedrock %s with the endpoint and efforts of %s", (id, baseId) => {
+    ["us.anthropic.claude-sonnet-5-5", "us.anthropic.claude-sonnet-5", alwaysThinking],
+    ["global.anthropic.claude-sonnet-5-5", "global.anthropic.claude-sonnet-5", alwaysThinking],
+    [
+      "us.openai.gpt-6.1-sol",
+      "us.openai.gpt-6-astra",
+      ["off", "minimal", "low", "medium", "high", "xhigh"],
+    ],
+  ])("lists Bedrock %s with the endpoint of %s and efforts %j", (id, baseId, levels) => {
     const catalog = listPiCatalog();
-    const levels = (modelId: string) =>
-      catalog.find((entry) => entry.provider === "amazon-bedrock" && entry.id === modelId)
-        ?.thinkingLevels;
-    expect(levels(id)).toBeDefined();
-    expect(levels(id)).toEqual(levels(baseId));
+    expect(
+      catalog.find((entry) => entry.provider === "amazon-bedrock" && entry.id === id)
+        ?.thinkingLevels,
+    ).toEqual(levels);
     const models = builtinModels();
     const model = models.getModel("amazon-bedrock", id);
     expect(model?.baseUrl).toBe(models.getModel("amazon-bedrock", baseId)?.baseUrl);
@@ -115,12 +140,12 @@ describe("current model compatibility", () => {
     expect(models.getModel("amazon-bedrock", id)?.cost).toEqual(cost);
   });
   it.each([
-    ["opencode", "claude-haiku-5-5", "claude-haiku-4-5"],
-    ["opencode", "claude-sonnet-5-5", "claude-sonnet-5"],
-    ["opencode-go", "claude-haiku-5-5", "minimax-m3"],
+    ["opencode", "claude-haiku-5-5", "claude-haiku-4-5", allLevels],
+    ["opencode", "claude-sonnet-5-5", "claude-sonnet-5", alwaysThinking],
+    ["opencode-go", "claude-haiku-5-5", "minimax-m3", allLevels],
   ])(
     "exposes %s/%s in the picker and runtime on the same endpoint as %s",
-    (provider, id, baseId) => {
+    (provider, id, baseId, levels) => {
       const models = modelsForRequest(
         { model: { provider, id } } as Parameters<typeof modelsForRequest>[0],
         provider,
@@ -132,7 +157,6 @@ describe("current model compatibility", () => {
       expect(model?.api).toBe(base?.api);
       expect(model?.input).toContain("image");
       expect(model?.contextWindow).toBe(1000000);
-      const levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
       expect(getSupportedThinkingLevels(model!)).toEqual(levels);
       expect(
         listPiCatalog().find((entry) => entry.provider === provider && entry.id === id)

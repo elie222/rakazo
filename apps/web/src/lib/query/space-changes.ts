@@ -1,4 +1,7 @@
 import type { SpaceChangeKind } from "@rakazo/contracts";
+import { CAPABILITY_READ_PATHS } from "@rakazo/contracts";
+import { refreshQueriesAfterSignal } from "@rakazo/core";
+import type { QueryFilters } from "@tanstack/react-query";
 import { queryClient } from "./query";
 import type { RpcClient } from "./rpc";
 
@@ -9,18 +12,45 @@ type Procedure = {
 }[keyof RpcClient & string];
 
 const READS: Record<ReadChangeKind, readonly Procedure[]> = {
+  deploymentModel: [],
+  capabilities: [],
+  integrations: [
+    ["connections", "catalog"],
+    ["connections", "list"],
+    ["connections", "tools"],
+  ],
+  preferences: [
+    ["mcpClients", "list"],
+    ["approvalRules", "list"],
+    ["approvalRules", "effective"],
+    ["autoReview", "get"],
+    ["spaceSettings", "overrides"],
+    ["models", "credentials"],
+    ["models", "list"],
+  ],
   runs: [
     ["runs", "list"],
     ["routines", "history"],
     ["usage", "breakdown"],
   ],
   routines: [["routines", "list"]],
+  nativeCalendar: [],
   meetingCalendar: [["meetingCalendar", "upcoming"]],
   meetings: [
     ["meetings", "list"],
     ["meetings", "transcript"],
   ],
   artifacts: [["artifacts", "listSpace"]],
+  vault: [["vault", "list"]],
+  pages: [
+    ["pages", "get"],
+    ["pages", "list"],
+    ["pageReviews", "get"],
+    ["pageReviews", "list"],
+    ["pageReviews", "grants"],
+    ["pageReviews", "comments"],
+    ["pageReviews", "draft"],
+  ],
 };
 
 export const isReadChangeKind = (kind: string): kind is ReadChangeKind =>
@@ -29,8 +59,25 @@ export const isReadChangeKind = (kind: string): kind is ReadChangeKind =>
 /** Reads again what the server says may have changed; only screens showing it refetch. */
 export function spaceChanged(kind: ReadChangeKind, client = queryClient): Promise<void> {
   const procedures = READS[kind].map((procedure) => procedure.join("."));
-  return client.invalidateQueries({
-    predicate: ({ queryKey: [path] }) =>
-      Array.isArray(path) && procedures.includes(path.slice(-2).join(".")),
-  });
+  const filters: QueryFilters = {
+    predicate: ({ queryKey: [path, , segment] }) => {
+      if (!Array.isArray(path)) return false;
+      // The credential provider reads, kept under their own key in the space's.
+      if (kind === "vault" && segment === "credential-providers") return true;
+      if (kind === "deploymentModel") return path[2] === "me" || path[2] === "models";
+      if (
+        kind === "preferences" &&
+        (path[2] === "me" ||
+          path.slice(-3).join(".") === "models.organizationConnections.available")
+      )
+        return true;
+      if (kind === "capabilities") {
+        return CAPABILITY_READ_PATHS.some(
+          (procedure) => path.slice(-procedure.split("/").length).join("/") === procedure,
+        );
+      }
+      return procedures.includes(path.slice(-2).join("."));
+    },
+  };
+  return refreshQueriesAfterSignal(client, filters);
 }

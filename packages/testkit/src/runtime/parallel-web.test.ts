@@ -39,7 +39,7 @@ function executorFixture(
   };
   const prisma = {
     $queryRaw: vi.fn(async () => []),
-    space: { findUnique: vi.fn(async () => null) },
+    space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     user: {
       findUnique: vi.fn<
         (args: { select?: Record<string, boolean> }) => Promise<{ timezone: string } | null>
@@ -72,6 +72,7 @@ function executorFixture(
       updateMany: async () => ({ count: 1 }),
     },
     thread: { findUniqueOrThrow: async () => ({ id: "thread", groupId: null }) },
+    steeringMessage: { findMany: async () => [] },
     message: { findMany: async () => [] },
     task: {
       findUniqueOrThrow: async () => ({
@@ -93,7 +94,7 @@ function executorFixture(
     secret: { findMany: async () => [] },
     vaultCredential: { findMany: async () => [] },
     agentSkill: { findMany: async () => [] },
-    scratchpadItem: { findMany: async () => [] },
+    scratchpadItem: { findMany: async () => [], count: async () => 0 },
     userActionApprovalRule: { findMany: async () => [] },
     userActionAutoReviewPreference: { findUnique: async () => ({ enabled: false }) },
     externalEffect: { findMany: async () => [] },
@@ -103,6 +104,7 @@ function executorFixture(
   };
   const finalizeRun = vi.fn(async () => ({ continuationRunId: null }));
   vi.stubEnv("WEB_PROVIDER", "parallel");
+  vi.stubEnv("PARALLEL_API_KEY", "");
   vi.stubEnv("OPENROUTER_API_KEY", "fixture-openrouter-key");
   const executor = createRunExecutor({
     prisma,
@@ -254,7 +256,7 @@ describe("Parallel through the ordinary bot caller", () => {
         expect(
           fixture.peer.requests.every(
             (request) =>
-              request.url === "https://search.parallel.ai/mcp" &&
+              request.url === "https://mcp.parallel.ai/mcp" &&
               request.headers.get("user-agent")?.startsWith("Rakazo/") &&
               !request.headers.has("authorization"),
           ),

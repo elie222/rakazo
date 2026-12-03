@@ -6,6 +6,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { Alert, ScrollView, StyleSheet, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { ComputerSizeRow, computerSizeRead } from "../../components/computers/computer-size-row";
 import { NativeSwitch } from "../../components/native/native-switch";
 import {
   ApprovalModeRow,
@@ -16,6 +17,7 @@ import { LoadFailure } from "../../components/ui/load-failure";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { useSideInsets } from "../../lib/layout/side-insets";
+import { announceToScreenReader } from "../../lib/native/announce";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { queryClient, rpcQuery, useSave } from "../../lib/query/query";
 import { settingsTarget } from "../../lib/query/settings-target";
@@ -38,6 +40,11 @@ export default function SpaceSettings() {
   const overridesRead = rpcQuery("spaceSettings/overrides", undefined, space);
   const overridesQuery = useQuery({ ...overridesRead, enabled: isSpace }, queryClient);
   const overrides = overridesQuery.data ?? null;
+  const computerSizeQuery = useQuery(
+    { ...computerSizeRead(target), enabled: isSpace },
+    queryClient,
+  );
+  const computerSize = computerSizeQuery.data;
   const loadError = overridesQuery.error
     ? errorText(overridesQuery.error, t`Something went wrong. Try again.`)
     : null;
@@ -45,6 +52,7 @@ export default function SpaceSettings() {
     queryClient.setQueryData(overridesRead.queryKey, next);
   const open = (setting: SpaceSetting) =>
     router.push({ pathname: SETTING_SCREENS[setting], params: { spaceId: space } });
+  const saveFailure = (failure: Error) => errorText(failure, t`Could not save that preference`);
   const change = useSave({
     target,
     // The answer is the Space's new list, kept even when nobody is left to see it.
@@ -53,18 +61,23 @@ export default function SpaceSettings() {
     onSaved: (_saved, { setting, enabled }) => {
       if (enabled && setting !== "confirmations") open(setting);
     },
+    // Each failed save is read out, so a repeat of the same failure is heard again.
+    onFailed: (failure) => announceToScreenReader(saveFailure(failure)),
   });
   const pending = change.pending;
-  const error = change.error ? errorText(change.error, t`Could not save that preference`) : null;
+  const error = change.error ? saveFailure(change.error) : null;
   // A native switch shows the flip it reported, so keeping a setting on remounts its switch.
   const [kept, setKept] = useState(0);
   const approvals = useApprovalSettings(target, overrides?.includes("confirmations") ?? false);
 
   const { refetch } = overridesQuery;
+  const { refetch: refetchComputerSize } = computerSizeQuery;
   useFocusEffect(
     useCallback(() => {
-      if (isSpace) void refetch();
-    }, [isSpace, refetch]),
+      if (!isSpace) return;
+      void refetch();
+      void refetchComputerSize();
+    }, [isSpace, refetch, refetchComputerSize]),
   );
 
   if (!isSpace) return null;
@@ -84,6 +97,7 @@ export default function SpaceSettings() {
         key={setting}
         accessibilityRole={opens ? "button" : undefined}
         title={title}
+        detail={overrides && !customized ? t`Same as your account` : undefined}
         chevron={opens ? "right" : undefined}
         onPress={opens ? () => open(opens) : undefined}
         trailing={
@@ -138,11 +152,25 @@ export default function SpaceSettings() {
             {shownError}
           </Text>
         ) : null}
-        <SettingsGroup accessibilityLabel={t`Customize`} label={t`Customize`}>
+        <SettingsGroup
+          accessibilityLabel={t`Settings for this Space`}
+          label={t`Settings for this Space`}
+        >
           {row("models", t`Models`)}
           {row("voice", t`Voice`)}
           {row("confirmations", t`Approvals`)}
           {row("credentials", t`Vault`)}
+          {computerSize ? (
+            <ComputerSizeRow target={target} setting={computerSize} />
+          ) : computerSizeQuery.error ? (
+            <SettingsRow
+              accessibilityRole="button"
+              title={t`Computer size`}
+              value={t`Retry`}
+              detail={errorText(computerSizeQuery.error, t`Could not load`)}
+              onPress={() => void refetchComputerSize()}
+            />
+          ) : null}
         </SettingsGroup>
         {overrides?.includes("confirmations") ? (
           <SettingsGroup>

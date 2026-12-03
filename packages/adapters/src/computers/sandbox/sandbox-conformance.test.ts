@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { ComputerRef, ProcessEvent, SandboxProvider } from "@rakazo/adapter-kit";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fakeBoatProvider as fakeBoat,
   routeFakeBoatDownloads,
@@ -11,9 +11,11 @@ import { fakeBoxdProvider } from "../../providers/computer/boxd/boxd-sandbox.tes
 import { emulatedCreateOS } from "../../providers/computer/createos/createos-sandbox.test-support.js";
 import { emulatedDaytona } from "../../providers/computer/daytona/daytona-sandbox.test-support.js";
 import { DesktopSandboxProvider } from "../../providers/computer/desktop/desktop-sandbox.js";
+import { emulatedDigitalOcean } from "../../providers/computer/digitalocean/digitalocean-sandbox.test-support.js";
 import { DockerSandboxProvider } from "../../providers/computer/docker/docker-sandbox.js";
 import { emulatedDockerSupervisor } from "../../providers/computer/docker/docker-sandbox.test-support.js";
 import { E2BSandboxProvider } from "../../providers/computer/e2b/e2b-sandbox.js";
+import { emulatedExe } from "../../providers/computer/exe/exe-sandbox.test-support.js";
 import { FakeSandboxProvider } from "../../providers/computer/fake/fake-sandbox.js";
 import { emulatedIncus } from "../../providers/computer/incus/incus-sandbox.test-support.js";
 import { emulatedInstabox } from "../../providers/computer/instabox/instabox-sandbox.test-support.js";
@@ -33,15 +35,15 @@ import { createSandboxProvider } from "./sandbox-factory.js";
 import type { KnownSandboxKind } from "./sandbox-kind-capabilities.js";
 import { assertSandboxWorkspaceContract, provisionPrepared } from "./sandbox-test-support.js";
 
-let restoreFetch: () => void;
 let supervisor: Awaited<ReturnType<typeof emulatedDockerSupervisor>>;
 beforeAll(async () => {
-  restoreFetch = routeFakeBoatDownloads();
   supervisor = await emulatedDockerSupervisor();
 });
 afterAll(async () => {
-  restoreFetch();
   await supervisor.close();
+});
+beforeEach(() => {
+  routeFakeBoatDownloads();
 });
 
 const ctx = {
@@ -100,6 +102,7 @@ const fixtures: Record<KnownSandboxKind, SandboxConformanceFixture> = {
     unsetEnv: true,
   },
   incus: { provider: () => emulatedIncus().provider, workspace: true, unsetEnv: true },
+  exe: { provider: () => emulatedExe().provider, workspace: true, unsetEnv: true },
   kubernetes: { provider: () => emulatedKubernetes().provider, workspace: true, unsetEnv: true },
   createos: { provider: () => emulatedCreateOS().provider, workspace: false, unsetEnv: true },
   docker: {
@@ -109,6 +112,11 @@ const fixtures: Record<KnownSandboxKind, SandboxConformanceFixture> = {
   },
   daytona: { provider: () => emulatedDaytona().provider, workspace: true, unsetEnv: true },
   railway: { provider: () => emulatedRailway().provider, workspace: false, unsetEnv: true },
+  digitalocean: {
+    provider: () => emulatedDigitalOcean().provider,
+    workspace: true,
+    unsetEnv: true,
+  },
   "local-vm": { provider: () => fakeCli().provider, workspace: false, unsetEnv: false },
 };
 

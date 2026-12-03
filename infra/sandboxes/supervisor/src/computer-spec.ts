@@ -7,6 +7,8 @@ import {
   screenPorts,
 } from "@rakazo/core/node/desktop-runtime";
 import type Docker from "dockerode";
+import type { ComputerGpu } from "./computer-gpu.js";
+import { BROWSER_GPU_ENV, computerGpuHostConfig } from "./computer-gpu.js";
 import type { ComputerLocale } from "./computer-locale.js";
 import { computerLocaleEnv } from "./computer-locale.js";
 
@@ -43,6 +45,7 @@ export const COMPUTER_IMAGE_CONTEXT_FILES = [
   "page_secrets.py",
   "install-agent-browser.sh",
   "rakazo-browser.desktop",
+  "mimeapps.list",
   "browser-policy.json",
   "embed.html",
   "clipboard-bridge.js",
@@ -605,11 +608,12 @@ export function computerPortBindings(publishControlPort = false) {
   return { ExposedPorts, PortBindings };
 }
 
-export function computerHomeStorage(
+export async function computerHomeStorage(
   serviceHomePath: string,
   dataDir: string,
   info: Docker.ContainerInspectInfo | undefined,
-): { homePath: string; homeVolume?: { name: string; subpath: string } } {
+  apiVersion: () => Promise<string>,
+): Promise<{ homePath: string; homeVolume?: { name: string; subpath: string } }> {
   const relative = path.relative(dataDir, serviceHomePath);
   if (
     !relative ||
@@ -622,16 +626,23 @@ export function computerHomeStorage(
   const mount = info?.Mounts.find((entry) => entry.Destination === dataDir);
   if (mount?.Type === "volume") {
     if (!mount.Name) throw new Error("computer data volume has no name");
-    return { homePath: serviceHomePath, homeVolume: { name: mount.Name, subpath: relative } };
+    if (supportsVolumeSubpaths(await apiVersion())) {
+      return { homePath: serviceHomePath, homeVolume: { name: mount.Name, subpath: relative } };
+    }
+    // An older API (Docker Engine before 26, Podman's compatible API) could ignore
+    // the subpath and expose the whole volume, so bind the bot's own directory in it.
+    if (!mount.Source) {
+      throw new Error("Docker Engine 26+ (API 1.45+) is required for bot home volume subpaths");
+    }
   }
   return { homePath: mount?.Source ? path.join(mount.Source, relative) : serviceHomePath };
 }
 
-export function assertVolumeSubpathSupport(apiVersion: string) {
+function supportsVolumeSubpaths(apiVersion: string) {
   const match = /^(\d+)\.(\d+)$/.exec(apiVersion);
-  if (!match || Number(match[1]) < 1 || (Number(match[1]) === 1 && Number(match[2]) < 45)) {
-    throw new Error("Docker Engine 26+ (API 1.45+) is required for bot home volume subpaths");
-  }
+  return Boolean(
+    match && (Number(match[1]) > 1 || (Number(match[1]) === 1 && Number(match[2]) >= 45)),
+  );
 }
 
 export function homeVolumeMatches(
@@ -663,6 +674,7 @@ export interface ComputerCreateInput {
   publishControlPort?: boolean;
   dns?: string[];
   mounts?: ComputerMount[];
+  gpu?: ComputerGpu;
   /** Docker's GPU device count, where -1 means all (see resolveComputerComputeGpus). */
   computeGpus?: number;
   /** PAC URL for the bot browser (see resolveComputerBrowserProxyPacUrl). */
@@ -699,6 +711,8 @@ export function containerCreateOptions(input: ComputerCreateInput) {
       "NPM_CONFIG_PREFIX=/home/rakazo/.local",
       "PIP_USER=1",
       ...(input.controlToken ? [`RAKAZO_COMPUTER_CONTROL_TOKEN=${input.controlToken}`] : []),
+      // Only the render node setting is for the browser; compute GPUs alone keep it in software.
+      ...(input.gpu ? [BROWSER_GPU_ENV] : []),
       ...computerLocaleEnv(input.locale),
       ...(input.browserProxyPacUrl ? [`${BROWSER_PROXY_PAC_ENV}=${input.browserProxyPacUrl}`] : []),
     ],
@@ -740,6 +754,7 @@ export function containerCreateOptions(input: ComputerCreateInput) {
       AutoRemove: false,
       NetworkMode: input.networkMode ?? "bridge",
       ...(input.dns ? { Dns: input.dns } : {}),
+      ...computerGpuHostConfig(input.gpu),
       // No driver named: Docker picks whichever one on the host provides GPUs.
       ...(input.computeGpus !== undefined
         ? { DeviceRequests: [{ Count: input.computeGpus, Capabilities: [["gpu"]] }] }
@@ -764,6 +779,21 @@ export function computerNetworkNameFor(botId: string) {
   // name must stay stable so an existing computer can resume.
   const hash = createHash("sha256").update(botId).digest("hex").slice(0, 32);
   return `rakazo-computer-${sanitizeIdentifier(botId).slice(0, 32)}-${hash}`;
+}
+
+/**
+ * The network a container is on. Docker names it in HostConfig.NetworkMode. Podman's compatible
+ * API says "bridge" there for a named network, so a bridge mode the container has not joined is
+ * read as the one network it has.
+ */
+export function containerNetworkName(info: {
+  HostConfig: { NetworkMode?: string };
+  NetworkSettings?: { Networks?: Record<string, unknown> };
+}): string | undefined {
+  const mode = info.HostConfig.NetworkMode;
+  const joined = Object.keys(info.NetworkSettings?.Networks ?? {});
+  if (mode !== "bridge" || joined.includes(mode)) return mode;
+  return joined.length === 1 ? joined[0] : mode;
 }
 
 /** Current and prior network names, for delete cleanup. */
@@ -921,5 +951,15 @@ function mapKey(key: string) {
   if (lower === "alt") return "alt";
   if (lower === "shift") return "shift";
   if (lower === "meta" || lower === "cmd" || lower === "super") return "super";
+  if (lower === "pagedown" || lower === "page_down" || lower === "pgdn") return "Page_Down";
+  if (lower === "pageup" || lower === "page_up" || lower === "pgup") return "Page_Up";
+  if (lower === "arrowup" || lower === "up") return "Up";
+  if (lower === "arrowdown" || lower === "down") return "Down";
+  if (lower === "arrowleft" || lower === "left") return "Left";
+  if (lower === "arrowright" || lower === "right") return "Right";
+  if (lower === "delete" || lower === "del") return "Delete";
+  if (lower === "home") return "Home";
+  if (lower === "end") return "End";
+  if (lower === "insert" || lower === "ins") return "Insert";
   return key;
 }

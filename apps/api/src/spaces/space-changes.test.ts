@@ -1,8 +1,10 @@
 import { createRouterClient } from "@orpc/server";
 import type { Actor } from "@rakazo/contracts";
+import { accountPreferencesChangesScope, pageChangesScope, vaultChangesScope } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
+import { spaceChangesFor } from "./space-change-procedures.js";
 
 const actor: Actor = {
   spaceId: "space-1",
@@ -10,6 +12,8 @@ const actor: Actor = {
   email: "user@rakazo.test",
   isDeploymentOwner: true,
 };
+
+const unpausedSpace = { findUnique: async () => null };
 
 const followChatAlerts = async function* (_userId: string, _spaceId: string, signal: AbortSignal) {
   await new Promise((resolve) => signal.addEventListener("abort", resolve));
@@ -25,6 +29,7 @@ describe("notifications.subscribe space change signals", () => {
     });
     const client = createRouterClient(
       createRouter({
+        prisma: { space: unpausedSpace },
         events: { followChatAlerts, followSpaceChanges },
       } as unknown as RouterDeps),
       { context: { actor, signal: controller.signal } },
@@ -40,6 +45,43 @@ describe("notifications.subscribe space change signals", () => {
     }
   });
 
+  it.each([
+    ["pages", pageChangesScope],
+    ["preferences", accountPreferencesChangesScope],
+    ["vault", vaultChangesScope],
+  ] as const)(
+    "delivers opening %s signals only on the signed-in account's topic",
+    async (kind, scopeForUser) => {
+      // Vault signals come only from credential providers, so only people with one follow them.
+      if (kind === "vault")
+        vi.stubEnv("RAKAZO_CREDENTIAL_PROVIDER_ORIGINS", "https://gateway.example.test");
+      const controller = new AbortController();
+      const followSpaceChanges = vi.fn(async function* (scope: string) {
+        if (scope === actor.spaceId || scope === scopeForUser(actor.userId)) {
+          yield kind;
+        }
+      });
+      const client = createRouterClient(
+        createRouter({
+          prisma: { space: unpausedSpace },
+          events: { followChatAlerts, followSpaceChanges },
+        } as unknown as RouterDeps),
+        { context: { actor, signal: controller.signal } },
+      );
+      try {
+        const iterator = (await client.notifications.subscribe())[Symbol.asyncIterator]();
+        expect((await iterator.next()).value).toEqual({ type: kind });
+        expect(followSpaceChanges).toHaveBeenCalledWith(
+          scopeForUser(actor.userId),
+          expect.any(AbortSignal),
+        );
+      } finally {
+        controller.abort();
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
   it("ends the stream half a minute after space change signals fail", async () => {
     vi.useFakeTimers();
     const controller = new AbortController();
@@ -49,6 +91,7 @@ describe("notifications.subscribe space change signals", () => {
     });
     const client = createRouterClient(
       createRouter({
+        prisma: { space: unpausedSpace },
         events: { followChatAlerts, followSpaceChanges },
       } as unknown as RouterDeps),
       { context: { actor, signal: controller.signal } },
@@ -86,7 +129,7 @@ describe("computer.dismissUpdate", () => {
     const publishSpaceChange = vi.fn(async () => {});
     const client = createRouterClient(
       createRouter({
-        prisma: { computerUpdate: { updateMany } },
+        prisma: { computerUpdate: { updateMany }, space: unpausedSpace },
         events: { publishSpaceChange },
       } as unknown as RouterDeps),
       { context: { actor } },
@@ -105,6 +148,7 @@ describe("space change procedures", () => {
     const client = createRouterClient(
       createRouter({
         prisma: {
+          space: unpausedSpace,
           routine: {
             findFirst: vi.fn(async () => ({ id: "routine-1" })),
             delete: vi.fn(async () => ({})),
@@ -117,5 +161,9 @@ describe("space change procedures", () => {
     );
     await client.routines.remove({ routineId: "routine-1" });
     expect(publishSpaceChange).toHaveBeenCalledExactlyOnceWith(actor.spaceId, "routines");
+  });
+
+  it("maps a created artifact to the artifacts signal", () => {
+    expect(spaceChangesFor(["artifacts", "create"])).toEqual(["artifacts"]);
   });
 });
