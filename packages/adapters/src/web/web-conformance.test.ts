@@ -76,6 +76,18 @@ describe("web provider conformance", () => {
       response: { code: 0, data: { results: [{ ...source, highlight: snippet }] } },
     },
     {
+      provider: "specstream",
+      url: "https://api.specstream.ai/v1/web-search",
+      keyHeader: "Authorization",
+      keyValue: "Bearer synthetic-key",
+      body: { q: "q", num: 3, speed: "fast" },
+      response: {
+        data: {
+          sources: [{ title: "No URL" }, { ...source, snippet: null, highlights: [snippet] }],
+        },
+      },
+    },
+    {
       provider: "searxng",
       url: "http://searxng.test/search?q=q&format=json",
       keyHeader: undefined,
@@ -90,6 +102,7 @@ describe("web provider conformance", () => {
       if (request.url === source.url) {
         expect(request.headers.has("x-subscription-token")).toBe(false);
         expect(request.headers.has("x-api-key")).toBe(false);
+        expect(request.headers.has("authorization")).toBe(false);
         return new Response("<html><title>Page</title><body>Useful page text</body></html>", {
           headers: { "Content-Type": "text/html" },
         });
@@ -97,7 +110,7 @@ describe("web provider conformance", () => {
       expect(request.url).toBe(fixture.url);
       expect(request.redirect).toBe("error");
       if (fixture.keyHeader) {
-        expect(request.headers.get(fixture.keyHeader)).toBe("synthetic-key");
+        expect(request.headers.get(fixture.keyHeader)).toBe(fixture.keyValue ?? "synthetic-key");
         expect(await request.json()).toEqual(fixture.body);
       } else {
         expect(request.method).toBe("GET");

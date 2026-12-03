@@ -47,6 +47,14 @@ export function createWebProvider(
         async () => (await import("../providers/web/octen/octen-web.js")).octenSearch,
         options,
       );
+    case "specstream":
+      return webWithJsonSearch(
+        { id: kind, keyless: false },
+        new KeylessHttpWebProvider(options),
+        async () =>
+          (await import("../providers/web/specstream/specstream-web.js")).specstreamSearch,
+        options,
+      );
     case "searxng":
       return webWithJsonSearch(
         { id: kind, keyless: true },
