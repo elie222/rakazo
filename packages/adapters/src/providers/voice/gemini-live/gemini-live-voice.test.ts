@@ -8,7 +8,7 @@ class StubSocket extends EventEmitter {
   readonly sent: string[] = [];
   private opened = false;
 
-  on(event: string, listener: (...args: any[]) => void): this {
+  override on(event: string, listener: (...args: any[]) => void): this {
     super.on(event, listener);
     if (event === "open" && !this.opened) {
       this.opened = true;
@@ -79,7 +79,7 @@ describe("GeminiLiveVoiceProvider", () => {
   it("sends a setup frame with the selected voice and model on open", async () => {
     const { session, socket } = stubbedSession();
     await session.open();
-    const setup = JSON.parse(socket.sent[0]).setup;
+    const setup = JSON.parse(socket.sent[0]!).setup;
     expect(setup.model).toBe("models/gemini-3.1-flash-live-preview");
     expect(setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName).toBe(
       "Kore",
@@ -92,7 +92,7 @@ describe("GeminiLiveVoiceProvider", () => {
     await session.open();
 
     session.sendAudio({ pcm: new Uint8Array([1, 2, 3, 4]), sampleRate: 16000 });
-    const sent = JSON.parse(socket.sent[1]);
+    const sent = JSON.parse(socket.sent[1]!);
     expect(sent.realtimeInput.audio).toEqual({
       data: Buffer.from([1, 2, 3, 4]).toString("base64"),
       mimeType: "audio/pcm;rate=16000",
@@ -133,7 +133,7 @@ describe("GeminiLiveVoiceProvider", () => {
     const { session, socket } = stubbedSession();
     await session.open();
     session.endTurn();
-    expect(JSON.parse(socket.sent[1])).toEqual({ realtimeInput: { audioStreamEnd: true } });
+    expect(JSON.parse(socket.sent[1]!)).toEqual({ realtimeInput: { audioStreamEnd: true } });
   });
 
   it("rejects the session when the key is refused", async () => {

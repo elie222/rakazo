@@ -121,7 +121,7 @@ class LiveStubSocket extends EventEmitter {
   readonly sent: string[] = [];
   private opened = false;
 
-  on(event: string, listener: (...args: any[]) => void): this {
+  override on(event: string, listener: (...args: any[]) => void): this {
     super.on(event, listener);
     if (event === "open" && !this.opened) {
       this.opened = true;
