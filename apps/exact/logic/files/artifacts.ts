@@ -79,7 +79,7 @@ async function readPage(store: Store, botId: string, madeBy: string, cursor: str
   });
 }
 
-/** A file in the list's pages and the one a version picker shows, kept apart from what changes. */
+/** Versions already brought onto this device, by cache key, so reopening one reads nothing again. */
 const shownFiles = new Map<string, Omit<Shown, "versions" | "versionId" | "read" | "gone">>();
 
 const GONE: Shown = {
@@ -109,7 +109,6 @@ async function storedFile(storage: Storage, path: string): Promise<boolean> {
   }
 }
 
-/** One version brought onto this device and readied to draw, or the one already kept. */
 /** Where a version's copies are kept, under one prefix per file so a delete can clear them all. */
 function cacheKey(artifactId: string, versionId: string): string {
   return `artifact-${artifactId}-${versionId}`;
@@ -124,6 +123,7 @@ async function forgetCopies(storage: Storage, prefix: string): Promise<void> {
   }
 }
 
+/** One version brought onto this device and readied to draw, or the one already kept. */
 async function showVersion(store: Store, storage: Storage, artifactId: string, versionId: string) {
   const key = cacheKey(artifactId, versionId);
   const kept = shownFiles.get(key);
