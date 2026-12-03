@@ -68,6 +68,9 @@ function formatSummary(spaceId: string, status: BillingStatus): Result<"billingO
     canManage: status.canManage && status.hasCustomer,
     canCheckout: status.canManage && !status.access && !subscriptionLive(status.state),
     canBuyCredits: status.canManage && status.creditPurchasesEnabled === true,
+    canSelectCredits:
+      status.canManage && (status.creditPurchasesEnabled === true || (status.balanceUsd ?? 0) > 0),
+    canStartMonthlyCredits: !subscriptionLive(status.state) || ownKeyCents !== null,
     creditAmounts: MODEL_CREDIT_AMOUNTS.map((cents) => ({
       key: String(cents),
       label: currency(cents / 100),

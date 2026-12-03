@@ -1,19 +1,33 @@
 use BillingBrowser, BillingSummary from "../billing/shapes.contract"
 use ModelFunding from "./shapes.contract"
 use openBrowser, BrowserResult from "@exact/in-app-browser"
+use LinkRow from "../models/models.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsError from "../ui/settings.contract"
 use PrimaryButton, TextButton from "../ui/buttons.contract"
 
-component CreditStep
+component CreditChoice
   props
     spaceId: string
+    revision: number
+    first: bool
+    choose: action
+  resource plan = billingOverview(spaceId) with revision as shape BillingSummary else empty()
+  action select
+    choose(plan)
+  view
+    if plan.loaded and plan.spaceId == spaceId and plan.canSelectCredits
+      LinkRow(title="Rakazo credits", detail="", first=first, press=select, testId="welcome-credits")
+
+component CreditStep
+  props
+    plan: BillingSummary
     changed: action
     back: action
     signOut: action
   state amount = ""
   state checkoutSpace = ""
   state unfundedSpace = ""
-  resource plan = billingOverview(spaceId) with 0 as shape BillingSummary else empty()
+  derive spaceId = plan.spaceId
   mutation funding as shape ModelFunding then funded
   mutation checkout as shape BillingBrowser then openCheckout
   mutation browser as shape BrowserResult then afterCheckout
@@ -34,7 +48,7 @@ component CreditStep
   action chooseAmount(value: string)
     amount = value
   action purchase
-    send checkout = startBillingBrowser(spaceId, "monthly", amount)
+    send checkout = startBillingBrowser(spaceId, (plan.canStartMonthlyCredits ? "monthly" : "once"), amount)
   action openCheckout
     let url = match checkout { case some(r) => r.spaceId == spaceId ? r.url : "", case none => "" }
     if url != ""
@@ -46,24 +60,22 @@ component CreditStep
       checkPayment()
   action checkPayment
     send funding = fundFirstModel(spaceId, true)
-  action retry
-    refresh plan
   view
     SettingsPage(inset=16, testId="welcome-credit-step")
       if needsCredits
-        if plan.loaded and plan.spaceId == spaceId and plan.canBuyCredits
-          SettingsSection(title="Monthly credits")
-            SettingsRow(label="Amount", first=true)
-              select value=amount change=chooseAmount disabled=busy aria-label="Amount" testId="welcome-credit-amount"
-                option "Choose amount" value=""
-                for choice in plan.creditAmounts key=choice.key
-                  option choice.label value=choice.key
+        if plan.canBuyCredits
+          column gap=8
+            text (plan.canStartMonthlyCredits ? "Monthly credits" : "One-time credits") role="heading" aria-level=2
+              margin="0 16px" testId="welcome-credit-cadence"
+            SettingsSection(title="")
+              SettingsRow(label="Amount", first=true)
+                select value=amount change=chooseAmount disabled=busy aria-label="Amount" testId="welcome-credit-amount"
+                  option "Choose amount" value=""
+                  for choice in plan.creditAmounts key=choice.key
+                    option choice.label value=choice.key
           PrimaryButton(label="Continue to checkout", enabled=(not busy and amount != ""),
             press=purchase, testId="welcome-credit-checkout")
-        else if failed(plan)
-          SettingsError(message="Could not load credit options.", testId="welcome-credit-plan-error")
-          PrimaryButton(label="Retry", enabled=(not busy), press=retry, testId="welcome-credit-retry")
-        else if plan.loaded and plan.spaceId == spaceId
+        else
           text "No credits available." color="muted-foreground" role="status"
         if checkoutSpace == spaceId
           TextButton(label="Check payment", enabled=(not busy), press=checkPayment, testId="welcome-credit-refresh")

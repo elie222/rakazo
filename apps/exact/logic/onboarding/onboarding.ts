@@ -49,7 +49,7 @@ export const onboardingSources: Pick<
         undefined,
         options,
       );
-      funded = status.funding === "credits";
+      funded = status.funding === "credits" && (status.balanceUsd ?? 0) > 0;
     });
     return { spaceId, funded, error };
   },

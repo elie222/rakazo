@@ -9,7 +9,7 @@ answer fetch "https://rakazo.test/rpc/billing/selectFunding" with 200 {"json":{"
 answer fetch "https://rakazo.test/rpc/onboarding/firstBot" with 200 {"json":{"botId":"b9"}}
 
 test "Existing credits finish model setup"
-  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":"credits","state":"active","balanceUsd":10,"canManage":true,"creditPurchasesEnabled":true}}
+  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":"credits","state":"active","hasCustomer":true,"balanceUsd":10,"canManage":true,"creditPurchasesEnabled":true}}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"
@@ -43,9 +43,35 @@ test "A new credit plan finishes setup after the payment is confirmed"
   tap "@browser" opened
   clock settle
   expect tree has "welcome"
-  answer fetch "https://rakazo.test/rpc/billing/refresh" with 200 {"json":{"funding":"credits"}}
+  answer fetch "https://rakazo.test/rpc/billing/refresh" with 200 {"json":{"funding":"credits","balanceUsd":30}}
   answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1","billingEnabled":true,"needsModel":false}}
   tap "welcome-credit-refresh"
   clock data
   clock settle
   expect tree missing "welcome"
+
+test "A member who cannot manage billing is not offered credits during setup"
+  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":"credits","state":"active","hasCustomer":true,"balanceUsd":10,"canManage":false,"creditPurchasesEnabled":true}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  clock settle
+  expect tree has "welcome-model"
+  expect tree missing "welcome-credits"
+
+test "An existing credit subscription can add a one-time purchase"
+  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json":{"funding":null,"state":"active","hasCustomer":true,"balanceUsd":0,"monthlyAmountCents":3000,"canManage":true,"creditPurchasesEnabled":true}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  clock settle
+  tap "welcome-credits"
+  clock data
+  tap "welcome-credit-use"
+  clock data
+  expect tree has "welcome-credit-checkout"
+  expect text "welcome-credit-cadence" == "One-time credits"
