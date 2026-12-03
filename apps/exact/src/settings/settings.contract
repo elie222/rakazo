@@ -16,10 +16,13 @@ use ConnectionRoute, ConnectionBody from "../models/connection.contract"
 use ModelOptionsRoute, OptionsBody from "../models/model-options.contract"
 use AccountPane from "./account.contract"
 use GeneralPane, LabsPane, AiSharingPane from "./general.contract"
+use BillingPane from "../billing/billing.contract"
 use VaultPane from "../vault/vault.contract"
-use VaultIcon from "../ui/icons.contract"
+use CardIcon, VaultIcon from "../ui/icons.contract"
 
-fn panes(): Pane[] = [Pane(id="account", title="Account", symbol="symbol:person"), Pane(id="models", title="Models", symbol="symbol:sparkles"), Pane(id="general", title="General", symbol="symbol:settings"), Pane(id="approvals", title="Approvals", symbol="symbol:lock"), Pane(id="vault", title="Vault", symbol=""), Pane(id="skills", title="Skills", symbol="symbol:book"), Pane(id="memory", title="Memory", symbol="symbol:bookmark"), Pane(id="spaces", title="Spaces", symbol="symbol:layers"), Pane(id="organization", title="Organization", symbol="symbol:people"), Pane(id="ai-data-sharing", title="AI data sharing", symbol="symbol:info"), Pane(id="labs", title="Labs", symbol="symbol:package"), Pane(id="server", title="Server", symbol="symbol:globe")]
+fn panes(): Pane[] = [Pane(id="account", title="Account", symbol="symbol:person"), Pane(id="models", title="Models", symbol="symbol:sparkles"), Pane(id="general", title="General", symbol="symbol:settings"), Pane(id="approvals", title="Approvals", symbol="symbol:lock"), Pane(id="vault", title="Vault", symbol=""), Pane(id="skills", title="Skills", symbol="symbol:book"), Pane(id="memory", title="Memory", symbol="symbol:bookmark"), Pane(id="spaces", title="Spaces", symbol="symbol:layers"), Pane(id="organization", title="Organization", symbol="symbol:people"), Pane(id="ai-data-sharing", title="AI data sharing", symbol="symbol:info"), Pane(id="billing", title="Billing", symbol=""), Pane(id="labs", title="Labs", symbol="symbol:package"), Pane(id="server", title="Server", symbol="symbol:globe")]
+
+fn visiblePanes(billing: bool): Pane[] = panes().filter(p => p.id != "billing" or billing)
 
 fn paneTitle(id: string): string = match first(panes().filter(p => p.id == id)) { case some(p) => p.title, case none => "Settings" }
 
@@ -70,9 +73,9 @@ component SettingsScreen
   resource time = exactTime() as shape Time
   resource prefs = preferences(time.timeZone) as shape Preferences else empty()
   // Labs is listed once the server offers a feature in it.
-  derive listed = panes().filter(p => p.id != "labs" or prefs.labs.length > 0)
+  derive listed = visiblePanes(session.billingEnabled).filter(p => p.id != "labs" or prefs.labs.length > 0)
   // Settings links from before General replaced Appearance still open it.
-  derive shown = pane == "" ? "account" : pane == "appearance" ? "general" : pane
+  derive shown = pane == "" or (pane == "billing" and not session.billingEnabled) ? "account" : pane == "appearance" ? "general" : pane
   derive title = shown == "space" ? spaceNamed(spaces, subject) : paneTitle(shown)
   derive sheetWidth = sheetSide(page.platform, viewport.width, 480)
   derive sheetHeight = sheetSide(page.platform, viewport.width, 560)
@@ -129,7 +132,9 @@ component SettingsScreen
                   :active
                     background-color="secondary"
                   row width=24 justify-content="center" flex-shrink=0
-                    if p.symbol == ""
+                    if p.id == "billing"
+                      CardIcon(size=17, ink="muted-foreground")
+                    else if p.id == "vault"
                       VaultIcon(size=17, ink="muted-foreground")
                     else
                       image p.symbol color="muted-foreground" aria-hidden="true"
@@ -187,7 +192,9 @@ component SectionList
           :hover
             background-color="secondary"
           row width=20 justify-content="center" flex-shrink=0
-            if p.symbol == ""
+            if p.id == "billing"
+              CardIcon(size=16, ink=(p.id == shown ? "foreground" : "muted-foreground"))
+            else if p.id == "vault"
               VaultIcon(size=16, ink=(p.id == shown ? "foreground" : "muted-foreground"))
             else
               image p.symbol aria-hidden="true"
@@ -249,6 +256,8 @@ component PaneBody
       AiSharingPane(inset=inset)
     else if pane == "labs"
       LabsPane(inset=inset)
+    else if pane == "billing" and session.billingEnabled
+      BillingPane(inset=inset, spaceId=spaceId, revision=revision)
     else if pane == "server"
       ServerPane(inset=inset)
     else

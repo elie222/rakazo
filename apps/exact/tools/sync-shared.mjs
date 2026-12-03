@@ -83,6 +83,8 @@ const CODE = {
   organizations: "core/src/account/organizations",
   "action-approval": "core/src/runs/action-approval",
   spending: "core/src/billing/spending",
+  subscription: "core/src/billing/subscription",
+  billing: "contracts/src/billing/billing",
   search: "core/src/primitives/search",
   "bot-templates": "core/src/bots/bot-templates",
   "open-work-list": "core/src/bots/open-work-list",

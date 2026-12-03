@@ -5,6 +5,7 @@ import { mcpServerSources } from "./apps/mcp-servers.ts";
 import { ownedSources } from "./apps/owned.ts";
 import { pluginSources } from "./apps/plugins.ts";
 import { sessionSources } from "./auth/session.ts";
+import { billingSources } from "./billing/billing.ts";
 import { referralSources } from "./billing/referral.ts";
 import { boardSources } from "./board/board.ts";
 import { botModelSources } from "./bots/bot-model.ts";
@@ -70,6 +71,7 @@ export const grants = [
 
 const sources: Sources = {
   ...sessionSources,
+  ...billingSources,
   ...referralSources,
   ...inboxSources,
   ...inviteSources,

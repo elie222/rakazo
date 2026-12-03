@@ -42,6 +42,8 @@
       "@rakazo/core/first-bot": ["./shared/first-bot"],
       "@rakazo/core/routine-presets": ["./shared/routine-presets"],
       "@rakazo/core/signup-policy": ["./shared/signup-policy"],
+      "@rakazo/contracts/billing": ["./shared/billing"],
+      "@rakazo/core/subscription": ["./shared/subscription"],
       "@rakazo/core/spending": ["./shared/spending"],
       "@rakazo/core/thread-cards": ["./shared/thread-cards"],
       "@rakazo/core/ui-locale": ["./shared/ui-locale"],
