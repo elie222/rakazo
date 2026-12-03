@@ -2201,6 +2201,23 @@ describe("deliverRun for team chat", () => {
     expect(t.world.externalMessages[0]!.status).toBe("delivered");
   });
 
+  it("splits long team-chat replies across outbound messages", async () => {
+    const t = setup();
+    const longReply = `${"a".repeat(2_500)}\n\n${"b".repeat(2_500)}`;
+    teamChatRun(t.world, {
+      replies: [text("m-1", longReply)],
+    });
+    t.world.externalMessages[0]!.externalConversation.provider = "telegram";
+    await t.delivery.deliverRun("run-1");
+
+    expect(t.world.outbound.map((row) => row.idempotencyKey)).toEqual([
+      "external-message:em-1",
+      "external-message:em-1:2",
+    ]);
+    expect(bodies(t)).toEqual(["a".repeat(2_500), "b".repeat(2_500)]);
+    expect(t.sendToThread).toHaveBeenCalledTimes(2);
+  });
+
   it("records nothing when another process already answered the message", async () => {
     const t = setup();
     teamChatRun(t.world, {
@@ -2302,9 +2319,8 @@ describe("delegated team-chat replies", () => {
     expect(t.sendToThread).toHaveBeenCalledTimes(2);
   });
 
-  it("relays earlier product cards and a long answer in order, once", async () => {
+  it("relays earlier product cards before the answer, once", async () => {
     const t = setup();
-    const paragraphs = ["a".repeat(8_000), "b".repeat(8_000)];
     delegationChain(t.world, {
       replies: [
         {
@@ -2322,7 +2338,7 @@ describe("delegated team-chat replies", () => {
             },
           ],
         },
-        text("c-msg", paragraphs.join("\n\n")),
+        text("c-msg", "Flight 1 is the cheapest."),
       ],
     });
     await t.delivery.deliverRun("run-c");
@@ -2332,14 +2348,24 @@ describe("delegated team-chat replies", () => {
       {
         threadId: "slack:C1:1700.1",
         idempotencyKey: "team-chat-run:run-c",
-        body: `Flight 1: $120\n\n${paragraphs[0]}`,
-      },
-      {
-        threadId: "slack:C1:1700.1",
-        idempotencyKey: "team-chat-run:run-c:2",
-        body: paragraphs[1],
+        body: "Flight 1: $120\n\nFlight 1 is the cheapest.",
       },
     ]);
+  });
+
+  it("splits long delegated replies across outbound messages in the team-chat thread", async () => {
+    const t = setup();
+    const longReply = `${"a".repeat(2_500)}\n\n${"b".repeat(2_500)}`;
+    delegationChain(t.world, { replies: [text("c-msg", longReply)] });
+    t.world.externalMessages[0]!.externalConversation.provider = "telegram";
+    await t.delivery.deliverRun("run-c");
+
+    const teamRows = t.world.outbound.filter((row) => row.kind === "team");
+    expect(teamRows.map((row) => row.idempotencyKey)).toEqual([
+      "team-chat-run:run-c",
+      "team-chat-run:run-c:2",
+    ]);
+    expect(teamRows.map((row) => row.body)).toEqual(["a".repeat(2_500), "b".repeat(2_500)]);
   });
 
   it("answers in the thread the chain started in after many bot-to-bot hops", async () => {

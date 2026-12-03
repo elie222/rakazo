@@ -84,6 +84,9 @@ model User {
   /// When an organization this person owns was given free own-key days; uses up only that
   /// trial, and survives the organization the days belonged to.
   byokTrialUsedAt             DateTime?
+  /// When an organization this person owns was given the one-time model credit; survives the
+  /// organization, so its owner never gets a second one.
+  modelCreditGrantedAt        DateTime?
   /// The organization whose open checkout session holds this owner's one own-key trial,
   /// and until when that hold lasts. Null once the session is paid, expired, or cancelled.
   byokTrialCheckoutOrganizationId String?
@@ -1508,6 +1511,8 @@ model Message {
   authorUserId     String?
   replyToMessageId String?
   replyQuote       String?
+  /// The passages a reply picked, each with its comment (ReplyQuotesSchema); the first is also in replyQuote.
+  replyQuotes      Json?
   replyTo          Message?  @relation("MessageReplies", fields: [replyToMessageId], references: [id], onDelete: SetNull)
   replies          Message[] @relation("MessageReplies")
   runId            String?
@@ -3174,6 +3179,8 @@ model ModelCreditAccount {
   balanceMicros         BigInt             @default(0)
   pendingCreditCheckout Boolean            @default(false)
   byokFreeUntil         DateTime?
+  /// When a model call first spent this organization's one-time credit grant.
+  grantSpentAt          DateTime?
   freeByokTiers          FreeByokTier[]
   purchaseReadsStarted  BigInt             @default(0)
   purchaseReadApplied   BigInt             @default(0)

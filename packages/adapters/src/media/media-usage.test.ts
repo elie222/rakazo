@@ -70,6 +70,14 @@ describe("hosted media pricing", () => {
     expect(await priceMediaGeneration(spent, provider, "space", "image")).toHaveProperty("error");
   });
 
+  it("lets a generation through once its own hold is what uses up the balance", async () => {
+    const full = prisma({ billing: true, status: "active", chargedMicros: 1_000_000 });
+    const heldBy = { id: "job", createdAt: new Date() };
+    expect(await priceMediaGeneration(full, provider, "space", "image", heldBy)).toEqual({
+      charge: { organizationId: "org", micros: 40_000 },
+    });
+  });
+
   it("counts videos still running against the balance", async () => {
     const busy = prisma({ billing: true, status: "active", pendingMicros: 980_000 });
     expect(await priceMediaGeneration(busy, provider, "space", "image")).toHaveProperty("error");

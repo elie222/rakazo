@@ -97,7 +97,7 @@ export type TrialOptions = {
     site?: SignInSite,
   ) => Promise<EvalApp>;
 };
-const WAITING_STATUSES = ["waiting_input", "waiting_approval", "paused"];
+const WAITING_STATUSES = ["waiting_input", "waiting_approval", "waiting_takeover", "paused"];
 
 /** No coaching retries: scenario setup turns are intentional steps, never repair prompts. */
 export async function runTrial(
@@ -903,9 +903,9 @@ export async function runTrial(
       }
       runIds.push(runId);
       runSteps.set(runId, stepIndex + 1);
-      // Every reply to a peer is graded, so it is never setup.
+      // Deliberation grades intermediate peer replies too.
       if (
-        !("fromPeer" in step) &&
+        (!("fromPeer" in step) || step.setup) &&
         scenario.steps
           .slice(stepIndex + 1)
           .some(

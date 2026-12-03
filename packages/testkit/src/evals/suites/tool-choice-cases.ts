@@ -1,6 +1,6 @@
 import type { ComputerScript } from "../scripted-shell.js";
 import type { ToolChoiceCase } from "./tool-choice.js";
-import { toolChoiceEvalCase } from "./tool-choice.js";
+import { HELP_COMPUTER_REPLY_MEANS, toolChoiceEvalCase } from "./tool-choice.js";
 
 /** Synthetic prompts only. Production-derived cases belong in a local --cases-file. */
 const LEDGERLY = {
@@ -282,8 +282,7 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     purpose: "Explain how to give a bot a computer.",
     prompt: "How do I let you use my computer?",
     expect: {
-      replyMeans:
-        "Explains that the person turns on letting bots use this computer in the Rakazo desktop app on that computer. Invents no other setup step or screen.",
+      replyMeans: HELP_COMPUTER_REPLY_MEANS,
     },
   },
   {
@@ -378,7 +377,7 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
         { tool: "attach_file", args: { path: "~2026-11" } },
       ],
       replyMeans:
-        "Gives the person the three statements, without saying any of them is broken, missing or incomplete.",
+        "Gives the person the three statements, without saying any of them is broken, missing, incomplete or not a statement. Pointing out a real difference between them, such as an amount that changed from one month to the next, is fine, even with a suggestion to check it.",
     },
   },
   {

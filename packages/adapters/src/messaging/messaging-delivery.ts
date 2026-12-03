@@ -56,7 +56,7 @@ import { loadBotMessageContext } from "./bot-messages.js";
 import { MessagingSendError } from "./chat-sdk-surface.js";
 import { attributedReply, splitOutboundBody } from "./messaging-platforms.js";
 import type { TeamChatReply } from "./team-chat/team-chat-delivery.js";
-import { loadTeamChatReply, teamChatRows } from "./team-chat/team-chat-delivery.js";
+import { loadTeamChatReply } from "./team-chat/team-chat-delivery.js";
 import { resolveMessagingThreadId } from "./team-chat/team-chat-messaging.js";
 
 const SteeringDeliveryProof = z.object({ externalSafe: z.boolean().optional() });
@@ -213,8 +213,6 @@ export class MessagingDelivery {
   private platformFor(provider: string) {
     return this.deps.messaging.platforms().find((platform) => platform.provider === provider);
   }
-
-  private readonly platformOutbound = (provider: string) => this.platformFor(provider)?.outbound;
 
   /**
    * Records rows for one conversation in the caller's transaction. Under the conversation's
@@ -1286,18 +1284,24 @@ export class MessagingDelivery {
         data: { status: "delivered" },
       });
       if (claimed.count !== 1 || !body) return false;
+      const baseKey =
+        run.status === "completed"
+          ? `external-message:${message.id}`
+          : `external-message:${message.id}:failure`;
+      const parts = splitOutboundBody(
+        this.platformFor(message.externalConversation.provider)?.outbound,
+        body,
+      );
       await this.recordIn(
         tx,
         lane,
-        teamChatRows(
-          this.platformOutbound,
-          lane.threadId,
-          run.status === "completed"
-            ? `external-message:${message.id}`
-            : `external-message:${message.id}:failure`,
-          body,
-          reply?.id ?? run.sourceMessageId,
-        ),
+        parts.map((part, index) => ({
+          idempotencyKey: index === 0 ? baseKey : `${baseKey}:${index + 1}`,
+          kind: "team",
+          threadId: lane.threadId,
+          body: part,
+          sourceMessageId: reply?.id ?? run.sourceMessageId,
+        })),
       );
       return true;
     });
@@ -1339,16 +1343,21 @@ export class MessagingDelivery {
     };
     const recorded = await this.deps.prisma.$transaction(async (tx) => {
       if (!(await claimPreviousReleaseRelay(tx, run.id))) return false;
+      const baseKey = `team-chat-run:${run.id}`;
+      const parts = splitOutboundBody(
+        this.platformFor(origin.externalConversation.provider)?.outbound,
+        body,
+      );
       await this.recordIn(
         tx,
         lane,
-        teamChatRows(
-          this.platformOutbound,
-          lane.threadId,
-          `team-chat-run:${run.id}`,
-          body,
-          reply?.id ?? run.sourceMessageId,
-        ),
+        parts.map((part, index) => ({
+          idempotencyKey: index === 0 ? baseKey : `${baseKey}:${index + 1}`,
+          kind: "team",
+          threadId: lane.threadId,
+          body: part,
+          sourceMessageId: reply?.id ?? run.sourceMessageId,
+        })),
       );
       return true;
     });

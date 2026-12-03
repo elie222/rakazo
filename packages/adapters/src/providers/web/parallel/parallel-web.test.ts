@@ -1,4 +1,5 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
+import { WebProviderBusyError } from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { callRemoteMcpTool } from "../../../mcp/remote-mcp.js";
@@ -365,5 +366,14 @@ describe("optional Parallel web provider", () => {
     expect(peer.requests.findLast((request) => request.method === "POST")!.signal.aborted).toBe(
       true,
     );
+  });
+
+  it("types an HTTP 503 as busy", async () => {
+    const peer = parallelMcpFixture({
+      call: async () => new Response("down", { status: 503 }),
+    });
+    await expect(
+      new ParallelWebProvider(peer.network).fetch({ url: "https://example.test/page" }, context),
+    ).rejects.toBeInstanceOf(WebProviderBusyError);
   });
 });
