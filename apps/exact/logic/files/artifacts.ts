@@ -166,7 +166,28 @@ async function showVersion(store: Store, storage: Storage, artifactId: string, v
   return shown;
 }
 
+/** The language saved on the account, which sets the day a week starts on. */
+let accountLocale: Promise<string> | null = null;
+
+function accountLanguage(store: Store): Promise<string> {
+  accountLocale ??= rpc(store, "me", {}, { space: null }).then(
+    (me) => me.locale ?? "en",
+    (error: unknown) => {
+      accountLocale = null;
+      rethrowBake(error);
+      return globalThis.navigator?.language ?? "en";
+    },
+  );
+  return accountLocale;
+}
+
+/** Keeps the week start in step when the account's language changes here. */
+export function noteAccountLocale(locale: string | null | undefined): void {
+  accountLocale = Promise.resolve(locale ?? "en");
+}
+
 export function forgetArtifacts(): void {
+  accountLocale = null;
   generation += 1;
   listed = null;
   shownFiles.clear();
@@ -192,7 +213,7 @@ export const artifactSources: Pick<Sources, "artifactList" | "artifactShown" | "
     };
     const filter = (DATE_FILTERS.includes(when) ? when : "all") as ArtifactDateFilter;
     const today = calendarDay(Date.now(), utcOffset);
-    const weekStartsOn = firstDayOfWeek(globalThis.navigator?.language ?? "en");
+    const weekStartsOn = filter === "week" ? firstDayOfWeek(await accountLanguage(store)) : 0;
     const shows = (file: Summary) =>
       matchesArtifactQuery(file, query) &&
       matchesArtifactDateFilter(
