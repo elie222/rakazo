@@ -1,7 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import type { PointerEvent } from "react";
 import { useEffect, useRef, useState } from "react";
+import type { PageRatios } from "./pdf-drawing";
+import { ignoreCancelledRender } from "./pdf-drawing";
 import { RAIL_MIN_WIDTH } from "./thumbnail-rail";
 
 /** Thumbnails are drawn once at this width and scaled by CSS as the column is resized. */
@@ -13,7 +16,7 @@ const DRAW_WIDTH = 240;
  */
 export function PdfThumbnails({
   pdf,
-  ratio,
+  ratios,
   page,
   width,
   maxWidth,
@@ -21,7 +24,7 @@ export function PdfThumbnails({
   onResize,
 }: {
   pdf: PDFDocumentProxy;
-  ratio: number;
+  ratios: PageRatios;
   page: number;
   width: number;
   maxWidth: number;
@@ -80,9 +83,11 @@ export function PdfThumbnails({
             >
               <span
                 className={`block overflow-hidden rounded-sm bg-white shadow-sm outline-offset-2 group-focus-visible:ring-2 group-focus-visible:ring-ring ${number === page ? "outline-2 outline-foreground" : ""}`}
-                style={{ aspectRatio: `1 / ${ratio}` }}
+                style={{ aspectRatio: `1 / ${ratios.of(number)}` }}
               >
-                {near.has(number) ? <ThumbnailCanvas pdf={pdf} number={number} /> : null}
+                {near.has(number) ? (
+                  <ThumbnailCanvas pdf={pdf} number={number} onMeasured={ratios.measured} />
+                ) : null}
               </span>
               <span className="mt-0.5 block tabular-nums">{number}</span>
             </button>
@@ -94,29 +99,40 @@ export function PdfThumbnails({
   );
 }
 
-function ThumbnailCanvas({ pdf, number }: { pdf: PDFDocumentProxy; number: number }) {
+function ThumbnailCanvas({
+  pdf,
+  number,
+  onMeasured,
+}: {
+  pdf: PDFDocumentProxy;
+  number: number;
+  onMeasured: PageRatios["measured"];
+}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const target = canvas.current;
     if (!target) return;
     let task: RenderTask | undefined;
     let cancelled = false;
-    void pdf.getPage(number).then((page) => {
-      if (cancelled) return;
-      const base = page.getViewport({ scale: 1 });
-      const viewport = page.getViewport({ scale: DRAW_WIDTH / base.width });
-      target.width = viewport.width;
-      target.height = viewport.height;
-      task = page.render({ canvas: target, viewport });
-      task.promise.catch(() => {
-        // A thumbnail left blank is no reason to stop the viewer.
-      });
-    });
+    // A thumbnail left blank is no reason to stop the viewer, but the failure is still reported.
+    void bestEffort(
+      `Draw the thumbnail of page ${number} of a PDF`,
+      pdf.getPage(number).then(async (page) => {
+        if (cancelled) return;
+        const base = page.getViewport({ scale: 1 });
+        onMeasured(number, base.height / base.width);
+        const viewport = page.getViewport({ scale: DRAW_WIDTH / base.width });
+        target.width = viewport.width;
+        target.height = viewport.height;
+        task = page.render({ canvas: target, viewport });
+        await task.promise.catch(ignoreCancelledRender);
+      }),
+    );
     return () => {
       cancelled = true;
       task?.cancel();
     };
-  }, [pdf, number]);
+  }, [pdf, number, onMeasured]);
   return <canvas ref={canvas} className="block h-full w-full" />;
 }
 
