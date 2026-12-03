@@ -715,7 +715,7 @@ export function computerRoutes(ctx: RouterContext) {
         }
         const computer = bot.computer;
         // Everyone in the Space can watch; only the person holding control can drive it.
-        const holder = holdsComputerControl(computer, bot.id, context.actor);
+        const holder = !input.viewOnly && holdsComputerControl(computer, bot.id, context.actor);
         const session = await deps.sandbox
           .connectScreen(
             await wakeableComputerRef(deps.prisma, computer),

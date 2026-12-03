@@ -855,8 +855,8 @@ component App
         if e.name == "groupSettings" and session.signedIn
           GroupSettings(entry=e, groupId=e.params.id, done=goBack, changed=groupDidChange, removed=chatRemoved)
         if e.name == "botComputer" and session.signedIn
-          ComputerScreen(entry=e, chat=chatOf(inbox.chats, e.params.id), revision=signals.seq + signals.computerUpdates,
-            back=goBack)
+          ComputerScreen(entry=e, chat=chatOf(inbox.chats, e.params.id), spaceId=inbox.spaceId,
+            active=(top(nav).id == e.id), revision=signals.seq + signals.computerUpdates, back=goBack)
         if e.name == "botRoutines" and session.signedIn
           RoutinesScreen(entry=e, botId=e.params.id, revision=routineRevision, openNew=openRoutine(e.params.id),
             open=openSavedRoutine(e.params.id), back=goBack)

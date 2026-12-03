@@ -55,6 +55,8 @@ const TYPES_ONLY = { contracts: "contracts/src/index" };
 const CODE = {
   "network-host": "contracts/src/clients/network-host",
   computer: "contracts/src/computers/computer",
+  "computer-screen-url": "core/src/computers/computer-screen-url",
+  "content-security-policy": "contracts/src/clients/content-security-policy",
   "user-device-client": "core/src/devices/user-device-client",
   groups: "contracts/src/spaces/groups",
   "bot-email": "contracts/src/bots/bot-email",

@@ -414,7 +414,7 @@ export const areas = [
           "src/panel/computer.contract",
         ],
         status: "partial",
-        gap: "A bot’s details open a full preview with Wake and Stop on every layout. Interactive control is still missing.",
+        gap: "A bot’s details open a still or live view with Wake and Stop on every layout. Interactive control is still missing.",
       },
       {
         id: "computer-settings",

@@ -6,3 +6,8 @@ shape Computer
   label: string
   running: bool
   screen: string
+  screenAvailable: bool
+
+shape LiveComputerScreen
+  loaded: bool
+  url: string
