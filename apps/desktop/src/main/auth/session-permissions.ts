@@ -1,15 +1,27 @@
 import { secureHttpOrigin as httpOrigin } from "@rakazo/contracts/network-host";
-import type { Session, WebContents } from "electron";
+import type { DesktopCapturer, Session, WebContents } from "electron";
+import { desktopCapturer } from "electron";
 
 type AppPermissionTarget = {
   webContents: WebContents;
   url: string;
 };
 
+export type DisplayCapture = {
+  platform: string;
+  getSources: DesktopCapturer["getSources"];
+};
+
+const defaultDisplayCapture: DisplayCapture = {
+  platform: process.platform,
+  getSources: (options) => desktopCapturer.getSources(options),
+};
+
 /** Install before loading any content, including setup, storage probes and OAuth popups. */
 export function installSessionPermissions(
   targetSession: Session,
   getApp: () => AppPermissionTarget | null,
+  capture: DisplayCapture = defaultDisplayCapture,
 ) {
   function currentApp() {
     const app = getApp();
@@ -20,6 +32,29 @@ export function installSessionPermissions(
     if (origin === null || httpOrigin(app.webContents.getURL()) !== origin) return null;
     return { ...app, origin };
   }
+
+  // Loopback display audio capture for meeting/call recording with no tab picker (macOS & Windows).
+  // The renderer may await microphone permission first, so do not require user activation here.
+  targetSession.setDisplayMediaRequestHandler((request, callback) => {
+    const app = currentApp();
+    if (
+      !capture ||
+      (capture.platform !== "darwin" && capture.platform !== "win32") ||
+      !app ||
+      request.frame === null ||
+      request.frame !== app.webContents.mainFrame ||
+      httpOrigin(request.securityOrigin) !== app.origin ||
+      !request.audioRequested
+    ) {
+      callback({});
+      return;
+    }
+    capture
+      .getSources({ types: ["screen"], thumbnailSize: { width: 0, height: 0 } })
+      // No source means Screen & System Audio Recording is not allowed for Rakazo.
+      .then(([source]) => callback(source ? { video: source, audio: "loopback" } : {}))
+      .catch(() => callback({}));
+  });
 
   targetSession.setPermissionRequestHandler((contents, permission, callback, details) => {
     const app = currentApp();
