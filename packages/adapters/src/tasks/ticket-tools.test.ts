@@ -317,8 +317,8 @@ describe("ticket tools", () => {
   });
 });
 
-function mutationDeps() {
-  let current = ticket();
+function mutationDeps(initial = ticket()) {
+  let current = initial;
   const changes = vi.fn(async (_change: { wakeAssignee: boolean }) => {});
   const tx = {
     board: { update: vi.fn(async () => ({ nextNumber: 2 })) },
@@ -369,6 +369,20 @@ describe("ticket mutations", () => {
     await expect(updateTicket(deps, { ...input, archived: false })).resolves.toEqual({
       ticket: expect.objectContaining({ ref: "RAK-1", status: "todo", archivedAt: null }),
     });
+  });
+
+  it("wakes the existing assignee once when an archived ticket is restored", async () => {
+    const { deps, changes } = mutationDeps(ticket({ archivedAt: NOW }));
+    const restore = { spaceId: "ws", userId: "user-1", id: "t1", archived: false };
+
+    await updateTicket(deps, restore);
+    await updateTicket(deps, restore);
+
+    expect(changes).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ assigneeBotId: "bot-1", wakeAssignee: true }),
+    );
+    expect(changes).toHaveBeenNthCalledWith(2, expect.objectContaining({ wakeAssignee: false }));
   });
 
   it.each([

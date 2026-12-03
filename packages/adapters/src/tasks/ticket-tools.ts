@@ -305,9 +305,12 @@ export async function updateTicket(
           : {}),
       },
     });
+    const reassigned = row.assigneeBotId !== current.assigneeBotId;
+    const restored = current.archivedAt !== null && row.archivedAt === null;
     return {
       row,
-      reassigned: data.assigneeBotId !== undefined && data.assigneeBotId !== current.assigneeBotId,
+      wakeAssignee:
+        !row.archivedAt && (reassigned || restored) && row.assigneeBotId !== input.botId,
     };
   });
   if (!result) return { error: "Ticket not found." };
@@ -316,8 +319,7 @@ export async function updateTicket(
     boardId: board.id,
     ticketId: result.row.id,
     assigneeBotId: result.row.assigneeBotId,
-    wakeAssignee:
-      !result.row.archivedAt && result.reassigned && result.row.assigneeBotId !== input.botId,
+    wakeAssignee: result.wakeAssignee,
   });
   return { ticket: toTicketDto(result.row, board.ticketPrefix) };
 }
