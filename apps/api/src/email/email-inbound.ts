@@ -12,6 +12,7 @@ import {
   createThreadMessageInTransaction,
   isUniqueViolation,
   SpaceDeletionInProgressError,
+  spacePaused,
   storedEmailAttachments,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -83,12 +84,14 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
           userId: true,
           archivedAt: true,
           thread: { select: { id: true } },
+          space: { select: { pausedAt: true } },
         },
       },
     },
   });
   const bot = claimed?.bot;
   if (!bot || bot.archivedAt || !bot.thread) return ignored("no such bot");
+  if (bot.space.pausedAt) return ignored("space paused");
   dropped.botId = bot.id;
   // A routine takes the owner's address as given: it starts only that owner's own bot, and servers
   // without email verify no one. Mail that starts the bot with no routine needs it confirmed.
@@ -179,6 +182,8 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
   // daily cap stops only a flood of mail that starts nothing, never the owner's own.
   // A signed message replayed or BCC'd to the bot is real mail, but not mail for this bot: its
   // codes and links could be someone else's, so it is saved as unverified.
+  // Reading the mail takes a while; a pause that landed meanwhile still drops it.
+  if (await spacePaused(deps.prisma, bot.spaceId)) return ignored("space paused");
   const saved = await saveToInbox(deps, bot, email, email.from, {
     capped: !starts,
     verified: email.authenticated && addressed,
@@ -272,10 +277,39 @@ async function saveToInbox(
   options: { capped: boolean; verified: boolean; keepFiles: boolean; standalone: boolean },
 ): Promise<{ id: string; files: InboxFile[] } | null> {
   const where = { botId_key: { botId: bot.id, key: email.key } };
-  const select = { id: true, attachments: true } as const;
+  const select = {
+    id: true,
+    attachments: true,
+    fromAddress: true,
+    fromName: true,
+    subject: true,
+    text: true,
+  } as const;
+  type Saved = { id: string; attachments: unknown } & Record<
+    "fromAddress" | "fromName" | "subject" | "text",
+    string
+  >;
   const found = await deps.prisma.botEmailMessage.findUnique({ where, select });
   // A copy that did not name the bot is saved without its files; one that has earned them adds them.
-  const saved = async (row: { id: string; attachments: unknown }, stored?: InboxFile[]) => {
+  const saved = async (row: Saved, stored?: InboxFile[]) => {
+    // A copy that has earned the whole body replaces the cut one an earlier copy saved. The
+    // searched fields are sealed and indexed together, so they are written together.
+    if (
+      options.keepFiles &&
+      email.wholeText !== row.text &&
+      (row.text === email.text ||
+        (email.previousText !== undefined && row.text === email.previousText))
+    ) {
+      await deps.prisma.botEmailMessage.update({
+        where: { id: row.id },
+        data: {
+          fromAddress: row.fromAddress,
+          fromName: row.fromName,
+          subject: row.subject,
+          text: email.wholeText,
+        },
+      });
+    }
     const files = storedEmailAttachments(row);
     // Inline-only mail can have a saved empty list. An unreadable list cannot be replaced.
     const emptyList = Array.isArray(row.attachments) && row.attachments.length === 0;
@@ -322,7 +356,8 @@ async function saveToInbox(
         to: email.to.slice(0, LIST_STORED_MAX),
         cc: email.cc.slice(0, LIST_STORED_MAX),
         subject: email.subject.slice(0, HEADER_MAX_CHARS),
-        text: email.text,
+        // Storage the owner pays for, as files are: kept whole for the same senders.
+        text: options.keepFiles ? email.wholeText : email.text,
         attachments: files,
       },
       select,

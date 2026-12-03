@@ -18,6 +18,11 @@ describe("matchesArtifactQuery", () => {
     expect(matchesArtifactQuery(item, "nope")).toBe(false);
   });
 
+  it("matches accented names whether the query or the name is composed or decomposed", () => {
+    expect(matchesArtifactQuery({ name: "José.md", description: null }, "JOSÉ")).toBe(true);
+    expect(matchesArtifactQuery({ name: "José.md", description: null }, "José")).toBe(true);
+  });
+
   it("handles a null description", () => {
     expect(matchesArtifactQuery({ name: "Notes.md", description: null }, "notes")).toBe(true);
     expect(matchesArtifactQuery({ name: "Notes.md", description: null }, "hero")).toBe(false);

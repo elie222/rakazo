@@ -6,6 +6,7 @@ import {
   organizationLandingSpaceId,
   organizationOfSpace,
 } from "@rakazo/core";
+import { tokens } from "@rakazo/ui-tokens";
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { selectedSpaceId } from "../api/api";
@@ -84,8 +85,27 @@ export function refreshOrganizationReads(): Promise<void> {
       queryKey.includes("organizations/list") ||
       queryKey.includes("organizations/members/list") ||
       queryKey.includes("billing/status") ||
-      queryKey.includes("cloudComputers/list") ||
+      queryKey.includes("cloudComputers/size/get") ||
       queryKey.includes("models/organizationConnections/available"),
+  });
+}
+
+/** Another organization has an unread chat. */
+export function otherOrganizationHasUnread(list: OrganizationList | undefined): boolean {
+  const active = activeOrganization(list);
+  return (
+    list?.organizations.some(
+      (organization) => organization.id !== active?.id && organization.hasUnread === true,
+    ) ?? false
+  );
+}
+
+/** On a roster signal, someone in several organizations re-reads which ones have unread chats. */
+export function refreshOrganizationUnread(): Promise<void> {
+  return queryClient.invalidateQueries({
+    predicate: ({ queryKey, state }) =>
+      queryKey.includes("organizations/list") &&
+      ((state.data as OrganizationList | undefined)?.organizations.length ?? 0) > 1,
   });
 }
 
@@ -99,11 +119,17 @@ export function organizationSwitchActions(list: OrganizationList | undefined): M
 export function organizationActions(list: OrganizationList | undefined): MenuAction[] {
   if (!list) return [];
   const active = activeOrganization(list);
-  return list.organizations.map((organization) => ({
-    id: `${ORGANIZATION_ACTION_PREFIX}${organization.id}`,
-    title: organization.name,
-    state: organization.id === active?.id ? "on" : "off",
-  }));
+  return list.organizations.map((organization) => {
+    const current = organization.id === active?.id;
+    const unread = !current && organization.hasUnread === true;
+    return {
+      id: `${ORGANIZATION_ACTION_PREFIX}${organization.id}`,
+      title: organization.name,
+      state: current ? "on" : "off",
+      // iOS draws the symbol, Android the tinted name.
+      ...(unread ? { image: "circle.fill" as const, titleColor: tokens.unread } : {}),
+    };
+  });
 }
 
 export function organizationForAction(

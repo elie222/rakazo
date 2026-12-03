@@ -25,8 +25,12 @@ const { values } = parseArgs({
     "max-turns": { type: "string", default: "20" },
     "spend-cap-usd": { type: "string", default: "10" },
     output: { type: "string", default: "test-report/flows" },
+    session: { type: "string" },
+    "end-session": { type: "boolean", default: false },
   },
 });
+
+const SESSION_ACCOUNT = "flow-session@example.test";
 
 async function main() {
   if (values.list) {
@@ -63,8 +67,15 @@ async function main() {
     console.log(stamped);
   };
 
-  // This CLI owns a disposable database; it never touches an inherited one.
-  const dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-flows-"));
+  // A session keeps its database and data folder between runs so they share one computer.
+  if (values.session && !process.env.CI_POSTGRES_URL?.trim())
+    throw new Error("--session needs CI_POSTGRES_URL: a database that outlives the run");
+  if (values["end-session"] && !values.session) throw new Error("--end-session needs --session");
+  // Otherwise this CLI owns a disposable database; it never touches an inherited one.
+  const dataDir = values.session
+    ? path.resolve(values.session, "data")
+    : mkdtempSync(path.join(tmpdir(), "rakazo-flows-"));
+  mkdirSync(dataDir, { recursive: true });
   const database = await startPostgres();
   let stop: (() => Promise<void>) | undefined;
   let closeSupervisor: (() => Promise<void>) | undefined;
@@ -138,7 +149,7 @@ async function main() {
     }
     // Import after generation; the app's barrel exports load Prisma.
     const { createApp } = await import("@rakazo/api/app");
-    const { runFlow } = await import("../flows/runner.js");
+    const { endFlowSession, runFlow } = await import("../flows/runner.js");
     const handles = await createApp({
       databaseUrl: process.env.DATABASE_URL!,
       dataDir,
@@ -151,6 +162,10 @@ async function main() {
       where: { id: "default" },
       data: { defaultModelProvider: "openrouter", defaultModelId: values.model },
     });
+    if (values["end-session"]) {
+      await endFlowSession(handles, sandbox.provider, SESSION_ACCOUNT, log);
+      return;
+    }
     const harnessModel = (id: string) => ({
       provider: "openrouter",
       id,
@@ -169,6 +184,7 @@ async function main() {
       spendCapUsd,
       log,
       framesDir: path.join(outputDir, "frames"),
+      ...(values.session ? { sessionAccount: SESSION_ACCOUNT } : {}),
     });
     const report = {
       startedAt: startedAt.toISOString(),
@@ -194,7 +210,7 @@ async function main() {
     await stop?.().catch(() => undefined);
     await closeSupervisor?.();
     await database.stop().catch(() => undefined);
-    rmSync(dataDir, { recursive: true, force: true });
+    if (!values.session) rmSync(dataDir, { recursive: true, force: true });
   }
 }
 

@@ -86,6 +86,8 @@ export interface RemoteDesktop {
   readSize?(): Promise<ComputerSize | undefined>;
   setTimeout(timeoutMs: number): Promise<void>;
   getHost(port: number): string;
+  /** For a provider that publishes no host: the proxy reaches each screen port through this. */
+  tunnel?: { url(port: number): string; headers: Record<string, string> };
   commands: {
     run(
       command: string,
@@ -101,6 +103,46 @@ export interface RemoteDesktop {
       files: Array<{ path: string; data: ArrayBuffer }>,
       options: { signal?: AbortSignal },
     ): Promise<unknown>;
+  };
+}
+
+/** Lists a folder with `find` for a provider whose API has no file listing. */
+export async function listRemoteEntries(
+  run: (command: string) => Promise<CommandResult>,
+  path: string,
+): Promise<EntryInfo[]> {
+  // One entry per line: type, size, octal mode, then the name, which ends at the NUL.
+  const result = await run(
+    `find ${shellQuote(path)} -mindepth 1 -maxdepth 1 -printf '%y %s %m %f\\0'`,
+  );
+  if (result.exitCode !== 0) throw new Error(result.stderr.trim() || `cannot list ${path}`);
+  return result.stdout
+    .split("\0")
+    .filter(Boolean)
+    .map((line) => {
+      const [kind, size, mode] = line.split(" ", 3);
+      return {
+        name: line.split(" ").slice(3).join(" "),
+        type: kind === "f" ? "file" : kind === "d" ? "dir" : "other",
+        size: Number(size),
+        mode: Number.parseInt(mode ?? "0", 8),
+      };
+    });
+}
+
+/** A file's size and mode from `stat`, for a provider whose API has no file info. */
+export async function remoteEntryInfo(
+  run: (command: string) => Promise<CommandResult>,
+  path: string,
+): Promise<EntryInfo> {
+  const result = await run(`stat -L -c '%s %a' -- ${shellQuote(path)}`);
+  if (result.exitCode !== 0) throw new Error(result.stderr.trim() || `no such file: ${path}`);
+  const [size, mode] = result.stdout.trim().split(" ");
+  return {
+    name: path.split("/").at(-1) ?? path,
+    type: "file",
+    size: Number(size),
+    mode: Number.parseInt(mode ?? "0", 8),
   };
 }
 
@@ -188,8 +230,13 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
     },
     runWithInput: (computer, command, input, timeoutMs, context) =>
       this.runWithPrivateInput(computer, command, input, timeoutMs, context),
-    screenUrl: async (computer, port) =>
-      `https://${(await this.box(computer)).getHost(port)}/vnc.html`,
+    screenUrl: async (computer, port) => {
+      const box = await this.box(computer);
+      // The host only names the screen inside the tunnel; without one it reaches nothing.
+      return box.tunnel
+        ? `http://screen.invalid:${port}/vnc.html`
+        : `https://${box.getHost(port)}/vnc.html`;
+    },
   });
   private readonly boxes = new Map<string, RemoteDesktop>();
   private readonly connections = new Map<string, Promise<RemoteDesktop>>();
@@ -562,7 +609,12 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
   private withTrafficAccess<T extends { url: string | null }>(
     computer: ComputerRef,
     session: T,
-  ): T & { headers?: Record<string, string> } {
+  ): T & { headers?: Record<string, string>; tunnel?: string } {
+    const tunnel = this.boxes.get(sandboxId(computer))?.tunnel;
+    if (tunnel && session.url) {
+      const port = Number(new URL(session.url).port);
+      return { ...session, tunnel: tunnel.url(port), headers: tunnel.headers };
+    }
     const header = this.config.trafficAccessHeader;
     if (!header) return session;
     const token = this.boxes.get(sandboxId(computer))?.trafficAccessToken;

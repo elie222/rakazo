@@ -30,6 +30,8 @@ export interface Exec {
   input: Buffer[];
   inputClosed: boolean;
   closed: Set<string>;
+  /** File descriptors whose sockets have been asked to stop reading. */
+  paused: Set<string>;
   handlers: Map<string, IncusSocketHandlers>;
   finish: (code: number) => void;
 }
@@ -159,6 +161,12 @@ export class FakeIncus implements IncusClient {
           this.maybeStart(exec);
         }
       },
+      pause: () => {
+        exec.paused.add(fd);
+      },
+      resume: () => {
+        exec.paused.delete(fd);
+      },
     };
   }
 
@@ -194,6 +202,7 @@ export class FakeIncus implements IncusClient {
       input: [],
       inputClosed: false,
       closed: new Set(),
+      paused: new Set(),
       handlers: new Map(),
       finish: (code) => done.resolve(code),
     };

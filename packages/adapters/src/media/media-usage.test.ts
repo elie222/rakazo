@@ -105,7 +105,10 @@ describe("hosted media pricing", () => {
   });
 
   it("never prices media made with the owner's own connection", () => {
-    const own = { record: { kind: "connection", connectionId: "c" } as const, provider };
+    const own = {
+      record: { kind: "connection", connectionId: "c", model: "m" } as const,
+      provider,
+    };
     expect(hostedMediaPrice(prisma({ billing: true }), own, "space")).toBeUndefined();
   });
   it("stops offering hosted media one generation of which costs more than the monthly balance", async () => {

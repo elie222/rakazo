@@ -51,7 +51,7 @@ function pendingTimerFixture(reuse = true, patch: Record<string, unknown> = {}) 
   };
   const tx = {
     $queryRaw: vi.fn(async () => []),
-    space: { findUnique: vi.fn(async () => null) },
+    space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     computerExecutionLease: { findMany: vi.fn(async () => []) },
     computer: { findMany: vi.fn(async () => []) },
     routine: {
@@ -84,6 +84,7 @@ function pendingTimerFixture(reuse = true, patch: Record<string, unknown> = {}) 
       deleteMany: vi.fn(async () => ({ count: 1 })),
     },
     bot: { findUnique: vi.fn(async () => ({ id: "bot-1", thread: { id: "thread-1" } })) },
+    space: { findFirst: vi.fn(async () => null) },
     agentSkill: { findMany: vi.fn(async () => []) },
     $transaction: vi.fn(async (callback: (client: unknown) => Promise<unknown>) => callback(tx)),
   };

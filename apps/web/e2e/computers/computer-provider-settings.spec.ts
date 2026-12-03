@@ -60,24 +60,34 @@ test("an admin selects a computer provider and sees its fields", async ({ page }
       },
     }),
   );
-  await page.reload();
-  const settings = await openUserSettings(page, "computer");
-  const form = settings.getByTestId("computer-provider-settings");
-  await chooseOption(form.getByLabel("New computers run on"), "Test desktop");
+  await page.goto("/admin/defaults");
+  const form = page
+    .getByTestId("deployment-computer-settings")
+    .getByTestId("computer-provider-settings");
+  await chooseOption(form.getByLabel("Everyone's computers run on"), "Test desktop");
   await form.getByLabel("Desktop ID").fill("ecd-example");
   await form.getByLabel("End user ID").fill("example-user");
   await form.getByLabel("Region").fill("cn-hangzhou");
   await form.getByLabel("Gateway URL").fill("https://gateway.example.com/mcp");
   await expect(form.getByLabel("Access key secret")).toHaveAttribute("type", "password");
   await captureScreenshot(page, testInfo, "computer-provider-settings");
-  await chooseOption(form.getByLabel("New computers run on"), "Test cloud");
+  await chooseOption(form.getByLabel("Everyone's computers run on"), "Test cloud");
   await expect(form.getByLabel("API key")).toBeVisible();
   await expect(form.getByLabel("Desktop ID")).toHaveCount(0);
 
   // An account connects a provider that offers sign-in by signing in, not by pasting keys.
-  await settings.getByText("My computers").click();
-  const mine = settings.getByTestId("computer-provider-settings").nth(1);
-  await chooseOption(mine.getByLabel("New computers run on"), "Test sign-in");
+  await page.goto("/app");
+  const settings = await openUserSettings(page, "computer");
+  // Admins use settings as everyone else does: only their own choice is there.
+  const mine = settings.getByTestId("computer-provider-settings");
+  await expect(mine.getByLabel("Provider")).toHaveText("Built-in");
+  await expect(settings.getByTestId("computer-devices")).toBeVisible();
+  await captureScreenshot(page, testInfo, "computers-built-in");
+  // A provider that takes keys shows its fields under the row.
+  await chooseOption(mine.getByLabel("Provider"), "Test desktop");
+  await expect(mine.getByLabel("Desktop ID")).toBeVisible();
+  await captureScreenshot(page, testInfo, "computers-key-provider");
+  await chooseOption(mine.getByLabel("Provider"), "Test sign-in");
   await expect(mine.getByRole("button", { name: "Sign in to Test sign-in" })).toBeVisible();
   await expect(mine.getByLabel("API key")).toHaveCount(0);
   await captureScreenshot(page, testInfo, "computer-provider-sign-in");
@@ -119,14 +129,30 @@ test("an account signed in to its provider sees it connected and can disconnect"
       },
     }),
   );
+  await page.route("**/rpc/cloudComputers/size/get", (route) =>
+    route.fulfill({
+      json: {
+        json: {
+          savedSize: "standard",
+          size: "standard",
+          available: ["standard", "large"],
+          canManage: true,
+        },
+      },
+    }),
+  );
   await page.reload();
   const settings = await openUserSettings(page, "computer");
-  await settings.getByText("My computers").click();
-  const mine = settings.getByTestId("computer-provider-settings").nth(1);
-  await expect(mine.getByText("Connected")).toBeVisible();
+  const mine = settings.getByTestId("computer-provider-settings");
   await expect(mine.getByRole("button", { name: "Disconnect" })).toBeVisible();
   await expect(mine.getByRole("button", { name: /^Sign in/ })).toHaveCount(0);
+  await expect(settings.getByRole("combobox", { name: "Size", exact: true })).toHaveText(
+    "Standard",
+  );
   await captureScreenshot(page, testInfo, "computer-provider-connected");
+  await expect(mine.getByText("Runs on your Test sign-in account.")).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await captureScreenshot(page, testInfo, "computer-provider-connected-mobile");
 });
 
 for (const enabled of [undefined, false]) {

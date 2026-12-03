@@ -22,6 +22,16 @@ import {
   updateScheduleFromTool,
 } from "./schedule-tools.js";
 
+// Cleanup of an unheld key is covered against PostgreSQL in webhook-key.postgres.test.ts.
+vi.mock("../secrets/secret-persistence.js", () => ({
+  persistPreparedSecret: (
+    _prisma: unknown,
+    _store: unknown,
+    _written: unknown,
+    commit: () => unknown,
+  ) => commit(),
+}));
+
 const noRoutines = async () => [];
 const impossibleOffsetDates = ["2030-02-30T10:00Z", "2030-04-31T10:00+05:30"];
 
@@ -949,7 +959,7 @@ describe("schedule tool persistence", () => {
             timezone: "UTC",
             active: false,
             nextRunAt: null,
-            failurePausedAt: new Date("2030-01-01T09:00:00.000Z"),
+            failurePaused: true,
           },
         ]),
       },
@@ -1015,6 +1025,7 @@ describe("schedule_create with a watch", () => {
       deps: {
         prisma: accountZonePrisma(
           {
+            space: { findFirst: vi.fn(async () => null) },
             connection: { findMany: vi.fn(async () => []) },
             bot: { findFirst: vi.fn(async () => ({ computer: null })) },
             routine: { create, findMany: noRoutines },
@@ -1812,6 +1823,7 @@ describe("changeUserTimezone", () => {
         update: userUpdate,
       },
       bot: { findFirst: async () => ({ computer: null }) },
+      space: { findFirst: vi.fn(async () => null) },
       connection: { findMany: async () => [] },
       routine: {
         create: async ({ data }: { data: Record<string, unknown> }) => {
