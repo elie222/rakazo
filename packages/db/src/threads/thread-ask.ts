@@ -33,7 +33,12 @@ import { recordSecurityEvent } from "../account/security-events.js";
 import { saveApprovalRule, storedBatchActions } from "../bots/approval-settings.js";
 import { expireComputerExecutionLeases } from "../computers/computers.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
-import { JsonObject, readJsonColumn } from "../database/json-column.js";
+import {
+  JsonColumnMismatchError,
+  JsonObject,
+  readJsonColumn,
+  reportJsonColumnOnce,
+} from "../database/json-column.js";
 import { THREAD_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import { contentEncryptionOf } from "../encryption/content-encryption.js";
 import { deleteRunSecretsInTransaction } from "../runs/run-secrets.js";
@@ -364,14 +369,19 @@ async function commitAnswerRunInput(
       if (run.userId !== input.answeredByUserId) return null;
       // A request to a site allows only that site. A batch allows its individual actions.
       const site = alwaysAllowedSite(approvalEffect);
-      const tools =
-        site || approvalEffect.kind === "web_fetch"
-          ? []
-          : (
-              storedBatchActions(approvalEffect.batchActions, approvalEffect.id) ?? [
-                approvalEffect.kind,
-              ]
-            ).filter((tool) => typeof tool !== "string" || toolAllowsStandingApproval(tool));
+      let tools: NonNullable<ReturnType<typeof storedBatchActions>> = [];
+      if (!site && approvalEffect.kind !== "web_fetch") {
+        try {
+          tools = (
+            storedBatchActions(approvalEffect.batchActions, approvalEffect.id) ?? [
+              approvalEffect.kind,
+            ]
+          ).filter((tool) => typeof tool !== "string" || toolAllowsStandingApproval(tool));
+        } catch (error) {
+          if (!(error instanceof JsonColumnMismatchError)) throw error;
+          reportJsonColumnOnce("Skipping standing approval for invalid batch actions", error.row);
+        }
+      }
       standingApproval = { site, tools };
       // A legacy card can still acknowledge one call. Show what was actually approved.
       if (!site && tools.length === 0) approvalAnswer = "allow";

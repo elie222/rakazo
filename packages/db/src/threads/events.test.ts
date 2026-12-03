@@ -3031,6 +3031,7 @@ describe("answerRunInput approvals", () => {
     ],
     ["a batch with an entry naming no action", [], []],
     ["a connection-scoped batch", [scopedAction], [scopedApproval]],
+    ["an unreadable batch", [{ path: scopedAction.path }], []],
     ["a batch with a rule-shaped action name", [scopedApproval], [scopedApproval]],
     [
       "a batch from before its actions were recorded",

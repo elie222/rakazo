@@ -160,6 +160,7 @@ export async function gateToolCall(
     const binding = batch?.complete
       ? await approvalScope.resolve(batch.actions, context.signal)
       : undefined;
+    if (context.signal.aborted) return { result: pauseForApproval(ctx) };
     if (!binding) {
       return {
         result: refusal(
