@@ -101,6 +101,8 @@ component ModelStep
     provider = key
   action backToList
     provider = ""
+  action retry
+    refresh data
   view
     if provider != ""
       column flex=1 min-height=0 padding-top=12
@@ -110,6 +112,7 @@ component ModelStep
       SettingsPage(inset=16, testId="welcome-model")
         if failed(data) and not data.loaded
           text "Can’t load models." color="muted-foreground" text-align="center" testId="welcome-model-error"
+          PrimaryButton(label="Retry", enabled=(not pending(data)), press=retry, testId="welcome-model-retry")
         else if not data.loaded
           row justify-content="center" padding="48px 0"
             progress aria-label="Loading"
