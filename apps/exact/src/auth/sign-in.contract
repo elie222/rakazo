@@ -83,6 +83,9 @@ component SignIn
               row justify-content="center" margin="20px 0 0"
                 TextButton(label="Back", enabled=(not busy), press=switchMode(mode), testId="code-back")
             else if chooser or not options.password
+              if not options.password and options.providers.length + options.secondary.length == 0
+                text "This server’s sign-in is not available here." color="muted-foreground" text-align="center"
+                  testId="sign-in-unavailable"
               column gap=10
                 for p in options.providers key=p.id
                   PrimaryButton(label=`Continue with ${p.name}`, enabled=(not working), press=continueWith(p.id),

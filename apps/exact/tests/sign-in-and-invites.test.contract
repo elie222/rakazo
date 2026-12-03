@@ -74,6 +74,13 @@ test "a sign-in link this app did not start does not sign in, even with a real s
   clock settle
   expect text "sign-in-error" == "Sign-in did not return a session."
 
+test "a server that signs in only with providers says so where its providers cannot open" on web
+  answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth": false, "passwordReset": false, "resetUrl": null, "demoAccount": null, "providers": [{"id": "acme", "name": "Acme"}]}
+  type "server" "rakazo.test"
+  tap "sign-in-title"
+  clock data
+  expect text "sign-in-unavailable" == "This server’s sign-in is not available here."
+
 test "an invite opens its Space once joined"
   answer fetch "https://rakazo.test/rpc/spaces/invites/preview" with 200 {"json": {"spaceId": "s2", "spaceName": "Work", "inviterName": "Grace", "alreadyMember": false}}
   answer fetch "https://rakazo.test/rpc/spaces/invites/accept" with 200 {"json": {"spaceId": "s2"}}
