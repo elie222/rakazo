@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { BotAvatarSet, LabFeature } from "@rakazo/contracts";
+import type { Bot, BotAvatarSet, LabFeature } from "@rakazo/contracts";
 import {
   Button,
   Dialog,
@@ -30,6 +30,7 @@ import { canChooseOwnComputer } from "../../lib/computers/computer-sandbox";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { useQueryUserId } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
+import { selectedSpaceId } from "../../lib/query/rpc";
 import { SpaceRpcProvider } from "../../lib/query/space-rpc";
 import { useEventListener } from "../../lib/use-event-listener";
 import { ModelSettingsOverlay } from "../model-settings/ModelSettingsOverlay";
@@ -71,6 +72,7 @@ export function SettingsOverlay({
   onBotAvatarSetChange,
   onAccountImported,
   onImportAgent,
+  onOpenBot,
   labs,
   labsAvailable,
   onLabsChange,
@@ -103,6 +105,7 @@ export function SettingsOverlay({
   onBotAvatarSetChange?: (set: BotAvatarSet) => Promise<void>;
   onAccountImported?: () => Promise<void>;
   onImportAgent?: () => void;
+  onOpenBot?: (bot: Bot) => void;
   labs: readonly LabFeature[];
   /** The Labs features this account can switch; Labs is hidden when there are none. */
   labsAvailable: readonly LabFeature[];
@@ -142,11 +145,14 @@ export function SettingsOverlay({
   const cloud = useCloudComputers();
   const devices = useQuery(userDevicesQuery(useQueryUserId()));
   const { thisComputer, plainHttp } = useThisComputer();
+  // With computer settings on, the tab always shows, so someone with none can see how to add one.
   const showComputer =
+    computerSettingsEnabled ||
     showComputerSetup ||
-    (cloud.data?.computers.length ?? 0) > 0 ||
+    Boolean(cloud.data) ||
     cloud.isError ||
-    (devices.data?.length ?? 0) > 0 ||
+    (devices.data?.devices.length ?? 0) > 0 ||
+    (devices.data?.phones.length ?? 0) > 0 ||
     devices.isError ||
     thisComputer !== null ||
     plainHttp;
@@ -419,6 +425,7 @@ export function SettingsOverlay({
                       onBotAvatarSetChange={onBotAvatarSetChange}
                       onAccountImported={onAccountImported}
                       onImportAgent={onImportAgent}
+                      onOpenBot={onOpenBot}
                     />
                   ) : null}
                   {section === "spaces" ? (
@@ -440,6 +447,12 @@ export function SettingsOverlay({
                       onLeft={(activeSpaceId) => onLeftSpace?.(space.id, activeSpaceId)}
                       onClose={requestClose}
                       onBusyChange={setVoiceBusy}
+                      // Billing acts on the Space the app shows, so only its plan is offered.
+                      onUpgrade={
+                        billingEnabled && space.id === selectedSpaceId()
+                          ? () => onSectionChange("billing")
+                          : undefined
+                      }
                     />
                   ) : null}
                   {section === "organization" ? (
@@ -463,20 +476,20 @@ export function SettingsOverlay({
                   ) : null}
                   {section === "computer" && showComputer ? (
                     <div className="space-y-8">
-                      {showComputerSetup ? (
-                        <ComputerSettingsPanel
-                          sandboxProvider={sandboxProvider}
-                          onSandboxProviderChange={(next) => {
-                            onSandboxProviderChange?.(next);
-                            holdComputerRecovery();
-                          }}
-                          onRecoveryDismissed={releaseComputerRecovery}
-                          computerSettingsEnabled={computerSettingsEnabled}
+                      <ComputerSettingsPanel
+                        setup={showComputerSetup}
+                        sandboxProvider={sandboxProvider}
+                        onSandboxProviderChange={(next) => {
+                          onSandboxProviderChange?.(next);
+                          holdComputerRecovery();
+                        }}
+                        onRecoveryDismissed={releaseComputerRecovery}
+                        computerSettingsEnabled={computerSettingsEnabled}
+                      >
+                        <CloudComputerSizes
+                          onUpgrade={billingEnabled ? () => onSectionChange("billing") : undefined}
                         />
-                      ) : null}
-                      <CloudComputerSizes
-                        onUpgrade={billingEnabled ? () => onSectionChange("billing") : undefined}
-                      />
+                      </ComputerSettingsPanel>
                       <ComputerDeviceSettings />
                     </div>
                   ) : null}
@@ -495,11 +508,7 @@ export function SettingsOverlay({
                     <ModelSettingsOverlay embedded scope="account" onClose={requestClose} />
                   ) : null}
                   {section === "memory" ? (
-                    <MemorySettingsOverlay
-                      embedded
-                      onClose={requestClose}
-                      onBusyChange={setMemoryBusy}
-                    />
+                    <MemorySettingsOverlay onBusyChange={setMemoryBusy} />
                   ) : null}
                   {section === "voice" ? (
                     <VoiceSettingsOverlay

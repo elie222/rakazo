@@ -33,6 +33,53 @@ function sql(mock: ReturnType<typeof db>["mock"], call = 0) {
   return mock.$queryRaw.mock.calls[call]![0] as Prisma.Sql;
 }
 describe("local history retrieval", () => {
+  it("reads the text of a products-only message by ID", async () => {
+    const { mock, prisma } = db();
+    mock.$queryRaw.mockResolvedValue([
+      {
+        ...row(4),
+        role: "bot",
+        blocks: [
+          {
+            kind: "products",
+            items: [
+              {
+                title: "Kettle",
+                price: "$32",
+                store: "Shop",
+                images: ["https://images.example.test/photo.png"],
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+    expect(JSON.stringify(await readHistory(prisma, scope, { messageId: "message-4" }))).toContain(
+      "Kettle: $32 (Shop)",
+    );
+  });
+  it("finds and lists a products-only reply by its products, without their links", async () => {
+    const blocks = [
+      {
+        kind: "products",
+        items: [
+          {
+            title: "Larkspur kettle",
+            price: "$32",
+            store: "Shop",
+            href: "https://shop.example.test/kettle",
+            images: ["https://images.example.test/photo.png"],
+          },
+        ],
+      },
+    ];
+    expect(historySearchText(blocks)).toBe("Larkspur kettle: $32 (Shop)");
+    const { mock, prisma } = db();
+    mock.$queryRaw.mockResolvedValue([{ ...row(4), role: "bot", indexed: true, blocks }]);
+    const found = await searchHistory(prisma, scope, { query: "larkspur", kinds: ["bot_replies"] });
+    expect(found.messages[0]!.text).toContain("Larkspur kettle");
+    expect(sql(mock).sql).toContain('@.kind == "steps" || @.kind == "products")');
+  });
   it.each([false, true])(
     "excludes per-bot waiting rows across search and read queries (cross-chat: %s)",
     async (crossChat) => {
@@ -91,7 +138,7 @@ describe("local history retrieval", () => {
     const historicalScope = { ...scope, searchBeforeSeq: 50 };
     const broad = await searchHistory(prisma, historicalScope, {
       query: " Aurora ",
-      limit: 20,
+      limit: 5,
       beforeSeq: 9999,
       after: "2026-01-01T00:00:00Z",
       before: "2026-01-02T00:00:00Z",
@@ -126,12 +173,12 @@ describe("local history retrieval", () => {
     const { mock, prisma } = db();
     const query = "星".repeat(250);
     mock.$queryRaw.mockResolvedValue(
-      Array.from({ length: 6 }, (_, index) => row(10 - index, query + "界".repeat(1000))),
+      Array.from({ length: 9 }, (_, index) => row(10 - index, query + "界".repeat(1000))),
     );
     const result = await searchHistory(prisma, scope, { query });
     expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(10000);
-    expect(result.nextSearch).toEqual({ query, beforeSeq: 6, limit: 5 });
-    expect(result.messages).toHaveLength(5);
+    expect(result.nextSearch).toEqual({ query, beforeSeq: 3, limit: 8 });
+    expect(result.messages).toHaveLength(8);
     for (const message of result.messages) {
       expect(message.text).toBe(
         (query + "界".repeat(1000)).slice(
@@ -146,7 +193,7 @@ describe("local history retrieval", () => {
     const { mock, prisma } = db();
     const queries = ["星".repeat(499), `${"界".repeat(498)}xx`];
     mock.$queryRaw.mockResolvedValue(
-      Array.from({ length: 6 }, (_, i) => ({
+      Array.from({ length: 9 }, (_, i) => ({
         ...row(i, queries.join(" ") + "界".repeat(1000)),
         threadId: "thread",
         chatName: "History",
@@ -155,13 +202,34 @@ describe("local history retrieval", () => {
     );
     const result = await searchHistory(prisma, scope, { queries });
     expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(10000);
-    expect(result.nextSearch).toMatchObject({ queries, offset: 5 });
-    expect(result.messages).toHaveLength(5);
+    expect(result.nextSearch).toMatchObject({ queries, offset: 8 });
+    expect(result.messages).toHaveLength(8);
     mock.$queryRaw.mockClear();
     await expect(
       searchHistory(prisma, scope, { queries: [`${queries[0]!}x`, queries[1]!] }),
     ).rejects.toThrow("3000 UTF-8 bytes");
     expect(mock.$queryRaw).not.toHaveBeenCalled();
+  });
+  it("continues after the last returned hit when eight distinct chats exceed the response budget", async () => {
+    const { mock, prisma } = db();
+    const queries = ["星".repeat(499), `${"界".repeat(498)}xx`];
+    const rows = Array.from({ length: 9 }, (_, i) => ({
+      ...row(9 - i, queries.join(" ")),
+      id: `message-${"m".repeat(16)}${i}`,
+      runId: `run-${"r".repeat(21)}`,
+      replyToMessageId: `reply-${"p".repeat(19)}`,
+      threadId: `thread-${"t".repeat(17)}${i}`,
+      chatName: "鶴".repeat(80),
+    }));
+    mock.$queryRaw.mockResolvedValueOnce(rows).mockResolvedValueOnce(rows.slice(5));
+    const input = { scope: "my_chats" as const, queries };
+    const result = await searchHistory(prisma, { ...scope, allowMyChats: true }, input);
+    expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(10000);
+    expect(result.messages.map((hit) => hit.seq)).toEqual([9, 8, 7, 6, 5]);
+    expect(result.nextSearch).toMatchObject({ ...input, offset: 5 });
+    const next = await searchHistory(prisma, { ...scope, allowMyChats: true }, result.nextSearch!);
+    expect(next.messages.map((hit) => hit.seq)).toEqual([4, 3, 2, 1]);
+    expect(next.nextSearch).toBeNull();
   });
   it("points search excerpts at the matching portion of an oversized message", async () => {
     const { mock, prisma } = db();
@@ -564,7 +632,7 @@ describe("local history retrieval", () => {
     const { mock, prisma } = db();
     // Indexed candidates that fail the exact word check keep the scan going until its budget ends.
     mock.$queryRaw.mockImplementation(async () =>
-      Array.from({ length: 6 }, (_, index) => ({ ...row(500 - index, "other"), indexed: true })),
+      Array.from({ length: 9 }, (_, index) => ({ ...row(500 - index, "other"), indexed: true })),
     );
     const result = await searchHistory(prisma, scope, { query: "quillfeather" });
     expect(result.messages).toEqual([]);

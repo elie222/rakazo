@@ -2,7 +2,7 @@ import type { SemanticMemoryProvider } from "@rakazo/adapter-kit";
 import { hasLab, resolveLabs } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER, isMessagingChannelRun, messagingChannelId } from "@rakazo/core";
 import {
-  connectionIn,
+  connectionListIn,
   effectiveMemoryScope,
   expireRunToolQuestions,
   loadRunHistoryMessages,
@@ -224,9 +224,8 @@ export async function loadRunRecords(
       })),
     deps.prisma.thread.findUniqueOrThrow({
       where: { id: run.threadId },
-      include: {
-        space: { select: { _count: { select: { memberships: true } } } },
-      },
+      // Two members are enough to tell a shared Space from a personal one.
+      include: { space: { select: { memberships: { select: { id: true }, take: 2 } } } },
     }),
     loadRunHistoryMessages(
       deps.prisma,
@@ -246,6 +245,8 @@ export async function loadRunRecords(
       run.trigger === "routine" && run.routineId
         ? {
             routineId: run.routineId,
+            // Keep recent owner decisions visible even when scheduled reports fill the window.
+            ownerMessages: historyReach === "recent" ? ROUTINE_RECENT_MESSAGES : 0,
             earlierResults: historyReach === "recent" ? ROUTINE_EARLIER_RESULTS : 0,
           }
         : undefined,
@@ -255,21 +256,23 @@ export async function loadRunRecords(
       ? loadBotMessageContext(deps.prisma, run.sourceMessageId)
       : Promise.resolve(undefined),
     deps.prisma.task.findUniqueOrThrow({ where: { id: run.taskId } }),
-    deps.prisma.connection.findMany({
-      where: connectionIn(run),
-      // This order feeds the system prompt and must survive updates to the same rows.
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      select: {
-        id: true,
-        organizationId: true,
-        connectorId: true,
-        provider: true,
-        providerRef: true,
-        displayName: true,
-        status: true,
-        updatedAt: true,
-      },
-    }),
+    connectionListIn(deps.prisma, run).then((where) =>
+      deps.prisma.connection.findMany({
+        where,
+        // This order feeds the system prompt and must survive updates to the same rows.
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: {
+          id: true,
+          organizationId: true,
+          connectorId: true,
+          provider: true,
+          providerRef: true,
+          displayName: true,
+          status: true,
+          updatedAt: true,
+        },
+      }),
+    ),
     pinnedComputerModels ? Promise.resolve(null) : resolveMemberMainModel(deps, run),
     deps.prisma.deploymentSettings.findUnique({
       where: { id: "default" },
@@ -343,6 +346,7 @@ export async function loadRunRecords(
           run,
           modelChoice.modelProvider,
           modelChoice.modelId,
+          { preferredCredentialId: modelChoice.modelCredentialId },
         )
       : null;
   return {

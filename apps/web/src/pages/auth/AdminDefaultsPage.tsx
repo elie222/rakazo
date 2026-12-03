@@ -1,12 +1,14 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { buttonVariants, SectionHeading } from "@rakazo/ui-web";
+import { Button, buttonVariants, SectionHeading } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft } from "lucide-react";
 import { Link, Navigate } from "react-router-dom";
 import { ComputerProviderSettings } from "../../components/computers/ComputerProviderSettings";
+import { ErrorNotice } from "../../components/ErrorNotice";
 import { PageLoading } from "../../components/PageLoading";
 import { WindowChrome } from "../../components/WindowChrome";
 import { useSpaceQueries } from "../../lib/query/query";
+import { errorDetails } from "../../lib/query/user-error";
 import { DeploymentModelSettings } from "../model-settings/deployment-model-settings";
 
 /** What everyone on this server gets until they choose their own. */
@@ -14,7 +16,8 @@ export function AdminDefaultsPage() {
   const { t } = useLingui();
   const me = useQuery(useSpaceQueries().me.queryOptions());
   if (me.isPending) return <PageLoading />;
-  if (!me.data?.isAdmin) return <Navigate to="/app" replace />;
+  // A failed access check shows its error with Retry, as /admin does, rather than leaving.
+  if (me.data && !me.data.isAdmin) return <Navigate to="/app" replace />;
   return (
     <div className="flex h-full min-w-0 flex-col overflow-hidden bg-background text-foreground">
       <WindowChrome />
@@ -32,8 +35,21 @@ export function AdminDefaultsPage() {
       </header>
       <main className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-3xl px-4 py-6">
-          <DeploymentModelSettings />
-          {me.data.computerSettingsEnabled ? (
+          {me.isLoadingError ? (
+            <ErrorNotice error={errorDetails(me.error, t`Could not check admin access`)}>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={me.isFetching}
+                onClick={() => void me.refetch()}
+              >
+                <Trans>Retry</Trans>
+              </Button>
+            </ErrorNotice>
+          ) : (
+            <DeploymentModelSettings />
+          )}
+          {me.data?.computerSettingsEnabled ? (
             <section data-testid="deployment-computer-settings">
               <SectionHeading>
                 <Trans>Bot computers</Trans>

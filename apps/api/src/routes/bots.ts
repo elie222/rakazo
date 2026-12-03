@@ -15,6 +15,7 @@ import {
   newVaultItemName,
   normalizeSecretDestination,
   pageUrlOrigin,
+  refreshProviderLogins,
   relabelVaultItem,
   revealBotSecret,
   SpaceVaultNotInUseError,
@@ -53,6 +54,7 @@ import { ClientError, displayName } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   botChatMutedFor,
+  botModelCredentialAfter,
   botProfileLabelsChanged,
   commitBotUpdate,
   IsolationError,
@@ -64,7 +66,7 @@ import {
   settingsTarget,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { managedAppCatalog } from "../account/onboarding.js";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
 import type { AgentImportServices } from "../bots/agent-import.js";
@@ -443,14 +445,25 @@ export function botsRoutes(ctx: RouterContext) {
           });
           if (!section) throw new IsolationError();
         }
+        const provider =
+          input.modelProvider !== undefined ? input.modelProvider : existing.modelProvider;
+        const model = input.modelId !== undefined ? input.modelId : existing.modelId;
+        const modelCredentialId = botModelCredentialAfter(
+          { ...existing, modelCredentialId: existing.modelCredentialId ?? null },
+          { modelProvider: provider, modelId: model, modelCredentialId: input.modelCredentialId },
+        );
         const modelChange = await validateBotModelChange(botModelValidation(context.actor), {
           userId: context.actor.userId,
           spaceId: context.actor.spaceId,
-          provider:
-            input.modelProvider !== undefined ? input.modelProvider : existing.modelProvider,
-          model: input.modelId !== undefined ? input.modelId : existing.modelId,
+          provider,
+          model,
           thinkingLevel: input.thinkingLevel,
-          current: { provider: existing.modelProvider, model: existing.modelId },
+          credentialId: modelCredentialId,
+          current: {
+            provider: existing.modelProvider,
+            model: existing.modelId,
+            credentialId: existing.modelCredentialId,
+          },
         });
         if (!modelChange.ok) throw new ORPCError("BAD_REQUEST", { message: modelChange.error });
         const thinkingLevel = input.thinkingLevel;
@@ -486,8 +499,14 @@ export function botsRoutes(ctx: RouterContext) {
           sectionId: input.sectionId,
           voiceId: input.voiceId,
           autoSpeak: input.autoSpeak,
-          ...(input.modelProvider !== undefined
-            ? { modelProvider: input.modelProvider, modelId: input.modelId ?? null }
+          ...(input.modelProvider !== undefined || input.modelCredentialId !== undefined
+            ? {
+                modelProvider: provider,
+                modelId: model,
+                ...(input.modelCredentialId !== undefined
+                  ? { modelCredentialId: input.modelCredentialId }
+                  : {}),
+              }
             : {}),
           ...(input.thinkingLevel !== undefined ? { thinkingLevel } : {}),
           ...(input.teamChatAmbientEnabled !== undefined
@@ -883,11 +902,16 @@ export function botsRoutes(ctx: RouterContext) {
     },
     vault: {
       list: authed.vault.list.handler(async ({ context, input }) => {
-        const rows = await listVaultItems(
-          deps.prisma,
-          deps.secrets,
-          vaultScope(context.actor, input?.scope, input?.everySpace),
+        const scope = vaultScope(context.actor, input?.scope, input?.everySpace);
+        // The providers' items are mirrored as logins before the vault is shown.
+        await bestEffort(
+          "refresh provider logins",
+          refreshProviderLogins(
+            { prisma: deps.prisma, secretStore: deps.secrets, events: deps.events },
+            scope,
+          ),
         );
+        const rows = await listVaultItems(deps.prisma, deps.secrets, scope);
         return rows.map(botSecretMetadataDto);
       }),
       bots: authed.vault.bots.handler(async ({ context }) => {

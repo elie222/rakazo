@@ -13,6 +13,14 @@ import {
 import type { RoutineWebTrigger } from "./routine";
 import { routineWebTriggers } from "./routine";
 
+/** Raised when webhook key provisioning itself was refused, distinct from routine save denial. */
+export class WebhookKeyForbiddenError extends Error {
+  readonly code = "FORBIDDEN";
+  constructor(cause?: unknown) {
+    super("Only the bot's creator can set its webhook key.", { cause });
+  }
+}
+
 /**
  * The editor's draft. A web-only trigger is left out until the person changes it here: a draft
  * turns any of them off, and can turn a webhook on.

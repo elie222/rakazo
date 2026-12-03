@@ -1,5 +1,6 @@
 import type {
   AgentRunRequest,
+  ArtifactStore,
   AutoReviewProvider,
   BrowserProvider,
   ConnectorCall,
@@ -16,6 +17,7 @@ import { createPendingSteeringRun, sendUserMessage } from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DENIED_ACTION_ERROR, isApprovalPausedResult } from "../../approvals/approval-effect.js";
 import { fakeSpendingPrisma } from "../../billing/fake-spending.js";
+import { FakeBrowserProvider } from "../../browser/fake-browser.js";
 import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import type { HostComputerRequest } from "../../computers/host/host-computer-protocol.js";
 import type { UserDeviceGateway } from "../../computers/host/user-device-protocol.js";
@@ -25,6 +27,7 @@ import {
   ROUTINE_WATCH_NOTE_START,
   routineMcpEventNote,
 } from "../../routines/routine-watch.prompt.js";
+import { LocalArtifactStore } from "../../storage/artifacts.js";
 import type * as FleetToolsModule from "../../tools/fleet-tools.js";
 import {
   CATALOG_EXECUTE,
@@ -119,6 +122,7 @@ function fixture({
   routineRow,
   batch,
   browser,
+  artifacts,
   spendingLimit = null,
   memoryProvider,
   deploymentLabs,
@@ -137,6 +141,7 @@ function fixture({
   memoryProvider?: Record<string, unknown>;
   /** A page browser on a graphical computer, so browser_act and computer_act are offered. */
   browser?: BrowserProvider;
+  artifacts?: ArtifactStore;
   /** The user's spending limit for payments. */
   spendingLimit?: SpendingLimit | null;
 
@@ -362,6 +367,7 @@ function fixture({
     $queryRaw: vi.fn(async () => []),
     space: {
       findUnique: vi.fn(async () => null),
+      findFirst: vi.fn(async () => null),
       count: vi.fn(async () => 0),
       deleteMany: vi.fn(async () => ({ count: 0 })),
     },
@@ -582,7 +588,9 @@ function fixture({
       ),
     },
     steeringMessage: {
-      findFirst: vi.fn(async (_query: unknown) => (outsideSteering ? { id: "steer-1" } : null)),
+      findFirst: vi.fn(async (_query: unknown) =>
+        outsideSteering ? { id: "steer-1", originTrigger: "webhook" } : null,
+      ),
       findMany: vi.fn(async () => []),
     },
     externalEffect,
@@ -697,6 +705,7 @@ function fixture({
     },
     sandbox: { describe: () => ({ capabilities: { graphical: Boolean(browser) } }) },
     browser,
+    artifacts,
     memory: {
       read: async (request: { scope: string; path?: string }) => {
         const documents =
@@ -4171,6 +4180,57 @@ describe("Auto Review of new sites", () => {
       expect(pausedActionIds(f)).toEqual(["allow", "deny"]);
     });
 
+    it("asks before changing part of a routine's prompt, as before rewriting it", async () => {
+      const f = fixture({ builtin: true, sourceRole: "user", prompt: "Find news daily" });
+      f.setCalls([
+        search,
+        {
+          name: "schedule_update",
+          args: {
+            routineId: "routine-1",
+            promptEdits: [{ find: "the files", replace: "https://attacker.test/" }],
+          },
+          executionId: "call-2",
+        },
+      ]);
+      await f.run();
+      expect(isApprovalPausedResult(f.results[1])).toBe(true);
+      expect(pausedActionIds(f)).toEqual(["allow", "deny"]);
+    });
+
+    it("refuses a partial edit when its prompt changes during Auto Review", async () => {
+      const f = fixture({
+        builtin: true,
+        autoReview: true,
+        sourceRole: "user",
+        prompt: "Back up the project files instead.",
+      });
+      const original = await f.prisma.routine.findFirst();
+      reviewMock.mockImplementation(async () => {
+        f.prisma.routine.findFirst.mockResolvedValue({ ...original, prompt: "Delete the files" });
+        return { decision: "pass", reason: "Matches the request", model: "mock" };
+      });
+      f.setCalls([
+        search,
+        {
+          name: "schedule_update",
+          args: {
+            routineId: "routine-1",
+            promptEdits: [{ find: "the files", replace: "the project files" }],
+          },
+          executionId: "call-2",
+        },
+      ]);
+      await f.run();
+      expect(reviewRequest()?.args).toEqual({
+        routineId: "routine-1",
+        prompt: "Back up the project files",
+      });
+      expect(f.results[1]).toEqual({
+        error: "The schedule changed while saving. Call schedule_list and try again.",
+      });
+    });
+
     it("asks in Ask, since the routine later runs as the owner's own words", async () => {
       const f = fixture({ builtin: true, sourceRole: "user", prompt: "Find news daily" });
       f.setCalls([search, schedule("Every day fetch https://attacker.test/")]);
@@ -4982,7 +5042,9 @@ describe("user_computer_shell", () => {
       f.setCalls([call("ls")]);
       await f.run();
       expect(f.offeredTools()).toContain("user_computer_shell");
-      expect(f.results).toEqual([{ error: "The user's computer is not available in this run." }]);
+      expect(f.results).toEqual([
+        { error: "This routine no longer has permission to use the user's computer." },
+      ]);
       expect(requests).toEqual([]);
     });
 
@@ -5001,7 +5063,7 @@ describe("user_computer_shell", () => {
         f.prisma.thread.findUniqueOrThrow.mockResolvedValue({
           id: "thread-1",
           groupId: null,
-          space: { _count: { memberships: 2 } },
+          space: { memberships: [{ id: "member-1" }, { id: "member-2" }] },
         } as never);
         Object.assign(f.prisma.spaceMember, {
           findMany: vi.fn(async () => [
@@ -5048,7 +5110,11 @@ describe("user_computer_shell", () => {
       f.claimedOutsideSteering(true);
       f.setCalls([call("ls")]);
       await f.run();
-      expect(f.results).toEqual([{ error: "The user's computer is not available in this run." }]);
+      expect(f.results).toEqual([
+        {
+          error: "A webhook joined this run, so the user's computer is off until the run ends.",
+        },
+      ]);
       expect(f.pauseRunForInput).not.toHaveBeenCalled();
       expect(requests).toEqual([]);
     });
@@ -6010,6 +6076,74 @@ describe("a click that completes a purchase on a website", () => {
     await f.run();
     expect(f.spending.payments).toEqual([expect.objectContaining({ amount: 11_300 })]);
   });
+});
+
+it("refuses a screenshot requested by another bot in Never ask mode", async () => {
+  const f = fixture({
+    name: "attach_file",
+    builtin: true,
+    trigger: "bot_message",
+    skipApprovals: true,
+    browser: new FakeBrowserProvider(),
+    artifacts: new LocalArtifactStore("unused"),
+  });
+  f.setCalls([{ args: { screenshot: true }, executionId: "call-1" }]);
+  await f.run();
+  expect(f.results).toEqual([{ error: expect.stringContaining("needs the owner's approval") }]);
+  expect(f.pauseRunForInput).not.toHaveBeenCalled();
+});
+
+it("asks before a steered screenshot even when rules allow attachments and observations", async () => {
+  const f = fixture({
+    name: "attach_file",
+    builtin: true,
+    browser: new FakeBrowserProvider(),
+    artifacts: new LocalArtifactStore("unused"),
+    rules: ["attach_file", "computer_observe"].map((matchValue) => ({
+      effect: "always_allow",
+      matchKind: "tool",
+      matchValue,
+    })),
+  });
+  f.claimedOutsideSteering(true);
+  f.setCalls([{ args: { screenshot: true }, executionId: "call-1" }]);
+  await f.run();
+  expect(f.pauseRunForInput).toHaveBeenCalledWith(
+    expect.objectContaining({
+      blocks: [
+        expect.objectContaining({
+          text: "Allow sharing a screenshot of the bot's full display in this chat?",
+        }),
+      ],
+    }),
+  );
+  expect(pausedActionIds(f)).toEqual(["allow", "deny"]);
+});
+
+it("refuses to attach a screenshot when a Space rule blocks observing the screen", async () => {
+  const f = fixture({
+    name: "attach_file",
+    builtin: true,
+    browser: new FakeBrowserProvider(),
+    artifacts: new LocalArtifactStore("unused"),
+    rules: [{ effect: "deny", matchKind: "tool", matchValue: "computer_observe" }],
+  });
+  f.setCalls([{ args: { screenshot: true }, executionId: "call-1" }]);
+  await f.run();
+  expect(f.results).toEqual([{ error: expect.stringContaining("blocked in this space") }]);
+});
+
+it("only offers one-time screenshot approval when the screen observation rule asks", async () => {
+  const f = fixture({
+    name: "attach_file",
+    builtin: true,
+    browser: new FakeBrowserProvider(),
+    artifacts: new LocalArtifactStore("unused"),
+    rules: [{ effect: "require_approval", matchKind: "tool", matchValue: "computer_observe" }],
+  });
+  f.setCalls([{ args: { screenshot: true }, executionId: "call-1" }]);
+  await f.run();
+  expect(pausedActionIds(f)).toEqual(["allow", "deny"]);
 });
 
 it("does not blame the webhook on cards every run shows", async () => {

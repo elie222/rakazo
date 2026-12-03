@@ -36,7 +36,7 @@ vi.mock("@rakazo/ui-web", () => ({
 }));
 
 vi.mock("./AccountSettingsOverlay", () => ({
-  ComputerSettingsPanel: () => null,
+  ComputerSettingsPanel: ({ children }: { children?: ReactNode }) => <>{children}</>,
   GeneralSettingsPanels: () => null,
   UpdatesSettingsPanel: () => null,
 }));
@@ -125,18 +125,24 @@ vi.mock("./OrganizationSettingsPanel", () => ({
     </div>
   ),
 }));
-const { cloudComputerCount } = vi.hoisted(() => ({ cloudComputerCount: { current: 0 } }));
+const { cloudComputerSize, pairedPhones } = vi.hoisted(() => ({
+  cloudComputerSize: { current: false },
+  pairedPhones: { current: [] as { deviceId: string; name: string }[] },
+}));
 vi.mock("../../components/computers/CloudComputerSizes", () => ({
   CloudComputerSizes: () => <div data-testid="cloud-computers" />,
   useCloudComputers: () => ({
-    data: { computers: Array.from({ length: cloudComputerCount.current }) },
+    data: cloudComputerSize.current ? { savedSize: "standard" } : null,
     isError: false,
   }),
 }));
 vi.mock("../../components/computers/ComputerDeviceSettings", () => ({
   ComputerDeviceSettings: () => <div data-testid="computer-devices" />,
   useThisComputer: () => ({ thisComputer: null, plainHttp: false }),
-  userDevicesQuery: () => ({ queryKey: ["user:", "userDevices"], queryFn: async () => [] }),
+  userDevicesQuery: () => ({
+    queryKey: ["user:", "userDevices"],
+    queryFn: async () => ({ devices: [], phones: pairedPhones.current }),
+  }),
 }));
 vi.mock("../../components/computers/ComputersUnavailableHint", () => ({
   computersAreUnavailable: () => false,
@@ -383,7 +389,7 @@ it("says what a page is for only where its name does not", async () => {
   }
 });
 
-it("offers Computers once the Space has a cloud computer, with its sizes and paired computers", async () => {
+it("offers Computers once the account has a cloud computer, with its size and paired computers", async () => {
   const none = await render({ section: "computer" });
   try {
     expect(none.container.querySelector('[data-testid="settings-nav-computer"]')).toBeNull();
@@ -391,7 +397,7 @@ it("offers Computers once the Space has a cloud computer, with its sizes and pai
   } finally {
     await none.cleanup();
   }
-  cloudComputerCount.current = 1;
+  cloudComputerSize.current = true;
   const some = await render({ section: "computer" });
   try {
     expect(some.container.querySelector('[data-testid="settings-nav-computer"]')?.textContent).toBe(
@@ -400,8 +406,21 @@ it("offers Computers once the Space has a cloud computer, with its sizes and pai
     expect(some.container.querySelector('[data-testid="cloud-computers"]')).not.toBeNull();
     expect(some.container.querySelector('[data-testid="computer-devices"]')).not.toBeNull();
   } finally {
-    cloudComputerCount.current = 0;
+    cloudComputerSize.current = false;
     await some.cleanup();
+  }
+});
+
+it("offers Computers to an account whose only paired device is a phone", async () => {
+  pairedPhones.current = [{ deviceId: "phone-1", name: "Pixel 9" }];
+  const shown = await render({ section: "computer" });
+  try {
+    await vi.waitFor(() =>
+      expect(shown.container.querySelector('[data-testid="computer-devices"]')).not.toBeNull(),
+    );
+  } finally {
+    pairedPhones.current = [];
+    await shown.cleanup();
   }
 });
 

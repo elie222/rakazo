@@ -798,6 +798,26 @@ describe("an item bots may not use", () => {
     expect(db.limits()).toEqual([]);
   });
 
+  it("keeps a Space that doesn't limit an account item unlimited when its bots stay chosen", async () => {
+    const { db, store } = await vault();
+    const everywhere = { ...scope, vault: "account" as const, everySpace: true };
+    await store("new-key", "https://api.example.test", api, "fake-key-2", undefined, ["bot-1"]);
+    // Limited in this Space only; the account view lists the other Space's bots as chosen.
+    const listed = (await listVaultItems(db.prisma, secretStore, everywhere, "new-key"))[0]!;
+    expect(listed.botIds).toEqual(["bot-1", "bot-other-space"]);
+    // Saved back as listed, with one more bot here, the other Space still sets no limit.
+    await relabelVaultItem(db.prisma, everywhere, "new-key", {
+      bots: { allBots: false, botIds: [...listed.botIds!, "bot-2"] },
+    });
+    expect(db.limits().map((limit) => limit.spaceId)).toEqual(["space-1"]);
+    expect(
+      db
+        .assignments()
+        .map((entry) => entry.botId)
+        .sort(),
+    ).toEqual(["bot-1", "bot-2"]);
+  });
+
   it("chooses an account item's bots across every Space that uses the account vault", async () => {
     const { db, store } = await vault();
     const everywhere = { ...scope, vault: "account" as const, everySpace: true };
@@ -810,16 +830,17 @@ describe("an item bots may not use", () => {
     const listed = async (where: BotSecretScope) =>
       (await listVaultItems(db.prisma, secretStore, where, "new-key"))[0];
     await store("new-key", "https://api.example.test", api, "fake-key-2");
-    await bots(everywhere, { allBots: false, botIds: ["bot-other-space"] });
+    await bots(everywhere, { allBots: false, botIds: ["bot-1"] });
     // Each Space limits it to the chosen bots it holds; one holding none gives it to none.
-    expect(await names("bot-other-space", "space-2")).toContain("new-key");
-    expect(await names("bot-1")).not.toContain("new-key");
-    expect(await listed(everywhere)).toMatchObject({ allBots: false, botIds: ["bot-other-space"] });
+    expect(await names("bot-1")).toContain("new-key");
+    expect(await names("bot-2")).not.toContain("new-key");
+    expect(await names("bot-other-space", "space-2")).not.toContain("new-key");
+    expect(await listed(everywhere)).toMatchObject({ allBots: false, botIds: ["bot-1"] });
     // A Space that later lets every bot use it shows every one of its bots as chosen.
-    await bots(scope, { allBots: true });
+    await bots({ ...scope, spaceId: "space-2" }, { allBots: true });
     expect(await listed(everywhere)).toMatchObject({
       allBots: false,
-      botIds: ["bot-1", "bot-2", "bot-of-another-member", "bot-other-space"],
+      botIds: ["bot-1", "bot-other-space"],
     });
     await expect(bots(everywhere, { botIds: ["missing-bot"] })).rejects.toThrow(
       "Choose from your bots in this Space",

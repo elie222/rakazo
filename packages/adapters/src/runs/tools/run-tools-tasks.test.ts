@@ -90,6 +90,7 @@ function groupRun() {
         bot: { findMany: findBots },
         scratchpadItem: { findMany: vi.fn(async () => []) },
         taughtSkill: { findMany: vi.fn(async () => []) },
+        space: { findFirst: vi.fn(async () => null) },
         agentSkill: { findMany: vi.fn(async () => []) },
       },
       jobs: { cancel: vi.fn(async () => undefined) },

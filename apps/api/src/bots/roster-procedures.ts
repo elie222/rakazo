@@ -24,6 +24,7 @@ const namedSpace: RosterScope = (actor, input) => ({
  */
 export const ROSTER_PROCEDURES: Record<string, RosterScope> = {
   "bots.create": actorSpace,
+  "botAvatars.createDesigner": actorSpace,
   "bots.importCreate": actorSpace,
   "bots.importMany": actorSpace,
   "bots.createFromTemplate": actorSpace,

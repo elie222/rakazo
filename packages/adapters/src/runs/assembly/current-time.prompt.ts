@@ -34,6 +34,17 @@ export function formatCurrentTimeInstruction(
     .join(" ");
 }
 
+/**
+ * A chat run's rule for a user with no usable saved time zone, so it never blocks a timed
+ * request. Undefined means the account could not be read, so nothing is claimed about it.
+ */
+export function unknownTimeZoneInstruction(
+  timeZone: string | null | undefined,
+): string | undefined {
+  if (timeZone === undefined || (timeZone && localDateTime(new Date(), timeZone))) return undefined;
+  return "If the user asks for something at a clock time and neither they nor your memory give their time zone, use UTC and say so instead of asking first.";
+}
+
 const HOUR_MS = 3_600_000;
 
 function previousMessageNote(now: Date, sentAt: Date, timeZone?: string | null) {

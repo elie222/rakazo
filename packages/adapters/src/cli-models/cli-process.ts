@@ -1,4 +1,5 @@
 import type { ChildProcess } from "node:child_process";
+import type { Stats } from "node:fs";
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -100,6 +101,14 @@ export function stopProcessTree(child: ChildProcess): void {
   }
 }
 
+/** Checks lstat results. On Windows the user's profile or temp directory provides access control. */
+export function isPrivateDirectory(info: Stats): boolean {
+  const uid = process.getuid?.();
+  return (
+    info.isDirectory() && (uid === undefined || (info.uid === uid && (info.mode & 0o077) === 0))
+  );
+}
+
 /**
  * This OS user's private folder of this name, the same in every process, or else a new one of
  * this process's own (when the shared one belongs to someone else, or is not empty when it must be).
@@ -114,11 +123,7 @@ export function privateFolder(name: string, empty: boolean): () => string {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     }
-    const info = lstatSync(folder);
-    // Windows has no owner or mode bits here; its temp folder is already the user's own.
-    const mine =
-      info.isDirectory() && (uid === undefined || (info.uid === uid && (info.mode & 0o077) === 0));
-    if (mine && (!empty || readdirSync(folder).length === 0)) {
+    if (isPrivateDirectory(lstatSync(folder)) && (!empty || readdirSync(folder).length === 0)) {
       return folder;
     }
     own ??= mkdtempSync(join(tmpdir(), `${name}-`));

@@ -24,8 +24,8 @@ type AskAction = NonNullable<AskBlock["actions"]>[number];
 type AskRow = Pick<Row, "text" | "detail" | "code" | "note" | "state" | "options" | "fields">;
 
 /** What the onboarding question stores as its answer when it was closed without one. */
-const DISMISSED_CHOICE = "_dismissed";
-/** The option that opens the agent import on other clients, which this one does not have. */
+export const DISMISSED_CHOICE = "_dismissed";
+/** The option that opens the agent import without answering the question. */
 const AGENT_IMPORT_ACTION = "agent-import";
 const ALLOW_IN_SPACE = new Set(["Allow in this space", "Allow for this chat"]);
 
@@ -96,7 +96,9 @@ export function askRow(
   answerShown: boolean,
 ): AskRow {
   const answered = block.status === "answered";
-  const actions = (block.actions ?? []).filter((action) => action.id !== AGENT_IMPORT_ACTION);
+  const actions = (block.actions ?? []).filter(
+    (action) => action.id !== AGENT_IMPORT_ACTION || !answered,
+  );
   const base = {
     text: block.instructionUpdate ? "Update instructions?" : block.text,
     detail: block.receipt ? "" : (block.detail ?? ""),
@@ -167,11 +169,17 @@ export function choiceRow(block: ChoiceBlock): AskRow | null {
     note: "",
     fields: [],
     state: block.answerId ? "chosen" : "open",
-    options: block.options.map((option) => ({
-      id: option.id,
-      letter: option.letter,
-      label: option.label,
-      chosen: block.answerId === option.id,
-    })),
+    options: [
+      ...block.options.map((option) => ({
+        id: option.id,
+        letter: option.letter,
+        label: option.label,
+        chosen: block.answerId === option.id,
+      })),
+      // The card's close button, drawn apart from its choices.
+      ...(block.answerId
+        ? []
+        : [{ id: DISMISSED_CHOICE, letter: "", label: "Dismiss", chosen: false }]),
+    ],
   };
 }

@@ -50,6 +50,7 @@
   const checkButton = document.getElementById("check");
   const continueButton = document.getElementById("continue");
   const quitButton = document.getElementById("quit");
+  document.querySelector('label[for="mode-new"]').hidden = bridge?.thisComputer === false;
 
   const STACK_POLL_MS = 1000;
   /** How often setup looks for Docker again while it waits for the person to install or open it. */

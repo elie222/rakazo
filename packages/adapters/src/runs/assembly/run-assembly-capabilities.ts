@@ -1,6 +1,6 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import { disabledBuiltinToolSet } from "@rakazo/contracts";
+import { APP_USAGE_TODAY, disabledBuiltinToolSet } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   chatAppConnectNote,
@@ -29,10 +29,13 @@ import { resolveComputerRunModel } from "../../computers/computer-model-settings
 import { checkpointRunComputerWorkspace } from "../../computers/computer-workspace.js";
 import { sandboxKindCapabilities } from "../../computers/sandbox/sandbox-kind-capabilities.js";
 import { teamWorkspaceInstruction } from "../../computers/screens/computer-support.prompt.js";
+import { grantedPhones } from "../../devices/registry/paired-phones.js";
+import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
 import { approvedModelCreditOffering } from "../../model-credits/offerings.js";
 import { resolveDeploymentModel } from "../../models/deployment-model.js";
 import {
+  memberHoldsUnspentCreditGrant,
   ORGANIZATION_MODEL_CONNECTION_PREFIX,
   selectConfiguredModel,
 } from "../../models/model-roles.js";
@@ -110,6 +113,13 @@ export async function startTurnModel(
   const { pinnedComputerFailure, pinnedComputerModels } = parts.saved;
   const { bot, main, modelChoice, overrideCredential, settings } = parts.records;
   const runDeployment = deps.deploymentModelConfigured ? resolveDeploymentModel() : null;
+  const defaults = {
+    settings,
+    deployment: runDeployment,
+    unspentCreditGrant:
+      (await modelCreditBillingEnabled(deps)) &&
+      (await memberHoldsUnspentCreditGrant(deps.prisma, run)),
+  };
   const runtimeFallback = runtimeFallbackModel(deps.runtime);
   const pinError =
     !pinnedComputerModels &&
@@ -138,7 +148,7 @@ export async function startTurnModel(
         hostedProvider: (await modelCreditBillingEnabled(deps))
           ? resolveDeploymentModel().provider
           : undefined,
-        defaults: { settings, deployment: runDeployment },
+        defaults,
       });
   const selectedProvider = selected.provider ?? runtimeFallback?.provider;
   const selectedModelId = selected.id ?? runtimeFallback?.id;
@@ -183,7 +193,7 @@ export async function startTurnModel(
   const backups = runModelBackups(
     deps,
     run,
-    { settings, deployment: runDeployment },
+    defaults,
     scripted,
     registerRunSecrets,
     (pinnedComputerModels?.main.connectionId ?? selected.connectionId)?.startsWith(
@@ -597,6 +607,17 @@ export async function resolveRunCapabilities(
       }
     } else if (computers) userComputer = "unpaired";
   }
+  // Offered by the grant, like a paired computer: each call checks the phone again.
+  const phoneAppUsage = Boolean(
+    userComputerOwnerId &&
+      !disabledBuiltinTools.has(PHONE_APP_USAGE_TOOL) &&
+      (
+        await bestEffort(
+          "list the user's granted phones",
+          grantedPhones(deps.prisma, userComputerOwnerId, APP_USAGE_TODAY),
+        )
+      )?.length,
+  );
   const cloudAgent = await cloudAgentPromise;
   // Revocation blocks new instructions, but existing owned agents still need cleanup.
   const cloudAgentCleanupEnabled = Boolean(
@@ -630,6 +651,7 @@ export async function resolveRunCapabilities(
     voiceCall,
     acceptsImages,
     graphicalToolsAllowed,
+    computerScreenshotAllowed: graphical && !heldForTakeover,
     pageBrowserAllowed,
     disabledBuiltinTools,
     replyMode,
@@ -641,6 +663,7 @@ export async function resolveRunCapabilities(
     userComputerShell,
     userComputerScreen,
     userComputerConnected,
+    phoneAppUsage,
     cloudAgent,
     cloudAgentCleanupEnabled,
   };
@@ -681,6 +704,7 @@ export async function selectRunTools(
   const {
     cloudAgent,
     cloudAgentCleanupEnabled,
+    computerScreenshotAllowed,
     disabledBuiltinTools,
     emailInbox,
     emailName,
@@ -689,6 +713,7 @@ export async function selectRunTools(
     ownerStartedRun,
     pageBrowserAllowed,
     paymentWalletEnabled,
+    phoneAppUsage,
     sourceMessage,
     userComputerScreen,
     userComputerShell,
@@ -752,6 +777,12 @@ export async function selectRunTools(
       ownPromptOnly: ownerComputerRoutine,
       meetingTranscriptsAvailable: parts.meetingTranscriptsAvailable,
       graphicalToolsAllowed,
+      computerScreenshotAllowed:
+        computerScreenshotAllowed &&
+        Boolean(deps.artifacts) &&
+        !nonOwnerChatRun &&
+        !channelId &&
+        !conversationThread.externalConversationId,
       pageBrowserAllowed,
       groupId: conversationThread.groupId,
       trigger: run.trigger,
@@ -776,6 +807,7 @@ export async function selectRunTools(
       followUpFromUser: sourceMessage?.role === "user",
       userComputer: userComputerShell,
       userComputerScreen,
+      phoneAppUsage,
       emailInbox,
       emailClaimable: Boolean(deps.inboundEmailDomain) && !emailName && run.userId === bot.userId,
       emailSend: Boolean(deps.email),
@@ -826,6 +858,7 @@ export async function selectRunTools(
   // The task keeps the event note from when the run fired, even if the routine changes later.
   const hasMcpEventInput =
     run.trigger === "routine" && task.prompt.includes(ROUTINE_MCP_EVENT_NOTE_START);
+  const replaysOutsideContent = historyReplaysOutsideContent(history);
   const initiallyTainted =
     run.trigger === BACKGROUND_HELPER_TRIGGER ||
     run.trigger === HELPER_RESULT_TRIGGER ||
@@ -833,7 +866,7 @@ export async function selectRunTools(
     hasMcpEventInput ||
     Boolean(turnCheckpoint) ||
     Boolean(checkpointLoadError) ||
-    historyReplaysOutsideContent(history);
+    replaysOutsideContent;
   // What Auto Review checks a call's targets against: a run someone else started carries their
   // words in its task, and replayed history the results earlier turns read.
   const initialOutsideText = [
@@ -872,6 +905,7 @@ export async function selectRunTools(
     trustLoaders,
     searchResultUrls,
     initiallyTainted,
+    replaysOutsideContent,
     initialOutsideText,
     tools,
     unavailableToolReasons,

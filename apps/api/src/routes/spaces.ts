@@ -6,6 +6,7 @@ import {
   acceptSpaceInvite,
   accountPreferencesChangesScope,
   addSpaceMember,
+  assertSpaceNotPaused,
   cancelSpaceInvites,
   createExternalConversationRepos,
   createSpaceForMember,
@@ -55,6 +56,7 @@ async function asMemberOf<T>(
     select: { id: true },
   });
   if (!member) throw new SpaceNotFoundError();
+  await assertSpaceNotPaused(prisma, spaceId);
   return runAsTenant({ spaceId, userId: actor.userId }, fn);
 }
 
@@ -387,7 +389,6 @@ async function memberSpaceNavigation(
           name: true,
           isDefault: true,
           deletingAt: true,
-          _count: { select: { memberships: true } },
         },
       },
     },
@@ -406,6 +407,7 @@ async function memberSpaceNavigation(
     contentGroups,
     deletedBots,
     guestSpaces,
+    memberCounts,
   ] = await Promise.all([
     repos.listBots(actor),
     groupRepos.listGroups(actor),
@@ -438,8 +440,14 @@ async function memberSpaceNavigation(
       select: { spaceId: true },
       distinct: ["spaceId"],
     }),
+    deps.prisma.spaceMember.groupBy({
+      by: ["spaceId"],
+      where: { spaceId: { in: spaceIds } },
+      _count: { _all: true },
+    }),
   ]);
   const withGuests = new Set(guestSpaces.map((row) => row.spaceId));
+  const spaceMemberCounts = new Map(memberCounts.map((row) => [row.spaceId, row._count._all]));
   const botCounts = new Map(contentBots.map((row) => [row.spaceId, row._count._all]));
   const spacesWithContent = new Set([
     ...contentBots.map((row) => row.spaceId),
@@ -481,7 +489,7 @@ async function memberSpaceNavigation(
         // Another person's default Space is not this member's default.
         isDefault: membership.space.isDefault && owner,
         hasContent: spacesWithContent.has(membership.spaceId),
-        shared: membership.space._count.memberships > 1,
+        shared: (spaceMemberCounts.get(membership.spaceId) ?? 0) > 1,
         hasGuests: withGuests.has(membership.spaceId),
         botCount: botCounts.get(membership.spaceId) ?? 0,
         canRename: owner && membership.space.deletingAt === null,

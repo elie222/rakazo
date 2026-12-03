@@ -495,4 +495,23 @@ dbTests("durable model credit audit", () => {
       }),
     ).toBe(2);
   });
+  it("recounts a checkpoint that disagrees with the journal without rebuilding the balance", async () => {
+    const f = await fixture();
+    for (let i = 0; i < 10; i++) await createModelCreditReconciler({ prisma })();
+    await prisma.modelCreditAccount.update({
+      where: { organizationId: f.organizationId },
+      data: { auditedMicros: 5n, auditedBefore: new Date(Date.now() + 86_400_000) },
+    });
+    const reconcile = createModelCreditReconciler({ prisma });
+    for (let i = 0; i < 10; i++) await reconcile();
+    expect(await creditAccount(prisma, f.organizationId)).toMatchObject({
+      balanceMicros: 8_000_000n,
+      auditedMicros: 0n,
+    });
+    expect(
+      await prisma.billingAuditEvent.count({
+        where: { organizationId: f.organizationId, kind: "balance_rebuilt" },
+      }),
+    ).toBe(0);
+  });
 });

@@ -49,6 +49,8 @@ function createDeps(
     load?: (ciphertext: string) => string | Promise<string>;
     /** The bot owner's account is deactivated. */
     deactivated?: boolean;
+    /** The bot's Space is paused. */
+    paused?: boolean;
     routines?: Array<{
       id: string;
       name: string;
@@ -101,6 +103,9 @@ function createDeps(
       },
       bot: {
         findUnique: vi.fn(async () => bot),
+      },
+      space: {
+        findUnique: vi.fn(async () => ({ pausedAt: overrides.paused ? new Date() : null })),
       },
       secret: {
         findUnique: vi.fn(async () => secret),
@@ -954,6 +959,43 @@ describe("deliveries to a Space that is being deleted", () => {
 
       expect(res.status).toBe(409);
       expect(sink.events.filter((event) => event.level === "error")).toEqual([]);
+    },
+  );
+});
+
+describe("deliveries to a paused Space", () => {
+  const githubEmulator = new GithubWebhookEmulator();
+
+  it.each(["webhook", "github"] as const)(
+    "accepts an authenticated %s delivery and starts nothing",
+    async (route) => {
+      const deps = createDeps({
+        paused: true,
+        routines: [{ id: "routine-1", name: "Review PRs", prompt: "Inspect the change" }],
+      });
+      const app = mount(deps);
+
+      const res =
+        route === "webhook"
+          ? await app.request("/api/v1/bots/bot-1/webhook", {
+              method: "POST",
+              headers: { authorization: `Bearer ${SECRET}`, "content-type": "application/json" },
+              body: JSON.stringify({ event: "ci.failed" }),
+            })
+          : await app.request(
+              githubEmulator.buildDeliveryRequest({
+                botId: "bot-1",
+                event: "push",
+                deliveryId: "delivery-paused",
+                secret: SECRET,
+                payload: { ref: "refs/heads/main" },
+              }),
+            );
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: true, ignored: true });
+      expect(deps.findRoutines).not.toHaveBeenCalled();
+      expect(deps.sendUserMessage).not.toHaveBeenCalled();
     },
   );
 });

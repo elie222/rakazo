@@ -46,6 +46,7 @@ import { releaseTransportWithBody } from "../../../network/local-service-endpoin
 import type { ResolvedAddress, ResolveHostname } from "../../../network/network-address.js";
 import { createAddressCheckedLookup } from "../../../network/network-address.js";
 import {
+  ADDRESS_ATTEMPT_TIMEOUT_MS,
   captureProxySettings,
   createCheckedProxyDispatcher,
 } from "../../../network/proxy-dispatcher.js";
@@ -359,6 +360,7 @@ export function createOpenAiCompatibleFetch(
         connect: {
           timeout: connectTimeout,
           ...tls,
+          autoSelectFamilyAttemptTimeout: ADDRESS_ATTEMPT_TIMEOUT_MS,
           ...(ipVersion(hostname) === 0
             ? { lookup: createOpenAiCompatibleLookup(url, resolve, opts) }
             : {}),

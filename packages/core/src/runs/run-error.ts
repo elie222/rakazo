@@ -59,6 +59,9 @@ export const MODEL_CREDIT_CAP_REACHED_ERROR = "Usage limit reached. Contact supp
 /** A run in a billing organization without a paid plan, credits, or free period. */
 export const MODEL_ACCESS_REQUIRED_RUN_ERROR = "Subscribe in Billing to keep running bots.";
 
+export const RUN_ORIGIN_UNAUTHORIZED_ERROR =
+  "The originating conversation no longer authorizes this task.";
+
 /** The API rejects a send with this message until the user can reach a model. */
 export const MODEL_REQUIRED_SEND_ERROR = "Connect a model to start a run.";
 
@@ -155,6 +158,7 @@ const APP_RUN_ERRORS = new Set([
   COMPUTER_START_FAILED_ERROR,
   COMPUTER_DAMAGED_ERROR,
   COMPUTER_RECOVERY_REQUIRED_ERROR,
+  RUN_ORIGIN_UNAUTHORIZED_ERROR,
   ...stuckWorkStatusMessages(),
 ]);
 

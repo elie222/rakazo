@@ -1,4 +1,4 @@
-import type { ThreadMessage } from "@rakazo/contracts";
+import type { ReplyQuote, ThreadMessage } from "@rakazo/contracts";
 
 /** A text send shown in its chat before its stored message arrives. */
 export type PendingSend = {
@@ -12,6 +12,7 @@ export type PendingSend = {
   acceptedSeq?: number;
   replyToMessageId?: string;
   replyQuote?: string;
+  replyQuotes?: ReplyQuote[];
 };
 
 const PENDING_ID_PREFIX = "pending:";
@@ -106,9 +107,10 @@ export function withPendingSends(
       threadId,
       seq: ++seq,
       role: "user" as const,
-      blocks: [{ kind: "text" as const, text: send.text }],
+      blocks: send.text ? [{ kind: "text" as const, text: send.text }] : [],
       ...(send.replyToMessageId ? { replyToMessageId: send.replyToMessageId } : {}),
       ...(send.replyQuote ? { replyQuote: send.replyQuote } : {}),
+      ...(send.replyQuotes?.length ? { replyQuotes: send.replyQuotes } : {}),
       createdAt,
     })),
   ];
