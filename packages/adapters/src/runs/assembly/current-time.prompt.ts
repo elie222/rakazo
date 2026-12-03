@@ -27,7 +27,7 @@ export function formatCurrentTimeInstruction(
     previousMessageAt && previousMessageNote(now, previousMessageAt, local ? timeZone : undefined),
     local
       ? "Use the user's time zone for times you mention unless they ask otherwise, judge what is past, upcoming, or overdue from it, and write absolute dates rather than relative ones."
-      : "Use it to judge what is past, upcoming, or overdue, convert it to the user's time zone when one is known, and write absolute dates rather than relative ones.",
+      : "Use it to judge what is past, upcoming, or overdue, convert it to the user's time zone when one is known, and write absolute dates rather than relative ones. If they ask for something at a clock time without giving a time zone, use UTC and say so instead of asking first.",
     "Never infer today's date from your training data or from timestamps quoted in the conversation.",
   ]
     .filter(Boolean)
