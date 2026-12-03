@@ -53,6 +53,7 @@ import { timezoneOptions } from "../../lib/locale/local-timezone";
 import type { UiLocale } from "../../lib/locale/ui-locale";
 import { UI_LOCALES } from "../../lib/locale/ui-locale";
 import { desktopBridge } from "../../lib/platform/desktop";
+import { notchPreference } from "../../lib/platform/notch-preference";
 import type { BotsSidebarDensity } from "../../lib/preferences/bots-sidebar-density-pref";
 import { botsSidebarDensityPreference } from "../../lib/preferences/bots-sidebar-density-pref";
 import {
@@ -144,7 +145,9 @@ export function GeneralSettingsPanels({
   const [botStyleError, setBotStyleError] = useState<string | null>(null);
   const streamRepliesId = useId();
   const showToolActivity = toolActivityPreference.use();
+  const showNotch = notchPreference.use();
   const showToolActivityId = useId();
+  const showNotchId = useId();
   const enterToSend = composerEnterToSendPreference.use();
   const enterToSendId = useId();
   const notificationSoundsId = useId();
@@ -509,6 +512,22 @@ export function GeneralSettingsPanels({
             />
           }
         />
+        {desktopBridge()?.notch ? (
+          <SettingsRow
+            label={
+              <Label htmlFor={showNotchId} className="text-body font-normal text-foreground">
+                <Trans>Show bots at work at the top of the screen</Trans>
+              </Label>
+            }
+            control={
+              <Switch
+                id={showNotchId}
+                checked={showNotch}
+                onCheckedChange={(checked) => notchPreference.set(checked)}
+              />
+            }
+          />
+        ) : null}
         <SettingsRow
           label={
             <Label htmlFor={loadRemoteImagesId} className="text-body font-normal text-foreground">

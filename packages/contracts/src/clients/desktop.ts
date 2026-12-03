@@ -107,6 +107,16 @@ export interface RakazoDesktopPageAppInstall extends RakazoDesktopPageApp {
   icon: { size: number; png: string }[];
 }
 
+/** What the Notch shows, already in the page's language: the Notch window has no translations. */
+export interface DesktopNotchState {
+  /** Chats Working or Needs you. */
+  count: number;
+  /** How many of them Need you. */
+  waiting: number;
+  /** One per chat, Needs you first. */
+  rows: { chatKey: string; title: string; line: string; status: "working" | "waiting" }[];
+}
+
 export interface RakazoDesktop {
   /** Optional for older desktop releases. Returns false when the native write is refused. */
   clipboard?: {
@@ -121,6 +131,10 @@ export interface RakazoDesktop {
   /** Optional for compatibility with older desktop releases. */
   badge?: {
     set: (count: number) => Promise<boolean>;
+  };
+  /** Absent on older desktop releases and on Linux. Null hides the Notch. */
+  notch?: {
+    set: (state: DesktopNotchState | null) => Promise<boolean>;
   };
   computer?: {
     /** Native main persists host choice through its local capability, never a user session. */

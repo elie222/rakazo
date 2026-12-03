@@ -19,7 +19,8 @@ export function activityAttention(
   return run.status === "failed" ? "needs_attention" : "unread";
 }
 
-const chatKey = (run: ActivityRun) => (run.groupId ? `group:${run.groupId}` : `bot:${run.botId}`);
+export const chatKey = (run: ActivityRun) =>
+  run.groupId ? `group:${run.groupId}` : `bot:${run.botId}`;
 
 /**
  * Splits activity into what needs the user, what is running, unread chats, and the rest. A snoozed

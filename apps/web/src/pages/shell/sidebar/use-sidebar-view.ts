@@ -3,6 +3,7 @@ import type { Bot, BotSection, Group, Me, Space } from "@rakazo/contracts";
 import { chatSnoozed } from "@rakazo/core";
 import { useMemo, useState } from "react";
 import { useDesktopBadge } from "../../../lib/platform/use-desktop-badge";
+import { useDesktopNotch } from "../../../lib/platform/use-desktop-notch";
 import {
   readBotsSidebarCollapsed,
   writeBotsSidebarCollapsed,
@@ -88,6 +89,7 @@ export function useSidebarView({
     [sidebarSpaces, now],
   );
   useDesktopBadge(userId ? unreadChatCount : 0);
+  useDesktopNotch({ userId, bots, groups, now });
   const snoozed: SnoozedChat[] = sidebarSpaces.flatMap((space) => [
     ...space.bots
       .filter((chat) => chatSnoozed(chat, now))

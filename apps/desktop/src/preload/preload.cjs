@@ -25,6 +25,10 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
   badge: {
     set: (count) => ipcRenderer.invoke("desktop.badge.set", count),
   },
+  // The Notch exists on macOS and Windows only.
+  ...(process.platform !== "linux"
+    ? { notch: { set: (state) => ipcRenderer.invoke("desktop.notch.set", state) } }
+    : {}),
   computer: {
     managesHostChoice: true,
     requestAccess: () => ipcRenderer.invoke("desktop.computer.requestAccess"),

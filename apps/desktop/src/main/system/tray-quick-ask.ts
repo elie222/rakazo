@@ -7,6 +7,7 @@ import { onDesktopLocaleChange, t } from "../i18n.js";
 import { handleIpc } from "../ipc/ipc.js";
 import { revealSecondInstanceWindow, secondInstanceWindow } from "../windows/second-instance.js";
 import { createBadgeHandler } from "./badge.js";
+import { registerDesktopNotch } from "./notch.js";
 
 const FOCUS_COMPOSER = `(() => {
   const focus = () => {
@@ -107,6 +108,7 @@ export function registerDesktopTrayQuickAsk(reopen: (focusComposer: boolean) => 
       return app.setBadgeCount(count);
     }),
   );
+  registerDesktopNotch();
 
   return function startTray() {
     if (desktop.quitting) return;
