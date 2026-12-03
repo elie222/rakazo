@@ -15,8 +15,9 @@ import {
   RetryJobLaterError,
 } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import { pageWebAppUrl } from "@rakazo/contracts";
+import { externalConversationAsksPath, pageWebAppUrl } from "@rakazo/contracts";
 import {
+  BACKGROUND_HELPER_TRIGGER,
   BOT_MESSAGE_MAX_HOPS,
   botMessageHopExhausted,
   chatAppAskText,
@@ -398,12 +399,13 @@ export class MessagingDelivery {
           }
         }
       } else if (run.externalMessage) {
-        // Team chat answers once, when the run ends; nothing of it goes to a linked 1:1 chat.
-        if (!options.progress && terminal) {
-          const lane = await this.recordTeamChatReply({
-            ...run,
-            externalMessage: run.externalMessage,
-          });
+        // Team chat answers once, when the run ends, and says what the run waits on in the app
+        // while it waits; nothing of it goes to a linked 1:1 chat.
+        if (!options.progress) {
+          const teamRun = { ...run, externalMessage: run.externalMessage };
+          const lane = terminal
+            ? await this.recordTeamChatReply(teamRun)
+            : await this.recordTeamChatAsks(teamRun);
           if (lane) lanes.push(lane);
         }
       } else if (run.trigger === "messaging") {
@@ -421,6 +423,19 @@ export class MessagingDelivery {
           // A source that lost entries may have lost its channel marker, so a group reply could
           // land in the owner's direct chat: that one stays in the app.
           const lane = await this.recordDirectRun(run, options.progress ?? false);
+          if (lane) lanes.push(lane);
+        }
+      } else if (run.trigger === BACKGROUND_HELPER_TRIGGER && !terminal && !options.progress) {
+        // A helper a team-chat run started waits on the owner in that conversation too.
+        const origin = await loadRunOrigin(this.deps.prisma, run);
+        const external =
+          origin?.thread.externalConversationId &&
+          (await this.deps.prisma.externalMessage.findUnique({
+            where: { runId: origin.id },
+            include: { externalConversation: true },
+          }));
+        if (external) {
+          const lane = await this.recordTeamChatAsks({ ...run, externalMessage: external });
           if (lane) lanes.push(lane);
         }
       } else if (run.trigger === "bot_message" && !options.progress) {
@@ -1306,6 +1321,62 @@ export class MessagingDelivery {
           sourceMessageId: reply?.id ?? run.sourceMessageId,
         })),
       );
+      return true;
+    });
+    return recorded ? lane : undefined;
+  }
+
+  /**
+   * The requests a waiting team-chat run needs its owner to answer, each posted once in the thread
+   * its message came from with where the owner answers it in the app.
+   */
+  private async recordTeamChatAsks(run: {
+    id: string;
+    spaceId: string;
+    externalMessage: {
+      id: string;
+      runId: string | null;
+      replyThreadId: string | null;
+      externalConversation: { id: string; provider: string; conversationId: string };
+    };
+  }): Promise<OutboundLane | undefined> {
+    const message = run.externalMessage;
+    const conversation = message.externalConversation;
+    const outbound = this.platformFor(conversation.provider)?.outbound;
+    const threadId = resolveMessagingThreadId(conversation.conversationId, message.replyThreadId);
+    const appUrl =
+      this.deps.webOrigin &&
+      new URL(externalConversationAsksPath(conversation.id, run.spaceId), this.deps.webOrigin).href;
+    const waiting = await this.deps.prisma.message.findMany({
+      where: { runId: run.id, role: "bot" },
+      orderBy: { seq: "asc" },
+      select: { id: true, blocks: true },
+    });
+    const rows = waiting.flatMap((reply) => {
+      const asks = storedMessageBlocks(reply).filter((block) => block.kind === "ask");
+      const body = extractText(asks, new Set(), { asks: true, appUrl });
+      const key = `external-message:${message.id}:ask:${reply.id}`;
+      return (body ? splitOutboundBody(outbound, body) : []).map((part, index) => ({
+        idempotencyKey: index === 0 ? key : `${key}:${index + 1}`,
+        kind: "team",
+        threadId,
+        body: part,
+        sourceMessageId: reply.id,
+      }));
+    });
+    if (rows.length === 0) return undefined;
+    const lane = { identityId: null, threadId };
+    const recorded = await this.deps.prisma.$transaction(async (tx) => {
+      // The run the message started holds it while it records, so a final reply that claims it
+      // comes after; once answered there is nothing left to ask. A helper outlives that reply.
+      if (message.runId === run.id) {
+        const open = await tx.externalMessage.updateMany({
+          where: { id: message.id, status: "running" },
+          data: { status: "running" },
+        });
+        if (open.count !== 1) return false;
+      }
+      await this.recordIn(tx, lane, rows);
       return true;
     });
     return recorded ? lane : undefined;

@@ -1,6 +1,7 @@
 import type { MessageAuthor, ThreadMessage, ThreadMessagePage } from "@rakazo/contracts";
 import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
 import {
+  BACKGROUND_HELPER_TRIGGER,
   BACKGROUND_RUN_TRIGGERS,
   callIdFromClientNonce,
   isBackgroundInputBlock,
@@ -99,6 +100,33 @@ export async function loadMessagePage(
     }
     cursor = pageRows[0]?.seq;
   }
+}
+
+/** The thread's messages with a card a waiting run still needs answered, oldest first. */
+export async function loadWaitingAskMessages(
+  prisma: PrismaClient,
+  threadId: string,
+): Promise<ThreadMessage[]> {
+  // A background helper's card sits under the message that started it, as the snapshot finds it.
+  const runs = await prisma.run.findMany({
+    where: {
+      status: "waiting_input",
+      OR: [{ threadId }, { trigger: BACKGROUND_HELPER_TRIGGER, sourceMessage: { threadId } }],
+    },
+    select: { id: true },
+  });
+  if (runs.length === 0) return [];
+  const rows = await prisma.message.findMany({
+    where: { threadId, role: "bot", runId: { in: runs.map((run) => run.id) } },
+    orderBy: { seq: "asc" },
+    include: { replyTo: { select: replySelection } },
+  });
+  return toThreadMessages(
+    prisma,
+    rows.filter((row) =>
+      storedMessageBlocks(row).some((block) => block.kind === "ask" && block.status !== "answered"),
+    ),
+  );
 }
 
 export async function loadAllMessages(
