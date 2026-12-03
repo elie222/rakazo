@@ -3,7 +3,8 @@ import { MEDIA_ALLOWANCE_CENTS } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { mediaAllowancePlan, mediaChargedMicros } from "@rakazo/db";
 import { queuedMediaMicros } from "./media-queued.js";
-import type { ResolvedMediaSource } from "./media-sources.js";
+import type { MediaSourceDeps, ResolvedMediaSource } from "./media-sources.js";
+import { resolveRunMediaSources } from "./media-sources.js";
 import { MEDIA_REFUSALS } from "./media-usage.prompt.js";
 
 /** What a submitted hosted generation charges once it completes. */
@@ -105,4 +106,14 @@ export async function hostedMediaWithinAllowance(
       },
     },
   }) as MediaGenerationProvider;
+}
+
+/** Whether this member's bots can make images, as a run would resolve them. */
+export async function imageGenerationAvailable(
+  deps: MediaSourceDeps & { prisma: Pick<PrismaClient, "deploymentSettings"> },
+  scope: { userId: string; spaceId: string },
+): Promise<boolean> {
+  const mediaGeneration = await hostedMediaWithinAllowance(deps.prisma, deps.mediaGeneration);
+  const image = (await resolveRunMediaSources({ ...deps, mediaGeneration }, scope)).image;
+  return Boolean(await image?.());
 }

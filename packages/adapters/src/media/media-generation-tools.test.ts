@@ -214,14 +214,17 @@ describe("bot media tools", () => {
     }
     expect(externalEffect.create).not.toHaveBeenCalled();
   });
-  it("enforces durable two-submission limit", async () => {
+  it.each([
+    ["generate_image", 8],
+    ["generate_video", 2],
+  ] as const)("enforces a durable per-run limit on %s", async (name, limit) => {
     const { options, externalEffect, provider } = setup();
     externalEffect.create.mockRejectedValue({ code: "P2002" });
     const generate = vi.spyOn(provider, "generateImage");
-    expect(await generateMediaFromTool(options)).toMatchObject({
+    expect(await generateMediaFromTool({ ...options, name })).toMatchObject({
       error: expect.stringContaining("limit reached"),
     });
-    expect(externalEffect.create).toHaveBeenCalledTimes(2);
+    expect(externalEffect.create).toHaveBeenCalledTimes(limit);
     expect(generate).not.toHaveBeenCalled();
   });
   it("does not rebill a replayed execution", async () => {

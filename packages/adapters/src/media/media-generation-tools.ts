@@ -18,6 +18,8 @@ import type { MediaCharge } from "./media-usage.js";
 export const MEDIA_JOB_KIND = "media_generation_job";
 export const MEDIA_UNAVAILABLE = "Media generation is unavailable.";
 export const VIDEO_JOB_UNAVAILABLE = "Video job is unavailable.";
+/** Enough images for a set of options in one turn; videos cost far more. */
+const SUBMISSIONS_PER_RUN = { image: 8, video: 2 };
 const FILE_EXTENSIONS: Record<GeneratedMedia["mimeType"], string> = {
   "image/png": "png",
   "image/jpeg": "jpg",
@@ -150,7 +152,8 @@ export async function generateMediaFromTool(options: {
           : { charge: null };
         if ("error" in priced) return { error: priced.error };
         // A unique slot makes the per-run cap durable even across concurrent calls/restarts.
-        for (let slot = 0; slot < 2; slot++) {
+        const limit = SUBMISSIONS_PER_RUN[video ? "video" : "image"];
+        for (let slot = 0; slot < limit; slot++) {
           try {
             reservation = await prisma.externalEffect.create({
               data: {
@@ -178,7 +181,7 @@ export async function generateMediaFromTool(options: {
           }
         }
         if (!reservation)
-          return { error: "Media generation limit reached (two submissions per run)." };
+          return { error: `Media generation limit reached (${limit} submissions per run).` };
       }
     }
     const saved = savedJob.parse(reservation.result);

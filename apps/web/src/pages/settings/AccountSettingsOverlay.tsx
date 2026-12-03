@@ -2,6 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   AccountChatPreferencesPatch,
   AccountSecurity,
+  Bot,
   BotAvatarSet,
   SignInProvider,
 } from "@rakazo/contracts";
@@ -66,6 +67,7 @@ import { getUiAppearancePreference, setUiAppearance } from "../../lib/preference
 import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { authErrorText } from "../../lib/query/user-error";
+import { GenerateAvatarsButton } from "../shell/bots/generate-avatars-button";
 import { AppIconPicker } from "./AppIconPicker";
 
 export type SettingsGeneralProps = {
@@ -80,6 +82,8 @@ export type SettingsGeneralProps = {
   onBotAvatarSetChange?: (set: BotAvatarSet) => Promise<void>;
   onAccountImported?: () => Promise<void>;
   onImportAgent?: () => void;
+  /** Opens a bot's chat, such as the one that makes a set of avatars. */
+  onOpenBot?: (bot: Bot) => void;
 };
 
 export function GeneralSettingsPanels({
@@ -92,6 +96,7 @@ export function GeneralSettingsPanels({
   onBotAvatarSetChange,
   onAccountImported,
   onImportAgent,
+  onOpenBot,
 }: SettingsGeneralProps) {
   const { t } = useLingui();
   const account = accountDisplay({ name, email }, t`You`);
@@ -361,6 +366,7 @@ export function GeneralSettingsPanels({
                     {botStyleError}
                   </p>
                 ) : null}
+                {onOpenBot ? <GenerateAvatarsButton onOpenBot={onOpenBot} /> : null}
               </div>
             }
           />

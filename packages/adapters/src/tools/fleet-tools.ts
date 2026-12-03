@@ -1311,6 +1311,27 @@ function formatTime(date: Date, timezone: string): string {
   return `${local} ${timezone}`;
 }
 
+/** Reads an image artifact of the space as bytes, or null when it is missing or not an image. */
+export function spaceImageLoader(
+  deps: Pick<ExecutorDeps, "prisma" | "artifacts">,
+  spaceId: string,
+  context: AdapterContext,
+) {
+  return async (id: string) => {
+    if (!deps.artifacts) return null;
+    const row = await deps.prisma.artifact.findFirst({
+      where: { id, spaceId },
+      select: { mimeType: true, storageKey: true },
+    });
+    if (!row || !isAttachmentImageMimeType(row.mimeType)) return null;
+    try {
+      return await deps.artifacts.get(row.storageKey, context);
+    } catch {
+      return null;
+    }
+  };
+}
+
 /** update_bot on the calling bot's own profile. */
 export async function updateOwnBotFromTool(
   deps: ExecutorDeps,
@@ -1339,19 +1360,7 @@ export async function updateOwnBotFromTool(
     artifactId: args.artifact_id,
     useAttachedImage: args.use_attached_image,
     sourceImageArtifactIds,
-    loadArtifact: async (id) => {
-      if (!deps.artifacts) return null;
-      const row = await deps.prisma.artifact.findFirst({
-        where: { id, spaceId: run.spaceId },
-        select: { mimeType: true, storageKey: true },
-      });
-      if (!row || !isAttachmentImageMimeType(row.mimeType)) return null;
-      try {
-        return await deps.artifacts.get(row.storageKey, context);
-      } catch {
-        return null;
-      }
-    },
+    loadArtifact: spaceImageLoader(deps, run.spaceId, context),
   });
   if ("error" in avatar && avatar.error !== "missing") {
     return { error: avatar.error };
