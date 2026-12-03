@@ -122,7 +122,7 @@ export function ComputersUnavailableHint({
             {phase === "loading" ? <Trans>Checking…</Trans> : <Trans>Check again</Trans>}
           </Button>
           {onOpenComputerSettings ? (
-            <Button type="button" variant="outline" size="sm" onClick={onOpenComputerSettings}>
+            <Button type="button" variant="secondary" size="sm" onClick={onOpenComputerSettings}>
               <Trans>Open computer settings</Trans>
             </Button>
           ) : null}

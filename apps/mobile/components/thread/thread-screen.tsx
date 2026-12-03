@@ -421,8 +421,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     // The voice hook below owns bot switching; a send only switches after this render.
     openBotChat: (target, ring) => openBotChat(target, ring),
   });
-  const { replyTarget, setReplyTarget, replyQuote, setReplyQuote, quoteTarget, setQuoteTarget } =
-    composer;
+  const { replyTarget, replyToMessage, replyQuotes, quoteTarget, setQuoteTarget } = composer;
   // A reply tapped on one of this chat's pages, full screen, lands in the composer unsent.
   useFocusEffect(composer.receivePageReply);
   useIncomingShareImport({
@@ -469,10 +468,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   // Event actions read the latest committed screen state without invalidating settled rows.
   const rowActions = useLatestRowActions({
     helperToggle: scroll.helperToggle,
-    reply: (message) => {
-      setReplyTarget(message);
-      setReplyQuote(null);
-    },
+    reply: replyToMessage,
     quote: setQuoteTarget,
     select: setSelectableText,
     startSelection: selection.start,
@@ -666,18 +662,20 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
             notice={<ThreadFetchErrorNotice error={error} showingSaved={showingSaved} />}
             onHeight={setDockHeight}
             replyTarget={replyTarget}
-            replyAuthor={messageAuthorName(
-              replyTarget ?? {},
-              userId,
-              (replyBotId) => botDisplayName(snap?.members, mentionBots, replyBotId) ?? displayName,
-              { you: t`You`, bot: t`Bot` },
-            )}
-            replyQuote={replyQuote}
+            authorOf={(message) =>
+              messageAuthorName(
+                message ?? {},
+                userId,
+                (replyBotId) =>
+                  botDisplayName(snap?.members, mentionBots, replyBotId) ?? displayName,
+                { you: t`You`, bot: t`Bot` },
+              )
+            }
+            replyQuotes={replyQuotes}
+            onRemoveQuote={composer.removeQuote}
+            onCommentQuote={composer.setQuoteComment}
             threadTarget={artifactTarget}
-            onDismissReply={() => {
-              setReplyTarget(null);
-              setReplyQuote(null);
-            }}
+            onDismissReply={() => replyToMessage(null)}
             attachmentNotice={attachments.attachmentNotice}
             attachments={attachments.activePendingAttachments}
             selectionBar={
@@ -704,7 +702,11 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               onMentionRequested={onMentionRequested}
               composerPrompt={composerPrompt}
               replyTargetId={replyTarget?.id}
-              replyQuote={replyQuote}
+              replyQuotes={replyQuotes.map(({ message, text, comment }) => ({
+                messageId: message.id,
+                text,
+                ...(comment ? { comment } : {}),
+              }))}
               attachmentIds={attachments.activePendingAttachments.map(
                 (attachment) => attachment.id,
               )}
@@ -736,8 +738,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
             message={quoteTarget}
             onCancel={() => setQuoteTarget(null)}
             onQuote={(excerpt) => {
-              setReplyTarget(quoteTarget);
-              setReplyQuote(excerpt);
+              composer.addQuote(quoteTarget, excerpt);
               setQuoteTarget(null);
             }}
           />

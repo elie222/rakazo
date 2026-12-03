@@ -12,6 +12,13 @@ const base = {
 };
 
 describe("loadEnv", () => {
+  it("allows first-account setup when signups are disabled with 0", () => {
+    expect(
+      loadEnv({ ...base, RAKAZO_FIRST_ACCOUNT_SETUP: "true", SIGNUPS_ENABLED: "0" })
+        .firstAccountSetup,
+    ).toBe(true);
+  });
+
   it("reads a private desktop forwarding origin independently of the API bind address", () => {
     expect(loadEnv(base).userDeviceForwardOrigin).toBeUndefined();
     expect(

@@ -1,6 +1,6 @@
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import { expect, it } from "vitest";
-import { usageModelKey, usageModelLabels } from "./usage-model-labels";
+import { usageModelKey, usageModelLabels } from "./usage-model-labels.js";
 
 it("indexes a large history while preserving matching distinct row and filter labels", () => {
   const models = Array.from({ length: 100_000 }, (_, index) => ({

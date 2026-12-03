@@ -18,12 +18,15 @@ import {
   resolveActionApprovalForTools,
   SITE_SENDING_TOOLS,
   savedContextWriteNeedsReview,
+  textEditsGiven,
   toolRequiresApproval,
   toolRequiresExplicitApproval,
+  writesRoutinePrompt,
 } from "@rakazo/core";
 import { normalizedHttpUrl, urlSite } from "@rakazo/core/egress";
 import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
-import { runSecretKind } from "@rakazo/db";
+import { readJsonColumn, runSecretKind } from "@rakazo/db";
+import { z } from "zod";
 import type { ApprovalCardOptions } from "../../approvals/approval-ask.js";
 import {
   approvalActionName,
@@ -90,6 +93,10 @@ import {
 } from "./run-tools-user-computer.js";
 
 export type AppliedEffect = Awaited<ReturnType<typeof recordEffect>>;
+
+const RoutineEditRequestSchema = z.object({
+  expected: z.object({ prompt: z.string(), name: z.string().optional() }),
+});
 
 /** A tool call that passed its approval gate, as tool handlers receive it. */
 export interface ToolCall {
@@ -259,7 +266,7 @@ export async function gateToolCall(
   const routineWrittenAfterOutside =
     (name === "schedule_create" ||
       name === "create_child_routine" ||
-      (name === "schedule_update" && (Boolean(args.prompt) || asksRoutineEvents(args.on)))) &&
+      (name === "schedule_update" && (writesRoutinePrompt(args) || asksRoutineEvents(args.on)))) &&
     (await isRunTainted(ctx));
   const savedContextWriteReviewed = await savedContextWriteNeedsReview(name, () =>
     isRunTainted(ctx),
@@ -548,10 +555,22 @@ export async function gateToolCall(
     return { result: refusal("action_denied_repeat", DENIED_ACTION_ERROR) };
   }
 
+  // The effect pins the prompt used for the preview. Auto Review and the eventual write must
+  // use that same prompt, even when an earlier attempt already recorded a verdict.
+  const routineBaseline =
+    name === "schedule_update" && textEditsGiven(args.promptEdits) && needsApprovalEarly && applied
+      ? readJsonColumn(
+          RoutineEditRequestSchema,
+          applied.effect.request,
+          { table: "ExternalEffect", column: "request", id: applied.effect.id },
+          "reject",
+        ).expected
+      : undefined;
   const runAutoReview = async () => {
     const judged = await reviewToolCall(ctx, {
       name,
       args,
+      routinePrompt: routineBaseline?.prompt,
       connectorKind,
       newSiteUrl: siteGate === "new" ? fetchUrl : newPageUrl,
       savedContextWrite: savedContextWriteReviewed,
@@ -598,7 +617,7 @@ export async function gateToolCall(
   const needsApproval = gateDecision === "ask";
   const call = createToolCall(ctx, {
     name,
-    args,
+    args: routineBaseline && !needsApproval ? { ...args, expected: routineBaseline } : args,
     executionId,
     observer,
     connectorCall,

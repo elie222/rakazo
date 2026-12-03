@@ -301,7 +301,7 @@ test("connects, lists, and uses an OpenAI-compatible endpoint", async ({ page },
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(modelConnectionDialog(page, "OpenAI-compatible")).toBeHidden();
     await pickReopenedModel(page);
-    await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
     await expect(page.getByTestId("model-role-main").getByTestId("model-role-row-1")).toContainText(
       LOCAL_MODEL_ID,
     );
@@ -321,7 +321,7 @@ test("connects, lists, and uses an OpenAI-compatible endpoint", async ({ page },
     );
     await modelSettings.getByLabel("Context limit").fill("200000");
     await modelSettings.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(modelSettings.getByText("Saved.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
     await captureScreenshot(page, testInfo, "model-settings-page");
     await modelSettings.getByRole("button", { name: "Back", exact: true }).click();
     await page.getByRole("button", { name: "Close model settings" }).click();

@@ -7,7 +7,7 @@ import type {
   ThinkingLevel,
 } from "@rakazo/contracts";
 import { BOT_NAME_MAX_LENGTH, isBuiltinToolName, resolveBotAvatarSet } from "@rakazo/contracts";
-import { botModelState, modelOptionKey } from "@rakazo/core";
+import { botModelKey, botModelState } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import {
   Button,
@@ -17,7 +17,6 @@ import {
   DropdownMenuTrigger,
   Input,
   SectionHeading,
-  toast,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, Plus, X } from "lucide-react";
@@ -29,8 +28,9 @@ import { LoginBotSettings } from "../../../components/credential-providers/Login
 import { ErrorBoundary, SectionLoadFailed } from "../../../components/ErrorBoundary";
 import { PagesList } from "../../../components/pages/PagesList";
 import { botProfilePatch } from "../../../lib/bots/bot-profile-patch";
+import { composerDraftKey, offerComposerText } from "../../../lib/composer/composer-draft";
 import { lazyComponent } from "../../../lib/platform/preload-recovery";
-import { useSave, useSpaceQueries } from "../../../lib/query/query";
+import { useSpaceQueries } from "../../../lib/query/query";
 import { errorText } from "../../../lib/query/user-error";
 import { ROUTINE_PREVIEW_COUNT, RoutineList } from "../../routines/RoutineList";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
@@ -56,7 +56,7 @@ const KnowledgeSection = lazyComponent(() =>
 /** The fields saved together as soon as one changes, in the order their saved snapshot keeps them. */
 function advancedValues(bot: Bot) {
   return [
-    bot.modelProvider && bot.modelId ? modelOptionKey(bot.modelProvider, bot.modelId) : "",
+    botModelKey(bot),
     bot.thinkingLevel ?? "",
     bot.computerMode,
     bot.autoSpeak,
@@ -185,9 +185,7 @@ export function BotSettings({
   }, [settingsOpen, view, focusModel]);
   const [claimingEmail, setClaimingEmail] = useState(false);
   const [voiceId, setVoiceId] = useState(bot.voiceId ?? "");
-  const [modelKey, setModelKey] = useState(
-    bot.modelProvider && bot.modelId ? modelOptionKey(bot.modelProvider, bot.modelId) : "",
-  );
+  const [modelKey, setModelKey] = useState(botModelKey(bot));
   const [thinkingLevel, setThinkingLevel] = useState(bot.thinkingLevel ?? "");
   const [disabledBuiltinTools, setDisabledBuiltinTools] = useState<string[]>(
     bot.disabledBuiltinTools ?? [],
@@ -354,10 +352,12 @@ export function BotSettings({
         voiceId: voiceId || null,
         modelProvider: selected?.provider ?? null,
         modelId: selected?.modelId ?? null,
+        modelCredentialId: selected?.credentialId ?? null,
         ...(modelMetaReady &&
         (thinkingOptions.length > 0 ||
           (selected?.provider ?? null) !== bot.modelProvider ||
-          (selected?.modelId ?? null) !== bot.modelId)
+          (selected?.modelId ?? null) !== bot.modelId ||
+          (selected?.credentialId ?? null) !== (bot.modelCredentialId ?? null))
           ? {
               thinkingLevel: thinkingOptions.length
                 ? ((thinkingLevel || null) as ThinkingLevel | null)
@@ -497,12 +497,13 @@ export function BotSettings({
 
   const email = useQuery(queries.bots.emailAddress.queryOptions({ input: { botId: bot.id } })).data;
   const canGenerateAvatar = useQuery(queries.botAvatars.generation.queryOptions()).data?.available;
-  const askForPictures = useSave({
-    save: (_, rpc) => rpc.botAvatars.requestOptions({ botId: bot.id }),
-    onSaved: () => onClose?.(),
-    onFailed: (error) => toast.error(errorText(error, t`Couldn't ask for pictures`)),
-    closesScreen: true,
-  });
+  const askForPictures = () => {
+    offerComposerText(
+      composerDraftKey({ botId: bot.id }),
+      t`Make four options for your profile picture, all at once, and show them to me. Base them on what you do. When I pick one, set it as your picture.`,
+    );
+    onClose?.();
+  };
   const routineCount = routines?.routines.length ?? 0;
   const headerButtons = (
     <Button variant="floating" size="icon" aria-label={t`Close panel`} onClick={onClose}>
@@ -570,7 +571,7 @@ export function BotSettings({
               identity={bot.id}
               status={bot.status}
               size={76}
-              onGenerate={canGenerateAvatar ? () => askForPictures.run() : undefined}
+              onGenerate={canGenerateAvatar ? askForPictures : undefined}
               avatarSet={avatarSet}
               onChange={(newColor, nextAvatarSet) => {
                 setColor(newColor);

@@ -38,7 +38,7 @@ function BotEmailRow({ botName, address }: { botName: string; address: string })
       </span>
       <Button
         variant="ghost"
-        size="icon-xs"
+        size="icon"
         aria-label={copied ? t`Copied` : t`Copy ${address}`}
         onClick={() => copy(address)}
         className="text-muted-foreground"
