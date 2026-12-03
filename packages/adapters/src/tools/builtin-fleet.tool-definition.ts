@@ -213,7 +213,7 @@ export const fleetTools: ConnectorTool[] = [
         artifact_id: {
           type: "string",
           description:
-            "Image artifact in this space to use as the profile picture, yours or with bot_id another bot's. Prefer an image the user attached in this chat.",
+            "Image artifact in this space to use as the profile picture. Prefer an image the user attached in this chat.",
         },
         use_attached_image: {
           type: "boolean",
