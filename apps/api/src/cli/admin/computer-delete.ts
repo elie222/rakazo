@@ -6,8 +6,9 @@ import {
   PostgresRealtimeFanout,
   RunJobPublisher,
   RunStarter,
+  sandboxKindCapabilities,
 } from "@rakazo/adapters";
-import { recordAuditEvent } from "@rakazo/db";
+import { tryRecordAuditEvent } from "@rakazo/db";
 import {
   DELETABLE_COMPUTER_SELECT,
   deleteUnusedComputer,
@@ -27,6 +28,10 @@ export const computerDeleteCommand: AdminCommand = {
         select: { ...DELETABLE_COMPUTER_SELECT, userId: true, scope: true, state: true },
       });
       if (!computer) throw new AdminCommandError("No computer has that id");
+      if (sandboxKindCapabilities(computer.kind).runsOnUserMachine)
+        throw new AdminCommandError(
+          "This computer runs on its owner's machine; only cloud computers can be deleted here",
+        );
       if (computer.bots.length)
         throw new AdminCommandError(
           `${computer.bots.length} bot(s) still use this computer; move them to another first`,
@@ -41,13 +46,18 @@ export const computerDeleteCommand: AdminCommand = {
         throw new AdminCommandError(
           "The computer changed during deletion; its sandbox and files may already be gone, so check it before retrying",
         );
-      await recordAuditEvent({
+      const audited = await tryRecordAuditEvent({
         action: "computer.deleted",
         actor: { type: "system", label: "operator" },
         spaceId: computer.spaceId,
         target: { type: "computer", id: computer.id },
       });
-      return { text: "Computer deleted.", json: { computerId, deleted: true } };
+      return {
+        text: audited
+          ? "Computer deleted."
+          : "Computer deleted, but its audit log entry could not be recorded.",
+        json: { computerId, deleted: true, audited },
+      };
     };
   },
 };

@@ -15,8 +15,8 @@ const computer = {
   state: "suspended",
 };
 
-function run(bots: { id: string }[], confirm: boolean) {
-  const findUnique = vi.fn().mockResolvedValue({ ...computer, bots });
+function run(bots: { id: string }[], confirm: boolean, kind = computer.kind) {
+  const findUnique = vi.fn().mockResolvedValue({ ...computer, kind, bots });
   const context = {
     prisma: { computer: { findUnique } } as unknown as PrismaClient,
     signal: new AbortController().signal,
@@ -33,5 +33,9 @@ describe("computer delete", () => {
 
   it("refuses a computer a bot still uses, even with --confirm", async () => {
     await expect(run([{ id: "bot_1" }], true)).rejects.toBeInstanceOf(AdminCommandError);
+  });
+
+  it("refuses a computer that runs on its owner's machine", async () => {
+    await expect(run([], true, "desktop")).rejects.toBeInstanceOf(AdminCommandError);
   });
 });
