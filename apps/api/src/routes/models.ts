@@ -297,6 +297,14 @@ export function modelsRoutes(ctx: RouterContext) {
         try {
           const saved = await connectModelCredential(context.actor, input, context.signal);
           record(input.provider, { name: "model_connected" });
+          // Other signed-in clients may already have a model picker open.
+          await bestEffort(
+            "signal a saved model connection",
+            deps.events?.publishSpaceChange?.(
+              accountPreferencesChangesScope(context.actor.userId),
+              "preferences",
+            ),
+          );
           return saved;
         } catch (error) {
           record(input.provider, { name: "model_connect_failed", error });
