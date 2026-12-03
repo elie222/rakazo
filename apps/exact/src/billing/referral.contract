@@ -25,16 +25,20 @@ component ReferralScreen
           image "symbol:checkmark"
       scroll flex=1 min-height=0
         column gap=20 padding="8px 24px 24px" box-sizing="border-box"
-          row justify-content="center" align-items="center" gap=4 aria-hidden="true"
-            for f, i in referral.faces key=i
-              Avatar(avatar=f, initial="", size=(i == 2 ? 64 : 48))
-          text `Give a friend ${weeksFree(referral.weeks)}` role="heading" aria-level=1 font="-exact-title2"
-            text-align="center" testId="referral-title"
-          text "You get a free month when they start their trial with a new card." color="muted-foreground"
-            text-align="center" margin="-8px 0 0"
-          if referral.earned != ""
-            text referral.earned color="muted-foreground" text-align="center" testId="referral-earned"
-          // Shown as well, so the link can be copied by hand where sharing is unavailable.
-          text referral.url color="muted-foreground" font="-exact-footnote" text-align="center"
-            overflow-wrap="anywhere" user-select="text" testId="referral-url"
-          PrimaryButton(label="Share link", enabled=true, press=shareLink, testId="referral-share")
+          if referral.url == ""
+            text "Invites are not available for this Space." color="muted-foreground" text-align="center"
+              testId="referral-unavailable"
+          else
+            row justify-content="center" align-items="center" gap=4 aria-hidden="true"
+              for f, i in referral.faces key=i
+                Avatar(avatar=f, initial="", size=(i == 2 ? 64 : 48))
+            text `Give a friend ${weeksFree(referral.weeks)}` role="heading" aria-level=1 font="-exact-title2"
+              text-align="center" testId="referral-title"
+            text "You get a free month when they start their trial with a new card." color="muted-foreground"
+              text-align="center" margin="-8px 0 0"
+            if referral.earned != ""
+              text referral.earned color="muted-foreground" text-align="center" testId="referral-earned"
+            // Shown as well, so the link can be copied by hand where sharing is unavailable.
+            text referral.url color="muted-foreground" font="-exact-footnote" text-align="center"
+              overflow-wrap="anywhere" user-select="text" testId="referral-url"
+            PrimaryButton(label="Share link", enabled=true, press=shareLink, testId="referral-share")

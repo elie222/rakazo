@@ -249,3 +249,16 @@ test "a bot's chat offers to invite a friend, with the link to share" on web, ma
   expect text "referral-title" == "Give a friend 2 weeks free"
   expect text "referral-earned" == "1 free month earned"
   expect text "referral-url" == "https://rakazo.test/r/ada"
+
+test "invite a friend opened where the Space has no link offers nothing to share"
+  answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json": {}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/invite-a-friend"
+  clock data
+  clock settle
+  expect tree has "referral-unavailable"
+  expect tree missing "referral-share"
