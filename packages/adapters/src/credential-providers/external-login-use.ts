@@ -78,8 +78,7 @@ export const CODE_CAPABLE_TOOLS = [
   "user_computer_shell",
   "user_computer_observe",
   "user_computer_act",
-  "skill_create",
-  "skill_update",
+  "skill_manage",
   "add_mcp_server",
   "run_subagent",
   "generate_image",
@@ -163,6 +162,7 @@ export const NOT_CODE_CAPABLE_TOOLS: ReadonlySet<string> = new Set([
   "end_call",
   "call_user",
   "skill_read",
+  "skills_list",
   "skill_delete",
   "create_space",
   "spawn_bot",
@@ -329,7 +329,7 @@ const SITE_CHECKED_TOOLS = new Set([
  */
 const HISTORY_TOOLS = new Set(["read_history", "search_history"]);
 /** The bot's own saved state, which earlier runs may have written from outside content. */
-const SAVED_STATE_TOOLS = new Set(["scratchpad_list", "skill_read", "task_catalog"]);
+const SAVED_STATE_TOOLS = new Set(["scratchpad_list", "skill_read", "skills_list", "task_catalog"]);
 
 const ToolCallPayload = z.object({
   name: z.string().optional(),
