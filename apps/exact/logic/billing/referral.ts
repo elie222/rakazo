@@ -30,6 +30,7 @@ export const referralSources: Pick<Sources, "referral"> = {
       };
     } catch (error) {
       rethrowBake(error);
+      console.warn("Could not read the referral link.", error);
       return NONE;
     }
   },

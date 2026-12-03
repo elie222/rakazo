@@ -109,9 +109,17 @@ async function startSession(
     { base, token: null, headers },
   );
   if (route === "sign-up/email" && signupRequiresEmailVerification(answer.body)) return false;
-  const header = answer.headers.get("set-auth-token");
-  await keepSession(store, storage, base, header ? decodeURIComponent(header) : answer.body.token);
+  await keepSession(store, storage, base, issuedToken(answer));
   return true;
+}
+
+/** The session token a sign-in answered with: its header, or the body of an older server. */
+export function issuedToken(answer: {
+  body: { token?: string | null };
+  headers: Headers;
+}): string | null | undefined {
+  const header = answer.headers.get("set-auth-token");
+  return header ? decodeURIComponent(header) : answer.body.token;
 }
 
 async function keepSession(

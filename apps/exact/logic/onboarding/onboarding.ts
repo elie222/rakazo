@@ -1,18 +1,19 @@
-import type { SignupSurvey } from "@rakazo/contracts";
 import type { SignupSurveyTeamSize } from "@rakazo/contracts/signup-survey";
 import {
   SIGNUP_SURVEY_TEAM_SIZE_CHOICES,
+  SIGNUP_SURVEY_USES,
   signupSurveyAnswers,
   signupSurveyAsksTeamSize,
 } from "@rakazo/contracts/signup-survey";
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { reply, rethrowBake, rpc } from "../api/client.ts";
 
-const USES: { key: NonNullable<SignupSurvey["use"]>; title: string }[] = [
-  { key: "personal", title: "Personal" },
-  { key: "work", title: "Work" },
-  { key: "both", title: "Both" },
-];
+const USE_TITLES: Record<(typeof SIGNUP_SURVEY_USES)[number], string> = {
+  personal: "Personal",
+  work: "Work",
+  both: "Both",
+};
+const USES = SIGNUP_SURVEY_USES.map((key) => ({ key, title: USE_TITLES[key] }));
 
 const TEAM_SIZES = SIGNUP_SURVEY_TEAM_SIZE_CHOICES.map(({ key, label }) => ({ key, title: label }));
 

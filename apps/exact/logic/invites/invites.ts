@@ -1,6 +1,7 @@
 import { formatMinorAmount } from "@rakazo/core/spending";
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { ApiError, auth, KEPT, reply, rethrowBake, rpc } from "../api/client.ts";
+import { issuedToken } from "../auth/session.ts";
 
 type Preview = Result<"spaceInvite">;
 
@@ -47,7 +48,12 @@ export function invitePath(text: string): string {
   } catch {
     return "";
   }
-  const [kind, value = "", ...rest] = url.pathname.split("/").filter(Boolean);
+  // The app's own scheme reads its first segment as the host: rakazo-exact://invite/abc.
+  const path =
+    url.protocol.startsWith("http") || url.protocol === "app:"
+      ? url.pathname
+      : `/${url.host}${url.pathname}`;
+  const [kind, value = "", ...rest] = path.split("/").filter(Boolean);
   if (rest.length > 0) return "";
   if ((kind === "invite" || kind === "join") && value)
     return `/${kind}/${encodeURIComponent(value)}`;
@@ -125,8 +131,7 @@ export const inviteSources: Pick<
           method: "POST",
           body: { email, otp },
         });
-        const header = answer.headers.get("set-auth-token");
-        const token = header ? decodeURIComponent(header) : answer.body.token;
+        const token = issuedToken(answer);
         if (token) store.set(KEPT.token, token);
       }
       const { creditCents } = await rpc(store, "billing/redeemCreditCode", { code: code.trim() });
