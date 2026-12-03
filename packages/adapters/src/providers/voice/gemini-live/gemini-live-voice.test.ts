@@ -80,7 +80,7 @@ describe("GeminiLiveVoiceProvider", () => {
     const { session, socket } = stubbedSession();
     await session.open();
     const setup = JSON.parse(socket.sent[0]!).setup;
-    expect(setup.model).toBe("models/gemini-3.1-flash-live-preview");
+    expect(setup.model).toBe("models/gemini-4-live");
     expect(setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName).toBe(
       "Kore",
     );

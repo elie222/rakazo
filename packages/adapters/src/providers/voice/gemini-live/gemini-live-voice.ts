@@ -19,11 +19,11 @@ import type { VoiceProviderDefinition } from "../../../voice/voice-provider-desc
 
 export const GEMINI_LIVE_PROVIDER_ID = "gemini-live";
 
-const DEFAULT_LIVE_MODEL = "gemini-3.1-flash-live-preview";
+const DEFAULT_LIVE_MODEL = "gemini-4-live";
 const LIVE_MODELS: VoiceModelInfo[] = [
-  { id: DEFAULT_LIVE_MODEL, label: "Gemini 3.1 Flash Live" },
+  { id: DEFAULT_LIVE_MODEL, label: "Gemini 4 Live" },
   { id: "gemini-3.8-live", label: "Gemini 3.8 Live" },
-  { id: "gemini-3.8-live-extended-thinking", label: "Gemini 3.8 Live Extended Thinking" },
+  { id: "gemini-3.1-flash-live-preview", label: "Gemini 3.1 Flash Live" },
 ];
 const LIVE_VOICES: VoiceInfo[] = [
   { id: "Aoede", label: "Aoede" },
