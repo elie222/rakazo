@@ -2,14 +2,16 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { Id } from "../ids.js";
 import { botId } from "../rpc/inputs.js";
+import { SettingsScopeSchema } from "../settings-scope.js";
 import {
-  CloudComputersSchema,
   ComputerHomeVersionSchema,
   ComputerProviderSettingsSchema,
   ComputerProviderUpdateSchema,
   ComputerReleaseReasonSchema,
   ComputerScreenSchema,
+  ComputerSignInCompleteSchema,
   ComputerSizeSchema,
+  ComputerSizeSettingSchema,
   ComputerStatusSchema,
   ComputerUpdateSchema,
 } from "./computer.js";
@@ -24,15 +26,31 @@ export const computersRpc = {
     account: {
       get: oc.output(ComputerProviderSettingsSchema),
       update: oc.input(ComputerProviderUpdateSchema).output(ComputerProviderSettingsSchema),
+      /** Connects a provider by signing in to it; `begin` answers where to send the browser. */
+      signIn: {
+        begin: oc
+          .input(z.object({ provider: z.string().trim().min(1).max(64) }))
+          .output(z.object({ url: z.string() })),
+        complete: oc.input(ComputerSignInCompleteSchema).output(ComputerProviderSettingsSchema),
+      },
     },
   },
   /** Null where sizes cannot be chosen: no plan prices them or the provider has one size. */
   cloudComputers: {
-    list: oc.output(CloudComputersSchema.nullable()),
-    /** Answers once the size is saved; callers read the list again on their own. */
-    setSize: oc
-      .input(z.object({ computerId: Id, size: ComputerSizeSchema }))
-      .output(z.object({ ok: z.literal(true) })),
+    /** Null where sizes cannot be chosen, or nothing the scope covers can be sized. */
+    size: {
+      get: oc
+        .input(z.object({ scope: SettingsScopeSchema }))
+        .output(ComputerSizeSettingSchema.nullable()),
+      /** Null returns a Space to its members' own size; an account always has one. */
+      set: oc
+        .input(
+          z
+            .object({ scope: SettingsScopeSchema, size: ComputerSizeSchema.nullable() })
+            .refine((input) => input.scope === "space" || input.size !== null),
+        )
+        .output(z.object({ ok: z.literal(true) })),
+    },
   },
   computer: {
     status: oc.input(botId).output(ComputerStatusSchema),

@@ -336,11 +336,14 @@ describe("reduceStackState", () => {
   it("counts direct downloads by name without adding output lines", () => {
     let state = reduceStackState(start, { type: "check-start" });
     state = reduceStackState(state, { type: "pull-start" });
-    state = reduceStackState(state, { type: "download", name: "server", bytes: 4e7 });
-    state = reduceStackState(state, { type: "download", name: "server", bytes: 1e7 });
-    state = reduceStackState(state, { type: "download", name: "database", bytes: 2e7 });
-    expect(state.layerBytes).toEqual({ server: 4e7, database: 2e7 });
+    state = reduceStackState(state, { type: "download", name: "server", bytes: 0, total: 1e8 });
+    state = reduceStackState(state, { type: "download", name: "server", bytes: 4e7, total: 1e8 });
+    state = reduceStackState(state, { type: "download", name: "server", bytes: 1e7, total: 1e8 });
+    state = reduceStackState(state, { type: "download", name: "runtime", bytes: 2e7, total: 3e7 });
+    expect(state.layerBytes).toEqual({ server: 4e7, runtime: 2e7 });
+    expect(state.layerTotals).toEqual({ server: 1e8, runtime: 3e7 });
     expect(state.output).toEqual([]);
+    expect(reduceStackState(state, { type: "check-start" }).layerTotals).toEqual({});
   });
 
   it("keeps only the last lines of output", () => {
@@ -484,6 +487,26 @@ describe("LocalStackController", () => {
     const stack = new LocalStackController(deps);
     return stack;
   }
+
+  it("reclaims a running Docker stack at a verified saved alias", async () => {
+    const onReuseConfirmed = vi.fn();
+    const stack = controller({ verifyAlias: async () => true, onReuseConfirmed });
+
+    expect(await stack.servesAddress("http://localhost:5173")).toBe(true);
+    expect(stack.managedStackRunning()).toBe(true);
+    expect(onReuseConfirmed).toHaveBeenCalledOnce();
+  });
+
+  it("discards an alias verification from before a stop", async () => {
+    const proof = deferred<boolean>();
+    const stack = controller({ verifyAlias: () => proof.promise });
+    const verification = stack.servesAddress("http://localhost:5173");
+
+    await stack.stop();
+    proof.resolve(true);
+    expect(await verification).toBe(false);
+    expect(stack.managedStackRunning()).toBe(false);
+  });
 
   it("passes the native connection only to Compose and reconciles a changed bridge", async () => {
     const hostComputer = { url: "http://host.docker.internal:45175", token: "ab".repeat(32) };

@@ -13,13 +13,11 @@ export function WindowChrome({ className }: { className?: string }) {
   const { t } = useLingui();
   const desktop = desktopBridge();
   const kind = windowChromeKind(desktop);
-  if (kind === "spacer" || kind === "darwin") {
+  if (kind === "none") return null;
+  if (kind === "darwin") {
     return (
       <div
-        className={chromeClass(
-          kind === "darwin" ? "app-drag h-3 shrink-0" : "h-3 shrink-0",
-          className,
-        )}
+        className={chromeClass("app-drag h-3 shrink-0", className)}
         style={{ width: DARWIN_WINDOW_CONTROLS_WIDTH_PX }}
         aria-hidden="true"
       />

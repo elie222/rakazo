@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("expo-localization", () => ({
   getLocales: vi.fn(() => [{ languageTag: "en-US" }]),
+  getCalendars: vi.fn(() => []),
 }));
 
 vi.mock("expo-secure-store", () => ({
@@ -55,6 +56,7 @@ describe("mobile i18n", () => {
     ["de", "Konto", "Scout löschen?"],
     ["pl", "Konto", "Usunąć Scout?"],
     ["th", "บัญชี", "ลบ Scout ไหม?"],
+    ["vi", "Tài khoản", "Xoá Scout?"],
   ] as const)(
     "translates from the shared %s catalog and keeps interpolations",
     async (locale, account, del) => {
@@ -150,6 +152,22 @@ describe("mobile i18n", () => {
     expect(dateLocaleForUi()).toBe("ru");
   });
 
+  it("formats dates with the phone's region and clock", async () => {
+    const localization = await import("expo-localization");
+    const gb = [{ languageTag: "en-GB", regionCode: "GB" }] as never;
+    vi.mocked(localization.getLocales).mockReturnValueOnce(gb).mockReturnValueOnce(gb);
+    vi.mocked(localization.getCalendars).mockReturnValueOnce([{ uses24hourClock: true }] as never);
+    const { bootstrapI18n, dateLocaleForUi } = await import("./i18n");
+
+    await expect(bootstrapI18n()).resolves.toBe("en");
+    expect(dateLocaleForUi()).toBe("en-GB-u-hc-h23");
+    expect(dateLocaleForUi("de")).toBe("de-GB-u-hc-h23");
+    expect(dateLocaleForUi("zh-TW")).toBe("zh-TW-u-hc-h23");
+    expect(
+      new Intl.DateTimeFormat(dateLocaleForUi(), { timeStyle: "short" }).resolvedOptions(),
+    ).toMatchObject({ locale: "en-GB-u-hc-h23", hourCycle: "h23" });
+  });
+
   it("normalizes a regional German stored locale before activation", async () => {
     const { getItemAsync } = await import("expo-secure-store");
     vi.mocked(getItemAsync).mockResolvedValue("de-CH");
@@ -220,11 +238,12 @@ describe("plural rules without Intl.PluralRules", () => {
     expect(pluralCategory("ru", count)).toBe(form);
   });
 
-  it("reads Chinese, Japanese and Thai as one form and English-like languages as one or other", async () => {
+  it("reads Chinese, Japanese, Thai and Vietnamese as one form and English-like languages as one or other", async () => {
     const { pluralCategory } = await import("./plural-rules");
     expect(pluralCategory("zh-CN", 1)).toBe("other");
     expect(pluralCategory("ja", 3)).toBe("other");
     expect(pluralCategory("th", 3)).toBe("other");
+    expect(pluralCategory("vi", 1)).toBe("other");
     expect(pluralCategory("de", 1)).toBe("one");
     expect(pluralCategory("es", 2)).toBe("other");
   });

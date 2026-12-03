@@ -162,7 +162,7 @@ async function runTurn(
   const savedEvents: AppendEventInput[] = [];
   let failMessage = options.failMessageOnce;
   const prisma = {
-    space: { findUnique: vi.fn(async () => null) },
+    space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     user: { findUnique: vi.fn(async () => null) },
     run: {
@@ -230,6 +230,9 @@ async function runTurn(
         savedEvents.push(data);
         return { ...data, seq: savedEvents.length };
       }),
+    },
+    steeringMessage: {
+      findMany: vi.fn(async () => []),
     },
     message: {
       create: vi.fn(async ({ data }: { data: { blocks: MessageBlock[] } }) => {
@@ -817,11 +820,13 @@ describe("notes that can't be posted as messages", () => {
       startedAt,
       steerAt = -1,
       final = "Done.",
-    }: { startedAt?: Date; steerAt?: number; final?: string } = {},
+      trigger,
+    }: { startedAt?: Date; steerAt?: number; final?: string; trigger?: string } = {},
   ) => {
     const results: unknown[] = [];
     const { messages, append, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
       startedAt,
+      trigger,
       runtime: async function* (request) {
         for (const [index, message] of updates.entries()) {
           const executionId = `call-${index}`;
@@ -861,6 +866,16 @@ describe("notes that can't be posted as messages", () => {
         steerAt: 3,
       }),
     ).toMatchObject({ sent: [...earlier, "Yes, still on it."], statuses: ["Nearly there."] });
+  });
+
+  it("posts an update at once in a scheduled run, where nobody watches the working line", async () => {
+    const alert = "The backpack is down to $87.99.";
+    for (const trigger of ["routine", "webhook"])
+      expect(await updateTurn([alert], { trigger, final: "The alert was sent." })).toMatchObject({
+        sent: [alert],
+        statuses: [],
+      });
+    expect(await updateTurn([alert], { trigger: "reaction" })).toMatchObject({ sent: [] });
   });
 
   it("replies with an update it couldn't post when the bot writes nothing after it", async () => {
@@ -960,11 +975,10 @@ describe("notes that can't be posted as messages", () => {
     const headsUp = ["This will take a few minutes."];
     expect(await sent("user", "computer_observe")).toEqual(headsUp);
     expect(await sent("messaging", "browser_snapshot")).toEqual(headsUp);
-    // Other steps, tools this computer lacks, and runs nobody is waiting on keep the
-    // fresh-turn rule.
+    // Other steps, tools this computer lacks, reactions and bot messages keep the fresh-turn rule.
     expect(await sent("user", "shell")).toEqual([]);
     expect(await sent("user", "browser_snapshot", false)).toEqual([]);
-    for (const trigger of ["routine", "webhook", "reaction", "bot_message"])
+    for (const trigger of ["reaction", "bot_message"])
       expect(await sent(trigger, "browser_snapshot")).toEqual([]);
   });
 });

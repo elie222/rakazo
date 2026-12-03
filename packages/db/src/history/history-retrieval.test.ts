@@ -91,7 +91,7 @@ describe("local history retrieval", () => {
     const historicalScope = { ...scope, searchBeforeSeq: 50 };
     const broad = await searchHistory(prisma, historicalScope, {
       query: " Aurora ",
-      limit: 20,
+      limit: 5,
       beforeSeq: 9999,
       after: "2026-01-01T00:00:00Z",
       before: "2026-01-02T00:00:00Z",
@@ -126,12 +126,12 @@ describe("local history retrieval", () => {
     const { mock, prisma } = db();
     const query = "星".repeat(250);
     mock.$queryRaw.mockResolvedValue(
-      Array.from({ length: 6 }, (_, index) => row(10 - index, query + "界".repeat(1000))),
+      Array.from({ length: 9 }, (_, index) => row(10 - index, query + "界".repeat(1000))),
     );
     const result = await searchHistory(prisma, scope, { query });
     expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(10000);
-    expect(result.nextSearch).toEqual({ query, beforeSeq: 6, limit: 5 });
-    expect(result.messages).toHaveLength(5);
+    expect(result.nextSearch).toEqual({ query, beforeSeq: 3, limit: 8 });
+    expect(result.messages).toHaveLength(8);
     for (const message of result.messages) {
       expect(message.text).toBe(
         (query + "界".repeat(1000)).slice(
@@ -146,7 +146,7 @@ describe("local history retrieval", () => {
     const { mock, prisma } = db();
     const queries = ["星".repeat(499), `${"界".repeat(498)}xx`];
     mock.$queryRaw.mockResolvedValue(
-      Array.from({ length: 6 }, (_, i) => ({
+      Array.from({ length: 9 }, (_, i) => ({
         ...row(i, queries.join(" ") + "界".repeat(1000)),
         threadId: "thread",
         chatName: "History",
@@ -155,13 +155,34 @@ describe("local history retrieval", () => {
     );
     const result = await searchHistory(prisma, scope, { queries });
     expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(10000);
-    expect(result.nextSearch).toMatchObject({ queries, offset: 5 });
-    expect(result.messages).toHaveLength(5);
+    expect(result.nextSearch).toMatchObject({ queries, offset: 8 });
+    expect(result.messages).toHaveLength(8);
     mock.$queryRaw.mockClear();
     await expect(
       searchHistory(prisma, scope, { queries: [`${queries[0]!}x`, queries[1]!] }),
     ).rejects.toThrow("3000 UTF-8 bytes");
     expect(mock.$queryRaw).not.toHaveBeenCalled();
+  });
+  it("continues after the last returned hit when eight distinct chats exceed the response budget", async () => {
+    const { mock, prisma } = db();
+    const queries = ["星".repeat(499), `${"界".repeat(498)}xx`];
+    const rows = Array.from({ length: 9 }, (_, i) => ({
+      ...row(9 - i, queries.join(" ")),
+      id: `message-${"m".repeat(16)}${i}`,
+      runId: `run-${"r".repeat(21)}`,
+      replyToMessageId: `reply-${"p".repeat(19)}`,
+      threadId: `thread-${"t".repeat(17)}${i}`,
+      chatName: "鶴".repeat(80),
+    }));
+    mock.$queryRaw.mockResolvedValueOnce(rows).mockResolvedValueOnce(rows.slice(5));
+    const input = { scope: "my_chats" as const, queries };
+    const result = await searchHistory(prisma, { ...scope, allowMyChats: true }, input);
+    expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(10000);
+    expect(result.messages.map((hit) => hit.seq)).toEqual([9, 8, 7, 6, 5]);
+    expect(result.nextSearch).toMatchObject({ ...input, offset: 5 });
+    const next = await searchHistory(prisma, { ...scope, allowMyChats: true }, result.nextSearch!);
+    expect(next.messages.map((hit) => hit.seq)).toEqual([4, 3, 2, 1]);
+    expect(next.nextSearch).toBeNull();
   });
   it("points search excerpts at the matching portion of an oversized message", async () => {
     const { mock, prisma } = db();
@@ -324,6 +345,46 @@ describe("local history retrieval", () => {
     const result = await readHistory(prisma, scope, { messageId: "message-1" });
     expect(result.snapshots[0]!.topic).toBe("x".repeat(199));
     expect(Buffer.from(result.snapshots[0]!.topic).toString()).toBe(result.snapshots[0]!.topic);
+  });
+  it("pages files before shortening a ten-file message's caption", async () => {
+    const { mock, prisma } = db();
+    const caption = "Message text. ".repeat(130);
+    const files = Array.from({ length: 10 }, (_, i) => ({
+      id: `file-${i}`,
+      name: `${"表".repeat(240)}${i}.png`,
+      mimeType: "image/png",
+      size: 1,
+    }));
+    mock.$queryRaw.mockResolvedValue([
+      {
+        ...row(1, caption),
+        blocks: [
+          { kind: "text", text: caption },
+          ...files.map((f) => ({
+            kind: "image",
+            artifactId: f.id,
+            name: f.name,
+            mimeType: f.mimeType,
+          })),
+        ],
+      },
+    ]);
+    mock.artifact.findMany.mockResolvedValue(files);
+    const response = await readHistory(prisma, scope, { messageId: "message-1", limit: 1 });
+    const first = response.messages[0]!;
+    expect(first.text).toBe(caption);
+    expect(first.nextTextOffset).toBeNull();
+    expect(first.attachments!.length).toBeLessThan(10);
+    const offset = first.attachments!.length;
+    expect(first).toMatchObject({ nextAttachmentOffset: offset });
+    const more = await readHistory(prisma, scope, {
+      messageId: "message-1",
+      limit: 1,
+      attachmentOffset: offset,
+    });
+    expect(
+      [...first.attachments!, ...more.messages[0]!.attachments!].map((f) => f.artifactId),
+    ).toEqual(files.map((f) => f.id));
   });
   it("preserves surrogate pairs while reducing Unicode pages to the response budget", async () => {
     const { mock, prisma } = db();
@@ -524,7 +585,7 @@ describe("local history retrieval", () => {
     const { mock, prisma } = db();
     // Indexed candidates that fail the exact word check keep the scan going until its budget ends.
     mock.$queryRaw.mockImplementation(async () =>
-      Array.from({ length: 6 }, (_, index) => ({ ...row(500 - index, "other"), indexed: true })),
+      Array.from({ length: 9 }, (_, index) => ({ ...row(500 - index, "other"), indexed: true })),
     );
     const result = await searchHistory(prisma, scope, { query: "quillfeather" });
     expect(result.messages).toEqual([]);

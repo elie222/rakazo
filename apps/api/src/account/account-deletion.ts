@@ -2,9 +2,7 @@ import type { AdapterContext } from "@rakazo/adapter-kit";
 import {
   destroyBot,
   forgetPageShareSecrets,
-  removeAgentHome,
   removeDeletedBotsFromLegacyTeamHome,
-  toComputerRef,
 } from "@rakazo/adapters";
 import { requestDeadline } from "@rakazo/core";
 import type { HeldLease, Prisma, ThreadEvents } from "@rakazo/db";
@@ -23,7 +21,6 @@ import {
   leaveInvitedSpaces,
   listStalledOrganizationDeletions,
   recordAuditEvent,
-  recordComputerRunEnd,
   releaseOrganizationDeletionClaim,
   renewAccountDeletionClaims,
   restoreSpaceDeletionClaims,
@@ -36,6 +33,9 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { BillingService } from "../billing/billing.js";
+import { DELETABLE_COMPUTER_SELECT, deleteUnusedComputer } from "../computers/computer-deletion.js";
+import { cleanOrganizationConnections } from "../integrations/organization-connection-deletion.js";
+import type { RouterDeps } from "../router.js";
 import type { SpaceDeletionDeps } from "../spaces/space-deletion.js";
 import { disconnectMeetingCalendarsForDeletion } from "../spaces/space-deletion.js";
 import { afterSpaceDeparture } from "../spaces/space-departure.js";
@@ -126,12 +126,30 @@ export async function deleteAccountContent(
     });
     stage = "done";
 
-    // Pages in Spaces that stay go with the user row; their links' tokens leave the store now.
-    const memberPageSecrets = await deps.prisma.$transaction(async (tx) => {
+    // Pages in Spaces that stay go now; their links' tokens and pictures leave the stores after.
+    const memberPages = { userId, spaceId: { notIn: spaceIds } };
+    const removedPages = await deps.prisma.$transaction(async (tx) => {
       await assertLeaseHeld(tx, lease);
-      return deletePageShareSecrets(tx, { userId, spaceId: { notIn: spaceIds } });
+      const secrets = await deletePageShareSecrets(tx, memberPages);
+      const images = await tx.pageImage.findMany({
+        where: { page: { is: memberPages } },
+        select: { spaceId: true, storageKey: true },
+      });
+      await tx.page.deleteMany({ where: memberPages });
+      return { secrets, images };
     });
-    if (deps.secrets) await forgetPageShareSecrets(deps.secrets, memberPageSecrets);
+    // The rows are gone, so a retry could not find these again; failures only log.
+    const pictureCleanup = await Promise.allSettled(
+      removedPages.images.map(({ spaceId, storageKey }) =>
+        deps.artifacts.remove(
+          storageKey,
+          adapterContext(`account-delete:${userId}`, userId, spaceId),
+        ),
+      ),
+    );
+    for (const result of pictureCleanup)
+      if (result.status === "rejected") getLogger().error("page picture cleanup", result.reason);
+    if (deps.secrets) await forgetPageShareSecrets(deps.secrets, removedPages.secrets);
 
     // Bot deletion cleans these best-effort; here a failure fails the account deletion, and the
     // retry finds the ids again in bot_deletions.
@@ -177,9 +195,10 @@ export async function deleteAccountContent(
   }
 }
 
-type OrganizationDeletionDeps = SpaceDeletionDeps & {
-  billing?: Pick<BillingService, "cancelOrganizationSubscriptions">;
-};
+type OrganizationDeletionDeps = SpaceDeletionDeps &
+  Pick<RouterDeps, "connectors"> & {
+    billing?: Pick<BillingService, "cancelOrganizationSubscriptions">;
+  };
 
 /**
  * Claiming hides the organization from the owner's list. Calendar cleanup and subscription
@@ -249,6 +268,12 @@ export async function deleteOrganization(
     stillLeased();
     await deps.billing?.cancelOrganizationSubscriptions(organizationId);
     billingCancelled = true;
+    stillLeased();
+    await cleanOrganizationConnections(
+      deps,
+      { organizationId, userId, spaceId: spaceIds[0] ?? organizationId },
+      lease,
+    );
     stillLeased();
     const inOrganization = { spaceId: { in: spaceIds } };
     // The claim leaves the owner as its only member, so every Space goes: its files can go before
@@ -389,35 +414,14 @@ async function deleteClaimedSpaces(
 
   const computers = await deps.prisma.computer.findMany({
     where: input.computers,
-    select: {
-      id: true,
-      spaceId: true,
-      homeKey: true,
-      kind: true,
-      providerRef: true,
-      bots: { select: { id: true } },
-    },
+    select: DELETABLE_COMPUTER_SELECT,
   });
   input.signal?.throwIfAborted();
   await settleAll(
     computers.map(async (computer) => {
       // Only someone else's bot can still be on it, and its files are theirs.
-      if (computer.bots.length) {
+      if (!(await deleteUnusedComputer(deps, computer, context(computer.spaceId), input.lease)))
         getLogger().warn("account.delete.computer_in_use", { "computer.id": computer.id });
-        return;
-      }
-      if (computer.providerRef) {
-        await deps.sandbox.destroy(toComputerRef(computer), context(computer.spaceId));
-        await recordComputerRunEnd(deps.prisma, computer, "deleted");
-      }
-      await removeAgentHome(deps.home, computer.homeKey, deps.dataDir);
-      // The row holds the stored home's key, so the stored copy is unreadable from here on.
-      await deps.prisma.$transaction(async (tx) => {
-        if (input.lease) await assertLeaseHeld(tx, input.lease);
-        await tx.computer.deleteMany({
-          where: { id: computer.id, providerRef: computer.providerRef, bots: { none: {} } },
-        });
-      });
     }),
   );
 

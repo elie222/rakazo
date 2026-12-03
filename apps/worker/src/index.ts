@@ -176,7 +176,6 @@ async function main() {
   // One provider instance so emulator launches and polls share the same Map.
   const cloudAgent = createCloudAgentConnection();
   const paymentWallet = await createPaymentWalletProvider();
-  // One instance: the executor submits videos and background polls finish them.
   const mediaGeneration = createMediaGenerationProvider();
   // Shared with the reconciler so a stuck wait uses the same push path as a finish notice.
   const { notifications, workActivities } = await createPushDelivery({
@@ -219,6 +218,7 @@ async function main() {
     webOrigin: env.webOrigin,
   });
   const { executor, jobHandlers, messagingDelivery, teamChat } = createRunRuntime(env, connectors, {
+    analytics,
     pageRevisionRuntime: new PiAgentRuntime(),
     mediaGeneration,
     meetingWork: meetingProvider && meetings.work.bind(meetings),
@@ -238,7 +238,6 @@ async function main() {
     jobs,
     events,
     onTicketChange: ticketChanges,
-    // Bots use a separate sending connection from account email.
     email,
     lifecycleEmail,
     messaging,
@@ -262,6 +261,7 @@ async function main() {
       },
     ),
     paymentWallet,
+    realtime,
     stoppingSignal: shutdown.signal,
     shutdownSignal: runDrain.signal,
   });
@@ -302,7 +302,6 @@ async function main() {
   let stopHealth: (() => Promise<void>) | undefined;
   let stopping = false;
   let stopped: Promise<void> | undefined;
-  // Every caller waits for the same shutdown, which can take as long as the running jobs do.
   const stop = () =>
     (stopped ??= (async () => {
       stopping = true;
@@ -312,7 +311,6 @@ async function main() {
         await stopHealth?.();
         await reconciler.stop();
         await jobHost.stop();
-        // A bot's email still on its way finishes before the process exits.
         await email?.drain?.();
         await accountEmail?.drain?.();
         await closeServerFoundation(foundation, { jobs, connectors });
@@ -326,7 +324,6 @@ async function main() {
         await logger.flush({ timeoutMs: 2_000 });
       }
     })());
-  // A failure hands the running turns back at once, as a process that may not be sound should.
   const stopNow = () => {
     runDrain.end();
     return stop();
@@ -383,7 +380,21 @@ async function main() {
   }
   if (stopping) return;
   reconciler.start();
-  stopHealth = startWorkerHealth(reconciler.lastCompletedAt);
+  // Docker restarts an exited worker but not an unhealthy one. A runner that stays down while the
+  // database answers gets a fresh process; during an outage the runner relaunches by itself, and
+  // a restarted worker would only fail its startup against the same database.
+  stopHealth = startWorkerHealth(
+    {
+      reconciled: reconciler.lastCompletedAt,
+      jobsDownSince: () => jobHost.jobsDownSince?.(),
+    },
+    (downMs) => {
+      if (databaseOutage.unavailable || stopping) return;
+      logger.error("job runner stayed down; exiting", undefined, { "jobs.down_ms": downMs });
+      process.exitCode = 1;
+      void stopNow().finally(() => process.exit(1));
+    },
+  );
 
   logger.info("worker ready", { degraded: secrets.describe().capabilities.degraded ?? false });
 }

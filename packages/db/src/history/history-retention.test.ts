@@ -217,6 +217,13 @@ describe("pruneChatHistory", () => {
     await pruneChatHistory(prisma, 30, NOW);
     expect(raw).toHaveBeenCalledTimes(1);
   });
+
+  it("queries chats with either old messages or old events", async () => {
+    const { prisma, raw } = database({ firstKeptSeq: 1, messageSeqs: [0] });
+    await pruneChatHistory(prisma, 30, NOW);
+    const firstArg = (raw.mock.calls as unknown[][])[0]?.[0] as TemplateStringsArray | undefined;
+    expect(firstArg?.join(" ") ?? "").toContain("FROM events e");
+  });
 });
 
 it("signals the Space when retention removes a pinned message", async () => {

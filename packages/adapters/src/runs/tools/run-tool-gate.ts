@@ -1,14 +1,15 @@
 import type { AgentToolExecutionObserver, ConnectorCall } from "@rakazo/adapter-kit";
 import {
   approvalModeFromPreference,
+  approvalRuleLabel,
   batchActions,
   clicksBeforeTyping,
   connectorKindFromToolName,
   connectorReadRequiresApproval,
+  connectorToolApprovalIdentity,
   connectorToolRequiresApproval,
   decisiveActionApprovalRules,
   displayName,
-  humanizeToolName,
   outboundSiteGate,
   outsideRunToolRequiresApproval,
   ownComputerActionNeedsReview,
@@ -42,6 +43,8 @@ import {
   resolveAutoReviewChecker,
 } from "../../approvals/auto-review.js";
 import { pagePaymentPrecheck, paysWithWallet } from "../../billing/spending-gate.js";
+import { resumeDeviceInvocation } from "../../devices/execution/device-invocations.js";
+import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { reportBotMessageWait } from "../../messaging/bot-messages.js";
 import { findConnectedModelCredential } from "../../models/model-selection.js";
 import { paidRequestEffect } from "../../payments/paid-request.js";
@@ -71,6 +74,7 @@ import {
 } from "../lifecycle/run-effects.js";
 import { enqueueSteeringContinuation, renewRunLease } from "../lifecycle/run-lifecycle.js";
 import { notifyRun } from "../lifecycle/run-notifications.js";
+import { publishNarrationBeforeAsk } from "../lifecycle/run-progress.js";
 import { refusal } from "../turn/tool-refusal.js";
 import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolRequest } from "./run-tool-request.js";
@@ -79,7 +83,11 @@ import { reviewToolCall } from "./run-tool-review.js";
 import { BUILTIN_AGENT_TOOL_NAMES, READ_ONLY_AGENT_TOOLS } from "./run-tool-selection.js";
 import { callMediaTool } from "./run-tools-files.js";
 import { callPaidService } from "./run-tools-integrations.js";
-import { USER_COMPUTER_TOOLS, userComputerGate } from "./run-tools-user-computer.js";
+import {
+  USER_COMPUTER_TOOLS,
+  userComputerCallRefusal,
+  userComputerGate,
+} from "./run-tools-user-computer.js";
 
 export type AppliedEffect = Awaited<ReturnType<typeof recordEffect>>;
 
@@ -141,8 +149,13 @@ export async function gateToolCall(
   // check look at each action, never the batch tool. An entry naming no action asks.
   const batch = connectorTool?.batch ? batchActions(connectorTool.batch, args) : undefined;
   const unidentifiedAction = Boolean(batch && !batch.complete);
-  const approvalName = connectorCall.route?.connectionId ? connectorCall.route.toolName : name;
+  const { name: approvalName, aliases: approvalAliases } = connectorToolApprovalIdentity(
+    name,
+    connectorCall.route,
+  );
   const approvalToolNames = batch?.actions.length ? batch.actions : [approvalName];
+  const explicitApproval =
+    toolRequiresExplicitApproval(name) || connectorTool?.explicitApproval === true;
   // Search and load return a list or a schema. They never call the connector.
   const catalogControlRead =
     !connectorCall.route?.connectionId &&
@@ -207,6 +220,7 @@ export async function gateToolCall(
       )
     : viaConnector &&
         !unidentifiedAction &&
+        !explicitApproval &&
         (catalogControlRead ||
           approvalToolNames.every(
             (toolName) => !connectorToolRequiresApproval(toolName, declaredReadOnlyFor(toolName)),
@@ -299,6 +313,7 @@ export async function gateToolCall(
     request.heldForApproval ||
     paying ||
     unattendedWatch ||
+    explicitApproval ||
     routineWrittenAfterOutside ||
     siteGate === "new" ||
     unidentifiedAction ||
@@ -311,7 +326,7 @@ export async function gateToolCall(
   // A reviewed call still fails closed when its review errors, and keeps its approval key.
   const gated = requiresApprovalByDefault || reviewOnly;
   // In Ask and Auto these ask a person every time, whatever started the run.
-  const mandatoryInAnyRun = paying || unattendedWatch || toolRequiresExplicitApproval(name);
+  const mandatoryInAnyRun = paying || unattendedWatch || explicitApproval;
   // Outside text may have asked for these, so an Always allow rule saved for calls the owner asked
   // for does not skip them; they still go through the approval mode.
   const ignoresAllowRules = routineWrittenAfterOutside || request.ignoresAllowRules;
@@ -325,7 +340,7 @@ export async function gateToolCall(
   const resolvedRules = resolveActionApprovalForTools({
     tools: approvalToolNames.map((toolName) => ({
       name: toolName,
-      aliases: toolName === approvalName && approvalName !== name ? [name] : undefined,
+      aliases: toolName === approvalName ? approvalAliases : undefined,
       connectorKind:
         toolName === approvalName
           ? connectorKind
@@ -403,6 +418,20 @@ export async function gateToolCall(
           : `${name} needs the owner's approval because it could have been asked for by someone else, and this space never asks. Don't retry; tell the user.`,
       ),
     };
+  }
+  // Refused before its card and before any effect, which a later call would count as approval.
+  // A resumed approval skips this; the call checks again when it runs.
+  if (
+    plan === "ask" &&
+    USER_COMPUTER_TOOLS.has(name) &&
+    nextApprovedTool !== name &&
+    !approvedEffectKey
+  ) {
+    const mismatch = await userComputerCallRefusal(ctx, name, args);
+    if (mismatch) {
+      await auditToolCall(ctx, name, "denied", { reason: "user_computer_unsupported" });
+      return { result: refusal("user_computer_unsupported", mismatch) };
+    }
   }
   // A pay click counts against the user's spending limit, unless it pays with a wallet purchase,
   // which was counted when it was requested. One the limit refuses is refused before the card; the
@@ -583,7 +612,7 @@ export async function gateToolCall(
     reviewReason,
     summary: request.fleetSummary,
     batch: connectorTool?.batch,
-    onceOnly: asksEveryTime,
+    onceOnly: asksEveryTime || explicitApproval,
     outgoingDraft: connectorTool?.outgoingDraft,
     allowOutgoingDraft:
       Boolean(connectorTool?.outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&
@@ -681,7 +710,7 @@ export async function gateToolCall(
 function blockingRuleSuffix(resolved: ReturnType<typeof resolveActionApprovalForTools>): string {
   const labels = decisiveActionApprovalRules(resolved).map((rule) => {
     const value = rule.matchValue.trim().replace(/\s+/g, " ");
-    return JSON.stringify(rule.matchKind === "site" ? value : humanizeToolName(value));
+    return JSON.stringify(approvalRuleLabel({ ...rule, matchValue: value }));
   });
   if (labels.length === 0) return "";
   return ` by the saved ${labels.length === 1 ? "rule" : "rules"} ${labels.join(", ")}`;
@@ -742,6 +771,11 @@ async function settleToolUncertainty(
     )
       return recovered;
   }
+  if (call.name === PHONE_APP_USAGE_TOOL) {
+    // The phone's answer or the expiry settles the effect; a restarted run waits for it.
+    const recovered = await resumeDeviceInvocation(ctx.deps, effectId, ctx.context.signal);
+    if (recovered !== undefined) return recovered;
+  }
   if (call.name === "service_call") {
     const recovered = await callPaidService(ctx, call).catch(() => undefined);
     // Only an answer the provider settled carries a cost; anything else stays uncertain.
@@ -772,6 +806,10 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
   if (!(await renewRunLease(deps, runId, ctx.workerId, ctx.fence))) {
     // Another worker owns the run now; exit without leaving a local pause card.
     return pauseForApproval(ctx);
+  }
+  if (ctx.replyMode === "chat") {
+    // Keep narration above the card so it reads as context for the approval.
+    await publishNarrationBeforeAsk(ctx);
   }
   await ctx.computer.checkpoint.flush();
   await persistTurnCheckpoint(ctx, executionId);

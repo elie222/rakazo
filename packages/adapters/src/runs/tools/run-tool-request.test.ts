@@ -757,9 +757,9 @@ describe("prepareToolRequest: a saved login that asks first", () => {
 });
 
 describe("the user's computer after a routine or webhook joined the run", () => {
-  function userComputerCall(claimed: boolean) {
+  function userComputerCall(originTrigger: "routine" | "webhook" | null) {
     const findFirst = vi.fn(async (_query: { where: Record<string, unknown> }) =>
-      claimed ? { id: "steering-1" } : null,
+      originTrigger ? { id: "steering-1", originTrigger } : null,
     );
     const ctx = {
       deps: { prisma: { steeringMessage: { findFirst } }, userDevices: {} },
@@ -777,21 +777,80 @@ describe("the user's computer after a routine or webhook joined the run", () => 
     return { ctx, request, findFirst };
   }
 
-  it("refuses once the run has read a handed-over routine or webhook task", async () => {
-    const { ctx, request, findFirst } = userComputerCall(true);
+  it("refuses once the run has read a handed-over routine task", async () => {
+    const { ctx, request, findFirst } = userComputerCall("routine");
     await expect(prepareToolRequest(ctx as never, request)).resolves.toEqual({
-      error: "The user's computer is not available in this run.",
+      error: "A routine joined this run, so the user's computer is off until the run ends.",
     });
-    expect(findFirst.mock.calls.at(-1)?.[0].where).toEqual({
-      runId: "run-1",
-      claimedAt: { not: null },
-      originTrigger: { in: ["routine", "webhook"] },
+    expect(findFirst.mock.calls.at(-1)?.[0]).toEqual({
+      where: {
+        runId: "run-1",
+        claimedAt: { not: null },
+        originTrigger: { in: ["routine", "webhook"] },
+      },
+      select: { id: true, originTrigger: true },
+    });
+  });
+
+  it("refuses once the run has read a handed-over webhook task", async () => {
+    const { ctx, request } = userComputerCall("webhook");
+    await expect(prepareToolRequest(ctx as never, request)).resolves.toEqual({
+      error: "A webhook joined this run, so the user's computer is off until the run ends.",
     });
   });
 
   it("stays available in the owner's own run", async () => {
-    const { ctx, request } = userComputerCall(false);
+    const { ctx, request } = userComputerCall(null);
     await expect(prepareToolRequest(ctx as never, request)).resolves.toBeUndefined();
+  });
+});
+
+describe("the user's phone after a routine or webhook joined the run", () => {
+  function phoneCall(originTrigger: "routine" | null, ownerComputerRoutine = false) {
+    const ctx = {
+      deps: {
+        prisma: {
+          steeringMessage: {
+            findFirst: vi.fn(async () =>
+              originTrigger ? { id: "steering-1", originTrigger } : null,
+            ),
+          },
+          routine: { findUnique: vi.fn(async () => null) },
+          userDevice: { findMany: vi.fn(async () => [{ id: "phone-1", name: "Pixel" }]) },
+        },
+      },
+      run: { trigger: ownerComputerRoutine ? "routine" : "user", routineId: "routine-1" },
+      bot: {},
+      state: {},
+      runId: "run-1",
+      source: { messagingChannelRun: false, userComputerOwner: "user-1", ownerComputerRoutine },
+    };
+    const request = {
+      name: "phone_app_usage",
+      args: {},
+      executionId: JSON.stringify(["pi-tool", "main", "call-1"]),
+    } as ToolRequest;
+    return { ctx, request };
+  }
+
+  it("refuses once the run has read a handed-over routine task", async () => {
+    const { ctx, request } = phoneCall("routine");
+    await expect(prepareToolRequest(ctx as never, request)).resolves.toEqual({
+      error: "A routine joined this run, so the user's phone is off until the run ends.",
+    });
+  });
+
+  it("refuses a routine whose permission was turned off mid-run", async () => {
+    const { ctx, request } = phoneCall(null, true);
+    await expect(prepareToolRequest(ctx as never, request)).resolves.toEqual({
+      error: "This routine no longer has permission to use the user's phone.",
+    });
+  });
+
+  it("names the granted phone in the owner's own run", async () => {
+    const { ctx, request } = phoneCall(null);
+    await expect(prepareToolRequest(ctx as never, request)).resolves.toBeUndefined();
+    expect(request.args).toEqual({ phone: "phone-1" });
   });
 });
 
@@ -970,6 +1029,16 @@ describe("a schedule_update that needs an approval preview", () => {
     ).resolves.toBeUndefined();
     expect(interval.request.fleetSummary).toBeUndefined();
     expect(interval.request.args).toEqual({ routineId: "routine-1", everyMinutes: 30 });
+  });
+
+  it("keeps the plain card for an end date edit, which the comparison has no line for", async () => {
+    const args = { routineId: "routine-1", name: "Weekly shop", endAt: "2026-11-30" };
+    const { ctx, request } = updateCall(args);
+    await expect(prepareScheduleUpdateApproval(ctx as never, request)).resolves.toBeUndefined();
+    // The comparison would show the new name alone, without the end the call sets beside it.
+    expect(request.fleetSummary).toBeUndefined();
+    expect(request.args).toEqual(args);
+    expect(request.effectRequest).toEqual({ ...args, expected: { name: "Groceries" } });
   });
 
   it("refuses an events edit this server cannot make a webhook key for", async () => {

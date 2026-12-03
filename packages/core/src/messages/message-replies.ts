@@ -223,6 +223,39 @@ export function previewMessageText(
   return labels.message;
 }
 
+/**
+ * Who wrote a message, as a reply names them: someone else in the space by name, a relayed channel
+ * message by its sender when its blocks are given, else the viewer; a bot by `botName`.
+ */
+export function messageAuthorName(
+  message: { role?: string; botId?: string; author?: MessageAuthor; blocks?: MessageBlock[] },
+  viewerId: string | undefined,
+  botName: (botId: string | undefined) => string | undefined,
+  labels: { you: string; bot: string },
+): string {
+  if (message.role !== "user") return botName(message.botId) ?? labels.bot;
+  return (
+    otherAuthor(message.author, viewerId)?.name ??
+    (message.blocks ? channelMessageSender(message.blocks) : undefined) ??
+    labels.you
+  );
+}
+
+/** The text of the line over a reply: what it quotes, else what the server or the parent says. */
+export function replyLineLabel(
+  message: { replyQuote?: string | null; replyPreview?: ReplyPreview | null },
+  fallbackText: string | undefined,
+  labels: { photo: string; attachment: string },
+): string {
+  const attachment = message.replyPreview?.attachment;
+  return replyLabel(
+    message.replyQuote,
+    message.replyPreview?.text || (attachment ? undefined : fallbackText),
+    attachment,
+    labels,
+  );
+}
+
 /** A message sent from an open page replies to the page's card but shows no quote of it. */
 export function isPageOriginReply(message: {
   replyQuote?: string | null;

@@ -6,6 +6,7 @@ import {
   dismissableAskMessageIds,
   groupVoiceChats,
   memberName,
+  messageAuthorName,
   otherAuthor,
   separateAskAnswers,
   timeSeparatorIds,
@@ -56,7 +57,7 @@ export function useLatestRowActions(current: MessageRowActions): MessageRowActio
       openBot: (id, name) => rowActionsRef.current.openBot(id, name),
       openComputer: (id, name) => rowActionsRef.current.openComputer(id, name),
       previewFile: (artifactId) => rowActionsRef.current.previewFile(artifactId),
-      previewImage: (target) => rowActionsRef.current.previewImage(target),
+      previewImage: (target, gallery) => rowActionsRef.current.previewImage(target, gallery),
       jump: (id) => rowActionsRef.current.jump(id),
       dismissChoice: (id, question) => rowActionsRef.current.dismissChoice(id, question),
       openPeerChat: (peer) => rowActionsRef.current.openPeerChat(peer),
@@ -144,14 +145,19 @@ export function useThreadRows({
       const parent = message.replyToMessageId
         ? messagesById.get(message.replyToMessageId)
         : undefined;
-      const replyBotId = message.replyPreview?.botId ?? parent?.botId;
-      const replyAuthor =
-        (message.replyPreview?.role ?? parent?.role) === "user"
-          ? (otherAuthor(message.replyPreview?.author ?? parent?.author, userId)?.name ?? t`You`)
-          : (memberName(snap?.members, replyBotId) ??
-            mentionBots.find((bot) => bot.id === replyBotId)?.name ??
-            displayName ??
-            t`Bot`);
+      const replyAuthor = messageAuthorName(
+        {
+          role: message.replyPreview?.role ?? parent?.role,
+          botId: message.replyPreview?.botId ?? parent?.botId,
+          author: message.replyPreview?.author ?? parent?.author,
+        },
+        userId,
+        (replyBotId) =>
+          memberName(snap?.members, replyBotId) ??
+          mentionBots.find((bot) => bot.id === replyBotId)?.name ??
+          displayName,
+        { you: t`You`, bot: t`Bot` },
+      );
       const messageReactions = reactionView.reactions.get(message.id);
       const activityBotId =
         !inGroup && message.role === "bot" && message.id.startsWith("progress:")

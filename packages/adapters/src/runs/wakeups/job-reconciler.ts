@@ -122,6 +122,7 @@ export function createJobReconciler(
     reconcileMediaVideos?: () => Promise<void>;
     reconcileModelCredits?: () => Promise<void>;
     reconcileRoutineRetryNotices?: () => Promise<void>;
+    reconcileEndedRoutines?: () => Promise<void>;
     reconcileStrategicInitiatives?: () => Promise<void>;
     reconcileSecurityEventRetention?: () => Promise<void>;
     reconcileAuditLog?: () => Promise<void>;
@@ -169,6 +170,7 @@ export function createJobReconciler(
     deps.reconcileModelCredits,
     deps.reconcileComputerUpdates,
     deps.reconcileRoutineRetryNotices,
+    deps.reconcileEndedRoutines,
     deps.reconcileStrategicInitiatives,
     deps.reconcileSecurityEventRetention,
     deps.reconcileAuditLog,
@@ -448,6 +450,8 @@ export function createJobReconciler(
                     {
                       active: true,
                       nextRunAt: { lte: new Date(now.getTime() + ROUTINE_LOOKAHEAD_MS) },
+                      // A paused Space's routines wait, due, until it resumes.
+                      space: { pausedAt: null },
                     },
                     ...(routineCursorFilter ? [routineCursorFilter] : []),
                   ],

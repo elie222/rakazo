@@ -1,6 +1,9 @@
 import { ORPCError } from "@orpc/server";
 import {
   changeUserTimezone,
+  createReleaseFreshness,
+  credentialProviderOriginsFor,
+  deviceWorkScope,
   effectiveModelRole,
   hasHostedModelCredits,
   isAutoReviewCheckerConfigured,
@@ -45,22 +48,23 @@ import {
   newestVoiceCredentialOrder,
   Prisma,
   pageChangesScope,
+  readEffectiveApprovalRules,
   removeApprovalRule,
   runAsSystem,
   runAsTenant,
   saveApprovalRule,
   saveAutoReviewPreference,
   selectVoicePreference,
+  vaultChangesScope,
   voicePreferenceTarget,
   withTransactionRetry,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
-import { aiConsentStatus, allowAiConsent } from "../account/ai-consent.js";
+import { aiConsentStatus, allowAiConsent, declineAiConsent } from "../account/ai-consent.js";
 import { createAccessGrant, listAccessGrants, revokeAccessGrant } from "../auth/access-grants.js";
 import { requireAdmin } from "../auth/admins.js";
 import type { BillingService } from "../billing/billing.js";
 import {
-  accountVoiceCatalog,
   disconnectVoiceCredential,
   effectiveVoiceStatus,
   loadDefaultVoiceCredential,
@@ -71,11 +75,11 @@ import {
   toVoiceStatus,
   updateVoiceSpeechModel,
   voiceContext,
-  voiceCredentialHasKey,
   voiceCredentialServer,
   voiceProviderFor,
   withVoiceConnection,
 } from "../calls/voice.js";
+import { accountVoiceCatalog, voiceCredentialLink } from "../calls/voice-model-connection.js";
 import {
   recordCreditsChoice,
   recordSignInStep,
@@ -89,10 +93,19 @@ const ROSTER_CHANGED = Symbol("roster changed");
 const ORGANIZATIONS_CHANGED = Symbol("organizations changed");
 
 const SIGNAL_FAILURE_HOLD_MS = 30_000;
+const defaultAutoReviewPreference = { enabled: true, skipApprovals: false };
 
 export function accountRoutes(ctx: RouterContext) {
   const { deps, os, authed } = ctx;
+  const releaseFreshness = createReleaseFreshness({ revision: deps.env?.gitSha });
+  const preferencesChanged = (userId: string) =>
+    deps.events.publishSpaceChange?.(accountPreferencesChangesScope(userId), "preferences");
+
   return {
+    releaseFreshness: authed.releaseFreshness.handler(async ({ context }) => {
+      await requireAdmin(deps, context.actor.userId);
+      return releaseFreshness();
+    }),
     aiConsent: {
       status: authed.aiConsent.status.handler(({ context, input }) =>
         aiConsentStatus(deps, context.actor, input),
@@ -100,13 +113,19 @@ export function accountRoutes(ctx: RouterContext) {
       allow: authed.aiConsent.allow.handler(({ context, input }) =>
         allowAiConsent(deps, context.actor, input),
       ),
+      decline: authed.aiConsent.decline.handler(({ context, input }) =>
+        declineAiConsent(deps, context.actor, input),
+      ),
       revoke: authed.aiConsent.revoke.handler(async ({ context, input }) => {
-        await deps.prisma.aiDataConsent.deleteMany({
-          where: {
-            userId: context.actor.userId,
-            spaceId: context.actor.spaceId,
-            recipientKey: input.key ?? undefined,
-          },
+        const where = {
+          userId: context.actor.userId,
+          spaceId: context.actor.spaceId,
+          recipientKey: input.key ?? undefined,
+        };
+        // Withdrawing starts over: every recipient is asked about again.
+        await deps.prisma.$transaction(async (tx) => {
+          await tx.aiDataConsent.deleteMany({ where });
+          await tx.aiDataDecline.deleteMany({ where });
         });
         return aiConsentStatus(deps, context.actor);
       }),
@@ -128,14 +147,17 @@ export function accountRoutes(ctx: RouterContext) {
     health: os.health.handler(async () => ({ ok: true as const, version: "0.1.0" })),
     me: authed.me.handler(async ({ context }): Promise<Me> => meDto(deps, context.actor)),
     cloudComputers: {
-      list: authed.cloudComputers.list.handler(
-        async ({ context }) => (await deps.billing?.cloudComputers(context.actor)) ?? null,
-      ),
-      setSize: authed.cloudComputers.setSize.handler(async ({ context, input }) => {
-        const billing = requireBilling(deps);
-        await billing.setComputerSize(context.actor, input.computerId, input.size);
-        return { ok: true as const };
-      }),
+      size: {
+        get: authed.cloudComputers.size.get.handler(
+          async ({ context, input }) =>
+            (await deps.billing?.computerSizeSetting(context.actor, input.scope)) ?? null,
+        ),
+        set: authed.cloudComputers.size.set.handler(async ({ context, input }) => {
+          const billing = requireBilling(deps);
+          await billing.saveComputerSizeSetting(context.actor, input.scope, input.size);
+          return { ok: true as const };
+        }),
+      },
     },
     billing: {
       selectFunding: authed.billing.selectFunding.handler(async ({ context, input }) => {
@@ -198,9 +220,24 @@ export function accountRoutes(ctx: RouterContext) {
         await billing.changeTier(context.actor, input.tier);
         return billing.status(context.actor);
       }),
+      renewTrial: authed.billing.renewTrial.handler(async ({ context, input }) => {
+        const billing = requireBilling(deps);
+        await billing.renewTrial(context.actor, input.tier, input.interval);
+        return billing.status(context.actor);
+      }),
       claimReferral: authed.billing.claimReferral.handler(async ({ context, input }) => {
         await requireBilling(deps).claimReferral(context.actor, input.code);
         return { ok: true as const };
+      }),
+      redeemCreditCode: authed.billing.redeemCreditCode.handler(async ({ context, input }) => {
+        const billing = requireBilling(deps);
+        const code = billing.modelCreditsEnabled
+          ? deps.env.creditCodes?.get(input.code.toUpperCase())
+          : undefined;
+        if (!code)
+          throw new ClientError("NOT_FOUND", "That code isn't valid", "CREDIT_CODE_INVALID");
+        await billing.redeemCreditCode(context.actor, code);
+        return { creditCents: code.creditCents };
       }),
     },
     accessGrants: {
@@ -245,11 +282,7 @@ export function accountRoutes(ctx: RouterContext) {
             data,
           });
         }
-        if (input.chatPreferences !== undefined)
-          await deps.events.publishSpaceChange?.(
-            accountPreferencesChangesScope(userId),
-            "preferences",
-          );
+        if (input.chatPreferences !== undefined) await preferencesChanged(userId);
         if (botAvatarSet !== undefined) {
           // Every bot of this user not pinned to another set follows the new default, in every
           // space they own bots in, announced like any edit so other devices redraw it.
@@ -337,20 +370,34 @@ export function accountRoutes(ctx: RouterContext) {
       }),
     },
     approvalRules: {
+      effective: authed.approvalRules.effective.handler(async ({ context }) => {
+        const { target, rules, preference } = await readEffectiveApprovalRules(
+          deps.prisma,
+          context.actor,
+        );
+        return {
+          target,
+          rules: rules.map(approvalRuleDto),
+          mode: approvalModeFromPreference(preference ?? defaultAutoReviewPreference),
+        };
+      }),
       list: authed.approvalRules.list.handler(async ({ context, input }) => {
         const rows = await listApprovalRules(deps.prisma, context.actor, input?.scope);
         return rows.map(approvalRuleDto);
       }),
       set: authed.approvalRules.set.handler(async ({ context, input }) => {
-        const { scope, ...rule } = input;
-        return approvalRuleDto(
-          await deps.prisma.$transaction((tx) => saveApprovalRule(tx, context.actor, rule, scope)),
+        const { scope, expectedTarget, ...rule } = input;
+        const saved = await deps.prisma.$transaction((tx) =>
+          saveApprovalRule(tx, context.actor, rule, scope, expectedTarget),
         );
+        await preferencesChanged(context.actor.userId);
+        return approvalRuleDto(saved);
       }),
       remove: authed.approvalRules.remove.handler(async ({ context, input }) => {
         await deps.prisma.$transaction((tx) =>
-          removeApprovalRule(tx, context.actor, input.id, input.scope),
+          removeApprovalRule(tx, context.actor, input.id, input.scope, input.expectedTarget),
         );
+        await preferencesChanged(context.actor.userId);
         return { ok: true as const };
       }),
     },
@@ -393,10 +440,11 @@ export function accountRoutes(ctx: RouterContext) {
             input.mode
               ? approvalPreferenceFromMode(input.mode)
               : { enabled: input.enabled, skipApprovals: input.skipApprovals },
-            { enabled: true, skipApprovals: false },
+            defaultAutoReviewPreference,
             input.scope,
           ),
         );
+        await preferencesChanged(context.actor.userId);
         return loadAutoReviewSettings(deps, context.actor, input.scope);
       }),
     },
@@ -428,9 +476,11 @@ export function accountRoutes(ctx: RouterContext) {
           special?:
             | "meetingCalendar"
             | "nativeCalendar"
+            | "deviceWork"
             | "pages"
             | "deploymentModel"
-            | "preferences",
+            | "preferences"
+            | "vault",
         ): AsyncGenerator<{ spaceChange: SpaceChangeKind }> {
           if (!followSpaceChanges) return;
           let scope = spaceId;
@@ -440,12 +490,16 @@ export function accountRoutes(ctx: RouterContext) {
           } else if (special === "nativeCalendar") {
             if (!context.nativeSessionId) return;
             scope = nativeCalendarScope({ spaceId, userId, sessionId: context.nativeSessionId });
+          } else if (special === "deviceWork") {
+            scope = deviceWorkScope(userId);
           } else if (special === "pages") {
             scope = pageChangesScope(userId);
           } else if (special === "deploymentModel") {
             scope = deploymentModelChangesScope;
           } else if (special === "preferences") {
             scope = accountPreferencesChangesScope(userId);
+          } else if (special === "vault") {
+            scope = vaultChangesScope(userId);
           }
           // The app re-reads what these cover only on signals, so a failure ends the stream and
           // the app reconnects and re-reads. Alerts keep flowing for a while first, so a lasting
@@ -457,9 +511,11 @@ export function accountRoutes(ctx: RouterContext) {
                   ? spaceChange === special
                   : spaceChange !== "meetingCalendar" &&
                     spaceChange !== "nativeCalendar" &&
+                    spaceChange !== "deviceWork" &&
                     spaceChange !== "pages" &&
                     spaceChange !== "deploymentModel" &&
-                    spaceChange !== "preferences"
+                    spaceChange !== "preferences" &&
+                    spaceChange !== "vault"
               )
                 yield { spaceChange };
             }
@@ -487,9 +543,13 @@ export function accountRoutes(ctx: RouterContext) {
             spaceChanges(signal),
             spaceChanges(signal, "meetingCalendar"),
             spaceChanges(signal, "nativeCalendar"),
+            // Only a paired phone acts on it; it reads its work with its own credential.
+            ...(context.nativeSessionId ? [spaceChanges(signal, "deviceWork")] : []),
             spaceChanges(signal, "pages"),
             spaceChanges(signal, "deploymentModel"),
             spaceChanges(signal, "preferences"),
+            // Only provider logins change the vault behind the person's back.
+            ...(credentialProviderOriginsFor(userId).length ? [spaceChanges(signal, "vault")] : []),
             organizationChanges(signal),
           ),
         );
@@ -581,7 +641,10 @@ export function accountRoutes(ctx: RouterContext) {
         if (context.sessionId) {
           // Only the calling session's registration: another device of this account,
           // which registered from its own session, keeps its notifications.
-          await deps.pushTokens.endSession(context.actor.userId, context.sessionId);
+          await Promise.all([
+            deps.pushTokens.endSession(context.actor.userId, context.sessionId),
+            deps.workActivities?.endSession(context.actor.userId, context.sessionId),
+          ]);
           return { ok: true as const };
         }
         await deps.pushTokens.remove(context.actor.userId);
@@ -638,7 +701,7 @@ export function accountRoutes(ctx: RouterContext) {
               voiceId: preference?.voiceId ?? "",
               speechModel: preference?.speechModel ?? "",
               server: await voiceCredentialServer(deps, context.actor, row),
-              hasKey: await voiceCredentialHasKey(deps, context.actor, row),
+              ...(await voiceCredentialLink(deps, context.actor, row)),
             });
           }),
         );
@@ -647,6 +710,7 @@ export function accountRoutes(ctx: RouterContext) {
         persistVoiceCredential(deps, context.actor, {
           provider: input.provider,
           plaintext: input.apiKey,
+          modelCredentialId: input.modelCredentialId,
           voiceId: input.voiceId,
           speechModel: input.speechModel,
           baseUrl: input.baseUrl,
@@ -759,10 +823,7 @@ async function loadAutoReviewSettings(deps: RouterDeps, actor: Actor, scope?: Se
     ),
     findAutoReviewPreference(deps.prisma, actor, scope),
   ]);
-  const stored = {
-    enabled: preference?.enabled ?? true,
-    skipApprovals: preference?.skipApprovals ?? false,
-  };
+  const stored = preference ?? defaultAutoReviewPreference;
   const settings = { ...stored, mode: approvalModeFromPreference(stored) };
   const deploymentChecker = role.primarySource === "deployment" ? role.primary : null;
   const memberChoices = [

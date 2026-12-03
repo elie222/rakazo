@@ -51,6 +51,7 @@ function walletDeps(paymentWallet: PaymentWalletProvider | null) {
     }),
   };
   const prisma = {
+    space: { findUnique: vi.fn(async () => null) },
     paymentWallet: paymentWallet_,
     $executeRaw: vi.fn(async () => 1),
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),

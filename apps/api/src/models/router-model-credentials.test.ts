@@ -4,6 +4,7 @@ import * as adapters from "@rakazo/adapters";
 import { ModelSignInError } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { MODEL_KEY_FORMAT_ERROR } from "@rakazo/contracts";
+import { accountPreferencesChangesScope } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import type { RouterHandler } from "../router-test-support.js";
@@ -239,6 +240,26 @@ describe("model credential persistence", () => {
     });
   });
 
+  it("tells the member's apps when a subscription sign-in saves", async () => {
+    const setup = persistDeps();
+    const publishSpaceChange = vi.fn(async () => undefined);
+    Object.assign(setup.deps, { events: { publishSpaceChange } });
+    await finishSignIn(setup, {
+      provider: "anthropic",
+      label: "Anthropic",
+      credential: {
+        type: "oauth",
+        access: "access-token",
+        refresh: "refresh-token",
+        expires: Date.now() + 60_000,
+      },
+    });
+    expect(publishSpaceChange).toHaveBeenCalledWith(
+      accountPreferencesChangesScope(actor.userId),
+      "preferences",
+    );
+  });
+
   it("updates a saved legacy Azure credential when replacing its key", async () => {
     const { deps, handler } = persistDeps();
     const existing = {
@@ -461,6 +482,43 @@ describe("model credential persistence", () => {
         update: expect.objectContaining({ modelId: null }),
       }),
     );
+  });
+
+  it("saves what a compatible server's model list says about the enabled models", async () => {
+    const { deps, handler } = persistDeps();
+    const transport = vi.fn<typeof fetch>(async () =>
+      Response.json({
+        data: [
+          {
+            id: "fixture-model",
+            max_input_tokens: 200_000,
+            max_tokens: 32_000,
+            capabilities: { image_input: { supported: false }, thinking: { supported: true } },
+          },
+          { id: "other-model", max_input_tokens: 100_000 },
+        ],
+      }),
+    );
+    Object.assign(deps, { modelConnectionFetch: transport });
+    const response = await call(handler, "models/connect", {
+      provider: "openai-compatible",
+      baseUrl: "https://api.concentrate.ai/v1",
+      apiKey: "fake-fixture-key",
+      modelId: "fixture-model",
+    });
+    expect(response.status).toBe(200);
+    const plaintext = vi.mocked(deps.secrets.put).mock.calls[0]?.[0] as string;
+    expect(adapters.parseModelSecret(plaintext)).toMatchObject({
+      listedModels: {
+        "fixture-model": {
+          contextWindow: 200_000,
+          maxTokens: 32_000,
+          images: false,
+          reasoning: true,
+        },
+      },
+    });
+    expect(adapters.parseModelSecret(plaintext)).not.toHaveProperty("listedModels.other-model");
   });
 
   it.each([401, 403, 503])(

@@ -1,6 +1,7 @@
 import type { ReactNode, RefObject } from "react";
 import { useRef, useState } from "react";
 import { CallReturnBar } from "../../../components/call/CallCard";
+import { AttachmentPlaybackPausedContext } from "../../../lib/pages/attachment-playback-context";
 import type { ChatTarget } from "../../../lib/query/query";
 import { FileDropZoneContext } from "../composer/use-composer-file-drop";
 import { ChatFindBar } from "./chat-find-bar";
@@ -74,7 +75,9 @@ export function ChatColumn({
         ) : null}
         <MessagePinsProvider target={pinTarget} onJump={onJumpToMessage}>
           {header}
-          {children}
+          <AttachmentPlaybackPausedContext value={drawerOpen || covered}>
+            {children}
+          </AttachmentPlaybackPausedContext>
         </MessagePinsProvider>
       </div>
       <FileDropZoneContext value={dropZone}>{composer}</FileDropZoneContext>

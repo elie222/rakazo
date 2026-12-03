@@ -1,0 +1,50 @@
+use RoutineRuns from "./shapes.contract"
+use SmallButton from "../ui/buttons.contract"
+
+// A routine's runs, newest first: when each ran, how it ended, and why a failed one failed.
+// A routine that has never run shows nothing.
+component RoutineRunHistory
+  props
+    routineId: string
+    // Moves when this device started a run, so the list reads again.
+    revision: number
+  // How many older pages to show past the first.
+  state older = 0
+  state opened = ""
+  resource history = routineRuns(routineId, older) with revision as shape RoutineRuns else empty()
+  action loadOlder
+    older = older + 1
+  action reload
+    refresh history
+  action toggle(id: string)
+    opened = opened == id ? "" : id
+  view
+    if history.runs.length > 0 or failed(history)
+      column gap=4 testId="routine-run-history"
+        text "Run history" font-weight=500
+        if failed(history)
+          row align-items="center" gap=8
+            text "Could not load run history" color="destructive" role="alert" flex=1
+            SmallButton(label="Try again", height=26, inset=9, font="-exact-subheadline", fill="transparent",
+              busy=pending(history), press=reload, testId="routine-runs-retry")
+        for run in history.runs key=run.id
+          column border-bottom="1px solid border" padding="8px 0" gap=4 testId="routine-run-row"
+            row align-items="center" gap=10
+              text run.at font="-exact-subheadline"
+              if run.late != ""
+                text run.late font="-exact-subheadline" color="muted-foreground"
+              box flex=1
+              if run.status != ""
+                text run.status font="-exact-subheadline" color=(run.failed ? "destructive" : "muted-foreground")
+                  testId=`routine-run-status-${run.id}`
+            if run.failed
+              text run.summary font="-exact-subheadline" color="destructive"
+              button press=toggle(run.id) appearance="none" align-self="flex-start" padding=0 background-color="transparent"
+                color="destructive" aria-expanded=(opened == run.id) testId=`routine-run-details-${run.id}`
+                text "Details" font="-exact-footnote"
+              if opened == run.id
+                text run.details font="-exact-footnote" font-family="monospace" color="destructive" overflow-wrap="anywhere"
+        if history.more
+          button press=loadOlder disabled=pending(history) appearance="none" align-self="flex-start" padding="6px 0"
+            background-color="transparent" color="foreground" testId="routine-runs-older"
+            text "Load older runs" font="-exact-subheadline" font-weight=500
