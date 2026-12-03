@@ -7,6 +7,11 @@ shape Welcome
   survey: bool
   model: bool
 
+shape ModelFunding
+  spaceId: string
+  funded: bool
+  error: string
+
 // The signup survey's choices. `teamFor` are the uses that also ask the team's size.
 shape SurveyChoices
   uses: Choice[]

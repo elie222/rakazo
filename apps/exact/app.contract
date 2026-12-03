@@ -27,7 +27,7 @@ use PageReviewScreen, SharedPagesScreen from "./src/pages/page-review.contract"
 use Commands from "./src/commands/commands.contract"
 use ArtifactsScreen from "./src/files/artifacts.contract"
 use ArtifactScreen from "./src/files/artifact.contract"
-use Welcome from "./src/onboarding/shapes.contract"
+use Welcome, ModelFunding from "./src/onboarding/shapes.contract"
 use WelcomeScreen from "./src/onboarding/welcome.contract"
 use Referral from "./src/billing/shapes.contract"
 use ReferralScreen from "./src/billing/referral.contract"
@@ -39,6 +39,7 @@ use showNotification, setAppBadge, clearAppBadge from "@exact/notifications"
 routes nav
   inbox "/"
     signInReturn "/sign-in"
+    billingReturn "/billing-checkout"
     chat "/chat/:kind/:id"
     newBot "/new"
     newGroup "/new-group"
@@ -467,6 +468,16 @@ component App
   derive welcoming = welcome.loaded and (welcome.survey or (welcome.model and inbox.firstBotDue))
   action welcomeAnswered
     welcomeEpoch = welcomeEpoch + 1
+  mutation checkoutFunding as shape ModelFunding then afterCheckoutReturn
+  task finishCheckout when top(nav).name == "billingReturn" and session.signedIn and not pending(welcome) and not pending(inbox) key=top(nav).id
+    after(1, takeCheckoutReturn)
+  action takeCheckoutReturn
+    nav = go(nav, "/")
+    if welcoming and welcome.model and session.billingEnabled and inbox.spaceId != "" and not pending(checkoutFunding)
+      send checkoutFunding = fundFirstModel(inbox.spaceId, true)
+  action afterCheckoutReturn
+    if match checkoutFunding { case some(r) => r.spaceId == inbox.spaceId and r.funded, case none => false }
+      modelsDidChange()
   mutation firstMade as shape Created refreshes inbox then afterFirstBot
   task firstBot when session.signedIn and welcome.loaded and not welcoming and inbox.firstBotDue key=inbox.spaceId
     after(1, askFirstBot)
@@ -718,7 +729,7 @@ component App
               switchMode=switchAuthMode, chooseEmail=chooseEmail, backToChooser=backToChooser)
           else if welcoming
             WelcomeScreen(entry=e, welcome=welcome, modelsRevision=modelsChanged, go=follow, answered=welcomeAnswered,
-              modelsChanged=modelsDidChange, signOut=signOut)
+              spaceId=inbox.spaceId, billingEnabled=session.billingEnabled, modelsChanged=modelsDidChange, signOut=signOut)
           else
             if nativeBar
               ChatList(entry=e, inbox=inbox, searching=searching,
@@ -789,6 +800,10 @@ component App
           column navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0 align-items="center"
             justify-content="center" background-color="background"
             progress aria-label="Signing in"
+        if e.name == "billingReturn"
+          column navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0 align-items="center"
+            justify-content="center" background-color="background"
+            progress aria-label="Returning to Rakazo"
         if e.name == "chat" and session.signedIn
           ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=chatOf(inbox.chats, e.params.id), time=time,
             modelPicker=session.modelPicker, revision=botsChanged, openBot=openBotSettings(e.params.id),
