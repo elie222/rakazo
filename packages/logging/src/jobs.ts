@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { getLogContext, runWithLogContext } from "./context.js";
-import { wasExpectedFailure } from "./expected-failures.js";
 import { generateSpanId, generateTraceId } from "./ids.js";
 import { getLogger } from "./logger.js";
 import { wasReportedError } from "./reported-errors.js";
@@ -54,6 +53,7 @@ export function wrapJobPayload(payload: unknown, correlation = createJobCorrelat
 export function unwrapJobPayload(stored: unknown): {
   payload: unknown;
   correlation?: JobCorrelation;
+  wasDeferred?: (error: unknown) => boolean;
 } {
   if (isPlainObject(stored)) {
     const sidecar = asCorrelationMeta(stored[CORRELATION_FIELD]);
@@ -106,12 +106,16 @@ export async function runCorrelatedJob<T>(options: {
       });
       return result;
     } catch (error) {
-      if (wasExpectedFailure(error)) throw error;
-      logger.error("job.completed", error, {
-        "job.duration_ms": Math.round(performance.now() - started),
-        "job.outcome": "error",
-        "error.report": !wasReportedError(error),
-      });
+      const duration = Math.round(performance.now() - started);
+      if (options.wasDeferred?.(error)) {
+        logger.info("job.completed", { "job.duration_ms": duration, "job.outcome": "deferred" });
+      } else {
+        logger.error("job.completed", error, {
+          "job.duration_ms": duration,
+          "job.outcome": "error",
+          "error.report": !wasReportedError(error),
+        });
+      }
       throw error;
     }
   });

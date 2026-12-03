@@ -235,6 +235,10 @@ export async function migrateJobQueue(connectionString: string): Promise<void> {
   }
 }
 
+function wasHeld(error: unknown) {
+  return error instanceof RetryJobLaterError && error.held;
+}
+
 /**
  * Graphile's own log lines as events of the process's logger, so they are one structured line each
  * like the rest: its console logging prints plain text followed by the whole job, payload included.
@@ -246,7 +250,7 @@ export function jobQueueLogger(outage: DatabaseOutage): Logger {
   return new Logger((scope) => (level, message, meta) => {
     const failure = (meta as { error?: unknown } | undefined)?.error;
     // A held job did not run; the handler that held it logged why.
-    if (failure instanceof RetryJobLaterError && failure.held) return;
+    if (wasHeld(failure)) return;
     const fromDatabaseConnection = !(meta as { failure?: unknown } | undefined)?.failure;
     if (
       (level === "error" || level === "warning") &&
@@ -476,6 +480,7 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
                 name,
                 payload: unpacked.payload,
                 correlation: unpacked.correlation,
+                wasDeferred: wasHeld,
                 run: () => dispatchJob(handlers, name, unpacked.payload, execution, attempt),
               });
             const job = { name };

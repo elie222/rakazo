@@ -139,7 +139,7 @@ describe("job correlation envelope", () => {
     expect(sink.events.at(-1)).toMatchObject({ "error.report": true });
   });
 
-  it("records a paused routine job once and leaves it for the queue to retry", async () => {
+  it("records a deferred attempt without a second warning or an error", async () => {
     const sink = createTestSink();
     installLogger(createLogger({ service: "rakazo-worker", sinks: [sink] }));
     const held = new Error("The Space is paused");
@@ -147,6 +147,7 @@ describe("job correlation envelope", () => {
       runCorrelatedJob({
         name: "routine.wakeup",
         payload: { routineId: "routine-1" },
+        wasDeferred: (error) => error === held,
         run: async () => {
           warnExpectedFailure("job.held_space_paused", held);
           throw held;
@@ -158,6 +159,12 @@ describe("job correlation envelope", () => {
         message: "job.held_space_paused",
         level: "warn",
         "job.type": "routine.wakeup",
+      }),
+      expect.objectContaining({
+        message: "job.completed",
+        level: "info",
+        "job.outcome": "deferred",
+        "job.duration_ms": expect.any(Number),
       }),
     ]);
   });
