@@ -191,6 +191,7 @@ body {
   padding: 10px 12px;
   border-radius: 14px;
   background: color-mix(in srgb, var(--warning) 14%, transparent);
+  transition: background-color 150ms ease-out;
 }
 
 .need > div {
@@ -212,6 +213,7 @@ body {
   padding: 10px 4px 8px;
   border-radius: 12px;
   background: rgb(255 255 255 / 0.05);
+  transition: background-color 150ms ease-out;
 }
 
 .tile .title {
@@ -244,23 +246,12 @@ body {
   color: var(--faint);
 }
 
-/* What the chat was asked, over its tile while the pointer is on it. */
-.tip {
-  position: absolute;
-  inset: 0;
-  display: none;
-  padding: 8px;
-  border-radius: inherit;
-  background: #1c1c1e;
-  font-size: 11px;
-  color: var(--muted-foreground);
-  overflow: hidden;
-  -webkit-line-clamp: 5;
-  -webkit-box-orient: vertical;
+.tile:not(.tile-more):hover {
+  background: rgb(255 255 255 / 0.1);
 }
 
-.tile:hover .tip {
-  display: -webkit-box;
+.need:hover {
+  background: color-mix(in srgb, var(--warning) 22%, transparent);
 }
 
 /* Work in progress reads as moving text. */

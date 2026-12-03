@@ -127,7 +127,6 @@ function tile(row: Row, locale: string | undefined) {
   }
   if (row.status === "working") sub.classList.add("shimmer");
   element.append(avatar(row, 40, true), make("span", "title", row.title), sub);
-  if (row.prompt) element.append(make("div", "tip", row.prompt));
   return element;
 }
 
