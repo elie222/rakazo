@@ -283,6 +283,7 @@ function useTicketChange(scope: TicketListScope, onLeftScope: (ticket: Ticket) =
       client.setQueryData(list.queryKey, (current) => {
         if (!current?.tickets.includes(before)) return undefined;
         return {
+          ...current,
           tickets: current.tickets.flatMap((ticket) =>
             ticket === before ? (ticketInScope(saved, scope) ? [saved] : []) : [ticket],
           ),
