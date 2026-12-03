@@ -78,8 +78,9 @@ describe("built-in tool bridge", () => {
     // without abbreviating; shell says to open the bot's screen when a graphical program
     // finds no display; schedule_create takes an end date for a repeat or watch, so a limited
     // stretch is one routine; find_tool also finds apps and paid services; attach_file says to
-    // read a file the bot did not make before sending it.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(39_100);
+    // read a file the bot did not make before sending it; with create_child_routine offered,
+    // schedule_create says a job in a teammate's area goes on that teammate.
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(39_200);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining(["render_plot", "create_space", "generate_secret", "scratchpad_add"]),
     );
