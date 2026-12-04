@@ -1,13 +1,15 @@
-import { mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   clearSetup,
+  readCloseToTray,
   readSavedSetup,
   readSetup,
   savedStartupTarget,
   setupFilePath,
+  writeCloseToTray,
   writeSetup,
 } from "./setup-store.js";
 
@@ -19,6 +21,76 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await rm(userData, { recursive: true, force: true });
+});
+
+describe("close-to-tray preference", () => {
+  it("defaults to enabled when no preference is saved", async () => {
+    await expect(readCloseToTray(userData)).resolves.toBe(true);
+  });
+
+  it.each([
+    { stored: "true", expected: true },
+    { stored: "false", expected: false },
+    { stored: " true\n", expected: true },
+    { stored: " false\n", expected: false },
+  ])("reads $stored as $expected", async ({ stored, expected }) => {
+    await writeFile(path.join(userData, "close-to-tray.txt"), stored, "utf8");
+    await expect(readCloseToTray(userData)).resolves.toBe(expected);
+  });
+
+  it.each(["", "FALSE", "0", "1", "null", '"false"', "false true", "{}"])(
+    "defaults to enabled for a malformed value (%s)",
+    async (stored) => {
+      await writeFile(path.join(userData, "close-to-tray.txt"), stored, "utf8");
+      await expect(readCloseToTray(userData)).resolves.toBe(true);
+    },
+  );
+
+  it("defaults to enabled when the preference path cannot be read as a file", async () => {
+    await mkdir(path.join(userData, "close-to-tray.txt"));
+    await expect(readCloseToTray(userData)).resolves.toBe(true);
+  });
+
+  it("rejects an oversized file even when trimming it would produce false", async () => {
+    await writeFile(path.join(userData, "close-to-tray.txt"), `false${" ".repeat(64)}`, "utf8");
+    await expect(readCloseToTray(userData)).resolves.toBe(true);
+  });
+
+  it("persists both values and replaces the preference without leaving temporary files", async () => {
+    for (const enabled of [true, false]) {
+      await writeCloseToTray(userData, enabled);
+      await expect(readCloseToTray(userData)).resolves.toBe(enabled);
+      await expect(readFile(path.join(userData, "close-to-tray.txt"), "utf8")).resolves.toBe(
+        `${enabled}\n`,
+      );
+      await expect(readdir(userData)).resolves.toEqual(["close-to-tray.txt"]);
+    }
+  });
+
+  it("creates the user data directory if it does not exist", async () => {
+    const nested = path.join(userData, "nested", "profile");
+    await writeCloseToTray(nested, false);
+    await expect(readCloseToTray(nested)).resolves.toBe(false);
+  });
+
+  it.runIf(process.platform !== "win32")("keeps the preference file private", async () => {
+    await writeCloseToTray(userData, false);
+    const info = await stat(path.join(userData, "close-to-tray.txt"));
+    expect(info.mode & 0o777).toBe(0o600);
+  });
+
+  it.runIf(process.platform !== "win32")(
+    "rejects a final symlink on read and replaces it on write without changing its target",
+    async () => {
+      const target = path.join(userData, "linked-preference.txt");
+      await writeFile(target, "false\n", "utf8");
+      await symlink(target, path.join(userData, "close-to-tray.txt"));
+      await expect(readCloseToTray(userData)).resolves.toBe(true);
+      await writeCloseToTray(userData, true);
+      await expect(readCloseToTray(userData)).resolves.toBe(true);
+      await expect(readFile(target, "utf8")).resolves.toBe("false\n");
+    },
+  );
 });
 
 describe("setup store", () => {

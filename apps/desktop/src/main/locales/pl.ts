@@ -1,4 +1,5 @@
 export const PL_MESSAGES: Record<string, string> = {
+  "Close to tray": "Minimalizuj do zasobnika przy zamknięciu",
   // Menus
   "About {name}": "O {name}",
   "Check for Updates…": "Sprawdź aktualizacje…",

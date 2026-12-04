@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   showMessageBox: vi.fn(),
   leftBehindStopSettled: vi.fn<() => Promise<unknown> | null>(),
   switchToSavedServer: vi.fn(),
+  trayPreferenceSaveSettled: vi.fn<() => Promise<void> | null>(),
 }));
 vi.mock("electron", () => ({
   app: { name: "Rakazo" },
@@ -35,6 +36,9 @@ vi.mock("../this-computer/stop-local-stack.js", () => ({
 }));
 vi.mock("../updates/auto-update.js", () => ({ updaterSupport: () => ({ supported: true }) }));
 vi.mock("./app-window.js", () => ({ remoteServerOrigin: () => null }));
+vi.mock("../system/tray-quick-ask.js", () => ({
+  trayPreferenceSaveSettled: mocks.trayPreferenceSaveSettled,
+}));
 
 function item(label: string, items = mocks.template): MenuItemConstructorOptions | undefined {
   for (const entry of items) {
@@ -66,6 +70,7 @@ afterEach(() => {
   desktop.quitting = false;
   mocks.leftBehindStopSettled.mockReset();
   mocks.showMessageBox.mockReset();
+  mocks.trayPreferenceSaveSettled.mockReset();
 });
 
 describe("the server menu", () => {
@@ -212,25 +217,30 @@ describe("the Check for Updates menu item", () => {
   });
 });
 
-it("waits for a pending stack stop before installing an update", async () => {
-  const stopped = deferred<void>();
-  const ready = {
-    phase: "ready",
-    currentVersion: "0.16.0",
-    availableVersion: "0.17.0",
-    percent: null,
-    message: null,
-  } as const;
-  const install = vi.fn(async () => ready);
-  desktop.desktopUpdater = {
-    state: () => ready,
-    installedElsewhere: () => false,
-    install,
-  } as unknown as typeof desktop.desktopUpdater;
-  mocks.leftBehindStopSettled.mockReturnValue(stopped.promise);
-  const installing = installUpdate();
-  expect(install).not.toHaveBeenCalled();
-  stopped.resolve();
-  await installing;
-  expect(install).toHaveBeenCalledOnce();
-});
+it.each(["stack stop", "tray preference"])(
+  "waits for a pending %s before installing an update",
+  async (pending) => {
+    const stopped = deferred<void>();
+    const ready = {
+      phase: "ready",
+      currentVersion: "0.16.0",
+      availableVersion: "0.17.0",
+      percent: null,
+      message: null,
+    } as const;
+    const install = vi.fn(async () => ready);
+    desktop.desktopUpdater = {
+      state: () => ready,
+      installedElsewhere: () => false,
+      install,
+    } as unknown as typeof desktop.desktopUpdater;
+    if (pending === "stack stop") mocks.leftBehindStopSettled.mockReturnValue(stopped.promise);
+    else mocks.trayPreferenceSaveSettled.mockReturnValue(stopped.promise);
+    const installing = installUpdate();
+    await flush();
+    expect(install).not.toHaveBeenCalled();
+    stopped.resolve();
+    await installing;
+    expect(install).toHaveBeenCalledOnce();
+  },
+);

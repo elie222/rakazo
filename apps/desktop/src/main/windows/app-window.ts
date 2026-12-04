@@ -50,6 +50,7 @@ import {
 import type { SavedBackground, SavedWindowBounds } from "./window-options.js";
 import {
   appWindowBackground,
+  appWindowCloseAction,
   browserWindowOptions,
   developmentIconFile,
   paintedBackground,
@@ -460,13 +461,16 @@ export function createWindow(url: string, partition: string | null) {
     popup.webContents.on("will-navigate", (details) => capture(details));
   });
   win.on("close", (event) => {
-    if (
-      process.platform === "darwin" &&
-      !desktop.quitting &&
-      process.env.RAKAZO_DISABLE_WARM_WINDOW !== "1"
-    ) {
-      event.preventDefault();
-      win.hide();
+    const action = appWindowCloseAction(process.platform, {
+      quitting: desktop.quitting,
+      closeToTray: desktop.closeToTray,
+      trayAvailable: desktop.trayAvailable,
+      warmWindow: process.env.RAKAZO_DISABLE_WARM_WINDOW !== "1",
+    });
+    if (action === "close") return;
+    event.preventDefault();
+    win.hide();
+    if (action === "warm") {
       clearTimeout(desktop.warmWindowTimer);
       desktop.warmWindowTimer = setTimeout(() => {
         if (desktop.mainWindow === win && !win.isDestroyed() && !win.isVisible()) win.destroy();

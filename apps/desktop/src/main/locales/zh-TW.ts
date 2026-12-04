@@ -1,4 +1,5 @@
 export const ZH_TW_MESSAGES: Record<string, string> = {
+  "Close to tray": "關閉時最小化至系統匣",
   "About {name}": "關於 {name}",
   "Check for Updates…": "檢查更新項目…",
   "Computer Access…": "電腦存取權…",

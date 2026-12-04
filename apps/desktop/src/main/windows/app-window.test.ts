@@ -6,17 +6,26 @@ import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { desktop } from "../desktop-state.js";
 import { sessionPartitionForServerUrl } from "../setup/setup-config.js";
-import { PROBE_TIMEOUT_MS, resolveSessionForTarget } from "./app-window.js";
+import { createWindow, PROBE_TIMEOUT_MS, resolveSessionForTarget } from "./app-window.js";
+import { DEFAULT_WARM_WINDOW_TTL_MS } from "./window-options.js";
 
 /** A hidden probe window whose navigation never finishes. */
 type ProbeWindow = EventEmitter & {
-  webContents: {
+  webContents: EventEmitter & {
     executeJavaScript: ReturnType<typeof vi.fn<(script: string) => Promise<unknown>>>;
     stop: ReturnType<typeof vi.fn>;
+    setWindowOpenHandler: ReturnType<typeof vi.fn>;
+    session: { webRequest: { onCompleted: ReturnType<typeof vi.fn> } };
+    loadURL: ReturnType<typeof vi.fn>;
   };
   loadURL: ReturnType<typeof vi.fn>;
   isDestroyed: () => boolean;
   destroy: ReturnType<typeof vi.fn<() => void>>;
+  hide: ReturnType<typeof vi.fn<() => void>>;
+  isVisible: ReturnType<typeof vi.fn<() => boolean>>;
+  getNormalBounds: () => { x: number; y: number; width: number; height: number };
+  isMaximized: () => boolean;
+  isFullScreen: () => boolean;
 };
 
 const USER_DATA = "/tmp/rakazo-user-data";
@@ -42,7 +51,11 @@ const state = vi.hoisted(() => {
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
-  return { ...actual, existsSync: (target: PathLike) => state.existsSync(target) };
+  return {
+    ...actual,
+    existsSync: (target: PathLike) => state.existsSync(target),
+    writeFileSync: vi.fn(),
+  };
 });
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
@@ -58,10 +71,20 @@ vi.mock("electron", () => ({
   BrowserWindow: vi.fn(function BrowserWindow() {
     let destroyed = false;
     const probe = new EventEmitter() as ProbeWindow;
-    probe.webContents = {
+    probe.webContents = Object.assign(new EventEmitter(), {
       executeJavaScript: vi.fn(() => new Promise(() => {})),
       stop: vi.fn(),
-    };
+      setWindowOpenHandler: vi.fn(),
+      session: { webRequest: { onCompleted: vi.fn() } },
+      loadURL: vi.fn(() => new Promise<void>(() => {})),
+    });
+    probe.isVisible = vi.fn(() => true);
+    probe.hide = vi.fn(() => {
+      probe.isVisible.mockReturnValue(false);
+    });
+    probe.getNormalBounds = () => ({ x: 0, y: 0, width: 800, height: 600 });
+    probe.isMaximized = () => false;
+    probe.isFullScreen = () => false;
     // The real window resolves this from did-finish-load and rejects it from did-fail-load.
     probe.loadURL = vi.fn(() => state.load?.promise ?? new Promise<void>(() => {}));
     probe.isDestroyed = () => destroyed;
@@ -73,6 +96,7 @@ vi.mock("electron", () => ({
     return probe;
   }),
   Menu: { buildFromTemplate: vi.fn() },
+  nativeTheme: { shouldUseDarkColors: false },
   net: { fetch: vi.fn() },
   screen: { getPrimaryDisplay: () => ({ workAreaSize: { width: 800, height: 600 } }) },
   session: {
@@ -120,6 +144,123 @@ function legacyFlagPath() {
 }
 
 const defaultChoice = { partition: null, value: state.defaultSession };
+
+describe("app window close handler", () => {
+  const currentPlatform = process.platform;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubEnv("RAKAZO_DISABLE_WARM_WINDOW", "0");
+    Object.defineProperty(process, "platform", { value: "win32" });
+    desktop.mainWindow = null;
+    desktop.quitting = false;
+    desktop.trayAvailable = true;
+    desktop.closeToTray = true;
+    desktop.warmWindowTimer = undefined;
+    desktop.launchUpdateCheckScheduled = true;
+    state.probes.length = 0;
+  });
+
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    Object.defineProperty(process, "platform", { value: currentPlatform });
+    desktop.mainWindow = null;
+    desktop.quitting = false;
+    desktop.trayAvailable = false;
+    desktop.closeToTray = true;
+    desktop.warmWindowTimer = undefined;
+    desktop.launchUpdateCheckScheduled = false;
+  });
+
+  function openWindow() {
+    createWindow(TARGET, null);
+    return state.probes.at(-1)!;
+  }
+
+  it("hides a Windows window without closing it or scheduling a warm-window timer", () => {
+    const win = openWindow();
+    const event = { preventDefault: vi.fn() };
+    win.emit("close", event);
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+    expect(win.hide).toHaveBeenCalledOnce();
+    expect(win.destroy).not.toHaveBeenCalled();
+    expect(desktop.mainWindow).toBe(win);
+    expect(desktop.warmWindowTimer).toBeUndefined();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("allows normal Windows closing when close-to-tray is disabled", () => {
+    const win = openWindow();
+    desktop.closeToTray = false;
+    const event = { preventDefault: vi.fn() };
+    win.emit("close", event);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(win.hide).not.toHaveBeenCalled();
+    expect(desktop.warmWindowTimer).toBeUndefined();
+    expect(vi.getTimerCount()).toBe(0);
+    win.emit("closed");
+    expect(desktop.mainWindow).toBeNull();
+  });
+
+  it.each([
+    { platform: "win32", quitting: false, trayAvailable: false, disableWarmWindow: "0" },
+    { platform: "win32", quitting: true, trayAvailable: true, disableWarmWindow: "0" },
+    { platform: "darwin", quitting: false, trayAvailable: true, disableWarmWindow: "1" },
+    { platform: "darwin", quitting: true, trayAvailable: true, disableWarmWindow: "0" },
+    { platform: "linux", quitting: false, trayAvailable: true, disableWarmWindow: "0" },
+  ])(
+    "allows normal close with $platform, quitting=$quitting, trayAvailable=$trayAvailable, disableWarmWindow=$disableWarmWindow",
+    ({ platform, quitting, trayAvailable, disableWarmWindow }) => {
+      Object.defineProperty(process, "platform", { value: platform });
+      const win = openWindow();
+      desktop.quitting = quitting;
+      desktop.trayAvailable = trayAvailable;
+      vi.stubEnv("RAKAZO_DISABLE_WARM_WINDOW", disableWarmWindow);
+      const event = { preventDefault: vi.fn() };
+      win.emit("close", event);
+      expect(event.preventDefault).not.toHaveBeenCalled();
+      expect(win.hide).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+      win.emit("closed");
+      expect(desktop.mainWindow).toBeNull();
+    },
+  );
+
+  it("keeps a macOS window warm and destroys it only after the existing timeout", async () => {
+    Object.defineProperty(process, "platform", { value: "darwin" });
+    const win = openWindow();
+    const event = { preventDefault: vi.fn() };
+    win.emit("close", event);
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+    expect(win.hide).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(DEFAULT_WARM_WINDOW_TTL_MS - 1);
+    expect(win.destroy).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(win.destroy).toHaveBeenCalledOnce();
+    expect(desktop.mainWindow).toBeNull();
+  });
+
+  it.each(["visible", "replaced"])("does not expire a warm window that is %s", async (state) => {
+    Object.defineProperty(process, "platform", { value: "darwin" });
+    const win = openWindow();
+    win.emit("close", { preventDefault: vi.fn() });
+    if (state === "visible") win.isVisible.mockReturnValue(true);
+    else desktop.mainWindow = null;
+    await vi.advanceTimersByTimeAsync(DEFAULT_WARM_WINDOW_TTL_MS);
+    expect(win.destroy).not.toHaveBeenCalled();
+  });
+
+  it("allows internal destruction to bypass Windows close-to-tray", () => {
+    const win = openWindow();
+    win.destroy();
+    expect(win.hide).not.toHaveBeenCalled();
+    expect(desktop.mainWindow).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
 
 describe("legacy session probe", () => {
   beforeEach(() => {

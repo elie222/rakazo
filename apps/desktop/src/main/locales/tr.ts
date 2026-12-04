@@ -1,4 +1,5 @@
 export const TR_MESSAGES: Record<string, string> = {
+  "Close to tray": "Kapatınca sistem tepsisine küçült",
   "About {name}": "{name} Hakkında",
   "Check for Updates…": "Güncellemeleri Denetle…",
   "Computer Access…": "Bilgisayar Erişimi…",
