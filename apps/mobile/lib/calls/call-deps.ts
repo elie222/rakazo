@@ -55,6 +55,8 @@ export type CallDepsContext = {
   onUnauthorized: (own: CallDeps) => void;
   /** The live feed cannot go on: the call hangs up from the caller's side. */
   onFeedLost: () => void;
+  /** The chat the call was placed from, when the caller knew it. */
+  threadId?: string;
 };
 
 export function productionDeps({
@@ -64,6 +66,7 @@ export function productionDeps({
   requestContext,
   onUnauthorized,
   onFeedLost,
+  threadId,
 }: CallDepsContext): CallDeps {
   // One owner per call: its hang-up stops only its own speech, never
   // unrelated read-aloud that has since replaced it.
@@ -86,7 +89,7 @@ export function productionDeps({
   };
   // The chat the call began in; a turn is refused once the bot moves this person to another,
   // and the call ends rather than speak into a chat that is no longer theirs.
-  let callThreadId: string | undefined;
+  let callThreadId = threadId;
   const endOnMoved = async <T>(request: Promise<T>): Promise<T> => {
     try {
       return await request;

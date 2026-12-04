@@ -105,6 +105,8 @@ export const IncomingBotCallSchema = BotSchema.pick({
   avatarSet: true,
 }).extend({
   incomingCall: BotSchema.shape.incomingCall.unwrap().unwrap(),
+  /** The chat the bot rings from; a call answered there ends once the bot moves its owner. */
+  threadId: Id.optional(),
 });
 export type IncomingBotCall = z.infer<typeof IncomingBotCallSchema>;
 

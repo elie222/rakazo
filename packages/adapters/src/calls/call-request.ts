@@ -376,6 +376,7 @@ export async function loadUserIncomingCalls(
       select: {
         role: true,
         blocks: true,
+        threadId: true,
         thread: {
           select: {
             bot: { select: botFields },
@@ -393,7 +394,14 @@ export async function loadUserIncomingCalls(
       const bot = message.thread.bot ?? message.thread.memberBot;
       if (!incomingCall || !bot || seen.has(bot.id)) return [];
       seen.add(bot.id);
-      return [{ ...bot, avatarSet: resolveBotAvatarSet(bot.avatarSet), incomingCall }];
+      return [
+        {
+          ...bot,
+          avatarSet: resolveBotAvatarSet(bot.avatarSet),
+          incomingCall,
+          threadId: message.threadId,
+        },
+      ];
     });
   });
 }

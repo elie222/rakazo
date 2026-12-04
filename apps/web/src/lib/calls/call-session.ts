@@ -176,12 +176,14 @@ export function startCall(call: {
   autoLanguage?: boolean;
   /** The bot called and the user picked up: no ringing, and the bot speaks first. */
   answered?: { callId: string; opening: string };
+  /** The chat the call was placed from; a turn after the bot moves this person elsewhere ends it. */
+  threadId?: string;
 }): void {
   if (leaving) return;
   endCall();
   prepareCallAudio();
   callId = call.answered?.callId ?? newClientId();
-  callThreadId = undefined;
+  callThreadId = call.threadId;
   transcribe = call.transcribe;
   autoLanguage = call.autoLanguage ?? callAutoLanguage.get();
   spokenMemory.clear();

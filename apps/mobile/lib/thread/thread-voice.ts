@@ -282,6 +282,7 @@ export function useThreadVoiceCall({
         greeting: greet ? callGreeting(botName, callerName, switchedHere) : undefined,
         session: setupSession,
         requestContext,
+        threadId: mentionBotsRef.current.find((bot) => bot.id === targetBotId)?.threadId,
         switchBot: (text) => {
           const target = findSwitchTarget(text, mentionBotsRef.current);
           if (!target || target.id === targetBotId) return undefined;

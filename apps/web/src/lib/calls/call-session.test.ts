@@ -115,6 +115,28 @@ describe("call session", () => {
     expect(listen).toHaveBeenCalledOnce();
   });
 
+  it("holds a call to the chat it was placed from, before and after the chat loads", async () => {
+    await answeredCall({
+      botId: "call-bot",
+      botName: "Ada",
+      transcribe: false,
+      threadId: "private-1",
+    });
+
+    await heard("before it loads");
+    expect(send).toHaveBeenLastCalledWith(
+      expect.objectContaining({ expectedThreadId: "private-1" }),
+    );
+    await vi.mocked(runThreadSubscription).mock.calls.at(-1)![0].refresh();
+    send.mockRejectedValueOnce(new ORPCError("CHAT_MOVED", { status: 409 }));
+    await heard("after it loads");
+
+    expect(send).toHaveBeenLastCalledWith(
+      expect.objectContaining({ expectedThreadId: "private-1" }),
+    );
+    expect(getSnapshot()).toBeNull();
+  });
+
   it("starts listening for the bot on the call", async () => {
     await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: true });
     await Promise.resolve();

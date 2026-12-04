@@ -70,3 +70,39 @@ it("sends each turn to the chat the call began in, and hangs up once the bot mov
   stop();
   stream.resolve();
 });
+
+it("holds a call to the chat it was placed from, before and after that chat loads", async () => {
+  const loaded = deferred();
+  const stream = deferred();
+  mocks.subscribeThread.mockImplementation(() => {
+    loaded.resolve();
+    return stream.promise;
+  });
+  mocks.rpc.mockImplementation(async (path: string) => {
+    if (path === "threads/get") return { threadId: "thread-shared", cursor: 1, messages: [] };
+    return { runId: "run-1", taskId: "task-1" };
+  });
+  const deps = productionDeps({
+    callId: "call-1",
+    autoLanguage: false,
+    generation: 1,
+    onUnauthorized: vi.fn(),
+    onFeedLost: vi.fn(),
+    threadId: "thread-private",
+  });
+  const sentTo = () =>
+    (
+      mocks.rpc.mock.calls.findLast(([path]) => path === "threads/send")?.[1] as {
+        expectedThreadId?: string;
+      }
+    )?.expectedThreadId;
+
+  await deps.send("bot-1", "before it loads", "nonce-1");
+  expect(sentTo()).toBe("thread-private");
+  const stop = deps.watch("bot-1", vi.fn(), vi.fn(), vi.fn());
+  await loaded.promise;
+  await deps.send("bot-1", "after it loads", "nonce-2");
+  expect(sentTo()).toBe("thread-private");
+  stop();
+  stream.resolve();
+});
