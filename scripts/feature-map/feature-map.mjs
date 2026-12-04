@@ -492,7 +492,7 @@ export const areas = [
         name: "Board",
         web: ["/app/board"],
         mobile: ["board"],
-        exact: ["route:board", "route:ticket", "route:newTicket"],
+        exact: ["route:board", "route:archivedTickets", "route:ticket", "route:newTicket"],
         status: "done",
       },
     ],

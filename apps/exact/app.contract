@@ -78,6 +78,7 @@ routes nav
     redeemBlank "/redeem"
     referral "/invite-a-friend"
     board "/board"
+    archivedTickets "/board/archived"
     ticket "/ticket/:id"
     newTicket "/new-ticket"
     linkHome "/app"
@@ -99,6 +100,7 @@ fn settingsLink(section: string, space: string, billing: bool): string = section
 // and the app is the chat list and what it pushes. A wide window shows the list beside the chat.
 component App
   members "./src/routines/routine.contract"
+  members "./src/board/board.contract"
   state server = ""
   state name = ""
   state email = ""
@@ -681,18 +683,6 @@ component App
     artifactsChanged = artifactsChanged + 1
   action openArtifact(id: string)
     nav = push(nav, path("artifact", id))
-  // Moves when a ticket is changed here, so the board reads again before the server's signal.
-  state boardChanged = 0
-  derive boardRevision = signals.board + boardChanged
-  action boardDidChange
-    boardChanged = boardChanged + 1
-  action openTicket(id: string)
-    nav = push(nav, path("ticket", id))
-  action openNewTicket
-    nav = push(nav, "/new-ticket")
-  action openOwnerChat(id: string)
-    picked = id
-    nav = nativeBar ? push(nav, path("chat", "bot", id)) : go(nav, "/")
   // Moves when this device changes what is connected, for the chat list's stack of apps.
   state appsChanged = 0
   action openApps
@@ -986,9 +976,10 @@ component App
           RedeemScreen(entry=e, code=(e.name == "redeem" ? e.params.code : ""), email=session.email, close=goBack)
         if e.name == "referral" and session.signedIn
           ReferralScreen(entry=e, referral=referral, back=goBack)
-        if e.name == "board" and session.signedIn
+        if (e.name == "board" or e.name == "archivedTickets") and session.signedIn
           BoardScreen(entry=e, wide=(not nativeBar), hasBots=(inbox.bots.length > 0), botNames=botNames,
-            revision=boardRevision, open=openTicket, create=openNewTicket, changed=boardDidChange, back=goBack)
+            revision=boardRevision, archived=(e.name == "archivedTickets"), open=openTicket, openArchived=openArchivedTickets,
+            create=openNewTicket, changed=boardDidChange, back=goBack)
         if e.name == "ticket" and session.signedIn
           TicketScreen(entry=e, ticketId=e.params.id, bots=inbox.bots, botNames=botNames, revision=boardRevision,
             time=time, sized=false, changed=boardDidChange, chat=openOwnerChat, back=goBack)
