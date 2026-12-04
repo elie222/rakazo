@@ -46,3 +46,33 @@ test "A signed-out Exact calendar return leaves sign-in usable"
   clock settle
   clock data
   expect tree has "sign-in-submit"
+
+test "Abandoned calendar sign-in can be restarted from Exact web" on web
+  answer fetch "https://rakazo.test/rpc/meetings/list" with 200 {"json":{"enabled":true,"meetings":[]}}
+  answer fetch "https://rakazo.test/rpc/meetingCalendar/status" with 200 {"json":{"available":true}}
+  answer fetch "https://rakazo.test/rpc/meetingCalendar/upcoming" with 200 {"json":{"available":true,"connected":false,"calendarLabel":"Fixture calendar","events":[]}}
+  answer fetch "https://rakazo.test/rpc/meetingCalendar/begin" with 200 {"json":{"state":"web-fixture-state","authorizationUrl":"https://calendar.example.test/authorize"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "open-meetings"
+  clock data
+  tap "meeting-calendar"
+  clock data
+  tap "calendar-connect"
+  clock data
+  expect tree has "calendar-sign-in-browser"
+  answer fetch "https://rakazo.test/rpc/meetingCalendar/begin" with 503 {"message":"Calendar sign-in is temporarily unavailable."}
+  tap "calendar-sign-in-restart"
+  clock data
+  expect tree missing "calendar-sign-in-browser"
+  expect tree has "calendar-connect-error"
+  answer fetch "https://rakazo.test/rpc/meetingCalendar/begin" with 200 {"json":{"state":"web-new-state","authorizationUrl":"https://calendar.example.test/authorize"}}
+  tap "calendar-connect"
+  clock data
+  expect tree has "calendar-sign-in-browser"
+  expect tree missing "calendar-connect-error"

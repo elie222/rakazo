@@ -103,10 +103,7 @@ component MeetingCalendarScreen
           image "symbol:back"
         text "Auto-join" role="heading" aria-level=2 flex=1
       SettingsPage(inset=16, testId="upcoming-meetings")
-        if browserSignIn != ""
-          link href=browserSignIn target="_blank" rel="noopener noreferrer" color="link-ink" testId="calendar-sign-in-browser"
-            text "Continue in browser"
-        else if failed(upcoming)
+        if failed(upcoming)
           row align-items="center" gap=12
             text "Could not load calendar." flex=1 role="alert"
             SettingsButton(label="Retry", kind="secondary", enabled=true, press=reload, testId="calendar-retry")
@@ -122,7 +119,14 @@ component MeetingCalendarScreen
         else if upcoming.connecting
           text "Connecting calendar…" color="muted-foreground"
         else if not upcoming.connected
-          SettingsSection(title="")
+          if browserSignIn != "" and not busy
+            column gap=8
+              link href=browserSignIn target="_blank" rel="noopener noreferrer" display="flex" align-items="center" justify-content="center"
+                height="control.default" padding="0 12px" border-radius="radius.control" box-sizing="border-box"
+                background-color="primary" color="primary-foreground" text-decoration="none" testId="calendar-sign-in-browser"
+                text "Continue in browser" font-weight=500
+              SettingsButton(label="Start sign-in again", kind="secondary", enabled=true, press=connect, testId="calendar-sign-in-restart")
+          else
             SettingsButton(label=(upcoming.calendarLabel == "" ? "Connect calendar" : `Connect ${upcoming.calendarLabel}`),
               kind="primary", enabled=(not busy), press=connect, testId="calendar-connect")
         else if upcoming.events.length == 0
@@ -162,7 +166,7 @@ component MeetingCalendarScreen
         border-radius="radius.sheet" background-color="popover" color="popover-foreground" width="min(360px, 90vw)"
         column gap=16 padding=16
           text "Disconnect calendar?" role="heading" font-weight=600
-          text "Your bot will be removed from upcoming meetings on this calendar." color="muted-foreground"
+          text "This removes all your bots from upcoming meetings on this calendar in this Space." color="muted-foreground"
           row gap=8 justify-content="end"
             SettingsButton(label="Cancel", kind="secondary", enabled=true, press=dismissDisconnect, testId="calendar-disconnect-cancel")
             SettingsButton(label="Disconnect", kind="destructive", enabled=(not busy), press=disconnect, testId="calendar-disconnect-confirm")
