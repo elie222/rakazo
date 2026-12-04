@@ -6,7 +6,6 @@ import type {
   ModelRole,
   ModelRoleChoice,
   ModelRoleSettings,
-  ModelRoleUpdate,
   ModelRoleView,
   SettingsScope,
   ThinkingLevel,
@@ -364,7 +363,22 @@ export const modelsSources: Pick<
       const rows = listOf(view);
       const option = options.find((entry) => modelRoleChoiceKey(entry) === key);
       const picked = option ? choiceOf(option) : null;
-      let patch: ModelRoleUpdate;
+      const settingsScope = {
+        role: role as ModelRole,
+        scope: target.scope,
+        requireActiveOverride: target.scope === "space" ? (true as const) : undefined,
+      };
+      if (op === "replace") {
+        if (!picked) throw new Refusal("This model is no longer offered.");
+        await rpc(
+          store,
+          "models/replaceFallback",
+          { ...settingsScope, key: fallbackKey, choice: picked },
+          target.request,
+        );
+        return;
+      }
+      let patch: Partial<ModelRoleSettings>;
       if (op === "primary") {
         if (key !== DEFAULT_KEY && !picked) throw new Refusal("This model is no longer offered.");
         if (picked && view.primary && sameModelRoleChoice(view.primary, picked)) return;
@@ -380,9 +394,6 @@ export const modelsSources: Pick<
           ...rows.filter((row) => !sameModelRoleChoice(row, picked)),
           picked,
         ]);
-      } else if (op === "replace") {
-        if (!picked) throw new Refusal("This model is no longer offered.");
-        patch = { replaceFallback: { key: fallbackKey, choice: picked } };
       } else if (op === "remove") {
         patch = modelRoleListPatch(
           view,
@@ -400,22 +411,7 @@ export const modelsSources: Pick<
           primary: { ...view.primary, thinkingLevel: (key || null) as ThinkingLevel | null },
         };
       }
-      const saved = await rpc(
-        store,
-        "models/setRole",
-        {
-          role: role as ModelRole,
-          scope: target.scope,
-          requireActiveOverride: target.scope === "space" ? true : undefined,
-          ...patch,
-        },
-        target.request,
-      );
-      if (
-        patch.replaceFallback &&
-        saved.backups.some((row) => modelRoleChoiceKey(row) === fallbackKey)
-      )
-        throw new Refusal("This server could not replace the fallback.");
+      await rpc(store, "models/setRole", { ...settingsScope, ...patch }, target.request);
     }),
 
   setMediaModel: ([spaceId, role, key], store) =>

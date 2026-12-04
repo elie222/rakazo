@@ -91,7 +91,7 @@ test "choosing a replacement keeps the fallback in the same position"
   tap "role-main-replace-1"
   expect text "replace-main-1-0" == "Deep (Acme)"
   expect text "replace-main-1-1" == "Long (Acme)"
-  answer fetch "https://rakazo.test/rpc/models/setRole" with 200 {"json":{"primary":{"provider":"acme","modelId":"acme-swift","credentialId":"k1"},"backups":[{"provider":"acme","modelId":"acme-long","credentialId":"k1"},{"provider":"acme","modelId":"acme-focus","credentialId":"k1"}]}} after 2000
+  answer fetch "https://rakazo.test/rpc/models/replaceFallback" with 200 {"json":{"ok":true}} after 2000
   tap "replace-main-1-1"
   clock data
   expect disabled "role-main-replace-1"

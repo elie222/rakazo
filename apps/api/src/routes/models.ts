@@ -208,14 +208,12 @@ export function modelsRoutes(ctx: RouterContext) {
       setRole: authed.models.setRole.handler(async ({ context, input }) => {
         if (input.expectedUserId && input.expectedUserId !== context.actor.userId)
           throw new ORPCError("FORBIDDEN");
-        const { role, primary, backups, scope, replaceFallback } = input;
+        const { role, primary, backups, scope } = input;
         const reads: CatalogReads = new Map();
         await validateRoleChoices(
           context.actor,
           role,
-          replaceFallback
-            ? [replaceFallback.choice]
-            : [...(primary ? [primary] : []), ...(backups ?? [])],
+          [...(primary ? [primary] : []), ...(backups ?? [])],
           reads,
         );
         const deployment = await deploymentDefault(context.actor, role);
@@ -228,7 +226,7 @@ export function modelsRoutes(ctx: RouterContext) {
             requireActiveOverride: input.requireActiveOverride,
           },
           role,
-          { primary, backups, replaceFallback },
+          { primary, backups },
         );
         // The save may have replaced this Space's organization model.
         if (role === "main" && primary !== undefined)
@@ -237,6 +235,29 @@ export function modelsRoutes(ctx: RouterContext) {
             "preferences",
           );
         return withImageInput(context.actor, role, { ...settings, ...deployment }, reads);
+      }),
+      replaceFallback: authed.models.replaceFallback.handler(async ({ context, input }) => {
+        const { actor } = context;
+        if (input.expectedUserId && input.expectedUserId !== actor.userId)
+          throw new ORPCError("FORBIDDEN");
+        const { role, scope, key, choice } = input;
+        await validateRoleChoices(actor, role, [choice]);
+        await updateModelRole(
+          deps.prisma,
+          {
+            userId: actor.userId,
+            spaceId: actor.spaceId,
+            scope,
+            requireActiveOverride: input.requireActiveOverride,
+          },
+          role,
+          { replaceFallback: { key, choice } },
+        );
+        await deps.events?.publishSpaceChange?.(
+          accountPreferencesChangesScope(actor.userId),
+          "preferences",
+        );
+        return { ok: true as const };
       }),
       media: authed.models.media.handler(async ({ context, input }) => {
         if (input.expectedUserId && input.expectedUserId !== context.actor.userId)

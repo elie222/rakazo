@@ -3,7 +3,7 @@ import type {
   ModelRole,
   ModelRoleChoice,
   ModelRoleSettings,
-  ModelRoleUpdate,
+  ReplaceModelFallback,
   SettingsScope,
 } from "@rakazo/contracts";
 import {
@@ -29,6 +29,7 @@ export type ModelRoleWriteTarget = Scope & {
   scope?: SettingsScope;
   requireActiveOverride?: boolean;
 };
+type ModelRoleUpdate = Partial<ModelRoleSettings> & { replaceFallback?: ReplaceModelFallback };
 type RoleClient = Pick<PrismaClient, "spaceModelRoleChoice" | "userModelRoleChoice">;
 type StoredChoice = {
   role: string;

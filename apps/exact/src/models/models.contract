@@ -178,7 +178,7 @@ component RoleSection
             if (i == 0 and list.primaryKey != "") or row.replacements.length > 0
               button popovertarget=(i == 0 and list.primaryKey != "" ? `pick-${list.role}` : `replace-${list.role}-${i}`) disabled=busy appearance="none" flex=1 min-width=0
                 display="flex" align-items="center" gap=8 background-color="transparent" color="foreground"
-                aria-label=(i == 0 and list.primaryKey != "" ? `${list.title}, ${row.model}` : `Change ${row.model}`)
+                aria-label=(i == 0 and list.primaryKey != "" ? `${list.title}, ${row.model}` : `Change ${row.model}, ${row.detail}`)
                 testId=(i == 0 and list.primaryKey != "" ? `role-${list.role}-pick` : `role-${list.role}-replace-${i}`)
                 RowText(title=row.model, detail=row.detail, testId=`role-${list.role}-${i}`)
                 image "symbol:chooser" color="faint-foreground" font="-exact-caption1" aria-hidden="true"
@@ -190,7 +190,7 @@ component RoleSection
               aria-label=`${row.model} options` testId=`role-${list.role}-${i}-menu`
               image "symbol:more"
           if row.replacements.length > 0
-            ChoiceMenu(menuId=`replace-${list.role}-${i}`, label=`Change ${row.model}`, choices=row.replacements, selected="",
+            ChoiceMenu(menuId=`replace-${list.role}-${i}`, label=`Change ${row.model}, ${row.detail}`, choices=row.replacements, selected="",
               pick=replace(list.role, row.key), testId=`replace-${list.role}-${i}`)
           column id=`row-${list.role}-${i}` popover="auto" role="menu" aria-label=row.model
             if i == 0 and list.levels.length > 0
