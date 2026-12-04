@@ -186,11 +186,14 @@ function updateInput(
   draft: Draft,
   crons: string[],
   watch: RoutineWatch | null,
+  scheduling: boolean,
 ): RpcInput<"routines/update"> {
   const name = draft.name.trim() || ROUTINE_DEFAULT_NAME;
   const prompt = draft.prompt.trim() || ROUTINE_DEFAULT_PROMPT;
   const repeats = routineCanEnd(crons, watch !== null, eventTriggered(draft));
-  const armOneShot = draft.runAtLocal !== "" && routineNeedsOneShotArm(routine, crons);
+  const needsRunTime = routineNeedsOneShotArm(routine, crons);
+  if (scheduling && needsRunTime && !draft.runAtLocal) throw new Refusal("Choose a run time.");
+  const armOneShot = draft.runAtLocal !== "" && needsRunTime;
   const runAt = armOneShot ? zonedDateTime(draft.runAtLocal, routine.timezone) : null;
   if (armOneShot && (!runAt || runAt.getTime() <= Date.now()))
     throw new Refusal("Run time must be in the future.");
@@ -295,7 +298,7 @@ export const routineSources: Pick<
     };
   },
 
-  saveRoutine: ([botId, routineId, draft, timezone], store) =>
+  saveRoutine: ([botId, routineId, draft, timezone, scheduling], store) =>
     reply(async () => {
       if (
         draft.schedules.some((schedule) => schedule.freq === "Advanced" && !schedule.cron.trim())
@@ -309,7 +312,7 @@ export const routineSources: Pick<
       if (!crons.length && !watch && !eventTriggered(draft)) {
         throw new Refusal("Add a trigger to run this routine.");
       }
-      const update = opened ? updateInput(opened, draft, crons, watch) : null;
+      const update = opened ? updateInput(opened, draft, crons, watch, scheduling) : null;
       if ((draft.webhook || draft.github) && !(opened?.webhookEnabled || opened?.githubEnabled)) {
         await rpc(store, "bots/ensureWebhookSecret", { botId });
       }

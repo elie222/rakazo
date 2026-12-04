@@ -30,7 +30,7 @@ component RoutineList
     aimed = id
   action toggle(id: string, on: bool)
     if on and routineNamed(routines, id).needsRunTime
-      open(id)
+      open(id, true)
     else
       send changed = setRoutineActive(id, on)
   action stop(id: string, runId: string)
@@ -55,7 +55,7 @@ component RoutineList
       for r in routines key=r.id
         row padding="4px 6px 4px 12px" border-radius="radius.row" background-color="card" gap=10 align-items="center"
           contextmenu=aim(r.id) contextPopover=`routine-menu-${place}` testId=`routine-${r.id}`
-          button press=open(r.id) appearance="none" flex=1 min-width=0 display="flex" align-items="center" gap=10
+          button press=open(r.id, false) appearance="none" flex=1 min-width=0 display="flex" align-items="center" gap=10
             padding="5px 0" background-color="transparent" color="foreground" text-align="start"
             testId=`routine-open-${r.id}`
             image "symbol:timer" color="muted-foreground" aria-hidden="true"

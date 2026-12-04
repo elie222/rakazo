@@ -13,6 +13,7 @@ component RoutineScreen
     entry: Entry
     botId: string
     routineId: string
+    scheduling: bool
     deviceZone: string
     revision: number
     changed: action
@@ -22,7 +23,7 @@ component RoutineScreen
   view
     column navigationKey=`${entry.id}` navigationBar="none" navigationScroll="routine-form" position="absolute" inset=0
       padding-top="env(safe-area-inset-top, 0px)" background-color="background"
-      RoutineForm(place="route", botId=botId, routineId=routineId, deviceZone=deviceZone, revision=revision, changed=changed,
+      RoutineForm(place="route", botId=botId, routineId=routineId, scheduling=scheduling, deviceZone=deviceZone, revision=revision, changed=changed,
         chatIds=chatIds, openMessage=openMessage, back=back)
 
 fn intervalFor(options: RoutineScheduleOptions, unit: string, amount: string): RoutineInterval = match first(options.intervals.filter(i => i.unit == unit and i.from == amount)) { case some(i) => i, case none => RoutineInterval(unit=unit, from=amount, amount=amount, amounts=[amount]) }
@@ -41,6 +42,7 @@ component RoutineForm
     place: string
     botId: string
     routineId: string
+    scheduling: bool
     // Where a routine runs when the account names no timezone.
     deviceZone: string
     // Moves when the server says something changed, so the run history reads again.
@@ -191,7 +193,7 @@ component RoutineForm
         back()
   action save
     if canSave
-      send saved = saveRoutine(botId, savedId, d, zone.timezone)
+      send saved = saveRoutine(botId, savedId, d, zone.timezone, scheduling)
   action afterSave
     if saveError == ""
       changed()
@@ -345,7 +347,7 @@ component RoutineForm
               if edit.copyable
                 PrimaryButton(label="Make a copy", enabled=(not busy), press=makeCopy, testId="routine-copy")
             else
-              PrimaryButton(label=(pending(saved) ? "Saving…" : "Save"), enabled=canSave, press=save, testId="routine-save")
+              PrimaryButton(label=(pending(saved) ? "Saving…" : scheduling and timing.needsRunTime ? "Schedule" : "Save"), enabled=canSave, press=save, testId="routine-save")
             if zone.error != ""
               row align-items="center" gap=8
                 text zone.error color="destructive" role="alert" flex=1 testId="routine-error"
@@ -376,16 +378,18 @@ members App
   derive routineRevision = signals.seq + signals.routines + routinesChanged
   // The routine the panel shows, "" for a new one.
   state routinePicked = ""
+  state routineScheduling = false
   action openRoutine(id: string)
     nav = push(nav, path("newRoutine", id))
-  action openSavedRoutine(id: string, routineId: string)
-    nav = push(nav, path("routine", id, routineId))
+  action openSavedRoutine(id: string, routineId: string, schedule: bool)
+    nav = push(nav, path("routine", id, routineId) + (schedule ? "?schedule=1" : ""))
   action openRoutinePanel(id: string)
     routineBot = id
     routinePicked = ""
-  action openSavedRoutinePanel(id: string, routineId: string)
+  action openSavedRoutinePanel(id: string, routineId: string, schedule: bool)
     routineBot = id
     routinePicked = routineId
+    routineScheduling = schedule
   action backFromRoutinePanel
     routineBot = ""
     routinePicked = ""
