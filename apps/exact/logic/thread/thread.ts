@@ -1,5 +1,11 @@
 import type { MessageReaction, RpcOutput } from "@rakazo/contracts";
-import { MessageBlock } from "@rakazo/contracts";
+import {
+  MAX_REPLY_QUOTES,
+  MessageBlock,
+  REPLY_QUOTE_COMMENT_MAX_LENGTH,
+  REPLY_QUOTE_MAX_LENGTH,
+  truncateReplyQuote,
+} from "@rakazo/contracts";
 import {
   importSetupStateInput,
   isImportSetupComplete,
@@ -299,12 +305,17 @@ export const threadSources: Pick<
 
   composerIdentity: () => {
     composers += 1;
-    return { id: `${Date.now().toString(36)}-${composers}-${Math.random().toString(36).slice(2)}` };
+    return {
+      id: `${Date.now().toString(36)}-${composers}-${Math.random().toString(36).slice(2)}`,
+      maxQuotes: MAX_REPLY_QUOTES,
+      maxQuoteText: REPLY_QUOTE_MAX_LENGTH,
+      maxQuoteComment: REPLY_QUOTE_COMMENT_MAX_LENGTH,
+    };
   },
 
   // The files are saved first, each as an artifact of the chat, and the message names them.
   sendMessage: (
-    [kind, id, text, paths, names, types, clientNonce, replyTo, picked, pageId, pageTitle],
+    [kind, id, text, paths, names, types, clientNonce, replyTo, picked, pageId, pageTitle, quotes],
     store,
     storage,
   ) =>
@@ -326,6 +337,15 @@ export const threadSources: Pick<
         ...(mentions.length > 0 ? { mentions } : {}),
         ...(artifactIds.length > 0 ? { artifactIds } : {}),
         ...(replyTo ? { replyToMessageId: replyTo } : {}),
+        ...(quotes.length
+          ? {
+              replyQuotes: quotes.map(({ messageId, text, comment }) => ({
+                messageId,
+                text: truncateReplyQuote(text.trim()),
+                ...(comment.trim() ? { comment: comment.trim() } : {}),
+              })),
+            }
+          : {}),
         clientNonce,
       });
       leaveHistory(thread);
@@ -337,7 +357,7 @@ export const threadSources: Pick<
       // With the stream down the message would not arrive on its own.
       if (!thread.connected) thread.stale = true;
       thread.seq += 1;
-      await sentDraft(storage, kind, id, { text, pageId, pageTitle });
+      await sentDraft(storage, kind, id, { text, pageId, pageTitle, quotes });
       await releaseComposerFiles(storage, paths);
     }),
 

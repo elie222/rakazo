@@ -10,6 +10,14 @@ shape Live
 
 shape ComposerIdentity
   id: string
+  maxQuotes: number
+  maxQuoteText: number
+  maxQuoteComment: number
+
+shape Quote
+  messageId: string
+  text: string
+  comment: string
 
 // One choice of a question or approval. `letter` is "" for an approval's plain buttons.
 shape RowOption
@@ -75,6 +83,8 @@ shape Row
   voiceBotId: string
   copy: string
   reply: string
+  quoteSource: string
+  quotes: Quote[]
   reactions: string[]
   artifactId: string
   skipModel: bool
@@ -123,6 +133,7 @@ shape Draft
   paths: string[]
   names: string[]
   types: string[]
+  quotes: Quote[]
 
 shape StagedAttachments
   visit: number

@@ -52,6 +52,7 @@ export {
 export { previewSnippet } from "../messages/markdown-plain.js";
 export { projectMessageReactions } from "../messages/message-reactions.js";
 export {
+  blocksWithoutQuoteComments,
   channelMessageSender,
   isPageOriginReply,
   messageAuthorName,

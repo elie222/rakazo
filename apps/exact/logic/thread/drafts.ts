@@ -1,3 +1,8 @@
+import {
+  MAX_REPLY_QUOTES,
+  REPLY_QUOTE_COMMENT_MAX_LENGTH,
+  truncateReplyQuote,
+} from "@rakazo/contracts";
 import type { Result, Sources, Storage } from "../../app.contract.d.ts";
 import { reply, rethrowBake } from "../api/client.ts";
 
@@ -19,6 +24,7 @@ const EMPTY: Saved = {
   paths: [],
   names: [],
   types: [],
+  quotes: [],
 };
 
 let drafts: Promise<Map<string, Saved>> | null = null;
@@ -41,6 +47,7 @@ async function readDrafts(storage: Storage): Promise<Map<string, Saved>> {
                   ...EMPTY,
                   text: saved.text,
                   ...pickedOf(saved),
+                  quotes: restoreQuotes(saved.quotes),
                   ...(typeof saved.pageId === "string" && typeof saved.pageTitle === "string"
                     ? { pageId: saved.pageId, pageTitle: saved.pageTitle }
                     : {}),
@@ -68,6 +75,42 @@ function pickedOf(saved: Partial<Saved>): Pick<Saved, "mentioned" | "mentionedNa
     : { mentioned: [], mentionedNames: [] };
 }
 
+function restoreQuotes(value: unknown): Saved["quotes"] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, MAX_REPLY_QUOTES).flatMap((quote) => {
+    if (
+      typeof quote?.messageId !== "string" ||
+      typeof quote.text !== "string" ||
+      typeof quote.comment !== "string"
+    )
+      return [];
+    const text = truncateReplyQuote(quote.text.trim());
+    return text
+      ? [
+          {
+            messageId: quote.messageId,
+            text,
+            comment: quote.comment.slice(0, REPLY_QUOTE_COMMENT_MAX_LENGTH),
+          },
+        ]
+      : [];
+  });
+}
+
+function sameQuotes(left: Saved["quotes"], right: Saved["quotes"]): boolean {
+  return (
+    left.length === right.length &&
+    left.every((quote, index) => {
+      const other = right[index];
+      return (
+        quote.messageId === other?.messageId &&
+        quote.text === other.text &&
+        quote.comment === other.comment
+      );
+    })
+  );
+}
+
 function loaded(storage: Storage): Promise<Map<string, Saved>> {
   if (!drafts) {
     const read = readDrafts(storage);
@@ -88,10 +131,16 @@ function writeSoon(storage: Storage, all: Map<string, Saved>): void {
       unwritten = false;
       const kept = Object.fromEntries(
         [...all]
-          .filter(([, saved]) => saved.text !== "")
-          .map(([key, { text, mentioned, mentionedNames, pageId, pageTitle }]) => [
+          .filter(([, saved]) => saved.text !== "" || saved.quotes.length > 0)
+          .map(([key, { text, mentioned, mentionedNames, pageId, pageTitle, quotes }]) => [
             key,
-            { text, mentioned, mentionedNames, ...(pageId ? { pageId, pageTitle } : {}) },
+            {
+              text,
+              mentioned,
+              mentionedNames,
+              ...(pageId ? { pageId, pageTitle } : {}),
+              ...(quotes.length ? { quotes } : {}),
+            },
           ]),
       );
       await storage.fs.atomicWriteFile(
@@ -114,7 +163,7 @@ export async function sentDraft(
   storage: Storage,
   kind: string,
   id: string,
-  sent: Pick<Saved, "text" | "pageId" | "pageTitle">,
+  sent: Pick<Saved, "text" | "pageId" | "pageTitle" | "quotes">,
 ) {
   const all = await loaded(storage);
   const key = chatKey(kind, id);
@@ -123,7 +172,8 @@ export async function sentDraft(
     !draft ||
     draft.text.trim() !== sent.text ||
     draft.pageId !== sent.pageId ||
-    draft.pageTitle !== sent.pageTitle
+    draft.pageTitle !== sent.pageTitle ||
+    !sameQuotes(draft.quotes, sent.quotes)
   )
     return;
   all.delete(key);
@@ -152,7 +202,7 @@ export const draftSources: Pick<Sources, "composerDraft" | "keepDraft"> = {
   }),
 
   keepDraft: (
-    [kind, id, text, mentioned, mentionedNames, paths, names, types, pageId, pageTitle],
+    [kind, id, text, mentioned, mentionedNames, paths, names, types, pageId, pageTitle, quotes],
     _store,
     storage,
   ) =>
@@ -160,15 +210,26 @@ export const draftSources: Pick<Sources, "composerDraft" | "keepDraft"> = {
       const all = await loaded(storage);
       const key = chatKey(kind, id);
       const before = all.get(key) ?? EMPTY;
-      if (text === "" && paths.length === 0) all.delete(key);
+      if (text === "" && paths.length === 0 && quotes.length === 0) all.delete(key);
       else
-        all.set(key, { text, mentioned, mentionedNames, paths, names, types, pageId, pageTitle });
+        all.set(key, {
+          text,
+          mentioned,
+          mentionedNames,
+          paths,
+          names,
+          types,
+          pageId,
+          pageTitle,
+          quotes,
+        });
       // Attached files live in memory.
       if (
         before.text !== text ||
         before.mentioned.join("\n") !== mentioned.join("\n") ||
         before.pageId !== pageId ||
-        before.pageTitle !== pageTitle
+        before.pageTitle !== pageTitle ||
+        !sameQuotes(before.quotes, quotes)
       )
         writeSoon(storage, all);
     }),

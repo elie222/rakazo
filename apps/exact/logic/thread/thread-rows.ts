@@ -6,6 +6,7 @@ import { newestPageCards, pageCardSuperseded } from "@rakazo/core/page-links";
 import { speakable, speechFromBlocks } from "@rakazo/core/speech-text";
 import {
   answerableAskMessageIds,
+  blocksWithoutQuoteComments,
   canPinMessage,
   canReactToThreadMessage,
   canRetryRun,
@@ -81,6 +82,8 @@ export function blankRow(id: string, kind: string, at: number): Row {
     voiceBotId: "",
     copy: "",
     reply: "",
+    quotes: [],
+    quoteSource: "",
     reactions: [],
     artifactId: "",
     skipModel: false,
@@ -154,7 +157,11 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
     if (row) rows.push({ ...blankRow(blockRowId(message.id, index), row.kind, at), ...row });
   };
   let peerShown = false;
-  blocks.forEach((block, index) => {
+  // Keep each block's original index for card actions after hiding the leading quote comments.
+  const displayBlocks = blocksWithoutQuoteComments(blocks, message.replyQuotes);
+  const skipped = blocks.length - displayBlocks.length;
+  displayBlocks.forEach((block, position) => {
+    const index = position + skipped;
     const id = blockRowId(message.id, index);
     switch (block.kind) {
       case "text":
@@ -457,6 +464,12 @@ export function threadView(
   for (const message of visibleMessages) {
     const messageAt = message.createdAt ? Date.parse(message.createdAt) : at || Date.now();
     const next = messageRows(message, messageAt, reading);
+    const quotes = message.replyQuotes ?? [];
+    if (quotes.length && !next.some((row) => row.kind === "mine" || row.kind === "bot")) {
+      next.unshift({
+        ...blankRow(message.id, message.role === "user" ? "mine" : "bot", messageAt),
+      });
+    }
     if (next.length === 0) continue;
     const last = next.at(-1);
     // The message's reply line and actions sit on its first bubble, else its first attachment,
@@ -466,9 +479,23 @@ export function threadView(
       next.find((row) => row.kind === "image" || row.kind === "file") ??
       next.find((row) => row.kind !== "note");
     const replyRow = actionable ?? next[0];
-    if (replyRow)
-      replyRow.reply = replyLine(message, snapshot.messages, members, botName, viewerId);
+    if (replyRow) {
+      if (quotes.length) {
+        replyRow.quotes = quotes.map(({ messageId, quote, comment }) => ({
+          messageId,
+          text: quote,
+          comment: comment ?? "",
+        }));
+      } else {
+        replyRow.reply = replyLine(message, snapshot.messages, members, botName, viewerId);
+      }
+    }
     if (actionable && !message.id.startsWith("progress:") && !message.id.startsWith("subagent:")) {
+      for (const row of next) {
+        if ((row.kind === "bot" || row.kind === "mine") && row.text !== "") {
+          row.quoteSource = message.id;
+        }
+      }
       actionable.messageId = message.id;
       actionable.reactable = canReactToThreadMessage(message);
       actionable.pinnable = canPinMessage(message);
