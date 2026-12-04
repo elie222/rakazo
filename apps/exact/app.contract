@@ -825,10 +825,6 @@ component App
                       column display=(roomForPanel ? "flex" : "none") width="24rem" flex-shrink=0 min-height=0
                         padding-top="env(titlebar-area-height, 52px)"
                         background-color="sidebar" border-left="1px solid sidebar-border"
-                        row align-items="center" gap=12 padding="8px 16px"
-                          button press=backFromRoutinePanel aria-label="Back" testId="routine-cancel"
-                            image "symbol:back"
-                          text "Routine" role="heading" aria-level=2 testId="routine-title"
                         // A new routine and a saved one are separate forms, so neither keeps the other's draft.
                         if routinePicked == ""
                           RoutineForm(place="panel", botId=pickedChat.id, routineId="", deviceZone=time.timeZone,
