@@ -6,47 +6,26 @@ import type {
 } from "@rakazo/contracts";
 import {
   buildRoutineEventFilters,
-  quotedEventPhrases,
   ROUTINE_EVENT_CONTAINS_MAX,
   ROUTINE_EVENT_PHRASE_MAX_LENGTH,
   ROUTINE_EVENT_TRIGGERS,
-  ROUTINE_EVENT_WHOLE_FIELDS,
   routineEventTriggers,
 } from "@rakazo/core/routine-presets";
+import {
+  describeRoutineEventField,
+  englishRoutineEventMessage,
+  routineEventConditionParts,
+} from "@rakazo/i18n/routine-event-messages";
 import type { Result } from "../../app.contract.d.ts";
 import { Refusal } from "../api/client.ts";
 
 type Draft = Result<"routineEdit">["draft"];
 
-function fieldDescription(trigger: RoutineEventTrigger, name: string, values: string[]): string {
-  if (name === "from" && trigger === "chat") return "Specific sender";
-  const label =
-    name === "from"
-      ? trigger === "git"
-        ? "user"
-        : "sender"
-      : name === "pull_request"
-        ? "pull request"
-        : name === "result" && trigger === "git"
-          ? "CI result"
-          : name === "authenticated" && trigger === "email"
-            ? "signed"
-            : name;
-  const match = ROUTINE_EVENT_WHOLE_FIELDS[trigger]?.includes(name) ? "is" : "has";
-  return `${label} ${match} ${quotedEventPhrases(values, "en")}`;
-}
-
 export function eventFilterLabel(
   trigger: RoutineEventTrigger,
   filter: RoutineEventFilter | undefined,
 ): string {
-  if (!filter) return "";
-  return [
-    ...(filter.contains ? [quotedEventPhrases(filter.contains, "en")] : []),
-    ...Object.entries(filter.where ?? {}).map(([name, values]) =>
-      fieldDescription(trigger, name, values),
-    ),
-  ].join(", ");
+  return routineEventConditionParts(trigger, filter, "en", englishRoutineEventMessage).join(", ");
 }
 
 export function routineConditionDraft(filters: RoutineEventFilters): Draft["conditions"] {
@@ -62,7 +41,7 @@ export function routineConditionDraft(filters: RoutineEventFilters): Draft["cond
         fields: Object.entries(filter.where ?? {}).map(([name, values]) => ({
           name,
           values,
-          label: fieldDescription(trigger, name, values),
+          label: describeRoutineEventField(trigger, name, values, "en", englishRoutineEventMessage),
         })),
         removed: [],
       },

@@ -24,6 +24,7 @@
     "./plugin-catalog": "./src/plugin-catalog.ts",
     "./routine-approval": "./src/routine-approval.ts",
     "./routine-event": "./src/routine-event.ts",
+    "./routine-event-messages": "./src/routine-event-messages.ts",
     "./run-error": "./src/run-error.ts",
     "./run-status": "./src/run-status.ts",
     "./search": "./src/search.ts",
