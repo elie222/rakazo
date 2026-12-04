@@ -1,6 +1,7 @@
-import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { ProviderSaveView } from "@rakazo/contracts";
+import { providerSaveSiteLine } from "@rakazo/core";
+import { providerSaveText } from "@rakazo/i18n/vault";
 import { useQuery } from "@tanstack/react-query";
 import { Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -9,7 +10,6 @@ import { useThemedStyles } from "../../lib/native/native";
 import { queryClient, targetRpcQuery } from "../../lib/query/query";
 import type { SettingsTarget } from "../../lib/query/settings-target";
 import { NativeActionButton } from "../native/native-action-button";
-import { saveSiteLine } from "./provider-save-target";
 
 /** A save after it was sent: waiting for approval on the provider's machine, then how it ended. */
 export default function ProviderSaveSheet({
@@ -39,19 +39,8 @@ export default function ProviderSaveSheet({
     queryClient,
   );
   const save = status.data ?? initial;
-  const site = saveSiteLine(save);
-  const until = save.expiresAt
-    ? new Date(save.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
-    : null;
-  const code = save.code;
-  const message =
-    save.state === "pending"
-      ? t`Waiting for approval in ${ph({ label })}`
-      : save.state === "saved"
-        ? t`Saved to ${ph({ label })}.`
-        : save.state === "rejected"
-          ? t`Not saved. It was rejected.`
-          : t`Not saved. It wasn't approved in time.`;
+  const site = providerSaveSiteLine(save);
+  const text = providerSaveText(save, label);
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <View
@@ -80,14 +69,10 @@ export default function ProviderSaveSheet({
             {site ? <Text style={styles.subtitle}>{site}</Text> : null}
           </View>
           <Text accessibilityLiveRegion="polite" style={styles.body}>
-            {message}
+            {text.status}
           </Text>
-          {save.state === "pending" && code ? (
-            <Text style={styles.subtitle}>{t`Request ${ph({ code })}`}</Text>
-          ) : null}
-          {save.state === "pending" && until ? (
-            <Text style={styles.subtitle}>{t`Expires at ${ph({ until })}.`}</Text>
-          ) : null}
+          {text.request ? <Text style={styles.subtitle}>{text.request}</Text> : null}
+          {text.expires ? <Text style={styles.subtitle}>{text.expires}</Text> : null}
         </ScrollView>
       </View>
     </Modal>

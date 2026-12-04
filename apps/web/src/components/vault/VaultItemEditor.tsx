@@ -4,6 +4,7 @@ import type {
   CardSecretValue,
   ContactFields,
   LoginFieldInput,
+  ProviderSaveTo,
   SettingsScope,
   VaultKind,
   VaultPolicy,
@@ -39,7 +40,6 @@ import {
 } from "@rakazo/ui-web";
 import type { ComponentProps, ReactNode } from "react";
 import { useId, useRef, useState } from "react";
-import type { ProviderSaveTo } from "../credential-providers/ProviderSave";
 import { ProviderSaveHint, ProviderSaveTarget } from "../credential-providers/ProviderSave";
 import type { AgentAccess } from "../integrations/agent-access";
 import { Notice } from "../Notice";

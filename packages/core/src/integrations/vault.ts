@@ -1,6 +1,7 @@
 import type {
   BotSecretMetadata,
   LoginFieldInput,
+  ProviderSaveView,
   VaultImportProblem,
   VaultKind,
   VaultPolicy,
@@ -20,6 +21,14 @@ import {
 /** The host a site shows as, without a leading `www.`; the origin itself when it has none. */
 export function siteHost(origin: string): string {
   return (URL.canParse(origin) && new URL(origin).host.replace(/^www\./, "")) || origin;
+}
+
+/** The site under a save's title; none when the title is the site's host, as it is without one typed. */
+export function providerSaveSiteLine(
+  save: Pick<ProviderSaveView, "site" | "title">,
+): string | undefined {
+  const host = siteHost(save.site);
+  return host === save.title ? undefined : host;
 }
 
 /**

@@ -1,13 +1,12 @@
-import { useLingui } from "@lingui/react/macro";
-import type { ProviderSaveView } from "@rakazo/contracts";
+import type { ProviderSaveTo, ProviderSaveView } from "@rakazo/contracts";
 import { decodeLoginSecret } from "@rakazo/contracts";
+import { providerSaveWaitingText } from "@rakazo/i18n/vault";
 import { lazy, Suspense, useState } from "react";
 import { accountRpcQuery, targetRpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import type { SettingsTarget } from "../../lib/query/settings-target";
 import type { VaultSave } from "../../lib/vault/vault";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
-import type { ProviderSaveTo } from "./provider-save-target";
 
 // The sheet loads only once a save opens, so a deployment without a provider never loads it.
 const ProviderSaveSheet = lazy(() => import("./provider-save-sheet"));
@@ -28,7 +27,6 @@ export function useProviderSave({
   /** The vault list changed: a saved login became a provider login. */
   onChanged: () => void;
 }) {
-  const { t } = useLingui();
   const scope = target.scope;
   const status = useScreenQuery(accountRpcQuery("credentialProviders/status"));
   const available = status.data?.available === true;
@@ -104,7 +102,7 @@ export function useProviderSave({
                   key={save.requestId}
                   accessibilityRole="button"
                   title={save.title}
-                  detail={t`Waiting for approval in ${label}`}
+                  detail={providerSaveWaitingText(label)}
                   chevron="right"
                   onPress={() => setShown(save)}
                 />

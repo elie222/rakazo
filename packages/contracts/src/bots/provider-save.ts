@@ -15,8 +15,13 @@ import { ProviderConnectionId } from "./external-credentials.js";
 export const ProviderSaveState = z.enum(["pending", "saved", "rejected", "expired"]);
 export type ProviderSaveState = z.infer<typeof ProviderSaveState>;
 
+export const ANY_LOGIN_BOT = "*";
+
 /** A strict login bot's id, or `*` for any login bot. */
-export const ProviderSaveBot = z.union([Id, z.literal("*")]);
+export const ProviderSaveBot = z.union([Id, z.literal(ANY_LOGIN_BOT)]);
+
+/** Where a new login goes when it isn't the vault: a provider, and which bot may use it. */
+export type ProviderSaveTo = { connectionId: string; label: string; bot: string };
 
 export const ProviderSaveRequestId = z.string().regex(/^[A-Za-z0-9_-]{22}$/);
 

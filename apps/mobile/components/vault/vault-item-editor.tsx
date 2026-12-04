@@ -3,6 +3,7 @@ import { useLingui } from "@lingui/react/macro";
 import type {
   ContactFields,
   ProviderSaveTargets,
+  ProviderSaveTo,
   VaultKind,
   VaultPolicy,
   VaultRevealed,
@@ -51,7 +52,6 @@ import { SettingsRow } from "../settings/settings-group";
 import { MenuPicker } from "../ui/menu-picker";
 import type { LoginFieldRow } from "./login-fields-editor";
 import { LoginFieldsEditor } from "./login-fields-editor";
-import type { ProviderSaveTo } from "./provider-save-target";
 import { ProviderSaveTarget } from "./provider-save-target";
 
 type ContactKey = keyof ContactFields;

@@ -1,6 +1,13 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { LoginFieldInput, ProviderSaveView, SettingsScope } from "@rakazo/contracts";
-import { siteHost } from "@rakazo/core";
+import type {
+  LoginFieldInput,
+  ProviderSaveTo,
+  ProviderSaveView,
+  SettingsScope,
+} from "@rakazo/contracts";
+import { ANY_LOGIN_BOT } from "@rakazo/contracts";
+import { providerSaveSiteLine } from "@rakazo/core";
+import { providerSaveText, providerSaveWaitingText } from "@rakazo/i18n/vault";
 import { Button, Field, FieldGroup, FieldLabel, OptionSelect } from "@rakazo/ui-web";
 import { useQueryClient } from "@tanstack/react-query";
 import { KeyRound } from "lucide-react";
@@ -21,17 +28,7 @@ import {
  * The provider writes it only once its owner approves it on the provider's own machine.
  */
 
-/** Where a new login goes when it isn't the vault: a provider, and which bot may use it. */
-export type ProviderSaveTo = { connectionId: string; label: string; bot: string };
-
-const ANY_BOT = "*";
 const VAULT = "";
-
-/** The site under a save's title; none when the title is the site's host, as it is without one typed. */
-export function saveSiteLine(save: Pick<ProviderSaveView, "site" | "title">): string | undefined {
-  const host = siteHost(save.site);
-  return host === save.title ? undefined : host;
-}
 
 /** New login: Save in, and the bot once a provider is picked. Nothing when no provider saves. */
 export function ProviderSaveTarget({
@@ -70,7 +67,9 @@ export function ProviderSaveTarget({
           onValueChange={(connectionId) => {
             const provider = targets.providers.find((entry) => entry.connectionId === connectionId);
             onChange(
-              provider ? { connectionId, label: provider.label, bot: value?.bot ?? ANY_BOT } : null,
+              provider
+                ? { connectionId, label: provider.label, bot: value?.bot ?? ANY_LOGIN_BOT }
+                : null,
             );
           }}
         />
@@ -86,7 +85,7 @@ export function ProviderSaveTarget({
             disabled={disabled}
             value={value.bot}
             options={[
-              { value: ANY_BOT, label: t`Any login bot` },
+              { value: ANY_LOGIN_BOT, label: t`Any login bot` },
               ...targets.bots.map((bot) => ({ value: bot.botId, label: bot.name })),
             ]}
             onValueChange={(bot) => onChange({ ...value, bot })}
@@ -119,38 +118,32 @@ function ProviderSavePage({
   onClose: () => void;
   onOpenLogin: (name: string) => void;
 }) {
-  const { t } = useLingui();
   const save = useProviderSaveStatus(initial.requestId, initial).data;
-  const until = save.expiresAt
-    ? new Date(save.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
-    : null;
-  const code = save.code;
+  const text = providerSaveText(save, label);
   return (
     <div data-testid="vault-save-page" data-state={save.state} className="flex flex-col gap-4">
-      <SettingsPageHeader title={save.title} subtitle={saveSiteLine(save)} onBack={onClose} />
+      <SettingsPageHeader
+        title={save.title}
+        subtitle={providerSaveSiteLine(save)}
+        onBack={onClose}
+      />
       {save.state === "pending" ? (
         <>
           <p className="flex items-center gap-2 text-body">
             <KeyRound className="size-4 text-muted-foreground" />
-            {t`Waiting for approval in ${label}`}
+            {text.status}
           </p>
-          {code ? (
+          {text.request ? (
             <p data-testid="vault-save-code" className="text-body-sm text-muted-foreground">
-              {t`Request ${code}`}
+              {text.request}
             </p>
           ) : null}
-          {until ? (
-            <p className="text-body-sm text-muted-foreground">{t`Expires at ${until}.`}</p>
+          {text.expires ? (
+            <p className="text-body-sm text-muted-foreground">{text.expires}</p>
           ) : null}
         </>
       ) : (
-        <p className="text-body">
-          {save.state === "saved"
-            ? t`Saved to ${label}.`
-            : save.state === "rejected"
-              ? t`Not saved. It was rejected.`
-              : t`Not saved. It wasn't approved in time.`}
-        </p>
+        <p className="text-body">{text.status}</p>
       )}
       {save.state === "saved" && save.login ? (
         <div className="mt-1 flex justify-end">
@@ -177,7 +170,6 @@ function WaitingSaves({
   labelOf: (connectionId: string) => string;
   onOpen: (save: ProviderSaveView) => void;
 }) {
-  const { t } = useLingui();
   const saves = useProviderSaves(scope).data?.filter((save) => save.state === "pending");
   if (!saves?.length) return null;
   return (
@@ -198,7 +190,7 @@ function WaitingSaves({
                   {save.title}
                 </span>
                 <span className="block truncate text-body-sm text-muted-foreground">
-                  {t`Waiting for approval in ${label}`}
+                  {providerSaveWaitingText(label)}
                 </span>
               </span>
             </button>

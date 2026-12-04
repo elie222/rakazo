@@ -8,7 +8,6 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { resetI18nForTests } from "../../lib/i18n/i18n";
-import { saveSiteLine } from "./provider-save-target";
 import { VaultItemEditor } from "./vault-item-editor";
 
 // The phone's New login sheet sending the login to a provider.
@@ -195,13 +194,6 @@ it("keeps what was typed when a send isn't confirmed or fails", async () => {
   expect(container.textContent).not.toBe(before);
   expect(value("Password")).toBe("CANARY-mobile-0001");
   expect(send).toHaveBeenCalledTimes(2);
-});
-
-it("shows the site under a save's title only when the title isn't the site", () => {
-  expect(saveSiteLine({ title: "example.test", site: "https://www.example.test" })).toBeUndefined();
-  expect(saveSiteLine({ title: "Example site", site: "https://example.test" })).toBe(
-    "example.test",
-  );
 });
 
 it("draws the identity prompt over its own sheet", async () => {
