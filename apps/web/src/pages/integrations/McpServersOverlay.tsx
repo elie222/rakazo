@@ -320,19 +320,19 @@ export function McpServersOverlay({
     };
   }
 
-  async function deleteServer(server: McpServer) {
-    setDeleting(null);
-    clearError();
-    try {
-      await rpc.mcp.servers.remove({ id: server.id });
+  const removeServer = useSave({
+    save: async (server: McpServer, client) => {
+      await client.mcp.servers.remove({ id: server.id });
       // A server added again gets a fresh jar anyway; this drops the old one.
       await mcpBrowser?.clear(server.id).catch(() => undefined);
+    },
+    stale: [serversOptions.queryKey, assignmentsOptions.queryKey],
+    onSaved: (_saved, server) => {
       if (editing?.id === server.id) resetForm();
-      await refresh();
-    } catch (err) {
-      setError(errorDetails(err, t`Could not delete MCP server`));
-    }
-  }
+      setDeleting(null);
+    },
+    failed: t`Could not delete MCP server`,
+  });
 
   async function testServer(server: McpServer, announce = true) {
     clearError();
@@ -502,7 +502,14 @@ export function McpServersOverlay({
           </DialogTitle>
           <div className="flex items-center gap-1">
             {formOpen ? null : (
-              <Button type="button" size="sm" onClick={() => setAdding(true)}>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  clearError();
+                  setAdding(true);
+                }}
+              >
                 <Plus />
                 <Trans>Add server</Trans>
               </Button>
@@ -541,7 +548,16 @@ export function McpServersOverlay({
         </div>
         {deleting ? (
           <ConfirmDialog
-            onCancel={() => setDeleting(null)}
+            onCancel={() => {
+              removeServer.reset();
+              setDeleting(null);
+            }}
+            busy={removeServer.pending}
+            error={
+              removeServer.error
+                ? errorDetails(removeServer.error, t`Could not delete MCP server`).message
+                : null
+            }
             title={
               reachesOtherSpaces(deleting.availability, spaceCount) ? (
                 <Trans>Remove from every space?</Trans>
@@ -549,7 +565,10 @@ export function McpServersOverlay({
                 t`Delete ${deleting.name}?`
               )
             }
-            onConfirm={() => void deleteServer(deleting)}
+            onConfirm={() => {
+              clearError();
+              void removeServer.run(deleting);
+            }}
             confirmLabel={<Trans>Delete</Trans>}
           />
         ) : null}
