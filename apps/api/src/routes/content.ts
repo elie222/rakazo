@@ -232,7 +232,7 @@ export function contentRoutes(ctx: RouterContext) {
           traceId: "export",
           spaceId: context.actor.spaceId,
           userId: context.actor.userId,
-          signal: new AbortController().signal,
+          signal: context.signal ?? new AbortController().signal,
         };
         const [memory, routines, files, history] = await Promise.all([
           deps.prisma.memoryDocument.findMany({

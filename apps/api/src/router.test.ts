@@ -1339,4 +1339,91 @@ describe("memory documents", () => {
     await expect(foreign.client.memory.remove({ documentId: "doc-2" })).rejects.toBeTruthy();
     expect(foreign.memory.remove).not.toHaveBeenCalled();
   });
+
+  it("forwards request abort signal to memory.remove and export.bot", async () => {
+    const controller = new AbortController();
+    const { memory: removeMemory } = memoryClient({
+      id: "doc-1",
+      path: "projects/retired.md",
+      scope: "bot",
+      botId: "bot-1",
+    });
+    const removeClient = createRouterClient(
+      createRouter({
+        prisma: {
+          memoryDocument: {
+            findFirst: vi.fn(async () => ({
+              id: "doc-1",
+              path: "projects/retired.md",
+              scope: "bot",
+              botId: "bot-1",
+            })),
+          },
+        },
+        memory: removeMemory,
+        env: { webOrigin: "https://example.test" },
+      } as unknown as RouterDeps),
+      { context: { actor, signal: controller.signal } as never },
+    );
+    await removeClient.memory.remove({ documentId: "doc-1" });
+    expect(removeMemory.remove).toHaveBeenCalledWith(
+      expect.any(Object),
+      expect.objectContaining({ signal: controller.signal }),
+    );
+
+    const exportController = new AbortController();
+    const exportHome = vi.fn(async function* () {
+      yield* [];
+    });
+    const exportDeps = {
+      prisma: {
+        bot: {
+          findFirst: vi.fn().mockResolvedValue({
+            id: "bot-1",
+            name: "Bot",
+            slug: "bot",
+            avatarColor: "#8B5CF6",
+            avatarSet: "rakazo",
+            systemPrompt: "",
+            instructions: "",
+            description: "",
+            visibility: "private",
+            modelProvider: "anthropic",
+            modelId: "claude",
+            thinkingLevel: null,
+            active: true,
+            thread: { id: "thread-1" },
+            computer: { homeKey: "home-1", scope: "team" },
+          }),
+        },
+        memoryDocument: { findMany: vi.fn().mockResolvedValue([]) },
+        routine: { findMany: vi.fn().mockResolvedValue([]) },
+        message: { findMany: vi.fn().mockResolvedValue([]) },
+      },
+      home: { exportHome },
+      env: {
+        webOrigin: "http://127.0.0.1:5173",
+        screenProxySecret: "fake-test-secret",
+        sandboxProvider: "docker",
+      },
+      dataDir: "/tmp/rakazo-router-test",
+    } as unknown as RouterDeps;
+    const exportClient = createRouterClient(createRouter(exportDeps), {
+      context: {
+        actor: {
+          spaceId: "space-1",
+          userId: "user-1",
+          email: "user@rakazo.test",
+          isDeploymentOwner: false,
+        },
+        signal: exportController.signal,
+      } as never,
+    });
+    await exportClient.export.bot({ botId: "bot-1" });
+    expect(exportHome).toHaveBeenCalledWith(
+      "home-1",
+      expect.objectContaining({ signal: exportController.signal }),
+      expect.any(Object),
+    );
+  });
 });
