@@ -126,6 +126,7 @@ component App
   members "./src/thread/incoming-call.contract"
   members "./src/bots/bot-creation.contract"
   provide
+    activeThreadKey
     sendWithEnter
     setSendWithEnter
     openGroupMember

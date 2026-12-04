@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextAutoSpeakAction } from "./auto-speak";
+import { nextAutoSpeakAction } from "./auto-speak.js";
 
 function textMessage(id: string, text: string) {
   return {

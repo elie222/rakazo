@@ -1,4 +1,5 @@
 import { SettingsScopeSchema } from "@rakazo/contracts";
+import { nextAutoSpeakAction } from "@rakazo/core/call-client";
 import { toUtterances } from "@rakazo/core/speech-text";
 import {
   readVoiceAudio,
@@ -9,6 +10,7 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Sources, Store } from "../../app.contract.d.ts";
 import { ApiError, KEPT, Refusal, reply, rpc, serverBase, serverRequest } from "../api/client.ts";
 import { keepMadeBytes } from "./attachments.ts";
+import { openThread } from "./thread-store.ts";
 
 const CLIPS = "read-aloud";
 const CLIP_PATH = /^app:\/cache\/files\/read-aloud\/[a-f0-9-]+\.(?:mp3|wav|m4a|ogg)$/;
@@ -35,8 +37,48 @@ function samePlayback(playback: Playback, store: Store): boolean {
 
 export const readAloudSources: Pick<
   Sources,
-  "prepareReadAloud" | "renderReadAloud" | "cancelReadAloud" | "removeReadAloud"
+  | "botAutomaticReading"
+  | "automaticReply"
+  | "prepareReadAloud"
+  | "renderReadAloud"
+  | "cancelReadAloud"
+  | "removeReadAloud"
 > = {
+  botAutomaticReading: async ([botId], store) =>
+    botId !== "" && (await rpc(store, "bots/get", { botId })).autoSpeak === true,
+
+  automaticReply: ([
+    botId,
+    snapshotReady,
+    autoSpeak,
+    focused,
+    callActive,
+    seenBot,
+    seenMessage,
+  ]) => {
+    if (!snapshotReady || !botId) return { action: "wait", messageId: "", text: "" };
+    const snapshot = openThread("bot", botId).snapshot;
+    const decision = nextAutoSpeakAction({
+      botId,
+      snapshotReady: snapshot?.botId === botId,
+      autoSpeak,
+      callActive,
+      focused,
+      lastSpokenBotId: seenBot || null,
+      lastSpokenMessageId: seenMessage || null,
+      runStatus: snapshot?.run?.status,
+      messages:
+        snapshot?.messages.filter(
+          (message) => !message.id.startsWith("progress:") && !message.id.startsWith("subagent:"),
+        ) ?? [],
+    });
+    return {
+      action: decision.action,
+      messageId: decision.action === "wait" ? "" : (decision.messageId ?? ""),
+      text: decision.action === "speak" ? decision.text : "",
+    };
+  },
+
   prepareReadAloud: async ([spaceId, botId, text, version, requestedScope], store) => {
     let utterances: string[] = [];
     let settings = "";

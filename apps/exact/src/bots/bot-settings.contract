@@ -231,11 +231,11 @@ component BotSettings
               SwitchRow(label="Only brief updates while working", first=false,
                 checked=(switching == "briefUpdates" ? switchingTo : bot.briefUpdates),
                 enabled=(not switchBusy), native=shares, toggle=flip("briefUpdates"), testId="bot-brief-updates")
-            if bot.offers.includes("readAloud")
+            if bot.offers.includes("readAloud") or voices.length > 0
               SwitchRow(label="Read replies aloud", first=false,
                 checked=(switching == "readAloud" ? switchingTo : bot.readAloud),
                 enabled=(not switchBusy), native=shares, toggle=flip("readAloud"), testId="bot-read-aloud")
-              if voices.length > 0
+              if voices.length > 0 and bot.offers.includes("readAloud")
                 SettingsRow(label="Voice", first=false)
                   select value=bot.voice change=pickVoice disabled=pending(voicePicked) aria-label="Voice"
                     testId="bot-voice"

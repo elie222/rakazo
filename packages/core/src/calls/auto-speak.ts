@@ -1,5 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { speechFromBlocks } from "@rakazo/core";
+import { speechFromBlocks } from "./speech-text.js";
 
 const IN_PROGRESS_RUN_STATUSES = new Set(["running", "queued", "leased"]);
 
@@ -28,7 +28,7 @@ export function nextAutoSpeakAction(input: {
   messages: ReadonlyArray<AutoSpeakMessage>;
 }): AutoSpeakDecision {
   if (!input.snapshotReady) return { action: "wait" };
-  const lastBot = [...input.messages].reverse().find((message) => message.role === "bot");
+  const lastBot = input.messages.findLast((message) => message.role === "bot");
   const lastBotId = lastBot?.id ?? null;
   if (input.lastSpokenBotId !== input.botId) {
     return { action: "seed", messageId: lastBotId };

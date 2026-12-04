@@ -269,7 +269,7 @@ export const areas = [
         mobile: ["thread"],
         exact: ["src/thread/message.contract"],
         status: "partial",
-        gap: "Messages can be read on request. Automatic reading of new replies and device voices are still missing.",
+        gap: "Messages can be read on request or automatically when a bot has Read replies aloud enabled. Device voices are still missing.",
       },
       {
         id: "message-pins",

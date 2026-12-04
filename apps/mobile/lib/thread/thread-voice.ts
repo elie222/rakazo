@@ -1,6 +1,11 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { memberName, resolvePersonaColorDef, speechFromBlocks } from "@rakazo/core";
+import {
+  memberName,
+  nextAutoSpeakAction,
+  resolvePersonaColorDef,
+  speechFromBlocks,
+} from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useNavigation, useRouter } from "expo-router";
 import type { RefObject } from "react";
@@ -28,7 +33,6 @@ import {
   resolveVoiceCallPlan,
 } from "../calls/voice-call-entry";
 import { onShortcutVoiceChat, takeShortcutVoiceChat } from "../calls/voice-chat-intent";
-import { nextAutoSpeakAction } from "../voice/auto-speak";
 import { loadDeviceVoiceEnabled } from "../voice/device-voice";
 import { available as dictationAvailable } from "../voice/dictation";
 import { speakQueue, speakText } from "../voice/voice";

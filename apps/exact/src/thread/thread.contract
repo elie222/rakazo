@@ -1,5 +1,6 @@
 // One chat: its transcript, kept current by the server's event stream, over a composer.
 use Reply, Time, Chat, Page, BotModel from "../shapes.contract"
+use AutomaticReply from "./auto-read-aloud.contract"
 use EmptyState from "exact:content"
 use Thread, Live, Kept, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker, Draft, Found, PeerChat, CardSignIn, CardCheck, StagedAttachments from "./shapes.contract"
 use openBrowser, BrowserResult from "@exact/in-app-browser"
@@ -24,7 +25,6 @@ component ThreadScreen
     time: Time
     // Whether the person turned on the model picker in chat.
     modelPicker: bool
-    // Moves when a bot's settings changed here, so its model reads again.
     revision: number
     pinsRevision: number
     openBot: action
@@ -71,6 +71,7 @@ component ThreadScreen
 // The chat itself, wherever it is placed: a route on a phone, the middle pane of a window.
 component ThreadPane
   members "./video-attachment.contract"
+  members "./auto-read-aloud.contract"
   props
     kind: string
     id: string
@@ -98,6 +99,7 @@ component ThreadPane
     openMeetings: action
   resource page = exactPage() as shape Page
   inject
+    activeThreadKey: string
     sendWithEnter: bool
     dictation: DictationView
     readAloud: ReadAloudState
@@ -135,7 +137,6 @@ component ThreadPane
   resource storedDraft = composerDraft(kind, id, visit) as shape Draft else empty()
   mutation draftKept as shape Reply queue
   state attempt = 0
-  // `live` reads the chat, then holds its event stream open; `thread` is what those events made.
   resource live = threadLive(kind, id, attempt) as shape Live else empty()
   // Pictures are files on this device: the ones a chat still lacks are fetched, and the count of
   // those kept moves so the transcript reads again and shows them.
@@ -161,15 +162,14 @@ component ThreadPane
   action stopCallRecording
     if ownCall and voiceCall.recording and callProgress.blocked
       cancelCallRecording()
+  resource automaticReading = botAutomaticReading(speechBot) with revision as shape bool else empty()
+  resource automaticChoice = automaticReply(speechBot, speechReady, automaticReading, speechFocused, speakerInCall, speechSeedBot, speechSeedMessage) with live.seq + revision as shape AutomaticReply else empty()
   derive showingThread = current(thread) and thread.loaded
-  // Reopening a chat read before, the stream outlives a failed read: only the transcript reports it.
   derive loadFailed = failed(live) and not pending(live) or failed(thread) and not pending(thread)
   state lastShownChat = chat
-  // The desktop keeps the visible transcript together until the next snapshot can replace it.
   derive holdingPrevious = floatingTitle and not showingThread and thread.loaded and lastShownChat.id != id and not loadFailed
   derive shownChat = holdingPrevious ? lastShownChat : chat
   derive shownRows = showingThread or holdingPrevious ? thread.rows : []
-  // The files picked for the next message, as parallel lists: where each copy is, its name, its type.
   state attachedPaths = []
   state attachedNames = []
   state attachedTypes = []
