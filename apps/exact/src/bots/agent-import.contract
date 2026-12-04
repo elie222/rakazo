@@ -84,7 +84,7 @@ component AgentImport
     match replyFile
       case some(result)
         error = result.error
-        if result.error == ""
+        if result.error == "" or exportName != ""
           document = result.text
           exportName = result.exportName
       case none
