@@ -2,6 +2,7 @@ import { RateLimitError } from "@boxd-sh/sdk";
 import type { AdapterContext, ComputerRef, ProcessEvent } from "@rakazo/adapter-kit";
 import { SandboxRateLimitError, WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import { screenDisplayArgv, shellQuote } from "@rakazo/core/node/desktop-runtime";
+import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { isSandboxGoneError } from "../../../computers/sandbox/sandbox-errors.js";
 import {
@@ -532,6 +533,31 @@ describe("boxd computers", () => {
       await expect(
         provider.deleteMachine({ provider: "boxd", machineId: byId.providerRef }, signal),
       ).resolves.toBeUndefined();
+    });
+
+    it("keeps shared preparation alive when one concurrent caller aborts", async () => {
+      const boxd = new FakeBoxd();
+      const gate = deferred<void>();
+      const client = boxd.client();
+      const baseCreate = client.machines.proxies.create;
+      client.machines.proxies.create = async (id, name, port, options) => {
+        await gate.promise;
+        return baseCreate(id, name, port, options);
+      };
+      boxd.snapshots.set(BOXD_COMPUTER_SNAPSHOT, "ready");
+      const provider = new BoxdSandboxProvider({}, client);
+      const computer = await provider.provision({ botId: "bot", homePath: "/unused" }, ctx);
+
+      const abortA = new AbortController();
+      const abortB = new AbortController();
+      const first = provider.prepare(computer, { ...ctx, signal: abortA.signal });
+      const second = provider.prepare(computer, { ...ctx, signal: abortB.signal });
+
+      abortA.abort(new Error("caller A cancelled"));
+      await expect(first).rejects.toThrow("caller A cancelled");
+
+      gate.resolve();
+      await expect(second).resolves.toBeUndefined();
     });
   });
 });
