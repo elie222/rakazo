@@ -171,6 +171,14 @@ export function foldPeerReplies<T extends PresentableMessage>(
     if (!message.runId || !peerRunIds.has(message.runId)) return true;
     // User-input cards stay inline; previews without receipts keep only asks.
     if (message.blocks.some(includePeerReceipts ? isPeerInputBlock : isAskBlock)) return true;
+    if (
+      message.blocks.some(
+        (block) =>
+          (block.kind === "text" || (includePeerReceipts && block.kind === "steps")) &&
+          block.peerInline === true,
+      )
+    )
+      return true;
     // A relay is the bot's own reply to the user, so previews show it too.
     if (
       (!includeText && !relayRunIds.has(message.runId)) ||

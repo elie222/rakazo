@@ -139,7 +139,12 @@ const RoutineUpdateApproval = z.object({
 export type RoutineUpdateApproval = z.infer<typeof RoutineUpdateApproval>;
 
 export const MessageBlock = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("text"), text: z.string() }),
+  z.object({
+    kind: z.literal("text"),
+    text: z.string(),
+    /** A peer turn's reply the person needs to see in their own chat. */
+    peerInline: z.literal(true).optional(),
+  }),
   z.object({
     kind: z.literal("card"),
     lines: z.array(z.object({ k: z.string(), v: z.string() })),
@@ -315,6 +320,10 @@ export const MessageBlock = z.discriminatedUnion("kind", [
       }),
     ),
     durationMs: z.number().int().nonnegative().optional(),
+    /** A quiet peer turn's collapsed work, kept in the transcript. */
+    peerInline: z.literal(true).optional(),
+    /** The final peer reply for conversation retention, separate from working notes. */
+    peerReply: z.string().optional(),
   }),
   z.object({
     kind: z.literal("subagent"),
