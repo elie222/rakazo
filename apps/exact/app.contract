@@ -128,6 +128,7 @@ component App
   members "./src/vault/vault-identity.contract"
   members "./src/board/board.contract"
   members "./src/inbox/open-space-chat.contract"
+  members "./src/inbox/chat-list.contract"
   members "./src/thread/composer-preferences.contract"
   members "./src/thread/dictation.contract"
   members "./src/thread/device-dictation.contract"
@@ -488,10 +489,6 @@ component App
     focusedId = event.target
   action focusedOut
     focusedId = ""
-  action openSearch
-    if not searching
-      searching = true
-      query = ""
   action endSearch
     if query.trim() == ""
       query = ""
@@ -839,12 +836,12 @@ component App
               // shows the window as soon as one without them, and draws the panes just after.
               row navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0
                 background-color="background"
-                column width="20rem" flex-shrink=0 background-color="sidebar" border-right="1px solid sidebar-border"
+                column width=(sidebarCollapsed ? "4.5rem" : "20rem") box-sizing="border-box" flex-shrink=0 background-color="sidebar" border-right="1px solid sidebar-border"
             else
               // A window: the chats, the chat picked, and what belongs to its bot, side by side.
               row navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0
                 background-color="background" focusin=focusedIn focusout=focusedOut testId="window"
-                Sidebar(inbox=inbox, selected=picked, searching=searching, loading=pending(inbox),
+                Sidebar(inbox=inbox, selected=picked, mini=sidebarCollapsed, toggleLayout=toggleSidebar, searching=searching, loading=pending(inbox),
                   failed=failed(inbox), query=query, time=time,
                   account=(session.name == "" ? session.email : session.name), search=search, toggleSearch=toggleSearch,
                   reload=reload, openNew=openNew, openNewGroup=openNewGroup, openNewSpace=openNewSpace,
@@ -881,7 +878,7 @@ component App
                         openSaved=openSavedRoutinePanel(pickedChat.id), pagesRevision=signals.pages,
                         openPage=openPage, sharePage=openPageShare)
                 Commands(inbox=inbox, picked=picked, time=time, scheme=scheme, billing=session.billingEnabled, desktop=(page.platform != "web"), mac=(page.platform == "macos"),
-                  modelPicker=session.modelPicker, typing=(searching or focusedId == "composer"), pagesRevision=signals.pages, pick=pick, openNew=openNew, openNewGroup=openNewGroup, openNewSpace=openNewSpace, openApps=openApps,
+                  modelPicker=session.modelPicker, typing=((searching and not sidebarCollapsed) or focusedId == "composer"), pagesRevision=signals.pages, pick=pick, openNew=openNew, openNewGroup=openNewGroup, openNewSpace=openNewSpace, openApps=openApps,
                   openTemplates=openTemplatesOver, openImport=openAgentImport, openSearch=openSearch, openPage=openPage, openSettings=follow,
                   chooseSpace=chooseSpace, chooseScheme=chooseScheme)
         if e.name == "signInReturn"

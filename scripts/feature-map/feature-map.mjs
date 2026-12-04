@@ -803,7 +803,7 @@ export const areas = [
         mobileGap: "n/a on a phone.",
         exact: ["src/commands/commands.contract", "src/inbox/chat-list.contract"],
         status: "partial",
-        gap: "Shortcuts open the composer model picker and cycle thinking levels. Sidebar and chat details toggles, quote selection, dictation, and app back and forward chords remain.",
+        gap: "Shortcuts collapse the sidebar into an icon rail, open the composer model picker and cycle thinking levels. The chat details toggle, quote selection, dictation, and app back and forward chords remain.",
       },
       {
         id: "share-in",
