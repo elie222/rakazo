@@ -182,7 +182,7 @@ export function setupRow(
           item.kind === "model"
             ? "/settings/models"
             : item.kind === "mcp"
-              ? "/apps"
+              ? `/apps/mcp/${encodeURIComponent(item.serverId)}`
               : item.kind === "routine" && botId
                 ? `/bot/${botId}/routine/${item.routineId}`
                 : `:${index}`,

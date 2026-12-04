@@ -53,6 +53,7 @@ routes nav
     templates "/templates"
     settings "/settings"
     apps "/apps"
+    appMcpServer "/apps/mcp/:id"
     activity "/activity"
     settingsPane "/settings/:pane"
     spaceSettings "/settings/space/:id"
@@ -580,6 +581,8 @@ component App
       openRoutineLink(url)
     else if inviteLink(url) and not session.signedIn
       heldLink = url
+    else if url.startsWith("/apps/mcp/")
+      nav = push(nav, url)
     else if url.startsWith("/settings/space/") and (url.endsWith("/approvals") or url.endsWith("/voice") or url.endsWith("/models") or url.endsWith("/vault") or url.endsWith("/memory"))
       nav = push(nav, url)
     else
@@ -988,9 +991,9 @@ component App
             time=time, sized=(not nativeBar), changed=boardDidChange, chat=openOwnerChat, back=goBack)
         if e.name == "activity" and session.signedIn
           ActivityScreen(entry=e, spaceId=inbox.spaceId, chats=inbox.chats, time=time, revision=signals.runs + signals.roster, open=openLinked, back=goBack)
-        if e.name == "apps" and session.signedIn
+        if (e.name == "apps" or (e.name == "appMcpServer" and inbox.spaceId != "")) and session.signedIn
           AppsScreen(entry=e, signedIn=session.signedIn, spaceId=inbox.spaceId, revision=signals.integrations,
-            sized=(not nativeBar), changed=appsDidChange, back=goBack)
+            initialServer=(e.name == "appMcpServer" ? e.params.id : ""), sized=(not nativeBar), changed=appsDidChange, back=goBack)
       if showIncomingCall
         IncomingCallOffer(call=incoming, busy=respondingToCall, canAnswer=(not dictation.busy and not pending(callEnded)),
           error=(incomingErrorCurrent ? incomingError : ""), settings=(incomingErrorCurrent ? incomingSettings : ""), answer=answerIncomingCall, decline=declineIncomingCall)
