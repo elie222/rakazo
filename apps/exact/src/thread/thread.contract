@@ -928,7 +928,7 @@ component ThreadPane
               placeholder=`Message ${shownChat.name}` aria-label="Message" testId="composer" flex=1 min-width=0
               padding=(page.platform == "macos" ? "9px 8px 15px" : "12px 8px") border="none" outline="none" background-color="transparent" color="foreground"
             if kind == "bot" and modelPicker
-              ComposerModel(botId=id, revision=revision, settingsTarget=(page.platform == "macos" ? "settings" : "_self"))
+              ComposerModel(botId=id, revision=revision, settingsTarget=(page.platform == "macos" ? "settings" : "_self"), shortcutsActive=(activeThreadKey == chatKey))
             if not ownCall or voiceCall.id == ""
               column padding="6px 0"
                 DictationButton(current=ownDictation, enabled=(composer.id != "" and draftRestored and not pending(sent) and readAloud.message == ""))
