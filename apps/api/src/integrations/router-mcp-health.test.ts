@@ -5,7 +5,6 @@ import type { Actor } from "@rakazo/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED, mcpServerConnection } from "@rakazo/contracts";
 import { flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
-import { IsolationError } from "@rakazo/db";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
@@ -421,8 +420,35 @@ describe("MCP server health", () => {
         },
       });
 
-      await expect(h.client.mcp.servers.tools({ id: "server-1" })).rejects.toThrow(IsolationError);
+      await expect(h.client.mcp.servers.tools({ id: "server-1" })).rejects.toMatchObject({
+        code: "NOT_FOUND",
+      });
       expect(h.probe).toHaveBeenCalledOnce();
+    });
+
+    it("asks a manager to sign in when a healthy shared server needs their OAuth grant", async () => {
+      const h = harness({
+        row: baseRow({
+          organizationId: "org-1",
+          spaceId: null,
+          userId: null,
+          healthStatus: "ok",
+          healthToolCount: 1,
+        }),
+        organizationRole: () => "admin",
+        oauth: {
+          status: "none",
+          clientId: "fixture-client",
+          credential: false,
+          hasBearerToken: false,
+        },
+      });
+
+      await expect(h.client.mcp.servers.tools({ id: "server-1" })).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: "Connect this server's account to check it.",
+      });
+      expect(h.probe).not.toHaveBeenCalled();
     });
 
     it("says why a server could not list its tools", async () => {
@@ -439,7 +465,7 @@ describe("MCP server health", () => {
 
       await expect(
         clientFor({ userId: "member-1" }).mcp.servers.tools({ id: "server-1" }),
-      ).rejects.toThrow();
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
       expect(probe).not.toHaveBeenCalled();
     });
   });

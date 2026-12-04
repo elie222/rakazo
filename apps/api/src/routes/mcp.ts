@@ -668,15 +668,16 @@ export function mcpRoutes(ctx: RouterContext) {
               ),
             },
           });
-          if (!server) throw new IsolationError();
-          if (await mcpAwaitsOAuth(server, actor, await mcpOAuth.summaryFor(server, actor)))
-            return [];
+          if (!server) throw new ClientError("NOT_FOUND", "Resource not found");
+          if (await mcpAwaitsOAuth(server, actor, await mcpOAuth.summaryFor(server, actor))) {
+            throw new ClientError("CONFLICT", MCP_OAUTH_PENDING_MESSAGE);
+          }
           const probe = await probeMcpServer(server, actor, { recordHealth: false });
           if (
             server.organizationId &&
             (await managedOrganizationId(deps.prisma, actor)) !== server.organizationId
           ) {
-            throw new IsolationError();
+            throw new ClientError("NOT_FOUND", "Resource not found");
           }
           if (!probe.tools) {
             // The server failing to start or list is its own state, already in the message.
