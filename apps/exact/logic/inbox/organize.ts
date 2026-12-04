@@ -1,8 +1,9 @@
-import { groupBotsForSidebar } from "@rakazo/core/bot-sections";
+import type { RosterDropTarget } from "@rakazo/core/bot-sections";
+import { groupBotsForSidebar, resolveRosterDrop } from "@rakazo/core/bot-sections";
 import type { SnoozePreset } from "@rakazo/core/chat-snooze";
-import { SNOOZE_PRESETS, snoozePresetTime } from "@rakazo/core/chat-snooze";
+import { chatSnoozed, SNOOZE_PRESETS, snoozePresetTime } from "@rakazo/core/chat-snooze";
 import type { Overlay, Result, Sources } from "../../app.contract.d.ts";
-import { reply, rethrowBake, rpc } from "../api/client.ts";
+import { KEPT, reply, rethrowBake, rpc, serverBase } from "../api/client.ts";
 import { threadTarget } from "../thread/thread-store.ts";
 
 type Inbox = Result<"inbox">;
@@ -69,6 +70,52 @@ function update(
     : rpc(store, "bots/update", { botId: id, ...change }, { space });
 }
 
+type SpaceRoster = Awaited<ReturnType<typeof readRoster>>;
+
+function placeBot<T extends { id: string }>(
+  bots: T[],
+  botId: string,
+  targetId: string,
+  side: string,
+): T[] {
+  const from = bots.findIndex((bot) => bot.id === botId);
+  const target = bots.findIndex((bot) => bot.id === targetId);
+  if (from < 0 || target < 0 || from === target) return bots;
+  const to = target + Number(side === "after") - Number(from < target);
+  if (from === to) return bots;
+  const ordered = [...bots];
+  const [bot] = ordered.splice(from, 1);
+  if (!bot) return bots;
+  ordered.splice(to, 0, bot);
+  return ordered;
+}
+
+async function readRoster(store: Store, space: string, base: string, token: string) {
+  const navigation = await rpc(store, "spaces/list", {}, { space, base, token });
+  return navigation.spaces.find((entry) => entry.id === space);
+}
+
+function dropTarget(
+  roster: NonNullable<SpaceRoster>,
+  kind: string,
+  id: string,
+  now: number,
+): RosterDropTarget | undefined {
+  if (kind === "section")
+    return !id || roster.botSections?.some((section) => section.id === id)
+      ? { kind, sectionId: id || null }
+      : undefined;
+  if (kind === "bot") {
+    const chat = roster.bots.find((bot) => bot.id === id);
+    if (chat && !chat.parentBotId && !chatSnoozed(chat, now)) return { kind, chat };
+  }
+  if (kind === "group") {
+    const group = roster.groups.find((chat) => chat.id === id);
+    if (group && !chatSnoozed(group, now))
+      return { kind, chat: { id, memberIds: group.members.map((member) => member.botId) } };
+  }
+}
+
 // Each write takes the Space it was chosen in, which a queued one may no longer have selected.
 export const organizeSources: Pick<
   Sources,
@@ -76,6 +123,7 @@ export const organizeSources: Pick<
   | "markChat"
   | "snoozeChat"
   | "moveChat"
+  | "dropRosterBot"
   | "archiveChat"
   | "createSection"
   | "renameSection"
@@ -112,6 +160,39 @@ export const organizeSources: Pick<
   moveChat: ([space, kind, id, sectionId], store) =>
     reply(async () => {
       await update(store, space, kind, id, { sectionId: sectionId || null });
+    }),
+
+  dropRosterBot: ([space, botId, kind, id, side], store) =>
+    reply(async () => {
+      const base = serverBase(store);
+      const token = store.get(KEPT.token);
+      if (!space || !token) return;
+      const roster = await readRoster(store, space, base, token);
+      const dragged = roster?.bots.find((bot) => bot.id === botId);
+      const now = Date.now();
+      if (!roster || !dragged || dragged.parentBotId || chatSnoozed(dragged, now)) return;
+      const target = dropTarget(roster, kind, id, now);
+      if (!target || token !== store.get(KEPT.token) || base !== serverBase(store)) return;
+      const action = resolveRosterDrop({ dragged, target, sameList: true });
+      const scope = { space, base, token };
+      if (action?.action === "reorder") {
+        const order = placeBot(roster.bots, botId, action.targetBotId, side);
+        if (order !== roster.bots)
+          await rpc(store, "bots/reorder", { botIds: order.map((bot) => bot.id) }, scope);
+      } else if (action?.action === "move") {
+        await rpc(store, "bots/update", { botId, sectionId: action.sectionId }, scope);
+      } else if (action?.action === "join") {
+        await rpc(
+          store,
+          "groups/update",
+          {
+            groupId: action.groupId,
+            botIds: action.botIds,
+            expectedBotIds: action.botIds.slice(0, -1),
+          },
+          scope,
+        );
+      }
     }),
 
   archiveChat: ([space, kind, id], store) =>
@@ -242,6 +323,35 @@ export const inboxOverlay: Overlay = (source, _args, answer, writes) => {
     // A refused write shows nothing: the list goes back to what the server has.
     if ((write.reply as { error?: string } | undefined)?.error) continue;
     const args = write.args as readonly unknown[];
+    if (write.source === "dropRosterBot") {
+      const [space, botId, kind, id, side] = args as [string, string, string, string, string];
+      if (space !== shown.spaceId || kind === "group") continue;
+      const chat = chats.find((chat) => chat.id === botId && chat.kind === "bot");
+      const neighbor = chats.find((chat) => chat.id === id && chat.kind === "bot");
+      if (!chat || snoozed(chat)) continue;
+      const withSection = (chat: Chat) => ({ ...chat, sectionId: chat.sectionId || null });
+      const target =
+        kind === "section"
+          ? ({ kind, sectionId: id || null } as const)
+          : neighbor && !snoozed(neighbor)
+            ? ({ kind: "bot", chat: withSection(neighbor) } as const)
+            : undefined;
+      if (!target) continue;
+      const action = resolveRosterDrop({ dragged: withSection(chat), target, sameList: true });
+      const reordered =
+        action?.action === "reorder"
+          ? placeBot(chats, botId, action.targetBotId, side)
+          : action?.action === "move"
+            ? chats.map((entry) =>
+                entry === chat ? { ...entry, sectionId: action.sectionId ?? "" } : entry,
+              )
+            : chats;
+      if (reordered === chats) continue;
+      if (write.answered) write.keep();
+      chats = reordered;
+      changed = true;
+      continue;
+    }
     const sectioned = sectionChange(write.source, args);
     if (sectioned) {
       const after = sectioned(sections);

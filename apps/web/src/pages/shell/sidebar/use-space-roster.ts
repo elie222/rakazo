@@ -10,6 +10,8 @@ import type {
   ThreadSnapshot,
 } from "@rakazo/contracts";
 import { reorderBotTo } from "@rakazo/core";
+import type { RosterDropTarget } from "@rakazo/core/bot-sections";
+import { resolveRosterDrop } from "@rakazo/core/bot-sections";
 import { replaceEqualDeep } from "@tanstack/react-query";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -40,8 +42,6 @@ import { useEventListener } from "../../../lib/use-event-listener";
 import type { ThreadState } from "../chat/use-thread-state";
 import type { useShellNavigation } from "../use-shell-navigation";
 import { firstThreadRoute } from "../use-shell-navigation";
-import type { RosterDropTarget } from "./roster-drop";
-import { resolveRosterDrop } from "./roster-drop";
 import { createRosterSignals } from "./roster-signals";
 
 type Navigation = ReturnType<typeof useShellNavigation>;

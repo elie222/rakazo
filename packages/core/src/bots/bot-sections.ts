@@ -1,3 +1,6 @@
+export type { RosterDropAction, RosterDropTarget } from "./roster-drop.js";
+export { resolveRosterDrop } from "./roster-drop.js";
+
 export type BotListSection<T> = {
   key: string;
   title: string | null;

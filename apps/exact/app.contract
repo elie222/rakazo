@@ -787,7 +787,7 @@ component App
                 archive=archiveChosen, archived=archivedList.chats, collapsed=collapsedSections,
                 toggleSection=toggleSection, createSection=sectionCreated, renameSection=sectionRenamed,
                 deleteSection=sectionDeleted, duplicate=duplicateChosen, clear=clearChosen, remove=deleteChosen,
-                restore=restoreChosen, openHit=openInboxHit)
+                restore=restoreChosen, openHit=openInboxHit, dropBot=dropRosterBotChosen)
             else if not page.presented
               // The window's first picture is only its panes' ground, so a launch from kept answers
               // shows the window as soon as one without them, and draws the panes just after.
@@ -807,7 +807,7 @@ component App
                   markUnread=unreadChosen, snooze=snoozeChosen, move=moveChosen, archive=archiveChosen, archived=archivedList.chats, collapsed=collapsedSections,
                   toggleSection=toggleSection, createSection=sectionCreated, renameSection=sectionRenamed,
                   deleteSection=sectionDeleted, duplicate=duplicateChosen, clear=clearChosen, remove=deleteChosen,
-                  restore=restoreChosen, openHit=openInboxHit)
+                  restore=restoreChosen, openHit=openInboxHit, dropBot=dropRosterBotChosen)
                 if pickedChat.name == ""
                   column flex=1 min-width=0 align-items="center" justify-content="center"
                     text "Choose a chat" color="faint-foreground" testId="no-chat"
