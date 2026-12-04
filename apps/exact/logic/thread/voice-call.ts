@@ -108,6 +108,15 @@ function finishCall(call: Call, store: Store, storage: Storage): Promise<void> {
   return call.closing;
 }
 
+async function finishLocalCall(call: Call, store: Store, storage: Storage): Promise<void> {
+  const recorded = await bestEffort(
+    "check the saved Exact voice call before closing it",
+    keptCall(storage, call.id).then((record) => record ?? null),
+  );
+  if (recorded !== null) await finishCall(call, store, storage);
+  else if (active === call) active = undefined;
+}
+
 export async function forgetVoiceCall(store: Store, storage: Storage): Promise<void> {
   const current = active;
   const pending = (await bestEffort("read pending Exact voice calls", keptCalls(storage))) ?? [];
@@ -140,8 +149,6 @@ export const voiceCallSources: Pick<
       const token = store.get(KEPT.token);
       if (!token || !space || !botId) return;
       const base = serverBase(store);
-      if (active) await finishCall(active, store, storage);
-      if (store.get(KEPT.token) !== token || serverBase(store) !== base) return;
       const options = { base, token, space };
       const [voice, consent, profile] = await Promise.all([
         rpc(store, "voice/status", {}, options),
@@ -155,6 +162,14 @@ export const voiceCallSources: Pick<
       if (!voice.ready || !voice.transcribe) {
         settings = "voice";
         throw new Refusal("Connect speech and transcription in Voice settings to make a call.");
+      }
+      if (store.get(KEPT.token) !== token || serverBase(store) !== base) return;
+      const previous = active;
+      if (previous?.base === base && previous.userId === profile.userId) {
+        await finishLocalCall(previous, store, storage);
+      } else if (previous) {
+        // Leave the saved call for recovery under its own account.
+        active = undefined;
       }
       const record = {
         base,
@@ -274,12 +289,6 @@ export const voiceCallSources: Pick<
   hangUpVoiceCall: ([callId], store, storage) =>
     reply(async () => {
       const call = active;
-      if (call?.id !== callId) return;
-      const recorded = await bestEffort(
-        "check the saved Exact voice call before closing it",
-        keptCall(storage, call.id).then((record) => record ?? null),
-      );
-      if (recorded !== null) await finishCall(call, store, storage);
-      else if (active === call) active = undefined;
+      if (call?.id === callId) await finishLocalCall(call, store, storage);
     }),
 };

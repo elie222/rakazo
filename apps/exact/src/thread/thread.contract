@@ -146,7 +146,7 @@ component ThreadPane
   task callBotSpoke when ownCall and voiceCall.id != "" and not voiceCall.playing and not dictation.busy and callProgress.speech != "" key=callProgress.replyId
     after(1, readCallReply)
   action readCallReply
-    speakVoiceReply(callProgress.replyId, callProgress.speech)
+    speakVoiceReply(callProgress.replyId, callProgress.speech, false)
   task callBotEnded when ownCall and voiceCall.id != "" and callProgress.ended key=voiceCall.id
     after(1, readCallEnd)
   action readCallEnd
@@ -900,6 +900,8 @@ component ThreadPane
               if readAloud.settings != ""
                 link href=path("settingsPane", readAloud.settings) color="link-ink"
                   text "Open settings"
+              else if ownCall and voiceCall.retryReply != "" and voiceCall.retryReply == callProgress.replyId
+                SettingsButton(label="Retry reply", kind="secondary", enabled=(not dictation.busy), press=speakVoiceReply(callProgress.replyId, callProgress.speech, true), testId="retry-call-reply")
           if ownDictation and dictation.error != ""
             column align-items="center" gap=4 padding="6px 12px 0"
               Refusal(message=dictation.error, testId="dictation-error")
