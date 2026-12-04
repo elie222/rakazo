@@ -620,6 +620,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
 
   // Fetch failures stay visible at either paging edge; provider recovery belongs to the live end.
   const visibleRunError = liveEndRunError(normalizedRunError, scroll.pinnedNewerCursor);
+  const visibleRetry = visibleRunError && !readOnly ? retry : null;
   const errorNotice = (
     <ThreadErrorNotice
       error={null}
@@ -627,7 +628,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
       resetAt={visibleRunError?.resetAt}
       onDetails={() => setDetailsOpen(true)}
       action={visibleRunError ? runErrorAction : null}
-      retry={visibleRunError && !readOnly ? retry : null}
+      retry={visibleRetry}
     />
   );
 
@@ -753,6 +754,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
           summary={normalizedRunError?.summary}
           onClose={() => setDetailsOpen(false)}
           action={runErrorAction}
+          retry={visibleRetry}
         />
         {quoteTarget ? (
           <QuoteSheet
