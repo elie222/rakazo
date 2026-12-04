@@ -266,6 +266,69 @@ describe("sending files to another bot", () => {
     );
   });
 
+  it("sends files to a bot another member made, when the sender's person can see it", async () => {
+    const { ctx, findMany } = context("computer-servo");
+    await messagingTools.message_bot!(ctx, callWith("message_bot", { files: ["site.zip"] }));
+    // Visible bots of anyone in the Space, rather than only the person's own.
+    const where = (findMany.mock.calls[0]![0] as { where: Record<string, unknown> }).where;
+    expect(where).not.toHaveProperty("userId");
+    expect(where).toMatchObject({ OR: expect.arrayContaining([{ access: "space" }]) });
+    expect(mocks.messageBot).toHaveBeenCalledOnce();
+
+    // A bot shared with other people than the chat's is still refused.
+    vi.clearAllMocks();
+    const narrower = context("computer-servo");
+    (narrower.ctx.deps.prisma.$queryRaw as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { ok: false },
+    ]);
+    await expect(
+      messagingTools.message_bot!(narrower.ctx, callWith("message_bot", { files: ["site.zip"] })),
+    ).resolves.toMatchObject({ error: expect.stringContaining("Nothing was sent.") });
+    expect(mocks.saveWorkspaceFile).not.toHaveBeenCalled();
+    expect(mocks.messageBot).not.toHaveBeenCalled();
+  });
+
+  it("removes a refused send's copies from storage first, keeping the record of any it can't", async () => {
+    const { ctx } = context("computer-servo");
+    const saved = (artifactId: string) => ({
+      artifactId,
+      block: {
+        kind: "file" as const,
+        artifactId,
+        name: artifactId,
+        mimeType: "text/plain",
+        size: 1,
+      },
+    });
+    mocks.saveWorkspaceFile
+      .mockResolvedValueOnce(saved("artifact-a"))
+      .mockResolvedValueOnce(saved("artifact-b"));
+    mocks.messageBot.mockResolvedValueOnce({ ok: false, error: "refused" } as never);
+    const artifact = {
+      findMany: vi.fn(async () => [
+        { id: "artifact-a", storageKey: "key-a" },
+        { id: "artifact-b", storageKey: "key-b" },
+      ]),
+      deleteMany: vi.fn(async () => ({ count: 1 })),
+    };
+    const remove = vi.fn(async (key: string) => {
+      if (key === "key-b") throw new Error("storage unavailable");
+    });
+    Object.assign(ctx.deps.prisma, { artifact });
+    Object.assign(ctx.deps, { artifacts: { remove } });
+
+    await messagingTools.message_bot!(ctx, callWith("message_bot", { files: ["a.txt", "b.txt"] }));
+
+    expect(remove.mock.calls.map(([key]) => key)).toEqual(["key-a", "key-b"]);
+    // Only the copy gone from storage loses its record, so the other can still be found.
+    expect(artifact.deleteMany).toHaveBeenCalledExactlyOnceWith({
+      where: { id: { in: ["artifact-a"] } },
+    });
+    expect(artifact.deleteMany.mock.invocationCallOrder[0]).toBeGreaterThan(
+      Math.max(...remove.mock.invocationCallOrder),
+    );
+  });
+
   it("delivers to the bot the files were prepared for, by id", async () => {
     const { ctx } = context("computer-team");
     await messagingTools.message_bot!(

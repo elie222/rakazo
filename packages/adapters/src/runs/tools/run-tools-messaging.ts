@@ -162,19 +162,26 @@ async function discardSavedCopies(ctx: RunContext, files: AttachmentBlock[]) {
         select: { id: true, storageKey: true },
       });
       if (!rows.length) return;
-      await ctx.deps.prisma.artifact.deleteMany({
-        where: { id: { in: rows.map((row) => row.id) } },
-      });
-      if (ctx.deps.artifacts) {
-        await Promise.allSettled(
-          rows.map((row) => ctx.deps.artifacts!.remove(row.storageKey, ctx.context)),
-        );
-      }
+      // Storage goes first: a record whose file could not be removed stays, so it can be found.
+      const store = ctx.deps.artifacts;
+      const removed = store
+        ? await Promise.all(
+            rows.map((row) =>
+              bestEffort(
+                "remove an unused sent file copy",
+                store.remove(row.storageKey, ctx.context).then(() => row.id),
+              ),
+            ),
+          )
+        : rows.map((row) => row.id);
+      const gone = removed.filter((id): id is string => id !== undefined);
+      if (!gone.length) return;
+      await ctx.deps.prisma.artifact.deleteMany({ where: { id: { in: gone } } });
     })(),
   );
 }
 
-/** The bot a message or handoff names, among the sender's bots or the group's members. */
+/** The bot a message or handoff names, among bots the run's person sees or the group's members. */
 async function findRecipient(
   ctx: RunContext,
   recipient: { botId?: string; name?: string; groupId?: string },
@@ -183,7 +190,7 @@ async function findRecipient(
   const candidates = await deps.prisma.bot.findMany({
     where: {
       spaceId: run.spaceId,
-      userId: run.userId,
+      ...botVisibleWhere(run.userId),
       archivedAt: null,
       ...(recipient.groupId ? { groupMembers: { some: { groupId: recipient.groupId } } } : {}),
     },
