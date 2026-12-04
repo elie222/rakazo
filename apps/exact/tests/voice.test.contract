@@ -144,3 +144,53 @@ test "The included voice offers a sample without a saved connection"
   clock data
   clock settle
   expect tree has "voice-sample"
+
+test "Choosing a speech model also shows the model’s saved voice"
+  answer fetch "https://rakazo.test/rpc/voice/catalog" with 200 {"json":[{"id":"speech-fixture","name":"Studio Speech","description":"","transcribe":true,"speechModel":true,"speechModels":true,"freeformVoice":true}]}
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[{"id":"v1","provider":"speech-fixture","hasKey":true,"isDefault":true,"voiceId":"warm","speechModel":"smooth","transcribe":true}]}
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"speech-fixture","voiceId":"warm"}}
+  answer fetch "https://rakazo.test/rpc/voice/voices" with 200 {"json":[{"id":"warm","label":"Warm"}]}
+  answer fetch "https://rakazo.test/rpc/voice/models" with 200 {"json":[{"id":"smooth","label":"Smooth"},{"id":"studio","label":"Studio"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock data
+  clock settle
+  expect text "voice-speech-model" == "smooth"
+  expect text "voice-choice" == "warm"
+  expect tree missing "voice-custom"
+  answer fetch "https://rakazo.test/rpc/voice/setSpeechModel" with 200 {"json":{"id":"v1","provider":"speech-fixture","hasKey":true,"isDefault":true,"voiceId":"clear","speechModel":"studio","transcribe":true}}
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[{"id":"v1","provider":"speech-fixture","hasKey":true,"isDefault":true,"voiceId":"clear","speechModel":"studio","transcribe":true}]}
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"speech-fixture","voiceId":"clear"}}
+  answer fetch "https://rakazo.test/rpc/voice/voices" with 200 {"json":[{"id":"clear","label":"Clear"}]}
+  type "voice-speech-model" "studio"
+  clock data
+  expect text "voice-speech-model" == "studio"
+  expect text "voice-choice" == "clear"
+
+test "A Space voice provider with no model list accepts a custom model"
+  answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json":["voice"]}
+  answer fetch "https://rakazo.test/rpc/voice/catalog" with 200 {"json":[{"id":"speech-fixture","name":"Studio Speech","description":"","transcribe":true,"speechModel":true}]}
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[{"id":"v1","provider":"speech-fixture","hasKey":true,"isDefault":true,"voiceId":"warm","speechModel":"","transcribe":true}]}
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"speech-fixture","voiceId":"warm"}}
+  answer fetch "https://rakazo.test/rpc/voice/voices" with 200 {"json":[{"id":"warm","label":"Warm"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s1/voice"
+  clock data
+  clock settle
+  expect tree has "voice-speech-model-input"
+  expect tree missing "voice-speech-model-save"
+  type "voice-speech-model-input" "studio-custom"
+  answer fetch "https://rakazo.test/rpc/voice/setSpeechModel" with 200 {"json":{"id":"v1","provider":"speech-fixture","hasKey":true,"isDefault":true,"voiceId":"warm","speechModel":"studio-custom","transcribe":true}}
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[{"id":"v1","provider":"speech-fixture","hasKey":true,"isDefault":true,"voiceId":"warm","speechModel":"studio-custom","transcribe":true}]}
+  tap "voice-speech-model-save"
+  clock data
+  expect text "voice-speech-model-input" == "studio-custom"
+  expect tree missing "voice-speech-model-save"
