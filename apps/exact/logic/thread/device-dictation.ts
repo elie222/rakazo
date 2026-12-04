@@ -24,8 +24,13 @@ async function transcript(storage: Storage, folder: string, files: string[]) {
   return results.join(" ").trim();
 }
 
-async function removeTranscript(storage: Storage, folder: string, files: string[]) {
-  await Promise.all(files.map((name) => storage.fs.rm(`${folder}/${name}`)));
+async function transcriptFiles(storage: Storage, folder: string): Promise<string[]> {
+  return (await storage.fs.readdir(folder)).filter((file) => TRANSCRIPT_FILE.test(file)).sort();
+}
+
+async function removeTranscript(storage: Storage, folder: string, files?: string[]) {
+  const kept = files ?? (await transcriptFiles(storage, folder));
+  await Promise.all(kept.map((name) => storage.fs.rm(`${folder}/${name}`)));
   await storage.fs.rm(folder);
 }
 
@@ -36,8 +41,7 @@ async function clearAbandonedTranscripts(storage: Storage) {
     if (!RECORDING.test(folder)) continue;
     const info = await storage.fs.stat(folder);
     if (!info.isDirectory || info.modifiedMs >= cutoff) continue;
-    const files = (await storage.fs.readdir(folder)).filter((file) => TRANSCRIPT_FILE.test(file));
-    await removeTranscript(storage, folder, files);
+    await removeTranscript(storage, folder);
   }
 }
 
@@ -60,12 +64,11 @@ export const deviceDictationSources: Pick<
     let text = "";
     const { error } = await reply(async () => {
       if (!RECORDING.test(path)) throw new Refusal("Could not read the local transcript.");
-      const files = (await storage.fs.readdir(path))
-        .filter((name) => TRANSCRIPT_FILE.test(name))
-        .sort();
+      let files: string[] | undefined;
       try {
         if (discard) return;
         if (failure) throw new Refusal(failure);
+        files = await transcriptFiles(storage, path);
         text = await transcript(storage, path, files);
       } finally {
         await bestEffort(

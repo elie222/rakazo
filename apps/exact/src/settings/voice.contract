@@ -1,6 +1,6 @@
 use Reply, LabeledChoice, Page from "../shapes.contract"
 use FormInput from "../models/connection.contract"
-use SettingsPage, SettingsSection, SettingsRow, SettingsButton, SettingsError, SwitchRow from "../ui/settings.contract"
+use SettingsPage, SettingsSection, SettingsRow, SettingsButton, SettingsError, SwitchRow, ActionRow from "../ui/settings.contract"
 use speechRecognitionAvailability, installSpeechRecognition, SpeechRecognitionAvailability, SpeechRecognitionInstall from "@exact/speech-recognition"
 
 shape VoiceProvider
@@ -250,11 +250,8 @@ component DeviceDictationLanguage
       send installed = installSpeechRecognition(langs=[], processLocally=true)
   view
     if downloading or (current(language) and language.availability == "downloadable")
-      SettingsRow(label="Dictation language", first=false)
-        if downloading
-          progress aria-label="Downloading dictation language"
-        else
-          SettingsButton(label="Download", kind="secondary", enabled=true, press=download, testId="download-dictation-language")
+      ActionRow(label=(downloading ? "Downloading device language" : "Download device language"), destructive=false,
+        busy=downloading, first=false, press=download, testId="download-dictation-language")
       if installFailed and not downloading
         SettingsError(message="Could not download the dictation language.", testId="dictation-language-error")
     else if current(language) and language.availability == "unavailable"
