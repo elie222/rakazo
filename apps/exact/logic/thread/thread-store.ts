@@ -3,8 +3,9 @@ import type { LiveThreadSnapshot } from "@rakazo/core/live-thread";
 
 /** One open chat: its snapshot as live events have patched it, and the state of its stream. */
 export type OpenThread = {
-  /** "bot" or "group". */
+  /** "bot" or "group", and which. */
   kind: string;
+  id: string;
   snapshot: (ThreadSnapshot & LiveThreadSnapshot) | null;
   /** Counts applied changes, so the view re-reads when it moves. */
   seq: number;
@@ -37,6 +38,7 @@ export function openThread(kind: string, id: string): OpenThread {
   if (!thread) {
     thread = {
       kind,
+      id,
       snapshot: null,
       seq: 0,
       connected: false,

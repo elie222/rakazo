@@ -1,4 +1,10 @@
 import type { MessageReaction, RpcOutput } from "@rakazo/contracts";
+import { MessageBlock } from "@rakazo/contracts";
+import {
+  importSetupStateInput,
+  isImportSetupComplete,
+  isImportSetupDone,
+} from "@rakazo/core/import-setup";
 import type { LiveThreadMessage, ThreadSnapshotEvent } from "@rakazo/core/live-thread";
 import {
   appendNewerThreadPage,
@@ -13,6 +19,8 @@ import {
   rememberTerminalRun,
 } from "@rakazo/core/live-thread";
 import { isSecretAskBlock, MESSAGE_REACTIONS } from "@rakazo/core/thread-cards";
+import { isRetiredImportSetup } from "@rakazo/core/tool-activity";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Overlay, Result, Sources, Store } from "../../app.contract.d.ts";
 import type { LiveEnd } from "../api/client.ts";
 import { ApiError, Refusal, reply, rethrowBake, rpc, rpcStream } from "../api/client.ts";
@@ -150,6 +158,29 @@ function rowCard(store: Store, kind: string, id: string, rowId: string) {
   };
 }
 
+async function readSetupMarks(store: Store, kind: string, id: string, rowId: string) {
+  const thread = openThread(kind, id);
+  const { messageId, index } = rowBlock(rowId);
+  const message = thread.snapshot?.messages.find((entry) => entry.id === messageId);
+  const parsed = MessageBlock.safeParse(message?.blocks[index]);
+  const botId = message?.botId ?? (kind === "bot" ? id : "");
+  const empty = { rowId, complete: false, done: [] };
+  if (!parsed.success || parsed.data.kind !== "import_setup" || !botId) return empty;
+  const block = parsed.data;
+  if (isRetiredImportSetup(block)) return empty;
+
+  const state = await bestEffort(
+    "import setup state",
+    rpc(store, "bots/importSetupState", importSetupStateInput(botId, block)),
+  );
+  if (!state) return empty;
+  return {
+    rowId,
+    complete: isImportSetupComplete(block, state),
+    done: block.items.flatMap((item, i) => (isImportSetupDone(item, state) ? [i] : [])),
+  };
+}
+
 export const threadSources: Pick<
   Sources,
   | "thread"
@@ -168,6 +199,7 @@ export const threadSources: Pick<
   | "retryRun"
   | "missingPictures"
   | "keptPictures"
+  | "importSetupRead"
   | "keptFile"
   | "cardSignIn"
   | "cardSignedIn"
@@ -240,6 +272,9 @@ export const threadSources: Pick<
     await fresh(store, kind, id, thread);
     return missingPictures(thread);
   },
+
+  importSetupRead: async ([kind, id, rowIds], store) =>
+    Promise.all(rowIds.map((rowId) => readSetupMarks(store, kind, id, rowId))),
 
   keptPictures: ([kind, id, artifactIds], store, storage) =>
     keepPictures(store, storage, kind, id, artifactIds),

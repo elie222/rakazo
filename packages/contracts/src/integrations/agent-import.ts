@@ -4,9 +4,10 @@ import { BOT_DESCRIPTION_MAX_LENGTH, BOT_NAME_MAX_LENGTH } from "../bots/bot.js"
 import { BotAvatarSetSchema, BotAvatarValueSchema } from "../bots/bot-avatar.js";
 import { BOT_TEMPLATE_IMPORT_KEY_PREFIX } from "../bots/bot-template.js";
 import { ComputerModeSchema } from "../computers/computer.js";
+import { AGENT_IMPORT_MAX_FILES } from "./agent-import-limits.js";
 import { AgentImportStatusSchema } from "./agent-import-setup.js";
 
-export const AGENT_IMPORT_MAX_FILES = 500;
+export { AGENT_IMPORT_MAX_FILES } from "./agent-import-limits.js";
 export const AGENT_IMPORT_MAX_FILE_LENGTH = 100_000;
 export const AGENT_IMPORT_MAX_TOTAL_LENGTH = 4_000_000;
 export const AGENT_IMPORT_MAX_PATH_LENGTH = 300;

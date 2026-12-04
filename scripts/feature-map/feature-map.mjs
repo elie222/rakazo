@@ -260,7 +260,7 @@ export const areas = [
         mobile: ["thread"],
         exact: ["src/thread/cards.contract", "src/thread/rich-cards.contract"],
         status: "partial",
-        gap: "Drafts, helpers, cloud agents, undo, app and MCP server connections, routine and onboarding rows are drawn. Charts, MCP app views, computer cards, the import checklist and a webhook routine's key are not, and a page card shows no live preview.",
+        gap: "Drafts, helpers, cloud agents, undo, app and MCP server connections, routine and onboarding rows are drawn. Charts, MCP app views, computer cards and a webhook routine's key are not, and a page card shows no live preview.",
       },
       {
         id: "message-actions",
@@ -595,7 +595,7 @@ export const areas = [
         mobileGap: "No import screen.",
         exact: ["route:agentImport"],
         status: "partial",
-        gap: "Imports an assistant’s Markdown reply or a single Rakazo bot export. Other structured exports, folders and archives, batch imports, and the setup checklist are still missing.",
+        gap: "Imports an assistant’s Markdown reply or a single Rakazo bot export. The setup checklist opens Model settings, Connect apps and specific routines. Other structured exports, folders and archives, and batch imports remain.",
       },
       {
         id: "oauth-returns",

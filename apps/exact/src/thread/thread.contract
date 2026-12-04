@@ -2,7 +2,7 @@
 use Reply, Time, Chat, Page, BotModel from "../shapes.contract"
 use AutomaticReply from "./auto-read-aloud.contract"
 use EmptyState from "exact:content"
-use Thread, Live, Kept, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker, Draft, Found, PeerChat, CardSignIn, CardCheck, StagedAttachments from "./shapes.contract"
+use Thread, Live, Kept, SetupMarks, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker, Draft, Found, PeerChat, CardSignIn, CardCheck, StagedAttachments from "./shapes.contract"
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use Avatar, ChatAvatar from "../ui/avatar.contract"
 use RoundAction, SmallButton, IconButton from "../ui/buttons.contract"
@@ -14,59 +14,6 @@ use NextIcon, PreviousIcon from "../ui/icons.contract"
 use DictationButton, DictationView from "./dictation.contract"
 use ReadAloudState, SpokenMessagePlayer from "./read-aloud.contract"
 use CallProgress, VoiceCallControls, VoiceCallView from "./voice-call.contract"
-
-// The chat as a route of its own, under the platform's navigation bar (a phone).
-component ThreadScreen
-  props
-    entry: Entry
-    kind: string
-    id: string
-    chat: Chat
-    time: Time
-    // Whether the person turned on the model picker in chat.
-    modelPicker: bool
-    revision: number
-    pinsRevision: number
-    openBot: action
-    openGroup: action
-    openPage: action
-    jump: string
-    jumpKey: number
-    jumped: action
-    // The account can invite a friend, which a bot's chat offers.
-    invite: bool
-    openInvite: action
-    openImport: action
-    meetings: bool
-    openMeetings: action
-  inject
-    callsAvailable: bool
-    voiceCall: VoiceCallView
-    dialVoiceCall: action
-  view
-    column navigationKey=`${entry.id}` navigationScroll="transcript" position="absolute" inset=0
-      display="flex" flex-direction="column" background-color="background" testId="thread"
-      header display="flex" align-items="center" gap=8
-        text chat.name role="heading" aria-level=2 flex=1 testId="thread-title"
-        if kind == "bot" and callsAvailable and voiceCall.id == "" and not voiceCall.starting
-          button press=dialVoiceCall(id) aria-label="Call" testId="start-voice-call"
-            text "Call"
-        // One item at the bar's end: a bot's settings, or a group's under its faces.
-        if kind == "bot" and invite
-          button press=openInvite aria-label="Invite a friend" testId="open-invite"
-            image "symbol:follow"
-        if kind == "bot" and meetings
-          button press=openMeetings aria-label="Meetings" testId="open-meetings"
-            image "symbol:calendar"
-        if kind == "bot"
-          button press=openBot aria-label="Bot settings" testId="open-bot-settings"
-            image "symbol:more"
-        else
-          button press=openGroup aria-label="Group settings" testId="open-group-settings"
-            ChatAvatar(chat=chat, size=30)
-      ThreadPane(kind=kind, id=id, chat=chat, floatingTitle=false, time=time, modelPicker=modelPicker, revision=revision, holdRead=false,
-        pinsRevision=pinsRevision, jump=jump, jumpKey=jumpKey, jumped=jumped, openPage=openPage, invite=false, openInvite=openInvite,
-        openImport=openImport, meetings=false, openMeetings=openMeetings)
 
 // The chat itself, wherever it is placed: a route on a phone, the middle pane of a window.
 component ThreadPane
@@ -91,6 +38,8 @@ component ThreadPane
     jumpKey: number
     jumped: action
     openPage: action
+    // Moves when what a checklist item waits on may have changed, so its done marks read again.
+    setupRevision: number
     // The account can invite a friend, which a bot's chat offers beside its title.
     invite: bool
     openInvite: action
@@ -143,6 +92,8 @@ component ThreadPane
   resource missing = missingPictures(kind, id) with live.seq as shape string[] else empty()
   resource pictures = keptPictures(kind, id, missing) with live.seq as shape Kept else empty()
   resource thread = thread(kind, id, time.utcOffset, chat.name, showToolActivity, revealedToolMessage) with live.seq + pictures.count + revision as shape Thread else empty()
+  derive setupRows = thread.loaded and (showingThread or lastShownChat.id == id) ? thread.rows.filter(r => r.kind == "setup").map(r => r.id) : []
+  resource setup = importSetupRead(kind, id, setupRows) with setupRevision as shape SetupMarks[] else empty()
   resource callProgress = readVoiceCall(ownCall ? voiceCall.id : "") with live.seq as shape CallProgress else empty()
   derive callReplyWaiting = callProgress.replyId != "" and callProgress.replyId != voiceCall.replyId
   task callBotSpoke when ownCall and voiceCall.id != "" and current(callProgress) and not voiceCall.playing and not dictation.busy and callReplyWaiting key=callProgress.replyId
@@ -680,6 +631,7 @@ component ThreadPane
             Refusal(message=olderError, testId="older-error")
         for r in shownRows key=r.id
           Message(row=r, time=time, bubble=shownChat.bubble, open=openSteps.includes(r.id), busy=pending(answered),
+            setupMarks=setup, settingsTarget=(page.platform == "macos" ? "settings" : "_self"),
             answer=answer, toggle=toggleSteps, hovered=(r.messageId != "" and (r.messageId == hoveredId or r.messageId == focusedId)),
             pointer=(page.platform != "ios" and (floatingTitle or page.platform == "macos")),
             marked=(r.id == marked), hoverMessage=hoverMessage, focusMessage=focusMessage, aimMessage=aimMessage, replyTo=replyTo, viewPicture=viewPicture,

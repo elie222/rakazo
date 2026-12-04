@@ -34,6 +34,7 @@
 //   signup-survey.js the signup survey's choices and answers, from `@rakazo/contracts`
 //   labs.js          the Labs features an account opts into, from `@rakazo/contracts`
 //   vault.js         the Vault's bot access, save and import rules of `@rakazo/core`, with vault.d.ts
+//   import-setup.js, tool-activity.js  the checklist an imported agent's chat keeps, and when it is retired
 //   network-host.js  the server address validation from `@rakazo/contracts`
 //   groups.js        a group's member limits and default name from `@rakazo/contracts`
 //   bot-email.js     how `@rakazo/contracts` suggests and checks a bot's email address name
@@ -67,6 +68,8 @@ const CODE = {
   "agent-import-document": "core/src/agent-import/document",
   "agent-import-rakazo-export": "core/src/agent-import/rakazo-export",
   "agent-import-selection": "core/src/agent-import/selection",
+  "import-setup": "core/src/agent-import/setup",
+  "tool-activity": "core/src/runs/tool-activity",
   "live-thread": "core/src/threads/live-thread",
   "attachment-mime": "core/src/messages/attachments",
   "avatar-art": "core/src/avatars/avatar-art",
@@ -75,6 +78,7 @@ const CODE = {
   "meeting-display": "core/src/meetings/meeting-display",
   "meeting-status": "i18n/src/meeting-status",
   "run-status": "i18n/src/run-status",
+  "import-need": "i18n/src/import-need",
   "activity-sections": "core/src/runs/activity-sections",
   "messaging-requests": "core/src/messaging/messaging-requests",
   "room-settings": "core/src/bots/room-settings",
