@@ -40,6 +40,7 @@ function harness(
         modelProvider: "anthropic",
         modelId: "claude-sonnet-4-6",
         modelCredentialId: "recipient-key",
+        thinkingLevel: "off",
       })),
     },
     run: {
@@ -161,7 +162,7 @@ describe("group handoff ownership", () => {
   const pilotHandoff = { bot_id: "bot-b", message: "Do the next stage" };
 
   it.skipIf(process.platform !== "linux")(
-    "pins only the receiving pilot bot's connection",
+    "pins only the receiving pilot bot's connection and thinking level",
     async () => {
       enrolRecipient(true);
       const { deps, tx, runCreate } = harness([{ kind: "text", text: "user request" }]);
@@ -196,7 +197,12 @@ describe("group handoff ownership", () => {
       expect(deps.jobs.enqueue).toHaveBeenCalledExactlyOnceWith(runContinueJob("run-b"));
       expect(tx.bot.findFirst).toHaveBeenCalledWith({
         where: { id: "bot-b", spaceId: run.spaceId, userId: run.userId, archivedAt: null },
-        select: { modelProvider: true, modelId: true, modelCredentialId: true },
+        select: {
+          modelProvider: true,
+          modelId: true,
+          modelCredentialId: true,
+          thinkingLevel: true,
+        },
       });
       expect(runCreate).toHaveBeenCalledWith({
         data: {
@@ -213,6 +219,7 @@ describe("group handoff ownership", () => {
           modelProvider: "anthropic",
           modelId: "claude-sonnet-4-6",
           modelCredentialId: "recipient-key",
+          thinkingLevel: "off",
         },
       });
     },
