@@ -28,7 +28,12 @@ export function nextAutoSpeakAction(input: {
   messages: ReadonlyArray<AutoSpeakMessage>;
 }): AutoSpeakDecision {
   if (!input.snapshotReady) return { action: "wait" };
-  const lastBot = input.messages.findLast((message) => message.role === "bot");
+  const lastBot = input.messages.findLast(
+    (message) =>
+      message.role === "bot" &&
+      !message.id.startsWith("progress:") &&
+      !message.id.startsWith("subagent:"),
+  );
   const lastBotId = lastBot?.id ?? null;
   if (input.lastSpokenBotId !== input.botId) {
     return { action: "seed", messageId: lastBotId };

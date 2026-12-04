@@ -22,6 +22,23 @@ describe("nextAutoSpeakAction", () => {
     messages: [textMessage("msg-1", "Earlier."), textMessage("msg-2", "Hello from the bot.")],
   };
 
+  it("reads the saved reply ahead of transient updates", () => {
+    expect(
+      nextAutoSpeakAction({
+        ...base,
+        messages: [
+          ...base.messages,
+          { id: "progress:run-1", role: "bot", blocks: [{ kind: "text", text: "Working." }] },
+          {
+            id: "subagent:bot-2",
+            role: "bot",
+            blocks: [{ kind: "text", text: "Helper finished." }],
+          },
+        ],
+      }),
+    ).toMatchObject({ action: "speak", messageId: "msg-2" });
+  });
+
   it("waits for a working run behind a paused primary run", () => {
     expect(
       nextAutoSpeakAction({

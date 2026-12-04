@@ -1,5 +1,6 @@
 import type { Bot } from "@rakazo/contracts";
 import { parseBotEmailName, suggestedEmailName } from "@rakazo/contracts/bot-email";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { Refusal, reply, rpc } from "../api/client.ts";
 import { keepMadeFile } from "../thread/attachments.ts";
@@ -137,11 +138,11 @@ export const botSettingsSources: Pick<
   botVoices: async (_args, store) => {
     const [voices, status] = await Promise.all([
       rpc(store, "voice/voices", {}),
-      rpc(store, "voice/status", {}),
+      bestEffort("read bot voice availability", rpc(store, "voice/status", {})),
     ]);
     return {
       voices: voices.map((voice) => ({ id: voice.id, label: voice.label })),
-      ready: status.ready,
+      ready: status?.ready ?? false,
     };
   },
 

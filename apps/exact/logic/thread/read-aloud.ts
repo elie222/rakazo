@@ -68,10 +68,7 @@ export const readAloudSources: Pick<
       lastSpokenMessageId: seenMessage || null,
       runStatus: snapshot?.run?.status,
       activeRuns: snapshot?.activeRuns,
-      messages:
-        snapshot?.messages.filter(
-          (message) => !message.id.startsWith("progress:") && !message.id.startsWith("subagent:"),
-        ) ?? [],
+      messages: snapshot?.messages ?? [],
     });
     return {
       action: decision.action,
