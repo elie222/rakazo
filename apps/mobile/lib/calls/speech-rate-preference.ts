@@ -12,7 +12,11 @@ const listeners = new Set<() => void>();
 // Native storage loads only when a speed is read or written, as lib/voice loads speech.
 let store: Promise<typeof import("expo-secure-store")> | undefined;
 function secureStore() {
-  store ??= import("expo-secure-store");
+  store ??= import("expo-secure-store").catch((error: unknown) => {
+    // A failed load is not answered for the session; the next read or write tries again.
+    store = undefined;
+    throw error;
+  });
   return store;
 }
 
