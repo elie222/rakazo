@@ -1137,7 +1137,12 @@ describe("call audio", () => {
       await vi.advanceTimersByTimeAsync(20_000);
       expect(player.release).not.toHaveBeenCalled();
 
+      // Buffering after interruption with unchanged position must retain the interruption grace timer.
       report({ playing: true, currentTime: 1, duration: 6 });
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(player.release).not.toHaveBeenCalled();
+
+      report({ playing: true, currentTime: 2, duration: 6 });
       report({ playing: false, currentTime: 6, duration: 6, didJustFinish: true });
       await played;
       expect(player.release).toHaveBeenCalledOnce();

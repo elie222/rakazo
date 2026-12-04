@@ -903,7 +903,7 @@ async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): 
           !session?.isPaused
         ) {
           const moved = !started || status.currentTime > lastMovedTime;
-          if (moved || !timer || pauseWatchdogArmed) {
+          if (moved || !timer) {
             started = true;
             pauseWatchdogArmed = false;
             lastMovedTime = Math.max(lastMovedTime, status.currentTime);
