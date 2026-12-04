@@ -234,6 +234,71 @@ test "a routine's switch pauses it and its menu deletes it" on web, macos
   clock data
   expect tree has "routines-empty"
 
+test "an email trigger claims the bot's address without leaving the routine"
+  size 402x874
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "timezone": "UTC"}}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources.", "webhookConfigured": false}}
+  answer fetch "https://rakazo.test/rpc/bots/emailAddress" with 200 {"json": {"domain": "mail.rakazo.test", "address": null}}
+  answer fetch "https://rakazo.test/rpc/messaging/status" with 200 {"json": {"enabled": false, "providers": []}}
+  answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json": []}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1/routines/new"
+  clock data
+  clock settle
+  type "routine-name" "Invoice digest"
+  tap "routine-add-trigger"
+  tap "routine-add-email"
+  scroll "routine-email-name"
+  expect text "routine-email-name" == "research"
+  expect disabled "routine-save"
+  answer fetch "https://rakazo.test/rpc/bots/claimEmailAddress" with 409 {"json": {"code": "CONFLICT", "status": 409, "message": "That address isn't available"}}
+  tap "routine-email-claim"
+  clock data
+  expect text "routine-email-error" == "That address isn't available"
+  expect disabled "routine-save"
+  type "routine-email-name" "invoice-digest"
+  answer fetch "https://rakazo.test/rpc/bots/claimEmailAddress" with 200 {"json": {"address": "invoice-digest@mail.rakazo.test"}}
+  answer fetch "https://rakazo.test/rpc/bots/emailAddress" with 503 {"json":{"message":"Try again later."}}
+  tap "routine-email-claim"
+  clock data
+  expect text "routine-email-address" == "invoice-digest@mail.rakazo.test"
+  expect tree missing "routine-email-claim"
+  expect enabled "routine-save"
+  expect text "routine-name" == "Invoice digest"
+  scroll "routine-save"
+  answer fetch "https://rakazo.test/rpc/routines/create" with 200 {"json": {"id": "routine-email"}}
+  tap "routine-save"
+  clock data
+  expect tree missing "routine-screen"
+
+test "an existing email trigger keeps its sender scope control when the address is unavailable"
+  size 402x874
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1","timezone":"UTC"}}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","webhookConfigured":false}}
+  answer fetch "https://rakazo.test/rpc/bots/emailAddress" with 503 {"json":{"message":"Try again later."}}
+  answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json":[{"id":"routine-1","botId":"b1","name":"Invoice digest","prompt":"Summarize invoices.","crons":[],"timezone":"UTC","active":true,"notify":true,"inChat":false,"webhookEnabled":false,"githubEnabled":false,"messageProvider":null,"emailSenders":"owner","modelProvider":null,"modelId":null,"thinkingLevel":null,"watch":null,"watchState":null,"lastRunAt":null,"nextRunAt":null,"endsAt":null,"createdAt":"2026-01-01T09:00:00.000Z"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1/routine/routine-1"
+  clock data
+  clock settle
+  expect tree missing "routine-email-claim"
+  scroll "routine-email-senders"
+  type "routine-email-senders" "domain"
+  expect enabled "routine-save"
+  answer fetch "https://rakazo.test/rpc/routines/update" with 200 {"json":{"id":"routine-1"}}
+  scroll "routine-save"
+  tap "routine-save"
+  clock data
+  expect tree missing "routine-screen"
+
 test "a webhook trigger asks who it is before it shows the key" on web, macos
   answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "timezone": "UTC"}}
   answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json": [{"id": "routine-1", "botId": "b1", "name": "Morning digest", "prompt": "Summarize the report.", "crons": ["0 9 * * *"], "timezone": "UTC", "active": true, "notify": true, "inChat": false, "githubEnabled": false, "messageProvider": null, "emailSenders": null, "modelProvider": null, "modelId": null, "thinkingLevel": null, "watch": null, "watchState": null, "lastRunAt": null, "nextRunAt": "2026-01-02T09:00:00.000Z", "endsAt": null, "createdAt": "2026-01-01T09:00:00.000Z", "webhookEnabled": true}]}

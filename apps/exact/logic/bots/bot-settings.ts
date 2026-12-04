@@ -16,6 +16,17 @@ const builtinTools = BUILTIN_TOOL_NAMES.map((name) => ({
   label: humanizeToolName(name),
 })).sort((a, b) => a.label.localeCompare(b.label));
 
+export function botEmailDetails(
+  email: { domain: string; address: string | null } | null,
+  botName: string,
+): Result<"botEmail"> {
+  return {
+    domain: email?.domain ?? "",
+    address: email?.address ?? "",
+    suggested: suggestedEmailName(botName),
+  };
+}
+
 /** The switches a bot's settings save at once, by the key the screen sends. */
 const SWITCHES = {
   notify: "notifyOnFinish",
@@ -187,19 +198,18 @@ export const botSettingsSources: Pick<
   // `domain` is "" when this server receives no email.
   botEmail: async ([botId, botName], store) => {
     const email = await rpc(store, "bots/emailAddress", { botId });
-    return {
-      domain: email?.domain ?? "",
-      address: email?.address ?? "",
-      suggested: suggestedEmailName(botName),
-    };
+    return botEmailDetails(email, botName);
   },
 
-  claimBotEmail: ([botId, name], store) =>
-    reply(async () => {
+  claimBotEmail: async ([botId, name], store) => {
+    let address = "";
+    const result = await reply(async () => {
       const parsed = parseBotEmailName(name);
       if (parsed.problem) throw new Refusal(EMAIL_PROBLEMS[parsed.problem]);
-      await rpc(store, "bots/claimEmailAddress", { botId, name: parsed.name });
-    }),
+      ({ address } = await rpc(store, "bots/claimEmailAddress", { botId, name: parsed.name }));
+    });
+    return { address, ...result };
+  },
 
   exportBot: async ([botId, botName], store, storage) => {
     let path = "";

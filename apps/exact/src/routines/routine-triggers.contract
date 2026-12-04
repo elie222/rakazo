@@ -2,6 +2,9 @@
 use RoutineScheduleDraft, RoutineScheduleOptions, RoutineDraft, RoutineWatchDraft, RoutineInbound, RoutineFrequency from "./shapes.contract"
 use McpEventTrigger, WatchInterval from "./routine-mcp-event.contract"
 use Switch from "../ui/switch.contract"
+use IconButton from "../ui/buttons.contract"
+use BotEmail from "../bots/shapes.contract"
+use BotEmailClaim from "../bots/bot-email-claim.contract"
 
 // A trigger card's first line: its icon, what it is, and its remove button.
 component TriggerHead
@@ -125,19 +128,31 @@ component InboundTrigger
 // Mail to the bot's address starts it, from the owner alone or anyone at their domain.
 component EmailTrigger
   props
-    address: string
+    email: BotEmail
     ownerDomain: string
     senders: string
     busy: bool
+    claiming: bool
+    claimError: string
+    claim: action
     change: action
     remove: action
   slot
+  action copyAddress
+    copyText(email.address)
   view
     column padding=12 gap=10 border-radius="radius.row" border="1px solid border" testId="routine-email-card"
       TriggerHead(symbol="symbol:mail", title="When an email arrives", removeLabel="Remove email trigger", busy=busy,
         remove=remove, testId="routine-remove-email")
-      if address != ""
-        text address font="-exact-subheadline" color="muted-foreground" overflow-wrap="anywhere" testId="routine-email-address"
+      if email.domain != "" or email.address != ""
+        if email.address != ""
+          row gap=6 align-items="center"
+            text email.address font="-exact-subheadline" color="muted-foreground" overflow-wrap="anywhere"
+              flex=1 min-width=0 user-select="text" testId="routine-email-address"
+            IconButton(symbol="symbol:copy", label=`Copy ${email.address}`, fill="transparent", press=copyAddress,
+              testId="routine-email-copy")
+        else
+          BotEmailClaim(email=email, disabled=busy, claiming=claiming, error=claimError, claim=claim, place="routine")
       if ownerDomain != ""
         select value=senders change=change disabled=busy aria-label="Who can start it" testId="routine-email-senders"
           option "Only me" value="owner"
@@ -268,7 +283,7 @@ component TriggerMenu
             text "Slack message"
         button press=addWatch disabled=(draft.watch.on or draft.schedules.length > 0) testId="routine-add-watch"
           text "When something changes"
-        if inbound.emailAddress != ""
+        if inbound.email.domain != "" or inbound.email.address != ""
           button press=addEmail disabled=(draft.email != "") testId="routine-add-email"
             text "Email"
         button press=addInbound("github") disabled=draft.github testId="routine-add-git"

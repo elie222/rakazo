@@ -1,7 +1,8 @@
 // A bot's settings, over its chat: its name and address, its switches, its instructions and how
 // other bots see it, and the ways to export, clear or put it away.
 use Page, Viewport, Reply, BotModel, Time from "../shapes.contract"
-use BotDetails, BotEmail, Exported, Voice from "./shapes.contract"
+use BotDetails, BotEmail, ClaimedBotEmail, Exported, Voice from "./shapes.contract"
+use BotEmailClaim from "./bot-email-claim.contract"
 use BotTools from "./bot-tools.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsInput, SettingsButton, SettingsError, SwitchRow, ActionRow from "../ui/settings.contract"
 use IconButton from "../ui/buttons.contract"
@@ -48,8 +49,6 @@ component BotSettings
   state toolSaves = 0
   // The address field shows once "Get an email address" is picked.
   state claiming = false
-  state emailName = ""
-  state emailEdited = false
   resource page = exactPage() as shape Page
   resource viewport = exactViewport() as shape Viewport
   resource bot = botSettings(botId) with rosterRevision as shape BotDetails else empty()
@@ -65,7 +64,7 @@ component BotSettings
   mutation toolSaved as shape Reply refreshes bot then afterTool
   mutation voicePicked as shape Reply refreshes bot
   mutation restored as shape Reply refreshes bot then afterRestore
-  mutation claimed as shape Reply refreshes email
+  mutation claimed as shape ClaimedBotEmail
   mutation exported as shape Exported then handOver
   mutation cleared as shape Reply then afterClear
   mutation archived as shape Reply then afterGone
@@ -90,8 +89,8 @@ component BotSettings
   derive goneError = match archived { case some(r) => r.error, case none => "" } + match deleted { case some(r) => r.error, case none => "" }
   derive autoReadAvailable = deviceVoiceSettings.enabled ? deviceVoiceSettings.voices.length > 0 : botVoiceChoices.ready
   derive shares = page.platform == "ios"
-  derive showEmail = email.domain != "" and (email.address != "" or claiming)
-  derive shownEmailName = emailEdited ? emailName : email.suggested
+  derive emailAddress = match claimed { case some(r) => r.address != "" ? r.address : email.address, case none => email.address }
+  derive showEmail = emailAddress != "" or (email.domain != "" and claiming)
   derive switchBusy = pending(switched) or busy
   // History is offered while the instructions are as saved, so a restore never drops an edit.
   derive canRestore = bot.history.length > 0 and not instructionsEdited
@@ -146,14 +145,11 @@ component BotSettings
       changed()
   action startClaim
     claiming = true
-  action editEmail(v: string)
-    emailName = v
-    emailEdited = true
-  action claim
-    if not pending(claimed) and shownEmailName.trim() != ""
-      send claimed = claimBotEmail(botId, shownEmailName)
+  action claim(name: string)
+    if not pending(claimed) and not pending(email)
+      send claimed = claimBotEmail(botId, name)
   action copyAddress
-    copyText(email.address)
+    copyText(emailAddress)
   action exportIt
     if not pending(exported)
       send exported = exportBot(botId, bot.name)
@@ -211,23 +207,16 @@ component BotSettings
             SettingsRow(label="Name", first=true)
               SettingsInput(value=name, label="Name", limit=80, edit=editName, submit=save, testId="bot-name")
             if showEmail
-              if email.address != ""
+              if emailAddress != ""
                 SettingsRow(label="Email", first=false)
-                  text email.address color="muted-foreground" min-width=0 text-align="end" overflow-wrap="anywhere"
+                  text emailAddress color="muted-foreground" min-width=0 text-align="end" overflow-wrap="anywhere"
                     user-select="text" testId="bot-email"
-                  IconButton(symbol="symbol:copy", label=`Copy ${email.address}`, fill="transparent", press=copyAddress,
+                  IconButton(symbol="symbol:copy", label=`Copy ${emailAddress}`, fill="transparent", press=copyAddress,
                     testId="bot-email-copy")
               else
                 SettingsRow(label="Email", first=false)
-                  input value=shownEmailName input=editEmail submit=claim aria-label="Email address" autocapitalize="none"
-                    autocorrect="off" flex=1 min-width=0 max-width="12rem" height="control.default" padding="0 10px"
-                    box-sizing="border-box" border="1px solid input" border-radius="radius.control" background-color="background"
-                    color="foreground" testId="bot-email-name"
-                  text `@${email.domain}` color="muted-foreground" flex-shrink=0 testId="bot-email-domain"
-                  SettingsButton(label=(pending(claimed) ? "Claiming…" : "Claim"), kind="secondary",
-                    enabled=(not pending(claimed) and shownEmailName.trim() != ""), press=claim, testId="bot-email-claim")
-          if emailError != "" and not pending(claimed)
-            SettingsError(message=emailError, testId="bot-email-error")
+                  BotEmailClaim(email=email, disabled=pending(email), claiming=pending(claimed), error=emailError,
+                    claim=claim, place="bot")
           SettingsSection(title="")
             if model.groups.length > 0 or model.nothingConnected
               SettingsRow(label="Model", first=true)
@@ -317,11 +306,11 @@ component BotSettings
               text "Artifacts" flex=1
               image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
           SettingsSection(title="")
-            if email.domain != "" and email.address == "" and not claiming
+            if email.domain != "" and emailAddress == "" and not claiming
               ActionRow(label="Get an email address", destructive=false, busy=false, first=true, press=startClaim,
                 testId="bot-get-email")
             ActionRow(label=(pending(exported) ? "Exporting…" : "Export"), destructive=false, busy=pending(exported),
-              first=(email.domain == "" or email.address != "" or claiming), press=exportIt, testId="bot-export")
+              first=(email.domain == "" or emailAddress != "" or claiming), press=exportIt, testId="bot-export")
             ActionRow(label="Clear conversation", destructive=true, busy=pending(cleared), first=false, press=askClear,
               testId="bot-clear")
           if exportError != "" and not pending(exported)

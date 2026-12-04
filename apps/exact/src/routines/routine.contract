@@ -1,4 +1,5 @@
 use Page, Reply, BotModel from "../shapes.contract"
+use BotEmail, ClaimedBotEmail from "../bots/shapes.contract"
 use RoutineTimezone, RoutineTiming, RoutineScheduleOptions, RoutineScheduleDraft, RoutineInterval, RoutineDraft, RoutineWatchDraft, RoutineEdit, RoutineInbound, RoutineKey from "./shapes.contract"
 use FieldFrame, FieldLabel, TextField from "../ui/fields.contract"
 use PrimaryButton, SmallButton from "../ui/buttons.contract"
@@ -79,8 +80,12 @@ component RoutineForm
   mutation removed as shape Reply then afterRemove
   mutation activeSaved as shape Reply refreshes edit
   mutation key as shape RoutineKey refreshes inbound then afterKey
+  mutation claimed as shape ClaimedBotEmail
+  derive claimedAddress = match claimed { case some(r) => r.address, case none => "" }
+  derive email = claimedAddress == "" ? inbound.email : BotEmail(inbound.email, address=claimedAddress)
   derive savedId = copying ? "" : edit.id
   derive readOnly = savedId != "" and not edit.editable
+  derive claimError = match claimed { case some(r) => r.error, case none => "" }
   derive saveError = match saved { case some(r) => r.error, case none => "" }
   derive actionError = match ran { case some(r) => r.error, case none => "" } + match removed { case some(r) => r.error, case none => "" } + match activeSaved { case some(r) => r.error, case none => "" }
   derive shownKey = match key { case some(k) => k, case none => RoutineKey(secret="", error="", confirm=false) }
@@ -89,7 +94,9 @@ component RoutineForm
   derive events = d.webhook or d.github or d.message != "" or d.email != ""
   derive hasTrigger = d.schedules.length > 0 or d.watch.on or events
   derive loading = routineId != "" and pending(edit) and edit.id == "" and not edit.missing
-  derive canSave = not busy and not loading and hasTrigger and zone.timezone != "" and not readOnly
+  derive newEmail = d.email != "" and (savedId == "" or d.email != edit.draft.email)
+  derive emailNeedsAddress = newEmail and email.address == "" and (pending(inbound) or email.domain != "")
+  derive canSave = not busy and not pending(claimed) and not loading and hasTrigger and not emailNeedsAddress and zone.timezone != "" and not readOnly
   action retryZone
     refresh zone
   action change(next: RoutineDraft)
@@ -154,6 +161,9 @@ component RoutineForm
   action addEmail
     hidePopover(`routine-trigger-menu-${place}`)
     change(RoutineDraft(d, email="owner", useComputer=false))
+  action claimEmail(name: string)
+    if not busy and not readOnly and not pending(claimed) and not pending(inbound)
+      send claimed = claimBotEmail(botId, name)
   action editEmail(value: string)
     change(RoutineDraft(d, email=value))
   action removeEmail
@@ -351,8 +361,9 @@ component RoutineForm
                   RoutineEventCondition(condition=conditionFor(d.conditions, "chat"), busy=busy, readOnly=readOnly,
                     edit=editCondition, removeField=removeConditionField)
               if d.email != ""
-                EmailTrigger(address=inbound.emailAddress, ownerDomain=inbound.ownerDomain, senders=d.email,
-                  busy=(busy or readOnly), change=editEmail, remove=removeEmail)
+                EmailTrigger(email=email, ownerDomain=inbound.ownerDomain, senders=d.email,
+                  busy=(busy or readOnly or pending(inbound)), claiming=pending(claimed), claimError=claimError,
+                  claim=claimEmail, change=editEmail, remove=removeEmail)
                   RoutineEventCondition(condition=conditionFor(d.conditions, "email"), busy=busy, readOnly=readOnly,
                     edit=editCondition, removeField=removeConditionField)
               if timing.canEnd
@@ -367,7 +378,7 @@ component RoutineForm
                         aria-label="Remove end date" testId="routine-clear-end"
                         image "symbol:close"
               if not readOnly
-                TriggerMenu(place=place, draft=d, options=options, inbound=inbound, busy=busy, addSchedule=addSchedule,
+                TriggerMenu(place=place, draft=d, options=options, inbound=RoutineInbound(inbound, email=email), busy=busy, addSchedule=addSchedule,
                   addInbound=addInbound, addMessage=addMessage, addEmail=addEmail, addWatch=addWatch)
             if readOnly
               if edit.copyable

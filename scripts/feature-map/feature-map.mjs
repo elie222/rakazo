@@ -458,7 +458,7 @@ export const areas = [
         mobile: ["routine"],
         exact: ["route:newRoutine", "route:routine", "src/routines/routine.contract"],
         status: "partial",
-        gap: "MCP event triggers and per-trigger conditions can be edited. The Email trigger needs the bot's address claimed first, and confirming it's you takes a password only.",
+        gap: "MCP event triggers and per-trigger conditions can be edited. The Email trigger can claim the bot's address in the editor. Confirming it's you takes a password only.",
       },
       {
         id: "routine-runs",
