@@ -166,6 +166,7 @@ export function serverRow(
 export function setupRow(
   block: Extract<MessageBlock, { kind: "import_setup" }>,
   botId: string,
+  spaceId: string | undefined,
 ): CardRow {
   return {
     kind: "setup",
@@ -182,7 +183,7 @@ export function setupRow(
           item.kind === "model"
             ? "/settings/models"
             : item.kind === "mcp"
-              ? `/apps/mcp/${encodeURIComponent(item.serverId)}`
+              ? `/apps/mcp/${encodeURIComponent(item.serverId)}${spaceId ? `?space=${encodeURIComponent(spaceId)}` : ""}`
               : item.kind === "routine" && botId
                 ? `/bot/${botId}/routine/${item.routineId}`
                 : `:${index}`,

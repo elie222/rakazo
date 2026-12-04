@@ -992,7 +992,8 @@ component App
         if e.name == "activity" and session.signedIn
           ActivityScreen(entry=e, spaceId=inbox.spaceId, chats=inbox.chats, time=time, revision=signals.runs + signals.roster, open=openLinked, back=goBack)
         if (e.name == "apps" or (e.name == "appMcpServer" and inbox.spaceId != "")) and session.signedIn
-          AppsScreen(entry=e, signedIn=session.signedIn, spaceId=inbox.spaceId, revision=signals.integrations,
+          AppsScreen(entry=e, signedIn=session.signedIn, revision=signals.integrations,
+            spaceId=(e.name == "appMcpServer" and searchParam(e, "space") != "" ? searchParam(e, "space") : inbox.spaceId),
             initialServer=(e.name == "appMcpServer" ? e.params.id : ""), sized=(not nativeBar), changed=appsDidChange, back=goBack)
       if showIncomingCall
         IncomingCallOffer(call=incoming, busy=respondingToCall, canAnswer=(not dictation.busy and not pending(callEnded)),
