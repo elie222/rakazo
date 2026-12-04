@@ -570,7 +570,6 @@ component App
   action checkWake
     if time.epochAtZero + performanceNow() >= inbox.nextWake
       refresh inbox
-  // A window swaps the settings section shown; a phone pushes it over the list of sections.
   derive inSettings = ["settings", "settingsPane", "spaceSettings", "spaceApprovals", "spaceVoice", "spaceModels", "spaceVault", "spaceMemory", "modelConnection", "modelConnect", "modelOptions"].includes(top(nav).name)
   action follow(url: string)
     if inviteLink(url) and not session.signedIn
