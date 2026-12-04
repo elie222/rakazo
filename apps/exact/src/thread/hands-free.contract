@@ -10,13 +10,18 @@ members App
   resource callInputLevel = audioLevel(track=handsFreeTrack, interval=100, history=1) as shape AudioLevel else empty()
   task sampleHandsFreeTurn when handsFreeTrack != "" and dictation.recording and not dictation.waiting key=handsFreeTrack
     every(100, watchCallInput)
-  task pauseBackgroundCallMic when callHandsFree and not page.hasFocus and dictation.recording key=callId
-    after(1, cancelCallRecording)
-  task pauseFailedCallMic when callHandsFree and (callError != "" or (dictation.chat == callChat and dictation.error != "")) key=callId
-    after(1, cancelCallRecording)
+  task pauseBackgroundCallMic when callHandsFree and not page.hasFocus key=callId
+    after(1, pauseHandsFreeCall)
+  task pauseFailedCallMic when callHandsFree and (callError != "" or (dictation.chat == callChat and dictation.error != "") or (readingError != "" and readingVersion == callSpeechVersion)) key=callId
+    after(1, pauseHandsFreeCall)
+  action pauseHandsFreeCall
+    callHandsFree = false
+    callListenReady = false
+    if callRecording != "" and callClipPath == "" and not pending(dictationTranscript)
+      discardCallTurn()
   action toggleHandsFreeCall
     if callHandsFree
-      cancelCallRecording()
+      pauseHandsFreeCall()
     else if liveCall and callId != "" and not callClosing and not dictation.busy and page.hasFocus
       callHandsFree = true
       callListenReady = true
@@ -37,7 +42,8 @@ members App
         if callLastSpeech > 0
           dictate("stop")
         else
-          cancelCallRecording()
+          discardCallTurn()
+          callListenReady = true
       else if current(callInputLevel) and callInputLevel.audioLevel > 0.035
         let samples = callLoudSamples + 1
         callLoudSamples = samples
