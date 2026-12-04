@@ -26,6 +26,7 @@ import { subscribeConfirmedSpaceSwitch } from "../api/api-server";
 import { fetchServer } from "../api/server-headers";
 import { subscribeSessionGeneration } from "../api/session";
 import { errorText, voiceAccountErrorText } from "../api/user-error";
+import { loadSpeechRate, speechRate, subscribeSpeechRate } from "../calls/speech-rate-preference";
 import { promptAiConsent } from "../settings/ai-consent";
 import { voiceForBot } from "./bot-voices";
 import { loadDeviceVoiceEnabled, subscribeDeviceVoiceChoice } from "./device-voice";
@@ -486,10 +487,13 @@ function openQueuedSpeech(opts: SpeechOptions): QueuedSpeech {
   const session = new HostedSession(startHostedSpeechSession());
   let engine: Promise<{ Speech: typeof ExpoSpeech; voice?: string }> | undefined;
   const deviceEngine = () => {
-    engine ??= loadExpoSpeech().then(async (Speech) => ({
-      Speech,
-      voice: opts.botId ? await voiceForBot(opts.botId).catch(() => undefined) : undefined,
-    }));
+    engine ??= loadExpoSpeech().then(async (Speech) => {
+      await loadSpeechRate();
+      return {
+        Speech,
+        voice: opts.botId ? await voiceForBot(opts.botId).catch(() => undefined) : undefined,
+      };
+    });
     return engine;
   };
   // The device voice plays an utterance itself; a hosted voice plays the audio rendered for it.
@@ -564,6 +568,7 @@ async function speakOnDevice(
   const Speech = await loadExpoSpeech();
   // Each bot keeps its own offline voice; without one the engine's default speaks.
   const voice = botId ? await voiceForBot(botId).catch(() => undefined) : undefined;
+  await loadSpeechRate();
   if (!isCurrentDeviceSpeechSession(session) || !isCurrentSpeech(mine)) return true;
   await Speech.stop();
   if (!isCurrentDeviceSpeechSession(session) || !isCurrentSpeech(mine)) return true;
@@ -629,6 +634,8 @@ function speakOneUtterance(Speech: typeof ExpoSpeech, text: string, voice?: stri
     // Only offline voices are assigned; without one, use the engine default.
     Speech.speak(text, {
       ...(voice ? { voice } : {}),
+      // Android keeps the last rate it was given, so every utterance names its own.
+      rate: speechRate(),
       onDone: () => resolve(),
       // Speech.stop() reports onStopped, not onDone.
       onStopped: () => resolve(),
@@ -773,6 +780,8 @@ export function speechClipType(bytes: Uint8Array): { mimeType: string; extension
 }
 
 export async function playSpeechClip(bytes: Uint8Array, session?: HostedSession): Promise<void> {
+  // Playback never waits on storage: a saved speed that loads late reaches the clip as it plays.
+  void loadSpeechRate();
   const AudioCtor = (globalThis as { Audio?: typeof Audio }).Audio;
   if (typeof AudioCtor === "function") {
     await playWithHtmlAudio(AudioCtor, bytes, session);
@@ -789,8 +798,17 @@ async function playWithHtmlAudio(
   if (session?.isStopped) return;
   const blob = new Blob([new Uint8Array(bytes)], { type: speechClipType(bytes).mimeType });
   const url = URL.createObjectURL(blob);
+  let unsubscribe = () => {};
   try {
     const audio = new AudioCtor(url);
+    const applyHtmlRate = () => {
+      const rate = speechRate();
+      audio.defaultPlaybackRate = rate;
+      audio.playbackRate = rate;
+    };
+    applyHtmlRate();
+    // A speed picked while the clip plays applies to it at once.
+    unsubscribe = subscribeSpeechRate(applyHtmlRate);
     await new Promise<void>((resolve, reject) => {
       let settled = false;
       const finish = (error?: Error) => {
@@ -828,6 +846,7 @@ async function playWithHtmlAudio(
       }
     });
   } finally {
+    unsubscribe();
     URL.revokeObjectURL(url);
   }
 }
@@ -851,6 +870,10 @@ async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): 
   file.create({ overwrite: true });
   file.writeSync(bytesToBase64(bytes), { encoding: "base64" });
   const player = createAudioPlayer({ uri: file.uri }, { keepAudioSessionActive: onCall });
+  const applySpeechRate = () => player.setPlaybackRate(speechRate(), "high");
+  applySpeechRate();
+  // A speed picked while the clip plays applies to it at once.
+  const unsubscribe = subscribeSpeechRate(applySpeechRate);
   try {
     await new Promise<void>((resolve, reject) => {
       let settled = false;
@@ -884,9 +907,11 @@ async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): 
         // the clip has started.
         if (status.playing && status.currentTime > 0 && status.duration > 0 && !session?.isPaused) {
           clearTimeout(timer);
+          // A slower speed takes longer than the clip's own length to play.
+          const rate = speechRate();
           timer = setTimeout(
             () => finish(new Error(t`Could not play that clip.`)),
-            Math.min(120_000, Math.ceil(status.duration * 1000) + 8_000),
+            Math.min(120_000 / rate, Math.ceil((status.duration * 1000) / rate) + 8_000),
           );
         }
       });
@@ -920,6 +945,7 @@ async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): 
       }
     });
   } finally {
+    unsubscribe();
     player.release();
     try {
       file.delete();

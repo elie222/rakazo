@@ -7,6 +7,7 @@ import * as Speech from "expo-speech";
 import { Platform } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { allowPromptedAiConsent, captureApiRequestContext, currentApiBase, rpc } from "../api/api";
+import { saveSpeechRate } from "../calls/speech-rate-preference";
 import { promptAiConsent } from "../settings/ai-consent";
 import { DEVICE_VOICE_KEY, saveDeviceVoiceEnabled } from "./device-voice";
 import {
@@ -934,6 +935,8 @@ describe("hosted voice playback controls", () => {
 
       release() {}
 
+      setPlaybackRate() {}
+
       addListener(_event: string, listener: (status: Record<string, unknown>) => void) {
         this.listeners.add(listener);
         return { remove: () => this.listeners.delete(listener) };
@@ -1001,6 +1004,7 @@ describe("call audio", () => {
       }),
       pause: vi.fn(),
       release: vi.fn(),
+      setPlaybackRate: vi.fn(),
       addListener: (_event: string, listener: (status: Record<string, unknown>) => void) => {
         listeners.push(listener);
         return { remove: () => undefined };
@@ -1058,6 +1062,7 @@ describe("call audio", () => {
       play: vi.fn(() => onPlay(report)),
       pause: vi.fn(),
       release: vi.fn(),
+      setPlaybackRate: vi.fn(),
       addListener: (_event: string, listener: (status: Record<string, unknown>) => void) => {
         listeners.add(listener);
         return { remove: () => listeners.delete(listener) };
@@ -1117,6 +1122,33 @@ describe("call audio", () => {
       await played;
       expect(player.release).toHaveBeenCalledOnce();
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("plays a clip at the chosen speed, changes it mid-clip, and waits longer for a slow one", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.stubGlobal("Audio", undefined);
+    await saveSpeechRate(0.5);
+    try {
+      const { player, report } = reportingPlayer((report) =>
+        report({ playing: true, currentTime: 0, duration: 6 }),
+      );
+      const played = playSpeechClip(new Uint8Array([1, 2, 3]));
+      await vi.advanceTimersByTimeAsync(500);
+      expect(player.setPlaybackRate).toHaveBeenLastCalledWith(0.5, "high");
+      report({ playing: true, currentTime: 0.5, duration: 6 });
+      // Six seconds of audio at half speed takes twelve to play.
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(player.release).not.toHaveBeenCalled();
+
+      await saveSpeechRate(2);
+      expect(player.setPlaybackRate).toHaveBeenLastCalledWith(2, "high");
+      report({ playing: false, currentTime: 6, duration: 6, didJustFinish: true });
+      await played;
+      expect(player.release).toHaveBeenCalledOnce();
+    } finally {
+      await saveSpeechRate(1);
       vi.useRealTimers();
     }
   });
@@ -1294,6 +1326,25 @@ describe("on-device speech", () => {
       expect(rpc).not.toHaveBeenCalled();
       expect(fetch).not.toHaveBeenCalled();
       vi.mocked(Speech.speak).mockReset();
+    }
+  });
+
+  it("gives every utterance the chosen speed, the normal one included", async () => {
+    vi.mocked(SecureStore.getItemAsync).mockResolvedValue("1");
+    const rates: Array<number | undefined> = [];
+    vi.mocked(Speech.speak).mockImplementation((_text, options) => {
+      rates.push(options?.rate);
+      options?.onDone?.();
+    });
+    try {
+      await saveSpeechRate(1.5);
+      await expect(speakWithDeviceVoice("Hello")).resolves.toBe(true);
+      // Android keeps the last rate it was given, so the normal speed is sent too.
+      await saveSpeechRate(1);
+      await expect(speakWithDeviceVoice("Hello")).resolves.toBe(true);
+      expect(rates).toEqual([1.5, 1]);
+    } finally {
+      await saveSpeechRate(1);
     }
   });
 

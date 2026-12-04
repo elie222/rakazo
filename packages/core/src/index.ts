@@ -51,6 +51,7 @@ export * from "./calls/echo.js";
 export * from "./calls/farewell.js";
 export * from "./calls/speech-feed.js";
 export * from "./calls/speech-locale.js";
+export * from "./calls/speech-rate.js";
 export * from "./calls/speech-text.js";
 export * from "./calls/voice-chat-groups.js";
 export * from "./calls/voice-response.js";
