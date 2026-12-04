@@ -3,7 +3,7 @@
 use Reply, Time from "../shapes.contract"
 use SpaceBot from "../inbox/shapes.contract"
 use TicketShown, ticketStatuses, ticketPriorities from "./shapes.contract"
-use SettingsPage, SettingsSection, SettingsRow, SettingsButton, SettingsError from "../ui/settings.contract"
+use ActionRow, SettingsPage, SettingsSection, SettingsRow, SettingsButton, SettingsError from "../ui/settings.contract"
 use TextField from "../ui/fields.contract"
 
 component TicketScreen
@@ -78,6 +78,9 @@ component TicketScreen
   action afterSet
     refresh shown
     changed()
+  action toggleArchive
+    if shown.canArchive and not busy
+      send set = archiveTicket(ticketId, not shown.archived)
   action editComment(v: string)
     comment = v
   action sendComment
@@ -150,6 +153,9 @@ component TicketScreen
               select value=priority change=pickPriority disabled=busy aria-label="Priority" testId="ticket-priority"
                 for p in ticketPriorities() key=p.key
                   option p.label value=p.key
+            if shown.canArchive
+              ActionRow(label=(shown.archived ? "Restore ticket" : "Archive ticket"), destructive=false, busy=busy,
+                first=false, press=toggleArchive, testId="ticket-archive")
           if setError != "" and not pending(set)
             SettingsError(message=setError, testId="ticket-set-error")
           if not creating
