@@ -1,5 +1,5 @@
 import type { RpcInput } from "@rakazo/contracts";
-import { artifactPreviewKind, attachmentMaxBytes, attachmentSizeLabel } from "@rakazo/contracts";
+import { artifactPreviewKind, attachmentSizeLabel } from "@rakazo/contracts";
 import { inferAttachmentMimeType } from "@rakazo/core/attachment-mime";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
@@ -20,7 +20,7 @@ const UPLOAD_BODY = /^upload-[a-f0-9-]{36}\.json$/;
  */
 export const INLINE_UPLOAD_MAX_BYTES = 2_900_000;
 // The SDK bounds the base64 JSON reply from readFile to 16 MiB including its 13-byte envelope.
-export const ATTACHMENT_READ_MAX_BYTES = Math.floor((16 * 1024 * 1024 - 13) / 4) * 3;
+const ATTACHMENT_READ_MAX_BYTES = Math.floor((16 * 1024 * 1024 - 13) / 4) * 3;
 // Every chunk except the last must end on a three-byte boundary.
 const FILE_BODY_CHUNK_BYTES = 3 * 128 * 1024;
 const TRANSFER_TIMEOUT_MS = 60_000;
@@ -60,7 +60,7 @@ export function toBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-export function attachmentUploadLimit(store: Store, fallback = attachmentMaxBytes()): number {
+export function attachmentUploadLimit(store: Store): number {
   try {
     const size: unknown = JSON.parse(store.get(KEPT.profile) ?? "{}")?.maxUploadSizeBytes;
     if (typeof size === "number" && Number.isSafeInteger(size) && size > 0)
@@ -68,7 +68,8 @@ export function attachmentUploadLimit(store: Store, fallback = attachmentMaxByte
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error;
   }
-  return fallback;
+  // Until the profile loads, the server can still enforce its limit on receipt.
+  return ATTACHMENT_READ_MAX_BYTES;
 }
 
 function checkUploadSize(name: string, size: number, maxBytes: number): void {
@@ -320,11 +321,15 @@ export function chatSendScope(store: Store) {
   const base = serverBase(store);
   const token = store.get(KEPT.token) ?? null;
   const space = store.get(KEPT.space) ?? null;
+  const signedIn = () => token === (store.get(KEPT.token) ?? null) && base === serverBase(store);
   return {
     base,
     token,
     space,
-    signedIn: () => token === (store.get(KEPT.token) ?? null) && base === serverBase(store),
+    signedIn,
+    requireSignedIn: () => {
+      if (!signedIn()) throw new Refusal("The session changed. Try again.");
+    },
   };
 }
 
@@ -377,7 +382,7 @@ async function uploadFromStorage(
     } finally {
       writes.delete(write);
     }
-    if (!scope.signedIn()) throw new Refusal("The session changed. Try again.");
+    scope.requireSignedIn();
     return (
       await rpcFromFile(store, "artifacts/create", path, {
         ...scope,
@@ -404,7 +409,7 @@ export async function upload(
   checkUploadSize(file.name, size, maxBytes);
   const bytes = new Uint8Array(await storage.fs.readFile(file.path));
   checkUploadSize(file.name, bytes.length, maxBytes);
-  if (!scope.signedIn()) throw new Refusal("The session changed. Try again.");
+  scope.requireSignedIn();
   const input: UploadMetadata = {
     ...threadTarget(kind, id),
     name: file.name,

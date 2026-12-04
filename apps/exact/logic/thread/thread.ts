@@ -351,13 +351,13 @@ export const threadSources: Pick<
       const mentions = await messageMentions(store, kind, id, text, picked);
       const artifactIds: string[] = [];
       for (const [at, path] of paths.entries()) {
-        if (!scope.signedIn()) throw new Refusal("The session changed. Try again.");
+        scope.requireSignedIn();
         const file = { path, name: names[at] ?? "File", type: types[at] ?? "" };
         artifactIds.push(
           await upload(store, storage, kind, id, file, `${clientNonce}-${at}`, scope),
         );
       }
-      if (!scope.signedIn()) throw new Refusal("The session changed. Try again.");
+      scope.requireSignedIn();
       const page = pageId ? { id: pageId, title: pageTitle } : null;
       const composed = pageReply(text, thread.snapshot?.messages ?? [], page, replyTo);
       const receipt = await rpc(
