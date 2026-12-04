@@ -92,8 +92,7 @@ export function scopeProblems(title, files) {
 
 export function pullRequestProblems({ title, body, files }) {
   // The catalog sync writes its own description.
-  const translationOnly =
-    files.length > 0 && files.every((file) => CATALOG.test(file.path));
+  const translationOnly = files.length > 0 && files.every((file) => CATALOG.test(file.path));
   return [
     ...titleProblems(title),
     ...(translationOnly ? [] : bodyProblems(body)),
