@@ -5,7 +5,7 @@ import { ApiError, Refusal, reply, rpc, serverRequest } from "../api/client.ts";
 import { toBase64, UPLOAD_MAX_BYTES } from "./attachments.ts";
 import { callRecordingFolder, callRecordingOwner } from "./call-records.ts";
 import { DICTATION_CACHE, prepareDictationCache } from "./dictation-cache.ts";
-import { callRecordingContext } from "./voice-call.ts";
+import { callRecordingContext, checkedCall } from "./voice-call.ts";
 
 const TRANSCRIPTION_PATH = "/api/voice/transcribe";
 
@@ -37,7 +37,7 @@ export const dictationSources: Pick<Sources, "prepareDictation" | "finishDictati
       if (callId) {
         const folder = callRecordingFolder(callId);
         if (!folder) throw new Refusal("Could not prepare dictation.");
-        await callRecordingContext(callId, store, storage);
+        await checkedCall(callId, store, storage);
         await storage.fs.mkdir(folder);
         path = `${folder}/audio`;
       } else {
