@@ -103,9 +103,10 @@ members App
       case some(stream)
         let track = match first(stream.tracks) { case some(item) => item.id, case none => "" }
         if dictationCanceled or not currentDictation
-          releaseDictationMic(track)
           if dictationOnDevice
-            completeDeviceDictation("")
+            completeDeviceDictation("", track)
+          else
+            releaseDictationMic(track)
         else if track == ""
           couldNotOpenDictation()
         else if dictationOnDevice
@@ -149,7 +150,7 @@ members App
   action couldNotOpenDictation
     let message = "Could not open the microphone. Check its permission and try again."
     if dictationOnDevice
-      completeDeviceDictation(message)
+      completeDeviceDictation(message, dictationTrack)
     else if currentDictation and not dictationCanceled
       dictationError = message
   action couldNotRecordDictation

@@ -1,7 +1,10 @@
 use speechRecognitionStatus, startSpeechRecognition, stopSpeechRecognition, abortSpeechRecognition, SpeechRecognitionStatus, SpeechRecognitionInfo from "@exact/speech-recognition"
 
 fn deviceDictationFailure(result: SpeechRecognitionInfo): string =
-  result.leavesDevice ? "On-device dictation is unavailable." : match result.error { case some(reason) => reason == "no-speech" ? "" : "Could not finish on-device dictation.", case none => "" }
+  result.leavesDevice ? "On-device dictation is unavailable." : match result.error {
+    case some(reason) => reason == "no-speech" ? "" : reason == "language-not-supported" ? "The on-device dictation language is unavailable." : "Could not finish on-device dictation.",
+    case none => ""
+  }
 
 members App
   state deviceDictationEnabled = false persist
@@ -34,7 +37,7 @@ members App
       case none
         deviceDictationStartFailed()
   action deviceDictationStartFailed
-    completeDeviceDictation("Could not start on-device dictation.")
+    completeDeviceDictation("Could not start on-device dictation.", dictationTrack)
   action finishDeviceDictation(recognition: string, discard: bool)
     if recognition != "" and not pending(deviceFinished)
       if discard
@@ -43,11 +46,10 @@ members App
         send deviceFinished = stopSpeechRecognition(recognition=recognition)
   action deviceDictationEnded
     let error = match deviceFinished { case some(result) => deviceDictationFailure(result), case none => "Could not finish on-device dictation." }
-    completeDeviceDictation(error)
-  action completeDeviceDictation(error: string)
+    completeDeviceDictation(error, dictationTrack)
+  action completeDeviceDictation(error: string, track: string)
     recognitionId = ""
-    if dictationTrack != ""
-      releaseDictationMic(dictationTrack)
+    releaseDictationMic(track)
     if dictationPath != "" and not pending(dictationTranscript)
       send dictationTranscript = readDeviceDictation(dictationPath, not currentDictation or dictationCanceled, error)
       dictationPath = ""
