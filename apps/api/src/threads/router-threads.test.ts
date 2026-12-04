@@ -541,7 +541,7 @@ describe("threads.answerCall and threads.declineCall", () => {
         findUnique: vi.fn().mockResolvedValue({
           id: "message-1",
           botId: "bot-1",
-          thread: { spaceId: "space-1" },
+          thread: { spaceId: "space-1", userId: "user-1" },
           blocks: [
             {
               kind: "call_request",

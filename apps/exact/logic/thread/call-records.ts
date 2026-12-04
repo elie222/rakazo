@@ -5,7 +5,7 @@ import { Refusal } from "../api/client.ts";
 import { DICTATION_CACHE } from "./dictation-cache.ts";
 
 const CALLS = "app:/data/voice-calls";
-export const CALL_CLIPS = `${DICTATION_CACHE}/calls`;
+const CALL_CLIPS = `${DICTATION_CACHE}/calls`;
 const CALL_ID = /^[a-f0-9-]{36}$/;
 const MISSED_PRESENCE_MS = 120_000;
 
@@ -23,12 +23,13 @@ export type CallRecord = z.infer<typeof callRecordSchema>;
 const callFile = (id: string) => `${CALLS}/${id}.json`;
 const presenceFile = (id: string) => `${CALLS}/${id}.seen`;
 
-export function callRecordingPath(id: string): string | undefined {
+export function callRecordingFolder(id: string): string | undefined {
   if (CALL_ID.test(id)) return `${CALL_CLIPS}/${id}`;
 }
 
-export function isCallRecordingPath(path: string): boolean {
-  return path.startsWith(`${CALL_CLIPS}/`) && CALL_ID.test(path.slice(CALL_CLIPS.length + 1));
+export function callRecordingOwner(path: string): string | undefined {
+  if (!path.startsWith(`${CALL_CLIPS}/`)) return undefined;
+  return /^([a-f0-9-]{36})\/audio(?:\.[a-z0-9]+)?$/.exec(path.slice(CALL_CLIPS.length + 1))?.[1];
 }
 
 function missingFile(error: unknown): boolean {
@@ -84,7 +85,7 @@ export async function abandonedCall(storage: Storage, call: CallRecord): Promise
   const stored = await readCallFile(storage, presenceFile(call.id));
   const lastSeen = stored === undefined ? call.startedAt : Number(stored);
   const now = Date.now();
-  return !Number.isFinite(lastSeen) || lastSeen > now || now - lastSeen >= MISSED_PRESENCE_MS;
+  return !Number.isFinite(lastSeen) || Math.abs(now - lastSeen) >= MISSED_PRESENCE_MS;
 }
 
 export async function writeCallRecord(storage: Storage, record: CallRecord): Promise<void> {
@@ -97,9 +98,16 @@ export async function writeCallRecord(storage: Storage, record: CallRecord): Pro
 }
 
 export async function removeCallRecord(storage: Storage, id: string): Promise<void> {
-  const clip = callRecordingPath(id);
-  if (!clip) return;
-  await removeCallFile(storage, clip);
+  const folder = callRecordingFolder(id);
+  if (!folder) return;
+  let files: string[] = [];
+  try {
+    files = await storage.fs.readdir(folder);
+  } catch (error) {
+    if (!missingFile(error)) throw error;
+  }
+  await Promise.all(files.map((file) => removeCallFile(storage, `${folder}/${file}`)));
+  await removeCallFile(storage, folder);
   await removeCallFile(storage, callFile(id));
   await bestEffort("clear Exact voice call presence", removeCallFile(storage, presenceFile(id)));
 }

@@ -12,6 +12,7 @@ shape DictationText
   text: string
   settings: string
   error: string
+  retryable: bool
 
 shape DictationView
   chat: string
@@ -190,14 +191,21 @@ members App
       match dictationTranscript
         case some(result)
           if callRecording != ""
-            useVoiceTurn(callRecording, result.text)
+            if result.retryable and callClipPath != ""
+              callClipFailed = true
+            else
+              clearHeldVoiceTurn()
+              useVoiceTurn(callRecording, result.text)
           else
             dictationText = result.text
           dictationSettings = result.settings
           dictationError = result.error == "" and result.text == "" ? "No speech detected." : result.error
           dictationRevision = dictationRevision + 1
         case none
-          callRecording = ""
+          if callClipPath != ""
+            callClipFailed = true
+          else
+            callRecording = ""
           dictationError = "Could not transcribe the recording."
 
 component DictationButton

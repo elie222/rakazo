@@ -145,10 +145,10 @@ component ThreadPane
     after(1, readCallReply)
   action readCallReply
     speakVoiceReply(callProgress.replyId, callProgress.speech, false)
-  task callTurnReady when ownCall and current(callProgress) and callProgress.canSpeak and (voiceCall.clipWaiting or (voiceCall.listenReady and not voiceCall.playing and not dictation.busy)) key=voiceCall.id
+  task callTurnReady when ownCall and current(callProgress) and callProgress.canSpeak and ((voiceCall.clipWaiting and not voiceCall.clipRetry) or (voiceCall.listenReady and not voiceCall.playing and not dictation.busy)) key=voiceCall.id
     after(1, proceedCallTurn)
   action proceedCallTurn
-    if voiceCall.clipWaiting
+    if voiceCall.clipWaiting and not voiceCall.clipRetry
       sendHeldVoiceTurn()
     else
       resumeHandsFreeCall()
