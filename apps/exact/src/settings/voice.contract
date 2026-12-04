@@ -67,6 +67,7 @@ component VoicePane
   state ttsModel = ""
   state sttModel = ""
   state customVoice = ""
+  state enteringVoiceId = false
   state speechModelDraft = ""
   state editingSpeechModel = false
   state disconnectId = ""
@@ -79,6 +80,7 @@ component VoicePane
   mutation saved as shape Reply refreshes settings, choices then afterSave
   derive error = match saved { case some(r) => r.error, case none => "" }
   derive busy = pending(saved)
+  derive canChooseListedVoice = current(choices) and choices.items.length > 0
   derive changesDefault = provider.id != settings.defaultProvider
   derive sampling = samplePlayback and readAloud.message != ""
   derive deviceVoiceAvailable = deviceVoiceSettings.voices.length > 0
@@ -102,6 +104,7 @@ component VoicePane
       editing = false
       apiKey = ""
       customVoice = ""
+      enteringVoiceId = false
       editingSpeechModel = false
       speechModelDraft = ""
       changing = false
@@ -131,6 +134,8 @@ component VoicePane
     sttModel = value
   action editVoice(value: string)
     customVoice = value
+  action enterVoiceId
+    enteringVoiceId = true
   action editProviderSpeechModel(value: string)
     speechModelDraft = value
     editingSpeechModel = true
@@ -189,6 +194,7 @@ component VoicePane
     if error == ""
       cancelConnection()
       customVoice = ""
+      enteringVoiceId = false
       editingSpeechModel = false
       speechModelDraft = ""
   view
@@ -253,12 +259,16 @@ component VoicePane
               if provider.id != settings.defaultProvider and provider.voiceId != ""
                 SettingsButton(label="Make default", kind="secondary", enabled=(not busy),
                   press=activateSavedVoice, testId="voice-use-saved")
-            if provider.freeformVoice and (not provider.listsSpeechModels or failed(choices) or (current(choices) and choices.items.length == 0))
-              SettingsRow(label="Voice ID", first=false)
-                FormInput(value=customVoice, label="Voice ID", placeholder="", kind="text", disabled=busy,
-                  edit=editVoice, submit=saveCustomVoice, testId="voice-custom")
-                SettingsButton(label=(changesDefault ? (spaceId == "" ? "Use as account default" : "Use as Space default") : "Use voice"), kind="secondary", enabled=(not busy and customVoice.trim() != ""),
-                  press=saveCustomVoice, testId="voice-custom-save")
+            if provider.freeformVoice
+              if enteringVoiceId or not provider.listsSpeechModels or failed(choices) or (current(choices) and not canChooseListedVoice)
+                SettingsRow(label="Voice ID", first=false)
+                  FormInput(value=customVoice, label="Voice ID", placeholder="", kind="text", disabled=busy,
+                    edit=editVoice, submit=saveCustomVoice, testId="voice-custom")
+                  SettingsButton(label=(changesDefault ? (spaceId == "" ? "Use as account default" : "Use as Space default") : "Use voice"), kind="secondary", enabled=(not busy and customVoice.trim() != ""),
+                    press=saveCustomVoice, testId="voice-custom-save")
+              else if canChooseListedVoice
+                ActionRow(label="Enter voice ID", destructive=false, busy=busy, first=false,
+                  press=enterVoiceId, testId="voice-enter-id")
         if error != "" and changing and not busy
           SettingsError(message=error, testId="voice-save-error")
         if provider.id != ""
