@@ -64,7 +64,7 @@ function createdLabel(at: unknown): string {
 export const accountSources: Pick<
   Sources,
   | "accountSecurity"
-  | "accountExportPage"
+  | "accountDataPage"
   | "changePassword"
   | "passkeys"
   | "renamePasskey"
@@ -88,10 +88,13 @@ export const accountSources: Pick<
     }
   },
 
-  accountExportPage: async (_args, store) => {
+  accountDataPage: async ([importing], store) => {
     let url = "";
     const { error } = await reply(async () => {
-      url = (await rpc(store, "export/accountPage", undefined, { space: null })).url;
+      const pages = await rpc(store, "export/accountPage", undefined, { space: null });
+      const target = importing ? pages.importUrl : pages.url;
+      if (!target) throw new Refusal("Account import is unavailable on this server.");
+      url = target;
     });
     return { url, error };
   },

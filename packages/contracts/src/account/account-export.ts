@@ -25,6 +25,7 @@ import { ReplyQuotesSchema, ThreadMessageSchema } from "../threads/thread-messag
 const PageVersionNumber = z.number().int().positive().max(2_147_483_647);
 
 export const ACCOUNT_EXPORT_PAGE_PATH = "/account-data/export";
+export const ACCOUNT_IMPORT_PAGE_PATH = "/account-data/import";
 
 export const ACCOUNT_EXPORT_FORMAT = "rakazo-account-export";
 export const ACCOUNT_EXPORT_VERSION = 1;
