@@ -226,6 +226,7 @@ export const threadSources: Pick<
   | "retryRun"
   | "missingPictures"
   | "keptPictures"
+  | "importSetupRead"
   | "keptFile"
   | "cardSignIn"
   | "cardSignedIn"
@@ -297,6 +298,18 @@ export const threadSources: Pick<
     const thread = openThread(kind, id);
     await fresh(store, kind, id, thread);
     return missingPictures(thread);
+  },
+
+  // Asked again when what a checklist item waits on may have changed (a model, an app, a routine).
+  importSetupRead: async ([kind, id], store) => {
+    const thread = openThread(kind, id);
+    if (!thread.snapshot) return { count: thread.setupReads };
+    const { cleared } = thread;
+    const setup = await readImportSetup(store, thread, thread.snapshot.messages);
+    if (thread.cleared !== cleared) return { count: thread.setupReads };
+    applyImportSetup(thread, setup);
+    thread.setupReads += 1;
+    return { count: thread.setupReads };
   },
 
   keptPictures: ([kind, id, artifactIds], store, storage) =>

@@ -26,6 +26,8 @@ export type OpenThread = {
   settled: Map<string, string>;
   /** What an imported agent's checklist has done, by its row; read with the snapshot. */
   importSetup: Map<string, AgentImportSetupState>;
+  /** Counts checklist re-reads, so the transcript reads again when one lands. */
+  setupReads: number;
 };
 
 const threads = new Map<string, OpenThread>();
@@ -53,6 +55,7 @@ export function openThread(kind: string, id: string): OpenThread {
       terminalRuns: new Set(),
       settled: new Map(),
       importSetup: new Map(),
+      setupReads: 0,
     };
     threads.set(key, thread);
   }
