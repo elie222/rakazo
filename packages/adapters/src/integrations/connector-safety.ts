@@ -3,12 +3,13 @@ import { sanitizeSensitiveText } from "../runtime/pi/pi-runtime-errors.js";
 
 const STRING_FIELD = /("([\w.-]+)"\s*:\s*)"(?:[^"\\]|\\.)*"/g;
 const CREDENTIAL_NAME = /api[._-]?key|token|password|passwd|secret|authorization|credential/i;
+const PAGINATION_TOKEN = /^(?:next[._-]?)?page[._-]?token$/i;
 
 export function redactKeptToolText(text: string, secrets: readonly string[]): string {
   return sanitizeSensitiveText(redactSecrets(text, secrets)).replace(
     STRING_FIELD,
     (field, prefix: string, name: string) =>
-      CREDENTIAL_NAME.test(name) ? `${prefix}"[redacted]"` : field,
+      CREDENTIAL_NAME.test(name) && !PAGINATION_TOKEN.test(name) ? `${prefix}"[redacted]"` : field,
   );
 }
 

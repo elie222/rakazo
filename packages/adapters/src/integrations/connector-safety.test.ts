@@ -26,6 +26,21 @@ it("scans repeated JWT prefixes in linear time and redacts complete tokens", () 
   expect(redacted).toBe(`${comment} hint.[redacted] remainder`);
 });
 
+it("keeps paging tokens while redacting known secrets in those fields", () => {
+  const result = {
+    nextPageToken: "fixture-next",
+    next_page_token: "fixture-snake-case",
+    pageToken: "fixture-current",
+    page_token: "fixture-secret",
+    accessToken: "fixture-credential",
+  };
+  expect(JSON.parse(redactKeptToolText(JSON.stringify(result), ["fixture-secret"]))).toEqual({
+    ...result,
+    page_token: "[redacted]",
+    accessToken: "[redacted]",
+  });
+});
+
 describe("redactConnectorPayload", () => {
   it("redacts secrets that JSON escapes in property names and values", () => {
     const secret = 'api"key';
