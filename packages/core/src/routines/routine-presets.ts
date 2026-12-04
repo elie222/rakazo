@@ -1,10 +1,12 @@
 export {
   botInboundUrl,
+  McpRoutineEventSchema,
   ROUTINE_NAME_MAX_LENGTH,
   ROUTINE_WATCH_DEFAULT_MINUTES,
   ROUTINE_WATCH_MIN_MINUTES,
 } from "@rakazo/contracts";
 export { wallClock, zonedDateTime } from "../primitives/time.js";
+export { mcpEventLabel, readMcpEventArguments } from "./mcp-event-draft.js";
 export {
   draftFromRoutine,
   formatRoutineEnd,

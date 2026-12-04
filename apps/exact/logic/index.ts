@@ -41,6 +41,7 @@ import { pageViewSources } from "./pages/page-view.ts";
 import { pagesSources } from "./pages/pages.ts";
 import { panelSources } from "./panel/panel.ts";
 import { routineInboundSources } from "./routines/routine-inbound.ts";
+import { routineMcpSources } from "./routines/routine-mcp-events.ts";
 import { routineRunSources } from "./routines/routine-runs.ts";
 import { routineSources } from "./routines/routines.ts";
 import { accountSources } from "./settings/account.ts";
@@ -129,6 +130,7 @@ const sources: Sources = {
   ...panelSources,
   ...computersSources,
   ...routineSources,
+  ...routineMcpSources,
   ...routineInboundSources,
   ...routineRunSources,
   ...appsSources,

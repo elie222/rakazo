@@ -414,3 +414,74 @@ test "Resuming an unscheduled one-time routine requires a run time"
   tap "routine-save"
   clock data
   expect text "routine-error" == "Choose a run time."
+
+test "a routine can watch an MCP event with a typed filter"
+  size 402x874
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "timezone": "UTC"}}
+  answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json": []}
+  answer fetch "https://rakazo.test/rpc/routines/mcpEventServers" with 200 {"json": [{"id": "build-server", "name": "Build events"}]}
+  answer fetch "https://rakazo.test/rpc/routines/mcpEventTypes" with 200 {"json": [{"name": "build.completed", "title": "Build completed", "acceptsArguments": true, "argumentNames": ["project", "passed"], "requiredArguments": ["project"], "argumentFields": [{"name": "project", "type": "string"}, {"name": "passed", "type": "boolean"}]}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1/routines/new"
+  clock data
+  clock settle
+  tap "routine-add-trigger"
+  tap "routine-add-watch"
+  scroll "routine-watch-kind"
+  type "routine-watch-kind" "mcp"
+  clock data
+  scroll "routine-mcp-server"
+  type "routine-mcp-server" "build-server"
+  clock data
+  scroll "routine-mcp-event"
+  type "routine-mcp-event" "build.completed"
+  clock data
+  scroll "routine-mcp-filter-project"
+  type "routine-mcp-filter-project" "example"
+  scroll "routine-mcp-filter-passed"
+  type "routine-mcp-filter-passed" "false"
+  expect tree missing "routine-mcp-json"
+  scroll "routine-mcp-advanced"
+  tap "routine-mcp-advanced"
+  clock data
+  expect tree has "routine-mcp-json"
+  type "routine-mcp-json" "[]"
+  scroll "routine-save"
+  tap "routine-save"
+  clock data
+  expect text "routine-error" == "Event filters must be a JSON object."
+  scroll "routine-mcp-json"
+  type "routine-mcp-json" "{\"project\":\"example\",\"passed\":false}"
+  clock data
+  scroll "routine-mcp-hide-json"
+  tap "routine-mcp-hide-json"
+  expect text "routine-mcp-filter-project" == "example"
+  scroll "routine-save"
+  answer fetch "https://rakazo.test/rpc/routines/create" with 200 {"json": {"id": "routine-build"}}
+  tap "routine-save"
+  clock data
+  expect tree missing "routine-screen"
+
+test "a saved routine shows its MCP event and restores the filter when editing"
+  size 402x874
+  answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json": [{"id": "routine-build", "botId": "b1", "name": "Build digest", "prompt": "Summarize the build.", "crons": [], "timezone": "UTC", "active": true, "notify": true, "inChat": false, "webhookEnabled": false, "githubEnabled": false, "messageProvider": null, "emailSenders": null, "modelProvider": null, "modelId": null, "thinkingLevel": null, "watch": {"kind": "mcp", "everyMinutes": 20, "loud": false, "mcpEvent": {"serverId": "build-server", "name": "build.completed", "arguments": {"project": "example"}}}, "watchState": null, "lastRunAt": null, "nextRunAt": null, "endsAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/routines/mcpEventServers" with 200 {"json": [{"id": "build-server", "name": "Build events"}]}
+  answer fetch "https://rakazo.test/rpc/routines/mcpEventTypes" with 200 {"json": [{"name": "build.completed", "acceptsArguments": true, "argumentNames": ["project"], "requiredArguments": ["project"], "argumentFields": [{"name": "project", "type": "string"}]}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1/routine/routine-build"
+  clock data
+  clock settle
+  expect tree missing "routine-mcp-filter-project"
+  scroll "routine-mcp-edit"
+  tap "routine-mcp-edit"
+  clock data
+  expect text "routine-mcp-filter-project" == "example"
+  expect text "routine-watch-every" == "20"

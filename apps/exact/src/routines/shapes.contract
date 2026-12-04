@@ -71,7 +71,6 @@ shape RoutinePresetCron
   cron: string
 
 // The change trigger as the editor holds it, free text until saved. `on` says it is added.
-// An MCP event (`kind` "mcp") is kept as saved: `label` names it.
 shape RoutineWatchDraft
   on: bool
   kind: string
@@ -83,7 +82,49 @@ shape RoutineWatchDraft
   track: string
   every: string
   loud: bool
+  serverId: string
+  eventName: string
+  filterEdits: McpFilterEdit[]
+
+shape McpFilterEdit
+  name: string
+  kind: string
+  value: string
+
+shape RoutineMcpServer
+  id: string
+  name: string
+
+shape RoutineMcpField
+  name: string
   label: string
+  description: string
+  kind: string
+  required: bool
+  choices: string[]
+
+shape RoutineMcpEvent
+  name: string
+  label: string
+  acceptsArguments: bool
+  fields: RoutineMcpField[]
+  requiredInJson: string[]
+
+shape RoutineMcpEvents
+  serverId: string
+  events: RoutineMcpEvent[]
+
+shape RoutineMcpFilter
+  name: string
+  value: string
+
+shape RoutineMcpFilters
+  valid: bool
+  fields: RoutineMcpFilter[]
+
+shape RoutineMcpJson
+  args: string
+  error: string
 
 // Everything the editor changes. `message` is the chat app whose messages start it, "" for none;
 // `email` whose mail starts it ("owner" or "domain"), "" for none; `modelKey` "" runs it on the
