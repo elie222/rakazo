@@ -36,6 +36,7 @@
   "display": "standalone",
   "share_target": {
     "action": "/share",
+    "hosts": ["ios"],
     "method": "GET",
     "params": { "title": "title", "text": "text", "url": "url" },
     "apple": { "presentation": "confirmation" }
