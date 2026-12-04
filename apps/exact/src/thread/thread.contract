@@ -106,14 +106,15 @@ component ThreadPane
     speakVoiceReply: action
     cancelCallRecording: action
     endVoiceCall: action
+    consumeDictation: action
   state draft = ""
   derive ownDictation = dictation.chat == chatKey
   derive ownSpeech = readAloud.chat == chatKey
   derive ownCall = voiceCall.chat == chatKey
-  derive aimedSpeech = shownRows.filter(r => r.messageId == aimedId and r.spoken != "")
+  derive aimedSpeech = showingThread ? thread.rows.filter(r => r.messageId == aimedId and r.spoken != "") : []
   derive dictationBusy = ownDictation and dictation.busy
   task receiveWords when ownDictation and dictation.text != "" and draftRestored key=dictation.revision
-    change(addDictation)
+    after(1, addDictation)
   state draftRevision = 0
   resource composer = composerIdentity(kind, id) as shape ComposerIdentity else empty()
   // The bots the `@` word being typed could name.
@@ -260,7 +261,9 @@ component ThreadPane
       draft = v
       changeDraft()
   action addDictation
-    edit(draft.trim() == "" ? dictation.text : `${draft} ${dictation.text}`)
+    if ownDictation and dictation.text != "" and draftRestored
+      edit(draft.trim() == "" ? dictation.text : `${draft} ${dictation.text}`)
+      consumeDictation(dictation.revision)
   action changeDraft
     draftRevision = draftRevision + 1
     mentionIndex = 0
@@ -378,7 +381,8 @@ component ThreadPane
       send pinChanged = setMessagePin(kind, id, aimedId, not pinIds.includes(aimedId))
   action speakAimed(id: string, botId: string, speech: string)
     hidePopover("message-menu")
-    readMessage(id, botId, speech)
+    if showingThread and aimedSpeech.filter(row => row.messageId == id and row.voiceBotId == botId and row.spoken == speech).length > 0
+      readMessage(id, botId, speech)
   action replyTo(messageId: string)
     replyId = messageId
     replyChat = chatKey

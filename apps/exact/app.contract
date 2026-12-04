@@ -11,6 +11,7 @@ use RightPanel from "./src/panel/right-panel.contract"
 use ComputerScreen from "./src/panel/computer.contract"
 use LiveComputerControl, LiveComputerPulse, LiveComputerRelease, PendingHandback from "./src/panel/shapes.contract"
 use RoutinesScreen from "./src/routines/routine-list.contract"
+use MeetingCalendarScreen from "./src/meetings/calendar.contract"
 use MeetingsScreen from "./src/meetings/meetings.contract"
 use MeetingTranscriptScreen from "./src/meetings/transcript.contract"
 use RoutineScreen, RoutineForm from "./src/routines/routine.contract"
@@ -64,6 +65,7 @@ routes nav
     botRoutines "/bot/:id/routines"
     botMeetings "/bot/:id/meetings"
     meetingTranscript "/meetings/:id/transcript"
+    meetingCalendar "/bot/:id/meetings/calendar"
     newRoutine "/bot/:id/routines/new"
     routine "/bot/:id/routine/:routine"
     pages "/pages/:kind/:id"
@@ -107,6 +109,7 @@ fn settingsLink(section: string, space: string, billing: bool): string = section
 component App
   members "./src/onboarding/window-onboarding.contract"
   members "./src/meetings/meetings.contract"
+  members "./src/meetings/calendar.contract"
   members "./src/routines/routine.contract"
   members "./src/board/board.contract"
   members "./src/thread/dictation.contract"
@@ -129,6 +132,7 @@ component App
     readNext
     stopReading
     speechPlaybackError
+    consumeDictation
   state server = ""
   state name = ""
   state email = ""
@@ -910,8 +914,12 @@ component App
             controlError=(top(nav).id == e.id and currentHandback.error != "" ? currentHandback.error : (takeRoute == `${e.id}` and liveTakeError != "") ? liveTakeError : controlRoute == `${e.id}` ? liveControlError : ""),
             takeControl=takeLiveControl, handBack=handBackLiveControl)
         if e.name == "botMeetings" and session.signedIn
-          MeetingsScreen(entry=e, botId=e.params.id, revision=signals.meetings + transcriptsRemoved,
-            time=time, back=goBack, openTranscript=openMeetingTranscript)
+          MeetingsScreen(entry=e, botId=e.params.id, space=inbox.spaceId, revision=signals.meetings + transcriptsRemoved + calendarChanged,
+            calendarRevision=signals.meetingCalendar, time=time, back=goBack,
+            openTranscript=openMeetingTranscript, openCalendar=openMeetingCalendar(e.params.id))
+        if e.name == "meetingCalendar" and session.signedIn
+          MeetingCalendarScreen(entry=e, botId=e.params.id, space=inbox.spaceId, revision=signals.meetingCalendar,
+            time=time, back=goBack, changed=meetingCalendarChanged)
         if e.name == "meetingTranscript" and session.signedIn
           MeetingTranscriptScreen(entry=e, meetingId=e.params.id, revision=signals.meetings,
             back=goBack, removed=meetingTranscriptRemoved)

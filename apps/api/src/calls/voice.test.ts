@@ -400,6 +400,7 @@ describe("prepareVoice", () => {
   function depsWith(summarize?: ReturnType<typeof vi.fn>) {
     const prisma = {
       bot: { findFirst: vi.fn().mockResolvedValue({ voiceId: "voice-1" }) },
+      aiDataConsent: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
       userVoicePreference: {
         findFirst: vi.fn().mockResolvedValue({
@@ -496,6 +497,7 @@ describe("synthesizeVoice", () => {
       .mockResolvedValue({ bytes: new Uint8Array(), mimeType: "audio/mpeg" });
     vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ synthesize } as never);
     const prisma = {
+      aiDataConsent: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
       userVoicePreference: {
         findFirst: vi.fn().mockResolvedValue({
@@ -540,6 +542,7 @@ describe("synthesizeVoice", () => {
       .mockResolvedValue({ bytes: new Uint8Array(), mimeType: "audio/mpeg" });
     vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ synthesize } as never);
     const prisma = {
+      aiDataConsent: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
       userVoicePreference: {
         findFirst: vi.fn().mockResolvedValue({
@@ -589,6 +592,7 @@ describe("synthesizeVoice", () => {
       },
     });
     const prisma = {
+      aiDataConsent: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue({ setting: "voice" }) },
       userVoicePreference: { findFirst: vi.fn().mockResolvedValue(preference("account-voice")) },
       spaceVoicePreference: { findFirst: vi.fn().mockResolvedValue(preference("space-voice")) },
@@ -621,6 +625,7 @@ describe("synthesizeVoice", () => {
       );
     vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ synthesize } as never);
     const prisma = {
+      aiDataConsent: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
       userVoicePreference: {
         findFirst: vi.fn().mockResolvedValue({
@@ -1043,6 +1048,33 @@ describe("voice transcription", () => {
     } as unknown as VoiceDeps;
   }
 
+  it("checks synthesis consent before each clip using the speech endpoint", async () => {
+    const baseUrl = "https://speak.example.test/v1";
+    const sttBaseUrl = "https://transcribe.example.test/v1";
+    const provider = "openai-compatible";
+    const settings = { consent: true, load: () => serializeAsOwner({ baseUrl, sttBaseUrl }) };
+    const speech = deps(provider, settings);
+    const synthesize = vi
+      .fn()
+      .mockResolvedValue({ bytes: new Uint8Array(), mimeType: "audio/wav" });
+    vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ synthesize } as never);
+
+    await synthesizeVoice(speech, actor, { text: "First sentence." });
+    settings.consent = false;
+    await expect(
+      synthesizeVoice(speech, actor, { text: "Second sentence." }),
+    ).rejects.toMatchObject({
+      kind: "FORBIDDEN",
+      code: "AI_CONSENT_REQUIRED",
+    });
+
+    const recipient = adapters.aiRecipient({ provider, use: "voice", baseUrl });
+    expect(speech.prisma.aiDataConsent.findFirst).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ recipientKey: recipient?.key }) }),
+    );
+    expect(synthesize).toHaveBeenCalledTimes(1);
+  });
+
   it("refuses to send a recording after consent for the transcription server is withdrawn", async () => {
     const provider = "openai-compatible";
     const sttBaseUrl = "https://transcribe.example.test/v1";
@@ -1090,7 +1122,7 @@ describe("voice transcription", () => {
     vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ transcribe } as never);
 
     await expect(
-      transcribeInboundVoice(deps("openai"), owner, {
+      transcribeInboundVoice(deps("openai", { consent: true }), owner, {
         audio: new Uint8Array([1, 2]),
         mimeType: "audio/ogg",
       }),
@@ -1110,7 +1142,7 @@ describe("voice transcription", () => {
     vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ transcribe } as never);
     const controller = new AbortController();
 
-    await transcribeInboundVoice(deps("openai"), owner, {
+    await transcribeInboundVoice(deps("openai", { consent: true }), owner, {
       audio: new Uint8Array([1, 2]),
       mimeType: "audio/ogg",
       signal: controller.signal,
@@ -1119,6 +1151,19 @@ describe("voice transcription", () => {
       expect.anything(),
       expect.objectContaining({ signal: controller.signal }),
     );
+  });
+
+  it("keeps inbound audio as an attachment without transcription consent", async () => {
+    const transcribe = vi.fn();
+    vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ transcribe } as never);
+
+    await expect(
+      transcribeInboundVoice(deps("openai"), owner, {
+        audio: new Uint8Array([1]),
+        mimeType: "audio/ogg",
+      }),
+    ).resolves.toBeNull();
+    expect(transcribe).not.toHaveBeenCalled();
   });
 
   it("returns null when the owner has no default voice credential", async () => {

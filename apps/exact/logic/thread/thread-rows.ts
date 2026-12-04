@@ -2,7 +2,7 @@ import type { MessageBlock } from "@rakazo/contracts";
 import type { LiveThreadMessage } from "@rakazo/core/live-thread";
 import { activeThreadRuns, isActive, threadWindowMessages } from "@rakazo/core/live-thread";
 import { newestPageCards, pageCardSuperseded } from "@rakazo/core/page-links";
-import { speechFromBlocks } from "@rakazo/core/speech-text";
+import { speakable, speechFromBlocks } from "@rakazo/core/speech-text";
 import {
   answerableAskMessageIds,
   canPinMessage,
@@ -441,7 +441,8 @@ export function threadView(
       actionable.pinnable = canPinMessage(message);
       actionable.copy = copyableMessageText({ blocks: message.blocks as MessageBlock[] });
       if (message.role === "bot") {
-        actionable.spoken = speechFromBlocks(message.blocks as MessageBlock[]);
+        const words = speechFromBlocks(message.blocks as MessageBlock[]);
+        actionable.spoken = speakable(words) ? words : "";
         actionable.voiceBotId = message.botId ?? snapshot.botId ?? "";
       }
     }

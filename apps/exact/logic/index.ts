@@ -25,6 +25,7 @@ import { inviteSources } from "./invites/invites.ts";
 import { memorySources } from "./knowledge/memory.ts";
 import { openWorkSources } from "./knowledge/open-work.ts";
 import { skillSources } from "./knowledge/skills.ts";
+import { calendarSources } from "./meetings/calendar.ts";
 import { meetingSources } from "./meetings/meetings.ts";
 import { connectionSources } from "./models/connection.ts";
 import { modelOptionsSources } from "./models/model-options.ts";
@@ -122,6 +123,7 @@ const sources: Sources = {
   ...messagingSources,
   ...voiceSources,
   ...meetingSources,
+  ...calendarSources,
   ...spaceSources,
   ...organizationSources,
   ...onboardingSources,
