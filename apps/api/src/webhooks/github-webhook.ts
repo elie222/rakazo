@@ -180,16 +180,23 @@ export function githubRoutineEvent(
     record(payload.check_run);
   const runSuite = record(record(payload.check_run)?.check_suite);
   const ref = text(payload.ref);
-  const runPulls = Array.isArray(run?.pull_requests) ? run.pull_requests : [];
+  // A check run's pull requests can be listed on it, on its check suite, or both.
+  const runPulls = [run?.pull_requests, runSuite?.pull_requests].flatMap((list) =>
+    Array.isArray(list) ? list : [],
+  );
   // A commit status names every branch that holds its commit.
   const statusBranches = Array.isArray(payload.branches)
     ? payload.branches.flatMap((branch) => text(record(branch)?.name) ?? [])
     : [];
   const pulls = [
-    pullRequest?.number,
-    issue?.pull_request ? issue.number : undefined,
-    ...runPulls.map((pull) => record(pull)?.number),
-  ].filter((number): number is number => safeInteger(number) !== undefined);
+    ...new Set(
+      [
+        pullRequest?.number,
+        issue?.pull_request ? issue.number : undefined,
+        ...runPulls.map((pull) => record(pull)?.number),
+      ].filter((number): number is number => safeInteger(number) !== undefined),
+    ),
+  ];
   const fields: Record<string, EventFieldValue | EventFieldValue[] | undefined> = {
     event,
     action: text(payload.action),

@@ -6,6 +6,7 @@ import {
   GithubWebhookEmulator,
   InfisicalSecretStore,
 } from "@rakazo/adapters";
+import { routinesStartedBy } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { SpaceDeletionInProgressError } from "@rakazo/db";
 import { createLogger, createTestSink } from "@rakazo/logging";
@@ -14,6 +15,7 @@ import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { infisicalFake } from "../../../../packages/adapters/src/secrets/secret-store-fake.js";
 import { readBoundedBody } from "../http/http-body.js";
+import { githubRoutineEvent } from "./github-webhook.js";
 import type { WebhookDeps } from "./webhook.js";
 import {
   formatGithubEventPrompt,
@@ -210,6 +212,36 @@ describe("formatGithubEventPrompt", () => {
     expect(prompt).not.toContain('"number"');
     expect(prompt).not.toContain('"repositoryId"');
     expect(prompt).not.toContain("Sha");
+  });
+});
+
+describe("githubRoutineEvent", () => {
+  const forPullRequest = { eventFilters: { git: { where: { pull_request: ["42"] } } } };
+  const checkRun = (runPulls: number[], suitePulls: number[]) =>
+    githubRoutineEvent(
+      "check_run",
+      {
+        action: "completed",
+        check_run: {
+          conclusion: "failure",
+          pull_requests: runPulls.map((number) => ({ number })),
+          check_suite: {
+            head_branch: "fix",
+            pull_requests: suitePulls.map((number) => ({ number })),
+          },
+        },
+      },
+      "check_run",
+    );
+
+  it("reads a check run's pull requests from its check suite", () => {
+    const event = checkRun([], [42]);
+    expect(event.field?.("pull_request")).toEqual([42]);
+    expect(routinesStartedBy([forPullRequest], "git", event)).toEqual([forPullRequest]);
+  });
+
+  it("names a pull request once when the check run and its suite both carry it", () => {
+    expect(checkRun([42], [42, 7]).field?.("pull_request")).toEqual([42, 7]);
   });
 });
 

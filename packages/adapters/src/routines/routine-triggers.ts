@@ -69,6 +69,13 @@ function storedWatch(row: { id: string; watch: unknown }) {
   );
 }
 
+/** Whether a watch an update replaces could have had a condition; one that cannot be read may. */
+function replacedWatchNarrowed(watch: unknown): boolean {
+  if (watch == null) return false;
+  const parsed = RoutineWatchSchema.safeParse(watch);
+  return !parsed.success || routineWatchNarrowable(parsed.data);
+}
+
 const eventFiltersColumn = (id: string) => ({ table: "routines", column: "eventFilters", id });
 
 export function hasRoutineEvents(
@@ -107,15 +114,27 @@ export function storedRoutineEvents(row: StoredRoutineEvents): RoutineEvents {
  * The conditions an update saves: the ones it sends, or else the stored ones. Either way a trigger
  * the routine no longer has takes its condition with it, so the condition never narrows that
  * trigger once it is added again. Undefined leaves the stored conditions as they are.
+ *
+ * `replacesWatch` says the update sets the watch itself, so a stored one that cannot be read
+ * never blocks it: that watch is taken to have had a condition, which the new one drops unless
+ * it can carry one too. An update that keeps the watch reads it only to rewrite the conditions.
  */
 export function eventFiltersAfterUpdate(
   existing: StoredRoutineEvents & { watch: unknown },
   requested: RoutineEventFilters | undefined,
   triggers: Parameters<typeof routineEventTriggers>[0],
+  replacesWatch = false,
 ): RoutineEventFilters | undefined {
-  const had = routineEventTriggers({ ...existing, watch: storedWatch(existing) });
   const has = routineEventTriggers(triggers);
-  const removed = ROUTINE_EVENT_TRIGGERS.some((trigger) => had[trigger] && !has[trigger]);
+  const hadOthers = routineEventTriggers({ ...existing, watch: null });
+  const removesOther = ROUTINE_EVENT_TRIGGERS.some(
+    (trigger) => trigger !== "watch" && hadOthers[trigger] && !has[trigger],
+  );
+  if (!requested && !removesOther && !replacesWatch) return undefined;
+  const hadWatch = replacesWatch
+    ? replacedWatchNarrowed(existing.watch)
+    : routineWatchNarrowable(storedWatch(existing));
+  const removed = removesOther || (hadWatch && !has.watch);
   if (!requested && !removed) return undefined;
   const filters = requested ?? storedRoutineEvents(existing).eventFilters;
   return Object.fromEntries(

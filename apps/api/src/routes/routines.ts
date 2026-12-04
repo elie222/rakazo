@@ -290,7 +290,12 @@ export function routinesRoutes(ctx: RouterContext) {
         const filterIssue =
           input.eventFilters && routineEventFiltersIssue(input.eventFilters, triggers);
         if (filterIssue) throw new ClientError("BAD_REQUEST", filterIssue.message);
-        const eventFilters = eventFiltersAfterUpdate(existing, input.eventFilters, triggers);
+        const eventFilters = eventFiltersAfterUpdate(
+          existing,
+          input.eventFilters,
+          triggers,
+          input.watch !== undefined,
+        );
         const modelProvider =
           input.modelProvider === undefined ? existing.modelProvider : input.modelProvider;
         const modelId = input.modelId === undefined ? existing.modelId : input.modelId;
@@ -323,6 +328,8 @@ export function routinesRoutes(ctx: RouterContext) {
         }
         const previousWatch = parseRoutineWatch(existing.watch);
         const watch = input.watch === undefined ? previousWatch : input.watch;
+        // A stored watch that no longer reads is still the routine's trigger until it is replaced.
+        const keepsUnreadableWatch = input.watch === undefined && existing.watch != null && !watch;
         const watchChanged =
           input.watch !== undefined &&
           stableStringify(input.watch) !== stableStringify(previousWatch);
@@ -337,11 +344,12 @@ export function routinesRoutes(ctx: RouterContext) {
           !githubEnabled &&
           !messageProvider &&
           !emailSenders &&
-          !watch
+          !watch &&
+          !keepsUnreadableWatch
         ) {
           throw new ORPCError("BAD_REQUEST", { message: ROUTINE_TRIGGER_REQUIRED });
         }
-        if (watch && crons.length > 0) {
+        if ((watch || keepsUnreadableWatch) && crons.length > 0) {
           throw new ORPCError("BAD_REQUEST", {
             message: "A change trigger checks on its own interval; remove the schedule",
           });
@@ -411,11 +419,13 @@ export function routinesRoutes(ctx: RouterContext) {
               !existing.active || watchChanged || resumes
               ? firstWatchCheck()
               : existing.nextRunAt
-            : crons.length === 0
-              ? null
-              : isOneShotRoutineCrons(crons)
-                ? (armedOneShotAt ?? existing.nextRunAt)
-                : (recalculatedNextRunAt ?? existing.nextRunAt);
+            : keepsUnreadableWatch
+              ? existing.nextRunAt
+              : crons.length === 0
+                ? null
+                : isOneShotRoutineCrons(crons)
+                  ? (armedOneShotAt ?? existing.nextRunAt)
+                  : (recalculatedNextRunAt ?? existing.nextRunAt);
         const endError = routineEndError(
           {
             endsAt,

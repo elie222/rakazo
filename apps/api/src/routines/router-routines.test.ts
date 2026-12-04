@@ -450,6 +450,37 @@ describe("routines.update", () => {
     expect(refused.update).not.toHaveBeenCalled();
   });
 
+  it("pauses, renames or clears a change trigger whose settings no longer read", async () => {
+    // The watch tick pauses such a routine; the owner must still be able to edit or fix it.
+    const broken = {
+      crons: [],
+      active: true,
+      nextRunAt: new Date(Date.now() + 60_000),
+      webhookEnabled: true,
+      eventFilters: { webhook: { contains: ["deploy"] }, watch: { contains: ["refund"] } },
+      watch: { kind: "teleport" },
+    };
+    const edit = { active: undefined, runAt: undefined };
+    for (const patch of [{ active: false }, { name: "Renamed" }]) {
+      const { call, update } = fixture(false, false, broken);
+      expect((await call({ ...edit, ...patch })).status).toBe(200);
+      const data = update.mock.calls[0]![0].data;
+      expect(data).not.toHaveProperty("watch");
+      expect(data.eventFilters).toBeUndefined();
+      if ("name" in patch) expect(data).not.toHaveProperty("nextRunAt");
+    }
+
+    const cleared = fixture(false, false, broken);
+    expect((await cleared.call({ ...edit, watch: null })).status).toBe(200);
+    expect(cleared.update.mock.calls[0]![0].data.eventFilters).toEqual({
+      webhook: { contains: ["deploy"] },
+    });
+
+    const scheduled = fixture(false, false, broken);
+    expect((await scheduled.call({ ...edit, crons: ["0 9 * * *"] })).status).toBe(400);
+    expect(scheduled.update).not.toHaveBeenCalled();
+  });
+
   it("keeps its watch baseline when the owner edits it", async () => {
     const { call, update } = fixture(false);
     expect((await call({ name: "Renamed" })).status).toBe(200);

@@ -277,6 +277,39 @@ describe("storedRoutineEvents", () => {
   });
 });
 
+describe("eventFiltersAfterUpdate", () => {
+  // A change trigger whose stored settings no longer read, as the watch tick pauses it.
+  const broken = {
+    id: "routine-1",
+    webhookEnabled: true,
+    githubEnabled: false,
+    messageProvider: null,
+    emailSenders: null,
+    eventFilters: { webhook: { contains: ["deploy"] }, watch: { contains: ["refund"] } },
+    watch: { kind: "teleport" },
+  };
+  const tracked = { kind: "tool", tool: "mail_search", track: ["id"] };
+
+  it("leaves the conditions alone on an edit that keeps an unreadable watch", () => {
+    expect(eventFiltersAfterUpdate(broken, undefined, { ...broken, watch: null })).toBeUndefined();
+  });
+
+  it("drops an unreadable watch's condition when the update replaces the watch", () => {
+    const replaced = (watch: typeof tracked | null) =>
+      eventFiltersAfterUpdate(broken, undefined, { ...broken, watch }, true);
+    expect(replaced(null)).toEqual({ webhook: { contains: ["deploy"] } });
+    expect(replaced({ kind: "files" } as never)).toEqual({ webhook: { contains: ["deploy"] } });
+    expect(replaced(tracked)).toBeUndefined();
+  });
+
+  it("saves the conditions sent with a watch that replaces an unreadable one", () => {
+    const requested = { watch: { contains: ["invoice"] } };
+    expect(eventFiltersAfterUpdate(broken, requested, { ...broken, watch: tracked }, true)).toEqual(
+      requested,
+    );
+  });
+});
+
 describe("storedRoutinesStartedBy", () => {
   it("starts no routine whose stored condition cannot be read, rather than one with none", () => {
     const every = { id: "every", eventFilters: {} };
