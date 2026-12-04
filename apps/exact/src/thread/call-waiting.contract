@@ -23,18 +23,27 @@ shape WaitingClip
   src: string
   pattern: number
 
-members ThreadPane
+members App
   mutation waitingClip as shape WaitingClip then playWaitingClip
   state waitingPattern = 0
   state waitingPlayed = false
   state waitingSequence = 0
-  derive waitingPlayback = ownCall and voiceCall.waitingSound and callProgress.turnRevision == voiceCall.turnRevision and callProgress.waiting and not callReplyWaiting and not voiceCall.playing
+  state waitingOfferRoute = ""
+  state waitingOfferCall = ""
+  state waitingOfferTurn = 0
+  derive callWaitingRoute = `${top(nav).id}`
+  derive waitingPlayback = waitingOfferRoute == callWaitingRoute and waitingOfferCall == callId and waitingOfferTurn == callTurnRevision and voiceCall.waitingSound and not voiceCall.playing
   task firstWaitingClip when waitingPlayback and not waitingPlayed
     after(1, chooseWaitingClip)
   task nextWaitingClip when waitingPlayback and waitingPlayed key=waitingSequence
     after(3400, chooseWaitingClip)
   task quietWaitingClip when not waitingPlayback key=waitingPlayback
     change(quietCallWaiting)
+  action reportCallWaiting(route: string, id: string, turn: number, waiting: bool)
+    if route == callWaitingRoute and id == callId and turn == callTurnRevision
+      waitingOfferRoute = waiting ? route : ""
+      waitingOfferCall = id
+      waitingOfferTurn = turn
   action chooseWaitingClip
     if waitingPlayback
       send waitingClip = nextCallWaitingClip(waitingPattern)
