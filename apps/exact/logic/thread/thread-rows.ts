@@ -13,6 +13,7 @@ import {
   formatFileSize,
   isPageOriginReply,
   isRunWorking,
+  jumpTargetId,
   messageAuthorName,
   normalizeRunError,
   peerExchangeLines,
@@ -474,8 +475,18 @@ export function threadView(
  */
 export function messageRowId(thread: OpenThread, messageId: string, viewerId: string): string {
   const rows = threadView(thread, 0, viewerId, "").rows;
-  const row =
-    rows.find((entry) => entry.messageId === messageId) ??
-    rows.find((entry) => entry.id === messageId || entry.id.startsWith(`${messageId}#`));
-  return row?.id ?? "";
+  const rowFor = (id: string) =>
+    rows.find((entry) => entry.messageId === id) ??
+    rows.find((entry) => entry.id === id || entry.id.startsWith(`${id}#`));
+  const direct = rowFor(messageId);
+  if (direct || !thread.snapshot) return direct?.id ?? "";
+
+  // A folded peer reply has no row of its own. Use the same projected
+  // exchange that the transcript draws, including adjacent receipt grouping.
+  const messages = threadWindowMessages(thread.snapshot.messages, thread.newerCursor);
+  const folded = foldPeerReplies(messages, { includePeerReceipts: true });
+  const marker = jumpTargetId(folded, folded.markerOf.get(messageId) ?? messageId);
+  const { visibleMessages } = projectMessageReactions(folded.messages);
+  const { lineOf } = peerExchangeLines({ ...folded, messages: visibleMessages });
+  return rowFor(lineOf.get(marker) ?? marker)?.id ?? "";
 }

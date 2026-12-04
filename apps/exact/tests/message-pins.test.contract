@@ -107,3 +107,23 @@ test "A pin history window loads the next page and reopening starts with the lat
   clock settle
   expect tree has "message-m2"
   expect tree missing "jump-to-latest"
+
+test "A pin on a folded bot reply opens its exchange"
+  answer fetch "https://rakazo.test/rpc/threads/pins" with 200 {"json":[{"messageId":"peer-reply","text":"The notes are ready."}]}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t1","botId":"b1","cursor":3,"olderCursor":null,"run":null,"messages":[{"id":"peer-request","threadId":"t1","seq":1,"role":"bot","runId":"peer-run","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"bot_message_received","fromBotId":"b2","fromBotName":"Standup","text":"Can you prepare the notes?","intent":"request"}]},{"id":"peer-reply","threadId":"t1","seq":2,"role":"bot","runId":"peer-run","createdAt":"2026-01-01T09:01:00.000Z","blocks":[{"kind":"text","text":"The notes are ready."}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  clock settle
+  expect tree has "peer-peer-request#0"
+  expect tree missing "message-peer-reply"
+  tap "open-message-pins"
+  tap "message-pin-peer-reply"
+  clock data
+  clock +20
+  expect tree has "marked-row"
+  expect tree missing "jump-error"
