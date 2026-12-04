@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   createForOrganization: vi.fn(),
   test: vi.fn(),
   update: vi.fn(),
+  remove: vi.fn(),
   agents: vi.fn(),
 }));
 const access = vi.hoisted(() => ({ all: vi.fn(), bots: vi.fn() }));
@@ -1028,5 +1029,73 @@ it("lets an organization admin add a server for the whole organization", async (
     expect(mocks.create).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
+  }
+});
+
+it("clears stale errors when clicking Add server", async () => {
+  mocks.list.mockReset().mockResolvedValue([oauthServer("Shared")]);
+  mocks.test.mockReset().mockRejectedValueOnce(new Error("Test failed"));
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(overlay()));
+    await vi.waitFor(() => expect(host.textContent).toContain("Shared"));
+
+    const testItem = Array.from(host.querySelectorAll("button")).find((el) =>
+      el.textContent?.includes("Test connection"),
+    );
+    expect(testItem).toBeDefined();
+    await act(async () => testItem!.click());
+    await vi.waitFor(() => expect(host.textContent).toContain("Test failed"));
+
+    const addButton = Array.from(host.querySelectorAll("button")).find((el) =>
+      el.textContent?.includes("Add server"),
+    );
+    expect(addButton).toBeDefined();
+    await act(async () => addButton!.click());
+    expect(host.textContent).not.toContain("Test failed");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("keeps the delete dialog busy while removing an MCP server", async () => {
+  mocks.list.mockReset().mockResolvedValue([oauthServer("Shared")]);
+  const removePending = deferred<void>();
+  mocks.remove.mockReset().mockReturnValueOnce(removePending.promise);
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(overlay()));
+    await vi.waitFor(() => expect(host.textContent).toContain("Shared"));
+
+    const deleteItem = Array.from(host.querySelectorAll("button")).find(
+      (el) => el.textContent === "Delete",
+    );
+    expect(deleteItem).toBeDefined();
+    await act(async () => deleteItem!.click());
+
+    const confirmDelete = Array.from(document.body.querySelectorAll("button"))
+      .filter((el) => el.textContent === "Delete")
+      .at(-1) as HTMLButtonElement | undefined;
+    expect(confirmDelete).toBeDefined();
+    await act(async () => confirmDelete!.click());
+    expect(confirmDelete!.disabled).toBe(true);
+
+    removePending.resolve();
+    await vi.waitFor(() => expect(mocks.remove).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() =>
+      expect(
+        Array.from(document.body.querySelectorAll("button")).filter(
+          (el) => el.textContent === "Delete",
+        ),
+      ).toHaveLength(1),
+    );
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
   }
 });
