@@ -30,6 +30,7 @@
     "../../../packages/core/src/models/model-providers.ts",
     "../../../packages/core/src/models/model-connection-form.ts",
     "../../../packages/core/src/models/model-settings-form.ts",
+    "../../../packages/core/src/models/provider-settings-form.ts",
     "../../../packages/core/src/models/model-role-settings.ts",
     "../../../packages/core/src/models/model-probe.ts",
     "../../../packages/core/src/models/model-oauth.ts",

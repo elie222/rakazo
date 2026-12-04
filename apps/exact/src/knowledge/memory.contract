@@ -1,5 +1,6 @@
 // Memory notes: the ones every bot in the Space shares, a bot's own, and one note's editor.
 use Page, Viewport, Reply from "../shapes.contract"
+use MemoryProviderCard from "./memory-provider.contract"
 use NoteRow, Note, NoteSaved from "./shapes.contract"
 use SettingsPage, SettingsSection, SettingsButton, SettingsError, NavRow, ActionRow from "../ui/settings.contract"
 use IconButton from "../ui/buttons.contract"
@@ -10,11 +11,12 @@ component MemoryPane
   props
     inset: number
     spaceId: string
+    settingsRevision: number
   state open = ""
   // The Space the note was opened in: another Space closes it.
   state openedIn = ""
   state revision = 0
-  resource notes = memoryNotes(spaceId != "", spaceId, "") with revision as shape NoteRow[] else empty()
+  resource notes = memoryNotes(spaceId != "", spaceId, "") with settingsRevision + revision as shape NoteRow[] else empty()
   action openNote(id: string)
     open = id
     openedIn = spaceId
@@ -31,6 +33,7 @@ component MemoryPane
         NoteEditor(spaceId=spaceId, botId="", noteId=open, back=closed, done=changed)
     else
       SettingsPage(inset=inset, testId="memory-pane")
+        MemoryProviderCard(spaceId="", revision=(settingsRevision + revision), changed=changed)
         if failed(notes)
           row justify-content="center" align-items="center" gap=12 padding="24px 0"
             text "Can’t load memory." color="muted-foreground" testId="memory-error"
