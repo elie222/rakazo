@@ -406,8 +406,13 @@ component ThreadPane
   action retry
     if showingThread and thread.retryRunId != "" and not pending(retried)
       send retried = retryRun(kind, id, thread.retryRunId)
-  // A jump reads back as far as the message, then brings its row into view and marks it for a moment.
+  // A jump opens the message in context and marks its row for a moment.
   mutation found as shape Found refreshes thread then afterFound
+  mutation latest as shape Reply refreshes thread then toEnd
+  action showLatest
+    if not pending(found) and not pending(latest)
+      clearMark()
+      send latest = showLatestMessages(kind, id)
   state marked = ""
   state markings = 0
   // The chat the last jump was asked for in, so one that lands after the pane moved on marks nothing.
@@ -706,6 +711,10 @@ component ThreadPane
         Refusal(message=fileError, testId="file-error")
       if jumpError != "" and not pending(found)
         Refusal(message=jumpError, testId="jump-error")
+      if showingThread and thread.viewingHistory
+        row justify-content="center" padding=4
+          SmallButton(label="Jump to latest", height=26, inset=10, font="-exact-footnote", fill="transparent",
+            busy=pending(latest), press=showLatest, testId="jump-to-latest")
       if pinError != "" and not pending(pinChanged)
         Refusal(message=pinError, testId="message-pin-error")
       column align-items="center" padding=(floatingTitle ? "4px 20px 16px" : "6px 12px 8px") inert=holdingPrevious

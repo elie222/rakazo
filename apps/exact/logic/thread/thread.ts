@@ -2,8 +2,10 @@ import type { MessageReaction } from "@rakazo/contracts";
 import type { ThreadSnapshotEvent } from "@rakazo/core/live-thread";
 import {
   applyThreadSendReceipt,
+  leaveThreadWindow,
   mergeThreadSnapshot,
   needsThreadSnapshotAfterEvent,
+  openThreadWindow,
   prependThreadHistoryPage,
   reduceThreadSnapshot,
   rememberTerminalRun,
@@ -37,7 +39,13 @@ let composers = 0;
 /** `Live.status` once the snapshot is read and the stream can open. */
 const READY_TO_OPEN = -1;
 
-const MAX_JUMP_PAGES = 20;
+function leaveHistory(thread: OpenThread): void {
+  if (!thread.snapshot || thread.newerCursor === null) return;
+  thread.snapshot = leaveThreadWindow(thread.snapshot, thread.newerCursor);
+  thread.newerCursor = null;
+  thread.historyEpoch += 1;
+  thread.seq += 1;
+}
 
 /** Without it the transcript still reads; only a retry, which needs to be yours, is not offered. */
 async function readViewer(store: Store): Promise<void> {
@@ -124,6 +132,7 @@ export const threadSources: Pick<
   | "reactToMessage"
   | "loadOlder"
   | "findMessage"
+  | "showLatestMessages"
   | "markRead"
   | "stopRun"
   | "answerAsk"
@@ -239,6 +248,7 @@ export const threadSources: Pick<
         ...(replyTo ? { replyToMessageId: replyTo } : {}),
         clientNonce,
       });
+      leaveHistory(thread);
       thread.snapshot = applyThreadSendReceipt(
         thread.snapshot,
         { botId: id, runId: receipt.runId, taskId: receipt.taskId },
@@ -255,31 +265,41 @@ export const threadSources: Pick<
       const thread = openThread(kind, id);
       const before = thread.snapshot?.olderCursor;
       if (before == null) return;
+      const epoch = thread.historyEpoch;
       const page = await rpc(store, "threads/messages", { ...threadTarget(kind, id), before });
+      if (epoch !== thread.historyEpoch || before !== thread.snapshot?.olderCursor) return;
       thread.snapshot = prependThreadHistoryPage(thread.snapshot, page);
       thread.seq += 1;
     }),
 
-  // A message further back than the pages read is reached by reading earlier pages, as far as a
-  // search can sensibly reach.
   findMessage: async ([kind, id, messageId], store) => {
     let rowId = "";
     const answer = await reply(async () => {
       const thread = openThread(kind, id);
+      const epoch = ++thread.historyEpoch;
       await fresh(store, kind, id, thread);
-      const cleared = thread.cleared;
-      for (let pages = 0; ; pages += 1) {
-        rowId = messageRowId(thread, messageId, viewer());
-        const before = thread.snapshot?.olderCursor;
-        if (rowId || before == null || pages >= MAX_JUMP_PAGES) return;
-        const page = await rpc(store, "threads/messages", { ...threadTarget(kind, id), before });
-        // A chat cleared meanwhile no longer holds the message.
-        if (thread.cleared !== cleared) return;
-        thread.snapshot = prependThreadHistoryPage(thread.snapshot, page);
-        thread.seq += 1;
-      }
+      if (epoch !== thread.historyEpoch || !thread.snapshot) return;
+      rowId = messageRowId(thread, messageId, viewer());
+      if (rowId) return;
+      const page = await rpc(store, "threads/messages", {
+        ...threadTarget(kind, id),
+        around: { messageId },
+      });
+      if (epoch !== thread.historyEpoch || !thread.snapshot) return;
+      const latest = leaveThreadWindow(thread.snapshot, thread.newerCursor);
+      const opened = openThreadWindow(latest, page);
+      rowId = messageRowId({ ...thread, ...opened }, messageId, viewer());
+      if (!rowId) throw new Refusal("This message is no longer available.");
+      thread.snapshot = opened.snapshot;
+      thread.newerCursor = opened.newerCursor;
+      thread.seq += 1;
     });
     return { ...answer, rowId };
+  },
+
+  showLatestMessages: ([kind, id]) => {
+    leaveHistory(openThread(kind, id));
+    return { error: "" };
   },
 
   // An emoji is a reply to the message, which every client shows as a count under it.

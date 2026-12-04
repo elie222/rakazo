@@ -86,6 +86,7 @@ shape Thread
   error: string
   retryRunId: string
   hasOlder: bool
+  viewingHistory: bool
   lastId: string
 
 // A bot the composer can name: the `@` word being typed spans `start` to `end` of the draft.

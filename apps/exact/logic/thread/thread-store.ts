@@ -17,6 +17,8 @@ export type OpenThread = {
   stale: boolean;
   /** Counts clears, so a read that started before one is dropped. */
   cleared: number;
+  historyEpoch: number;
+  newerCursor: number | null;
   terminalRuns: Set<string>;
   /** What a card's own press settled that its block does not record (an undo, a connection). */
   settled: Map<string, string>;
@@ -41,6 +43,8 @@ export function openThread(kind: string, id: string): OpenThread {
       endStatus: 0,
       stale: false,
       cleared: 0,
+      historyEpoch: 0,
+      newerCursor: null,
       terminalRuns: new Set(),
       settled: new Map(),
     };
@@ -66,6 +70,8 @@ export function forgetThread(kind: string, id: string): void {
   if (!thread) return;
   thread.snapshot = null;
   thread.cleared += 1;
+  thread.historyEpoch += 1;
+  thread.newerCursor = null;
   thread.seq += 1;
 }
 

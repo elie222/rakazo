@@ -1,6 +1,6 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import type { LiveThreadMessage } from "@rakazo/core/live-thread";
-import { activeThreadRuns, isActive } from "@rakazo/core/live-thread";
+import { activeThreadRuns, isActive, threadWindowMessages } from "@rakazo/core/live-thread";
 import { newestPageCards, pageCardSuperseded } from "@rakazo/core/page-links";
 import {
   answerableAskMessageIds,
@@ -299,6 +299,7 @@ function emptyThread(): Thread {
     error: "",
     retryRunId: "",
     hasOlder: false,
+    viewingHistory: false,
     lastId: "",
   };
 }
@@ -400,7 +401,8 @@ export function threadView(
   let speaker = "";
   // An emoji-only reply is a reaction, counted under the message it answers.
   // A peer run's replies fold under the chip its exchange opens with, as the other clients show it.
-  const folded = foldPeerReplies(snapshot.messages, { includePeerReceipts: true });
+  const messages = threadWindowMessages(snapshot.messages, thread.newerCursor);
+  const folded = foldPeerReplies(messages, { includePeerReceipts: true });
   const { visibleMessages, reactions } = projectMessageReactions(folded.messages);
   reading.peerLines = peerExchangeLines({ ...folded, messages: visibleMessages }).lines;
   for (const message of visibleMessages) {
@@ -451,7 +453,7 @@ export function threadView(
   const last = rows.at(-1);
   const showsWork = last?.kind === "steps" && last.state === "live";
   // A run waiting on the person is not at work: its question is what shows.
-  if (runs.some((run) => isRunWorking(run.status)) && !showsWork)
+  if (thread.newerCursor === null && runs.some((run) => isRunWorking(run.status)) && !showsWork)
     rows.push({ ...blankRow("working", "working", at || Date.now()), text: liveActivity(thread) });
   const failed = !working && snapshot.run?.status === "failed" ? snapshot.run : null;
   return {
@@ -461,6 +463,7 @@ export function threadView(
     error: failed ? normalizeRunError(failed.error ?? "", undefined, "en-US", at).summary : "",
     retryRunId: failed && canRetryRun(failed, viewerId) ? failed.id : "",
     hasOlder: snapshot.olderCursor != null,
+    viewingHistory: thread.newerCursor !== null,
     lastId: rows.at(-1)?.id ?? "",
   };
 }
