@@ -519,6 +519,43 @@ function shortenMcpEnvelope(source: string, size: number, marker: string): strin
   return encoded;
 }
 
+const SAVED_RESULT_TRAILER_PREFIX = "\n\n[Tool result truncated by Rakazo (";
+
+function shortenToolResultBody(
+  source: string,
+  size: number,
+  tool: { name?: string; arguments?: unknown },
+  afterUse: boolean,
+): string {
+  const marker = afterUse ? OMITTED_AFTER_USE : OMITTED_BEFORE_USE;
+  return (
+    shortenHistoryResult(source, size, tool) ??
+    shortenMcpEnvelope(source, size, marker) ??
+    shortenStructuredResult(source, size, marker) ??
+    shortenPlainText(source, size, afterUse ? OMITTED_AFTER_USE : OMITTED_TEXT_BEFORE_USE)
+  );
+}
+
+function shortenTrailerBearingResult(
+  source: string,
+  size: number,
+  tool: { name?: string; arguments?: unknown },
+  afterUse: boolean,
+): string | undefined {
+  const trailerIndex = source.lastIndexOf(SAVED_RESULT_TRAILER_PREFIX);
+  if (trailerIndex === -1) return undefined;
+  const trailer = source.slice(trailerIndex);
+  const idMatch = /"id":\s*"([^"]+)"/.exec(trailer);
+  if (!idMatch) return undefined;
+  const body = source.slice(0, trailerIndex);
+  const compactTrailer = `\n\n[Saved full output id "${idMatch[1]}"; read with read_tool_result.]`;
+  const keptTrailer = size >= trailer.length + 64 ? trailer : compactTrailer;
+  const bodyBudget = Math.max(64, size - keptTrailer.length);
+  const shortenedBody =
+    bodyBudget >= body.length ? body : shortenToolResultBody(body, bodyBudget, tool, afterUse);
+  return `${shortenedBody}${keptTrailer}`;
+}
+
 /**
  * Shorten evidence cheaply while keeping structured controls and original-history offsets.
  * Pass afterUse when the model already read the result on an earlier step.
@@ -530,12 +567,9 @@ export function shortenToolResultText(
   options: { afterUse?: boolean } = {},
 ): string {
   const afterUse = options.afterUse || source.includes(OMITTED_AFTER_USE);
-  const marker = afterUse ? OMITTED_AFTER_USE : OMITTED_BEFORE_USE;
   return (
-    shortenHistoryResult(source, size, tool) ??
-    shortenMcpEnvelope(source, size, marker) ??
-    shortenStructuredResult(source, size, marker) ??
-    shortenPlainText(source, size, afterUse ? OMITTED_AFTER_USE : OMITTED_TEXT_BEFORE_USE)
+    shortenTrailerBearingResult(source, size, tool, afterUse) ??
+    shortenToolResultBody(source, size, tool, afterUse)
   );
 }
 

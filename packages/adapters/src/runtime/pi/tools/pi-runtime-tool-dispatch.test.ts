@@ -2882,6 +2882,92 @@ describe("Pi connector tool dispatch", () => {
     });
   });
 
+  it("keeps saved tool outputs readable across an ask_user pause and drops them after finish", async () => {
+    fakeAgentState.mode = "ask-pause";
+    const readToolResultDef = builtinAgentTools.find((tool) => tool.name === "read_tool_result")!;
+    let savedId: string | undefined;
+    const executeTool = vi.fn(async () => ({
+      stdout: `marker-${"evidence-".repeat(2500)}`,
+    }));
+    const runtime = new PiAgentRuntime();
+    const request = {
+      botId: "b",
+      threadId: "t",
+      runId: "saved-across-ask-pause",
+      prompt: "inspect output",
+      instructions: "Use shell, then ask.",
+      history: [],
+      tools: [
+        shellTool,
+        readToolResultDef,
+        {
+          name: "ask_user",
+          description: "Ask a short multiple-choice question",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+      model: { provider: "test", id: "dispatch-test-model" },
+      executeTool,
+      onToolCompleted: (completion: AgentToolCompletion) => {
+        if (completion.name !== "shell") return;
+        const first = (completion.result as { content?: Array<{ text?: string }> } | undefined)
+          ?.content?.[0]?.text;
+        const match = first ? /"id":\s*"([^"]+)"/.exec(first) : null;
+        if (match) savedId = match[1];
+      },
+    };
+
+    for await (const _event of runtime.run(request, {
+      operationId: "3a",
+      traceId: "3a",
+      spaceId: "w",
+      userId: "u",
+      signal: new AbortController().signal,
+    })) {
+      // Exhaust paused turn.
+    }
+    expect(savedId).toBeTruthy();
+
+    // Resumed invocation on the same runId reads the saved output, then finishes cleanly.
+    fakeAgentState.mode = "dispatch";
+    fakeAgentState.invoke = {
+      name: "use_tool",
+      args: { name: "read_tool_result", arguments: { id: savedId!, offset: 0, limit: 24 } },
+    };
+    for await (const _event of runtime.run(
+      { ...request, tools: [shellTool, readToolResultDef] },
+      {
+        operationId: "3b",
+        traceId: "3b",
+        spaceId: "w",
+        userId: "u",
+        signal: new AbortController().signal,
+      },
+    )) {
+      // Exhaust resumed turn.
+    }
+    expect((fakeAgentState.toolResult as { details?: { content?: string } }).details?.content).toBe(
+      '{"stdout":"marker-eviden',
+    );
+
+    // After normal completion, the store is released.
+    for await (const _event of runtime.run(
+      { ...request, tools: [shellTool, readToolResultDef] },
+      {
+        operationId: "3c",
+        traceId: "3c",
+        spaceId: "w",
+        userId: "u",
+        signal: new AbortController().signal,
+      },
+    )) {
+      // Exhaust post-completion check.
+    }
+    expect(
+      (fakeAgentState.toolResult as { details?: { error?: string } }).details?.error,
+    ).toContain("not saved");
+  });
+
   it("clips structured tool results to one aggregate text budget", async () => {
     const first = "a".repeat(TOOL_RESULT_TEXT_LIMIT - 5);
     const image = {

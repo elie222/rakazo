@@ -1,5 +1,6 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
+import { splitsSurrogatePair } from "@rakazo/core";
 import { isVerbatimMcpResult } from "../../../mcp/verbatim-mcp-result.js";
 import { integerArg, positiveIntegerArg } from "../../../tools/workspace-file-tools.js";
 import { shortenToolResultText } from "../../context/context-selection.js";
@@ -10,6 +11,9 @@ import { clipToolResultText, TOOL_RESULT_TEXT_LIMIT } from "../pi-runtime-limits
 const MAX_SAVED_RESULTS = 16;
 const MAX_SAVED_RESULT_CHARS = 1_000_000;
 const MAX_SAVED_TOTAL_CHARS = 4_000_000;
+const MAX_PAUSED_RUN_STORES = 64;
+
+const savedStoresByRun = new Map<string, SavedToolResultStore>();
 
 export type SavedToolResult = {
   id: string;
@@ -53,11 +57,27 @@ export function createSavedToolResultStore(): SavedToolResultStore {
   };
 }
 
-function splitsSurrogatePair(text: string, index: number): boolean {
-  if (index <= 0 || index >= text.length) return false;
-  const before = text.charCodeAt(index - 1);
-  const after = text.charCodeAt(index);
-  return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
+/** Bounded per-run store lookup so paused runs keep saved outputs when resumed in the same process. */
+export function savedToolResultStoreForRun(runId: string): SavedToolResultStore {
+  const existing = savedStoresByRun.get(runId);
+  if (existing) {
+    savedStoresByRun.delete(runId);
+    savedStoresByRun.set(runId, existing);
+    return existing;
+  }
+  while (savedStoresByRun.size >= MAX_PAUSED_RUN_STORES) {
+    const oldest = savedStoresByRun.keys().next().value;
+    if (oldest === undefined) break;
+    savedStoresByRun.delete(oldest);
+  }
+  const store = createSavedToolResultStore();
+  savedStoresByRun.set(runId, store);
+  return store;
+}
+
+/** Retain a run's store across pause/yield for same-process resume, or drop it on completion. */
+export function releaseSavedToolResultStore(runId: string, keepForResume: boolean): void {
+  if (!keepForResume) savedStoresByRun.delete(runId);
 }
 
 export function readSavedToolResult(
@@ -186,6 +206,17 @@ function boundedAnnotatedPreview(annotation: Record<string, unknown>, shortened:
   return best;
 }
 
+function isToolResultError(result: unknown): boolean {
+  if (!result || typeof result !== "object" || Array.isArray(result)) return false;
+  const record = result as { error?: unknown; isError?: unknown; details?: unknown };
+  if (record.isError === true || record.error != null) return true;
+  if (record.details && typeof record.details === "object" && !Array.isArray(record.details)) {
+    const details = record.details as { error?: unknown; isError?: unknown };
+    return details.isError === true || details.error != null;
+  }
+  return false;
+}
+
 export function serializeToolResult(
   result: unknown,
   strategy: AgentRunRequest["contextStrategy"],
@@ -206,7 +237,9 @@ export function serializeToolResult(
       return text;
     }
     const saved = store?.save(name, text);
-    const noteText = saved ? truncatedToolResultNote(saved.id, text.length) : undefined;
+    const noteText = saved
+      ? truncatedToolResultNote(saved.id, text.length, isToolResultError(result))
+      : undefined;
     if ((strategy ?? DEFAULT_CONTEXT_STRATEGY) === "current") {
       if (!saved || !noteText) return clipToolResultText(text);
       return withTruncationTrailer(text, noteText);

@@ -875,6 +875,17 @@ describe("bounded context selection", () => {
     expect(out).toContain("Earlier result shortened after you read it");
     expect(JSON.parse(out).id).toBe("doc-1");
   });
+  it("keeps the saved result id and read_tool_result hint when a trailer-bearing result is shrunk for tight context", () => {
+    const body = JSON.stringify({
+      id: "outer-1",
+      content: [{ type: "text", text: "x ".repeat(400) }],
+    });
+    const source = `${body}\n\n[Tool result truncated by Rakazo (12000 chars) to fit context; the external call succeeded and omitted evidence is unavailable inline. Read chunks via use_tool with name "read_tool_result" and arguments { "id": "tr-abc-1", "offset": 0 } without re-calling the external tool.]`;
+    const out = shortenToolResultText(source, 256);
+    expect(out).toContain("tr-abc-1");
+    expect(out).toContain("read_tool_result");
+    expect(out.length).toBeLessThan(source.length);
+  });
   it("keeps ids in a JSON text part when the MCP envelope also has other content", () => {
     const names = ["Ada", "Ben", "Cleo"];
     const inner = JSON.stringify({

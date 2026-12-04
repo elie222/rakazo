@@ -114,6 +114,10 @@ import {
   computerTransitionTool,
   restoreComputerModels,
 } from "./tools/pi-runtime-computer-mode.js";
+import {
+  releaseSavedToolResultStore,
+  savedToolResultStoreForRun,
+} from "./tools/pi-runtime-saved-results.js";
 import type { ToolCallBudget, ToolHost } from "./tools/pi-runtime-tools.js";
 import {
   agentToolDefinitions,
@@ -321,6 +325,7 @@ export class PiAgentRuntime implements AgentRuntime {
           toolCallBudget: trackedBudget,
           toolCallSeq: { value: 0 },
           providerToolCallIds: new Map(),
+          savedToolResults: savedToolResultStoreForRun(request.runId),
           abortTurn: () => undefined,
           signal,
           pausePending: false,
@@ -1393,12 +1398,14 @@ export class PiAgentRuntime implements AgentRuntime {
         stopThinking();
         signal.removeEventListener("abort", stopThinking);
         queue.close();
+        const keepForResume = signal.aborted || Boolean(resumeHost?.pausePending) || yielded;
         if (trackedBudget) {
-          const keepForResume =
-            (signal.aborted || Boolean(resumeHost?.pausePending) || yielded) &&
-            !trackedBudget.exceeded;
-          releaseToolCallBudget(request.runId, keepForResume);
+          releaseToolCallBudget(request.runId, keepForResume && !trackedBudget.exceeded);
         }
+        releaseSavedToolResultStore(
+          request.runId,
+          keepForResume && resumeHost?.savedToolResults !== undefined,
+        );
       }
     });
     const active = { controller, work };

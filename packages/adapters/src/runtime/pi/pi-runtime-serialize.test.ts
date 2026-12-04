@@ -5,6 +5,8 @@ import { createRuntimeModels } from "./pi-runtime-models.js";
 import {
   createSavedToolResultStore,
   readSavedToolResult,
+  releaseSavedToolResultStore,
+  savedToolResultStoreForRun,
 } from "./tools/pi-runtime-saved-results.js";
 import { createQueue, serializeToolResult, toAgentTools } from "./tools/pi-runtime-tools.js";
 
@@ -448,5 +450,47 @@ describe("serializeToolResult", () => {
     };
     expect(p3.content).toBe("B");
     expect(p3.truncated).toBe(false);
+  });
+
+  it("marks truncated error results as failed instead of claiming success", () => {
+    const store = createSavedToolResultStore();
+    const mcpFailure = serializeToolResult(
+      { isError: true, content: [{ type: "text", text: "stack ".repeat(4000) }] },
+      "retrieval",
+      "mcp__tracker__get_issue",
+      {},
+      undefined,
+      store,
+    );
+    const decoded = JSON.parse(mcpFailure) as {
+      rakazoSavedResult: { note: string };
+    };
+    expect(decoded.rakazoSavedResult.note).toContain("reported an error");
+    expect(decoded.rakazoSavedResult.note).not.toContain("external call succeeded");
+
+    const currentError = serializeToolResult(
+      { error: "validation ".repeat(4000) },
+      "current",
+      "mcp__tracker__get_issue",
+      {},
+      undefined,
+      store,
+    );
+    expect(currentError).toContain("reported an error");
+    expect(currentError).not.toContain("external call succeeded");
+  });
+
+  it("reuses a run's saved store across pauses and releases it on completion", () => {
+    const runId = "pause-resume-unit";
+    const first = savedToolResultStoreForRun(runId);
+    const saved = first.save("mcp__test__op", "full-payload")!;
+    expect(savedToolResultStoreForRun(runId).get(saved.id)?.text).toBe("full-payload");
+
+    releaseSavedToolResultStore(runId, true);
+    expect(savedToolResultStoreForRun(runId).get(saved.id)?.text).toBe("full-payload");
+
+    releaseSavedToolResultStore(runId, false);
+    expect(savedToolResultStoreForRun(runId).get(saved.id)).toBeUndefined();
+    releaseSavedToolResultStore(runId, false);
   });
 });

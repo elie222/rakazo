@@ -1,4 +1,4 @@
-import { redactSecrets } from "@rakazo/core";
+import { redactSecrets, splitsSurrogatePair } from "@rakazo/core";
 
 export function redactShellStreams(
   snapshot: { stdout: string; stderr: string },
@@ -77,13 +77,6 @@ function secretContinuationLength(text: string, secret: string, offset: number):
   let size = 0;
   while (size < limit && text.charCodeAt(size) === secret.charCodeAt(offset + size)) size += 1;
   return size;
-}
-
-function splitsSurrogatePair(text: string, index: number): boolean {
-  if (index <= 0 || index >= text.length) return false;
-  const before = text.charCodeAt(index - 1);
-  const after = text.charCodeAt(index);
-  return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
 }
 
 function publishWithheld(text: string, holdStart: number, holdEnd: number): string {
