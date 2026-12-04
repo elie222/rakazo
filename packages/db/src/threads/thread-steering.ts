@@ -3,6 +3,7 @@ import {
   BACKGROUND_HELPER_TRIGGER,
   BACKGROUND_RUN_TRIGGERS,
   blocksToAgentHistoryText,
+  CHAT_WAITING_RUN_TRIGGERS,
   HELPER_RESULT_TRIGGER,
   isConversationalRun,
   messagingChannelId,
@@ -311,26 +312,16 @@ export async function settleFailedRunSteering(
 }
 
 /**
- * Queue one follow-up when this bot still has unclaimed steering and no live run. A Space being
- * deleted gets it too: its messages were accepted, and the executor holds the run until the
- * deletion ends or is called off. A paused Space starts no runs, so its steering waits for the
- * next turn after it resumes.
+ * Under the thread lock, queue one follow-up when this bot has unclaimed steering and no live run.
+ * A Space being deleted gets it too: its messages were accepted, and the executor holds the run
+ * until the deletion ends or is called off. A paused Space's steering waits until it resumes.
+ * Messages from people go ahead of unstarted bot messages and scheduled tasks.
  */
 export async function createPendingSteeringRun(
   tx: Prisma.TransactionClient,
   input: { spaceId: string; threadId: string; botId: string },
 ): Promise<string | null> {
   if (await spacePaused(tx, input.spaceId)) return null;
-  const active = await tx.run.findFirst({
-    where: {
-      threadId: input.threadId,
-      botId: input.botId,
-      status: { in: [...QUEUE_HOLDING_RUN_STATUSES] },
-      ...HOLDS_CHAT,
-    },
-    select: { id: true },
-  });
-  if (active) return null;
   const pending = await tx.steeringMessage.findMany({
     where: {
       botId: input.botId,
@@ -345,9 +336,38 @@ export async function createPendingSteeringRun(
   // together. The app and the owner's direct line are one private conversation, answered first.
   // One sender too: the run acts with that person's accounts, and the rest get their own
   // continuation next.
-  const origin = pending.some((item) => steeringOrigin(item) === "private")
+  let origin = pending.some((item) => steeringOrigin(item) === "private")
     ? "private"
     : steeringOrigin(pending[0]!);
+  let automatic = origin === "webhook" || origin === "routine";
+  const blockingRun = (ignoreWaitingAutomation: boolean) =>
+    tx.run.findFirst({
+      where: {
+        threadId: input.threadId,
+        botId: input.botId,
+        status: { in: [...QUEUE_HOLDING_RUN_STATUSES] },
+        ...HOLDS_CHAT,
+        AND: ignoreWaitingAutomation
+          ? {
+              NOT: {
+                status: "queued",
+                startedAt: null,
+                trigger: { in: [...CHAT_WAITING_RUN_TRIGGERS] },
+              },
+            }
+          : undefined,
+      },
+      select: { id: true },
+    });
+  if (await blockingRun(!automatic)) {
+    // A blocked webhook or handover must not keep a person in a channel waiting too.
+    const channel = automatic
+      ? pending.map(steeringOrigin).find((candidate) => candidate.startsWith("channel:"))
+      : undefined;
+    if (!channel || (await blockingRun(true))) return null;
+    origin = channel;
+    automatic = false;
+  }
   const userId = pending.find((item) => steeringOrigin(item) === origin)!.userId;
   const batch = pending.filter((item) => steeringOrigin(item) === origin && item.userId === userId);
   const source = batch.at(-1)!;
@@ -358,10 +378,9 @@ export async function createPendingSteeringRun(
       botId: input.botId,
       threadId: input.threadId,
       userId,
-      prompt:
-        origin === "webhook" || origin === "routine"
-          ? blocksToAgentHistoryText(storedMessageBlocks(source.message))
-          : STEERING_CONTINUATION_PROMPT,
+      prompt: automatic
+        ? blocksToAgentHistoryText(storedMessageBlocks(source.message))
+        : STEERING_CONTINUATION_PROMPT,
       status: "queued",
     },
   });
@@ -376,15 +395,12 @@ export async function createPendingSteeringRun(
       // A private continuation is a follow-up the owner wrote only when every message in it came
       // from the app; one direct-line delivery keeps it messaging, so it is never owner-started.
       // Rows queued before origins were recorded are recognized by their channel message.
-      trigger:
-        origin === "webhook" || origin === "routine"
-          ? origin
-          : origin === "private" &&
-              batch.every(
-                (item) => item.originTrigger === null && !mayBeChannelMessage(item.message),
-              )
-            ? "follow_up"
-            : "messaging",
+      trigger: automatic
+        ? origin
+        : origin === "private" &&
+            batch.every((item) => item.originTrigger === null && !mayBeChannelMessage(item.message))
+          ? "follow_up"
+          : "messaging",
       sourceMessageId: source.message.id,
       ...(modelPin ?? {}),
     },

@@ -1,5 +1,6 @@
+import { connectionToolRuleValue } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import type { ActionApprovalRule, ApprovalMode } from "./action-approval.js";
+import type { ActionApprovalRule, ApprovalMode } from "./approval/action-approval.js";
 import {
   applyJudgeDecision,
   approvalCardExpires,
@@ -33,7 +34,18 @@ import {
   toolResultTaintsRun,
   unattendedApprovalExpireAfterMs,
   watchToolRefusal,
-} from "./action-approval.js";
+  withSavedApprovalRule,
+} from "./approval/action-approval.js";
+import { groupAppPermissionTools } from "./approval/approval-rule-settings.js";
+
+it("groups MCP tools by the full name used by the approval gate", () => {
+  const tool = {
+    name: "fetch_page",
+    description: "Fetch a page",
+    approvalKey: "mcp__web-search__fetch_page",
+  };
+  expect(groupAppPermissionTools([tool]).reads).toEqual([tool]);
+});
 
 describe("toolRequiresApproval", () => {
   it.each([
@@ -1301,6 +1313,20 @@ describe("receiptItems", () => {
       { name: "Gesamtpaket Socken", amount: "$9.00" },
     ]);
   });
+});
+
+it("replaces a renamed connection's rule while keeping a case-distinct path", () => {
+  const rule = (id: string, path: string, name: string) => ({
+    id,
+    matchKind: "connection_tool" as const,
+    matchValue: connectionToolRuleValue({ connectionId: "notes-1", path, connectionName: name }),
+    effect: "always_allow" as const,
+    createdAt: "2026-01-01T00:00:00Z",
+  });
+  const old = rule("old", "tools.notes.renameNote", "My notes");
+  const otherCase = rule("other", "tools.notes.RenameNote", "My notes");
+  const saved = rule("saved", "tools.notes.renameNote", "Personal notes");
+  expect(withSavedApprovalRule([old, otherCase], saved)).toEqual([otherCase, saved]);
 });
 
 describe("approvalRuleChoices", () => {

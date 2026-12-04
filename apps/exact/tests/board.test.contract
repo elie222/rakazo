@@ -143,3 +143,43 @@ test "a new ticket waits for a title, names its owner, and shows on the board on
   clock settle
   expect tree has "board-screen"
   expect tree has "board-row-k3"
+
+test "Archive a ticket and restore it from Archived tickets" on web, ios
+  size 390x844
+  answer fetch "https://rakazo.test/rpc/tickets/list" with 200 {"json":{"tickets":[{"id":"k1","boardId":"bd1","spaceId":"s1","number":1,"ref":"RAK-1","title":"Draft the launch post","description":"For the blog","status":"todo","priority":"urgent","assigneeBotId":"b1","createdByBotId":null,"createdByUserId":"u1","createdAt":"2026-01-01T08:00:00.000Z","updatedAt":"2026-01-01T09:00:00.000Z","completedAt":null,"archivedAt":null}]}}
+  answer fetch "https://rakazo.test/rpc/tickets/get" with 200 {"json":{"id":"k1","boardId":"bd1","spaceId":"s1","number":1,"ref":"RAK-1","title":"Draft the launch post","description":"For the blog","status":"todo","priority":"urgent","assigneeBotId":"b1","createdByBotId":null,"createdByUserId":"u1","createdAt":"2026-01-01T08:00:00.000Z","updatedAt":"2026-01-01T09:00:00.000Z","completedAt":null,"archivedAt":null}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/board"
+  clock data
+  clock settle
+  tap "board-row-k1"
+  clock data
+  clock settle
+  answer fetch "https://rakazo.test/rpc/tickets/update" with 200 {"json":{"id":"k1","boardId":"bd1","spaceId":"s1","number":1,"ref":"RAK-1","title":"Draft the launch post","description":"For the blog","status":"todo","priority":"urgent","assigneeBotId":"b1","createdByBotId":null,"createdByUserId":"u1","createdAt":"2026-01-01T08:00:00.000Z","updatedAt":"2026-01-01T09:00:00.000Z","completedAt":null,"archivedAt":"2026-01-01T09:30:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/tickets/get" with 200 {"json":{"id":"k1","boardId":"bd1","spaceId":"s1","number":1,"ref":"RAK-1","title":"Draft the launch post","description":"For the blog","status":"todo","priority":"urgent","assigneeBotId":"b1","createdByBotId":null,"createdByUserId":"u1","createdAt":"2026-01-01T08:00:00.000Z","updatedAt":"2026-01-01T09:00:00.000Z","completedAt":null,"archivedAt":"2026-01-01T09:30:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/tickets/list" with 200 {"json":{"tickets":[]}}
+  tap "ticket-archive"
+  clock data
+  expect text "ticket-archive" == "Restore ticket"
+  tap "ticket-back"
+  clock settle
+  clock data
+  expect tree missing "board-row-k1"
+  answer fetch "https://rakazo.test/rpc/tickets/list" with 200 {"json":{"tickets":[{"id":"k1","boardId":"bd1","spaceId":"s1","number":1,"ref":"RAK-1","title":"Draft the launch post","description":"For the blog","status":"todo","priority":"urgent","assigneeBotId":"b1","createdByBotId":null,"createdByUserId":"u1","createdAt":"2026-01-01T08:00:00.000Z","updatedAt":"2026-01-01T09:00:00.000Z","completedAt":null,"archivedAt":"2026-01-01T09:30:00.000Z"}]}}
+  tap "board-archived"
+  clock settle
+  clock data
+  clock settle
+  expect tree has "board-card-k1"
+  tap "board-card-k1" contextmenu
+  clock settle
+  expect text "board-ticket-archive" == "Restore ticket"
+  answer fetch "https://rakazo.test/rpc/tickets/update" with 200 {"json":{"id":"k1","boardId":"bd1","spaceId":"s1","number":1,"ref":"RAK-1","title":"Draft the launch post","description":"For the blog","status":"todo","priority":"urgent","assigneeBotId":"b1","createdByBotId":null,"createdByUserId":"u1","createdAt":"2026-01-01T08:00:00.000Z","updatedAt":"2026-01-01T09:00:00.000Z","completedAt":null,"archivedAt":null}}
+  answer fetch "https://rakazo.test/rpc/tickets/list" with 200 {"json":{"tickets":[]}}
+  tap "board-ticket-archive"
+  clock data
+  expect tree has "board-empty"

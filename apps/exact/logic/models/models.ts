@@ -7,11 +7,13 @@ import type {
   ModelRoleChoice,
   ModelRoleSettings,
   ModelRoleView,
+  SettingsScope,
   ThinkingLevel,
 } from "@rakazo/contracts";
 import type { ConnectedBackupOption } from "@rakazo/contracts/model-backups";
 import {
   backupChoiceKey,
+  canAddModelRoleChoice,
   connectedBackupOptions,
   modelConnectionNames,
   modelRoleChoiceKey,
@@ -30,7 +32,7 @@ import {
   modelThinkingLevels,
 } from "@rakazo/core/model-settings-form";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
-import { Refusal, reply, rethrowBake, rpc } from "../api/client.ts";
+import { KEPT, Refusal, reply, rethrowBake, rpc, serverBase } from "../api/client.ts";
 import { THINKING_LABELS } from "../bots/bot-model.ts";
 import {
   connectableProviders,
@@ -42,7 +44,6 @@ import {
 type RoleList = Result<"models">["roles"][number];
 type MediaPick = Result<"models">["media"][number];
 
-const SCOPE = { scope: "account" } as const;
 const CREDITS = "Rakazo credits";
 const DEFAULT_KEY = "default";
 
@@ -59,6 +60,7 @@ const MEDIA: { role: MediaModelRole; title: string }[] = [
 
 const NOT_LOADED: Result<"models"> = {
   loaded: false,
+  customized: false,
   first: false,
   roles: [],
   media: [],
@@ -72,14 +74,27 @@ type RoleRead = {
   options: ConnectedBackupOption[];
 };
 
+function modelSettingsTarget(store: Store, spaceId: string) {
+  const scope: SettingsScope = spaceId ? "space" : "account";
+  const request = {
+    space: spaceId || undefined,
+    base: serverBase(store),
+    token: store.get(KEPT.token),
+  };
+  return { scope, request };
+}
+
+type ModelSettingsTarget = ReturnType<typeof modelSettingsTarget>;
+
 async function readRole(
   store: Store,
   role: ModelRole,
   credentials: ModelCredential[],
+  { scope, request }: ModelSettingsTarget,
 ): Promise<RoleRead> {
   const [view, catalog] = await Promise.all([
-    rpc(store, "models/role", { role, ...SCOPE }),
-    rpc(store, "models/forRole", { role }),
+    rpc(store, "models/role", { role, scope }, request),
+    rpc(store, "models/forRole", { role }, request),
   ]);
   return {
     view,
@@ -140,12 +155,6 @@ function roleList(
         ? "Same as main model"
         : "Choose a model that can see the screen"
       : "Choose a model";
-  // A row that names no connection runs on its provider's, so its model is taken too.
-  const taken = new Set(
-    rows.map((row) =>
-      row.credentialId || row.creditOfferingId ? modelRoleChoiceKey(row) : backupChoiceKey(row),
-    ),
-  );
   const choice = (option: ConnectedBackupOption) => ({
     key: modelRoleChoiceKey(option),
     title: withConnectionName(option.label, option.connectionName),
@@ -159,8 +168,10 @@ function roleList(
     rows: rows.map((row, index) => {
       const connection = connectionFor(row);
       const level = index === 0 && primary && thinking && levels.length ? thinking : "";
+      const key = modelRoleChoiceKey(row);
+      const others = rows.filter((_, position) => position !== index);
       return {
-        key: modelRoleChoiceKey(row),
+        key,
         model: modelLabel(row),
         detail: [
           connectionName(row),
@@ -171,6 +182,15 @@ function roleList(
           connection && modelSettingsEditable(connection, entryFor(row), row.modelId)
             ? modelRef(row.modelId)
             : "",
+        replacements:
+          index === 0 && primary
+            ? []
+            : options
+                .filter(
+                  (option) =>
+                    modelRoleChoiceKey(option) !== key && canAddModelRoleChoice(option, others),
+                )
+                .map(choice),
       };
     }),
     options: [
@@ -184,11 +204,7 @@ function roleList(
         : []),
       ...options.map(choice),
     ],
-    fallbacks: options
-      .filter(
-        (option) => !taken.has(modelRoleChoiceKey(option)) && !taken.has(backupChoiceKey(option)),
-      )
-      .map(choice),
+    fallbacks: options.filter((option) => canAddModelRoleChoice(option, rows)).map(choice),
     canAdd: Boolean(primary || deployment) && view.backups.length < MAX_MODEL_BACKUPS,
     thinking,
     levels: levels.length
@@ -227,9 +243,9 @@ function mediaPicks(view: Awaited<ReturnType<typeof readMedia>>): MediaPick[] {
 const mediaKey = (choice: { credentialId: string; modelId: string }) =>
   JSON.stringify([choice.credentialId, choice.modelId]);
 
-async function readMedia(store: Store) {
+async function readMedia(store: Store, { scope, request }: ModelSettingsTarget) {
   try {
-    return await rpc(store, "models/media", SCOPE);
+    return await rpc(store, "models/media", { scope }, request);
   } catch (error) {
     rethrowBake(error);
     // Without it only the image and video rows are missing.
@@ -280,19 +296,27 @@ export const modelsSources: Pick<
   | "askDisconnectModel"
   | "disconnectModel"
 > = {
-  models: async ([signedIn], store) => {
+  models: async ([signedIn, spaceId], store) => {
     if (!signedIn) return NOT_LOADED;
+    const target = modelSettingsTarget(store, spaceId);
+    if (
+      spaceId &&
+      !(await rpc(store, "spaceSettings/overrides", undefined, target.request)).includes("models")
+    )
+      return { ...NOT_LOADED, loaded: true };
     const [me, catalog, credentials, media] = await Promise.all([
-      rpc(store, "me", {}),
-      rpc(store, "models/list", undefined),
-      rpc(store, "models/credentials", undefined),
-      readMedia(store),
+      spaceId ? null : rpc(store, "me", {}, target.request),
+      spaceId ? [] : rpc(store, "models/list", undefined, target.request),
+      rpc(store, "models/credentials", undefined, target.request),
+      readMedia(store, target),
     ]);
     const all = connectableProviders(catalog);
     const providers = all.map((provider) => ({ key: provider.key, title: provider.name }));
-    if (isFirstModelConnection("account", me.needsModel, credentials.length))
-      return { ...NOT_LOADED, loaded: true, first: true, providers };
-    const reads = await Promise.all(ROLES.map(({ role }) => readRole(store, role, credentials)));
+    if (me && isFirstModelConnection("account", me.needsModel, credentials.length))
+      return { ...NOT_LOADED, loaded: true, customized: true, first: true, providers };
+    const reads = await Promise.all(
+      ROLES.map(({ role }) => readRole(store, role, credentials, target)),
+    );
     const main = reads[0]?.view;
     const mainSeesImages = !main?.primary || main.seesImages === true;
     const connectable = unconnectedProviders(all, credentials).map((provider) => ({
@@ -301,13 +325,14 @@ export const modelsSources: Pick<
     }));
     return {
       loaded: true,
+      customized: true,
       first: false,
       roles: ROLES.map((spec, index) => ({
         ...roleList(spec, reads[index] as RoleRead, credentials, mainSeesImages),
         connectable,
       })),
       media: mediaPicks(media),
-      connections: credentials
+      connections: (spaceId ? [] : credentials)
         .map((credential) => {
           const { providerName, connectionName } = connectionNames(catalog, credential);
           return {
@@ -330,13 +355,29 @@ export const modelsSources: Pick<
 
   // One change to a purpose's list, made on the list as the server holds it now. `index` is the
   // row acted on; `key` the model picked, or the thinking level.
-  setModelRole: ([role, op, index, key], store) =>
+  setModelRole: ([spaceId, role, op, index, key, fallbackKey], store) =>
     reply(async () => {
-      const credentials = await rpc(store, "models/credentials", undefined);
-      const { view, options } = await readRole(store, role as ModelRole, credentials);
+      const target = modelSettingsTarget(store, spaceId);
+      const credentials = await rpc(store, "models/credentials", undefined, target.request);
+      const { view, options } = await readRole(store, role as ModelRole, credentials, target);
       const rows = listOf(view);
       const option = options.find((entry) => modelRoleChoiceKey(entry) === key);
       const picked = option ? choiceOf(option) : null;
+      const settingsScope = {
+        role: role as ModelRole,
+        scope: target.scope,
+        requireActiveOverride: target.scope === "space" ? (true as const) : undefined,
+      };
+      if (op === "replace") {
+        if (!picked) throw new Refusal("This model is no longer offered.");
+        await rpc(
+          store,
+          "models/replaceFallback",
+          { ...settingsScope, key: fallbackKey, choice: picked },
+          target.request,
+        );
+        return;
+      }
       let patch: Partial<ModelRoleSettings>;
       if (op === "primary") {
         if (key !== DEFAULT_KEY && !picked) throw new Refusal("This model is no longer offered.");
@@ -370,18 +411,25 @@ export const modelsSources: Pick<
           primary: { ...view.primary, thinkingLevel: (key || null) as ThinkingLevel | null },
         };
       }
-      await rpc(store, "models/setRole", { role: role as ModelRole, ...SCOPE, ...patch });
+      await rpc(store, "models/setRole", { ...settingsScope, ...patch }, target.request);
     }),
 
-  setMediaModel: ([role, key], store) =>
+  setMediaModel: ([spaceId, role, key], store) =>
     reply(async () => {
+      const { scope, request } = modelSettingsTarget(store, spaceId);
       const [credentialId, modelId] = JSON.parse(key) as [string, string];
-      await rpc(store, "models/setMedia", {
-        role: role as MediaModelRole,
-        credentialId,
-        modelId,
-        ...SCOPE,
-      });
+      await rpc(
+        store,
+        "models/setMedia",
+        {
+          role: role as MediaModelRole,
+          credentialId,
+          modelId,
+          scope,
+          requireActiveOverride: scope === "space" ? true : undefined,
+        },
+        request,
+      );
     }),
 
   renameModelConnection: ([id, label], store) =>

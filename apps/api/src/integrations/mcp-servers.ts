@@ -3,6 +3,7 @@ import type {
   McpOAuthBroker,
   McpOAuthSummary,
   McpServerHealthUpdate,
+  McpServerProbe,
   McpStdioPolicy,
 } from "@rakazo/adapters";
 import {
@@ -274,7 +275,7 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     server: McpServerRow,
     actor: Actor,
     options?: { recordHealth?: boolean },
-  ): Promise<McpServerHealthUpdate> => {
+  ): Promise<McpServerProbe> => {
     if (!deps.mcp) {
       return { status: "error", message: "This server cannot be checked from here." };
     }

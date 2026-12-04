@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   createForBots: vi.fn(),
   createForOrganization: vi.fn(),
   test: vi.fn(),
+  tools: vi.fn(),
   update: vi.fn(),
   agents: vi.fn(),
 }));
@@ -86,6 +87,7 @@ vi.mock("@rakazo/ui-web", async () => {
       "Dialog",
       "DialogClose",
       "DialogContent",
+      "DialogDescription",
       "DialogHeader",
       "DialogTitle",
       "DropdownMenu",
@@ -97,6 +99,7 @@ vi.mock("@rakazo/ui-web", async () => {
       "FieldLabel",
       "FieldTitle",
       "SectionHeading",
+      "Spinner",
       "Tabs",
       "TabsList",
       "TabsTrigger",

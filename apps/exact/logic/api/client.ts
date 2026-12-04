@@ -5,12 +5,14 @@ import type { Store } from "../../app.contract.d.ts";
 /** Names kept in the platform's secret store; each needs a `secret.keep` grant. */
 export const KEPT = {
   token: "session.token",
+  callLifecycle: "voice-call.lifecycle",
   server: "session.server",
   profile: "session.profile",
   space: "session.space",
   chats: "session.chats",
   // The provider sign-in this app started, which only its own return may finish.
   providerSignIn: "session.provider-sign-in",
+  calendarSignIn: "session.calendar-sign-in",
 } as const;
 
 const DEFAULT_SERVER: string = import.meta.env.RAKAZO_API_URL ?? "http://127.0.0.1:3100";
@@ -25,6 +27,7 @@ export class ApiError extends Error {
     readonly code: string,
     /** The refusal's `data.reason`, for the refusals that name one. */
     readonly reason = "",
+    readonly data?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -92,6 +95,7 @@ type RequestOptions = {
   space?: string | null;
   /** For a call that carries a file, which takes longer than the rest. */
   timeout?: number;
+  signal?: AbortSignal;
   headers?: Record<string, string>;
 };
 
@@ -105,7 +109,7 @@ function requestHeaders(store: Store, options: RequestOptions): Record<string, s
   return { ...headers, ...options.headers };
 }
 
-type ErrorDetail = { message?: unknown; code?: unknown; data?: { reason?: unknown } };
+type ErrorDetail = { message?: unknown; code?: unknown; data?: Record<string, unknown> };
 
 type ErrorBody = ErrorDetail & { json?: ErrorDetail };
 
@@ -127,23 +131,43 @@ async function failure(response: Response): Promise<ApiError> {
     response.status,
     typeof detail.code === "string" ? detail.code : "",
     typeof reason === "string" ? reason : "",
+    detail.data,
   );
 }
 
 /** One RPC call: `POST {server}/rpc/<path>` with the `{json}` envelope both ways. */
-export async function rpc<Path extends RpcPath>(
+export function rpc<Path extends RpcPath>(
   store: Store,
   path: Path,
   input: RpcInput<Path>,
   options: RequestOptions = {},
+): Promise<RpcOutput<Path>> {
+  return rpcRequest(store, path, () => ({ body: JSON.stringify({ json: input ?? {} }) }), options);
+}
+
+export function rpcFromFile<Path extends RpcPath>(
+  store: Store,
+  path: Path,
+  bodyPath: string,
+  options: RequestOptions,
+): Promise<RpcOutput<Path>> {
+  return rpcRequest(store, path, () => ({ exactBodyFrom: bodyPath }), options);
+}
+
+async function rpcRequest<Path extends RpcPath>(
+  store: Store,
+  path: Path,
+  body: () => Pick<RequestInit, "body" | "exactBodyFrom">,
+  options: RequestOptions,
 ): Promise<RpcOutput<Path>> {
   let response: Response;
   try {
     response = await fetch(`${options.base ?? serverBase(store)}/rpc/${path}`, {
       method: "POST",
       headers: requestHeaders(store, options),
-      body: JSON.stringify({ json: input ?? {} }),
+      ...body(),
       exactTimeout: options.timeout ?? RPC_TIMEOUT_MS,
+      ...(options.signal ? { signal: options.signal } : {}),
     });
   } catch (error) {
     rethrowBake(error);
@@ -154,7 +178,16 @@ export async function rpc<Path extends RpcPath>(
 }
 
 /** A raw HTTP route scoped to the signed-in account. */
-export async function accountRequest(
+export function accountRequest(
+  store: Store,
+  path: string,
+  init: { method: "GET" | "POST" | "DELETE"; body?: unknown },
+  options: RequestOptions = {},
+): Promise<Response> {
+  return serverRequest(store, path, init, { ...options, space: null });
+}
+
+export async function serverRequest(
   store: Store,
   path: string,
   init: { method: "GET" | "POST" | "DELETE"; body?: unknown },
@@ -163,9 +196,10 @@ export async function accountRequest(
   try {
     return await fetch(`${options.base ?? serverBase(store)}${path}`, {
       method: init.method,
-      headers: requestHeaders(store, { ...options, space: null }),
+      headers: requestHeaders(store, options),
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
-      exactTimeout: RPC_TIMEOUT_MS,
+      exactTimeout: options.timeout ?? RPC_TIMEOUT_MS,
+      ...(options.signal ? { signal: options.signal } : {}),
     });
   } catch (error) {
     rethrowBake(error);
@@ -200,10 +234,11 @@ export function rpcStream<Path extends RpcPath, Value>(
     onEnd: (end: LiveEnd) => void;
     value: () => Value;
   },
+  options: Pick<RequestOptions, "space"> = {},
 ): Promise<Value> {
   return fetch(`${serverBase(store)}/rpc/${path}`, {
     method: "POST",
-    headers: { ...requestHeaders(store, {}), accept: "text/event-stream" },
+    headers: { ...requestHeaders(store, options), accept: "text/event-stream" },
     body: JSON.stringify({ json: input ?? {} }),
     exactStream: (event) => {
       let json: Record<string, unknown> | undefined;
@@ -221,7 +256,10 @@ export function rpcStream<Path extends RpcPath, Value>(
           status: Number(event.status || json?.status || 0),
           message: String(event.message ?? json?.message ?? ""),
         });
-      } else if (json && typeof json.type === "string" && json.type !== "heartbeat") {
+      } else if (
+        json?.type !== "heartbeat" &&
+        (typeof json?.type === "string" || typeof json?.kind === "string")
+      ) {
         handlers.onEvent(json);
       }
       return handlers.value();

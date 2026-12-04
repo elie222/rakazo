@@ -489,7 +489,6 @@ function collectSkills(
       continue;
     }
     if (names.has(parsed.name.toLowerCase())) {
-      if (!agentSkillBundle) throw new Error("Plugin contains duplicate skill names");
       skipped.push({
         kind: "skill_invalid",
         name: parsed.name,
@@ -653,37 +652,26 @@ function collectMcpServers(
   } catch {
     doc = null;
   }
-  if (
-    !isRecord(doc) ||
-    !isRecord(doc.mcpServers) ||
-    (schema &&
-      (doc.$schema !== schema.replace("plugin.schema.json", "mcp.schema.json") ||
-        Object.keys(doc).some((key) => !["$schema", "mcpServers"].includes(key))))
-  ) {
-    skipped.push({
-      kind: "mcp_invalid",
-      name: path,
-      reason: "Invalid or mismatched MCP configuration",
-    });
+  // Some plugins list their servers without the `mcpServers` wrapper.
+  const servers = isRecord(doc) ? (isRecord(doc.mcpServers) ? doc.mcpServers : doc) : null;
+  if (!servers) {
+    skipped.push({ kind: "mcp_invalid", name: path, reason: "Invalid MCP configuration" });
     return [];
   }
   const out: PluginMcpServerEntry[] = [];
-  for (const [name, entry] of Object.entries(doc.mcpServers)) {
+  for (const [name, entry] of Object.entries(servers)) {
+    if (name === "$schema") continue;
     if (!isRecord(entry)) {
       skipped.push({ kind: "mcp_invalid", name, reason: "Server must be an object" });
       continue;
     }
-    const type = entry.type ?? (!schema && entry.command ? "stdio" : undefined);
+    const type = entry.type ?? (entry.command ? "stdio" : entry.url ? "http" : undefined);
     if (type === "stdio") {
       skipped.push({ kind: "mcp_stdio", name, reason: "Local MCP execution is disabled" });
       continue;
     }
-    if (!["streamable-http", "sse", ...(!schema ? ["http"] : [])].includes(String(type))) {
+    if (!["streamable-http", "http", "sse"].includes(String(type))) {
       skipped.push({ kind: "unsupported_transport", name, reason: "Unsupported MCP transport" });
-      continue;
-    }
-    if (schema && Object.keys(entry).some((key) => !["type", "url", "headers"].includes(key))) {
-      skipped.push({ kind: "mcp_invalid", name, reason: "Unknown MCP server field" });
       continue;
     }
     const transport = type === "sse" ? "sse" : "streamable_http";

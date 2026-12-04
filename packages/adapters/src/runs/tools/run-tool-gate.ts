@@ -35,6 +35,8 @@ import {
   MAX_FETCH_URL_LENGTH,
 } from "../../approvals/approval-ask.js";
 import {
+  approvalRequestRoute,
+  approvalRoutesMatch,
   boundDirectApprovalDetails,
   DENIED_ACTION_ERROR,
   resolveDuplicateEffectGate,
@@ -146,8 +148,8 @@ export async function gateToolCall(
   observer: AgentToolExecutionObserver | undefined,
 ): Promise<GateOutcome> {
   const { deps, run, runId, context } = ctx;
-  const { name, executionId, connectorCall, resolvedTool, nextApprovedTool, approvedEffectKey } =
-    request;
+  const { name, executionId, resolvedTool, nextApprovedTool, approvedEffectKey } = request;
+  let { connectorCall } = request;
   const { replayEffectToolName } = request;
   let { args, effectRequest } = request;
   const viaConnector = !BUILTIN_AGENT_TOOL_NAMES.has(name);
@@ -159,6 +161,22 @@ export async function gateToolCall(
   // A batch tool names the actions it runs in its arguments, so rules and the read/write
   // check look at each action, never the batch tool. An entry naming no action asks.
   const batch = connectorTool?.batch ? batchActions(connectorTool.batch, args) : undefined;
+  const approvalScope = connectorTool?.batch?.approvalScope;
+  if (approvalScope) {
+    const binding = batch?.complete
+      ? await approvalScope.resolve(batch.actions, context.signal)
+      : undefined;
+    if (context.signal.aborted) return { result: pauseForApproval(ctx) };
+    if (!binding) {
+      return {
+        result: refusal(
+          "connector_actions_unresolved",
+          "Could not verify every action on this connection.",
+        ),
+      };
+    }
+    connectorCall = { ...connectorCall, approvalBinding: binding };
+  }
   const unidentifiedAction = Boolean(batch && !batch.complete);
   const { name: approvalName, aliases: approvalAliases } = connectorToolApprovalIdentity(
     name,
@@ -178,9 +196,11 @@ export async function gateToolCall(
       connectorCall.route?.toolName === CATALOG_LOAD);
   // A batch tool declared as a write makes each of its actions one.
   const declaredReadOnlyFor = (toolName: string) =>
-    toolName === approvalName || toolName === name || declaredReadOnly === false
-      ? declaredReadOnly
-      : ctx.tools.connector.get(toolName)?.readOnly;
+    approvalScope
+      ? false
+      : toolName === approvalName || toolName === name || declaredReadOnly === false
+        ? declaredReadOnly
+        : ctx.tools.connector.get(toolName)?.readOnly;
   const connectorProviders = ctx.tools.connectedPlugins.map((plugin) => plugin.provider);
   const connectorKind = connectorKindFromToolName(approvalName, connectorProviders);
   const watch = name === "schedule_create" ? watchFromTool(args.watch) : undefined;
@@ -360,8 +380,17 @@ export async function gateToolCall(
           ? connectorKind
           : connectorKindFromToolName(toolName, connectorProviders),
       readOnly: declaredReadOnlyFor(toolName),
+      connectionId: approvalScope?.connectionId,
+      connectionRevision: approvalScope?.connectionRevision,
     })),
-    wrapper: batch ? { name, connectorKind } : undefined,
+    wrapper: batch
+      ? {
+          name,
+          connectorKind,
+          aliases: approvalName === name ? undefined : [approvalName],
+          forceAsk: Boolean(approvalScope),
+        }
+      : undefined,
     site: fetchSite,
     rules: await ctx.trust.loadApprovalRules(),
   });
@@ -430,7 +459,9 @@ export async function gateToolCall(
         "approval_denied",
         approvalResolved.decision === "deny"
           ? `${name} is blocked in this space${blockingRuleSuffix(approvalResolved)}. Don't try it another way; tell the user it's blocked.`
-          : `${name} needs the owner's approval because it could have been asked for by someone else, and this space never asks. Don't retry; tell the user.`,
+          : approvalResolved.source === "stale_connection"
+            ? "The MCP connection changed and needs fresh approval. This space is set to Never ask."
+            : `${name} needs the owner's approval because it could have been asked for by someone else, and this space never asks. Don't retry; tell the user.`,
       ),
     };
   }
@@ -524,8 +555,41 @@ export async function gateToolCall(
           effectRequest,
           executionId,
           ctx.state.effects.consumedIds,
-          batch && (batch.complete ? batch.actions : []),
+          batch &&
+            (batch.complete
+              ? batch.actions.map((action) =>
+                  approvalScope
+                    ? {
+                        connectionId: approvalScope.connectionId,
+                        path: action,
+                        connectionName: approvalScope.connectionName,
+                        ...(approvalScope.connectionRevision === undefined
+                          ? {}
+                          : {
+                              connectionRevision: approvalScope.connectionRevision,
+                            }),
+                      }
+                    : action,
+                )
+              : []),
         );
+
+  if (
+    approvalScope?.connectionRevision !== undefined &&
+    applied?.duplicate &&
+    (applied.effect.status === "intended" || applied.effect.status === "approved") &&
+    !approvalRoutesMatch(
+      approvalRequestRoute(applied.effect.request, CATALOG_APPROVAL_TOOL),
+      approvalRequestRoute(effectRequest, CATALOG_APPROVAL_TOOL),
+    )
+  ) {
+    return {
+      result: refusal(
+        "connector_connection_changed",
+        "The MCP connection changed before the call could run.",
+      ),
+    };
+  }
 
   // Refuse a repeat of a tool the user denied earlier in this run. Refusals carry a result,
   // so only real denies match. A stored row is checked only while it still waits for an
@@ -743,7 +807,11 @@ export async function gateToolCall(
 function blockingRuleSuffix(resolved: ReturnType<typeof resolveActionApprovalForTools>): string {
   const labels = decisiveActionApprovalRules(resolved).map((rule) => {
     const value = rule.matchValue.trim().replace(/\s+/g, " ");
-    return JSON.stringify(approvalRuleLabel({ ...rule, matchValue: value }));
+    return JSON.stringify(
+      approvalRuleLabel(
+        rule.matchKind === "connection_tool" ? rule : { ...rule, matchValue: value },
+      ),
+    );
   });
   if (labels.length === 0) return "";
   return ` by the saved ${labels.length === 1 ? "rule" : "rules"} ${labels.join(", ")}`;
