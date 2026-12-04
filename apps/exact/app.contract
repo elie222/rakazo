@@ -953,7 +953,7 @@ component App
             done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload, revision=signals.seq + signals.organizations,
             profileChanged=profileChanged, deleted=afterSignOut)
         if e.name == "botSettings" and session.signedIn
-          BotSettings(entry=e, botId=e.params.id, time=time, revision=botsChanged, done=goBack, changed=botDidChange,
+          BotSettings(entry=e, botId=e.params.id, time=time, revision=botsChanged, preferencesRevision=(sessionEpoch + signals.preferences), done=goBack, changed=botDidChange,
             removed=chatRemoved)
         if e.name == "botNote" and session.signedIn
           NoteScreen(entry=e, botId=e.params.id, noteId=e.params.note, back=goBack, done=noteDone)

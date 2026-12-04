@@ -170,6 +170,39 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
     }
   });
 
+  it("answers a person's waiting message before another bot's message queued for the chat", async () => {
+    const reply = await createRun({ trigger: "bot_message", status: "queued" });
+    const { id: messageId } = await createThreadMessage(system, {
+      threadId: identity.threadId,
+      role: "user",
+      blocks: [{ kind: "text", text: "Who manages the coding threads?" }],
+      botId: identity.botId,
+    });
+    await system.steeringMessage.create({
+      data: { messageId, botId: identity.botId, userId: identity.userId },
+    });
+    try {
+      const followUpId = await system.$transaction((tx) =>
+        createPendingSteeringRun(tx, {
+          spaceId: identity.spaceId,
+          threadId: identity.threadId,
+          botId: identity.botId,
+        }),
+      );
+      expect(followUpId).not.toBeNull();
+      const followUp = await system.run.findUniqueOrThrow({
+        where: { id: followUpId! },
+        include: { routine: { select: { name: true, inChat: true } } },
+      });
+
+      expect(await claimRun(deps, reply, "worker-2")).toBeUndefined();
+      expect(await claimRun(deps, followUp, "worker-2")).toBeDefined();
+    } finally {
+      await system.steeringMessage.deleteMany({ where: { messageId } });
+      await system.message.deleteMany({ where: { id: messageId } });
+    }
+  });
+
   it.each(["routine", "bot_message", "follow_up"])(
     "waits for the chat's working run, then starts a %s run when that run lets go",
     async (trigger) => {
