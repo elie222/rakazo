@@ -54,3 +54,24 @@ test "Only a Space owner can change its memory provider"
   expect text "memory-provider-current" == "Studio Memory"
   expect tree missing "memory-provider-edit"
   expect tree missing "memory-provider-disconnect"
+
+test "Shared notes can be edited in another Space’s memory settings"
+  answer fetch "https://rakazo.test/rpc/memory/list" with 200 {"json":[{"id":"work-note","scope":"shared","botId":null,"path":"planning.md","content":"Sample planning note","revision":2,"updatedAt":"2026-01-01T09:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/memory/update" with 200 {"json":{"id":"work-note","scope":"shared","botId":null,"path":"planning.md","content":"Updated sample planning note","revision":3,"updatedAt":"2026-01-01T09:02:00.000Z"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s2/memory"
+  clock data
+  clock settle
+  tap "memory-work-note"
+  clock data
+  clock settle
+  expect text "note-title" == "planning.md"
+  type "note-content" "Updated sample planning note"
+  tap "note-save"
+  clock data
+  clock settle
+  expect tree has "space-memory-pane"
