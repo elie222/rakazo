@@ -1227,6 +1227,21 @@ class FakeKeymap:
             lines.append(f"{keycode:>7}    \t{values}")
         return "\n".join(lines) + "\n"
 
+    @staticmethod
+    def stored(keysyms):
+        """What the server keeps for keysyms set on a key, by the core rule Xvfb applies."""
+        if len(keysyms) > 1:
+            return keysyms[:2] * 2
+        keysym = keysyms[0]
+        base = control.UNICODE_KEYSYM if keysym >= control.UNICODE_KEYSYM else 0
+        char = chr(keysym - base)
+        lower, upper = char.lower(), char.upper()
+        if lower != upper and len(lower) == len(upper) == 1 and (base or ord(upper) <= 0xFF):
+            # A lone keysym with a case is its lower case at level 1 and its upper case at level 2.
+            return [base + ord(lower), base + ord(upper)] * 2
+        # A lone keysym without one is repeated in the third column.
+        return [keysym, 0, keysym]
+
     def present(self):
         return {keysym for keysyms in self.keys.values() for keysym in keysyms}
 
@@ -1238,11 +1253,10 @@ class FakeKeymap:
                 return subprocess.CompletedProcess(argv, 1, b"", b"X error")
             change = {}
             for expression in argv[2::2]:
-                found = re.fullmatch(r"keycode (\d+) = 0x([0-9a-f]+)", expression)
-                change[int(found.group(1))] = int(found.group(2), 16)
-            for keycode, keysym in change.items():
-                # The server repeats a lone keysym in its third column, as Xvfb does.
-                self.keys[keycode] = [keysym, 0, keysym]
+                found = re.fullmatch(r"keycode (\d+) = (0x[0-9a-f]+(?: 0x[0-9a-f]+)*)", expression)
+                keysyms = [int(value, 16) for value in found.group(2).split()]
+                change[int(found.group(1))] = keysyms[0]
+                self.keys[int(found.group(1))] = self.stored(keysyms)
             self.changes.append(change)
             return subprocess.CompletedProcess(argv, 0, b"", b"")
         if argv[2:6] == ["xdotool", "type", "--clearmodifiers", "--"]:
@@ -1405,6 +1419,63 @@ class TypePlacedKeysTest(unittest.TestCase):
         self.assertEqual(fake.pressed, [[0xE9]])
         for argv, scratch in fake.typed:
             self.assertEqual(scratch, [], argv[6])
+
+    def test_an_uppercase_letter_x11vnc_also_holds_is_typed_uppercase(self):
+        fake = FakeKeymap(empty={93, 97, 103, 120, 132, 149})
+        fake.keys[93] = [0xC9] * 4  # x11vnc's, for a person's É
+        Path(self.snapshots.name, "keymap-original-1").write_text(
+            "".join(f"keycode {keycode:>3} =\n" for keycode in (93, 97, 103, 120, 132, 149))
+        )
+        self.type(fake, "École Ա")
+        self.assertEqual(fake.changes, [{149: 0xC9, 132: 0x1000531}])
+        # Level 1 of each placed key is the letter itself, so a bare keycode types it.
+        self.assertEqual(fake.keys[149][:2], [0xC9, 0xC9])
+        self.assertEqual(fake.keys[132][:2], [0x1000531, 0x1000531])
+        self.assertEqual(fake.pressed, [[0xC9]])
+        self.assertEqual([argv[6] for argv, _ in fake.typed], ["cole Ա"])
+
+    def test_a_letter_x11vnc_holds_by_its_old_keysym_is_pressed_on_the_key_placed_here(self):
+        fake = FakeKeymap(empty={93, 97, 103, 120, 132, 149})
+        fake.keys[93] = [0xCE0] * 4  # x11vnc's hebrew_aleph, as noVNC sends a person's א
+        Path(self.snapshots.name, "keymap-original-1").write_text(
+            "".join(f"keycode {keycode:>3} =\n" for keycode in (93, 97, 103, 120, 132, 149))
+        )
+        old_keysyms = {0xCE0: 0x5D0, 0xCE1: 0x5D1}
+        with patch.object(control, "KEYSYM_TO_UTF32", side_effect=lambda keysym: old_keysyms.get(keysym, 0)):
+            self.type(fake, "אב")
+        self.assertEqual(fake.changes, [{149: 0x10005D0, 132: 0x10005D1}])
+        # xdotool matches keys by character, so it would press x11vnc's lower key for א.
+        self.assertEqual(fake.pressed, [[0x10005D0]])
+        self.assertEqual([argv[6] for argv, _ in fake.typed], ["ב"])
+
+    def test_a_layout_key_holding_an_old_keysym_counts_as_its_letter(self):
+        fake = FakeKeymap(empty={93, 97, 103, 120})
+        fake.keys[60] = [0xCE0, 0xCE0]  # a Hebrew layout set up on the computer
+        _lowest, keymap = control.parse_keymap(fake.pk())
+        with patch.object(control, "KEYSYM_TO_UTF32", side_effect=lambda keysym: {0xCE0: 0x5D0}.get(keysym, 0)):
+            self.assertEqual(control.plan_typing("א", 8, keymap, {}, reserve=0, spare={93, 97, 103, 120}),
+                             [("א", {})])
+
+    def test_keysym_characters_follow_xdotool(self):
+        self.assertEqual(control.keysym_character(0x61), "a")
+        self.assertEqual(control.keysym_character(0xC9), "É")
+        self.assertEqual(control.keysym_character(0x10005D0), "א")
+        self.assertEqual(control.keysym_character(0x101F600), "😀")
+        for keysym in (0, 0x1F, 0xFFCA, 0x1008FF12):
+            with self.subTest(keysym=hex(keysym)):
+                with patch.object(control, "KEYSYM_TO_UTF32", side_effect=lambda _keysym: 0):
+                    self.assertIsNone(control.keysym_character(keysym))
+        with patch.object(control, "KEYSYM_TO_UTF32", None):
+            self.assertIsNone(control.keysym_character(0xCE0))
+
+    def test_old_keysyms_read_as_their_letters_through_libxkbcommon(self):
+        if not control.load_keysym_to_utf32():
+            self.skipTest("libxkbcommon is not installed")
+        self.assertEqual(control.keysym_character(0xCE0), "א")
+        self.assertEqual(control.keysym_character(0x6C1), "а")
+        self.assertEqual(control.keysym_character(0x1B3), "ł")
+        self.assertIsNone(control.keysym_character(0xFFCA))
+        self.assertIsNone(control.keysym_character(0x1008FF12))
 
     def test_without_a_snapshot_every_key_counts(self):
         fake = FakeKeymap(empty={93, 97, 103, 120, 132, 149})
