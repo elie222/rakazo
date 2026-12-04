@@ -87,6 +87,7 @@ describePostgres("routine tick prompt and model consistency (PostgreSQL)", () =>
       modelProvider: "anthropic",
       modelId: "fixture-model",
       modelCredentialId: "fixture-named-key",
+      thinkingLevel: "off",
     };
     const savedBot = await system.bot.findUniqueOrThrow({ where: { id: identity.botId } });
     await system.bot.update({ where: { id: identity.botId }, data: pin });
@@ -168,6 +169,7 @@ describePostgres("routine tick prompt and model consistency (PostgreSQL)", () =>
           modelProvider: savedBot.modelProvider,
           modelId: savedBot.modelId,
           modelCredentialId: savedBot.modelCredentialId,
+          thinkingLevel: savedBot.thinkingLevel,
         },
       });
     }
