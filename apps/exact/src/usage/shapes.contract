@@ -39,7 +39,7 @@ shape UsageReport
   history: UsageLine[]
 
 shape AllowanceWindow
-  period: string
+  key: string
   label: string
   percent: number
   resets: string

@@ -140,3 +140,16 @@ test "A failed subscription allowance read can be retried independently"
   clock settle
   expect tree missing "allowance-error"
   expect text "allowance-week-percent" == "15% used"
+
+test "Two windows with the same period show their own allowance"
+  answer fetch "https://rakazo.test/rpc/usage/limits" with 200 {"json":[{"credentialId":"sample-plan","name":"Studio Plan","label":"Studio Plan","windows":[{"period":"week","usedPercent":15,"resetsAt":null},{"period":"week","usedPercent":40,"resetsAt":null}]}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/usage"
+  clock data
+  clock settle
+  expect text "allowance-week-1-percent" == "15% used"
+  expect text "allowance-week-2-percent" == "40% used"

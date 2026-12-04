@@ -23,19 +23,28 @@ export const usageSources: Pick<Sources, "usageNames" | "usageReport" | "usageAl
   usageAllowances: async (_, store) => {
     const plans = await rpc(store, "usage/limits", undefined, { space: null });
     const resetTime = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" });
-    return plans.map((plan) => ({
-      key: plan.credentialId,
-      title: plan.name === plan.label ? plan.name : `${plan.name} · ${plan.label}`,
-      windows: plan.windows.map((window) => {
-        const at = window.resetsAt === null ? NaN : Date.parse(window.resetsAt);
-        return {
-          period: window.period,
-          label: allowanceLabels[window.period],
-          percent: Math.round(window.usedPercent),
-          resets: Number.isFinite(at) ? resetTime.format(at) : "",
-        };
-      }),
-    }));
+    return plans.map((plan) => {
+      const count = { session: 0, week: 0, month: 0 };
+      const shown = { ...count };
+      for (const window of plan.windows) count[window.period] += 1;
+      return {
+        key: plan.credentialId,
+        title: plan.name === plan.label ? plan.name : `${plan.name} · ${plan.label}`,
+        windows: plan.windows.map((window) => {
+          const { period } = window;
+          const position = ++shown[period];
+          const label = allowanceLabels[period];
+          const repeated = count[period] > 1;
+          const at = window.resetsAt === null ? NaN : Date.parse(window.resetsAt);
+          return {
+            key: repeated ? `${period}-${position}` : period,
+            label: repeated ? `${label} ${position}` : label,
+            percent: Math.round(window.usedPercent),
+            resets: Number.isFinite(at) ? resetTime.format(at) : "",
+          };
+        }),
+      };
+    });
   },
   usageNames: async ([request, options, models], store) => {
     if (!request) return { request, options: [], models: [] };
