@@ -570,7 +570,13 @@ function BotSettings() {
             }}
           >
             {botId ? (
-              <BotContextCards key={`${botId}-memory`} botId={botId} section="memory" />
+              <BotContextCards
+                key={`${botId}-memory`}
+                botId={botId}
+                section="memory"
+                conversationMode={conversationMode.value}
+                canEditBotMemory={bot?.canChangeConversationMode ?? true}
+              />
             ) : null}
             <SettingsGroup label={t`Model`} footer={modelMetaError ?? undefined}>
               <MenuPicker
