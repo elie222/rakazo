@@ -111,12 +111,13 @@ shape VaultReveal
   error: string
 
 // The bots an item can be limited to, read for each edit.
-// `choosable` is false when this server or Space can't limit an item to chosen bots.
+// `choosable` is false when limits are unavailable. `everySpace` means the picker uses the
+// account-wide list and saves the same scope.
 shape VaultBots
   loaded: bool
   choosable: bool
   bots: LabeledChoice[]
-  ownVault: bool
+  everySpace: bool
   note: string
 
 // The Bots controls an editor shows for its kind, policy and choice.
