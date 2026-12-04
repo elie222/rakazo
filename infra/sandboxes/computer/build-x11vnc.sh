@@ -19,8 +19,9 @@ cd x11vnc-*/
 cp "$patch_file" debian/patches/x11vnc-reuse-keycodes.patch
 echo x11vnc-reuse-keycodes.patch >>debian/patches/series
 version="$(dpkg-parsechangelog -S Version)+rakazo1"
+distribution="$(dpkg-parsechangelog -S Distribution)"
 {
-  printf 'x11vnc (%s) bookworm; urgency=medium\n\n' "$version"
+  printf 'x11vnc (%s) %s; urgency=medium\n\n' "$version" "$distribution"
   printf '  * Reuse added keycodes instead of dropping keystrokes.\n\n'
   printf ' -- Rakazo computer image <root@localhost>  %s\n\n' "$(dpkg-parsechangelog -S Date)"
   cat debian/changelog

@@ -20,7 +20,9 @@ RUN cc -O3 -fPIC -shared -Wall -Wextra -Werror -o librakazo-xcapture.so xcapture
 
 # Debian's x11vnc, rebuilt with one patch so it reuses the keys it adds for
 # letters the keyboard lacks instead of dropping keystrokes once none is empty.
-FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS x11vnc-builder
+# It builds on the same Debian release as the image, so the package it makes is that release's
+# x11vnc plus the patch.
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS x11vnc-builder
 COPY apt-security.sh /tmp/apt-security.sh
 RUN /tmp/apt-security.sh && rm -f /tmp/apt-security.sh
 COPY build-x11vnc.sh x11vnc-reuse-keycodes.patch /tmp/
