@@ -216,10 +216,11 @@ export function rpcStream<Path extends RpcPath, Value>(
     onEnd: (end: LiveEnd) => void;
     value: () => Value;
   },
+  options: Pick<RequestOptions, "space"> = {},
 ): Promise<Value> {
   return fetch(`${serverBase(store)}/rpc/${path}`, {
     method: "POST",
-    headers: { ...requestHeaders(store, {}), accept: "text/event-stream" },
+    headers: { ...requestHeaders(store, options), accept: "text/event-stream" },
     body: JSON.stringify({ json: input ?? {} }),
     exactStream: (event) => {
       let json: Record<string, unknown> | undefined;
@@ -237,7 +238,10 @@ export function rpcStream<Path extends RpcPath, Value>(
           status: Number(event.status || json?.status || 0),
           message: String(event.message ?? json?.message ?? ""),
         });
-      } else if (json && typeof json.type === "string" && json.type !== "heartbeat") {
+      } else if (
+        json?.type !== "heartbeat" &&
+        (typeof json?.type === "string" || typeof json?.kind === "string")
+      ) {
         handlers.onEvent(json);
       }
       return handlers.value();

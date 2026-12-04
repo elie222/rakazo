@@ -12,6 +12,8 @@ export const DRAFTS_FILE = "app:/data/composer-drafts.json";
 
 const EMPTY: Saved = {
   text: "",
+  pageId: "",
+  pageTitle: "",
   mentioned: [],
   mentionedNames: [],
   paths: [],
@@ -32,7 +34,19 @@ async function readDrafts(storage: Storage): Promise<Map<string, Saved>> {
     return new Map(
       Object.entries(record.drafts as Record<string, Partial<Saved>>).flatMap(([key, saved]) =>
         typeof saved?.text === "string"
-          ? [[key, { ...EMPTY, text: saved.text, ...pickedOf(saved) }]]
+          ? [
+              [
+                key,
+                {
+                  ...EMPTY,
+                  text: saved.text,
+                  ...pickedOf(saved),
+                  ...(typeof saved.pageId === "string" && typeof saved.pageTitle === "string"
+                    ? { pageId: saved.pageId, pageTitle: saved.pageTitle }
+                    : {}),
+                },
+              ],
+            ]
           : [],
       ),
     );
@@ -75,9 +89,9 @@ function writeSoon(storage: Storage, all: Map<string, Saved>): void {
       const kept = Object.fromEntries(
         [...all]
           .filter(([, saved]) => saved.text !== "")
-          .map(([key, { text, mentioned, mentionedNames }]) => [
+          .map(([key, { text, mentioned, mentionedNames, pageId, pageTitle }]) => [
             key,
-            { text, mentioned, mentionedNames },
+            { text, mentioned, mentionedNames, ...(pageId ? { pageId, pageTitle } : {}) },
           ]),
       );
       await storage.fs.atomicWriteFile(
@@ -125,15 +139,25 @@ export const draftSources: Pick<Sources, "composerDraft" | "keepDraft"> = {
     ...((await loaded(storage)).get(chatKey(kind, id)) ?? EMPTY),
   }),
 
-  keepDraft: ([kind, id, text, mentioned, mentionedNames, paths, names, types], _store, storage) =>
+  keepDraft: (
+    [kind, id, text, mentioned, mentionedNames, paths, names, types, pageId, pageTitle],
+    _store,
+    storage,
+  ) =>
     reply(async () => {
       const all = await loaded(storage);
       const key = chatKey(kind, id);
       const before = all.get(key) ?? EMPTY;
       if (text === "" && paths.length === 0) all.delete(key);
-      else all.set(key, { text, mentioned, mentionedNames, paths, names, types });
+      else
+        all.set(key, { text, mentioned, mentionedNames, paths, names, types, pageId, pageTitle });
       // Only the words and the bots picked are written: attachments live in memory.
-      if (before.text !== text || before.mentioned.join("\n") !== mentioned.join("\n"))
+      if (
+        before.text !== text ||
+        before.mentioned.join("\n") !== mentioned.join("\n") ||
+        before.pageId !== pageId ||
+        before.pageTitle !== pageTitle
+      )
         writeSoon(storage, all);
     }),
 };

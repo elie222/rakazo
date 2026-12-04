@@ -31,6 +31,7 @@ use TemplatesScreen from "./src/templates/templates.contract"
 use NoteScreen from "./src/knowledge/memory.contract"
 use PagesScreen from "./src/pages/pages.contract"
 use PageScreen from "./src/pages/page-view.contract"
+use PageReplyOffer from "./src/pages/shapes.contract"
 use PageShareScreen from "./src/pages/page-share.contract"
 use PageReviewScreen, SharedPagesScreen from "./src/pages/page-review.contract"
 use Commands from "./src/commands/commands.contract"
@@ -138,6 +139,9 @@ component App
     runRevision = signals.runs
     memoryNotesRevision = signals.memory
     activeThreadKey
+    pageReplyOffer
+    takePageReply
+    pageReplyScope
     speechRosterRevision = signals.roster
     sendWithEnter
     setSendWithEnter
@@ -691,6 +695,21 @@ component App
     refresh inbox
   action openPage(id: string)
     nav = push(nav, path("pageView", id))
+  derive pageReplyScope = `${sessionEpoch}:${inbox.spaceId}`
+  state pageReplyOffer = PageReplyOffer(chat="", scope="", pageId="", title="", text="", revision=0)
+  action offerPageReply(kind: string, id: string, pageId: string, title: string, text: string)
+    pageReplyOffer = PageReplyOffer(chat=`${kind}:${id}`, scope=pageReplyScope, pageId=pageId, title=title, text=text, revision=pageReplyOffer.revision + 1)
+    let below = top(back(nav))
+    if below.name == "chat" and below.params.kind == kind and below.params.id == id
+      nav = back(nav)
+    else if nativeBar or chatOf(inbox.chats, id).name == ""
+      nav = replace(nav, path("chat", kind, id))
+    else
+      pick(id)
+      nav = go(nav, "/")
+  action takePageReply(revision: number)
+    if pageReplyOffer.revision == revision
+      pageReplyOffer = PageReplyOffer(chat="", scope="", pageId="", title="", text="", revision=revision)
   action openPageShare(id: string)
     nav = push(nav, path("pageShare", id))
   action openPageReview(id: string)
@@ -958,7 +977,7 @@ component App
           PagesScreen(entry=e, kind=e.params.kind, ownerId=e.params.id, revision=signals.pages, time=time, open=openPage,
             share=openPageShare, back=goBack)
         if e.name == "pageView" and session.signedIn
-          PageScreen(entry=e, pageId=e.params.id, theme=pageTheme, review=openPageReview, share=openPageShare, back=goBack)
+          PageScreen(entry=e, pageId=e.params.id, space=inbox.spaceId, active=(top(nav).id == e.id), theme=pageTheme, review=openPageReview, share=openPageShare, back=goBack, offerReply=offerPageReply)
         if e.name == "pageShare" and session.signedIn
           PageShareScreen(entry=e, pageId=e.params.id, revision=signals.pages, back=goBack)
         if e.name == "pageReview" and session.signedIn

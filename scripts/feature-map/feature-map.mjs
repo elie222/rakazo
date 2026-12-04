@@ -481,7 +481,7 @@ export const areas = [
         mobile: ["pages", "page"],
         exact: ["route:pages", "route:pageView"],
         status: "partial",
-        gap: "A page's own buttons cannot reply in its chat, ask its bot, copy text or open links, and a page cannot be emailed, saved as a PDF or installed as an app.",
+        gap: "A page cannot be emailed, saved as a PDF or installed as an app.",
       },
       {
         id: "page-sharing",
