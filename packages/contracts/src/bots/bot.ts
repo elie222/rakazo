@@ -64,6 +64,8 @@ export const BotSchema = z.object({
   autoSpeak: z.boolean(),
   modelProvider: z.string().nullable(),
   modelId: z.string().nullable(),
+  /** The connection the model runs on, when its owner picked one. */
+  modelCredentialId: Id.nullable().optional(),
   thinkingLevel: ThinkingLevelSchema.nullable(),
   teamChatAmbientEnabled: z.boolean(),
   teamChatRules: z.string(),
@@ -170,6 +172,8 @@ export const UpdateBotInput = z
     autoSpeak: z.boolean().optional(),
     modelProvider: z.string().trim().min(1).max(80).nullable().optional(),
     modelId: z.string().trim().min(1).max(200).nullable().optional(),
+    /** The connection to run the model on; a model change without it clears the pin. */
+    modelCredentialId: Id.nullable().optional(),
     thinkingLevel: ThinkingLevelSchema.nullable().optional(),
     teamChatAmbientEnabled: z.boolean().optional(),
     teamChatRules: z.string().max(TEAM_CHAT_RULES_MAX_LENGTH).optional(),
@@ -178,12 +182,22 @@ export const UpdateBotInput = z
     fleetManagement: z.boolean().optional(),
     replyMode: ReplyModeSchema.optional(),
     disabledBuiltinTools: DisabledBuiltinToolsSchema.optional(),
+    /** Replace the disabled tools only while this set still holds. */
+    expectedDisabledBuiltinTools: DisabledBuiltinToolsSchema.optional(),
     /** Write only while these settings still hold, as an undo does. */
     expectedSettings: BotSettingsValuesSchema.optional(),
   })
   .superRefine((value, ctx) => {
     const providerProvided = value.modelProvider !== undefined;
     const modelProvided = value.modelId !== undefined;
+    if (value.modelCredentialId && !value.modelProvider) {
+      ctx.addIssue({
+        code: "custom",
+        message: "A model connection needs its model",
+        path: ["modelCredentialId"],
+      });
+      return;
+    }
     if (!providerProvided && !modelProvided) return;
     // Reject partial shapes like `{ modelId: null }` (provider omitted) so a
     // clear cannot succeed without updating both persisted fields.

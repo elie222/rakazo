@@ -221,6 +221,7 @@ let passwordChangesInFlight = 0;
 export function passwordChangeInFlight() {
   return passwordChangesInFlight > 0;
 }
+const headerRecord = (headers: HeadersInit | undefined) => Object.fromEntries(new Headers(headers));
 export async function fetchAuthenticatedAccountJson<T>(
   path: string,
   init: RequestInit,
@@ -229,7 +230,10 @@ export async function fetchAuthenticatedAccountJson<T>(
   const context = await captureApiRequestContext(null);
   return withMobileResponse(
     `${context.apiBase}${path}`,
-    { ...init, headers: { origin: "rakazo://", ...context.headers } },
+    {
+      ...init,
+      headers: { ...headerRecord(init.headers), origin: "rakazo://", ...context.headers },
+    },
     context.apiBase,
     async (response, signal) => {
       if (

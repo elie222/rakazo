@@ -53,6 +53,8 @@ export function pageViewerDocument(input: {
   reply?: boolean;
   /** The host can send the page's questions into its chat and answer them. */
   ask?: boolean;
+  /** The host replies with JSON strings and asks the reader to confirm page actions. */
+  confirmActions?: boolean;
   review?: boolean;
   reviewAnchor?: string;
   reviewAnchorOccurrence?: number;
@@ -79,7 +81,7 @@ export function pageViewerDocument(input: {
       ? `<style>:root{--rk-bottom-inset:${Math.round(input.bottomInset)}px}</style>`
       : "";
   return [
-    `<!DOCTYPE html><html${input.touch ? " data-touch" : ""}${input.reply ? " data-reply" : ""}${input.ask ? " data-ask" : ""}><head><meta charset="utf-8">`,
+    `<!DOCTYPE html><html${input.touch ? " data-touch" : ""}${input.reply ? " data-reply" : ""}${input.ask ? " data-ask" : ""}${input.confirmActions ? " data-confirm-actions" : ""}><head><meta charset="utf-8">`,
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<script>${input.runtime}</script>`,
     input.surface !== undefined && HEX_COLOR.test(input.surface)

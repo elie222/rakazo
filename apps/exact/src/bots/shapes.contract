@@ -9,6 +9,7 @@ shape BotDetails
   // How other bots see it.
   description: string
   notify: bool
+  briefUpdates: bool
   ownComputer: bool
   readAloud: bool
   checkIns: bool
@@ -17,10 +18,16 @@ shape BotDetails
   // The voice that reads replies aloud, "" for the account's default.
   voice: string
   // The switches offered only once the bot has them changed from the default: "readAloud",
-  // "checkIns", "crossSpace", "fleet".
+  // "briefUpdates", "checkIns", "crossSpace", "fleet".
   offers: string[]
   // Earlier instructions, newest first.
   history: InstructionVersion[]
+  tools: BotBuiltinTool[]
+
+shape BotBuiltinTool
+  name: string
+  label: string
+  disabled: bool
 
 shape InstructionVersion
   id: string
@@ -32,6 +39,10 @@ shape InstructionVersion
 shape Voice
   id: string
   label: string
+
+shape ClaimedBotEmail
+  address: string
+  error: string
 
 // A bot's email address. `domain` is "" when the server receives no email; `address` is "" until
 // one is claimed, and `suggested` is the name offered for it.

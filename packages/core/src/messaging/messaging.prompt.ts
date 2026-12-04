@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { productTextLines } from "../messages/product-text.js";
 import { stripDirectionalControls } from "../messages/text-safety.js";
 
 /** Instruction-stack note for bots whose owner has a messaging identity. */
@@ -80,11 +81,20 @@ export function teamChatResponseText(
   botName = "Bot",
   allowSilence = false,
 ): string {
-  const text = blocks
-    .filter((block): block is Extract<MessageBlock, { kind: "text" }> => block.kind === "text")
-    .map((block) => block.text)
-    .join("")
-    .trim();
+  const sections: string[] = [];
+  let reply = "";
+  for (const block of blocks) {
+    if (block.kind === "text") reply += block.text;
+    if (block.kind === "products") {
+      const products = productTextLines(block);
+      if (!products.length) continue;
+      if (reply.trim()) sections.push(reply.trim());
+      sections.push(products.join("\n"));
+      reply = "";
+    }
+  }
+  if (reply.trim()) sections.push(reply.trim());
+  const text = sections.join("\n\n");
   return text || (allowSilence ? "" : `${botName} completed the request without a written reply.`);
 }
 

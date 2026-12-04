@@ -5,27 +5,35 @@ messaging, cloud coding agents and payments.
 
 ## Web search and page reading
 
-Builtin `web_search` and `web_fetch` use keyless HTTP search (DuckDuckGo HTML) and local
-Readability extraction by default. To choose [Parallel Search MCP](https://docs.parallel.ai/integrations/mcp/search-mcp),
-set `WEB_PROVIDER=parallel` in `.env` and restart both the API and worker. The same bot tools
-then return search excerpts and extracted page markdown through HTTPS MCP at
-`https://search.parallel.ai/mcp`. Search uses Fast mode without an account or API key.
+Builtin `web_search` and `web_fetch` use DuckDuckGo HTML search and local Readability
+extraction by default. To opt into another provider, configure the API and worker and
+restart both.
 
-This option sends search queries and requested page URLs to Parallel, which retrieves pages
-on its servers. Conversation accounting uses an HMAC of internal IDs keyed by
-`ENCRYPTION_KEY` (shared by the API and worker), so deployments with distinct secrets send
-distinct session IDs. Rotating that secret resets the session IDs; the existing development-only
-encryption-key fallback also applies here. Anonymous access has service limits; set `PARALLEL_API_KEY` on the API and worker to send a Bearer token and lift those limits. Rate-limit and provider errors are returned
-to the bot without switching providers. Per-bot disabled web tools remain disabled. Set
-`WEB_PROVIDER=keyless-http` (or remove the setting) to return to the default.
+| `WEB_PROVIDER` | Search configuration                                                                                                                                                                 | Page reading      |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------- |
+| `keyless-http` | Default. No key required.                                                                                                                                                            | Local Readability |
+| `parallel`     | [Parallel MCP](https://docs.parallel.ai/integrations/mcp/quickstart) in Fast mode. Set `PARALLEL_API_KEY` for account rate limits and billing. Anonymous requests have lower limits. | Parallel          |
+| `keenable`     | [Keenable MCP](https://docs.keenable.ai). Set `KEENABLE_API_KEY` for higher limits.                                                                                                  | Keenable          |
+| `brave`        | [Brave LLM Context](https://api-dashboard.search.brave.com/documentation/services/llm-context). Set `WEB_SEARCH_API_KEY` to a Brave key.                                             | Local Readability |
+| `exa`          | [Exa Search](https://exa.ai/docs/reference/search). Set `WEB_SEARCH_API_KEY` to an Exa key.                                                                                          | Local Readability |
+| `octen`        | [Octen Search](https://docs.octen.ai/introduction/getting-started/quickstart). Set `WEB_SEARCH_API_KEY` to an Octen key.                                                             | Local Readability |
+| `searxng`      | [SearXNG](https://docs.searxng.org/dev/search_api.html). Set `WEB_SEARCH_URL` to the instance's exact `/search` URL and enable the JSON response format in SearXNG.                  | Local Readability |
 
-To choose [Keenable](https://docs.keenable.ai) instead, set `WEB_PROVIDER=keenable` and restart
-both the API and worker. The same bot tools then return search snippets and extracted page
-markdown through HTTPS MCP at `https://api.keenable.ai/mcp`, without an account or API key. This
-option sends search queries and requested page URLs to Keenable, which retrieves pages on its
-servers. Anonymous access is rate limited per IP address; set `KEENABLE_API_KEY` on the API and
-worker to send a key and lift those limits. Errors, per-bot disabled tools and the way back to
-the default work as described for Parallel.
+Use a comma-separated list to try backups in order. For example, set
+`WEB_PROVIDER=parallel,brave,keyless-http` and configure a Brave key in `WEB_SEARCH_API_KEY`.
+Search moves to the next provider after rate limits, temporary HTTP errors, or provider timeouts.
+Page reading follows the configured readers in the same order, with local Readability available
+as a final fallback. Brave uses local Readability for page reading. Each list can include only
+one of Brave, Exa, or Octen because those providers use the same key setting.
+
+Each attempted search service receives the query. Each attempted remote page reader receives
+the URL. A successful empty result ends the search, as do cancellation and permanent errors.
+Bots keep their disabled-tool settings. Remove `WEB_PROVIDER` to restore the default.
+
+To try cited research and other tools exposed by [Parallel MCP](https://docs.parallel.ai/integrations/mcp/quickstart),
+add it in [Integrations](./integrations.md#add-your-own-tools) and choose which bots can
+use it. Parallel offers separate authenticated [Shopping](https://docs.parallel.ai/shopping-search/shopping-search-quickstart)
+and [Flights](https://docs.parallel.ai/flight-search/flight-search-quickstart) APIs.
 
 ## Self-hosted memory
 

@@ -6,11 +6,16 @@
 
 ## 网页搜索与网页读取
 
-内置 `web_search` 和 `web_fetch` 默认使用无密钥 HTTP 搜索（DuckDuckGo HTML）和本地 Readability 提取。要选择 [Parallel Search MCP](https://docs.parallel.ai/integrations/mcp/search-mcp)，在 `.env` 中设置 `WEB_PROVIDER=parallel` 并重启 API 和 worker。相同的机器人工具会通过 HTTPS MCP 访问 `https://search.parallel.ai/mcp`，返回搜索摘录和提取后的页面 Markdown。无账号或 API 密钥时使用 Fast mode。
+内置 `web_search` 和 `web_fetch` 默认使用 DuckDuckGo HTML 搜索和本地 Readability 提取。选择其他提供商时，请在 API 和 worker 中设置 `WEB_PROVIDER`，然后重启这两个服务。
 
-该选项会把搜索查询和请求的页面 URL 发送给 Parallel，由其服务器抓取页面。会话统计使用以 `ENCRYPTION_KEY`（API 和 worker 共享）为密钥的内部 ID HMAC；密钥不同的部署会发送不同的会话 ID。轮换该密钥会重置会话 ID；仅开发环境使用的加密密钥回退同样适用于这里。匿名访问有服务限制；在 API 和 worker 上设置 `PARALLEL_API_KEY` 可以发送 Bearer 令牌并解除限制。限流和提供商错误会返回给机器人，不会切换提供商。按机器人禁用的网页工具保持禁用。设置 `WEB_PROVIDER=keyless-http` 或删除该配置即可回到默认。
+- `parallel` 使用新版 [Parallel MCP](https://docs.parallel.ai/integrations/mcp/quickstart) 的 Fast 模式进行搜索和页面提取。匿名访问的速率限制较低，可设置 `PARALLEL_API_KEY` 使用账户额度。
+- `keenable` 使用 [Keenable MCP](https://docs.keenable.ai) 进行搜索和页面提取。可设置 `KEENABLE_API_KEY` 提高速率限制。
+- `brave`、`exa`、`octen` 从对应服务搜索，并在本地提取页面。将相应服务的密钥设为 `WEB_SEARCH_API_KEY`。
+- `searxng` 使用自建实例搜索，并在本地提取页面。将实例的 `/search` 完整地址设为 `WEB_SEARCH_URL`，并在实例中启用 JSON 格式。
 
-要改用 [Keenable](https://docs.keenable.ai)，设置 `WEB_PROVIDER=keenable` 并重启 API 和 worker。相同工具会通过 HTTPS MCP 访问 `https://api.keenable.ai/mcp`，无需账号或 API 密钥，返回搜索摘要和页面 Markdown。该选项会把查询和页面 URL 发送给 Keenable，由其服务器抓取。匿名访问按 IP 限流；在 API 和 worker 上设置 `KEENABLE_API_KEY` 可以发送密钥并解除限制。错误处理、按机器人禁用工具和恢复默认的方式与 Parallel 相同。
+可以使用逗号分隔的列表按顺序尝试备用提供商。例如设置 `WEB_PROVIDER=parallel,brave,keyless-http`，并在 `WEB_SEARCH_API_KEY` 中配置 Brave 密钥。搜索遇到速率限制、临时 HTTP 错误或提供商超时时会自动转向下一个提供商。页面读取按相同顺序尝试已配置的读取器，并可最终回退到本地 Readability；Brave 的页面读取使用本地 Readability。由于 Brave、Exa 和 Octen 共用同一个密钥配置，每个列表最多只能包含其中之一。
+
+每个尝试过的搜索服务都会收到搜索查询，每个尝试过的远程页面读取器都会收到页面 URL。成功但返回空结果、取消请求或永久错误会直接结束搜索。各机器人的工具禁用设置仍然有效。移除 `WEB_PROVIDER` 即可恢复默认设置。
 
 ## 自托管记忆
 

@@ -26,7 +26,7 @@ import { offlineUserComputerCalls } from "../tools/run-tools-user-computer.js";
 import { withLatestStepScreenshot, withRecentTurnImages } from "../turn/run-turn-images.js";
 import { missingTurnImagesInstruction } from "../turn/run-turn-images.prompt.js";
 import { checkpointAnswerHistory } from "./checkpoint-answer-history.js";
-import { formatCurrentTimeInstruction } from "./current-time.prompt.js";
+import { formatCurrentTimeInstruction, unknownTimeZoneInstruction } from "./current-time.prompt.js";
 import { loadReplyContext } from "./reply-context.js";
 import type {
   ComputerInstructions,
@@ -104,6 +104,7 @@ export async function createRunContext(
     parts.turnContext;
   const { scripted } = parts.model;
   const {
+    computerAvailable,
     computerKind,
     computerMode,
     earlierFiles,
@@ -230,6 +231,7 @@ export async function createRunContext(
       copyEarlierFiles: earlierFiles.add,
       checkpoint: workspaceCheckpoint,
       hostEnvironment,
+      available: computerAvailable,
       graphical,
       graphicalToolsAllowed,
       pageBrowserAllowed,
@@ -379,7 +381,7 @@ export async function buildTurnPrompt(
         (request) => redactSecrets(JSON.stringify(request), runSecrets),
         { exposedToolNames: new Set(partitionTools(tools).listed.map((tool) => tool.name)) },
       );
-  const replyContext = await loadReplyContext(deps.prisma, thread.id, run.sourceMessageId);
+  const replyContext = (await loadReplyContext(deps.prisma, thread.id, run.sourceMessageId))?.note;
   let userTimeZone: string | null | undefined;
   try {
     userTimeZone = (
@@ -436,11 +438,18 @@ export async function buildTurnPrompt(
     voiceCall && !callEndRun ? voiceCallInstruction(disabledBuiltinTools) : undefined,
     // Per-turn, not in the system prompt: the timestamp changes every call and would break the cacheable prefix.
     // Tagged so it is never read as part of what the user asked for, such as text to save.
-    `<current_time>\n${formatCurrentTimeInstruction(
-      deps.now?.() ?? new Date(),
-      userTimeZone,
-      previousMessageAt(historyMessages, currentTurnMessage?.id),
-    )}\n</current_time>`,
+    `<current_time>\n${[
+      formatCurrentTimeInstruction(
+        deps.now?.() ?? new Date(),
+        userTimeZone,
+        previousMessageAt(historyMessages, currentTurnMessage?.id),
+      ),
+      ownerStartedRun && run.trigger !== "routine" && run.trigger !== "helper"
+        ? unknownTimeZoneInstruction(userTimeZone)
+        : undefined,
+    ]
+      .filter(Boolean)
+      .join(" ")}\n</current_time>`,
     // Per-turn for the same reason: a desktop connecting must not change the cacheable prefix.
     userComputerConnected === undefined
       ? undefined

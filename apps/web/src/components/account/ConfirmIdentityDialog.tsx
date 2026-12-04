@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
   Field,
+  FieldError,
   FieldLabel,
   Input,
 } from "@rakazo/ui-web";
@@ -182,11 +183,7 @@ export function ConfirmIdentityDialog({
               ) : null}
             </>
           ) : null}
-          {error ? (
-            <p role="alert" className="text-body text-destructive">
-              {error}
-            </p>
-          ) : null}
+          <FieldError>{error}</FieldError>
           {security?.hasPassword || sent ? (
             <Button type="submit" className="w-full" disabled={pending || !proof}>
               <Trans>Continue</Trans>

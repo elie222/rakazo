@@ -4,6 +4,7 @@ import { groupModelChoices } from "@rakazo/core/model-providers";
 import { botInboundUrl } from "@rakazo/core/routine-presets";
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { ApiError, auth, rethrowBake, rpc, serverBase } from "../api/client.ts";
+import { botEmailDetails } from "../bots/bot-settings.ts";
 
 type Key = Result<"revealRoutineKey">;
 
@@ -66,7 +67,7 @@ export const routineInboundSources: Pick<
     ]);
     const origin = me.inboundOrigin ?? serverBase(store);
     return {
-      emailAddress: email?.address ?? "",
+      email: botEmailDetails(email, bot.name),
       ownerDomain: me.email.slice(me.email.lastIndexOf("@") + 1),
       slack: (messaging?.providers ?? []).includes("slack"),
       keyConfigured: bot.webhookConfigured,
@@ -113,6 +114,7 @@ export const routineInboundSources: Pick<
             ...levels.map((item) => ({ key: item, title: THINKING_LABELS[item] })),
           ]
         : [],
+      nothingConnected: state.nothingConnected,
     };
   },
 

@@ -109,7 +109,10 @@ async function pictureBytes(
     if (artifact.size > PAGE_IMAGE_SOURCE_MAX_BYTES) return "the picture is larger than 10 MB";
     return deps.artifacts.get(artifact.storageKey, context);
   }
-  if (!ctx.tools.offered.some((tool) => tool.name === "read_file"))
+  if (
+    ctx.computer.available === false ||
+    !ctx.tools.offered.some((tool) => tool.name === "read_file")
+  )
     return "no chat file with that artifactId";
   try {
     return await deps.sandbox.readFile(

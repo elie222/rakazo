@@ -23,7 +23,7 @@ import {
 } from "@rakazo/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { runAsSystem, runAsTenant, SpacePausedError, spacePaused } from "@rakazo/db";
-import { getLogger, warnExpectedFailure } from "@rakazo/logging";
+import { enrichLogContext, getLogger } from "@rakazo/logging";
 import { expireApprovalCard } from "../../approvals/approval-expiry.js";
 import { expireTaughtSkillTeaching } from "../../bots/teaching-session.js";
 import { settleCallRequest } from "../../calls/call-request.js";
@@ -43,6 +43,10 @@ import {
   expireComputerControl,
   scheduleComputerControlExpiry,
 } from "../../computers/screens/computer-control.js";
+import {
+  deviceInvocationDue,
+  expireDeviceInvocation,
+} from "../../devices/execution/device-invocations.js";
 import { retryConnectionCleanup } from "../../integrations/connection-cleanup.js";
 import type { ConnectorRegistry } from "../../integrations/connector-registry.js";
 import { pollMediaVideo } from "../../media/media-video-poll.js";
@@ -177,9 +181,8 @@ export function createBackgroundJobHandlers(deps: {
     });
   const holdWhilePaused = async (spaceId: string | null | undefined) => {
     if (!spaceId || !(await spacePaused(deps.prisma, spaceId))) return;
-    const held = new RetryJobLaterError(PAUSED_SPACE_RECHECK_MS, { held: true });
-    warnExpectedFailure("job.held_space_paused", held, { "space.id": spaceId });
-    throw held;
+    enrichLogContext({ "space.id": spaceId });
+    throw new RetryJobLaterError(PAUSED_SPACE_RECHECK_MS, { held: true });
   };
   const holdForSpaceOf = (find: () => Promise<{ spaceId: string | null } | null>) =>
     runAsSystem("find the Space a background job acts for", async () =>
@@ -398,9 +401,28 @@ export function createBackgroundJobHandlers(deps: {
     "approval.expire": spaceWork(run, async (payload) => {
       await expireApprovalCard(deps, payload);
     }),
-    "call.expire": spaceWork(thread, async (payload) => {
-      await settleCallRequest(deps, { ...payload, from: ["ringing"], status: "missed" });
-    }),
+    // A settlement, never new work, so a paused Space does not hold it.
+    "device.invocation-expire": asOwner(
+      ({ invocationId }: { invocationId: string }) =>
+        deps.prisma.deviceInvocation.findUnique({ where: { id: invocationId }, select: OWNER }),
+      async ({ invocationId }) => {
+        const due = await deviceInvocationDue(deps.prisma, invocationId);
+        if (!due) return;
+        if (due.getTime() > Date.now()) throw new RetryJobLaterError(due.getTime() - Date.now());
+        await expireDeviceInvocation(deps, invocationId, { cancelBackup: false });
+      },
+    ),
+    "call.expire": asOwner(
+      thread,
+      async (payload: BackgroundJobPayloads["call.expire"], _execution, tenant) => {
+        if (!payload.releaseAnswerKey) await holdWhilePaused(tenant.spaceId);
+        await settleCallRequest(deps, {
+          ...payload,
+          from: [payload.releaseAnswerKey ? "answered" : "ringing"],
+          status: "missed",
+        });
+      },
+    ),
     "cloud_agent.poll": spaceWork(cloudAgent, async (payload) => {
       await pollCloudAgent(
         {

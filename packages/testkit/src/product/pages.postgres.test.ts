@@ -1930,9 +1930,8 @@ describePages("pages", () => {
       method: "PUT",
       body: JSON.stringify({ abilities: ["ask", "notify"] }),
     });
-    expect(await approved.json()).toEqual({ approved: ["ask", "notify"] });
-    // Approved, but this version never calls askBot, so nothing reaches the chat.
-    expect((await question()).status).toBe(403);
+    expect(await approved.json()).toEqual({ approved: [] });
+    expect(await (await call()).json()).toMatchObject({ approved: [] });
 
     // The token names one page: nothing in it reaches the owner's other pages or session routes.
     const forged = `${PAGE_APP_TOKEN_PREFIX}${"x".repeat(43)}`;
@@ -1960,6 +1959,82 @@ describePages("pages", () => {
     });
     await rpc(app, owner, "pages/remove", { pageId });
     expect((await call("", {}, again.token)).status).toBe(401);
+  });
+
+  it("keeps an existing app's approval when a new page version adds an ability", async () => {
+    const owner = await signup(app, `app-upgrade-${stamp}@example.test`, "Owner");
+    const bot = await createBot(app, owner, "Upgrade bot");
+    const source =
+      'const App = () => <Page title="Updates"><Button label="Notify" onClick={() => notify("Ready")} /></Page>;\nexport default App;\n';
+    await sendAndWait(app, owner, bot.id, {
+      text: `call save_page with ${JSON.stringify({ title: "Updates", source })}`,
+    });
+    const { pageId } = (await lastResult(bot.id)) as { pageId: string };
+    const installed = await rpc<PageAppInstall>(app, owner, "pageApps/install", {
+      pageId,
+      abilities: ["notify"],
+    });
+    await sendAndWait(app, owner, bot.id, {
+      text: `call save_page with ${JSON.stringify({
+        pageId,
+        source: source.replace(
+          "</Page>",
+          '<Button label="Ask" onClick={() => askBot("Next?")} /></Page>',
+        ),
+      })}`,
+    });
+    const headers = {
+      authorization: `Bearer ${installed.token}`,
+      "content-type": "application/json",
+    };
+    const view = await app.request(PAGE_APP_API_PATH, { headers });
+    expect(await view.json()).toMatchObject({
+      appId: installed.appId,
+      approved: ["notify"],
+      page: { version: 2, abilities: ["ask", "notify"] },
+    });
+    const updated = await app.request(`${PAGE_APP_API_PATH}/abilities`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({ abilities: ["notify", "ask"] }),
+    });
+    expect(await updated.json()).toEqual({ approved: ["ask", "notify"] });
+    expect(
+      await db().pageApp.findUnique({
+        where: { id: installed.appId },
+        select: { abilities: true },
+      }),
+    ).toEqual({ abilities: ["ask", "notify"] });
+  });
+
+  it("installs with the version that wins a concurrent publication", async () => {
+    const owner = await signup(app, `app-install-version-${stamp}@example.test`, "Owner");
+    const bot = await createBot(app, owner, "Install bot");
+    const source =
+      'const App = () => <Page title="Plan"><Button label="Ask" onClick={() => askBot("Next?")} /></Page>;\nexport default App;\n';
+    await sendAndWait(app, owner, bot.id, {
+      text: `call save_page with ${JSON.stringify({ title: "Plan", source })}`,
+    });
+    const { pageId } = (await lastResult(bot.id)) as { pageId: string };
+    const { installing } = await holdingPageRow(pageId, async (waitFor, tx) => {
+      const installing = rpc<PageAppInstall>(app, owner, "pageApps/install", {
+        pageId,
+        abilities: ["ask"],
+      });
+      await waitFor(1);
+      await tx.pageVersion.create({
+        data: { pageId, version: 2, title: "Plan", source: page("Plan"), code: "" },
+      });
+      await tx.page.update({ where: { id: pageId }, data: { currentVersion: 2 } });
+      return { installing };
+    });
+    const installed = await installing;
+    expect(
+      await db().pageApp.findUnique({
+        where: { id: installed.appId },
+        select: { abilities: true },
+      }),
+    ).toEqual({ abilities: [] });
   });
 
   it("ends an installed app with the sign-in that installed it", async () => {
