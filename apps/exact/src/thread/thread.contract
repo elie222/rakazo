@@ -89,11 +89,12 @@ component ThreadPane
   resource page = exactPage() as shape Page
   inject
     dictation: DictationView
+    consumeDictation: action
   state draft = ""
   derive ownDictation = dictation.chat == chatKey
   derive dictationBusy = ownDictation and dictation.busy
   task receiveWords when ownDictation and dictation.text != "" and draftRestored key=dictation.revision
-    change(addDictation)
+    after(1, addDictation)
   state draftRevision = 0
   resource composer = composerIdentity(kind, id) as shape ComposerIdentity else empty()
   // The bots the `@` word being typed could name.
@@ -225,7 +226,9 @@ component ThreadPane
       draft = v
       changeDraft()
   action addDictation
-    edit(draft.trim() == "" ? dictation.text : `${draft} ${dictation.text}`)
+    if ownDictation and dictation.text != "" and draftRestored
+      edit(draft.trim() == "" ? dictation.text : `${draft} ${dictation.text}`)
+      consumeDictation(dictation.revision)
   action changeDraft
     draftRevision = draftRevision + 1
     mentionIndex = 0

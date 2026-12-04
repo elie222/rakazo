@@ -115,6 +115,7 @@ component App
     openGroupMember
     dictation
     dictate
+    consumeDictation
   state server = ""
   state name = ""
   state email = ""

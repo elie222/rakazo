@@ -137,6 +137,9 @@ members App
         dictationPath = ""
       case none
         couldNotRecordDictation()
+  action consumeDictation(revision: number)
+    if dictationRevision == revision
+      dictationText = ""
   action receiveDictation
     if currentDictation and not dictationCanceled
       match dictationTranscript
