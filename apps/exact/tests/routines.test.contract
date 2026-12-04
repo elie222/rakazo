@@ -394,3 +394,23 @@ test "A routine can open its hidden helper's chat"
   expect text "thread-title" == "Research helper"
   expect tree has "message-m2"
   expect tree has "marked-row"
+
+test "Resuming an unscheduled one-time routine requires a run time"
+  size 390x844
+  answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json":[{"id":"routine-1","botId":"b1","name":"Team recap","prompt":"Summarize the report.","crons":["@once"],"timezone":"America/New_York","active":false,"notify":true,"inChat":false,"webhookEnabled":false,"githubEnabled":false,"messageProvider":null,"emailSenders":null,"modelProvider":null,"modelId":null,"thinkingLevel":null,"watch":null,"watchState":null,"lastRunAt":null,"nextRunAt":null,"endsAt":null,"createdAt":"2026-01-01T09:00:00.000Z","editable":true}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1/routines"
+  clock data
+  clock settle
+  tap "routine-toggle-routine-1"
+  clock data
+  clock settle
+  expect tree has "routine-run-at"
+  expect tree missing "routine-active"
+  tap "routine-save"
+  clock data
+  expect text "routine-error" == "Choose a run time."
