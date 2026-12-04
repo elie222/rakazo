@@ -2,6 +2,7 @@
   "compilerOptions": {
     "paths": {
       "@rakazo/contracts": ["./shared/contracts"],
+      "@rakazo/contracts/bot-access": ["./shared/bot-access"],
       "@rakazo/contracts/bot-email": ["./shared/bot-email"],
       "@rakazo/contracts/bot-memory": ["./shared/bot-memory"],
       "@rakazo/contracts/computer": ["./shared/computer"],

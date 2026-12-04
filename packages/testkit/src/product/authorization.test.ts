@@ -306,6 +306,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
     const calls = exhaustiveProtectedCalls([
       ["me"],
       ["apiKeys/list"],
+      ["apiKeys/settingsPage"],
       ["apiKeys/create", { name: "script" }],
       ["apiKeys/revoke", { id: "missing-key" }],
       ["mcpConsent", { accept: true, query: "sig=fixture" }],

@@ -5,6 +5,7 @@ import { LinkFaviconsContext, RemoteImagesContext } from "@rakazo/chat-ui/web";
 import {
   ACCOUNT_EXPORT_PAGE_PATH,
   ACCOUNT_IMPORT_PAGE_PATH,
+  API_KEYS_PAGE_PATH,
   BOT_MCP_CONSENT_PATH,
   COMPUTER_SIGN_IN_CALLBACK_PATH,
   mobileMcpOAuthReturnUrl,
@@ -60,6 +61,9 @@ import { ShellPage } from "./pages/Shell";
 import { ComputerSignInCallbackPage } from "./pages/settings/ComputerSignInCallback";
 import { AppRailLayout } from "./pages/shell/app-rail";
 
+const AccountApiKeysPage = lazyComponent(() =>
+  import("./pages/settings/AccountApiKeysPage").then((module) => module.default),
+);
 const AccountDataPage = lazyComponent(() =>
   import("./pages/settings/AccountDataPage").then((module) => module.default),
 );
@@ -297,6 +301,19 @@ function SessionApp() {
                   }
                 />
               ))}
+              <Route
+                path={API_KEYS_PAGE_PATH}
+                element={
+                  user ? (
+                    <AccountApiKeysPage email={user.email} />
+                  ) : (
+                    <Navigate
+                      to={`/sign-in?next=${encodeURIComponent(API_KEYS_PAGE_PATH)}`}
+                      replace
+                    />
+                  )
+                }
+              />
               <Route path="/p/:slugToken" element={<SharedPagePage />} />
               {[
                 "/page/:pageId",

@@ -34,6 +34,7 @@ export const accountRpc = {
   /** Keys that let scripts and other agents use the account's bots through the public API. */
   apiKeys: {
     list: oc.output(z.array(ApiKeySchema)),
+    settingsPage: oc.output(z.object({ url: z.url() })),
     /** Needs a recent identity confirmation on this session (IDENTITY_CONFIRMATION_REQUIRED). */
     create: oc.input(z.object({ name: ApiKeyNameSchema })).output(CreatedApiKeySchema),
     revoke: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),

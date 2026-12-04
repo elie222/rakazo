@@ -36,7 +36,7 @@ const CREATED = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
 
 type PasskeyBody = { id?: unknown; name?: unknown; createdAt?: unknown } | null;
 
-async function readSecurity(
+export async function readAccountSecurity(
   store: Parameters<typeof auth>[0],
   options?: Parameters<typeof auth>[3],
 ): Promise<AccountSecurity> {
@@ -78,7 +78,7 @@ export const accountSources: Pick<
 > = {
   accountSecurity: async (_args, store) => {
     try {
-      const security = await readSecurity(store);
+      const security = await readAccountSecurity(store);
       return {
         loaded: true,
         password: security.hasPassword && security.passwordChangeEnabled !== false,
@@ -194,7 +194,7 @@ export const accountSources: Pick<
       const token = store.get(KEPT.token);
       if (!token) throw new Refusal("The session changed. Confirm deletion again.");
       const base = serverBase(store);
-      const security = await readSecurity(store, { base, token });
+      const security = await readAccountSecurity(store, { base, token });
       const proof = security.hasPassword
         ? { password }
         : code.trim()

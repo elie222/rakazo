@@ -7,6 +7,7 @@ use TextField from "../ui/fields.contract"
 use BoardOn from "../board/shapes.contract"
 use IconButton from "../ui/buttons.contract"
 use McpClientList from "./mcp-clients.contract"
+use ApiKeyList from "./api-keys.contract"
 
 fn replyError(r: option<Reply>): string = match r { case some(x) => x.error, case none => "" }
 
@@ -78,6 +79,7 @@ component AccountPane
         PasskeyList(items=passkeys.items, changed=passkeysChanged)
       if trusted.sites.length > 0
         TrustedSiteList(sites=trusted.sites, changed=sitesChanged)
+      ApiKeyList(revision=preferencesRevision)
       McpClientList(revision=preferencesRevision)
       SettingsSection(title="")
         link href="/artifacts" display="flex" align-items="center" gap=12 min-height="row.default"
