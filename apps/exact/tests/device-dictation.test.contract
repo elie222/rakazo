@@ -162,3 +162,36 @@ test "Provider dictation by key follows voice consent on accounts without calls"
   clock data
   expect text "dictation-error" == "Review AI data sharing in Account settings before continuing."
   expect tree missing "dictation-stop"
+
+test "Erasing an edit during keyboard dictation leaves the transcript for review" on web, macos
+  prefer permission.microphone granted
+  prefer permission.speech-recognition granted
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock data
+  clock settle
+  tap "device-dictation"
+  type "home" "/"
+  clock data
+  clock settle
+  tap "chat-b1"
+  clock data
+  clock settle
+  tap "composer"
+  type "composer" key "Meta+D"
+  clock data
+  clock settle
+  expect tree has "dictation-stop"
+  type "composer" "Temporary words."
+  type "composer" ""
+  prefer extension speech-recognition.heard="Keep these words."
+  clock +2500
+  type "composer" key "Meta+D"
+  clock data
+  clock settle
+  expect text "composer" == "Keep these words."
+  expect tree missing "send-error"

@@ -936,7 +936,7 @@ component ThreadPane
                 image "symbol:add" font="-exact-subheadline"
             input type="file" id="attach" multiple=true display="none" change=attached testId="attach"
             if dictationShortcut
-              button position="absolute" width=1 height=1 tabindex=-1 aria-hidden=true press=dictate("keyboard") aria-label="Dictate" aria-keyshortcuts="Mod+D" -exact-menu="none"
+              button position="absolute" width=1 height=1 tabindex=-1 aria-hidden=true press=pressDictationShortcut aria-label="Dictate" aria-keyshortcuts="Mod+D" -exact-menu="none"
             textarea id="composer" focus=dictationFieldFocus(true) blur=dictationFieldFocus(false) disabled=pending(sent) value=draft input=edit key=composerKey paste=pasteFiles drop=dropFiles rows=1 field-sizing="content" max-height=140
               placeholder=`Message ${shownChat.name}` aria-label="Message" testId="composer" flex=1 min-width=0
               padding=(page.platform == "macos" ? "9px 8px 15px" : "12px 8px") border="none" outline="none" background-color="transparent" color="foreground"
