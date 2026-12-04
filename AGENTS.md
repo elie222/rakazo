@@ -13,9 +13,8 @@ Rules a check cannot hold. `pnpm checks`, `pnpm lint`, typecheck and the PR meta
 
 ## UI
 
-- Read `DESIGN.md` before UI work. Admin-only UI lives only on `/admin` pages.
+- Use the `ui-design` skill for any UI work. Admin-only UI lives only on `/admin` pages.
 - Start by asking what can be removed. Show advanced capability only when relevant; no explainer text that repeats the interface. Minimal never means unexplained: a newcomer can tell what each control acts on, a picker carries a label, one job uses one kind of control, and no raw id reaches the screen. Order lists by what matters most to users.
-- Before calling a UI change done, review a screenshot with `.agents/skills/ux-declutter/SKILL.md`.
 - On mobile use native controls (Expo UI SwiftUI, native header items, menus, alerts, pickers, switches) wherever they exist.
 
 ## Architecture
