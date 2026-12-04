@@ -130,6 +130,7 @@ component App
   members "./src/thread/hands-free.contract"
   members "./src/bots/bot-creation.contract"
   provide
+    runRevision = signals.runs
     memoryNotesRevision = signals.memory
     activeThreadKey
     speechRosterRevision = signals.roster
@@ -168,7 +169,6 @@ component App
   state name = ""
   state email = ""
   state password = ""
-  // The sign-in form's mode ("in", "up" or "forgot"), and whether it sent an email.
   state authMode = "in"
   state emailSent = false
   state formEpoch = 0
