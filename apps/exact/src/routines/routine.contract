@@ -91,7 +91,9 @@ component RoutineForm
   derive events = d.webhook or d.github or d.message != "" or d.email != ""
   derive hasTrigger = d.schedules.length > 0 or d.watch.on or events
   derive loading = routineId != "" and pending(edit) and edit.id == "" and not edit.missing
-  derive canSave = not busy and not pending(claimed) and not loading and hasTrigger and zone.timezone != "" and not readOnly
+  derive newEmail = d.email != "" and (savedId == "" or d.email != edit.draft.email)
+  derive emailNeedsAddress = newEmail and (pending(inbound) or (inbound.email.domain != "" and inbound.email.address == ""))
+  derive canSave = not busy and not pending(claimed) and not loading and hasTrigger and not emailNeedsAddress and zone.timezone != "" and not readOnly
   action retryZone
     refresh zone
   action change(next: RoutineDraft)

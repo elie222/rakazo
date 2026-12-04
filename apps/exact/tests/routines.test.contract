@@ -254,10 +254,12 @@ test "an email trigger claims the bot's address without leaving the routine"
   tap "routine-add-email"
   scroll "routine-email-name"
   expect text "routine-email-name" == "research"
+  expect disabled "routine-save"
   answer fetch "https://rakazo.test/rpc/bots/claimEmailAddress" with 409 {"json": {"code": "CONFLICT", "status": 409, "message": "That address isn't available"}}
   tap "routine-email-claim"
   clock data
   expect text "routine-email-error" == "That address isn't available"
+  expect disabled "routine-save"
   type "routine-email-name" "invoice-digest"
   answer fetch "https://rakazo.test/rpc/bots/claimEmailAddress" with 200 {"json": {"address": "invoice-digest@mail.rakazo.test"}}
   answer fetch "https://rakazo.test/rpc/bots/emailAddress" with 200 {"json": {"domain": "mail.rakazo.test", "address": "invoice-digest@mail.rakazo.test"}}
@@ -265,6 +267,7 @@ test "an email trigger claims the bot's address without leaving the routine"
   clock data
   expect text "routine-email-address" == "invoice-digest@mail.rakazo.test"
   expect tree missing "routine-email-claim"
+  expect enabled "routine-save"
   expect text "routine-name" == "Invoice digest"
   scroll "routine-save"
   answer fetch "https://rakazo.test/rpc/routines/create" with 200 {"json": {"id": "routine-email"}}
