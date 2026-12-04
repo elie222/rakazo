@@ -32,6 +32,7 @@ import {
   IsolationError,
   isPrivateBot,
   isRecordNotFound,
+  memberVisibleWhere,
   Prisma,
   withResolvedArtifactVersion,
 } from "@rakazo/db";
@@ -314,6 +315,7 @@ export async function getOwnedArtifact(
       botId: input.botId,
       groupId: null,
       spaceId: actor.spaceId,
+      AND: [memberVisibleWhere(actor.userId)],
     },
   });
   if (!row) throw new IsolationError();
@@ -333,6 +335,7 @@ export async function getSpaceArtifact(
       id: input.artifactId,
       groupId: input.groupId,
       spaceId: actor.spaceId,
+      AND: [memberVisibleWhere(actor.userId)],
     },
   });
   if (!row) throw new IsolationError();
@@ -352,6 +355,7 @@ export async function getSpaceArtifactById(
     where: {
       id: input.artifactId,
       spaceId: actor.spaceId,
+      AND: [memberVisibleWhere(actor.userId)],
     },
   });
   if (!row) throw new IsolationError();
@@ -572,7 +576,12 @@ export async function listArtifactVersions(
 ) {
   const anchor = await deps.prisma.artifact.findFirst({
     // A reply's kept screenshot is the bot's own, not a file a person manages.
-    where: { id: input.familyId, spaceId: actor.spaceId, ...NOT_STEP_SCREENSHOT },
+    where: {
+      id: input.familyId,
+      spaceId: actor.spaceId,
+      AND: [memberVisibleWhere(actor.userId)],
+      ...NOT_STEP_SCREENSHOT,
+    },
     select: { id: true, rootArtifactId: true },
   });
   if (!anchor) throw new IsolationError();
@@ -580,6 +589,7 @@ export async function listArtifactVersions(
   const rows = await deps.prisma.artifact.findMany({
     where: {
       spaceId: actor.spaceId,
+      AND: [memberVisibleWhere(actor.userId)],
       OR: [{ id: rootId }, { rootArtifactId: rootId }],
     },
     orderBy: { version: "desc" },
@@ -601,7 +611,12 @@ export async function deleteArtifactFamily(
   input: { familyId: string },
 ) {
   const anchor = await deps.prisma.artifact.findFirst({
-    where: { id: input.familyId, spaceId: actor.spaceId, ...NOT_STEP_SCREENSHOT },
+    where: {
+      id: input.familyId,
+      spaceId: actor.spaceId,
+      AND: [memberVisibleWhere(actor.userId)],
+      ...NOT_STEP_SCREENSHOT,
+    },
     select: { id: true, rootArtifactId: true, botId: true },
   });
   if (!anchor) throw new IsolationError();
@@ -611,6 +626,7 @@ export async function deleteArtifactFamily(
     const members = await deps.prisma.artifact.findMany({
       where: {
         spaceId: actor.spaceId,
+        AND: [memberVisibleWhere(actor.userId)],
         OR: [{ id: rootId }, { rootArtifactId: rootId }],
       },
       select: { id: true, storageKey: true, botId: true },
@@ -754,6 +770,7 @@ export async function resolveSendAttachments(
       botId,
       groupId: null,
       spaceId: actor.spaceId,
+      AND: [memberVisibleWhere(actor.userId)],
     },
   });
   return toAttachmentResolution(ids, rows);
@@ -773,6 +790,7 @@ export async function resolveGroupSendAttachments(
     where: {
       id: { in: ids },
       spaceId: actor.spaceId,
+      AND: [memberVisibleWhere(actor.userId)],
       OR: [
         { groupId },
         // Uploads from before group ownership was stored, still tied to a current member.

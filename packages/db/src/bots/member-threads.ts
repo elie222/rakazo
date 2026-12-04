@@ -1,6 +1,7 @@
 import type { Actor, ConversationMode } from "@rakazo/contracts";
 import { isOwnerRole } from "../billing/billing.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
+import { IsolationError } from "../database/scope.js";
 
 type ThreadClient = Pick<PrismaClient, "thread">;
 
@@ -17,6 +18,24 @@ export function isPrivateBot(bot: { conversationMode?: string | null }): boolean
 /** A private chat is its member's alone; every other thread follows the Space's own rules. */
 export function canAccessThread(thread: { memberUserId?: string | null }, userId: string): boolean {
   return thread.memberUserId == null || thread.memberUserId === userId;
+}
+
+/** Refuses a thread id that names another member's private chat, as if it did not exist. */
+export async function assertThreadVisible(
+  prisma: Pick<PrismaClient, "thread">,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  threadId: string,
+): Promise<void> {
+  const thread = await prisma.thread.findFirst({
+    where: { id: threadId, spaceId: actor.spaceId },
+    select: { memberUserId: true },
+  });
+  if (thread && !canAccessThread(thread, actor.userId)) throw new IsolationError();
+}
+
+/** Rows (files, notes) a member may see: shared ones and their own private ones. */
+export function memberVisibleWhere(userId: string) {
+  return { OR: [{ memberUserId: null }, { memberUserId: userId }] };
 }
 
 /** Threads a member may read: shared ones and their own private chats. */

@@ -10,9 +10,14 @@ import {
   readAgentMemory,
 } from "@rakazo/adapters";
 import type { Actor, SettingsScope } from "@rakazo/contracts";
-import { isDeletableMemoryDocument } from "@rakazo/contracts";
+import { isDeletableMemoryDocument, MEMORY_INDEX_PATH } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import { accountPreferencesChangesScope, IsolationError } from "@rakazo/db";
+import {
+  accountPreferencesChangesScope,
+  canManageBotConversationMode,
+  IsolationError,
+  isPrivateBot,
+} from "@rakazo/db";
 import {
   disconnectMemoryProvider,
   persistMemoryProviderConfig,
@@ -29,9 +34,85 @@ export function memoryRoutes(ctx: RouterContext) {
       deps.events.publishSpaceChange?.(accountPreferencesChangesScope(actor.userId), "memory"),
       scope === "account" ? undefined : deps.events.publishSpaceChange?.(actor.spaceId, "memory"),
     ]);
+  const memoryContext = (actor: Actor, botId?: string) => ({
+    operationId: "mem",
+    traceId: "mem",
+    spaceId: actor.spaceId,
+    userId: actor.userId,
+    ...(botId ? { botId } : {}),
+    signal: new AbortController().signal,
+  });
+
+  /** The actor's own private memory with a private bot, with its index ready to write in. */
+  async function listMemberMemory(actor: Actor, botId: string) {
+    const bot = await repos.getBot(actor, botId);
+    if (!isPrivateBot(bot)) return [];
+    const scope = { scope: "member" as const, botId, memberUserId: actor.userId };
+    let { documents } = await deps.memory.read(scope, memoryContext(actor, botId));
+    if (!documents.some((doc) => doc.path === MEMORY_INDEX_PATH)) {
+      await deps.memory
+        .commit(
+          { ...scope, path: MEMORY_INDEX_PATH, content: "", expectedRevision: 0 },
+          memoryContext(actor, botId),
+        )
+        .catch((error: unknown) => {
+          // Another request made it first; read what it wrote.
+          if (!(error instanceof MemoryRevisionConflictError)) throw error;
+        });
+      ({ documents } = await deps.memory.read(scope, memoryContext(actor, botId)));
+    }
+    return documents.map((doc) => ({
+      id: doc.id,
+      scope: "member" as const,
+      botId,
+      path: doc.path,
+      content: doc.content,
+      revision: doc.revision,
+      updatedAt: doc.updatedAt ?? new Date().toISOString(),
+    }));
+  }
+
+  /**
+   * A memory document the actor may change: their own private memory, the Space's shared
+   * memory, or a bot's memory, which on a private bot only its creator or a Space owner edits.
+   */
+  async function editableMemoryDocument(
+    actor: Actor,
+    documentId: string,
+  ): Promise<{ id: string; scope: "bot" | "user" | "member"; botId: string | null; path: string }> {
+    const member = await deps.prisma.memberMemoryDocument.findFirst({
+      where: { id: documentId, spaceId: actor.spaceId, memberUserId: actor.userId },
+    });
+    if (member) return { ...member, scope: "member" };
+    const doc = await deps.prisma.memoryDocument.findFirst({
+      where: { id: documentId, spaceId: actor.spaceId },
+    });
+    if (!doc) throw new IsolationError();
+    if (doc.scope === "bot" && doc.botId) {
+      const bot = await deps.prisma.bot.findFirst({
+        where: { id: doc.botId, spaceId: actor.spaceId },
+        select: { userId: true, conversationMode: true },
+      });
+      if (
+        bot &&
+        isPrivateBot(bot) &&
+        !(await canManageBotConversationMode(deps.prisma, actor, bot))
+      )
+        throw new ClientError(
+          "FORBIDDEN",
+          "Only this bot's creator or a Space owner can edit its memory.",
+        );
+    }
+    return { ...doc, scope: doc.scope === "bot" ? "bot" : "user" };
+  }
+
   return {
     memory: {
       list: authed.memory.list.handler(async ({ context, input }) => {
+        if (input.scope === "member") {
+          if (!input.botId) throw new ClientError("BAD_REQUEST", "Private memory needs its bot");
+          return listMemberMemory(context.actor, input.botId);
+        }
         const docs = await deps.prisma.memoryDocument.findMany({
           where: {
             spaceId: context.actor.spaceId,
@@ -50,7 +131,7 @@ export function memoryRoutes(ctx: RouterContext) {
         }));
       }),
       budget: authed.memory.budget.handler(async ({ context, input }) => {
-        await repos.getBot(context.actor, input.botId);
+        const bot = await repos.getBot(context.actor, input.botId);
         // Read through the store a run uses, so the numbers match what the bot receives.
         const documents = await readAgentMemory(
           deps.memory,
@@ -64,22 +145,18 @@ export function memoryRoutes(ctx: RouterContext) {
             signal: context.signal ?? new AbortController().signal,
           },
           latestEndedDate(new Date()),
+          isPrivateBot(bot) ? context.actor.userId : undefined,
         );
         return buildAgentMemoryPrompt(documents).plan;
       }),
       update: authed.memory.update.handler(async ({ context, input }) => {
-        const doc = await deps.prisma.memoryDocument.findFirst({
-          where: {
-            id: input.documentId,
-            spaceId: context.actor.spaceId,
-          },
-        });
-        if (!doc) throw new IsolationError();
+        const doc = await editableMemoryDocument(context.actor, input.documentId);
         const updated = await deps.memory
           .commit(
             {
-              scope: doc.scope as "bot" | "user",
+              scope: doc.scope,
               botId: doc.botId ?? undefined,
+              ...(doc.scope === "member" ? { memberUserId: context.actor.userId } : {}),
               path: doc.path,
               content: input.content,
               expectedRevision: input.expectedRevision,
@@ -100,7 +177,7 @@ export function memoryRoutes(ctx: RouterContext) {
           });
         return {
           id: updated.id,
-          scope: doc.scope as "bot" | "user",
+          scope: doc.scope,
           botId: doc.botId,
           path: updated.path,
           content: updated.content,
@@ -109,13 +186,7 @@ export function memoryRoutes(ctx: RouterContext) {
         };
       }),
       remove: authed.memory.remove.handler(async ({ context, input }) => {
-        const doc = await deps.prisma.memoryDocument.findFirst({
-          where: {
-            id: input.documentId,
-            spaceId: context.actor.spaceId,
-          },
-        });
-        if (!doc) throw new IsolationError();
+        const doc = await editableMemoryDocument(context.actor, input.documentId);
         if (!isDeletableMemoryDocument(doc.path)) {
           throw new ORPCError("BAD_REQUEST", {
             message: `${doc.path} cannot be deleted; edit its content instead.`,
@@ -124,8 +195,9 @@ export function memoryRoutes(ctx: RouterContext) {
         await deps.memory.remove(
           {
             id: doc.id,
-            scope: doc.scope as "bot" | "user",
+            scope: doc.scope,
             botId: doc.botId ?? undefined,
+            ...(doc.scope === "member" ? { memberUserId: context.actor.userId } : {}),
             path: doc.path,
           },
           {
@@ -179,24 +251,26 @@ export function memoryRoutes(ctx: RouterContext) {
     },
     scratchpad: {
       list: authed.scratchpad.list.handler(async ({ context, input }) => {
-        await repos.getBot(context.actor, input.botId);
+        const bot = await repos.getBot(context.actor, input.botId);
         return listScratchpadItems(
           { prisma: deps.prisma },
           {
             spaceId: context.actor.spaceId,
             botId: input.botId,
+            memberUserId: isPrivateBot(bot) ? context.actor.userId : null,
             status: input.status,
             includeDone: input.includeDone ?? false,
           },
         );
       }),
       create: authed.scratchpad.create.handler(async ({ context, input }) => {
-        await repos.getBot(context.actor, input.botId);
+        const bot = await repos.getBot(context.actor, input.botId);
         const row = await deps.prisma.scratchpadItem.create({
           data: {
             spaceId: context.actor.spaceId,
             botId: input.botId,
             userId: context.actor.userId,
+            memberUserId: isPrivateBot(bot) ? context.actor.userId : null,
             title: input.title.trim(),
             status: input.status,
             notes: input.notes.trim(),
@@ -209,6 +283,7 @@ export function memoryRoutes(ctx: RouterContext) {
           where: {
             id: input.itemId,
             spaceId: context.actor.spaceId,
+            OR: [{ memberUserId: null }, { memberUserId: context.actor.userId }],
           },
         });
         if (!existing) throw new IsolationError();
@@ -230,6 +305,7 @@ export function memoryRoutes(ctx: RouterContext) {
           where: {
             id: input.itemId,
             spaceId: context.actor.spaceId,
+            OR: [{ memberUserId: null }, { memberUserId: context.actor.userId }],
           },
         });
         if (!existing) throw new IsolationError();

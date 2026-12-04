@@ -55,7 +55,9 @@ import type { Prisma } from "@rakazo/db";
 import {
   botModelCredentialAfter,
   botProfileLabelsChanged,
+  canManageBotConversationMode,
   commitBotUpdate,
+  conversationModeOf,
   IsolationError,
   isRecordNotFound,
   recordSecurityEvent,
@@ -433,6 +435,17 @@ export function botsRoutes(ctx: RouterContext) {
       }),
       update: authed.bots.update.handler(async ({ context, input }) => {
         const existing = await repos.getBot(context.actor, input.botId);
+        const modeChange =
+          input.conversationMode !== undefined &&
+          input.conversationMode !== conversationModeOf(existing);
+        if (
+          modeChange &&
+          !(await canManageBotConversationMode(deps.prisma, context.actor, existing))
+        )
+          throw new ClientError(
+            "FORBIDDEN",
+            "Only this bot's creator or a Space owner can change who sees its chats.",
+          );
         if (input.sectionId) {
           const section = await deps.prisma.botSection.findFirst({
             where: {
@@ -486,7 +499,8 @@ export function botsRoutes(ctx: RouterContext) {
             botProfileLabelsChanged(input) ||
             input.expectedSettings !== undefined ||
             input.dailyCheckIns !== undefined ||
-            input.replyMode !== undefined,
+            input.replyMode !== undefined ||
+            modeChange,
           expectedInstructions: input.expectedInstructions,
           expectedSettings: input.expectedSettings,
           data: {
@@ -524,6 +538,7 @@ export function botsRoutes(ctx: RouterContext) {
               ? { fleetManagement: input.fleetManagement }
               : {}),
             ...(input.replyMode !== undefined ? { replyMode: input.replyMode } : {}),
+            ...(modeChange ? { conversationMode: input.conversationMode } : {}),
             ...(input.disabledBuiltinTools !== undefined
               ? { disabledBuiltinTools: input.disabledBuiltinTools }
               : {}),
