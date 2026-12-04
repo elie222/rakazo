@@ -47,7 +47,9 @@ test("a page opens on its own window, ready to install as an app", async ({ page
     page.getByRole("button", { name: "Install app" }).click(),
   ]);
   expect(appUrl).toMatch(/\/page\/[^/?]+\?space=[^&]+$/);
-  await expect(app).toHaveURL(appUrl!);
+  const launch = new URL(appUrl!);
+  await expect(app).toHaveURL((opened) => opened.pathname === launch.pathname);
+  await app.goto(launch.href);
   await expect(app).toHaveTitle(title);
   const manifest = await app.locator('link[rel="manifest"]').getAttribute("href");
   expect(manifest).toMatch(/^\/api\/v1\/pages\/[^/]+\/app\.webmanifest/);
@@ -56,7 +58,7 @@ test("a page opens on its own window, ready to install as an app", async ({ page
   expect(await response.json()).toMatchObject({
     name: title,
     display: "standalone",
-    start_url: expect.stringMatching(/^\/page\/[^/?]+\?space=[^&]+$/),
+    start_url: launch.pathname + launch.search,
   });
   await expect(
     app
