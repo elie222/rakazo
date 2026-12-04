@@ -481,7 +481,7 @@ export class McpSession {
       this.transport = transport;
       this.http = http;
       await this.client.connect(transport, { signal, timeout: options.timeoutMs ?? 15_000 });
-      await http?.discover(options.signal);
+      await http?.discover(options.signal, signal);
       this.connected = true;
     };
     const requested = options.transport ?? "streamable-http";

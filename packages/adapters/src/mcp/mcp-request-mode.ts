@@ -84,17 +84,12 @@ export function createMcpHttpConnection(
   }
 
   async function isHeaderMismatch(response: Response, signal: AbortSignal) {
-    try {
-      const body = await readBoundedJsonResponse<unknown>(
-        response.clone(),
-        MAX_MCP_RESPONSE_BYTES,
-        signal,
-      );
-      return mcpProtocolReply.safeParse(body).data?.error?.code === HEADER_MISMATCH;
-    } catch {
-      signal.throwIfAborted();
-      return false;
-    }
+    const body = await readBoundedJsonResponse<unknown>(
+      response.clone(),
+      MAX_MCP_RESPONSE_BYTES,
+      signal,
+    );
+    return mcpProtocolReply.safeParse(body).data?.error?.code === HEADER_MISMATCH;
   }
 
   /** Reads the tool list again, over the refused call's own headers and so its credentials. */
@@ -139,8 +134,14 @@ export function createMcpHttpConnection(
     const response = await send(sent);
     if (response.status !== 400) return response;
     const signal = deadlineSignal(RELIST_TIMEOUT_MS, init.signal ?? undefined);
-    if (!(await isHeaderMismatch(response, signal))) return response;
-    await relist(init, signal);
+    try {
+      if (!(await isHeaderMismatch(response, signal))) return response;
+      await relist(init, signal);
+    } catch {
+      // A failed reread leaves the server's own refusal to report; only a stop is the caller's.
+      init.signal?.throwIfAborted();
+      return response;
+    }
     const current = argumentHeaders(params);
     if (JSON.stringify(current) === JSON.stringify(sent)) return response;
     cancelResponseBody(response);
@@ -170,7 +171,12 @@ export function createMcpHttpConnection(
       if (message.method === "tools/call") return callTool(input, init, message, requested ?? {});
       pendingLists.add(message.id);
       const { headers, params } = decorate(message.method, requested, init);
-      return fetch(input, { ...init, headers, body: JSON.stringify({ ...message, params }) });
+      const body = JSON.stringify({ ...message, params });
+      return fetch(input, { ...init, headers, body }).then((response) => {
+        // A refused list never reaches `onmessage`.
+        if (!response.ok) pendingLists.delete(message.id);
+        return response;
+      });
     },
   });
 
@@ -178,9 +184,11 @@ export function createMcpHttpConnection(
   function readToolLists() {
     const deliver = transport.onmessage;
     transport.onmessage = (message) => {
+      // Any reply ends the wait for a list, an error too.
       if (
-        "result" in message &&
+        !("method" in message) &&
         pendingLists.delete(message.id) &&
+        "result" in message &&
         Array.isArray(message.result.tools)
       )
         message.result.tools = learnTools(message.result.tools);
@@ -244,8 +252,10 @@ export function createMcpHttpConnection(
     get requestMode() {
       return requestMode;
     },
-    async discover(signal?: AbortSignal) {
-      requestMode = await supportsRequestMode(deadlineSignal(DISCOVERY_TIMEOUT_MS, signal), signal);
+    /** `deadline` is the connection's own: it ends the probe, and the connection goes on. */
+    async discover(caller?: AbortSignal, deadline = caller) {
+      const probe = deadlineSignal(DISCOVERY_TIMEOUT_MS, deadline);
+      requestMode = await supportsRequestMode(probe, caller);
       if (requestMode) readToolLists();
       // The log context carries the user; the mode line names neither user nor endpoint.
       getLogger().info("mcp.protocol.mode", {

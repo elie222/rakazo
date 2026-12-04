@@ -292,7 +292,7 @@ async function withRemoteMcpClient<T>(
   } = await remoteMcpConnection(options);
   try {
     await client.connect(transport, { signal, timeout: MCP_TIMEOUT_MS });
-    await discover(options.signal);
+    await discover(options.signal, signal);
     return await run(client, signal, elicitation);
   } finally {
     await client.close().catch(() => undefined);

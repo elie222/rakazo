@@ -37,6 +37,14 @@ describe("request mode discovery", () => {
     await expect(discovered).rejects.toThrow("stopped");
   });
 
+  // Shorter than the probe's own wait, so only the deadline can end it in time.
+  it("gives up the probe at the connection's deadline", { timeout: 1_000 }, async () => {
+    const deadline = new AbortController();
+    const discovered = connection(hangingFetch).discover(undefined, deadline.signal);
+    deadline.abort(new Error("connect deadline"));
+    await expect(discovered).resolves.toBeUndefined();
+  });
+
   it("logs the mode without the endpoint or the user", async () => {
     const events: LogEvent[] = [];
     const logger = createLogger({
@@ -112,6 +120,19 @@ describe("request mode argument headers", () => {
       callRemoteMcpTool(options(server.fetch), "run", { region: "eu" }),
     ).resolves.toMatchObject({ content: [{ text: "ran" }] });
     expect(server.calls).toEqual([null, "eu"]);
+  });
+
+  it("keeps the server's refusal when reading the list again fails", async () => {
+    const server = annotatedServer();
+    const unlisted = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (new Headers(init?.headers).get("mcp-method") === "tools/list")
+        throw new Error("list lost");
+      return server.fetch(input, init);
+    }) as typeof fetch;
+    await expect(callRemoteMcpTool(options(unlisted), "run", { region: "eu" })).rejects.toThrow(
+      "Header mismatch",
+    );
+    expect(server.calls).toEqual([null]);
   });
 
   it("leaves out a tool whose header annotation is invalid", async () => {
