@@ -171,12 +171,13 @@ profile_browser_pid() {
 }
 
 # Computer control treats a launcher still running after its spawn poll as success.
-# 1.6s fits a cold python start and urllib import, then /json/new while the debugger
-# comes up. A dropped response is reconciled with /json/list before another
-# /json/new, so one open cannot leave a second tab. A slow listing does not skip
-# that open. A socket that accepts and never answers fails on the 0.5s request cap.
-# The profile scan above is capped at 0.4s. The spawn poll is those two bounds plus
-# a little shell, so a forward that fails after the scan is still reported.
+# 1.6s fits a cold python start and urllib import, then either focusing a tab that
+# already shows this site and path or /json/new while the debugger comes up. A
+# dropped response is reconciled with /json/list before another /json/new, so one
+# open cannot leave a second tab. A slow listing does not skip that open. A socket
+# that accepts and never answers fails on the 0.5s request cap. The profile scan
+# above is capped at 0.4s. The spawn poll is those two bounds plus a little shell,
+# so a forward that fails after the scan is still reported.
 open_live_browser_url() {
   timeout 1.6 /usr/bin/python3 -I - "$@" <<'PY'
 import json
@@ -274,6 +275,132 @@ def list_pages():
     return parsed
 
 
+# Keep in step with rakazo-page-browser: same site and path focuses an open tab, and
+# only an exact URL (query and fragment included) is a duplicate to close.
+def page_parts(value):
+    if not isinstance(value, str) or value == "":
+        return None
+    try:
+        parts = urllib.parse.urlsplit(value.strip())
+        port_num = parts.port
+    except ValueError:
+        return None
+    host = (parts.hostname or "").lower()
+    if parts.scheme not in ("http", "https") or host == "":
+        return None
+    if port_num is None:
+        port_num = 443 if parts.scheme == "https" else 80
+    path = parts.path or "/"
+    if len(path) > 1:
+        path = path.rstrip("/")
+    return parts.scheme, host, port_num, path, parts.query, parts.fragment
+
+
+def page_path(value):
+    parts = page_parts(value)
+    return parts[:4] if parts else None
+
+
+def page_identity(value):
+    return page_parts(value)
+
+
+def is_blank(value):
+    if not isinstance(value, str):
+        return False
+    if value == "about:blank" or value.startswith("about:blank#") or value.startswith("about:blank?"):
+        return True
+    parts = urllib.parse.urlsplit(value)
+    return parts.scheme == "chrome" and parts.netloc in ("newtab", "new-tab-page") and parts.path in ("", "/")
+
+
+def page_entries(pages):
+    found = []
+    for page in pages:
+        if not isinstance(page, dict) or page.get("type") not in (None, "page"):
+            continue
+        if not isinstance(page.get("id"), str):
+            continue
+        found.append(page)
+    return found
+
+
+def focus_target(pages, wanted):
+    want_path = page_path(wanted)
+    want_exact = page_identity(wanted)
+    if want_path is None:
+        return None
+    same = None
+    for page in page_entries(pages):
+        current = page.get("url")
+        if not isinstance(current, str) or is_blank(current):
+            continue
+        if page_identity(current) == want_exact:
+            return page
+        if same is None and page_path(current) == want_path:
+            same = page
+    return same
+
+
+def leftover_ids(pages, keep):
+    entries = page_entries(pages)
+    if len(entries) < 2:
+        return []
+    closing = []
+
+    def still(entry):
+        return entry["id"] not in closing
+
+    groups = {}
+    for entry in entries:
+        current = entry.get("url")
+        if not isinstance(current, str) or is_blank(current):
+            continue
+        ident = page_identity(current)
+        if ident is None:
+            continue
+        groups.setdefault(ident, []).append(entry)
+    for group in groups.values():
+        if len(group) < 2:
+            continue
+        chosen = group[0]
+        for entry in group:
+            if entry["id"] in keep:
+                chosen = entry
+                break
+        for entry in group:
+            if entry is not chosen:
+                closing.append(entry["id"])
+    blanks = []
+    for entry in entries:
+        if is_blank(entry.get("url") if isinstance(entry.get("url"), str) else ""):
+            blanks.append(entry)
+    nonblank = False
+    for entry in entries:
+        if still(entry) and not is_blank(entry.get("url") if isinstance(entry.get("url"), str) else ""):
+            nonblank = True
+            break
+    if nonblank:
+        for entry in blanks:
+            if entry["id"] not in keep and entry["id"] not in closing:
+                closing.append(entry["id"])
+    else:
+        held = [entry for entry in blanks if still(entry)]
+        if len(held) > 1:
+            chosen = held[0]
+            for entry in held:
+                if entry["id"] in keep:
+                    chosen = entry
+                    break
+            for entry in held:
+                if entry is not chosen:
+                    closing.append(entry["id"])
+    remaining = [entry for entry in entries if entry["id"] not in closing]
+    if not remaining and closing:
+        closing = closing[:-1]
+    return closing
+
+
 def url_matches(current):
     if not isinstance(current, str) or current == "":
         return False
@@ -306,6 +433,27 @@ def remember(pages):
     for page in pages:
         if isinstance(page, dict) and isinstance(page.get("id"), str):
             seen.add(page["id"])
+
+
+def activate(ident):
+    try:
+        status, _body = read_http("/json/activate/" + ident, "GET")
+    except SystemExit:
+        return False
+    except Exception:
+        return False
+    return status == 200
+
+
+def close_leftovers(pages, keep):
+    # Best effort after the tab is open: a slow close must not fail the open.
+    for ident in leftover_ids(pages, keep):
+        if remaining() < 0.05:
+            return
+        try:
+            read_http("/json/close/" + ident, "GET")
+        except (Exception, SystemExit):
+            return
 
 
 def open_new():
@@ -347,6 +495,8 @@ while True:
             or (len(fresh) == 1 and navigation_pending(page.get("url")))
             for page in fresh
         ):
+            keep = set(page.get("id") for page in fresh if isinstance(page.get("id"), str))
+            close_leftovers(pages, keep)
             raise SystemExit(0)
         if create_uncertain:
             if fresh:
@@ -357,12 +507,27 @@ while True:
                 time.sleep(0.05)
                 continue
             create_uncertain = False
+        chosen = focus_target(pages, url)
+        chosen_id = chosen.get("id") if isinstance(chosen, dict) else None
+        if isinstance(chosen_id, str) and activate(chosen_id):
+            later = list_pages()
+            close_leftovers(later if later is not None else pages, {chosen_id})
+            raise SystemExit(0)
         remember(pages)
     elif create_uncertain:
         time.sleep(0.05)
         continue
     result = open_new()
     if result == "ok":
+        later = list_pages()
+        if later is not None:
+            fresh = fresh_pages(later)
+            if fresh:
+                keep = set(page.get("id") for page in fresh if isinstance(page.get("id"), str))
+                chosen = focus_target(later, url)
+                if isinstance(chosen, dict) and isinstance(chosen.get("id"), str):
+                    keep.add(chosen["id"])
+                close_leftovers(later, keep)
         raise SystemExit(0)
     if result == "fail":
         raise SystemExit(1)

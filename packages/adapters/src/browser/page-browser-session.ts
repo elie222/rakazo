@@ -122,6 +122,12 @@ export class PageBrowserSession {
         };
       }
       try {
+        if (action.kind === "close_tab") {
+          // One document in this process: there is no other tab to leave open.
+          throw new SettledStep(
+            "The last tab stays open. Open the next page in it with browser_navigate.",
+          );
+        }
         if (action.kind === "pay_token") this.fillPayToken(action);
         else {
           if (action.kind === "fill" || action.kind === "type") this.checkFillOrigin(action);

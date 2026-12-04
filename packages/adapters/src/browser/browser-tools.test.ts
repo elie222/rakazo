@@ -50,6 +50,32 @@ describe("browser tools", () => {
     expect(() => parseBrowserActions([])).toThrow(/at least one/i);
     expect(() => parseBrowserActions([{ kind: "click" }])).toThrow(/ref/i);
     expect(() => parseBrowserActions([{ kind: "fill", ref: "e1" }])).toThrow(/text/i);
+    expect(parseBrowserActions([{ kind: "close_tab" }])).toEqual([{ kind: "close_tab" }]);
+    expect(
+      parseBrowserActions([{ kind: "close_tab", url: " https://app.example.test/a " }]),
+    ).toEqual([{ kind: "close_tab", url: "https://app.example.test/a" }]);
+    expect(() =>
+      parseBrowserActions([{ kind: "close_tab" }, { kind: "click", ref: "e1" }]),
+    ).toThrow(/own call/i);
+    expect(() => parseBrowserActions([{ kind: "close_tab", url: "file:///tmp/x" }])).toThrow(
+      /HTTP/i,
+    );
+  });
+
+  it("refuses to close the only in-process tab", async () => {
+    const browser = new FakeBrowserProvider({
+      pages: { "https://example.test/": { html: "<p>Hi</p>" } },
+    });
+    await browserNavigateFromTool(browser, computer, context, { url: "https://example.test/" });
+    const result = await browserActFromTool(browser, computer, context, {
+      actions: [{ kind: "close_tab" }],
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      uncertain: false,
+      error: expect.stringMatching(/last tab stays open/i),
+    });
+    expect(result).not.toHaveProperty("fallback");
   });
 
   it("types over the field's text instead of adding to it", async () => {
@@ -995,7 +1021,7 @@ describe("browser tools", () => {
     [
       "an unsupported kind",
       [{ kind: "press", ref: "e1" }],
-      "browser_act action 0 needs kind: click, fill, type, upload, fill_secret, fill_card, fill_pay_token, fill_code",
+      "browser_act action 0 needs kind: click, fill, type, upload, fill_secret, fill_card, fill_pay_token, fill_code, close_tab",
     ],
     ["no actions", [], "browser_act requires at least one action"],
     [

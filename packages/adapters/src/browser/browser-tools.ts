@@ -27,6 +27,7 @@ export const BROWSER_ACT_KINDS = [
   "fill_card",
   "fill_pay_token",
   "fill_code",
+  "close_tab",
 ] as const;
 const MAX_QUERY = 200;
 const NAVIGATE_URL_REQUIRED = "An HTTP(S) URL without embedded credentials is required";
@@ -410,6 +411,14 @@ export function parseBrowserActions(value: unknown): BrowserActInput[] {
       `browser_act accepts at most ${MAX_ACTIONS_PER_CALL} actions but got ${value.length}; none ran. Send the first ${MAX_ACTIONS_PER_CALL} or fewer now, then the rest in a separate call.`,
     );
   }
+  if (
+    value.some(
+      (raw) => !!raw && typeof raw === "object" && (raw as { kind?: unknown }).kind === "close_tab",
+    ) &&
+    value.length !== 1
+  ) {
+    throw new BrowserToolInputError("browser_act close_tab is its own call");
+  }
   return value.map((raw, index) => {
     if (!raw || typeof raw !== "object") {
       throw new BrowserToolInputError(`browser_act action ${index} must be an object`);
@@ -420,6 +429,20 @@ export function parseBrowserActions(value: unknown): BrowserActInput[] {
       throw new BrowserToolInputError(
         `browser_act action ${index} needs kind: ${BROWSER_ACT_KINDS.join(", ")}`,
       );
+    }
+    if (kind === "close_tab") {
+      const url = typeof action.url === "string" ? action.url.trim() : "";
+      if (!url) return { kind };
+      let parsed: URL;
+      try {
+        parsed = new URL(url);
+      } catch {
+        throw new BrowserToolInputError(NAVIGATE_URL_REQUIRED);
+      }
+      if (!/^https?:$/.test(parsed.protocol) || parsed.username || parsed.password) {
+        throw new BrowserToolInputError(NAVIGATE_URL_REQUIRED);
+      }
+      return { kind, url };
     }
     const ref = String(action.ref ?? "").trim();
     if (kind === "fill_pay_token") {
