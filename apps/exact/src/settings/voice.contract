@@ -77,7 +77,7 @@ component VoicePane
   derive provider = match first(settings.providers.filter(p => p.id == wanted).concat(settings.providers)) { case some(p) => p, case none => noProvider() }
   resource choices = voiceChoices(spaceId, provider.id, provider.connected and provider.available) with revision as shape VoiceChoices else empty()
   resource speechModels = voiceSpeechModels(spaceId, provider.id, provider.connected and provider.available and provider.canSetSpeechModel and provider.listsSpeechModels) with revision as shape VoiceChoices else empty()
-  mutation saved as shape Reply refreshes settings, choices then afterSave
+  mutation saved as shape Reply refreshes settings, choices, speechModels then afterSave
   derive error = match saved { case some(r) => r.error, case none => "" }
   derive busy = pending(saved)
   derive canChooseListedVoice = current(choices) and choices.items.length > 0

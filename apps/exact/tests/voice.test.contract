@@ -217,3 +217,29 @@ test "A model with listed voices can still use an unlisted voice ID"
   tap "voice-custom-save"
   clock data
   expect text "voice-choice" == "unlisted-fixture-voice"
+
+test "Replacing a voice connection refreshes its available speech models"
+  answer fetch "https://rakazo.test/rpc/voice/catalog" with 200 {"json":[{"id":"speech-fixture","name":"Studio Speech","description":"","transcribe":true,"speechModel":true,"speechModels":true}]}
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[{"id":"v1","provider":"speech-fixture","hasKey":true,"isDefault":true,"voiceId":"","speechModel":"","transcribe":true}]}
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"speech-fixture","voiceId":""}}
+  answer fetch "https://rakazo.test/rpc/voice/models" with 200 {"json":[{"id":"original-fixture","label":"Original Model"}]}
+  answer fetch "https://rakazo.test/rpc/voice/voices" with 200 {"json":[]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock data
+  expect tree has "voice-speech-model"
+  tap "voice-edit-connection"
+  type "voice-key" "replacement-fixture-key"
+  answer fetch "https://rakazo.test/rpc/voice/connect" with 200 {"json":{"id":"v1","provider":"speech-fixture","hasKey":true,"isDefault":true,"voiceId":"","speechModel":"","transcribe":true}}
+  answer fetch "https://rakazo.test/rpc/voice/models" with 200 {"json":[{"id":"replacement-fixture","label":"Replacement Model"}]}
+  tap "voice-connect"
+  clock data
+  answer fetch "https://rakazo.test/rpc/voice/setSpeechModel" with 200 {"json":{"id":"v1","provider":"speech-fixture","hasKey":true,"isDefault":true,"voiceId":"","speechModel":"replacement-fixture","transcribe":true}}
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[{"id":"v1","provider":"speech-fixture","hasKey":true,"isDefault":true,"voiceId":"","speechModel":"replacement-fixture","transcribe":true}]}
+  type "voice-speech-model" "replacement-fixture"
+  clock data
+  expect text "voice-speech-model" == "replacement-fixture"
