@@ -10,7 +10,7 @@
 //   "silent"      ends the turn without a reply
 // anything else gets the reply "ok".
 import { randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const [recordFile] = process.argv.slice(2);
@@ -121,11 +121,39 @@ async function prompt(params) {
   if (approved) {
     const result = await callTool(sessionId, approved[1], JSON.parse(approved[2]));
     record({ type: "tool_result", result });
+    const savedIdFile = `${recordFile}.saved_id`;
+    if (existsSync(savedIdFile)) {
+      const savedId = readFileSync(savedIdFile, "utf8").trim();
+      const chunkResult = await callTool(sessionId, "use_tool", {
+        name: "read_tool_result",
+        arguments: {
+          id: savedId,
+          offset: 0,
+          limit: 80,
+        },
+      });
+      record({ type: "read_tool_result", result: chunkResult });
+      update(sessionId, {
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: `Chunk: ${chunkResult.content[0].text}` },
+      });
+      return { stopReason: "end_turn" };
+    }
     update(sessionId, {
       sessionUpdate: "agent_message_chunk",
       content: { type: "text", text: `Done: ${result.content[0].text}` },
     });
     return { stopReason: "end_turn" };
+  }
+  if (text.includes("pause_with_oversized")) {
+    const oversized = await callTool(sessionId, "get_weather", { city: "oversized" });
+    record({ type: "oversized_result", result: oversized });
+    const match = /"id":\s*"([^"]+)"/.exec(oversized.content[0].text);
+    if (match?.[1]) writeFileSync(`${recordFile}.saved_id`, match[1]);
+    const paused = await callTool(sessionId, "send_note", { text: "hi" });
+    record({ type: "tool_result", result: paused });
+    await cancelled;
+    return { stopReason: "cancelled" };
   }
   if (text.includes("weather")) {
     update(sessionId, {

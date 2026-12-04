@@ -58,7 +58,11 @@ export function createSavedToolResultStore() {
 
 export type SavedToolResultStore = ReturnType<typeof createSavedToolResultStore>;
 
-type ActiveStoreEntry = { store: SavedToolResultStore; leases: number };
+type ActiveStoreEntry = {
+  store: SavedToolResultStore;
+  leases: number;
+  keepOnLastRelease: boolean;
+};
 type PausedStoreEntry = { store: SavedToolResultStore; chars: number; pausedAt: number };
 
 const activeStoresByRun = new Map<string, ActiveStoreEntry>();
@@ -73,10 +77,13 @@ function removePausedStore(runId: string): PausedStoreEntry | undefined {
   return existing;
 }
 
-function prunePausedStores(now: number, reserveChars = 0): void {
+function expirePausedStores(now: number): void {
   for (const [runId, entry] of [...pausedStoresByRun.entries()]) {
     if (now - entry.pausedAt >= PAUSED_STORE_TTL_MS) removePausedStore(runId);
   }
+}
+
+function evictPausedStoresForCapacity(reserveChars: number): void {
   while (
     pausedStoresByRun.size >= MAX_PAUSED_RUN_STORES ||
     (pausedStoresByRun.size > 0 && pausedTotalChars + reserveChars > MAX_PAUSED_TOTAL_CHARS)
@@ -89,11 +96,15 @@ function prunePausedStores(now: number, reserveChars = 0): void {
 
 /** Acquire a leased saved-output store for a run invocation without evicting active peers. */
 export function acquireRunSavedToolResultStore(runId: string, now = Date.now()) {
-  prunePausedStores(now);
+  expirePausedStores(now);
   let active = activeStoresByRun.get(runId);
   if (!active) {
     const paused = removePausedStore(runId);
-    active = { store: paused?.store ?? createSavedToolResultStore(), leases: 0 };
+    active = {
+      store: paused?.store ?? createSavedToolResultStore(),
+      leases: 0,
+      keepOnLastRelease: false,
+    };
     activeStoresByRun.set(runId, active);
   }
   active.leases += 1;
@@ -108,15 +119,18 @@ export function acquireRunSavedToolResultStore(runId: string, now = Date.now()) 
       const current = activeStoresByRun.get(runId);
       if (current !== ownedEntry) return;
       ownedEntry.leases -= 1;
+      if (keepForResume) ownedEntry.keepOnLastRelease = true;
       if (ownedEntry.leases > 0) return;
       activeStoresByRun.delete(runId);
-      if (!keepForResume) {
+      if (!ownedEntry.keepOnLastRelease) {
         removePausedStore(runId);
         return;
       }
       const chars = ownedEntry.store.totalChars();
       if (chars === 0 || chars > MAX_PAUSED_TOTAL_CHARS) return;
-      prunePausedStores(releaseNow, chars);
+      expirePausedStores(releaseNow);
+      removePausedStore(runId);
+      evictPausedStoresForCapacity(chars);
       if (pausedStoresByRun.size >= MAX_PAUSED_RUN_STORES) return;
       pausedStoresByRun.set(runId, { store: ownedEntry.store, chars, pausedAt: releaseNow });
       pausedTotalChars += chars;
@@ -290,6 +304,28 @@ function isToolResultError(result: unknown): boolean {
   return false;
 }
 
+function savedTextForResult(result: unknown, serializedText: string): string {
+  if (typeof result === "string") return result;
+  if (!result || typeof result !== "object" || Array.isArray(result)) return serializedText;
+  const record = result as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (key !== "content" && key !== "isError") return serializedText;
+  }
+  if (record.isError !== undefined && typeof record.isError !== "boolean") return serializedText;
+  if (!Array.isArray(record.content) || record.content.length === 0) return serializedText;
+  const parts: string[] = [];
+  for (const part of record.content) {
+    if (!part || typeof part !== "object" || Array.isArray(part)) return serializedText;
+    const item = part as Record<string, unknown>;
+    for (const key of Object.keys(item)) {
+      if (key !== "type" && key !== "text") return serializedText;
+    }
+    if (item.type !== "text" || typeof item.text !== "string") return serializedText;
+    parts.push(item.text);
+  }
+  return parts.join("\n");
+}
+
 export function serializeToolResult(
   result: unknown,
   strategy: AgentRunRequest["contextStrategy"],
@@ -309,9 +345,10 @@ export function serializeToolResult(
     ) {
       return text;
     }
-    const saved = store?.save(name, text);
+    const textToSave = savedTextForResult(result, text);
+    const saved = store?.save(name, textToSave);
     const noteText = saved
-      ? truncatedToolResultNote(saved.id, text.length, isToolResultError(result))
+      ? truncatedToolResultNote(saved.id, textToSave.length, isToolResultError(result))
       : undefined;
     if ((strategy ?? DEFAULT_CONTEXT_STRATEGY) === "current") {
       if (!saved || !noteText) return clipToolResultText(text);
@@ -325,7 +362,7 @@ export function serializeToolResult(
       rakazoSavedResult: {
         id: saved.id,
         shortenedBy: "rakazo",
-        totalChars: text.length,
+        totalChars: textToSave.length,
         note: noteText,
       },
     };

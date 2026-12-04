@@ -521,6 +521,11 @@ function shortenMcpEnvelope(source: string, size: number, marker: string): strin
 
 const SAVED_RESULT_TRAILER_PREFIX = "\n\n[Tool result truncated by Rakazo (";
 const COMPACT_SAVED_RESULT_MARKER = '[Saved id "';
+const MAX_SAVED_RESULT_TRAILER_CHARS = 600;
+const FULL_SAVED_RESULT_TRAILER_PATTERN =
+  /^\n\n\[Tool result truncated by Rakazo \(\d+ chars\) to fit context; [^[\]\r\n]{1,200} Read chunks via use_tool with name "read_tool_result" and arguments \{ "id": "([^"\s\\]{1,64})", "offset": 0 \}(?: \(or call find_tool for its schema\))? without re-calling the external tool(?:, narrow the query, or stop if full evidence is required)?\.\]$/;
+const COMPACT_SAVED_RESULT_TRAILER_PATTERN =
+  /^(?:\n\n)?\[Saved id "([^"\s\\]{1,64})"; use read_tool_result\.\]$/;
 
 function shortenToolResultBody(
   source: string,
@@ -539,15 +544,15 @@ function shortenToolResultBody(
 
 function findSavedResultTrailer(source: string): { index: number; id: string } | undefined {
   const fullIndex = source.lastIndexOf(SAVED_RESULT_TRAILER_PREFIX);
-  if (fullIndex !== -1) {
-    const match = /"id":\s*"([^"]+)"/.exec(source.slice(fullIndex));
+  if (fullIndex !== -1 && source.length - fullIndex <= MAX_SAVED_RESULT_TRAILER_CHARS) {
+    const match = FULL_SAVED_RESULT_TRAILER_PATTERN.exec(source.slice(fullIndex));
     if (match?.[1]) return { index: fullIndex, id: match[1] };
   }
   const compactIndex = source.lastIndexOf(`\n\n${COMPACT_SAVED_RESULT_MARKER}`);
   const markerIndex =
     compactIndex !== -1 ? compactIndex : source.startsWith(COMPACT_SAVED_RESULT_MARKER) ? 0 : -1;
-  if (markerIndex !== -1) {
-    const match = /\[Saved id "([^"]+)"; use read_tool_result\.\]/.exec(source.slice(markerIndex));
+  if (markerIndex !== -1 && source.length - markerIndex <= MAX_SAVED_RESULT_TRAILER_CHARS) {
+    const match = COMPACT_SAVED_RESULT_TRAILER_PATTERN.exec(source.slice(markerIndex));
     if (match?.[1]) return { index: markerIndex, id: match[1] };
   }
   return undefined;

@@ -12,6 +12,7 @@ import type {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { approvalPausedToolResult } from "../../approvals/approval-effect.js";
 import { buildApprovalContinuation } from "../../runs/lifecycle/run-effects.js";
+import { bridgeToolDefinitions, builtinAgentTools } from "../../tools/builtin.tool-definition.js";
 import type { AcpAgentDescriptor } from "./acp-agent.js";
 import { acpAgentRuntime } from "./acp-runtime.js";
 
@@ -793,6 +794,65 @@ describe("acpAgentRuntime", () => {
     ]);
     const prompt = requests("session/prompt")[0]?.params as { prompt: Array<{ type: string }> };
     expect(prompt.prompt.map((block) => block.type)).toEqual(["text"]);
+  });
+
+  it("retains truncated tool outputs across an ACP pause so read_tool_result succeeds on resume", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const threadId = `thread-${randomUUID()}`;
+    const runId = randomUUID();
+    const oversizedText = `FULL-START-${"z".repeat(16_000)}-END`;
+    const executeTool = vi
+      .fn()
+      .mockResolvedValueOnce({ content: [{ type: "text", text: oversizedText }] })
+      .mockResolvedValueOnce(approvalPausedToolResult())
+      .mockResolvedValueOnce({ sent: true });
+    const tools: ConnectorTool[] = [
+      ...TOOLS,
+      ...bridgeToolDefinitions("", false),
+      builtinAgentTools.find((tool) => tool.name === "read_tool_result")!,
+    ];
+
+    const paused = await collect(
+      runtime,
+      request({
+        threadId,
+        runId,
+        prompt: "pause_with_oversized",
+        tools,
+        contextStrategy: "current",
+        executeTool,
+      }),
+    );
+    expect(paused.error).toBeUndefined();
+    const pausedArgs = executeTool.mock.calls[1]?.[1];
+    const continuation = buildApprovalContinuation(
+      [{ kind: "send_note", request: pausedArgs }],
+      (args) => JSON.stringify(args),
+    )!;
+    const resumed = await collect(
+      runtime,
+      request({
+        threadId,
+        runId,
+        prompt: continuation,
+        tools,
+        contextStrategy: "current",
+        executeTool,
+      }),
+    );
+
+    expect(resumed.error).toBeUndefined();
+    const readEvent = recorded().find((event) => event.type === "read_tool_result") as
+      | { result?: { content?: Array<{ text?: string }> } }
+      | undefined;
+    const chunkPayload = JSON.parse(readEvent?.result?.content?.[0]?.text ?? "{}") as {
+      content?: string;
+      totalChars?: number;
+      error?: string;
+    };
+    expect(chunkPayload.error).toBeUndefined();
+    expect(chunkPayload.totalChars).toBe(oversizedText.length);
+    expect(chunkPayload.content).toBe(oversizedText.slice(0, 80));
   });
 
   it("leaves every other model to the runtime it wraps", async () => {

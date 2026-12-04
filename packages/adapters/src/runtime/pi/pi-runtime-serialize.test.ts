@@ -139,11 +139,11 @@ describe("serializeToolResult", () => {
     expect(decoded.contextTruncated).toBe(true);
     expect(decoded.rakazoSavedResult).toMatchObject({
       shortenedBy: "rakazo",
-      totalChars: JSON.stringify(mcpPayload).length,
+      totalChars: mcpPayload.content[0]!.text.length,
     });
     expect(decoded.rakazoSavedResult.note).toContain("Tool result truncated by Rakazo");
     expect(decoded.rakazoSavedResult.note).toContain("read_tool_result");
-    expect(store.get(decoded.rakazoSavedResult.id)?.text).toBe(JSON.stringify(mcpPayload));
+    expect(store.get(decoded.rakazoSavedResult.id)?.text).toBe(mcpPayload.content[0]!.text);
 
     // A non-envelope structured result with upstream `toolResultId` / `totalChars` keeps them intact.
     const structuredPayload = {
@@ -217,7 +217,86 @@ describe("serializeToolResult", () => {
     expect(truncated.length).toBeLessThanOrEqual(12_000);
     const parsed = JSON.parse(truncated) as { rakazoSavedResult: { id: string; note: string } };
     expect(parsed.rakazoSavedResult.note).toContain("Tool result truncated by Rakazo");
-    expect(store.get(parsed.rakazoSavedResult.id)?.text).toBe(JSON.stringify(payload));
+    expect(store.get(parsed.rakazoSavedResult.id)?.text).toBe(payload.content[0]!.text);
+  });
+
+  it("saves plain string and MCP text envelopes unescaped without double-escaping chunks", () => {
+    const store = createSavedToolResultStore();
+    const rawLines = Array.from({ length: 400 }, (_, i) => `row ${i}: "quoted" \\\\ tail\n`).join(
+      "",
+    );
+    const truncatedString = serializeToolResult(
+      rawLines,
+      "current",
+      "mcp__crm__logs",
+      {},
+      undefined,
+      store,
+    );
+    const stringIdMatch = /"id":\s*"([^"]+)"/.exec(truncatedString);
+    expect(stringIdMatch?.[1]).toBeTruthy();
+    const firstChunk = readSavedToolResult(store, { id: stringIdMatch![1]!, offset: 0, limit: 80 });
+    expect(firstChunk).toMatchObject({
+      totalChars: rawLines.length,
+      content: rawLines.slice(0, 80),
+    });
+
+    const multiTextPayload = {
+      content: [
+        { type: "text", text: `first "${"a".repeat(8_000)}"` },
+        { type: "text", text: `second\n"${"b".repeat(8_000)}"` },
+      ],
+      isError: false,
+    };
+    const truncatedMcp = serializeToolResult(
+      multiTextPayload,
+      "retrieval",
+      "mcp__crm__notes",
+      {},
+      undefined,
+      store,
+    );
+    const mcpDecoded = JSON.parse(truncatedMcp) as {
+      rakazoSavedResult: { id: string; totalChars: number };
+    };
+    const expectedJoined = `${multiTextPayload.content[0]!.text}\n${multiTextPayload.content[1]!.text}`;
+    expect(mcpDecoded.rakazoSavedResult.totalChars).toBe(expectedJoined.length);
+    expect(store.get(mcpDecoded.rakazoSavedResult.id)?.text).toBe(expectedJoined);
+  });
+
+  it("preserves the oldest paused run store when resuming at the 64-run capacity limit", () => {
+    const baseTime = 1_700_100_000_000;
+    const runs = Array.from({ length: 64 }, (_, i) => `cap-resume-run-${i}-${Date.now()}`);
+    let oldestSavedId = "";
+    try {
+      for (const [index, runId] of runs.entries()) {
+        const lease = acquireRunSavedToolResultStore(runId, baseTime + index);
+        const saved = lease.store.save("tool", `payload-${index}`);
+        if (index === 0) oldestSavedId = saved!.id;
+        lease.release(true, baseTime + index);
+      }
+      const resumed = acquireRunSavedToolResultStore(runs[0]!, baseTime + 1_000);
+      expect(resumed.store.get(oldestSavedId)?.text).toBe("payload-0");
+      resumed.release(false, baseTime + 1_000);
+    } finally {
+      for (const runId of runs) {
+        acquireRunSavedToolResultStore(runId, baseTime + 2_000).release(false, baseTime + 2_000);
+      }
+    }
+  });
+
+  it("keeps paused output when an earlier overlapping pause releases before a sibling attempt ends", () => {
+    const runId = `overlap-pause-first-${Date.now()}`;
+    const attempt1 = acquireRunSavedToolResultStore(runId);
+    const attempt2 = acquireRunSavedToolResultStore(runId);
+    const saved = attempt1.store.save("tool", "overlap-pause-first-payload");
+    expect(saved).toBeDefined();
+    attempt1.release(true);
+    attempt2.release(false);
+
+    const resumed = acquireRunSavedToolResultStore(runId);
+    expect(resumed.store.get(saved!.id)?.text).toBe("overlap-pause-first-payload");
+    resumed.release(false);
   });
 
   function createSerializeTestHost(
@@ -339,7 +418,7 @@ describe("serializeToolResult", () => {
     }
 
     expect(chunks).toBeGreaterThan(1);
-    expect(JSON.parse(reconstructed)).toEqual(rawMcpResult);
+    expect(JSON.parse(reconstructed)).toEqual({ rows });
     expect(executeTool).toHaveBeenCalledTimes(1);
   });
 
