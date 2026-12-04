@@ -1,5 +1,5 @@
 use Page, Reply, Time from "../shapes.contract"
-use SettingsPage, SettingsSection, SettingsRow, SettingsButton, SettingsError, SwitchRow from "../ui/settings.contract"
+use SettingsPage, SettingsSection, SettingsRow, SettingsButton, NamedSettingsButton, SettingsError, SwitchRow from "../ui/settings.contract"
 use FormInput from "../models/connection.contract"
 
 shape MeetingRow
@@ -17,6 +17,14 @@ shape Meetings
   meetings: MeetingRow[]
 
 fn meetingStatus(status: string): string = status == "scheduled" ? "Scheduled" : status == "joining" ? "Joining…" : status == "waiting" ? "Waiting for admission" : status == "joined" ? "In the meeting" : status == "leaving" ? "Leaving…" : status == "processing" ? "Preparing transcript…" : status == "ready" ? "Transcript ready" : status == "failed" ? "Meeting failed" : "Meeting ended"
+
+fn meetingStarted(at: number, offset: number): string = `${formatDate(at, offset, "medium")} ${formatTime(at, offset, "short")}`
+
+fn sameMeetingTime(a: MeetingRow, b: MeetingRow, offset: number): bool =
+  a.platform == b.platform and meetingStarted(a.createdAt, offset) == meetingStarted(b.createdAt, offset)
+
+fn meetingCaption(meeting: MeetingRow, index: number, meetings: MeetingRow[], offset: number): string =
+  `${meetingStarted(meeting.createdAt, offset)}${meetings.filter(m => sameMeetingTime(m, meeting, offset)).length > 1 ? ` · Meeting ${index + 1}` : ""}`
 
 component MeetingsScreen
   props
@@ -93,19 +101,18 @@ component MeetingsScreen
                 row gap=12 align-items="center" padding="10px 16px" min-height="row.default" testId=`meeting-${meeting.id}`
                   column flex=1 min-width=0 gap=2
                     text meeting.platform font-weight=500
-                    if not meeting.canLeave
-                      text `${formatDate(meeting.createdAt, time.utcOffset, "medium")} ${formatTime(meeting.createdAt, time.utcOffset, "short")}`
-                        color="muted-foreground" font="-exact-footnote"
+                    text meetingCaption(meeting, i, list.meetings, time.utcOffset) color="muted-foreground" font="-exact-footnote"
+                      testId=`meeting-start-${meeting.id}`
                     if meeting.error != ""
                       text meeting.error color="destructive" font="-exact-footnote"
                     else if not meeting.transcriptAvailable
                       text meetingStatus(meeting.status) color="muted-foreground" font="-exact-footnote"
                   if meeting.transcriptAvailable
-                    SettingsButton(label="View transcript", kind="secondary", enabled=true,
-                      press=openTranscript(meeting.id), testId=`meeting-transcript-${meeting.id}`)
+                    NamedSettingsButton(label="View transcript", accessibleName=`View transcript for ${meeting.platform} on ${meetingCaption(meeting, i, list.meetings, time.utcOffset)}`,
+                      kind="secondary", enabled=true, press=openTranscript(meeting.id), testId=`meeting-transcript-${meeting.id}`)
                   else if meeting.canLeave
-                    SettingsButton(label="Leave meeting", kind="secondary", enabled=(not busy),
-                      press=leave(meeting.id), testId=`meeting-leave-${meeting.id}`)
+                    NamedSettingsButton(label="Leave meeting", accessibleName=`Leave ${meeting.platform} meeting from ${meetingCaption(meeting, i, list.meetings, time.utcOffset)}`,
+                      kind="secondary", enabled=(not busy), press=leave(meeting.id), testId=`meeting-leave-${meeting.id}`)
           if leaveError != "" and not pending(left)
             SettingsError(message=leaveError, testId="meeting-leave-error")
 

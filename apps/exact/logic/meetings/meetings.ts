@@ -17,7 +17,8 @@ export const meetingSources: Pick<
   | "deleteMeetingTranscript"
 > = {
   meetingsAvailability: async ([spaceId], store) => ({
-    visible: spaceId !== "" && (await rpc(store, "me", {}, { space: spaceId })).meetingsEnabled === true,
+    visible:
+      spaceId !== "" && (await rpc(store, "me", {}, { space: spaceId })).meetingsEnabled === true,
   }),
   botMeetings: async ([botId], store) => {
     const list = await rpc(store, "meetings/list", { botId });
