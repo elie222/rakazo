@@ -1,5 +1,5 @@
 // What the settings sections read.
-use LabeledChoice from "../shapes.contract"
+use LabeledChoice, Choice from "../shapes.contract"
 
 shape Account
   name: string
@@ -88,6 +88,9 @@ shape Passkeys
 
 shape TrustedSites
   sites: string[]
+
+shape McpClients
+  items: Choice[]
 
 shape Lab
   key: string

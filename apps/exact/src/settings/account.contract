@@ -6,6 +6,7 @@ use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsInput, Se
 use TextField from "../ui/fields.contract"
 use BoardOn from "../board/shapes.contract"
 use IconButton from "../ui/buttons.contract"
+use McpClientList from "./mcp-clients.contract"
 
 fn replyError(r: option<Reply>): string = match r { case some(x) => x.error, case none => "" }
 
@@ -13,6 +14,7 @@ component AccountPane
   props
     inset: number
     session: Session
+    preferencesRevision: number
     signOut: action
     // The account is gone and this device signed out.
     deleted: action
@@ -76,6 +78,7 @@ component AccountPane
         PasskeyList(items=passkeys.items, changed=passkeysChanged)
       if trusted.sites.length > 0
         TrustedSiteList(sites=trusted.sites, changed=sitesChanged)
+      McpClientList(revision=preferencesRevision)
       SettingsSection(title="")
         link href="/artifacts" display="flex" align-items="center" gap=12 min-height="row.default"
           padding="8px 16px" color="foreground" text-decoration="none" testId="account-artifacts"
