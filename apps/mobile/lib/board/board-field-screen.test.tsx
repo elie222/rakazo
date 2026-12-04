@@ -6,7 +6,7 @@ import { act, createElement, useEffect } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import BoardFieldScreen from "../../app/board-field";
+import BoardFieldScreen from "../../app/(board)/board-field";
 import { queryClient } from "../query/query";
 
 const state = vi.hoisted(() => ({

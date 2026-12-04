@@ -43,12 +43,12 @@ export function ticketFieldSummary(
       const value = ticket.fields[field.id];
       return value === undefined ? [] : `${field.name}: ${fieldValueText(field, value, locale)}`;
     })
-    .join(" · ");
+    .join("; ");
 }
 
 /** The ticket's ref, with its status where the section mixes them. */
 export function ticketRefLine(ticket: Ticket, showStatus: boolean): string {
-  return showStatus ? `${ticket.ref} · ${ticketStatusLabel(ticket.status)}` : ticket.ref;
+  return showStatus ? `${ticket.ref}, ${ticketStatusLabel(ticket.status)}` : ticket.ref;
 }
 
 function laneTitle(values: BoardLane["values"], locale: string): string {
@@ -57,7 +57,7 @@ function laneTitle(values: BoardLane["values"], locale: string): string {
       const name = field.name;
       return value === null ? t`No ${name}` : fieldValueText(field, value, locale);
     })
-    .join(" · ");
+    .join(" / ");
 }
 
 /**

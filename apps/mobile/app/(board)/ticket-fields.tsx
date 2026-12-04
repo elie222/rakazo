@@ -1,17 +1,17 @@
 import { useLingui } from "@lingui/react/macro";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
-import { TicketFieldEditor } from "../components/board/ticket-field-editor";
-import { LoadFailure } from "../components/ui/load-failure";
-import { errorText } from "../lib/api/user-error";
-import type { TicketFieldChanges } from "../lib/board/ticket-field-edit";
-import { fieldDraft, ticketFieldChanges } from "../lib/board/ticket-field-edit";
-import { useSideInsets } from "../lib/layout/side-insets";
-import { native, useThemedStyles } from "../lib/native/native";
-import { useScreenHeader } from "../lib/navigation/screen-header";
-import { rpcQuery, useSave } from "../lib/query/query";
-import { useScreenQuery } from "../lib/query/screen-query";
+import { Alert, ScrollView, StyleSheet } from "react-native";
+import { BoardLoadState } from "../../components/board/board-load-state";
+import { TicketFieldEditor } from "../../components/board/ticket-field-editor";
+import { errorText } from "../../lib/api/user-error";
+import type { TicketFieldChanges } from "../../lib/board/ticket-field-edit";
+import { fieldDraft, ticketFieldChanges } from "../../lib/board/ticket-field-edit";
+import { useSideInsets } from "../../lib/layout/side-insets";
+import { native, useThemedStyles } from "../../lib/native/native";
+import { useScreenHeader } from "../../lib/navigation/screen-header";
+import { rpcQuery, useSave } from "../../lib/query/query";
+import { useScreenQuery } from "../../lib/query/screen-query";
 
 /** Edits the values of a board ticket's fields, saved together from the header. */
 export default function TicketFieldsScreen() {
@@ -50,18 +50,11 @@ export default function TicketFieldsScreen() {
 
   if (!ticket) {
     return (
-      <View style={[styles.centered, sideInsets]}>
-        {list.error ? (
-          <LoadFailure
-            message={errorText(list.error, t`Try again.`)}
-            onRetry={() => void list.refetch()}
-          />
-        ) : list.data ? (
-          <Text style={styles.message}>{t`No matching tickets`}</Text>
-        ) : (
-          <ActivityIndicator color={native.secondaryLabel} />
-        )}
-      </View>
+      <BoardLoadState
+        error={list.error}
+        onRetry={() => void list.refetch()}
+        message={list.data ? t`No matching tickets` : undefined}
+      />
     );
   }
   return (
@@ -87,13 +80,5 @@ function createStyles() {
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: native.groupedPage },
     content: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 32, gap: 24 },
-    centered: {
-      flex: 1,
-      alignItems: "center",
-      justifyContent: "center",
-      paddingHorizontal: 32,
-      backgroundColor: native.groupedPage,
-    },
-    message: { color: native.secondaryLabel, fontSize: 17, textAlign: "center" },
   });
 }

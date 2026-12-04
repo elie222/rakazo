@@ -3,33 +3,33 @@ import { TICKET_FIELD_TYPES } from "@rakazo/contracts";
 import { errorCode } from "@rakazo/core";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { Alert, Platform, ScrollView, StyleSheet } from "react-native";
+import { BoardLoadState } from "../../components/board/board-load-state";
 import {
   SettingsGroup,
   SettingsInputRow,
   SettingsRow,
   SettingsSwitch,
-} from "../components/settings/settings-group";
-import { LoadFailure } from "../components/ui/load-failure";
-import { MenuPicker } from "../components/ui/menu-picker";
-import { TextFieldDialog } from "../components/ui/name-dialog";
-import { errorText } from "../lib/api/user-error";
-import type { FieldForm, FieldSave } from "../lib/board/field-form";
+} from "../../components/settings/settings-group";
+import { MenuPicker } from "../../components/ui/menu-picker";
+import { TextFieldDialog } from "../../components/ui/name-dialog";
+import { errorText } from "../../lib/api/user-error";
+import type { FieldForm, FieldSave } from "../../lib/board/field-form";
 import {
   fieldDefaultSuggestion,
   fieldFormOf,
   fieldSave,
   fieldTypeLabel,
   withDefaultValue,
-} from "../lib/board/field-form";
-import { parseFieldText } from "../lib/board/ticket-field-edit";
-import { promptText } from "../lib/dialogs/text-prompt";
-import { useSideInsets } from "../lib/layout/side-insets";
-import { dayOfLocalDate } from "../lib/native/calendar-day";
-import { native, useThemedStyles } from "../lib/native/native";
-import { useScreenHeader } from "../lib/navigation/screen-header";
-import { rpcQuery, useSave } from "../lib/query/query";
-import { useScreenQuery } from "../lib/query/screen-query";
+} from "../../lib/board/field-form";
+import { parseFieldText } from "../../lib/board/ticket-field-edit";
+import { promptText } from "../../lib/dialogs/text-prompt";
+import { useSideInsets } from "../../lib/layout/side-insets";
+import { dayOfLocalDate } from "../../lib/native/calendar-day";
+import { native, useThemedStyles } from "../../lib/native/native";
+import { useScreenHeader } from "../../lib/navigation/screen-header";
+import { rpcQuery, useSave } from "../../lib/query/query";
+import { useScreenQuery } from "../../lib/query/screen-query";
 
 // The code the server gives when tickets lack a value for a field that is becoming required.
 const DEFAULT_REQUIRED = "ticket_field.default_required";
@@ -51,8 +51,6 @@ export default function BoardFieldScreen() {
   const form: FieldForm = { ...fieldFormOf(existing), ...edits };
   const change = (next: Partial<FieldForm>) => setEdits((now) => ({ ...now, ...next }));
 
-  const suggestion = ({ field }: FieldSave) =>
-    fieldDefaultSuggestion(field, dayOfLocalDate(new Date()));
   const save = useSave({
     save: (input: FieldSave, send) =>
       "create" in input
@@ -62,7 +60,7 @@ export default function BoardFieldScreen() {
     onSaved: () => router.back(),
     closesScreen: true,
     onFailed: (cause, input) => {
-      if (errorCode(cause) === DEFAULT_REQUIRED) askDefault({ input, text: suggestion(input) });
+      if (errorCode(cause) === DEFAULT_REQUIRED) askDefault(input);
       else Alert.alert(t`Could not save the field`, errorText(cause, t`Try again.`));
     },
   });
@@ -83,7 +81,8 @@ export default function BoardFieldScreen() {
     return null;
   }
 
-  function askDefault({ input, text }: { input: FieldSave; text: string }) {
+  function askDefault(input: FieldSave) {
+    const text = fieldDefaultSuggestion(input.field, dayOfLocalDate(new Date()));
     if (Platform.OS !== "ios") {
       setDefaultDialog({ input, text, error: null });
       return;
@@ -114,18 +113,7 @@ export default function BoardFieldScreen() {
   });
 
   if (fieldId && !existing) {
-    return (
-      <View style={[styles.centered, sideInsets]}>
-        {list.error ? (
-          <LoadFailure
-            message={errorText(list.error, t`Try again.`)}
-            onRetry={() => void list.refetch()}
-          />
-        ) : (
-          <ActivityIndicator color={native.secondaryLabel} />
-        )}
-      </View>
-    );
+    return <BoardLoadState error={list.error} onRetry={() => void list.refetch()} />;
   }
   return (
     <>
@@ -239,12 +227,5 @@ function createStyles() {
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: native.groupedPage },
     content: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 32, gap: 24 },
-    centered: {
-      flex: 1,
-      alignItems: "center",
-      justifyContent: "center",
-      paddingHorizontal: 32,
-      backgroundColor: native.groupedPage,
-    },
   });
 }
