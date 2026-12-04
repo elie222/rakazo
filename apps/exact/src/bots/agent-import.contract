@@ -2,7 +2,7 @@
 // reply, read on this device, then what would be imported. Creating it opens the new bot's chat.
 use Page, Viewport from "../shapes.contract"
 use TextField, FieldLabel from "../ui/fields.contract"
-use SettingsButton, SettingsSection, NavRow, SwitchRow from "../ui/settings.contract"
+use SettingsButton, SettingsError, SettingsSection, NavRow, SwitchRow from "../ui/settings.contract"
 use PrimaryButton from "../ui/buttons.contract"
 use sheetSide from "../ui/sheet.contract"
 
@@ -103,7 +103,8 @@ component AgentImport
   resource page = exactPage() as shape Page
   resource viewport = exactViewport() as shape Viewport
   resource origins = agentImportOrigins() as shape ImportOrigin[] else empty()
-  resource review = reviewAgentImport(readId, readSpace, botId, secrets) as shape ImportReview else empty()
+  // A read that lists several bots previews none until one is picked.
+  resource review = reviewAgentImport(reviewing ? readId : "", readSpace, botId, secrets) as shape ImportReview else empty()
   mutation read as shape ImportRead then afterRead
   derive source = originOf(origins, origin)
   derive result = match read { case some(r) => r, case none => ImportRead(error="", id="", spaceId="", bots=[]) }
@@ -209,7 +210,7 @@ component AgentImport
               PrimaryButton(label=(busy ? "Creating…" : "Create bot"), enabled=(shownName.trim() != "" and not busy),
                 press=submit, testId="agent-import-create")
               if importError != "" and not busy
-                text importError role="alert" color="destructive" font="-exact-subheadline" testId="agent-import-create-error"
+                SettingsError(message=importError, testId="agent-import-create-error")
           else if current
             SettingsSection(title="")
               for b, i in bots key=b.id
@@ -265,7 +266,7 @@ component AgentImport
               SettingsButton(label=(reading ? "Reviewing…" : "Review import"), kind="primary",
                 enabled=(reply.trim() != "" and not reading), press=readReply, testId="agent-import-review")
           if readError != "" and not reading and not reviewing
-            text readError role="alert" color="destructive" font="-exact-subheadline" testId="agent-import-error"
+            SettingsError(message=readError, testId="agent-import-error")
       input type="file" id="agent-import-files" multiple=(source.kind == "prompt" or source.kind == "export") display="none"
         change=filesPicked testId="agent-import-files"
 
@@ -294,7 +295,7 @@ component ImportReviewForm
     includeKeys: action
   view
     if review.error != "" and not loading
-      text review.error role="alert" color="destructive" testId="agent-import-error"
+      SettingsError(message=review.error, testId="agent-import-error")
     else if loading and review.sections.length == 0
       row justify-content="center" padding="24px 0"
         progress aria-label="Loading"

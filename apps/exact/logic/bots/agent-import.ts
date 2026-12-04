@@ -630,6 +630,8 @@ export const agentImportSources: Pick<
       if (!spaceId) throw new Refusal("Choose a Space to import into.");
       const source = await read(storage, spaceId, origin, paths, names, text);
       const id = crypto.randomUUID();
+      // One import is open at a time: an earlier read is let go with its files.
+      reads.clear();
       reads.set(id, source);
       return {
         error: "",
@@ -706,6 +708,7 @@ export const agentImportSources: Pick<
           { space: spaceId, timeout: 120_000 },
         );
         id = bot.id;
+        reads.delete(readId);
       } catch (error) {
         const reason = error instanceof ApiError ? error.reason : "";
         if (reason === "instructions_too_long" && ready.files[0]?.path === RAKAZO_BOT_EXPORT_PATH)
