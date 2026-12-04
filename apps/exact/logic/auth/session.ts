@@ -10,6 +10,7 @@ import {
   signInProviders,
 } from "@rakazo/contracts/auth";
 import { signupRequiresEmailVerification } from "@rakazo/core/signup-policy";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import * as z from "zod";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
 import {
@@ -496,22 +497,33 @@ export const sessionSources: Pick<
       store.forget(KEPT.providerSignIn);
       const fresh = await exchangeProviderCode(store, params, started);
       const request = { base: started.server, token: fresh, space: null };
-      const [me, security, proof] = await Promise.all([
-        rpc(store, "me", {}, request),
-        auth<AccountSecurity>(store, "account-security", { method: "GET" }, request),
-        signInHash(fresh),
-      ]);
-      if (
-        me.userId !== accountId ||
-        !security.body.freshOidcAuth ||
-        !sameSession(store, started.server, token)
-      ) {
-        throw new Refusal("Could not confirm your identity. Try again.");
+      try {
+        const [me, security, proof] = await Promise.all([
+          rpc(store, "me", {}, request),
+          auth<AccountSecurity>(store, "account-security", { method: "GET" }, request),
+          signInHash(fresh),
+        ]);
+        if (
+          me.userId !== accountId ||
+          !security.body.freshOidcAuth ||
+          !sameSession(store, started.server, token)
+        ) {
+          throw new Refusal("Could not confirm your identity. Try again.");
+        }
+        // This is the same account. Its Space, drafts and local files still belong to it.
+        store.set(KEPT.token, fresh);
+        store.set(KEPT.profile, JSON.stringify(profileOf(me)));
+        continued = { spaceId, item, edit, proof };
+      } catch (error) {
+        rethrowBake(error);
+        if (store.get(KEPT.token) !== fresh) {
+          await bestEffort(
+            "discard unused Exact Vault sign-in",
+            auth(store, "sign-out", { method: "POST", body: {} }, request),
+          );
+        }
+        throw error;
       }
-      // This is the same account. Its Space, drafts and local files still belong to it.
-      store.set(KEPT.token, fresh);
-      store.set(KEPT.profile, JSON.stringify(profileOf(me)));
-      continued = { spaceId, item, edit, proof };
     });
     if (error && previous && !sameSession(store, previous.base, previous.token))
       return { ...none, error };
