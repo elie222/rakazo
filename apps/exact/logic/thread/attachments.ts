@@ -77,6 +77,10 @@ function checkUploadSize(name: string, size: number, maxBytes: number): void {
   throw new Refusal(`${name} exceeds the attachment limit of ${limit}.`);
 }
 
+function uploadTimeout(bytes: number): number {
+  return Math.ceil(TRANSFER_TIMEOUT_MS * Math.max(1, bytes / INLINE_UPLOAD_MAX_BYTES));
+}
+
 async function keepPicture(
   store: Store,
   storage: Storage,
@@ -374,7 +378,10 @@ async function uploadFromStorage(
     }
     if (!scope.signedIn()) throw new Refusal("The session changed. Try again.");
     return (
-      await rpcFromFile(store, "artifacts/create", path, { ...scope, timeout: TRANSFER_TIMEOUT_MS })
+      await rpcFromFile(store, "artifacts/create", path, {
+        ...scope,
+        timeout: uploadTimeout(bytes.length),
+      })
     ).id;
   } finally {
     await bestEffort("remove Exact upload request", storage.fs.rm(path));
@@ -409,7 +416,7 @@ export async function upload(
     store,
     "artifacts/create",
     { ...input, contentBase64: toBase64(bytes) },
-    { ...scope, timeout: TRANSFER_TIMEOUT_MS },
+    { ...scope, timeout: uploadTimeout(bytes.length) },
   );
   return artifact.id;
 }
