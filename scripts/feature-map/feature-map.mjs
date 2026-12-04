@@ -816,8 +816,9 @@ export const areas = [
         name: "Share into a chat from other apps",
         web: [],
         mobile: ["share"],
-        exact: [],
-        status: "missing",
+        exact: ["route:shareArrival", "route:sharePicker"],
+        status: "partial",
+        gap: "Exact accepts text and web links and adds them to a chat draft. Incoming file attachments remain.",
       },
       {
         id: "links",

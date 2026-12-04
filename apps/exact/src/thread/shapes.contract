@@ -135,6 +135,7 @@ shape MentionPicker
 // attached (paths beside names and types). `visit` is the opening it was read for.
 shape Draft
   visit: number
+  sharedRevision: number
   text: string
   pageId: string
   pageTitle: string

@@ -23,6 +23,7 @@ component ThreadPane
   members "./auto-read-aloud.contract"
   members "./quote-selection.contract"
   members "./composer-dictation.contract"
+  members "./composer-draft.contract"
   props
     kind: string
     id: string
@@ -54,6 +55,7 @@ component ThreadPane
     openMeetings: action
   resource page = exactPage() as shape Page
   inject
+    sharedDraftChanged: number
     activeThreadKey: string
     pageReplyOffer: PageReplyOffer
     takePageReply: action
@@ -97,7 +99,8 @@ component ThreadPane
   state openedRevision = 0
   state restoredVisit = 0
   derive draftRestored = visit > 0 and restoredVisit == visit
-  resource storedDraft = composerDraft(kind, id, visit) as shape Draft else empty()
+  state draftSharedRevision = 0
+  resource storedDraft = composerDraft(kind, id, visit) with sharedDraftChanged as shape Draft else empty()
   mutation draftKept as shape Reply queue
   state attempt = 0
   resource live = threadLive(kind, id, attempt) as shape Live else empty()
@@ -245,26 +248,6 @@ component ThreadPane
   action changeDraft
     draftRevision = draftRevision + 1
     mentionIndex = 0
-  // Every change is kept for the chat it was made in, once that chat's own draft was read.
-  task keeping when draftRevision != openedRevision key=draftRevision
-    change(keepDraftNow)
-  action keepDraftNow
-    send draftKept = keepDraft(kind, id, draft, mentioned, mentionedNames, attachedPaths, attachedNames, attachedTypes, replyPageId, replyPageTitle, draftQuotes)
-  task restoring when current(storedDraft) and storedDraft.visit == visit key=visit
-    change(restoreDraft)
-  action restoreDraft
-    if draftRevision == openedRevision
-      draft = storedDraft.text
-      replyPageId = storedDraft.pageId
-      replyPageTitle = storedDraft.pageTitle
-      draftQuotes = storedDraft.quotes
-      mentioned = storedDraft.mentioned
-      mentionedNames = storedDraft.mentionedNames
-      attachedPaths = storedDraft.paths
-      attachedNames = storedDraft.names
-      attachedTypes = storedDraft.types
-      draftRevision = draftRevision + 1
-    restoredVisit = visit
   task pageReplyReady when pageReplyOffer.chat == chatKey and pageReplyOffer.chat == activeThreadKey and pageReplyOffer.scope == pageReplyScope and draftRestored and not pending(sent) key=pageReplyOffer.revision
     after(1, acceptPageReply)
   action acceptPageReply

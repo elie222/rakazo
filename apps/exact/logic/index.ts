@@ -59,6 +59,7 @@ import { conversationRequestSources } from "./thread/conversation-requests.ts";
 import { deviceDictationSources } from "./thread/device-dictation.ts";
 import { dictationSources } from "./thread/dictation.ts";
 import { draftSources } from "./thread/drafts.ts";
+import { incomingShareSources } from "./thread/incoming-share.ts";
 import { mentionSources } from "./thread/mentions.ts";
 import { messagePinSources } from "./thread/message-pins.ts";
 import { readAloudSources } from "./thread/read-aloud.ts";
@@ -123,6 +124,7 @@ const sources: Sources = {
   ...messagePinSources,
   ...mentionSources,
   ...draftSources,
+  ...incomingShareSources,
   ...attachmentSources,
   ...dictationSources,
   ...deviceDictationSources,
