@@ -1,7 +1,16 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
-import type { Bot, Ticket, TicketListScope, TicketPriority, TicketStatus } from "@rakazo/contracts";
+import type {
+  Bot,
+  Ticket,
+  TicketField,
+  TicketFieldValue,
+  TicketListScope,
+  TicketPriority,
+  TicketStatus,
+} from "@rakazo/contracts";
 import {
+  parseTicketLaneFieldIds,
   TICKET_COMMENT_MAX_LENGTH,
   TICKET_DESCRIPTION_MAX_LENGTH,
   TICKET_PRIORITIES,
@@ -17,6 +26,10 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
   Field,
   FieldGroup,
   FieldLabel,
@@ -27,7 +40,7 @@ import {
   toast,
 } from "@rakazo/ui-web";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, MessageCircle } from "lucide-react";
+import { ChevronLeft, MessageCircle, SlidersHorizontal } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { IconTooltip } from "../../components/IconTooltip";
@@ -40,12 +53,28 @@ import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
 import { errorText } from "../../lib/query/user-error";
 import { useAppRail } from "../shell/app-rail";
+import { BoardFieldsDialog } from "./BoardFieldsDialog";
 import { BoardColumns, TicketTable } from "./board-views";
+import { TicketFieldInput } from "./TicketFieldInput";
+import { parseRawTicketFieldValue, rawTicketFieldValue } from "./ticket-field-values";
 import { useTicketPriorityLabels } from "./ticket-priority";
 import { useTicketStatusLabels } from "./ticket-status";
 
 type TicketChange = Pick<Ticket, "id"> &
-  Partial<Pick<Ticket, "priority" | "status">> & { assigneeBotId?: string; archived?: boolean };
+  Partial<Pick<Ticket, "priority" | "status">> & {
+    assigneeBotId?: string;
+    archived?: boolean;
+    fields?: Record<string, TicketFieldValue | null>;
+  };
+
+function withChange(ticket: Ticket, change: TicketChange): Ticket {
+  const { fields, ...rest } = change;
+  if (!fields) return { ...ticket, ...rest };
+  const set = Object.entries({ ...ticket.fields, ...fields }).flatMap(([id, value]) =>
+    value === null ? [] : [[id, value] as const],
+  );
+  return { ...ticket, ...rest, fields: Object.fromEntries(set) };
+}
 
 export function BoardPage() {
   const { t } = useLingui();
@@ -63,13 +92,17 @@ export function BoardPage() {
   const ticketsQuery = useQuery({ ...ticketsOptions, refetchOnWindowFocus: "always" });
   const botsQuery = useQuery(queries.bots.list.queryOptions());
   const tickets = ticketsQuery.data?.tickets ?? [];
+  const fields = ticketsQuery.data?.fields ?? [];
+  const laneIds = parseTicketLaneFieldIds(params.get("lanes"), fields);
+  const laneFields = laneIds.flatMap((id) => fields.find((field) => field.id === id) ?? []);
+  const [fieldsOpen, setFieldsOpen] = useState(false);
   const bots = botsQuery.data ?? [];
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const creating = selectedId === "new";
   const change = useTicketChange(scope);
   const pending = change.pending ? change.input : undefined;
   const shownTickets = pending
-    ? tickets.map((ticket) => (ticket.id === pending.id ? { ...ticket, ...pending } : ticket))
+    ? tickets.map((ticket) => (ticket.id === pending.id ? withChange(ticket, pending) : ticket))
     : tickets;
   const selected = shownTickets.find((ticket) => ticket.id === selectedId);
   const loadFailed = ticketsQuery.error ?? botsQuery.error;
@@ -133,30 +166,75 @@ export function BoardPage() {
           ]}
         />
         {scope !== "archived" ? (
-          <>
-            <OptionSelect
-              aria-label={t`Board view`}
-              className="app-no-drag w-auto max-w-full"
-              value={view}
-              onValueChange={(value) => {
-                const next = new URLSearchParams(params);
-                if (value === "table") next.set("view", "table");
-                else next.delete("view");
-                setParams(next, { replace: true });
-              }}
-              options={[
-                { value: "kanban", label: t`Kanban` },
-                { value: "table", label: t`Table` },
-              ]}
+          <OptionSelect
+            aria-label={t`Board view`}
+            className="app-no-drag w-auto max-w-full"
+            value={view}
+            onValueChange={(value) => {
+              const next = new URLSearchParams(params);
+              if (value === "table") next.set("view", "table");
+              else next.delete("view");
+              setParams(next, { replace: true });
+            }}
+            options={[
+              { value: "kanban", label: t`Kanban` },
+              { value: "table", label: t`Table` },
+            ]}
+          />
+        ) : null}
+        {scope !== "archived" && view === "kanban" && fields.length ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button variant="secondary" className="app-no-drag max-w-full">
+                  <span className="truncate">
+                    {laneFields.length
+                      ? t`Group by ${laneFields.map((field) => field.name).join(", ")}`
+                      : t`Group by`}
+                  </span>
+                </Button>
+              }
             />
-            <Button
-              className="app-no-drag max-w-full whitespace-normal"
-              onClick={() => setSelectedId("new")}
-              disabled={bots.length === 0}
-            >
-              <Trans>New ticket</Trans>
-            </Button>
-          </>
+            <DropdownMenuContent align="end">
+              {fields.map((field) => (
+                <DropdownMenuCheckboxItem
+                  key={field.id}
+                  checked={laneIds.includes(field.id)}
+                  onCheckedChange={(checked) => {
+                    const chosen = checked
+                      ? [...laneIds, field.id]
+                      : laneIds.filter((id) => id !== field.id);
+                    const next = new URLSearchParams(params);
+                    if (chosen.length) next.set("lanes", chosen.join(","));
+                    else next.delete("lanes");
+                    setParams(next, { replace: true });
+                  }}
+                >
+                  {field.name}
+                </DropdownMenuCheckboxItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
+        <IconTooltip label={t`Fields`}>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={t`Fields`}
+            className="app-no-drag text-muted-foreground"
+            onClick={() => setFieldsOpen(true)}
+          >
+            <SlidersHorizontal />
+          </Button>
+        </IconTooltip>
+        {scope !== "archived" ? (
+          <Button
+            className="app-no-drag max-w-full whitespace-normal"
+            onClick={() => setSelectedId("new")}
+            disabled={bots.length === 0}
+          >
+            <Trans>New ticket</Trans>
+          </Button>
         ) : null}
       </header>
       {error ? (
@@ -169,6 +247,7 @@ export function BoardPage() {
           <TicketTable
             tickets={shownTickets}
             bots={bots}
+            fields={fields}
             onOpen={setSelectedId}
             changing={change.pending}
             onArchive={(id, archived) => change.run({ id, archived })}
@@ -177,11 +256,13 @@ export function BoardPage() {
           <BoardColumns
             tickets={shownTickets}
             bots={bots}
+            fields={fields}
+            laneFields={laneFields}
             onOpen={setSelectedId}
             openOnly={scope === "open"}
             changing={change.pending}
             onArchive={(id, archived) => change.run({ id, archived })}
-            onMove={(id, status) => change.run({ id, status })}
+            onMove={(id, move) => change.run({ id, ...move })}
           />
         )}
         {!error && (ticketsQuery.isPending || (ticketsQuery.isSuccess && tickets.length === 0)) ? (
@@ -203,8 +284,12 @@ export function BoardPage() {
           changing={change.pending}
           onChange={change.run}
           bots={bots}
+          fields={fields}
           onClose={() => setSelectedId(null)}
         />
+      ) : null}
+      {fieldsOpen ? (
+        <BoardFieldsDialog fields={fields} tickets={tickets} onClose={() => setFieldsOpen(false)} />
       ) : null}
     </div>
   );
@@ -250,12 +335,14 @@ function TicketDialog({
   changing,
   onChange,
   bots,
+  fields,
   onClose,
 }: {
   ticket: Ticket | null;
   changing: boolean;
   onChange: (input: TicketChange) => void;
   bots: Bot[];
+  fields: TicketField[];
   onClose: () => void;
 }) {
   const { t } = useLingui();
@@ -283,7 +370,21 @@ function TicketDialog({
   const commentsQuery = useQuery({ ...commentsOptions, refetchOnWindowFocus: "always" });
   const comments = commentsQuery.data ?? [];
   const [body, setBody] = useState("");
-  const unsavedInput = textChanged || body.trim() !== "";
+  const [fieldRaw, setFieldRaw] = useState<Record<string, string>>({});
+  const unsavedInput =
+    textChanged || body.trim() !== "" || Object.values(fieldRaw).some((raw) => raw !== "");
+  const newValues = fields.map((field) => ({
+    field,
+    parsed: parseRawTicketFieldValue(field, fieldRaw[field.id] ?? ""),
+  }));
+  const newFieldValues = Object.fromEntries(
+    newValues.flatMap(({ field, parsed }) =>
+      "value" in parsed && parsed.value !== null ? [[field.id, parsed.value]] : [],
+    ),
+  );
+  const newValuesValid = newValues.every(
+    ({ field, parsed }) => "value" in parsed && (parsed.value !== null || !field.required),
+  );
   const saving = useSave({
     save: async (_input, rpc) => {
       if (ticket)
@@ -298,6 +399,7 @@ function TicketDialog({
           description,
           assigneeBotId: newOwner,
           priority: newPriority,
+          ...(Object.keys(newFieldValues).length ? { fields: newFieldValues } : {}),
         });
     },
     stale: [queries.tickets.list.key()],
@@ -333,10 +435,22 @@ function TicketDialog({
       : "";
 
   function changeField(input: TicketChange) {
-    if (busy) return;
+    if (busy) return false;
     saving.reset();
     commenting.reset();
     onChange(input);
+    return true;
+  }
+
+  function commitFieldValue(field: TicketField, raw: string) {
+    if (!ticket) return;
+    const saved = ticket.fields[field.id] ?? null;
+    const parsed = parseRawTicketFieldValue(field, raw);
+    // A value that is not valid, or an empty one for a required field, goes back to what is saved.
+    const next =
+      "value" in parsed && (parsed.value !== null || !field.required) ? parsed.value : saved;
+    if (next !== saved && !changeField({ id: ticket.id, fields: { [field.id]: next } })) return;
+    setFieldRaw(({ [field.id]: _committed, ...rest }) => rest);
   }
 
   return (
@@ -354,7 +468,8 @@ function TicketDialog({
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            if (busy || !title.trim() || (ticket ? !textChanged : !owner)) return;
+            if (busy || !title.trim() || (ticket ? !textChanged : !owner || !newValuesValid))
+              return;
             commenting.reset();
             saving.run();
           }}
@@ -468,10 +583,23 @@ function TicketDialog({
                   options={TICKET_PRIORITIES.map((value) => ({ value, label: priorities[value] }))}
                 />
               </Field>
+              {fields.map((field) => (
+                <Field key={field.id}>
+                  <FieldLabel htmlFor={`${formId}-field-${field.id}`}>{field.name}</FieldLabel>
+                  <TicketFieldInput
+                    id={`${formId}-field-${field.id}`}
+                    field={field}
+                    value={fieldRaw[field.id] ?? rawTicketFieldValue(ticket?.fields[field.id])}
+                    onChange={(raw) => setFieldRaw((current) => ({ ...current, [field.id]: raw }))}
+                    onCommit={ticket ? (raw) => commitFieldValue(field, raw) : undefined}
+                    disabled={busy}
+                  />
+                </Field>
+              ))}
             </div>
             {!ticket ? (
               <div className="flex justify-end">
-                <Button type="submit" disabled={busy || !title.trim() || !owner}>
+                <Button type="submit" disabled={busy || !title.trim() || !owner || !newValuesValid}>
                   <Trans>Create</Trans>
                 </Button>
               </div>

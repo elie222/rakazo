@@ -88,15 +88,15 @@ export const TicketCommentSchema = z.object({
 });
 export type TicketComment = z.infer<typeof TicketCommentSchema>;
 
-const TICKET_FIELD_TYPES = ["text", "number", "date"] as const;
+export const TICKET_FIELD_TYPES = ["text", "number", "date"] as const;
 export const TicketFieldTypeSchema = z.enum(TICKET_FIELD_TYPES);
 export type TicketFieldType = z.infer<typeof TicketFieldTypeSchema>;
 
 export const TICKET_FIELDS_MAX = 20;
-const TICKET_FIELD_NAME_MAX_LENGTH = 60;
+export const TICKET_FIELD_NAME_MAX_LENGTH = 60;
 const TICKET_FIELD_CHOICES_MAX = 50;
 const TICKET_FIELD_CHOICE_MAX_LENGTH = 100;
-const TICKET_FIELD_TEXT_MAX_LENGTH = 500;
+export const TICKET_FIELD_TEXT_MAX_LENGTH = 500;
 
 /** Dates travel as `YYYY-MM-DD` strings. */
 export const TicketFieldValueSchema = z.union([

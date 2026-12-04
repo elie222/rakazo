@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import {
   captureScreenshot,
@@ -197,4 +198,82 @@ test("board hides finished work and can archive and restore a ticket", async ({
   await page.getByRole("option", { name: "All on board", exact: true }).click();
   await expect(done.locator("[data-testid^='board-card-']")).toContainText(title);
   await expect(card).toContainText(ref);
+});
+
+async function addField(page: Page, name: string, options: { type?: string; choices?: string[] }) {
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Add field", exact: true }).click();
+  await dialog.getByLabel("Name").fill(name);
+  if (options.type) {
+    await dialog.getByLabel("Type").click();
+    await page.getByRole("option", { name: options.type, exact: true }).click();
+  }
+  if (options.choices) await dialog.getByLabel("Choices").fill(options.choices.join("\n"));
+  await dialog.getByRole("button", { name: "Add field", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: new RegExp(`^${name}`) })).toBeVisible();
+}
+
+async function createTicket(page: Page, title: string, values: Record<string, string>) {
+  await page.getByRole("button", { name: "New ticket", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "New ticket" });
+  await dialog.getByLabel("Title").fill(title);
+  if (values.Project) {
+    await dialog.getByLabel("Project").click();
+    await page.getByRole("option", { name: values.Project, exact: true }).click();
+  }
+  if (values.Customer) await dialog.getByLabel("Customer").fill(values.Customer);
+  await dialog.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(dialog).toBeHidden();
+}
+
+test("board fields group tickets into swimlanes", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signup(page, `board-fields-${Date.now()}@rakazo.test`, "password12", "Board QA");
+  await completeOnboarding(page);
+  await createNamedBot(page, "Planner");
+  const settings = await openUserSettings(page, "labs");
+  await settings.getByTestId("lab-board-toggle").click();
+  await expect(settings.getByTestId("lab-board-toggle")).toBeEnabled();
+  await settings.getByRole("button", { name: "Close user settings" }).click();
+  await page.getByTestId("app-rail").getByRole("link", { name: "Board" }).click();
+
+  await page.getByRole("button", { name: "Fields", exact: true }).click();
+  await addField(page, "Project", { choices: ["Apollo", "Zephyr"] });
+  await addField(page, "Customer", {});
+  await addField(page, "Due", { type: "Date" });
+  await captureScreenshot(page, testInfo, "board-fields");
+  await page.keyboard.press("Escape");
+
+  await createTicket(page, "Plan launch", { Project: "Apollo", Customer: "Acme" });
+  await createTicket(page, "Fix billing", { Project: "Apollo", Customer: "Globex" });
+  await createTicket(page, "Ship docs", { Project: "Zephyr", Customer: "Acme" });
+  await createTicket(page, "Triage inbox", {});
+
+  await page.locator("[data-testid^='board-card-']").filter({ hasText: "Plan launch" }).click();
+  const detail = page.getByRole("dialog", { name: "Plan launch" });
+  await expect(detail.getByLabel("Project")).toHaveText("Apollo");
+  await expect(detail.getByLabel("Customer")).toHaveValue("Acme");
+  await captureScreenshot(page, testInfo, "board-ticket-fields");
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "Group by", exact: true }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Project", exact: true }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Customer", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/lanes=[^&]+,[^&]+$/);
+  const lane = (name: string) => page.getByRole("region", { name: new RegExp(`^${name}`) });
+  await expect(lane("Apollo, Acme")).toBeVisible();
+  await expect(lane("Apollo, Globex")).toBeVisible();
+  await expect(lane("Zephyr, Acme")).toBeVisible();
+  await expect(lane("No Project, No Customer")).toBeVisible();
+  await captureScreenshot(page, testInfo, "board-kanban-lanes");
+
+  const card = page.locator("[data-testid^='board-card-']").filter({ hasText: "Ship docs" });
+  await card.dragTo(lane("Apollo, Acme").getByRole("region", { name: "In progress" }), {
+    targetPosition: { x: 20, y: 40 },
+  });
+  await expect(
+    lane("Apollo, Acme").getByRole("region", { name: "In progress" }).getByText("Ship docs"),
+  ).toBeVisible();
+  await expect(lane("Zephyr, Acme")).toHaveCount(0);
 });
