@@ -30,7 +30,8 @@ export function routineRunLateLabel(run: RoutineRun): string | undefined {
 
 export function runStatusLabel(status: RunActivityRow["status"]): string {
   const message = runStatusMessages[status];
-  return message ? i18n._(message) : status;
+  if (!message) return status;
+  return i18n.locale ? i18n._(message) : message.message;
 }
 
 /** What a run is about: its prompt, or who sent the agent message that started it. */
