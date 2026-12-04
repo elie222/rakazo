@@ -280,11 +280,24 @@ function writeDrafts(storage: Storage, local: DraftStore): Promise<void> {
   return writing;
 }
 
-function writeSoon(storage: Storage, local: DraftStore): void {
-  writeDrafts(storage, local).catch((error) => {
+async function saveDraftChanges(
+  storage: Storage,
+  local: DraftStore,
+  removed: string[],
+): Promise<void> {
+  try {
+    await writeDrafts(storage, local);
+    if (removed.length) {
+      const attached = new Set(draftAttachmentPaths(local));
+      await releaseSharedAttachments(
+        storage,
+        removed.filter((path) => !attached.has(path)),
+      );
+    }
+  } catch (error) {
     rethrowBake(error);
     console.warn("Could not save drafts.");
-  });
+  }
 }
 
 /** A message that went out leaves its chat's draft empty, unless it was changed meanwhile. */
@@ -334,7 +347,11 @@ export async function sentDraft(
       quotes,
     });
   } else return;
-  writeSoon(storage, local);
+  await saveDraftChanges(
+    storage,
+    local,
+    draft.paths.filter((path) => isSharedAttachmentPath(path) && sent.paths.includes(path)),
+  );
 }
 
 /** Signing out leaves no draft for whoever uses this device next. */
@@ -492,6 +509,7 @@ export const draftSources: Pick<Sources, "composerDraft" | "keepDraft"> = {
       const key = chatKey(kind, id);
       const before = all.get(key) ?? EMPTY;
       if (before.sharedRevision !== sharedRevision) return;
+      const savedPaths = before.paths.filter(isSharedAttachmentPath);
       if (text === "" && paths.length === 0 && quotes.length === 0 && sharedRevision === 0)
         all.delete(key);
       else
@@ -512,10 +530,13 @@ export const draftSources: Pick<Sources, "composerDraft" | "keepDraft"> = {
         before.mentioned.join("\n") !== mentioned.join("\n") ||
         before.pageId !== pageId ||
         before.pageTitle !== pageTitle ||
-        before.paths.filter(isSharedAttachmentPath).join("\n") !==
-          paths.filter(isSharedAttachmentPath).join("\n") ||
+        savedPaths.join("\n") !== paths.filter(isSharedAttachmentPath).join("\n") ||
         !sameQuotes(before.quotes, quotes)
       )
-        writeSoon(storage, local);
+        await saveDraftChanges(
+          storage,
+          local,
+          savedPaths.filter((path) => !paths.includes(path)),
+        );
     }),
 };
