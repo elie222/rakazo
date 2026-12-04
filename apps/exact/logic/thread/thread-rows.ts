@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { artifactPreviewKind } from "@rakazo/contracts";
 import type { LiveThreadMessage } from "@rakazo/core/live-thread";
 import { activeThreadRuns, isActive, threadWindowMessages } from "@rakazo/core/live-thread";
 import { newestPageCards, pageCardSuperseded } from "@rakazo/core/page-links";
@@ -80,6 +81,7 @@ export function blankRow(id: string, kind: string, at: number): Row {
     reply: "",
     reactions: [],
     artifactId: "",
+    video: false,
     body: "",
     link: "",
   };
@@ -216,6 +218,7 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
       case "file":
         rows.push({
           ...blankRow(id, "file", at),
+          video: artifactPreviewKind(block.mimeType) === "video",
           text: block.name,
           note: formatFileSize(block.size),
           artifactId: block.artifactId,
