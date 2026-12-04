@@ -38,6 +38,8 @@ import type { CardRow } from "./card-rows.ts";
 import {
   CLOSE_CHOICE,
   cloudRow,
+  computerCardBot,
+  computerRow,
   connectRow,
   draftRow,
   eventLine,
@@ -92,6 +94,7 @@ export function blankRow(id: string, kind: string, at: number): Row {
     video: false,
     body: "",
     link: "",
+    computerBotId: "",
   };
 }
 
@@ -273,6 +276,17 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
         break;
       case "cloud_agent":
         card(index, cloudRow(block));
+        break;
+      case "computer":
+        card(
+          index,
+          computerRow(
+            block,
+            computerCardBot(message, reading.chatKind, reading.chatId),
+            message.runId,
+            reading.settled.get(id),
+          ),
+        );
         break;
       case "import_setup": {
         const parsed = MessageBlock.safeParse(block);

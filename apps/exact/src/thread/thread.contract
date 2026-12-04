@@ -3,7 +3,7 @@ use PageReplyOffer from "../pages/shapes.contract"
 use Reply, Time, Chat, Page from "../shapes.contract"
 use AutomaticReply from "./auto-read-aloud.contract"
 use EmptyState from "exact:content"
-use Thread, Live, Kept, SetupMarks, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker, Draft, Found, PeerChat, CardSignIn, CardCheck, StagedAttachments from "./shapes.contract"
+use Row, Thread, Live, Kept, SetupMarks, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker, Draft, Found, PeerChat, CardSignIn, CardCheck, StagedAttachments, ComputerRequestPreview from "./shapes.contract"
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use Avatar, ChatAvatar from "../ui/avatar.contract"
 use RoundAction, SmallButton, IconButton from "../ui/buttons.contract"
@@ -59,6 +59,7 @@ component ThreadPane
     activeThreadKey: string
     pageReplyOffer: PageReplyOffer
     takePageReply: action
+    openBotComputer: action
     pageReplyScope: string
     speechRosterRevision: number
     sendWithEnter: bool
@@ -143,7 +144,9 @@ component ThreadPane
   state lastShownChat = chat
   derive holdingPrevious = floatingTitle and not showingThread and thread.loaded and lastShownChat.id != id and not loadFailed
   derive shownChat = holdingPrevious ? lastShownChat : chat
-  derive shownRows = showingThread or holdingPrevious ? thread.rows : []
+  derive requestRows = showingThread ? thread.rows.filter(r => r.kind == "computer" and r.options.length > 0).map(r => r.id) : []
+  resource requestPreviews = computerRequestPreviews(kind, id, requestRows) as shape ComputerRequestPreview[] else empty()
+  derive shownRows = showingThread and current(requestPreviews) ? thread.rows.map(r => r.kind == "computer" ? Row(r, src=(match first(requestPreviews.filter(p => p.rowId == r.id)) { case some(p) => p.image, case none => "" })) : r) : showingThread or holdingPrevious ? thread.rows : []
   state attachedPaths = []
   state attachedNames = []
   state attachedTypes = []
@@ -677,7 +680,7 @@ component ThreadPane
             selectQuote=selectQuote(chatKey, r.id, r.quoteSource), jumpToQuote=jumpToMessage, viewPicture=viewPicture,
             openFile=openFile, openPage=openPage, video=videoPreview, showVideo=showVideo, failVideo=failVideo, shares=shares, nativeSwitch=(page.platform == "ios"), filesBusy=pending(fetchedFile), fetchingFile=fetchingFile,
             signing=(signingKind == kind and signingId == id and (pending(cardStarted) or signingConnection != "") ? signingRow : ""),
-            signIn=signIn, openPeer=openPeer)
+            signIn=signIn, openPeer=openPeer, openComputer=openBotComputer)
       // One menu for every message: a right click or long press on a bubble, or its More button.
       column id="message-menu" popover="auto" role="menu"
         button press=replyAimed popovertarget="message-menu" popovertargetaction="hide" testId="menu-reply"

@@ -270,9 +270,13 @@ export const areas = [
         name: "Rich cards: charts, apps, helpers, pages",
         web: ["pages/shell/chat/message-cards.tsx"],
         mobile: ["thread"],
-        exact: ["src/thread/cards.contract", "src/thread/rich-cards.contract"],
+        exact: [
+          "src/thread/cards.contract",
+          "src/thread/rich-cards.contract",
+          "src/thread/computer-request.contract",
+        ],
         status: "partial",
-        gap: "Drafts, helpers, cloud agents, undo, app and MCP server connections, routine and onboarding rows are drawn. Charts, MCP app views, computer cards and a webhook routine's key are not, and a page card shows no live preview.",
+        gap: "Drafts, helpers, cloud agents, undo, app and MCP server connections, computer requests, routine and onboarding rows are drawn. Charts, MCP app views and a webhook routine's key are not, and a page card shows no live preview.",
       },
       {
         id: "message-actions",

@@ -159,6 +159,7 @@ component App
     showToolActivity
     setShowToolActivity
     openGroupMember
+    openBotComputer
     sharedDraftChanged
     callsAvailable
     voiceCall
