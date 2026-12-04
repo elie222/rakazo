@@ -1,5 +1,5 @@
 import { Readable } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   collectNovncHtml,
   injectNovncStorageShim,
@@ -13,6 +13,9 @@ import {
 } from "./novnc-html.js";
 
 const html = { "content-type": "text/html; charset=utf-8" };
+// The bridge's mark on a real copy, and the desktop name of a computer that reads its marks.
+const REMOTE_COPY_MARK = "\u0002rakazo-copy\u0003";
+const REMOTE_CLIPBOARD_DESKTOP = "rakazo-marked-clipboard";
 
 describe("noVNC storage shim gate", () => {
   it("matches noVNC pages on any provider path", () => {
@@ -152,6 +155,76 @@ describe("noVNC storage shim gate", () => {
     expect(isNovncExtensionError("moz-extension://abc")).toBe(true);
     expect(isNovncExtensionError("")).toBe(false);
     expect(isNovncExtensionError("https://screens.example/vnc.html")).toBe(false);
+  });
+});
+
+describe("stock viewer clipboard", () => {
+  type Listener = (event?: unknown) => void;
+  const events = () => {
+    const listeners = new Map<string, Set<Listener>>();
+    return {
+      emit: (type: string, event?: unknown) => {
+        for (const listener of listeners.get(type) ?? []) listener(event);
+      },
+      addEventListener: (type: string, listener: Listener) => {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type)?.add(listener);
+      },
+      removeEventListener: (type: string, listener: Listener) => {
+        listeners.get(type)?.delete(listener);
+      },
+    };
+  };
+
+  /** Runs the clipboard module the stock vnc.html gets, on a noVNC connection of its own. */
+  function stockViewer() {
+    const page = injectNovncStorageShim(
+      '<head><script type="module" src="app/ui.js"></script></head>',
+    );
+    const module = page.match(/<script type="module">([\s\S]*?)<\/script>/)?.[1] ?? "";
+    const body = module.replace('import UI from "./app/ui.js";', "").replace(/^export /gm, "");
+    const rfb = { ...events(), viewOnly: false, clipboardPasteFrom: vi.fn(), sendKey: vi.fn() };
+    const writeText = vi.fn(async (_text: string) => {});
+    const parent = { postMessage: vi.fn() };
+    const window = { ...events(), parent };
+    const global = { navigator: { clipboard: { writeText } }, parent };
+    class FakeObserver {
+      observe() {}
+    }
+    new Function("UI", "window", "document", "MutationObserver", "globalThis", body)(
+      { rfb },
+      window,
+      { documentElement: {} },
+      FakeObserver,
+      global,
+    );
+    return { rfb, writeText };
+  }
+
+  it.each([
+    ["names its desktop otherwise", "x11vnc"],
+    ["names no desktop", null],
+  ])("puts a plain copy on the PC clipboard from a computer that %s", async (_name, desktop) => {
+    const { rfb, writeText } = stockViewer();
+    if (desktop !== null) rfb.emit("desktopname", { detail: { name: desktop } });
+    rfb.emit("clipboard", { detail: { text: "copied on the computer" } });
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("copied on the computer"));
+  });
+
+  it("takes only marked copies from a computer that marks them", async () => {
+    const { rfb, writeText } = stockViewer();
+    rfb.emit("desktopname", { detail: { name: REMOTE_CLIPBOARD_DESKTOP } });
+    rfb.emit("clipboard", { detail: { text: "old clipboard" } });
+    rfb.emit("clipboard", { detail: { text: `${REMOTE_COPY_MARK}copied` } });
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledExactlyOnceWith("copied"));
+  });
+
+  it("puts nothing on the PC clipboard while the viewer only watches", async () => {
+    const { rfb, writeText } = stockViewer();
+    rfb.viewOnly = true;
+    rfb.emit("clipboard", { detail: { text: "copied on the computer" } });
+    await Promise.resolve();
+    expect(writeText).not.toHaveBeenCalled();
   });
 });
 

@@ -10,7 +10,8 @@
  * Text a phone's keyboard produced has no paste key behind it, so the computer pastes it itself
  * once it holds it.
  * Computer → host: noVNC reports a copy on the computer as a "clipboard" event, and nothing writes
- * it to the host clipboard without a listener.
+ * it to the host clipboard without a listener. A computer that reads marks marks its real copies;
+ * any other, such as a stock one in noVNC's own viewer, sends each copy as plain text.
  */
 
 const NOTICE_MS = 4000;
@@ -78,6 +79,9 @@ const phoneText = new WeakMap();
 const computerText = new WeakMap();
 // A computer copy the phone could not take because it was in another app.
 const pendingCopies = new WeakMap();
+// The phone clipboard the computer held before a phone keyboard's text replaced it there, to go
+// back on the next read, so the computer's paste keys paste the phone's clipboard again.
+const replacedPhoneText = new WeakMap();
 const syncedConnections = new WeakSet();
 // Whether the current connection's computer reads marked text. Every connection names its
 // desktop before it connects, so this always describes the current one.
@@ -114,18 +118,26 @@ function fitsClipboard(text) {
 function sendToComputer(rfb, text, mark = REMOTE_PASTE_MARK) {
   const wire = utf8BytesAsText(text);
   rfb.clipboardPasteFrom(readsMarks.get(rfb) === true ? `${mark}${wire}` : wire);
+  const held = computerText.get(rfb);
+  if (mark !== REMOTE_PASTE_NOW_MARK) replacedPhoneText.delete(rfb);
+  else if (phoneText.has(rfb) && held === phoneText.get(rfb) && held !== text) {
+    replacedPhoneText.set(rfb, held);
+  }
   computerText.set(rfb, text);
 }
 
 /** Forgets what the computer holds whenever a new connection starts. */
 function forgetOnConnect(rfb) {
   if (typeof rfb?.addEventListener !== "function") return () => {};
-  const forget = () => computerText.delete(rfb);
+  const forget = () => {
+    computerText.delete(rfb);
+    replacedPhoneText.delete(rfb);
+  };
   rfb.addEventListener("connect", forget);
   return () => rfb.removeEventListener?.("connect", forget);
 }
 
-/** The text of a real copy from the computer, or null for anything else x11vnc forwarded. */
+/** The text of a marked copy from the computer, or null for anything else x11vnc forwarded. */
 function copiedText(wire) {
   if (!wire.startsWith(REMOTE_COPY_MARK)) return null;
   const body = wire.slice(REMOTE_COPY_MARK.length);
@@ -135,14 +147,26 @@ function copiedText(wire) {
 }
 
 /**
- * Tells the app around this frame that the host clipboard now holds a computer copy, so the app
- * compares its next read with that instead of with the text it last sent.
+ * The text of a copy made on the computer, or null for anything else x11vnc forwarded. Only a
+ * computer that reads marks marks its copies, and from it unmarked text is never a copy. Any other
+ * computer sends every copy as plain text.
  */
-function tellParentCopied(windowTarget) {
+function computerCopy(rfb, wire) {
+  if (readsMarks.get(rfb) === true || wire.startsWith(REMOTE_COPY_MARK)) return copiedText(wire);
+  return wire || null;
+}
+
+/**
+ * Tells the app around this frame that the computer's clipboard changed: with
+ * { rakazoClipboardCopied: true } once the host clipboard holds the copy, so the app compares its
+ * next read with that, and with { rakazoClipboardChanged: true } when the host clipboard refused
+ * it, so the app offers the text it last read once more.
+ */
+function tellParent(windowTarget, message) {
   const parent = windowTarget?.parent;
   if (!parent || parent === windowTarget) return;
   try {
-    parent.postMessage({ rakazoClipboardCopied: true }, "*");
+    parent.postMessage(message, "*");
   } catch {
     // A parent that went away has no clipboard to keep track of.
   }
@@ -191,9 +215,10 @@ export function createPasteFlow(rfb, { notice = null } = {}) {
  * Sandbox → host copy: Debian noVNC 1.3 dispatches a "clipboard" CustomEvent
  * with detail.text when x11vnc reports a remote CLIPBOARD change
  * (ServerCutText). navigator.clipboard.writeText needs a secure context and
- * can be denied without a gesture, so failures are silent. The copy is what the computer holds from
- * then on, so the host's next offer of the same text is not sent back to it. Once the host
- * clipboard holds it, the app around this frame is told ({ rakazoClipboardCopied: true }).
+ * can be denied without a gesture. The copy is what the computer holds from then on, so the host's
+ * next offer of the same text is not sent back to it. The app around this frame is told either way:
+ * a refused copy waits for a phone's return where the phone sync runs, and otherwise the app offers
+ * its clipboard again, as it may be text the computer no longer holds.
  * @param {{ addEventListener?: (type: string, listener: (event: object) => void) => void, removeEventListener?: (type: string, listener: (event: object) => void) => void } | null | undefined} rfb
  * @param {{ accepts?: () => boolean, clipboard?: { writeText?: (text: string) => Promise<void> } | null, windowTarget?: any }} [options]
  * @returns {() => void} detach
@@ -203,23 +228,26 @@ export function attachRemoteClipboardCopy(rfb, options = {}) {
   const windowTarget = options.windowTarget ?? globalThis;
   if (typeof rfb?.addEventListener !== "function") return () => {};
   if (!clipboard || typeof clipboard.writeText !== "function") return () => {};
+  listenForDesktopName(rfb);
   const onClipboard = async (event) => {
     const wire = event?.detail?.text;
     // Only while this viewer may write the clipboard, as when it controls the computer.
     if (typeof wire !== "string" || options.accepts?.() === false) return;
-    const copy = copiedText(wire);
+    const copy = computerCopy(rfb, wire);
     if (copy === null) return;
     computerText.set(rfb, copy);
     pendingCopies.delete(rfb);
+    replacedPhoneText.delete(rfb);
     try {
       await clipboard.writeText(copy);
     } catch {
       // Refused while the person is in another app. The sync delivers it when they return.
       if (syncedConnections.has(rfb)) pendingCopies.set(rfb, copy);
+      else tellParent(windowTarget, { rakazoClipboardChanged: true });
       return;
     }
     phoneText.set(rfb, copy);
-    tellParentCopied(windowTarget);
+    tellParent(windowTarget, { rakazoClipboardCopied: true });
   };
   rfb.addEventListener("clipboard", onClipboard);
   const stopForgetting = forgetOnConnect(rfb);
@@ -269,12 +297,17 @@ export function attachHostClipboardSync(rfb, options = {}) {
       return;
     }
     const waiting = pendingCopies.get(rfb);
-    if (waiting === undefined) return;
+    if (waiting === undefined) {
+      if (text && replacedPhoneText.get(rfb) === text && fitsClipboard(text)) {
+        sendToComputer(rfb, text);
+      }
+      return;
+    }
     pendingCopies.delete(rfb);
     Promise.resolve(clipboard.writeText?.(waiting))
       .then(() => {
         phoneText.set(rfb, waiting);
-        tellParentCopied(windowTarget);
+        tellParent(windowTarget, { rakazoClipboardCopied: true });
       })
       .catch(() => undefined);
   }
@@ -400,7 +433,7 @@ export function attachParentClipboard(rfb, options = {}) {
   // A copy made on the computer is newer than anything offered before it.
   const onCopy = (event) => {
     const wire = event?.detail?.text;
-    if (typeof wire === "string" && copiedText(wire) !== null) waiting = null;
+    if (typeof wire === "string" && computerCopy(rfb, wire) !== null) waiting = null;
   };
   const onFocus = () => {
     try {

@@ -240,7 +240,9 @@ describe("remote clipboard copy", () => {
         listeners.delete(type);
       },
     };
-    return { rfb, listeners };
+    /** The computer names its desktop, as it does before it connects. */
+    const nameDesktop = (name: string) => listeners.get("desktopname")?.({ detail: { name } });
+    return { rfb, listeners, nameDesktop };
   };
 
   it("writes remote cut text to the host clipboard", () => {
@@ -250,7 +252,8 @@ describe("remote clipboard copy", () => {
     listeners.get("clipboard")?.({ detail: { text: asCopied("otp-482991") } });
     expect(writeText).toHaveBeenCalledWith("otp-482991");
     detach();
-    expect(listeners.size).toBe(0);
+    // The connection's desktop name stays known to everything else attached to it.
+    expect([...listeners.keys()]).toEqual(["desktopname"]);
   });
 
   // The computer's watcher marks a real copy and sends its UTF-8 one character per byte.
@@ -273,15 +276,40 @@ describe("remote clipboard copy", () => {
   });
 
   it.each(["old clipboard", "caf\u00e9", "", utf8Wire("שלום"), REMOTE_COPY_MARK])(
-    "never writes %j, which the computer did not mark as a real copy",
+    "never writes %j, which a computer that marks its copies did not mark as one",
     (text) => {
-      const { rfb, listeners } = rfbTarget();
+      const { rfb, listeners, nameDesktop } = rfbTarget();
       const writeText = vi.fn(async (_text: string) => {});
       attachRemoteClipboardCopy(rfb, { clipboard: { writeText } });
+      nameDesktop(REMOTE_CLIPBOARD_DESKTOP);
       listeners.get("clipboard")?.({ detail: { text } });
       expect(writeText).not.toHaveBeenCalled();
     },
   );
+
+  it.each([
+    ["names its desktop otherwise", "x11vnc"],
+    ["names no desktop", null],
+  ])("writes a plain copy from a computer that %s, as a stock one sends it", (_name, desktop) => {
+    const { rfb, listeners, nameDesktop } = rfbTarget();
+    const writeText = vi.fn(async (_text: string) => {});
+    attachRemoteClipboardCopy(rfb, { clipboard: { writeText } });
+    if (desktop !== null) nameDesktop(desktop);
+    listeners.get("clipboard")?.({ detail: { text: "copied on a stock computer" } });
+    listeners.get("clipboard")?.({ detail: { text: "" } });
+    expect(writeText).toHaveBeenCalledExactlyOnceWith("copied on a stock computer");
+  });
+
+  it("asks again on every connection whether the computer marks its copies", () => {
+    const { rfb, listeners, nameDesktop } = rfbTarget();
+    const writeText = vi.fn(async (_text: string) => {});
+    attachRemoteClipboardCopy(rfb, { clipboard: { writeText } });
+    nameDesktop(REMOTE_CLIPBOARD_DESKTOP);
+    listeners.get("clipboard")?.({ detail: { text: "old clipboard" } });
+    nameDesktop("x11vnc");
+    listeners.get("clipboard")?.({ detail: { text: "plain copy" } });
+    expect(writeText).toHaveBeenCalledExactlyOnceWith("plain copy");
+  });
 
   it("resumes clipboard writes when the same viewer leaves view-only mode", () => {
     const { rfb, listeners } = rfbTarget();
@@ -327,11 +355,12 @@ describe("remote clipboard copy", () => {
   });
 
   it("tells the app around the screen once the host clipboard holds the copy", async () => {
-    const { rfb, listeners } = rfbTarget();
+    const { rfb, listeners, nameDesktop } = rfbTarget();
     const parent = { postMessage: vi.fn() };
     const written = deferred<void>();
     const writeText = vi.fn(() => written.promise);
     attachRemoteClipboardCopy(rfb, { clipboard: { writeText }, windowTarget: { parent } });
+    nameDesktop(REMOTE_CLIPBOARD_DESKTOP);
     listeners.get("clipboard")?.({ detail: { text: "not marked" } });
     listeners.get("clipboard")?.({ detail: { text: asCopied("שלום") } });
     expect(parent.postMessage).not.toHaveBeenCalled();
@@ -344,17 +373,21 @@ describe("remote clipboard copy", () => {
     );
   });
 
-  it("does not tell the app of a copy the host clipboard refused", async () => {
+  it("tells the app the computer's clipboard changed when the host clipboard refused the copy", async () => {
     const { rfb, listeners } = rfbTarget();
     const parent = { postMessage: vi.fn() };
     const writeText = vi.fn(async (_text: string) => {
-      throw new Error("denied");
+      throw new Error("Document is not focused");
     });
     attachRemoteClipboardCopy(rfb, { clipboard: { writeText }, windowTarget: { parent } });
     listeners.get("clipboard")?.({ detail: { text: asCopied("secret") } });
-    await vi.waitFor(() => expect(writeText).toHaveBeenCalled());
-    await Promise.resolve();
-    expect(parent.postMessage).not.toHaveBeenCalled();
+    // The app still holds the text it last read, and must offer it again on its next read.
+    await vi.waitFor(() =>
+      expect(parent.postMessage).toHaveBeenCalledExactlyOnceWith(
+        { rakazoClipboardChanged: true },
+        "*",
+      ),
+    );
   });
 });
 
@@ -570,6 +603,51 @@ describe("phone clipboard sync", () => {
     expect(rfb.clipboardPasteFrom).toHaveBeenCalledWith("newer on the phone");
   });
 
+  it("puts the phone clipboard back on the computer after a keyboard's text replaced it", async () => {
+    const { leaveAndReturn, rfb, rfbEvents, tap } = syncFixture("old");
+    rfbEvents.listeners.get("desktopname")?.({ detail: { name: REMOTE_CLIPBOARD_DESKTOP } });
+    const paste = createPasteFlow(rfb);
+    await tap();
+    await leaveAndReturn("copied on the phone");
+    // Dictated lines become the computer's clipboard on their way in.
+    paste("dictated\nlines");
+    await leaveAndReturn("copied on the phone");
+    expect(rfb.clipboardPasteFrom.mock.calls).toEqual([
+      [marked("copied on the phone")],
+      [`${REMOTE_PASTE_NOW_MARK}${utf8Wire("dictated\nlines")}`],
+      [marked("copied on the phone")],
+    ]);
+    await leaveAndReturn("copied on the phone");
+    expect(rfb.clipboardPasteFrom).toHaveBeenCalledTimes(3);
+  });
+
+  it("still never sends what was on the phone when control started, after a keyboard's text", async () => {
+    const { leaveAndReturn, rfb, rfbEvents, tap } = syncFixture("an old password");
+    rfbEvents.listeners.get("desktopname")?.({ detail: { name: REMOTE_CLIPBOARD_DESKTOP } });
+    const paste = createPasteFlow(rfb);
+    await tap();
+    paste("dictated\nlines");
+    await leaveAndReturn("an old password");
+    expect(rfb.clipboardPasteFrom).toHaveBeenCalledExactlyOnceWith(
+      `${REMOTE_PASTE_NOW_MARK}${utf8Wire("dictated\nlines")}`,
+    );
+  });
+
+  it("keeps a computer copy made after a keyboard's text over the phone clipboard", async () => {
+    const { copyOnComputer, leaveAndReturn, rfb, rfbEvents, state, tap, writeText } =
+      syncFixture("old");
+    rfbEvents.listeners.get("desktopname")?.({ detail: { name: REMOTE_CLIPBOARD_DESKTOP } });
+    const paste = createPasteFlow(rfb);
+    await tap();
+    await leaveAndReturn("copied on the phone");
+    paste("dictated\nlines");
+    writeText.mockRejectedValueOnce(new Error("not focused"));
+    await copyOnComputer("copied on the computer");
+    await leaveAndReturn("copied on the phone");
+    expect(state.text).toBe("copied on the computer");
+    expect(rfb.clipboardPasteFrom).toHaveBeenCalledTimes(2);
+  });
+
   it("does not send a clipboard too large for the VNC server", async () => {
     const { leaveAndReturn, rfb, tap } = syncFixture("old");
     await tap();
@@ -732,6 +810,23 @@ describe("desktop clipboard from the app", () => {
     fromApp({ rakazoClipboard: "early" });
     copyOnComputer("newer on the computer");
     connect();
+    expect(rfb.clipboardPasteFrom).not.toHaveBeenCalled();
+  });
+
+  it("drops an early offer once a computer that marks nothing copied something newer", () => {
+    const { connect, fromApp, rfb } = parentFixture({ connected: false });
+    fromApp({ rakazoClipboard: "early" });
+    rfb.emit("desktopname", { detail: { name: "x11vnc" } });
+    rfb.emit("clipboard", { detail: { text: "newer on the computer" } });
+    connect();
+    expect(rfb.clipboardPasteFrom).not.toHaveBeenCalled();
+  });
+
+  it("does not send a plain copy from a computer that marks nothing back to it", () => {
+    const { connect, fromApp, rfb } = parentFixture({ connected: false });
+    connect("x11vnc");
+    rfb.emit("clipboard", { detail: { text: "copied on the computer" } });
+    fromApp({ rakazoClipboard: "copied on the computer" });
     expect(rfb.clipboardPasteFrom).not.toHaveBeenCalled();
   });
 

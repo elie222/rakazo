@@ -159,6 +159,65 @@ describe("carrying the PC clipboard to the screen in control", () => {
     expect(sent()).toEqual(["A", "A"]);
   });
 
+  it("drops a read that was still out when a computer copy reached this clipboard", async () => {
+    const { clipboard, frame, sent } = setup({ text: "A" });
+    await settle();
+    const stale = deferred<string>();
+    clipboard.readText.mockImplementationOnce(() => stale.promise);
+    window.dispatchEvent(new Event("focus"));
+    await settle();
+    // The computer copied "B", and the screen put it on this clipboard while "A" was being read.
+    clipboard.text = "B";
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: { rakazoClipboardCopied: true },
+        source: frame.contentWindow,
+      }),
+    );
+    stale.resolve("A");
+    await settle();
+    await settle();
+    // Read again, the clipboard holds the computer's copy, which the screen keeps from going back.
+    expect(sent()).toEqual(["A", "B"]);
+  });
+
+  it("offers the same text again once the screen says the computer's clipboard changed", async () => {
+    const { clipboard, frame, sent } = setup({ text: "X" });
+    await settle();
+    // The computer copied something this clipboard refused to take, so it still holds "X".
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: { rakazoClipboardChanged: true },
+        source: frame.contentWindow,
+      }),
+    );
+    await settle();
+    expect(clipboard.readText).toHaveBeenCalledOnce();
+    window.dispatchEvent(new Event("focus"));
+    await settle();
+    expect(sent()).toEqual(["X", "X"]);
+  });
+
+  it("drops a read that was still out when the computer's clipboard changed, and reads again", async () => {
+    const { clipboard, frame, sent } = setup({ text: "X" });
+    await settle();
+    const stale = deferred<string>();
+    clipboard.readText.mockImplementationOnce(() => stale.promise);
+    window.dispatchEvent(new Event("focus"));
+    await settle();
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: { rakazoClipboardChanged: true },
+        source: frame.contentWindow,
+      }),
+    );
+    stale.resolve("X");
+    await settle();
+    await settle();
+    expect(clipboard.readText).toHaveBeenCalledTimes(3);
+    expect(sent()).toEqual(["X", "X"]);
+  });
+
   it("hears of a computer copy only from the screen", async () => {
     const { clipboard, sent } = setup({ text: "A" });
     await settle();

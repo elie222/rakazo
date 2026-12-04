@@ -9,8 +9,9 @@
  * screen's frame, and when the screen says its own window got focus, which is all this window hears
  * when the person returns to a screen that kept the focus. Text that differs from the last text
  * read goes to the frame, which gives it to the remote computer unless it already holds it. When
- * the screen says a copy made on the computer reached this clipboard, the last text read no longer
- * describes it, so it is forgotten.
+ * the screen says a copy made on the computer reached this clipboard, or that the computer's
+ * clipboard changed to text this clipboard refused, the last text read no longer describes what the
+ * computer holds, so it is forgotten, and a read still out from before is dropped and made again.
  *
  * Reading can be refused, by a permission the person turned down or a window without focus; that is
  * silent. A read is never started while one is still out, so a permission prompt is asked at most
@@ -45,13 +46,14 @@ function asksForCheck(data: unknown) {
   );
 }
 
-/** Whether the screen says a copy made on the computer is now on this clipboard. */
-function saysCopied(data: unknown) {
-  return (
-    typeof data === "object" &&
-    data !== null &&
-    (data as { rakazoClipboardCopied?: unknown }).rakazoClipboardCopied === true
-  );
+/**
+ * Whether the screen says the computer's clipboard changed: a copy made there is now on this
+ * clipboard, or this clipboard refused it.
+ */
+function saysChanged(data: unknown) {
+  if (typeof data !== "object" || data === null) return false;
+  const message = data as { rakazoClipboardCopied?: unknown; rakazoClipboardChanged?: unknown };
+  return message.rakazoClipboardCopied === true || message.rakazoClipboardChanged === true;
 }
 
 export type HostClipboard = {
@@ -83,6 +85,9 @@ export function attachHostClipboard({
   // in the same one, starts with nothing sent.
   let last: string | null = null;
   let lastPage: Window | null = null;
+  // Moves on whenever the computer's clipboard changes, so a read begun before that is not trusted
+  // after it.
+  let generation = 0;
 
   /** Whether the person turned clipboard reading down for this site, so no read can ask. */
   async function turnedDown() {
@@ -112,11 +117,18 @@ export function attachHostClipboard({
     if (refusedAt !== null && now() - refusedAt < REFUSED_READ_PAUSE_MS) return;
     if (!frame()?.contentWindow) return;
     reading = true;
+    const started = generation;
     const text = await readClipboard();
     reading = false;
     const page = frame()?.contentWindow;
     if (stopped || text === null || !page) return;
     refusedAt = null;
+    // The computer's clipboard changed while this read was out, so the text may be one a computer
+    // copy replaced since, which must not go over that copy. It is read again.
+    if (started !== generation) {
+      void check();
+      return;
+    }
     if (page !== lastPage) {
       lastPage = page;
       last = null;
@@ -137,11 +149,13 @@ export function attachHostClipboard({
   const onMessage = (event: MessageEvent) => {
     const page = frame()?.contentWindow;
     if (!page || event.source !== page) return;
-    // The clipboard no longer holds the text last read, so the next read is compared afresh, and
+    // The computer no longer holds the text last read, so the next read is compared afresh, and
     // the same text copied here again still goes over. The screen keeps it from going back to a
     // computer that already holds it.
-    if (saysCopied(event.data)) last = null;
-    else if (asksForCheck(event.data)) void check();
+    if (saysChanged(event.data)) {
+      last = null;
+      generation += 1;
+    } else if (asksForCheck(event.data)) void check();
   };
 
   windowTarget.addEventListener("focus", onFocus);
