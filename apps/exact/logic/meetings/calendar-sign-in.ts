@@ -55,13 +55,15 @@ export const calendarSignInSources: Pick<
   finishCalendarSignIn: async ([location], store) => {
     let botId = "";
     let space = "";
+    const token = store.get(KEPT.token);
+    const server = serverBase(store);
     const { error } = await reply(async () => {
       const pending = keptSignIn(store);
       const params = new URL(location, "app:/").searchParams;
       const state = params.get("state");
       if (
         !pending ||
-        pending.server !== serverBase(store) ||
+        pending.server !== server ||
         !state ||
         state !== pending.state ||
         ["state", "code", "error"].some((key) => params.getAll(key).length > 1)
@@ -69,26 +71,21 @@ export const calendarSignInSources: Pick<
         throw new Refusal("Start calendar sign-in again in Rakazo.");
       }
       store.forget(KEPT.calendarSignIn);
-      if (params.get("error") === "denied") {
-        ({ botId, space } = pending);
-        return;
-      }
+      ({ botId, space } = pending);
+      if (params.get("error") === "denied") return;
       if (params.get("error") === "unavailable")
         throw new Refusal("Calendar sign-in is temporarily unavailable.");
       const code = params.get("code");
       if (!code || params.has("error")) throw new Refusal("Calendar sign-in did not complete.");
-      const token = store.get(KEPT.token);
       await rpc(
         store,
         "meetingCalendar/complete",
         { state, code },
         { base: pending.server, token, space: pending.space, timeout: 40_000 },
       );
-      if (store.get(KEPT.token) === token && serverBase(store) === pending.server) {
-        botId = pending.botId;
-        space = pending.space;
-      }
     });
+    if (store.get(KEPT.token) !== token || serverBase(store) !== server)
+      return { botId: "", space: "", error };
     return { botId, space, error };
   },
 

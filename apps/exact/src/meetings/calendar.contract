@@ -54,6 +54,7 @@ component MeetingCalendarScreen
   state share = false
   state attempted = ""
   derive saveError = attempted == "" ? "" : match saved { case some(r) => r.error, case none => "" }
+  derive browserSignIn = page.platform == "web" and not upcoming.connected ? match started { case some(r) => r.url, case none => "" } : ""
   derive authError = match started { case some(r) => r.error, case none => "" }
   derive disconnectError = match disconnected { case some(r) => r.error, case none => "" }
   derive busy = pending(saved) or pending(started) or pending(disconnected)
@@ -62,7 +63,7 @@ component MeetingCalendarScreen
       send started = beginCalendarSignIn(botId, space, page.platform != "web")
   action openCalendarSignIn
     let url = match started { case some(result) => result.url, case none => "" }
-    if url != ""
+    if url != "" and page.platform != "web"
       openURL(url)
   action confirmDisconnect
     showModal("calendar-disconnect")
@@ -102,7 +103,10 @@ component MeetingCalendarScreen
           image "symbol:back"
         text "Auto-join" role="heading" aria-level=2 flex=1
       SettingsPage(inset=16, testId="upcoming-meetings")
-        if failed(upcoming)
+        if browserSignIn != ""
+          link href=browserSignIn target="_blank" rel="noopener noreferrer" color="link-ink" testId="calendar-sign-in-browser"
+            text "Continue in browser"
+        else if failed(upcoming)
           row align-items="center" gap=12
             text "Could not load calendar." flex=1 role="alert"
             SettingsButton(label="Retry", kind="secondary", enabled=true, press=reload, testId="calendar-retry")
@@ -167,12 +171,21 @@ component MeetingCalendarScreen
 members App
   state calendarChanged = 0
   state calendarReturnEntry = -1
+  state calendarReturnSpace = ""
+  state calendarReturnBot = ""
   mutation calendarAuthorization as shape CalendarSignInOutcome then afterCalendarAuthorization
+  task discardSignedOutCalendarReturn when top(nav).name == "calendarSignInReturn" and not session.signedIn and not pending(session) key=top(nav).id
+    after(1, dismissSignedOutCalendarReturn)
+  action dismissSignedOutCalendarReturn
+    if top(nav).name == "calendarSignInReturn" and not session.signedIn
+      nav = go(nav, "/")
   task returnFromCalendar when top(nav).name == "calendarSignInReturn" and session.signedIn and not pending(calendarAuthorization) key=top(nav).id
     after(1, finishCalendarAuthorization)
   action finishCalendarAuthorization
     if top(nav).name == "calendarSignInReturn" and top(nav).id != calendarReturnEntry and not pending(calendarAuthorization)
       calendarReturnEntry = top(nav).id
+      calendarReturnSpace = ""
+      calendarReturnBot = ""
       send calendarAuthorization = finishCalendarSignIn(top(nav).url)
   action afterCalendarAuthorization
     if top(nav).id == calendarReturnEntry
@@ -180,13 +193,29 @@ members App
         case some(result)
           if result.error != ""
             notice = result.error
-          if result.space == inbox.spaceId and result.botId != ""
+          if result.botId == "" or result.space == ""
+            nav = go(nav, "/")
+          else if result.space == inbox.spaceId
             nav = replace(nav, path("meetingCalendar", result.botId))
             meetingCalendarChanged()
+          else if inbox.spaces.map(space => space.id).includes(result.space)
+            calendarReturnSpace = result.space
+            calendarReturnBot = result.botId
+            chooseSpace(result.space)
           else
-            nav = replace(nav, "/")
+            nav = go(nav, "/")
         case none
-          nav = replace(nav, "/")
+          nav = go(nav, "/")
+  task openCalendarAfterSpaceChange when top(nav).name == "calendarSignInReturn" and calendarReturnBot != "" and not pending(spaceChosen) and not pending(inbox) key=`${top(nav).id}:${inbox.spaceId}`
+    after(1, settleCalendarReturn)
+  action settleCalendarReturn
+    if top(nav).id == calendarReturnEntry and calendarReturnBot != "" and not pending(spaceChosen) and not pending(inbox)
+      if inbox.spaceId == calendarReturnSpace
+        nav = replace(nav, path("meetingCalendar", calendarReturnBot))
+        meetingCalendarChanged()
+      else
+        notice = "Open the original Space to manage its calendar."
+        nav = go(nav, "/")
   action openMeetingCalendar(botId: string)
     nav = push(nav, path("meetingCalendar", botId))
   action meetingCalendarChanged

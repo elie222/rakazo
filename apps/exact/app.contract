@@ -931,7 +931,7 @@ component App
           MeetingsScreen(entry=e, botId=e.params.id, space=inbox.spaceId, revision=signals.meetings + transcriptsRemoved + calendarChanged,
             calendarRevision=signals.meetingCalendar, time=time, back=goBack,
             openTranscript=openMeetingTranscript, openCalendar=openMeetingCalendar(e.params.id))
-        if e.name == "calendarSignInReturn"
+        if e.name == "calendarSignInReturn" and session.signedIn
           column navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0 align-items="center"
             justify-content="center" background-color="background"
             progress aria-label="Connecting calendar"

@@ -40,3 +40,9 @@ test "Exact native calendar sign-in returns to the right bot and can disconnect"
   tap "calendar-disconnect-confirm"
   clock data
   expect tree has "calendar-connect"
+
+test "A signed-out Exact calendar return leaves sign-in usable"
+  type "home" "/meeting-calendar-oauth?state=exact-unmatched&code=fixture-code"
+  clock settle
+  clock data
+  expect tree has "sign-in-submit"
