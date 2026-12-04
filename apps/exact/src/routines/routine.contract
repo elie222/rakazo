@@ -16,6 +16,8 @@ component RoutineScreen
     deviceZone: string
     revision: number
     changed: action
+    chatIds: string[]
+    openMessage: action
     back: action
   view
     column navigationKey=`${entry.id}` navigationScroll="routine-form" position="absolute" inset=0
@@ -25,7 +27,7 @@ component RoutineScreen
           image "symbol:back"
         text "Routine" role="heading" aria-level=2
       RoutineForm(place="route", botId=botId, routineId=routineId, deviceZone=deviceZone, revision=revision, changed=changed,
-        back=back)
+        chatIds=chatIds, openMessage=openMessage, back=back)
 
 fn intervalFor(options: RoutineScheduleOptions, unit: string, amount: string): RoutineInterval = match first(options.intervals.filter(i => i.unit == unit and i.from == amount)) { case some(i) => i, case none => RoutineInterval(unit=unit, from=amount, amount=amount, amounts=[amount]) }
 
@@ -48,6 +50,8 @@ component RoutineForm
     // Moves when the server says something changed, so the run history reads again.
     revision: number
     changed: action
+    chatIds: string[]
+    openMessage: action
     back: action
   // The draft as edited here; until the first edit the form shows the routine as loaded.
   state local: RoutineDraft = emptyDraft()
@@ -325,7 +329,8 @@ component RoutineForm
             else if saveError != "" and not pending(saved)
               text saveError color="destructive" role="alert" testId="routine-error"
             if savedId != ""
-              RoutineRunHistory(routineId=savedId, revision=(revision + runs))
+              RoutineRunHistory(routineId=savedId, revision=(revision + runs), chatIds=(edited or busy ? [] : chatIds),
+                openMessage=openMessage)
       dialog id=`delete-routine-${place}-form` role="alertdialog" aria-label=`Delete ${d.name}?`
         text "This cannot be undone."
         button press=confirmDelete destructive=true commandfor=`delete-routine-${place}-form` command="close"
@@ -333,3 +338,30 @@ component RoutineForm
           text "Delete"
         button commandfor=`delete-routine-${place}-form` command="close"
           text "Cancel"
+
+members App
+  state routineBot = ""
+  state routinesChanged = 0
+  derive routineRevision = signals.seq + signals.routines + routinesChanged
+  // The routine the panel shows, "" for a new one.
+  state routinePicked = ""
+  action openRoutine(id: string)
+    nav = push(nav, path("newRoutine", id))
+  action openSavedRoutine(id: string, routineId: string)
+    nav = push(nav, path("routine", id, routineId))
+  action openRoutinePanel(id: string)
+    routineBot = id
+    routinePicked = ""
+  action openSavedRoutinePanel(id: string, routineId: string)
+    routineBot = id
+    routinePicked = routineId
+  action backFromRoutinePanel
+    routineBot = ""
+    routinePicked = ""
+  action routineDidChange
+    routinesChanged = routinesChanged + 1
+  derive routineChatIds = inbox.chats.map(chat => chat.id)
+  action openRoutineMessage(kind: string, id: string, messageId: string)
+    openHit(kind, id, messageId, "")
+    if not nativeBar and top(nav).name != "inbox"
+      nav = go(nav, "/")

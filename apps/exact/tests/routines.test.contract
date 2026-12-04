@@ -349,3 +349,24 @@ test "a change trigger replaces schedules and says what it is missing" on web, m
   tap "routine-save"
   clock data
   expect text "routine-error" == "Enter an HTTPS URL"
+
+
+test "A routine run opens its reply in chat"
+  answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json": [{"id": "routine-1", "botId": "b1", "name": "Morning digest", "prompt": "Summarize the report.", "crons": ["0 9 * * *"], "timezone": "UTC", "active": true, "notify": true, "inChat": false, "webhookEnabled": false, "githubEnabled": false, "messageProvider": null, "emailSenders": null, "modelProvider": null, "modelId": null, "thinkingLevel": null, "watch": null, "watchState": null, "lastRunAt": null, "nextRunAt": "2026-01-02T09:00:00.000Z", "endsAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/routines/history" with 200 {"json":{"runs":[{"id":"run-1","botId":"b1","groupId":null,"status":"completed","error":null,"createdAt":"2026-01-01T09:00:00.000Z","startedAt":"2026-01-01T09:00:00.000Z","finishedAt":"2026-01-01T09:00:10.000Z","messageId":"m2"}],"nextCursor":null}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1/routine/routine-1"
+  clock data
+  clock settle
+  expect tree has "routine-run-chat-run-1"
+  tap "routine-run-chat-run-1"
+  clock settle
+  clock data
+  clock +20
+  expect text "thread-title" == "Research"
+  expect tree has "message-m2"
+  expect tree has "marked-row"

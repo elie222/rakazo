@@ -98,6 +98,7 @@ fn settingsLink(section: string, space: string, billing: bool): string = section
 // The root holds the routes: who is signed in decides between the sign-in screen and the app,
 // and the app is the chat list and what it pushes. A wide window shows the list beside the chat.
 component App
+  members "./src/routines/routine.contract"
   state server = ""
   state name = ""
   state email = ""
@@ -692,26 +693,6 @@ component App
   action openOwnerChat(id: string)
     picked = id
     nav = nativeBar ? push(nav, path("chat", "bot", id)) : go(nav, "/")
-  state routineBot = ""
-  state routinesChanged = 0
-  derive routineRevision = signals.seq + signals.routines + routinesChanged
-  // The routine the panel shows, "" for a new one.
-  state routinePicked = ""
-  action openRoutine(id: string)
-    nav = push(nav, path("newRoutine", id))
-  action openSavedRoutine(id: string, routineId: string)
-    nav = push(nav, path("routine", id, routineId))
-  action openRoutinePanel(id: string)
-    routineBot = id
-    routinePicked = ""
-  action openSavedRoutinePanel(id: string, routineId: string)
-    routineBot = id
-    routinePicked = routineId
-  action backFromRoutinePanel
-    routineBot = ""
-    routinePicked = ""
-  action routineDidChange
-    routinesChanged = routinesChanged + 1
   // Moves when this device changes what is connected, for the chat list's stack of apps.
   state appsChanged = 0
   action openApps
@@ -884,10 +865,10 @@ component App
                         // A new routine and a saved one are separate forms, so neither keeps the other's draft.
                         if routinePicked == ""
                           RoutineForm(place="panel", botId=pickedChat.id, routineId="", deviceZone=time.timeZone,
-                            revision=routineRevision, changed=routineDidChange, back=backFromRoutinePanel)
+                            revision=routineRevision, changed=routineDidChange, chatIds=routineChatIds, openMessage=openRoutineMessage, back=backFromRoutinePanel)
                         else
                           RoutineForm(place="panel", botId=pickedChat.id, routineId=routinePicked, deviceZone=time.timeZone,
-                            revision=routineRevision, changed=routineDidChange, back=backFromRoutinePanel)
+                            revision=routineRevision, changed=routineDidChange, chatIds=routineChatIds, openMessage=openRoutineMessage, back=backFromRoutinePanel)
                     else
                       RightPanel(botId=pickedChat.id, chat=pickedChat, openComputer=openBotComputer(pickedChat.id), revision=signals.seq + signals.computerUpdates, time=time,
                         routineRevision=(routineRevision + signals.runs), openRoutine=openRoutinePanel(pickedChat.id),
@@ -973,10 +954,10 @@ component App
             open=openSavedRoutine(e.params.id), back=goBack)
         if e.name == "newRoutine" and session.signedIn
           RoutineScreen(entry=e, botId=e.params.id, routineId="", deviceZone=time.timeZone, revision=routineRevision,
-            changed=routineDidChange, back=goBack)
+            changed=routineDidChange, chatIds=routineChatIds, openMessage=openRoutineMessage, back=goBack)
         if e.name == "routine" and session.signedIn
           RoutineScreen(entry=e, botId=e.params.id, routineId=e.params.routine, deviceZone=time.timeZone,
-            revision=routineRevision, changed=routineDidChange, back=goBack)
+            revision=routineRevision, changed=routineDidChange, chatIds=routineChatIds, openMessage=openRoutineMessage, back=goBack)
         if e.name == "pages" and session.signedIn
           PagesScreen(entry=e, kind=e.params.kind, ownerId=e.params.id, revision=signals.pages, time=time, open=openPage,
             share=openPageShare, back=goBack)
