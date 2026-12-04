@@ -11,6 +11,7 @@ export const KEPT = {
   chats: "session.chats",
   // The provider sign-in this app started, which only its own return may finish.
   providerSignIn: "session.provider-sign-in",
+  calendarSignIn: "session.calendar-sign-in",
 } as const;
 
 const DEFAULT_SERVER: string = import.meta.env.RAKAZO_API_URL ?? "http://127.0.0.1:3100";

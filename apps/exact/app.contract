@@ -66,6 +66,7 @@ routes nav
     botMeetings "/bot/:id/meetings"
     meetingTranscript "/meetings/:id/transcript"
     meetingCalendar "/bot/:id/meetings/calendar"
+    calendarSignInReturn "/meeting-calendar-oauth"
     newRoutine "/bot/:id/routines/new"
     routine "/bot/:id/routine/:routine"
     pages "/pages/:kind/:id"
@@ -902,6 +903,10 @@ component App
           MeetingsScreen(entry=e, botId=e.params.id, space=inbox.spaceId, revision=signals.meetings + transcriptsRemoved + calendarChanged,
             calendarRevision=signals.meetingCalendar, time=time, back=goBack,
             openTranscript=openMeetingTranscript, openCalendar=openMeetingCalendar(e.params.id))
+        if e.name == "calendarSignInReturn" and session.signedIn
+          column navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0 align-items="center"
+            justify-content="center" background-color="background"
+            progress aria-label="Connecting calendar"
         if e.name == "meetingCalendar" and session.signedIn
           MeetingCalendarScreen(entry=e, botId=e.params.id, space=inbox.spaceId, revision=signals.meetingCalendar,
             time=time, back=goBack, changed=meetingCalendarChanged)

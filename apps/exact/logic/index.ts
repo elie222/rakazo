@@ -26,6 +26,7 @@ import { memorySources } from "./knowledge/memory.ts";
 import { openWorkSources } from "./knowledge/open-work.ts";
 import { skillSources } from "./knowledge/skills.ts";
 import { calendarSources } from "./meetings/calendar.ts";
+import { calendarSignInSources } from "./meetings/calendar-sign-in.ts";
 import { meetingSources } from "./meetings/meetings.ts";
 import { connectionSources } from "./models/connection.ts";
 import { modelOptionsSources } from "./models/model-options.ts";
@@ -81,6 +82,7 @@ export const grants = [
   "secret.keep session.space",
   "secret.keep session.chats",
   "secret.keep session.provider-sign-in",
+  "secret.keep session.calendar-sign-in",
 ].join("\n");
 
 installConsoleLogger("exact");
@@ -118,6 +120,7 @@ const sources: Sources = {
   ...voiceSources,
   ...meetingSources,
   ...calendarSources,
+  ...calendarSignInSources,
   ...spaceSources,
   ...organizationSources,
   ...onboardingSources,
