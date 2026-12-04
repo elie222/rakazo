@@ -17,7 +17,7 @@ export const voiceSources: Pick<
       spaceId &&
       !(await rpc(store, "spaceSettings/overrides", undefined, options)).includes("voice")
     ) {
-      return { loaded: true, customized: false, defaultProvider: "", providers: [] };
+      return { loaded: true, customized: false, ready: false, defaultProvider: "", providers: [] };
     }
     const [catalog, credentials, status] = await Promise.all([
       rpc(store, "voice/catalog", undefined, options),
@@ -41,6 +41,7 @@ export const voiceSources: Pick<
     return {
       loaded: true,
       customized: true,
+      ready: status.ready,
       defaultProvider: status.provider ?? "",
       providers: [...catalog, ...unavailable].map((entry) => {
         const credential = credentials.find((item) => item.provider === entry.id);

@@ -1,3 +1,4 @@
+import { SettingsScopeSchema } from "@rakazo/contracts";
 import { toUtterances } from "@rakazo/core/speech-text";
 import {
   readVoiceAudio,
@@ -36,7 +37,7 @@ export const readAloudSources: Pick<
   Sources,
   "prepareReadAloud" | "renderReadAloud" | "cancelReadAloud" | "removeReadAloud"
 > = {
-  prepareReadAloud: async ([spaceId, botId, text, version], store) => {
+  prepareReadAloud: async ([spaceId, botId, text, version, requestedScope], store) => {
     let utterances: string[] = [];
     let settings = "";
     const { error } = await reply(async () => {
@@ -48,30 +49,37 @@ export const readAloudSources: Pick<
       active = { version, controller, token, base };
       const { signal } = controller;
       try {
-        const options = { base, token, space: spaceId, signal };
-        const consent = await rpc(
-          store,
-          "aiConsent/status",
-          { uses: ["voice"], voiceOperation: "synthesize" },
-          options,
-        ).catch((error) => {
-          // Older servers accept the broader voice query only.
-          if (!(error instanceof ApiError && error.status === 400)) throw error;
-          return rpc(store, "aiConsent/status", { uses: ["voice"] }, options);
-        });
-        if (consent.recipients.some((recipient) => !recipient.allowed)) {
-          settings = "ai-data-sharing";
-          throw new Refusal(CONSENT_MESSAGE);
+        const scope = requestedScope ? SettingsScopeSchema.parse(requestedScope) : undefined;
+        const options = { base, token, space: spaceId || undefined, signal };
+        if (!scope) {
+          const consent = await rpc(
+            store,
+            "aiConsent/status",
+            { uses: ["voice"], voiceOperation: "synthesize" },
+            options,
+          ).catch((error) => {
+            // Older servers accept the broader voice query only.
+            if (!(error instanceof ApiError && error.status === 400)) throw error;
+            return rpc(store, "aiConsent/status", { uses: ["voice"] }, options);
+          });
+          if (consent.recipients.some((recipient) => !recipient.allowed)) {
+            settings = "ai-data-sharing";
+            throw new Refusal(CONSENT_MESSAGE);
+          }
         }
         const plan = await rpc(
           store,
           "voice/prepare",
-          { text: "", botId: botId || undefined },
-          { base, token, space: spaceId, timeout: VOICE_RESPONSE_TIMEOUT_MS, signal },
+          { text: "", botId: botId || undefined, scope },
+          { ...options, timeout: VOICE_RESPONSE_TIMEOUT_MS },
         );
         if (!plan.ready) {
           settings = "voice";
-          throw new Refusal("Connect a provider in Voice settings to read messages aloud.");
+          throw new Refusal(
+            scope
+              ? "Connect a voice provider first."
+              : "Connect a provider in Voice settings to read messages aloud.",
+          );
         }
         utterances = toUtterances(text);
       } catch (reason) {
@@ -84,7 +92,7 @@ export const readAloudSources: Pick<
     });
     return { utterances, error, settings, version };
   },
-  renderReadAloud: async ([spaceId, botId, text, version], store, storage) => {
+  renderReadAloud: async ([spaceId, botId, text, version, requestedScope], store, storage) => {
     let path = "";
     let settings = "";
     const { error } = await reply(async () => {
@@ -92,11 +100,12 @@ export const readAloudSources: Pick<
       if (!playback || playback.version !== version || !samePlayback(playback, store)) return;
       const { base, token, controller } = playback;
       const { signal } = controller;
+      const scope = requestedScope ? SettingsScopeSchema.parse(requestedScope) : undefined;
       const response = await serverRequest(
         store,
         "/api/voice/speak",
-        { method: "POST", body: { text, botId: botId || undefined } },
-        { base, token, space: spaceId, timeout: VOICE_RESPONSE_TIMEOUT_MS, signal },
+        { method: "POST", body: { text, botId: botId || undefined, scope } },
+        { base, token, space: spaceId || undefined, timeout: VOICE_RESPONSE_TIMEOUT_MS, signal },
       );
       const deadline = AbortSignal.any([signal, AbortSignal.timeout(VOICE_RESPONSE_TIMEOUT_MS)]);
       if (!response.ok) {
@@ -105,7 +114,9 @@ export const readAloudSources: Pick<
           settings = "ai-data-sharing";
           throw new Refusal(CONSENT_MESSAGE);
         }
-        throw new Refusal(body.error || "Could not read the message aloud.");
+        throw new Refusal(
+          body.error || (scope ? "Could not play a sample." : "Could not read the message aloud."),
+        );
       }
       const mimeType = response.headers.get("content-type")?.split(";")[0]?.trim() ?? "";
       const extension = Object.hasOwn(EXTENSIONS, mimeType) ? EXTENSIONS[mimeType] : undefined;

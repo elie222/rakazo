@@ -1,4 +1,6 @@
 use Reply, LabeledChoice from "../shapes.contract"
+use IconButton from "../ui/buttons.contract"
+use ReadAloudState from "../thread/read-aloud.contract"
 use FormInput from "../models/connection.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsButton, SettingsError from "../ui/settings.contract"
 
@@ -23,6 +25,7 @@ shape VoiceProvider
 shape VoiceSettings
   loaded: bool
   customized: bool
+  ready: bool
   defaultProvider: string
   providers: VoiceProvider[]
 
@@ -32,6 +35,13 @@ shape VoiceChoices
 fn noProvider(): VoiceProvider = VoiceProvider(id="", name="", available=false, connected=false, hasKey=false, keyless=false, minKeyLength=0, freeformVoice=false, serverEndpoint=false, baseUrl="", ttsModel="", sttModel="", voiceId="", modelSignIn="", modelSignInKey="", connections=[])
 
 component VoicePane
+  inject
+    readAloud: ReadAloudState
+    readSample: action
+    samplePlayback: bool
+    readNext: action
+    stopReading: action
+    speechPlaybackError: action
   props
     inset: number
     revision: number
@@ -55,16 +65,26 @@ component VoicePane
   derive error = match saved { case some(r) => r.error, case none => "" }
   derive busy = pending(saved)
   derive changesDefault = provider.id != settings.defaultProvider
+  derive sampling = samplePlayback and readAloud.message != ""
   derive voiceLabel = changesDefault ? (spaceId == "" ? "Choose account default" : "Choose Space default") : "Voice"
   derive canConnect = provider.available and (provider.serverEndpoint ? baseUrl.trim() != "" : apiKey.trim().length >= provider.minKeyLength)
+  action hearSample
+    readSample(spaceId)
+  action reportSampleError(_code: string)
+    speechPlaybackError()
+  action stopSample
+    if samplePlayback
+      stopReading()
   action pickProvider(id: string)
     if not busy
+      stopSample()
       selected = id
       editing = false
       apiKey = ""
       customVoice = ""
       changing = false
   action editConnection
+    stopSample()
     selected = provider.id
     changing = false
     if provider.keyless and not provider.serverEndpoint
@@ -99,6 +119,7 @@ component VoicePane
       send saved = connectVoice(spaceId, provider.id, "", id, "", "", "", provider.voiceId)
   action pickVoice(id: string)
     if not busy and id != ""
+      stopSample()
       changing = true
       send saved = saveVoice(spaceId, provider.id, id)
   action saveCustomVoice
@@ -113,6 +134,7 @@ component VoicePane
   action retryVoices
     refresh choices
   action askDisconnect
+    stopSample()
     if provider.connected and not busy
       disconnectId = provider.id
       disconnectName = provider.name
@@ -167,9 +189,20 @@ component VoicePane
                     option c.label value=c.key
               else
                 text "No voices listed" color="muted-foreground"
+              if settings.ready and not busy and not changesDefault
+                IconButton(symbol=(sampling ? "symbol:stop" : "symbol:play"), label=(sampling ? "Stop sample" : "Hear a sample"), fill="transparent",
+                  press=hearSample, testId="voice-sample")
               if provider.id != settings.defaultProvider and provider.voiceId != ""
                 SettingsButton(label="Make default", kind="secondary", enabled=(not busy),
                   press=activateSavedVoice, testId="voice-use-saved")
+            if sampling and readAloud.path != ""
+              audio src=readAloud.path paused=false controls=false preload="auto" aria-label="Voice sample"
+                ended=readNext error=reportSampleError testId="voice-sample-audio"
+            if samplePlayback and readAloud.error != ""
+              SettingsError(message=readAloud.error, testId="voice-sample-error")
+              if readAloud.settings == "ai-data-sharing"
+                link href=path("settingsPane", "ai-data-sharing") color="link-ink" testId="sample-data-sharing"
+                  text "AI data sharing"
             if provider.freeformVoice
               SettingsRow(label="Voice ID", first=false)
                 FormInput(value=customVoice, label="Voice ID", placeholder="", kind="text", disabled=busy,
