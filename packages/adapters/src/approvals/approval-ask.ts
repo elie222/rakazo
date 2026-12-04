@@ -13,6 +13,7 @@ import {
   connectionToolActionLabel,
   instructionUpdateDiff,
   messagingProviderName,
+  REDACTED_MARKER,
   redactSecrets,
   SITE_SENDING_TOOLS,
   sanitizeMessagingLabel,
@@ -69,6 +70,8 @@ export type ApprovalCardOptions = {
   reviewReason?: string;
   summary?: FleetCardSummary;
   batch?: ToolBatch;
+  /** The connector a tool belongs to, as its owner named it, and the tool as the connector lists it. */
+  connector?: ApprovalConnector;
   /** The approval asks every time, so the card never offers Always allow. */
   onceOnly?: boolean;
   outgoingDraft?: ConnectorTool["outgoingDraft"];
@@ -245,7 +248,7 @@ export function buildApprovalAskBlock(
   const scope = batch?.approvalScope;
   const scopedActions = batch && scope ? batchActions(batch, args).actions : [];
   const scopePreview = scope && [scope.connectionName, ...scopedActions].join("\n");
-  const summary = describeApprovalAction(toolName, args, batch, secrets);
+  const summary = describeApprovalAction(toolName, args, batch, secrets, options?.connector);
   const detail = formatApprovalDetail(
     toolName,
     args,
@@ -327,10 +330,54 @@ export function approvalActionName(
   args: Record<string, unknown>,
   batch: ToolBatch | undefined,
   secrets: string[],
+  connector?: ApprovalConnector,
 ): string {
   return (
-    batchActionNames(args, batch, secrets) ?? readableToolName(redactSecrets(toolName, secrets))
+    batchActionNames(args, batch, secrets) ??
+    connectorApprovalAction(connector, secrets, false) ??
+    readableToolName(redactSecrets(toolName, secrets))
   );
+}
+
+export interface ApprovalConnector {
+  name: string;
+  tool: string;
+}
+
+/** A name without the characters a card title would read as its own syntax. */
+function titleWords(text: string, secrets: string[], limit: number): string {
+  const flat = redactSecrets(text, secrets)
+    .replace(/[:?→(),…"\\]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return flat.length > limit ? `${sliceWellFormed(flat, limit).trimEnd()}…` : flat;
+}
+
+/**
+ * A connector tool's approval, as the connector's name and the tool in words. The name the model
+ * calls is `mcp__<slug>__<tool>` and its slug can be an internal id, so the title is built from
+ * the connector's own name and the tool name as the connector lists it.
+ */
+function connectorApprovalAction(
+  connector: ApprovalConnector | undefined,
+  secrets: string[],
+  escapeMarkdown: boolean,
+): string | undefined {
+  if (!connector) return undefined;
+  const name = titleWords(connector.name, secrets, 40);
+  // Redact before putting the tool in words: a secret split into words would no longer match.
+  const action = titleWords(
+    redactSecrets(connector.tool, secrets)
+      .split(REDACTED_MARKER)
+      .map((part) => readableToolName(part).toLowerCase())
+      .join(` ${REDACTED_MARKER} `),
+    secrets,
+    40,
+  );
+  if (!name || !/[\p{L}\p{N}]/u.test(action)) return undefined;
+  const mark = (text: string) =>
+    escapeMarkdown ? text.replace(new RegExp(CARD_TITLE_ESCAPED_CHARACTERS, "g"), "\\$&") : text;
+  return `${mark(name)}: ${mark(action)}`;
 }
 
 function describeApprovalAction(
@@ -338,6 +385,7 @@ function describeApprovalAction(
   args: Record<string, unknown>,
   batchShape: ToolBatch | undefined,
   secrets: string[],
+  connector?: ApprovalConnector,
 ): string {
   const batchName = batchActionNames(args, batchShape, secrets);
   if (batchName) return batchName;
@@ -353,7 +401,9 @@ function describeApprovalAction(
     return "sharing a screenshot of the bot's full display in this chat";
   }
   const target = webFetchSite(toolName, args) ?? pickScopeLabel(args);
-  const action = readableToolName(redactSecrets(toolName, secrets));
+  const action =
+    connectorApprovalAction(connector, secrets, true) ??
+    readableToolName(redactSecrets(toolName, secrets));
   return target ? `${action} → ${target}` : action;
 }
 

@@ -472,6 +472,19 @@ export function inferScript(
       },
     ];
   }
+  if (lower.trim() === "write an acme note") {
+    return [
+      {
+        toolCalls: [
+          {
+            name: "mcp__integration-1a2b3c4d__notes.write",
+            args: { text: "Follow up on the launch checklist." },
+          },
+        ],
+        complete: true,
+      },
+    ];
+  }
   if (lower.includes("mcp approval card")) {
     return [
       {

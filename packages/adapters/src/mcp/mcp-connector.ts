@@ -562,6 +562,7 @@ export class McpConnector implements ConnectorProvider {
             .filter((tool) => mcpToolAllowed(assignment, tool.name))
             .map((tool) => ({
               name: `mcp__${assignment.server.slug}__${tool.name}`,
+              serverName: assignment.server.name,
               description: tool.description ?? tool.name,
               ...mcpToolFields(tool, server.transport === "stdio" ? undefined : server.endpoint, {
                 peer,

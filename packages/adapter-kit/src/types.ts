@@ -363,6 +363,8 @@ export interface ConnectorTool {
   batch?: ToolBatch;
   /** What the person sees for a call, when the name the model uses would read badly. */
   label?: string;
+  /** The name its connector's owner gave it, for an approval card that would otherwise show the tool's slug. */
+  serverName?: string;
   /** In-process routing metadata. It is never exposed to the model. */
   route?: ConnectorRoute;
   /** The `ui://` resource an MCP server shows this tool's result with (MCP Apps). */

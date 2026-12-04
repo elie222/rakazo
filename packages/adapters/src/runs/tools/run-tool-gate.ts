@@ -708,7 +708,10 @@ export async function gateToolCall(
     reviewReason,
     summary: request.fleetSummary,
     batch: connectorTool?.batch,
-    // A standing rule from this card would allow attachments without changing screen permissions.
+    connector:
+      connectorTool?.serverName && connectorTool.route?.toolName
+        ? { name: connectorTool.serverName, tool: connectorTool.route.toolName }
+        : undefined,
     onceOnly: asksEveryTime || explicitApproval || attachesScreenshot,
     outgoingDraft: connectorTool?.outgoingDraft,
     allowOutgoingDraft:
@@ -954,7 +957,7 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
     title: `${displayName(bot.name, "Bot")} needs approval`,
     // Only the action, with no verb: the card's title can name a recipient or subject, and a call
     // can decline rather than allow, so both stay on the card.
-    body: approvalActionName(name, args, card.batch, ctx.secrets),
+    body: approvalActionName(name, args, card.batch, ctx.secrets, card.connector),
     botId: bot.id,
     threadId: thread.id,
   });

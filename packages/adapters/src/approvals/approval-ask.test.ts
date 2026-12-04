@@ -652,3 +652,71 @@ describe("approval card arguments", () => {
     );
   });
 });
+
+describe("connector approval titles", () => {
+  const model = "mcp__integration-1a2b3c4d__search_tickets";
+  const title = (
+    args: Record<string, unknown>,
+    connector?: { name: string; tool: string },
+    tool = model,
+  ) => {
+    const block = buildApprovalAskBlock("effect-1", tool, args, [], { connector });
+    if (block.kind !== "ask") throw new Error("expected ask block");
+    return block.text;
+  };
+
+  it("names the connector as its owner named it and the tool in words", () => {
+    expect(title({}, { name: "Acme", tool: "search_tickets" })).toBe("Allow Acme: search tickets?");
+    expect(title({}, { name: "Acme", tool: "searchTickets" })).toBe("Allow Acme: search tickets?");
+  });
+
+  it("keeps two tools apart when one carries the connector's slug as a prefix", () => {
+    expect(title({}, { name: "Acme", tool: "delete" })).toBe("Allow Acme: delete?");
+    expect(title({}, { name: "Acme", tool: "acme_delete" })).toBe("Allow Acme: acme delete?");
+  });
+
+  it("takes the tool from the connector, not from where the model's name splits", () => {
+    expect(title({}, { name: "Foo Bar", tool: "search" }, "mcp__foo__bar__search")).toBe(
+      "Allow Foo Bar: search?",
+    );
+  });
+
+  it("keeps the target an argument names after the action", () => {
+    expect(title({ to: "Sam" }, { name: "Acme", tool: "send_note" })).toBe(
+      "Allow Acme: send note → Sam?",
+    );
+  });
+
+  it("keeps the old title when the connector has no name or the tool no words", () => {
+    expect(title({})).toBe("Allow Integration 1a2b3c4d search tickets?");
+    expect(title({}, { name: " ", tool: "search_tickets" })).toBe(title({}));
+    expect(title({}, { name: "Acme", tool: "_" })).toBe(title({}));
+  });
+
+  it("escapes the connector's name for the card and redacts a secret in it", () => {
+    expect(title({}, { name: "Acme_*Desk*", tool: "search" })).toBe(
+      "Allow Acme\\_\\*Desk\\*: search?",
+    );
+    const block = buildApprovalAskBlock("effect-1", "mcp__s__search", {}, ["hunter2"], {
+      connector: { name: "Acme hunter2", tool: "search" },
+    });
+    expect(JSON.stringify(block)).not.toContain("hunter2");
+  });
+
+  it("gives the approval alert the same connector and action, unescaped", () => {
+    expect(
+      approvalActionName(model, {}, undefined, [], { name: "Acme_Desk", tool: "search_tickets" }),
+    ).toBe("Acme_Desk: search tickets");
+  });
+
+  it("redacts a secret in the tool's name before putting it in words", () => {
+    for (const tool of ["send_TopSecret_note", "sendTopSecretNote"]) {
+      const connector = { name: "Acme", tool };
+      const block = buildApprovalAskBlock("effect-1", model, {}, ["TopSecret"], { connector });
+      const alert = approvalActionName(model, {}, undefined, ["TopSecret"], connector);
+      expect(alert).toBe("Acme: send [redacted] note");
+      expect(JSON.stringify(block).toLowerCase()).not.toMatch(/top ?secret/);
+      expect(JSON.stringify(block)).toContain("redacted");
+    }
+  });
+});
