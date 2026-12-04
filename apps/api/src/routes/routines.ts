@@ -414,23 +414,21 @@ export function routinesRoutes(ctx: RouterContext) {
         }
         const nextRunAt = !active
           ? null
-          : watch
+          : watch || keepsUnreadableWatch
             ? // Turning a watch on, or changing it, checks right away; otherwise keep its rhythm.
               !existing.active || watchChanged || resumes
               ? firstWatchCheck()
               : existing.nextRunAt
-            : keepsUnreadableWatch
-              ? existing.nextRunAt
-              : crons.length === 0
-                ? null
-                : isOneShotRoutineCrons(crons)
-                  ? (armedOneShotAt ?? existing.nextRunAt)
-                  : (recalculatedNextRunAt ?? existing.nextRunAt);
+            : crons.length === 0
+              ? null
+              : isOneShotRoutineCrons(crons)
+                ? (armedOneShotAt ?? existing.nextRunAt)
+                : (recalculatedNextRunAt ?? existing.nextRunAt);
         const endError = routineEndError(
           {
             endsAt,
             crons,
-            watch,
+            watch: keepsUnreadableWatch ? existing.watch : watch,
             nextRunAt,
             events: hasRoutineEvents({
               webhookEnabled,

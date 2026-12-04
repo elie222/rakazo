@@ -476,6 +476,19 @@ describe("routines.update", () => {
       webhook: { contains: ["deploy"] },
     });
 
+    // Turned back on after the watch tick paused it, it checks again so the tick can report it.
+    const resumed = fixture(false, false, { ...broken, active: false, nextRunAt: null });
+    expect((await resumed.call({ runAt: undefined })).status).toBe(200);
+    expect(resumed.update.mock.calls[0]![0].data.nextRunAt).toBeInstanceOf(Date);
+
+    const ending = fixture(false, false, {
+      ...broken,
+      webhookEnabled: false,
+      eventFilters: {},
+      endsAt: new Date(Date.now() + 86_400_000),
+    });
+    expect((await ending.call({ ...edit, name: "Renamed" })).status).toBe(200);
+
     const scheduled = fixture(false, false, broken);
     expect((await scheduled.call({ ...edit, crons: ["0 9 * * *"] })).status).toBe(400);
     expect(scheduled.update).not.toHaveBeenCalled();
