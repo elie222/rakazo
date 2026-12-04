@@ -159,6 +159,74 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     expect(await finds(alice, "bobsecret")).toBe(false);
   });
 
+  it("switches only while the bot has no run going in its own chats", async () => {
+    const group = await system.chatGroup.create({ data: { spaceId, userId: alice, name: "Team" } });
+    const groupThread = await system.thread.create({
+      data: { spaceId, userId: alice, groupId: group.id },
+    });
+    const groupTask = await system.task.create({
+      data: {
+        spaceId,
+        userId: alice,
+        botId,
+        threadId: groupThread.id,
+        prompt: "group",
+        status: "running",
+      },
+    });
+    await system.run.create({
+      data: {
+        spaceId,
+        userId: alice,
+        botId,
+        threadId: groupThread.id,
+        taskId: groupTask.id,
+        status: "running",
+        trigger: "chat",
+      },
+    });
+    const task = await system.task.create({
+      data: {
+        spaceId,
+        userId: bob,
+        botId,
+        threadId: sharedThreadId,
+        prompt: "busy",
+        status: "running",
+      },
+    });
+    const run = await system.run.create({
+      data: {
+        spaceId,
+        userId: bob,
+        botId,
+        threadId: sharedThreadId,
+        taskId: task.id,
+        status: "running",
+        trigger: "chat",
+      },
+    });
+    try {
+      await expect(setMode(alice, "private")).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(await chatOf(bob)).toBe(sharedThreadId);
+      await system.run.update({ where: { id: run.id }, data: { status: "completed" } });
+      await setMode(alice, "private");
+      const bobChat = (await chatOf(bob))!;
+      expect(bobChat).not.toBe(sharedThreadId);
+      // A run in another member's private chat counts too, though the switcher cannot see it.
+      await system.run.update({
+        where: { id: run.id },
+        data: { threadId: bobChat, status: "running" },
+      });
+      await expect(setMode(alice, "shared")).rejects.toMatchObject({ code: "CONFLICT" });
+      await system.run.update({ where: { id: run.id }, data: { status: "completed" } });
+    } finally {
+      await setMode(alice, "shared");
+      await system.chatGroup.deleteMany({ where: { id: group.id } });
+      await system.task.deleteMany({ where: { id: task.id } });
+    }
+  });
+
   it("lets a member edit their own private memory but not the bot's", async () => {
     await setMode(alice, "private");
     const botDoc = await system.memoryDocument.create({
@@ -198,6 +266,8 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     });
     expect(landed.threadId).toBe(await chatOf(alice));
     expect(await finds(bob, "webhookcargo")).toBe(false);
+    // The delivered turn's run finishes before the bot switches back.
+    await system.run.updateMany({ where: { botId }, data: { status: "completed" } });
     await setMode(alice, "shared");
   });
 

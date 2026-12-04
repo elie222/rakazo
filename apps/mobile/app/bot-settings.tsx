@@ -611,13 +611,7 @@ function BotSettings() {
             </SettingsGroup>
             {/* Only someone who can switch it sees a shared bot's choice; a private bot always says so. */}
             {bot?.canChangeConversationMode || conversationMode.value === "private" ? (
-              <SettingsGroup
-                footer={
-                  conversationMode.value === "private"
-                    ? t`Each member gets a private chat and private memory. The bot's shared computer is off in private chats.`
-                    : undefined
-                }
-              >
+              <SettingsGroup>
                 <MenuPicker
                   choices={[
                     { key: "shared", label: t`Shared` },
@@ -627,8 +621,24 @@ function BotSettings() {
                   disabled={!bot?.canChangeConversationMode || saving.pending}
                   onChange={(mode) => {
                     if (!botId || (mode !== "shared" && mode !== "private")) return;
-                    setError(null);
-                    conversationMode.set(mode);
+                    if (mode === conversationMode.value) return;
+                    // A switch changes where every member's next message goes, so it is confirmed.
+                    Alert.alert(
+                      mode === "private" ? t`Make chats private?` : t`Make chats shared?`,
+                      mode === "private"
+                        ? t`Each member gets their own chat and memory with this bot. Its computer is off in private chats.`
+                        : t`Everyone in this Space will share one chat with this bot. Private chats stay private.`,
+                      [
+                        { text: t`Cancel`, style: "cancel" },
+                        {
+                          text: mode === "private" ? t`Make private` : t`Make shared`,
+                          onPress: () => {
+                            setError(null);
+                            conversationMode.set(mode);
+                          },
+                        },
+                      ],
+                    );
                   }}
                   value={conversationMode.value}
                 />

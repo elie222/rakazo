@@ -10,6 +10,8 @@ import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import { Button, OptionSelect, SectionHeading, Switch, Textarea, Toggle } from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
+import { useState } from "react";
+import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { ChatModelPicker } from "../chat/chat-model-picker";
 
 export function ComputerModePicker({
@@ -193,6 +195,8 @@ export function ConversationModeRow({
   onModeChange: (mode: ConversationMode) => void;
 }) {
   const { t } = useLingui();
+  // A switch changes where every member's next message goes, so it is confirmed once here.
+  const [confirming, setConfirming] = useState<ConversationMode | null>(null);
   return (
     <div className="py-2">
       <label
@@ -205,20 +209,31 @@ export function ConversationModeRow({
           className="w-fit max-w-2/3"
           value={mode}
           disabled={disabled}
-          onValueChange={onModeChange}
+          onValueChange={(next) => {
+            if (next !== mode) setConfirming(next);
+          }}
           options={[
             { value: "shared", label: t`Shared` },
             { value: "private", label: t`Private per member` },
           ]}
         />
       </label>
-      {mode === "private" ? (
-        <p className="text-body-sm text-muted-foreground">
-          <Trans>
-            Each member gets a private chat and private memory. The bot's shared computer is off in
-            private chats.
-          </Trans>
-        </p>
+      {confirming ? (
+        <ConfirmDialog
+          variant="default"
+          onCancel={() => setConfirming(null)}
+          title={confirming === "private" ? t`Make chats private?` : t`Make chats shared?`}
+          description={
+            confirming === "private"
+              ? t`Each member gets their own chat and memory with this bot. Its computer is off in private chats.`
+              : t`Everyone in this Space will share one chat with this bot. Private chats stay private.`
+          }
+          confirmLabel={confirming === "private" ? t`Make private` : t`Make shared`}
+          onConfirm={() => {
+            setConfirming(null);
+            onModeChange(confirming);
+          }}
+        />
       ) : null}
     </div>
   );

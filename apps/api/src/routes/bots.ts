@@ -53,9 +53,9 @@ import {
 import { ClientError, displayName } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
+  assertCanChangeConversationMode,
   botModelCredentialAfter,
   botProfileLabelsChanged,
-  canManageBotConversationMode,
   commitBotUpdate,
   conversationModeOf,
   IsolationError,
@@ -438,14 +438,7 @@ export function botsRoutes(ctx: RouterContext) {
         const modeChange =
           input.conversationMode !== undefined &&
           input.conversationMode !== conversationModeOf(existing);
-        if (
-          modeChange &&
-          !(await canManageBotConversationMode(deps.prisma, context.actor, existing))
-        )
-          throw new ClientError(
-            "FORBIDDEN",
-            "Only this bot's creator or a Space owner can change who sees its chats.",
-          );
+        if (modeChange) await assertCanChangeConversationMode(deps.prisma, context.actor, existing);
         if (input.sectionId) {
           const section = await deps.prisma.botSection.findFirst({
             where: {

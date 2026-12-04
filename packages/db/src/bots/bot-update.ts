@@ -3,6 +3,7 @@ import { getLogger } from "@rakazo/logging";
 import type { Bot, Prisma, PrismaClient } from "../database/client.js";
 import { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS } from "../threads/events.js";
 import { writeBotInstructions } from "./bot-instructions.js";
+import { assertBotIdleForModeSwitch } from "./member-threads.js";
 
 type AppendEvent = typeof appendEventInTransaction;
 
@@ -84,6 +85,7 @@ export async function commitBotUpdate(
     }
     // Event appends also lock the thread; all writers take it before the bot row.
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${options.threadId} FOR UPDATE`;
+    if (data.conversationMode !== undefined) await assertBotIdleForModeSwitch(tx, options.botId);
     if (typeof instructions === "string" || options.instructionRestore) {
       await writeBotInstructions(tx, {
         botId: options.botId,

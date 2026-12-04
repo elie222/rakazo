@@ -1,4 +1,5 @@
 import type { Actor, ConversationMode } from "@rakazo/contracts";
+import { ACTIVE_RUN_STATUSES, ClientError } from "@rakazo/core";
 import { isOwnerRole } from "../billing/billing.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
@@ -153,6 +154,44 @@ export async function canManageBotConversationMode(
 ): Promise<boolean> {
   if (bot.userId === actor.userId) return true;
   return isSpaceOwner(prisma, actor);
+}
+
+/** Only the bot's creator or a Space owner switches who sees its chats. */
+export async function assertCanChangeConversationMode(
+  prisma: Pick<PrismaClient, "spaceMember">,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  bot: { userId: string },
+): Promise<void> {
+  if (!(await canManageBotConversationMode(prisma, actor, bot)))
+    throw new ClientError(
+      "FORBIDDEN",
+      "Only this bot's creator or a Space owner can change who sees its chats.",
+    );
+}
+
+/**
+ * Holds the bot row and refuses a switch while a run is going in one of its own chats: a run
+ * keeps the chat it started in, so its reply never lands where a member can no longer see it.
+ * Group chats stay as they are on a switch, so their runs do not count. Members' private chats
+ * are hidden from the actor by row security, so the query leaves group chats out rather than
+ * listing the private ones in.
+ */
+export async function assertBotIdleForModeSwitch(
+  tx: Prisma.TransactionClient,
+  botId: string,
+): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM bots WHERE id = ${botId} FOR UPDATE`;
+  const [active] = await tx.$queryRaw<Array<{ count: number }>>`
+    SELECT count(*)::int AS count FROM runs r
+    WHERE r."botId" = ${botId} AND r.status = ANY(${[...ACTIVE_RUN_STATUSES]})
+      AND NOT EXISTS (
+        SELECT 1 FROM threads t WHERE t.id = r."threadId" AND t."groupId" IS NOT NULL
+      )`;
+  if (active?.count)
+    throw new ClientError(
+      "CONFLICT",
+      "Wait for this bot to finish before changing who sees its chats.",
+    );
 }
 
 /** The Space's own role decides, as for removing members: an organization role does not. */
