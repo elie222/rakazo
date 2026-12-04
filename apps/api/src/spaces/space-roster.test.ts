@@ -43,13 +43,12 @@ function spaceWithPhotoAvatars(pausedAt: Date | null = null) {
     runs: [],
     computer: null,
   }));
-  const findMany = vi.fn(
-    async ({ where }: { where: { id?: string; conversationMode?: string } }) =>
-      bots.filter(
-        (bot) =>
-          (!where.id || bot.id === where.id) &&
-          (!where.conversationMode || bot.conversationMode === where.conversationMode),
-      ),
+  const findMany = vi.fn(async ({ where }: { where: { id?: string; conversationMode?: string } }) =>
+    bots.filter(
+      (bot) =>
+        (!where.id || bot.id === where.id) &&
+        (!where.conversationMode || bot.conversationMode === where.conversationMode),
+    ),
   );
   const deps = {
     env: {},
