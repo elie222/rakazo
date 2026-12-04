@@ -305,8 +305,7 @@ export const areas = [
         web: ["pages/shell/bots/create-bot-dialog.tsx"],
         mobile: ["new-bot"],
         exact: ["route:newBot", "route:templates"],
-        status: "partial",
-        gap: "Can start from an assistant’s supported backup, export or Markdown reply, or a Rakazo bot export. Choosing a folder directly remains.",
+        status: "done",
       },
       {
         id: "bot-profile",
@@ -595,7 +594,7 @@ export const areas = [
         mobileGap: "No import screen.",
         exact: ["route:agentImport"],
         status: "partial",
-        gap: "Imports supported assistant backups and exports, Rakazo bot exports and Markdown replies, including batches of bots. Choosing folders directly remains.",
+        gap: "Direct folder import is available on iOS and macOS. On other hosts, choose a backup, an export or a Markdown reply.",
       },
       {
         id: "oauth-returns",

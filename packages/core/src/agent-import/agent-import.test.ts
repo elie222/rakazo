@@ -17,6 +17,7 @@ import {
   hasAgentImportSecrets,
   importedInstructions,
   isAgentImportCandidate,
+  isAgentImportFolderEntry,
   mcpServerImportable,
   parseAgentImport,
   parseDotEnv,
@@ -296,6 +297,26 @@ describe("detection", () => {
     expect(isAgentImportCandidate("skills/a/b/SKILL.md")).toBe(true);
     expect(isAgentImportCandidate("sessions/today.md")).toBe(false);
     expect(isAgentImportCandidate("projects/readme.md")).toBe(false);
+  });
+
+  it("skips unrelated folder entries while retaining the paths a review needs", () => {
+    const relevant = [
+      "workspace-example",
+      "workspace-example/SOUL.md",
+      "memory",
+      "memory/2026-01-02.md",
+      "memories/MEMORY.md",
+      "cron",
+      "cron/jobs.json",
+      ".agents/skills/example/templates/letter.txt",
+    ];
+    const unrelated = [
+      "projects",
+      "workspace-example/downloads",
+      "sessions/today.md",
+      "cron/noise",
+    ];
+    expect([...relevant, ...unrelated].filter(isAgentImportFolderEntry)).toEqual(relevant);
   });
 });
 

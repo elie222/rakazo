@@ -97,6 +97,7 @@ fn chosen(i: ImportItem, flipped: string[]): bool = flipped.includes(i.id) ? not
 fn offItem(i: ImportItem, keyed: string[]): bool = i.off or (i.needs != "" and not keyed.includes(i.needs))
 fn ticked(i: ImportItem, flipped: string[], keyed: string[]): bool = not offItem(i, keyed) and chosen(i, flipped)
 fn tickedCount(s: ImportSection, flipped: string[], keyed: string[]): number = s.items.filter(i => ticked(i, flipped, keyed)).length
+fn noPaths(): string[] = []
 fn outcomeOf(outcomes: ImportOutcome[], id: string): ImportOutcome = match first(outcomes.filter(o => o.candidateId == id)) { case some(o) => o, case none => ImportOutcome(candidateId=id, id="", error="") }
 fn firstImported(bots: ImportBot[], outcomes: ImportOutcome[]): string = match first(bots.map(b => outcomeOf(outcomes, b.id).id).filter(id => id != "")) { case some(id) => id, case none => "" }
 
@@ -147,23 +148,30 @@ component AgentImport
   derive keyed = keysOf(review).filter(i => chosen(i, flipped)).map(i => i.provider)
   derive shownName = named ? name : review.name
   derive reading = pending(read)
+  derive canChooseFolder = page.canOpenFiles and (page.platform == "ios" or page.platform == "macos")
   action pick(id: string)
     origin = id
     reply = ""
     readError = ""
   action choose
     showPicker("agent-import-files")
+  action chooseFolder
+    showDirectoryPicker("agent-import-folder")
+  action folderPicked(folder: string)
+    if folder != "" and not reading
+      readError = ""
+      send read = readAgentImport(`${entry.id}`, spaceId, origin, noPaths(), noPaths(), "", folder)
   action filesPicked(files: Picked[])
     if files.length > 0 and not reading
       readError = ""
-      send read = readAgentImport(`${entry.id}`, spaceId, origin, files.map(f => f.path), files.map(f => f.name), "")
+      send read = readAgentImport(`${entry.id}`, spaceId, origin, files.map(f => f.path), files.map(f => f.name), "", "")
   action editReply(v: string)
     reply = v
     readError = ""
   action readReply
     if reply.trim() != "" and not reading
       readError = ""
-      send read = readAgentImport(`${entry.id}`, spaceId, origin, [""].filter(p => p != ""), [""].filter(p => p != ""), reply)
+      send read = readAgentImport(`${entry.id}`, spaceId, origin, noPaths(), noPaths(), reply, "")
   action afterRead
     if result.error != ""
       readError = result.error
@@ -300,9 +308,11 @@ component AgentImport
                 for o, i in origins key=o.id
                   NavRow(title=o.name, detail="", first=(i == 0), press=pick(o.id), testId=`agent-import-origin-${o.id}`)
           else if source.kind == "backup"
-            text `Choose a backup of your ${source.home} folder.` testId="agent-import-backup-hint"
-            row align-items="center" gap=12
-              SettingsButton(label="Choose backup", kind="primary", enabled=(not reading), press=choose, testId="agent-import-choose")
+            text (canChooseFolder ? `Choose your ${source.home} folder or a backup.` : `Choose a backup of your ${source.home} folder.`) testId="agent-import-backup-hint"
+            row align-items="center" gap=12 flex-wrap="wrap"
+              if canChooseFolder
+                SettingsButton(label="Choose folder", kind="primary", enabled=(not reading), press=chooseFolder, testId="agent-import-choose-folder")
+              SettingsButton(label="Choose backup", kind=(canChooseFolder ? "secondary" : "primary"), enabled=(not reading), press=choose, testId="agent-import-choose")
               if reading
                 progress aria-label="Loading…"
           else if source.kind == "export"
@@ -336,6 +346,7 @@ component AgentImport
             SettingsError(message=readError, testId="agent-import-error")
       input type="file" id="agent-import-files" multiple=(source.kind == "prompt" or source.kind == "export") display="none"
         change=filesPicked testId="agent-import-files"
+      input id="agent-import-folder" display="none" change=folderPicked
 
 component ImportBotList
   props
