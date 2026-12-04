@@ -20,3 +20,20 @@ and desktop, you can also switch between **Kanban** and **Table** views outside 
 Assign a task to a bot and it starts working on it. Bots can also create, update and comment on
 tasks themselves. Task work stays out of your chats, but a bot that needs you still posts a card in
 its chat.
+
+## Fields
+
+Select the fields icon in the board header to add, rename or delete fields. A field is text,
+number or date, and is optional or required. A text field can offer a list of choices, one per
+line, so people pick a value instead of typing it. Making a field required asks for a value to give
+the tasks that have none. Tasks show their field values in the task dialog, on cards and as
+table columns.
+
+## Swimlanes
+
+On the Kanban view, choose **Group by** and pick one or more fields to stack the board into lanes,
+one per combination of values, for example **Apollo / Acme**. Lanes follow the order of the fields
+you picked: choices keep their order, text sorts alphabetically, numbers by size and dates by day,
+and tasks without a value come last. Select a lane's name to collapse it. Dragging a card into a
+lane's column sets that status and the lane's field values. The choice lives in the address as
+`?lanes=`, so a link keeps it.
