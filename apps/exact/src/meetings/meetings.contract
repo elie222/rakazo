@@ -1,5 +1,6 @@
 use Page, Reply, Time from "../shapes.contract"
-use SettingsPage, SettingsSection, SettingsRow, SettingsButton, NamedSettingsButton, SettingsError, SwitchRow from "../ui/settings.contract"
+use NavRow, SettingsPage, SettingsSection, SettingsRow, SettingsButton, NamedSettingsButton, SettingsError, SwitchRow from "../ui/settings.contract"
+use CalendarAvailability from "./calendar.contract"
 use FormInput from "../models/connection.contract"
 
 shape MeetingRow
@@ -30,11 +31,15 @@ component MeetingsScreen
   props
     entry: Entry
     botId: string
+    space: string
     revision: number
+    calendarRevision: number
     time: Time
     back: action
     openTranscript: action
+    openCalendar: action
   resource list = botMeetings(botId) with revision as shape Meetings else empty()
+  resource calendar = calendarAvailability(botId, space) with calendarRevision as shape CalendarAvailability else empty()
   resource page = exactPage() as shape Page
   state url = ""
   state share = false
@@ -91,6 +96,9 @@ component MeetingsScreen
             text "Meeting joins are unavailable." color="muted-foreground"
           if joinError != "" and not pending(joined)
             SettingsError(message=joinError, testId="meeting-join-error")
+          if current(calendar) and calendar.available
+            SettingsSection(title="")
+              NavRow(title="Auto-join", detail="", first=true, press=openCalendar, testId="meeting-calendar")
           if list.meetings.length == 0
             text "No recent meetings" color="muted-foreground"
           else

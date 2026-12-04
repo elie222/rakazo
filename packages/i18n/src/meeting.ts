@@ -1,8 +1,10 @@
 import { i18n } from "@lingui/core";
 import type { MeetingPlatform, MeetingStatus } from "@rakazo/contracts";
+import type { MeetingCalendarAction } from "@rakazo/core";
 import { meetingPlatformNames } from "@rakazo/core";
 
-export { transcriptTime } from "@rakazo/core";
+export type { MeetingCalendarAction } from "@rakazo/core";
+export { meetingCalendarActions, transcriptTime } from "@rakazo/core";
 
 export function meetingPlatformLabel(platform: MeetingPlatform): string {
   return meetingPlatformNames[platform];
@@ -47,8 +49,6 @@ type CalendarEventState = {
   quotaReached?: boolean;
 };
 
-export type MeetingCalendarAction = "once" | "series" | "skip" | "removeSeries";
-
 export function meetingCalendarStatusLabel({
   selection,
   scheduled,
@@ -59,14 +59,6 @@ export function meetingCalendarStatusLabel({
   if (scheduled) return meetingStatusLabel("scheduled");
   if (quotaReached) return i18n._({ id: "Space limit reached", message: "Space limit reached" });
   return selection === "none" ? undefined : i18n._({ id: "Selected", message: "Selected" });
-}
-
-export function meetingCalendarActions(event: CalendarEventState): MeetingCalendarAction[] {
-  // Choosing the already selected scope is a no-op, including choosing this
-  // occurrence when the whole series is already selected.
-  if (event.selection === "series") return ["skip", "removeSeries"];
-  if (event.selection === "once") return event.recurring ? ["series", "skip"] : ["skip"];
-  return event.recurring ? ["once", "series"] : ["once"];
 }
 
 export function meetingCalendarSharingNotice(actions: readonly MeetingCalendarAction[]) {

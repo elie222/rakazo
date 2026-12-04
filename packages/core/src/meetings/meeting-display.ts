@@ -1,4 +1,4 @@
-import type { MeetingPlatform } from "@rakazo/contracts";
+import type { MeetingCalendarOccurrence, MeetingPlatform } from "@rakazo/contracts";
 
 export const meetingPlatformNames: Record<MeetingPlatform, string> = {
   zoom: "Zoom",
@@ -15,4 +15,14 @@ export function transcriptTime(offsetMs: number): string {
   return hours > 0
     ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}`
     : `${minutes}:${seconds}`;
+}
+
+export type MeetingCalendarAction = "once" | "series" | "skip" | "removeSeries";
+
+export function meetingCalendarActions(
+  event: Pick<MeetingCalendarOccurrence, "selection" | "recurring">,
+): MeetingCalendarAction[] {
+  if (event.selection === "series") return ["skip", "removeSeries"];
+  if (event.selection === "once") return event.recurring ? ["series", "skip"] : ["skip"];
+  return event.recurring ? ["once", "series"] : ["once"];
 }

@@ -27,6 +27,8 @@ const MeetingCalendarOccurrenceSchema = z.object({
   quotaReached: z.boolean().optional(),
 });
 
+export type MeetingCalendarOccurrence = z.infer<typeof MeetingCalendarOccurrenceSchema>;
+
 const MeetingCalendarUpcomingSchema = z.object({
   available: z.boolean(),
   connected: z.boolean(),
