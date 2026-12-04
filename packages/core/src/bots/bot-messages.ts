@@ -102,26 +102,17 @@ export function quietDelegatedReplyBlocks(
     .map((block) => (block.kind === "steps" ? { ...block, peerInline: true as const } : block));
 }
 
-/**
- * What a quiet teammate update keeps in its chat: the run's work, with the written reply folded
- * into it as the note of the last step, so it reads only when the user opens the run. A reply
- * without any work becomes one step of its own. Undefined when the reply holds anything else,
- * such as a file, an image or a card, which keeps the whole reply visible.
- */
+/** Keep the actual work of a quiet teammate update, with any reply as its last step's note. */
 export function foldedPeerUpdateBlocks(
   blocks: readonly MessageBlock[],
-  label: string,
 ): MessageBlock[] | undefined {
   const kept = quietDelegatedReplyBlocks(blocks);
-  if (!kept) return undefined;
+  if (!kept?.some((block) => block.kind === "steps")) return kept;
   const text = blocks
     .flatMap((block) => (block.kind === "text" ? [block.text.trim()] : []))
     .filter(Boolean)
     .join("\n\n");
-  if (!text) return kept;
-  return kept.some((block) => block.kind === "steps")
-    ? noteLastToolStep(kept, text)
-    : [...kept, { kind: "steps", peerInline: true, steps: [{ label, count: 1, note: text }] }];
+  return text ? noteLastToolStep(kept, text) : kept;
 }
 
 /** Resolve by id first, then an unambiguous exact name, then case-insensitively. */

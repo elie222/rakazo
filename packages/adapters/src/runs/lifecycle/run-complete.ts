@@ -270,7 +270,7 @@ async function quietPeerUpdateBlocks(
     blocks.length === 0
   )
     return blocks;
-  const folded = foldedPeerUpdateBlocks(blocks, `Reply to ${displayName(peer.fromBotName, "bot")}`);
+  const folded = foldedPeerUpdateBlocks(blocks);
   if (!folded) return blocks;
   const quiet = await peerUpdateEndsQuietly(deps.prisma, run).catch((error) => {
     getLogger().error("quiet bot message update", error);
@@ -374,7 +374,6 @@ async function finalReply(ctx: RunContext) {
     !reply.publishedTerminalSubagent &&
     reply.messageSegments.every((block) => block.kind === "text") &&
     (await groupSilenceStillAllowed(ctx));
-  const choseNoResponse = isNoResponseReply(reply.assembled, reply.messageSegments);
   const silentReply = groupSilentEnd
     ? { assembled: "", blocks: [] }
     : ctx.allowSilentEmptyRun || ctx.groupReplyOptional
@@ -385,23 +384,12 @@ async function finalReply(ctx: RunContext) {
         ? peerReplyWithoutSentinel(reply.assembled, reply.messageSegments)
         : stripStrayNoResponse(reply.assembled, reply.messageSegments);
   let completionBlocks = silentReply.blocks;
-  // A teammate's unasked status or result may end quiet, but only by choice: a reply that is
-  // empty without NO_RESPONSE keeps the update itself, folded under the run like any reply.
-  const peer = ctx.source.peerMessage;
-  const keepsPeerUpdate =
-    run.trigger === "bot_message" &&
-    (peer?.intent === "status" || peer?.intent === "result") &&
-    peer.repliesToRequest !== true &&
-    !reply.explicitNoResponse &&
-    !choseNoResponse;
   if (!silentReply.assembled || isBackgroundRunTrigger(run.trigger)) {
     // Mid-turn progress already posted durable chat messages; skip the empty
     // "…" fallback so we do not add a junk final bubble.
     completionBlocks = completionMessageSegments(completionBlocks, {
       allowSilentEmpty:
-        (ctx.allowSilentEmptyRun && !keepsPeerUpdate) ||
-        reply.publishedMidTurnUserMessage ||
-        groupSilentEnd,
+        ctx.allowSilentEmptyRun || reply.publishedMidTurnUserMessage || groupSilentEnd,
       emptyResponseText: ctx.emptyResponseText,
       suppressOutput: ctx.state.handedOff || isBackgroundRunTrigger(run.trigger),
       skipEmptyFallback: reply.publishedTerminalSubagent || reply.publishedMidTurnUserMessage,

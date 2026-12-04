@@ -639,21 +639,17 @@ describe("quiet teammate updates", () => {
     },
   );
 
-  it.each(["status", "result"] as const)(
-    "keeps an unasked %s itself, folded, when the reply is empty without NO_RESPONSE",
-    async (intent) => {
-      vi.mocked(peerUpdateEndsQuietly).mockResolvedValueOnce(true);
-      const { finalizeRun } = await runTurn("", true, [], [], intent, {
-        trigger: "bot_message",
-        ownThread: true,
-      });
-      const blocks = savedBlocks(finalizeRun);
-      expect(blocks.map((block) => block.kind)).toEqual(["steps"]);
-      const steps = blocks[0]!.kind === "steps" ? blocks[0]!.steps : [];
-      expect(steps.at(-1)?.note).toBe("Update from Caller: Look again");
-      expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
-    },
-  );
+  it("drops an acknowledgment without adding a tool row or a notification", async () => {
+    vi.mocked(notifyRun).mockClear();
+    vi.mocked(peerUpdateEndsQuietly).mockResolvedValueOnce(true);
+    const { finalizeRun } = await runTurn("Noted.", true, [], [], "status", {
+      trigger: "bot_message",
+      ownThread: true,
+    });
+    expect(savedBlocks(finalizeRun)).toEqual([]);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
+    expect(notifyRun).not.toHaveBeenCalled();
+  });
 
   it("ends an unasked status silently on NO_RESPONSE", async () => {
     vi.mocked(notifyRun).mockClear();

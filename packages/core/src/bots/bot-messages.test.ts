@@ -100,10 +100,7 @@ describe("folded peer update", () => {
 
   it("folds the written reply into the last step of the run's work", () => {
     expect(
-      foldedPeerUpdateBlocks(
-        [steps, { kind: "text", text: "Noted, nothing to do." }],
-        "Reply to Lumi",
-      ),
+      foldedPeerUpdateBlocks([steps, { kind: "text", text: "Noted, nothing to do." }]),
     ).toEqual([
       {
         kind: "steps",
@@ -113,17 +110,8 @@ describe("folded peer update", () => {
     ]);
   });
 
-  it("folds a reply without work into a step of its own", () => {
-    expect(foldedPeerUpdateBlocks([{ kind: "text", text: "Noted." }], "Reply to Lumi")).toEqual([
-      {
-        kind: "steps",
-        peerInline: true,
-        steps: [{ label: "Reply to Lumi", count: 1, note: "Noted." }],
-      },
-    ]);
-    expect(foldedPeerUpdateBlocks([steps], "Reply to Lumi")).toEqual([
-      { ...steps, peerInline: true },
-    ]);
+  it("does not add fake tool activity for an acknowledgment", () => {
+    expect(foldedPeerUpdateBlocks([{ kind: "text", text: "Noted." }])).toEqual([]);
   });
 
   it("keeps a reply with a file, image or card whole", () => {
@@ -132,9 +120,7 @@ describe("folded peer update", () => {
       artifactId: "artifact-1",
       mimeType: "image/png",
     } as MessageBlock;
-    expect(
-      foldedPeerUpdateBlocks([{ kind: "text", text: "See." }, image], "Reply"),
-    ).toBeUndefined();
+    expect(foldedPeerUpdateBlocks([{ kind: "text", text: "See." }, image])).toBeUndefined();
   });
 });
 
