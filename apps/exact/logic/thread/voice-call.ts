@@ -7,42 +7,13 @@ import {
 } from "@rakazo/core/call-client";
 import { speechFromBlocks } from "@rakazo/core/speech-text";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import * as z from "zod";
 import type { Sources, Storage, Store } from "../../app.contract.d.ts";
-import { ApiError, KEPT, Refusal, reply, rethrowBake, rpc, serverBase } from "../api/client.ts";
+import { ApiError, KEPT, Refusal, reply, rpc, serverBase } from "../api/client.ts";
+import type { CallRecord } from "./call-records.ts";
+import { clearKeptCall, keepCall, keptCall, keptCalls } from "./call-records.ts";
 import { openThread } from "./thread-store.ts";
 
-const CALL_FILE = "app:/data/voice-call.json";
-
-const callRecordSchema = z.object({
-  id: z.string(),
-  botId: z.string(),
-  userId: z.string(),
-  base: z.string(),
-  space: z.string(),
-  startedAt: z.number(),
-});
-
-type CallRecord = z.infer<typeof callRecordSchema>;
 type Call = CallRecord & { token: string; closing?: Promise<void> };
-
-async function keptCall(storage: Storage): Promise<CallRecord | undefined> {
-  try {
-    const record = JSON.parse(new TextDecoder().decode(await storage.fs.readFile(CALL_FILE)));
-    return callRecordSchema.safeParse(record).data;
-  } catch (error) {
-    rethrowBake(error);
-    if ((error as { code?: string } | null)?.code !== "ENOENT") {
-      console.warn("Could not read the current voice call.");
-    }
-    return undefined;
-  }
-}
-
-async function clearKeptCall(storage: Storage, id: string): Promise<void> {
-  if ((await keptCall(storage))?.id === id)
-    await bestEffort("clear Exact voice call", storage.fs.rm(CALL_FILE));
-}
 
 const sends = createCallSendTracker();
 let active: Call | undefined;
@@ -51,10 +22,18 @@ function belongsTo(call: Call, store: Store): boolean {
   return serverBase(store) === call.base && store.get(KEPT.token) === call.token;
 }
 
-export function callRecordingContext(callId: string, store: Store) {
+async function checkedCall(callId: string, store: Store, storage: Storage): Promise<Call> {
   const call = active;
-  if (call?.id !== callId || call.closing || !belongsTo(call, store))
+  if (call?.id !== callId || call.closing || !(await keptCall(storage, callId)))
     throw new Refusal("The call has ended.");
+  await tokenForCall(call, store);
+  if (active !== call || call.closing || !belongsTo(call, store))
+    throw new Refusal("The call has ended.");
+  return call;
+}
+
+export async function callRecordingContext(callId: string, store: Store, storage: Storage) {
+  const call = await checkedCall(callId, store, storage);
   const thread = openThread("bot", call.botId);
   if (!thread.snapshot || thread.stale)
     throw new Refusal("Wait for the conversation to reconnect.");
@@ -69,7 +48,7 @@ function callPromptRefusal(kind: ReturnType<typeof callTurn>["kind"]): string {
   return "";
 }
 
-async function callClosingToken(call: Call, store: Store): Promise<string> {
+async function tokenForCall(call: Call, store: Store): Promise<string> {
   const base = serverBase(store);
   const token = store.get(KEPT.token);
   if (!token || base !== call.base) throw new Refusal("Sign in again to end the call.");
@@ -88,7 +67,7 @@ function finishCall(call: Call, store: Store, storage: Storage): Promise<void> {
   call.closing = sends
     .closeAfterSends(call.id, async () => {
       try {
-        const token = await callClosingToken(call, store);
+        const token = await tokenForCall(call, store);
         await rpc(
           store,
           "threads/endCall",
@@ -105,10 +84,10 @@ function finishCall(call: Call, store: Store, storage: Storage): Promise<void> {
         failure = error;
       }
     })
-    .then(() => {
+    .then(async () => {
       if (failure) throw failure;
+      await clearKeptCall(storage, call.id);
       if (active === call) active = undefined;
-      return clearKeptCall(storage, call.id);
     })
     .finally(() => {
       call.closing = undefined;
@@ -117,15 +96,20 @@ function finishCall(call: Call, store: Store, storage: Storage): Promise<void> {
 }
 
 export async function forgetVoiceCall(store: Store, storage: Storage): Promise<void> {
-  const saved = await keptCall(storage);
-  const call = saved ? (active?.id === saved.id ? active : { ...saved, token: "" }) : active;
-  if (!call) return;
-  await bestEffort(
-    "close Exact voice call before clearing session",
-    finishCall(call, store, storage),
+  const current = active;
+  active = undefined;
+  const pending = (await bestEffort("read pending Exact voice calls", keptCalls(storage))) ?? [];
+  const calls = new Map<string, Call>(pending.map((saved) => [saved.id, { ...saved, token: "" }]));
+  if (current) calls.set(current.id, current);
+  await Promise.all(
+    [...calls.values()].map(async (call) => {
+      await bestEffort(
+        "close Exact voice call before clearing session",
+        finishCall(call, store, storage),
+      );
+      await clearKeptCall(storage, call.id);
+    }),
   );
-  if (active === call) active = undefined;
-  await clearKeptCall(storage, call.id);
 }
 
 export const voiceCallSources: Pick<
@@ -139,7 +123,7 @@ export const voiceCallSources: Pick<
       const token = store.get(KEPT.token);
       if (!token || !space || !botId) return;
       const base = serverBase(store);
-      await forgetVoiceCall(store, storage);
+      if (active) await finishCall(active, store, storage);
       if (store.get(KEPT.token) !== token || serverBase(store) !== base) return;
       const options = { base, token, space };
       const [voice, consent, profile] = await Promise.all([
@@ -165,7 +149,7 @@ export const voiceCallSources: Pick<
       };
       const call = { ...record, token };
       if (!belongsTo(call, store)) return;
-      await storage.fs.atomicWriteFile(CALL_FILE, new TextEncoder().encode(JSON.stringify(record)));
+      await keepCall(storage, record);
       if (!belongsTo(call, store)) {
         await clearKeptCall(storage, call.id);
         return;
@@ -176,12 +160,21 @@ export const voiceCallSources: Pick<
     return { id, settings, error };
   },
 
-  readVoiceCall: ([callId], store) => {
+  readVoiceCall: async ([callId], store, storage) => {
+    const empty = { canSpeak: false, replyId: "", speech: "", ended: false };
     const call = active;
-    const thread =
-      call?.id === callId && belongsTo(call, store) ? openThread("bot", call.botId) : undefined;
-    const snapshot = thread?.snapshot;
-    if (!snapshot) return { canSpeak: false, replyId: "", speech: "", ended: false };
+    if (!call || call.id !== callId || call.closing) return empty;
+    if (!(await keptCall(storage, callId))) return { ...empty, ended: true };
+    try {
+      await tokenForCall(call, store);
+    } catch (error) {
+      if (error instanceof ApiError || error instanceof Refusal) return empty;
+      throw error;
+    }
+    if (active !== call || call.closing || !belongsTo(call, store)) return empty;
+    const thread = openThread("bot", call.botId);
+    const snapshot = thread.snapshot;
+    if (!snapshot) return empty;
     const lastReply = latestSpokenCallReply(
       snapshot.messages.filter((message) => !message.id.startsWith("progress:")),
       callId,
@@ -197,13 +190,13 @@ export const voiceCallSources: Pick<
     };
   },
 
-  sendVoiceTurn: ([callId, speech], store) =>
+  sendVoiceTurn: ([callId, speech], store, storage) =>
     reply(async () => {
-      const call = active;
-      if (call?.id !== callId || call.closing || !belongsTo(call, store) || !speech.trim()) return;
-      const { botId } = call;
+      if (!speech.trim()) return;
+      const { botId, ...call } = await checkedCall(callId, store, storage);
       const thread = openThread("bot", botId);
-      if (!thread.snapshot) throw new Refusal("Wait for the conversation to load.");
+      if (!thread.snapshot || thread.stale)
+        throw new Refusal("Wait for the conversation to reconnect.");
       const turn = callTurn(thread.snapshot, speech.trim());
       const refusal = callPromptRefusal(turn.kind);
       if (refusal) throw new Refusal(refusal);
@@ -231,6 +224,8 @@ export const voiceCallSources: Pick<
   hangUpVoiceCall: ([callId], store, storage) =>
     reply(async () => {
       const call = active;
-      if (call?.id === callId) await finishCall(call, store, storage);
+      if (call?.id !== callId) return;
+      if (await keptCall(storage, call.id)) await finishCall(call, store, storage);
+      else if (active === call) active = undefined;
     }),
 };
