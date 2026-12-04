@@ -305,8 +305,7 @@ export const areas = [
         web: ["pages/shell/bots/create-bot-dialog.tsx"],
         mobile: ["new-bot"],
         exact: ["route:newBot", "route:templates"],
-        status: "partial",
-        gap: "Can start from an assistant’s supported folder, backup, export or Markdown reply, or a Rakazo bot export. Creating several bots at once remains.",
+        status: "done",
       },
       {
         id: "bot-profile",
@@ -595,7 +594,7 @@ export const areas = [
         mobileGap: "No import screen.",
         exact: ["route:agentImport"],
         status: "partial",
-        gap: "Imports supported assistant folders, backups and exports, Rakazo bot exports and Markdown replies. Folder selection needs a supported picker. Creating several bots at once remains.",
+        gap: "Folder import is available on hosts with a supported picker. Backups, exports (including batches of bots) and Markdown replies work across hosts.",
       },
       {
         id: "oauth-returns",

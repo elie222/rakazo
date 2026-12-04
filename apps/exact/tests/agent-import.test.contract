@@ -183,6 +183,68 @@ test "A Rakazo bot export reviews the paused routine and the content it leaves b
   clock settle
   expect tree missing "agent-import"
 
+test "a batch import keeps the created bot and retries the failed one" on web, macos
+  answer fetch "https://rakazo.test/rpc/bots/importMany" with 200 {"json":[{"bot":{"id":"b2"}},{"error":"This bot has no name.","data":{"reason":"name_required"}}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/import"
+  clock data
+  clock settle
+  tap "agent-import-origin-grok_bot"
+  clock settle
+  tap "agent-import-choose"
+  pick "agent-import-files" "../fixtures/assistant-bots.json"
+  clock data
+  clock settle
+  expect text "agent-import-batch" == "Import 2 bots"
+  tap "agent-import-batch"
+  clock data
+  clock settle
+  expect tree has "agent-import-batch-created-0"
+  expect tree missing "agent-import-batch-pick-0"
+  expect text "agent-import-batch" == "Import 1 bot"
+  tap "agent-import-back"
+  tap "agent-import-choose"
+  pick "agent-import-files" "../fixtures/assistant-bots.json"
+  clock data
+  clock settle
+  expect tree has "agent-import-batch-created-0"
+  expect text "agent-import-batch" == "Import 1 bot"
+  answer fetch "https://rakazo.test/rpc/bots/importMany" with 200 {"json":[{"error":"This import was already used.","data":{"reason":"import_reused","botId":"b3"}}]}
+  tap "agent-import-batch"
+  clock data
+  clock settle
+  expect tree missing "agent-import"
+  expect text "thread-title" == "Standup"
+
+test "importing some assistant bots leaves the rest ready to select" on web, macos
+  answer fetch "https://rakazo.test/rpc/bots/importMany" with 200 {"json":[{"bot":{"id":"b2"}}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/import"
+  clock data
+  clock settle
+  tap "agent-import-origin-grok_bot"
+  clock settle
+  tap "agent-import-choose"
+  pick "agent-import-files" "../fixtures/assistant-bots.json"
+  clock data
+  clock settle
+  tap "agent-import-batch-pick-1"
+  tap "agent-import-batch"
+  clock data
+  clock settle
+  expect tree has "agent-import-batch-created-0"
+  expect tree has "agent-import-batch-done"
+  tap "agent-import-batch-pick-1"
+  expect text "agent-import-batch" == "Import 1 bot"
+
 test "an assistant folder opens the review without making a backup" on web, macos, ios
   answer fetch "https://rakazo.test/rpc/bots/importPreview" with 200 {"json":{"source":"openclaw","suggestedName":"Sample workspace","instructions":[{"id":"i1","title":"SOUL.md","content":"Use short notes for this sample workspace.","role":"persona","stock":false}],"memory":[],"skills":[],"model":null,"mcpServers":[],"routines":[],"apiKeys":[],"skipped":[]}}
   type "server" "rakazo.test"
