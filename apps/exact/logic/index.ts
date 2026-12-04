@@ -48,6 +48,7 @@ import { voiceSources } from "./settings/voice.ts";
 import { spaceSources } from "./spaces/spaces.ts";
 import { templateSources } from "./templates/templates.ts";
 import { attachmentSources } from "./thread/attachments.ts";
+import { deviceDictationSources } from "./thread/device-dictation.ts";
 import { dictationSources } from "./thread/dictation.ts";
 import { draftSources } from "./thread/drafts.ts";
 import { mentionSources } from "./thread/mentions.ts";
@@ -65,12 +66,15 @@ import { vaultImportSources } from "./vault/vault-import.ts";
 export const grants = [
   "device.notifications purpose.notifications",
   "device.microphone purpose.dictation",
+  "device.speech-recognition purpose.deviceRecognition",
   "fs.read app:/cache/artifacts",
   "fs.write app:/cache/artifacts",
   "fs.read app:/cache/files",
   "fs.write app:/cache/files",
   "fs.read app:/cache/dictation",
   "fs.write app:/cache/dictation",
+  "fs.read app:/cache/device-dictation",
+  "fs.write app:/cache/device-dictation",
   "fs.read app:/tmp/picked",
   "fs.read doc:/",
   "fs.read app:/data/composer-drafts.json",
@@ -108,6 +112,7 @@ const sources: Sources = {
   ...draftSources,
   ...attachmentSources,
   ...dictationSources,
+  ...deviceDictationSources,
   ...panelSources,
   ...computersSources,
   ...routineSources,

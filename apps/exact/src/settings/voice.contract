@@ -1,6 +1,6 @@
-use Reply, LabeledChoice from "../shapes.contract"
+use Reply, LabeledChoice, Page from "../shapes.contract"
 use FormInput from "../models/connection.contract"
-use SettingsPage, SettingsSection, SettingsRow, SettingsButton, SettingsError from "../ui/settings.contract"
+use SettingsPage, SettingsSection, SettingsRow, SettingsButton, SettingsError, SwitchRow from "../ui/settings.contract"
 
 shape VoiceProvider
   id: string
@@ -31,10 +31,15 @@ shape VoiceChoices
 fn noProvider(): VoiceProvider = VoiceProvider(id="", name="", available=false, connected=false, hasKey=false, keyless=false, minKeyLength=0, freeformVoice=false, serverEndpoint=false, baseUrl="", ttsModel="", sttModel="", voiceId="", modelSignIn="", modelSignInKey="", connections=[])
 
 component VoicePane
+  inject
+    deviceDictationEnabled: bool
+    deviceDictationAvailable: bool
+    setDeviceDictation: action
   props
     inset: number
     revision: number
     go: action
+  resource page = exactPage() as shape Page
   resource settings = voiceSettings() with revision as shape VoiceSettings else empty()
   state selected = ""
   state editing = false
@@ -210,6 +215,10 @@ component VoicePane
                 SettingsButton(label="Cancel", kind="secondary", enabled=(not busy), press=cancelConnection, testId="voice-cancel")
                 SettingsButton(label=(provider.connected ? "Save" : "Connect"), kind="primary", enabled=(not busy and canConnect),
                   press=connect, testId="voice-connect")
+      if deviceDictationEnabled or deviceDictationAvailable
+        SettingsSection(title="")
+          SwitchRow(label="On-device dictation", first=true, checked=deviceDictationEnabled, enabled=true,
+            native=(page.platform == "ios"), toggle=setDeviceDictation, testId="device-dictation")
     dialog id="voice-disconnect-dialog" aria-label="Disconnect voice provider" padding=0 border="1px solid border"
       border-radius="radius.sheet" background-color="popover" color="popover-foreground" width="min(360px, 90vw)" testId="voice-disconnect-dialog"
       column gap=16 padding=16

@@ -114,12 +114,16 @@ component App
   members "./src/routines/routine.contract"
   members "./src/board/board.contract"
   members "./src/thread/dictation.contract"
+  members "./src/thread/device-dictation.contract"
   members "./src/bots/bot-creation.contract"
   provide
     openGroupMember
     dictation
     dictate
     consumeDictation
+    deviceDictationEnabled
+    deviceDictationAvailable
+    setDeviceDictation
   state server = ""
   state name = ""
   state email = ""
