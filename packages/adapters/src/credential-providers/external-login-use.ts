@@ -138,6 +138,7 @@ export const NOT_CODE_CAPABLE_TOOLS: ReadonlySet<string> = new Set([
   "paid_request",
   "search_history",
   "read_history",
+  "read_tool_result",
   "read_email",
   "delete_email",
   "claim_email_address",

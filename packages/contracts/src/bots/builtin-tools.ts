@@ -67,6 +67,7 @@ export const BUILTIN_TOOL_NAMES = [
   "paid_request",
   "search_history",
   "read_history",
+  "read_tool_result",
   "read_meeting_transcript",
   "list_calendars",
   "list_calendar_events",

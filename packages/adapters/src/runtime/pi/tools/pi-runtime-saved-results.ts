@@ -1,6 +1,5 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
-import { sliceWellFormed } from "@rakazo/core";
 import { isVerbatimMcpResult } from "../../../mcp/verbatim-mcp-result.js";
 import { positiveIntegerArg } from "../../../tools/workspace-file-tools.js";
 import { shortenToolResultText } from "../../context/context-selection.js";
@@ -24,6 +23,7 @@ export interface SavedToolResultStore {
 }
 
 export function createSavedToolResultStore(): SavedToolResultStore {
+  const runPrefix = globalThis.crypto.randomUUID().slice(0, 8);
   let seq = 0;
   let totalChars = 0;
   const entries = new Map<string, SavedToolResult>();
@@ -41,7 +41,7 @@ export function createSavedToolResultStore(): SavedToolResultStore {
         entries.delete(oldestKey);
         if (oldest) totalChars -= oldest.text.length;
       }
-      const id = `tr-${++seq}`;
+      const id = `tr-${runPrefix}-${++seq}`;
       const entry = { id, toolName, text };
       entries.set(id, entry);
       totalChars += text.length;
@@ -57,13 +57,20 @@ export function nonNegativeIntegerArg(value: unknown): number | undefined {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
 }
 
+function splitsSurrogatePair(text: string, index: number): boolean {
+  if (index <= 0 || index >= text.length) return false;
+  const before = text.charCodeAt(index - 1);
+  const after = text.charCodeAt(index);
+  return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
+}
+
 export function readSavedToolResult(
   store: SavedToolResultStore | undefined,
   args: Record<string, unknown>,
 ) {
   const id = typeof args.id === "string" ? args.id.trim() : "";
   if (!id) {
-    return { error: "id is required. Pass the toolResultId from the shortened tool result." };
+    return { error: "id is required. Pass the saved result id from the shortened tool result." };
   }
   const saved = store?.get(id);
   if (!saved) {
@@ -72,15 +79,20 @@ export function readSavedToolResult(
     };
   }
   const totalChars = saved.text.length;
-  const startOffset = nonNegativeIntegerArg(args.offset) ?? 0;
-  if (startOffset > totalChars || (totalChars > 0 && startOffset === totalChars)) {
+  const requestedOffset = nonNegativeIntegerArg(args.offset) ?? 0;
+  if (requestedOffset > totalChars || (totalChars > 0 && requestedOffset === totalChars)) {
     return {
-      error: `offset ${startOffset} is past the end of tool result "${id}", which has ${totalChars} characters.`,
+      error: `offset ${requestedOffset} is past the end of tool result "${id}", which has ${totalChars} characters.`,
       id,
       toolName: saved.toolName,
       totalChars,
     };
   }
+  // Snap a manual offset back before a low surrogate so each returned chunk is well-formed UTF-16.
+  const startOffset =
+    requestedOffset > 0 && splitsSurrogatePair(saved.text, requestedOffset)
+      ? requestedOffset - 1
+      : requestedOffset;
   const requestedLimit = positiveIntegerArg(args.limit);
   const maxContentChars = Math.min(
     requestedLimit ?? TOOL_RESULT_TEXT_LIMIT,
@@ -88,10 +100,12 @@ export function readSavedToolResult(
     TOOL_RESULT_TEXT_LIMIT,
   );
   const buildChunk = (endOffset: number) => {
-    const end = Math.max(startOffset, Math.min(totalChars, endOffset));
-    const rawSlice = saved.text.slice(startOffset, end);
-    const wellFormed = sliceWellFormed(rawSlice, rawSlice.length);
-    const actualEnd = startOffset + wellFormed.length;
+    const rawEnd = Math.max(startOffset, Math.min(totalChars, endOffset));
+    let actualEnd = rawEnd;
+    if (actualEnd > startOffset && splitsSurrogatePair(saved.text, actualEnd)) {
+      actualEnd = actualEnd - 1 > startOffset ? actualEnd - 1 : Math.min(totalChars, actualEnd + 1);
+    }
+    const content = saved.text.slice(startOffset, actualEnd);
     const truncated = actualEnd < totalChars;
     return {
       id,
@@ -99,7 +113,7 @@ export function readSavedToolResult(
       totalChars,
       startOffset,
       endOffset: actualEnd,
-      content: wellFormed,
+      content,
       truncated,
       ...(truncated
         ? {
@@ -137,11 +151,15 @@ function withTruncationTrailer(text: string, noteText: string): string {
 function mergeAnnotationIfFits(
   shortened: string,
   annotation: Record<string, unknown>,
-): { combined: string; fits: boolean } | undefined {
+): { combined: string; fits: boolean; collides?: boolean } | undefined {
   try {
     const parsed: unknown = JSON.parse(shortened);
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      const combined = JSON.stringify({ ...(parsed as Record<string, unknown>), ...annotation });
+      const record = parsed as Record<string, unknown>;
+      if (Object.hasOwn(record, "rakazoSavedResult")) {
+        return { combined: "", fits: false, collides: true };
+      }
+      const combined = JSON.stringify({ ...record, ...annotation });
       return { combined, fits: combined.length <= TOOL_RESULT_TEXT_LIMIT };
     }
   } catch {
@@ -202,16 +220,18 @@ export function serializeToolResult(
     }
     const annotation: Record<string, unknown> = {
       contextTruncated: true,
-      shortenedBy: "rakazo",
-      toolResultId: saved.id,
-      totalChars: text.length,
-      omittedNote: noteText,
+      rakazoSavedResult: {
+        id: saved.id,
+        shortenedBy: "rakazo",
+        totalChars: text.length,
+        note: noteText,
+      },
     };
     const annotationOverhead = JSON.stringify(annotation).length + 32;
     const innerBudget = Math.max(256, TOOL_RESULT_TEXT_LIMIT - annotationOverhead);
     let shortened = shortenToolResultText(text, innerBudget, { name, arguments: args });
     let merged = mergeAnnotationIfFits(shortened, annotation);
-    if (merged && !merged.fits) {
+    if (merged && !merged.fits && !merged.collides) {
       const overshoot = merged.combined.length - TOOL_RESULT_TEXT_LIMIT;
       const retryBudget = Math.max(256, innerBudget - overshoot - 64);
       shortened = shortenToolResultText(text, retryBudget, { name, arguments: args });

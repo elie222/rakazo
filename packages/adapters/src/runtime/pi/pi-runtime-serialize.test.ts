@@ -101,9 +101,9 @@ describe("serializeToolResult", () => {
     expect(text.length).toBeLessThan(20_000);
   });
 
-  it("saves oversized MCP results locally and explains Rakazo shortened them", () => {
+  it("saves oversized MCP results locally without overwriting upstream metadata fields", () => {
     const store = createSavedToolResultStore();
-    const payload = {
+    const mcpPayload = {
       content: [
         {
           type: "text",
@@ -118,7 +118,7 @@ describe("serializeToolResult", () => {
     };
 
     const retrievalText = serializeToolResult(
-      payload,
+      mcpPayload,
       "retrieval",
       "mcp__crm__search_rows",
       { query: "all" },
@@ -126,19 +126,59 @@ describe("serializeToolResult", () => {
       store,
     );
     expect(retrievalText.length).toBeLessThanOrEqual(12_000);
-    const decoded = JSON.parse(retrievalText) as Record<string, unknown>;
-    expect(decoded).toMatchObject({
-      contextTruncated: true,
+    const decoded = JSON.parse(retrievalText) as {
+      contextTruncated: boolean;
+      rakazoSavedResult: {
+        id: string;
+        shortenedBy: string;
+        totalChars: number;
+        note: string;
+      };
+    };
+    expect(decoded.contextTruncated).toBe(true);
+    expect(decoded.rakazoSavedResult).toMatchObject({
       shortenedBy: "rakazo",
-      toolResultId: "tr-1",
-      totalChars: JSON.stringify(payload).length,
+      totalChars: JSON.stringify(mcpPayload).length,
     });
-    expect(String(decoded.omittedNote)).toContain("Tool result truncated by Rakazo");
-    expect(String(decoded.omittedNote)).toContain("read_tool_result");
-    expect(store.get("tr-1")?.text).toBe(JSON.stringify(payload));
+    expect(decoded.rakazoSavedResult.note).toContain("Tool result truncated by Rakazo");
+    expect(decoded.rakazoSavedResult.note).toContain("read_tool_result");
+    expect(store.get(decoded.rakazoSavedResult.id)?.text).toBe(JSON.stringify(mcpPayload));
+
+    // A non-envelope structured result with upstream `toolResultId` / `totalChars` keeps them intact.
+    const structuredPayload = {
+      toolResultId: "upstream-keep",
+      totalChars: 7,
+      entries: Array.from({ length: 10 }, (_, index) => ({
+        id: `row-${index}`,
+        notes: `Detailed description ${index} `.repeat(120),
+      })),
+    };
+    const structuredText = serializeToolResult(
+      structuredPayload,
+      "retrieval",
+      "mcp__crm__list_records",
+      {},
+      undefined,
+      store,
+    );
+    expect(structuredText.length).toBeLessThanOrEqual(12_000);
+    const structuredDecoded = JSON.parse(structuredText) as {
+      toolResultId: string;
+      totalChars: number;
+      rakazoSavedResult: { id: string; shortenedBy: string; totalChars: number };
+    };
+    expect(structuredDecoded.toolResultId).toBe("upstream-keep");
+    expect(structuredDecoded.totalChars).toBe(7);
+    expect(structuredDecoded.rakazoSavedResult.shortenedBy).toBe("rakazo");
+    expect(structuredDecoded.rakazoSavedResult.totalChars).toBe(
+      JSON.stringify(structuredPayload).length,
+    );
+    expect(store.get(structuredDecoded.rakazoSavedResult.id)?.text).toBe(
+      JSON.stringify(structuredPayload),
+    );
 
     const currentText = serializeToolResult(
-      payload,
+      mcpPayload,
       "current",
       "mcp__crm__search_rows",
       { query: "all" },
@@ -147,7 +187,7 @@ describe("serializeToolResult", () => {
     );
     expect(currentText.length).toBeLessThanOrEqual(12_000);
     expect(currentText).toContain("Tool result truncated by Rakazo");
-    expect(currentText).toContain('"tr-2"');
+    expect(currentText).toContain("read_tool_result");
   });
 
   it("caps fallback trailer output within TOOL_RESULT_TEXT_LIMIT when protected JSON exceeds inner budget", () => {
@@ -174,8 +214,9 @@ describe("serializeToolResult", () => {
       store,
     );
     expect(truncated.length).toBeLessThanOrEqual(12_000);
-    expect(truncated).toContain("Tool result truncated by Rakazo");
-    expect(truncated).toContain('"tr-1"');
+    const parsed = JSON.parse(truncated) as { rakazoSavedResult: { id: string; note: string } };
+    expect(parsed.rakazoSavedResult.note).toContain("Tool result truncated by Rakazo");
+    expect(store.get(parsed.rakazoSavedResult.id)?.text).toBe(JSON.stringify(payload));
   });
 
   it("lets a run page through the saved full MCP result via use_tool without re-calling the MCP server", async () => {
@@ -259,12 +300,12 @@ describe("serializeToolResult", () => {
     const firstText = (first.content[0] as { type: "text"; text: string }).text;
     const firstJson = JSON.parse(firstText) as {
       contextTruncated: boolean;
-      shortenedBy: string;
-      toolResultId: string;
+      rakazoSavedResult: { id: string; shortenedBy: string };
     };
     expect(firstJson.contextTruncated).toBe(true);
-    expect(firstJson.shortenedBy).toBe("rakazo");
-    expect(firstJson.toolResultId).toBe("tr-1");
+    expect(firstJson.rakazoSavedResult.shortenedBy).toBe("rakazo");
+    const savedId = firstJson.rakazoSavedResult.id;
+    expect(savedId).toMatch(/^tr-[0-9a-f]{8}-\d+$/);
     expect(executeTool).toHaveBeenCalledTimes(1);
 
     let offset: number | undefined = 0;
@@ -273,7 +314,7 @@ describe("serializeToolResult", () => {
     while (offset !== undefined) {
       const pageResult = await useTool!.execute(
         `call-read-${chunks}`,
-        { name: "read_tool_result", arguments: { id: "tr-1", offset } },
+        { name: "read_tool_result", arguments: { id: savedId, offset } },
         new AbortController().signal,
       );
       const pageText = (pageResult.content[0] as { type: "text"; text: string }).text;
@@ -295,21 +336,60 @@ describe("serializeToolResult", () => {
     expect(executeTool).toHaveBeenCalledTimes(1);
   });
 
-  it("evicts oldest saved entries under bounds and reports missing id or invalid offset cleanly", () => {
+  it("evicts oldest saved entries, isolates stores across turns, and keeps UTF-16 chunks well-formed", () => {
     const store = createSavedToolResultStore();
+    const ids: string[] = [];
     for (let i = 0; i < 18; i += 1) {
-      store.save("mcp__test__op", `entry-${i}`);
+      ids.push(store.save("mcp__test__op", `entry-${i}`)!.id);
     }
-    expect(store.get("tr-1")).toBeUndefined();
-    expect(store.get("tr-2")).toBeUndefined();
-    expect(store.get("tr-3")?.text).toBe("entry-2");
-    expect(store.get("tr-18")?.text).toBe("entry-17");
+    expect(store.get(ids[0]!)).toBeUndefined();
+    expect(store.get(ids[1]!)).toBeUndefined();
+    expect(store.get(ids[2]!)?.text).toBe("entry-2");
+    expect(store.get(ids[17]!)?.text).toBe("entry-17");
 
-    expect(readSavedToolResult(store, { id: "tr-1" })).toMatchObject({
+    // A separate turn or resumed host generates distinct IDs so stale IDs cannot collide.
+    const nextStore = createSavedToolResultStore();
+    const nextId = nextStore.save("mcp__test__other", "new-run-output")!.id;
+    expect(ids).not.toContain(nextId);
+    expect(nextStore.get(ids[17]!)).toBeUndefined();
+
+    expect(readSavedToolResult(store, { id: ids[0]! })).toMatchObject({
       error: expect.stringContaining("not saved"),
     });
-    expect(readSavedToolResult(store, { id: "tr-18", offset: 99 })).toMatchObject({
+    expect(readSavedToolResult(store, { id: ids[17]!, offset: 99 })).toMatchObject({
       error: expect.stringContaining("past the end"),
     });
+
+    const emojiSaved = nextStore.save("mcp__test__emoji", "A🚀B")!;
+    const p1 = readSavedToolResult(nextStore, { id: emojiSaved.id, offset: 0, limit: 2 }) as {
+      content: string;
+      nextOffset: number;
+    };
+    expect(p1.content).toBe("A");
+    expect(p1.nextOffset).toBe(1);
+
+    const p2 = readSavedToolResult(nextStore, { id: emojiSaved.id, offset: 1, limit: 1 }) as {
+      content: string;
+      nextOffset: number;
+    };
+    expect(p2.content).toBe("🚀");
+    expect(p2.nextOffset).toBe(3);
+
+    // An odd offset landing mid-surrogate snaps back cleanly rather than returning an orphan code unit.
+    const mid = readSavedToolResult(nextStore, { id: emojiSaved.id, offset: 2, limit: 2 }) as {
+      content: string;
+      startOffset: number;
+      nextOffset: number;
+    };
+    expect(mid.content).toBe("🚀");
+    expect(mid.startOffset).toBe(1);
+    expect(mid.nextOffset).toBe(3);
+
+    const p3 = readSavedToolResult(nextStore, { id: emojiSaved.id, offset: 3, limit: 1 }) as {
+      content: string;
+      truncated: boolean;
+    };
+    expect(p3.content).toBe("B");
+    expect(p3.truncated).toBe(false);
   });
 });
