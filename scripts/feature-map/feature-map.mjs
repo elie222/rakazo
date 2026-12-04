@@ -306,7 +306,7 @@ export const areas = [
         mobile: ["new-bot"],
         exact: ["route:newBot", "route:templates"],
         status: "partial",
-        gap: "Can start from another assistant’s Markdown reply. Structured exports, folders and archives are still missing.",
+        gap: "Can start from another assistant’s Markdown reply or a Rakazo bot export. Other structured exports, folders and archives are still missing.",
       },
       {
         id: "bot-profile",
@@ -595,7 +595,7 @@ export const areas = [
         mobileGap: "No import screen.",
         exact: ["route:agentImport"],
         status: "partial",
-        gap: "Imports an assistant’s Markdown reply from pasted text or a file. Structured exports, folders and archives, batch imports, and the setup checklist are still missing.",
+        gap: "Imports an assistant’s Markdown reply or a single Rakazo bot export. Other structured exports, folders and archives, batch imports, and the setup checklist are still missing.",
       },
       {
         id: "oauth-returns",

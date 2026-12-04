@@ -14,6 +14,7 @@
       "@rakazo/contracts/vault-import": ["./shared/vault-import"],
       "@rakazo/contracts/agent-import": ["./shared/agent-import"],
       "@rakazo/core/agent-import-document": ["./shared/agent-import-document"],
+      "@rakazo/core/agent-import-rakazo-export": ["./shared/agent-import-rakazo-export"],
       "@rakazo/core/agent-import-selection": ["./shared/agent-import-selection"],
       "@rakazo/contracts/auth": ["./shared/auth"],
       "@rakazo/contracts/signup-survey": ["./shared/signup-survey"],
