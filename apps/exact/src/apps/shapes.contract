@@ -54,9 +54,20 @@ shape PermissionChoice
   title: string
   off: bool
 
-// One tool an app gives bots, and the permission set for it ("default", "always_allow",
-// "require_approval" or "deny"). `key` is "" for a tool no rule can name.
+shape AppCatalogTool
+  name: string
+  key: string
+  label: string
+  description: string
+
+shape AppToolCatalog
+  loaded: bool
+  error: string
+  reads: AppCatalogTool[]
+  other: AppCatalogTool[]
+
 shape AppTool
+  name: string
   key: string
   label: string
   description: string
@@ -65,7 +76,9 @@ shape AppTool
 
 shape AppTools
   loaded: bool
-  failed: bool
+  error: string
+  scope: string
+  spaceId: string
   reads: AppTool[]
   other: AppTool[]
   note: string
@@ -166,6 +179,9 @@ shape McpServerPage
   found: bool
   id: string
   name: string
+  slug: string
+  revision: number
+  hasTools: bool
   remote: bool
   transport: string
   endpoint: string

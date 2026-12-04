@@ -145,6 +145,47 @@ test "a saved MCP server shows how it stands, saves an edit and is deleted"
   expect tree missing "mcp-server"
   expect tree missing "owned-server-m1"
 
+test "editing a server tool permission refreshes its rule without launching the server again"
+  answer fetch "https://rakazo.test/rpc/mcp/servers/list" with 200 {"json": [{"id": "m1", "spaceId": "s1", "installId": null, "slug": "docs", "name": "Docs", "description": "", "transport": "streamable_http", "endpoint": "https://docs.rakazo.test/mcp", "command": null, "hasArgs": false, "envKeys": [], "fileKeys": [], "headerKeys": [], "hasSecret": false, "oauthStatus": "none", "oauthClientId": null, "health": {"status": "ok", "message": null, "code": null, "toolCount": 1, "checkedAt": "2026-01-01T08:00:00.000Z"}, "enabled": true, "verbatimResults": false, "revision": 1, "allBots": true, "manageable": true, "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/bots/list" with 200 {"json": []}
+  answer fetch "https://rakazo.test/rpc/mcp/assignments/all" with 200 {"json": []}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "connect-apps"
+  clock settle
+  clock data
+  tap "owned-server-m1"
+  clock settle
+  clock data
+  expect tree has "mcp-server-tools"
+  expect tree missing "app-tools"
+  answer fetch "https://rakazo.test/rpc/mcp/servers/tools" with 200 {"json": [{"name": "publish_note", "description": "Publish a note", "readOnly": false, "approvalKey": "mcp__docs__publish_note"}]}
+  answer fetch "https://rakazo.test/rpc/approvalRules/effective" with 200 {"json": {"target": {"scope": "account", "spaceId": "s1"}, "rules": [], "mode": "ask"}}
+  tap "mcp-server-tools"
+  clock data
+  expect text "app-tool-Publish note" == "default"
+  answer fetch "https://rakazo.test/rpc/mcp/servers/tools" with 503 {"json": {"code": "SERVICE_UNAVAILABLE", "message": "Server could not start"}}
+  answer fetch "https://rakazo.test/rpc/approvalRules/set" with 409 {"json": {"code": "CONFLICT", "message": "Approval settings changed. Try again."}}
+  type "app-tool-Publish note" "deny"
+  clock data
+  expect text "app-tools-save-error" == "Approval settings changed. Try again."
+  expect text "app-tool-Publish note" == "default"
+  answer fetch "https://rakazo.test/rpc/approvalRules/set" with 200 {"json": {"id": "r1", "effect": "deny", "matchKind": "tool", "matchValue": "mcp__docs__publish_note", "createdAt": "2026-01-01T09:00:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/approvalRules/effective" with 200 {"json": {"target": {"scope": "account", "spaceId": "s1"}, "rules": [{"id": "r1", "effect": "deny", "matchKind": "tool", "matchValue": "mcp__docs__publish_note", "createdAt": "2026-01-01T09:00:00.000Z"}], "mode": "ask"}}
+  type "app-tool-Publish note" "deny"
+  clock data
+  expect text "app-tool-Publish note" == "deny"
+  expect tree missing "app-tools-save-error"
+  answer fetch "https://rakazo.test/rpc/approvalRules/remove" with 200 {"json": {"ok": true}}
+  answer fetch "https://rakazo.test/rpc/approvalRules/effective" with 200 {"json": {"target": {"scope": "account", "spaceId": "s1"}, "rules": [], "mode": "ask"}}
+  type "app-tool-Publish note" "default"
+  clock data
+  expect text "app-tool-Publish note" == "default"
+  expect tree missing "app-tools-save-error"
+
 test "signing in to an MCP server waits for the browser and shows it connected"
   answer fetch "https://rakazo.test/rpc/mcp/servers/list" with 200 {"json": [{"id": "m1", "spaceId": "s1", "installId": null, "slug": "docs", "name": "Docs", "description": "", "transport": "streamable_http", "endpoint": "https://docs.rakazo.test/mcp", "command": null, "hasArgs": false, "envKeys": [], "fileKeys": [], "headerKeys": [], "hasSecret": false, "oauthStatus": "none", "oauthClientId": null, "health": {"status": "error", "message": "Unauthorized", "code": null, "toolCount": null, "checkedAt": "2026-01-01T08:00:00.000Z"}, "enabled": true, "verbatimResults": false, "revision": 1, "allBots": true, "manageable": true, "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}]}
   answer fetch "https://rakazo.test/rpc/bots/list" with 200 {"json": []}
