@@ -533,7 +533,7 @@ export const areas = [
         mobile: ["thread"],
         exact: ["src/thread/dictation.contract"],
         status: "partial",
-        gap: "Provider transcription and optional on-device dictation append to the draft. Hold-to-talk shortcuts remain.",
+        gap: "Provider transcription and optional on-device dictation support the composer shortcut. Holding the microphone button and sliding to lock remain.",
       },
       {
         id: "calls",
@@ -806,7 +806,7 @@ export const areas = [
         mobileGap: "n/a on a phone.",
         exact: ["src/commands/commands.contract", "src/inbox/chat-list.contract"],
         status: "partial",
-        gap: "Shortcuts collapse the sidebar, toggle chat details, open the composer model picker and cycle thinking levels. Selection quoting uses the matching browser and desktop shortcuts. Dictation and app back and forward chords remain.",
+        gap: "Shortcuts collapse the sidebar, toggle chat details, open the composer model picker, cycle thinking levels, quote selections and dictate. App back and forward chords remain.",
       },
       {
         id: "share-in",

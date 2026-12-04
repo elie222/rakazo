@@ -108,7 +108,7 @@ members App
     if liveCall and callId != "" and not callClosing and not pending(callSent) and not dictation.busy and not voiceCall.playing
       callRecording = callId
       callError = ""
-      startDictation(false, callId, callHandsFree)
+      startDictation(false, callId, callHandsFree, false)
   action useVoiceTurn(recording: string, text: string)
     callRecording = ""
     if liveCall and recording == callId and text != ""
