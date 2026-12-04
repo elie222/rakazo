@@ -112,7 +112,13 @@ export function foldedPeerUpdateBlocks(
     .flatMap((block) => (block.kind === "text" ? [block.text.trim()] : []))
     .filter(Boolean)
     .join("\n\n");
-  return text ? noteLastToolStep(kept, text) : kept;
+  if (!text) return kept;
+  // Keep the final words identifiable without learning any working notes they join.
+  const folded = noteLastToolStep(kept, text);
+  const index = folded.findLastIndex((block) => block.kind === "steps");
+  const stepBlock = folded[index];
+  if (stepBlock?.kind === "steps") folded[index] = { ...stepBlock, peerReply: text };
+  return folded;
 }
 
 /** Resolve by id first, then an unambiguous exact name, then case-insensitively. */

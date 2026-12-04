@@ -557,6 +557,36 @@ describe("messaging another bot", () => {
     expect(prompt(answered)).toContain("you did not ask for, so it ends quietly");
   });
 
+  it("keeps an unlinked result visible when older requests cannot be ruled out", async () => {
+    const harness = deps();
+    vi.mocked(harness.deps.prisma.message.findMany).mockResolvedValue(
+      Array.from({ length: 101 }, (_, i) => ({
+        id: `receipt-${i}`,
+        blocks: [
+          {
+            kind: "bot_message_received",
+            fromBotId: "bot-sender",
+            fromBotName: "Researcher",
+            text: "Still working",
+            intent: "status",
+          },
+        ],
+      })) as never,
+    );
+    await messageBot(harness.deps, run, sender, {
+      bot_id: "bot-target",
+      message: "The report is ready.",
+      intent: "result",
+    });
+    expect(harness.tx.task.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          prompt: expect.stringContaining("Relay it to the user now"),
+        }),
+      }),
+    );
+  });
+
   it("keeps a newer request open when a result explicitly answered an older one", async () => {
     const harness = deps();
     const request = (id: string) => ({
@@ -1345,7 +1375,7 @@ describe("automatic outcome return", () => {
     expect(harness.enqueue).toHaveBeenCalledOnce();
   });
 
-  it("refuses a quiet answer at the hop limit and leaves it to the automatic return", async () => {
+  it("returns the requester’s answer quietly even at the hop limit", async () => {
     const harness = deps({
       hopBlocks: [
         {
@@ -1362,11 +1392,10 @@ describe("automatic outcome return", () => {
     const delegated = { ...run, sourceMessageId: "message-source" };
     await expect(
       returnDelegatedReplyQuietly(harness.deps as never, delegated, sender, "42"),
-    ).resolves.toBe("undelivered");
-    expect(harness.enqueue).not.toHaveBeenCalled();
-    await expect(
-      returnBotMessageOutcome(harness.deps, delegated, sender, "42", "result"),
-    ).resolves.toBe(true);
+    ).resolves.toBe("sent");
+    expect(harness.tx.run.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ status: "running" }) }),
+    );
     expect(harness.enqueue).toHaveBeenCalledOnce();
   });
 

@@ -78,21 +78,22 @@ export async function loadBotMessageContext(
     (repliedTo.intent === undefined ||
       repliedTo.intent === "request" ||
       repliedTo.intent === "question");
-  const answersOpenRequest =
+  const reportUpdate =
     (context.intent === "result" || context.intent === "status") &&
     (repliesToOwnRequest ||
-      // A result from a later run, such as after a "starting now" status, carries no link; it
-      // still answers the request this bot has open with the sender.
+      // Late results can arrive without a link. Keep them visible when they answer a request
+      // or when the available receipts cannot rule one out.
       (repliedTo === undefined &&
         source !== null &&
         (await findOpenRequestTo(prisma, source.threadId, context.fromBotId, source.seq)) !==
-          undefined));
-  const repliesToRequest = answersOpenRequest || (context.intent === "fyi" && repliesToOwnRequest);
+          "none"));
+  const repliesToRequest = reportUpdate || (context.intent === "fyi" && repliesToOwnRequest);
   return { ...context, repliesToRequest, repliesToOwnRequest };
 }
 
-/** How far back a chat is read for a request still waiting on its result. */
+/** How many peer receipts to decrypt while holding the thread's delivery lock. */
 const OPEN_REQUEST_LOOKBACK = 100;
+type OpenRequest = { id: string } | "none" | "unknown";
 
 /**
  * Find the latest outstanding request to the peer. Explicit result links settle their own
@@ -103,17 +104,27 @@ async function findOpenRequestTo(
   threadId: string,
   peerBotId: string,
   beforeSeq?: number,
-): Promise<string | undefined> {
+): Promise<OpenRequest> {
   const recent = await prisma.message.findMany({
-    where: { threadId, seq: beforeSeq === undefined ? undefined : { lt: beforeSeq } },
+    where: {
+      threadId,
+      seq: beforeSeq === undefined ? undefined : { lt: beforeSeq },
+      OR: [
+        { blocks: { array_contains: [{ kind: "bot_message_sent" }] } },
+        { blocks: { array_contains: [{ kind: "bot_message_received" }] } },
+      ],
+    },
     orderBy: { seq: "desc" },
-    take: OPEN_REQUEST_LOOKBACK,
+    take: OPEN_REQUEST_LOOKBACK + 1,
     select: { id: true, blocks: true, replyToMessageId: true },
   });
   const answered = new Set<string>();
   let unlinkedResults = 0;
-  for (const message of recent) {
-    for (const block of storedMessageBlocks(message)) {
+  const truncated = recent.length > OPEN_REQUEST_LOOKBACK;
+  for (const message of recent.slice(0, OPEN_REQUEST_LOOKBACK)) {
+    const { blocks, intact } = readMessageBlocks(message);
+    if (!intact) return "unknown";
+    for (const block of blocks) {
       if (
         block.kind === "bot_message_received" &&
         block.fromBotId === peerBotId &&
@@ -127,11 +138,12 @@ async function findOpenRequestTo(
         (block.intent === undefined || block.intent === "request" || block.intent === "question") &&
         !answered.has(message.id)
       ) {
-        if (unlinkedResults === 0) return message.id;
+        if (unlinkedResults === 0) return { id: message.id };
         unlinkedResults -= 1;
       }
     }
   }
+  return truncated ? "unknown" : "none";
 }
 
 /** Bots named in a resolution error; a large Space must not turn one tool result into a wall. */
@@ -180,8 +192,8 @@ export async function messageBot(
     /** Attachments filed under the recipient's chat, shown there and copied to its computer. */
     files?: Array<Extract<MessageBlock, { kind: "image" | "file" }>>;
   },
-  /** `ended` or `waiting` sends a return to the requester from a run that is no longer running. */
-  options?: { returnFrom?: "ended" | "waiting"; forceUnread?: boolean },
+  /** An automatic return to the requester, with the sender's expected run status. */
+  options?: { returnFrom?: "running" | "ended" | "waiting"; forceUnread?: boolean },
 ) {
   const message = String(input.message ?? "").trim();
   if (!message) return { ok: false as const, error: "message is required" };
@@ -342,14 +354,15 @@ export async function messageBot(
         const openRequest =
           !replyToPeer && (intent === "result" || intent === "status")
             ? await findOpenRequestTo(tx, targetThreadId, sender.id)
-            : undefined;
+            : "none";
+        const inferredRequestId = typeof openRequest === "object" ? openRequest.id : undefined;
         const inReplyTo = replyToPeer
           ? sourceContext?.intent === undefined ||
             sourceContext.intent === "request" ||
             sourceContext.intent === "question"
             ? "request"
             : "message"
-          : openRequest
+          : inferredRequestId
             ? "request"
             : undefined;
         const wakePrompt = buildBotMessageWakePrompt({
@@ -357,12 +370,13 @@ export async function messageBot(
           text: message,
           intent,
           inReplyTo,
+          alwaysShown: openRequest === "unknown",
         });
         const inbound = await createThreadMessageInTransaction(tx, {
           threadId: targetThreadId,
           role: "user",
           blocks: [inboundBlock, ...files],
-          replyToMessageId: replyToPeer ?? openRequest,
+          replyToMessageId: replyToPeer ?? inferredRequestId,
           clientNonce: deliveryKey,
           markUnread: options?.forceUnread === true,
         });
@@ -552,12 +566,13 @@ export async function returnDelegatedReplyQuietly(
   if (message.length > BOT_MESSAGE_MAX_LENGTH) return "undelivered";
   const requesterId = await requesterBotId(deps.prisma, run);
   if (!requesterId) return "undelivered";
-  const sent = await messageBot(deps, run, sender, {
-    bot_id: requesterId,
-    message,
-    intent: "result",
-    deliveryKey: `auto-outcome:${run.id}`,
-  });
+  const sent = await messageBot(
+    deps,
+    run,
+    sender,
+    { bot_id: requesterId, message, intent: "result", deliveryKey: `auto-outcome:${run.id}` },
+    { returnFrom: "running" },
+  );
   return sent.ok ? "sent" : "undelivered";
 }
 

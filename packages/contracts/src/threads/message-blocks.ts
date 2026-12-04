@@ -319,6 +319,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     durationMs: z.number().int().nonnegative().optional(),
     /** A quiet peer turn's collapsed work, kept in the transcript. */
     peerInline: z.literal(true).optional(),
+    /** The final peer reply for conversation retention, separate from working notes. */
+    peerReply: z.string().optional(),
   }),
   z.object({
     kind: z.literal("subagent"),

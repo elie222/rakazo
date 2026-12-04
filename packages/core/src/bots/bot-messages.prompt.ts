@@ -141,7 +141,7 @@ export function buildBotMessageWakePrompt(args: {
    * that starts fresh.
    */
   inReplyTo?: "request" | "message";
-  /** A request whose answer always shows in the recipient's chat, as from an agent of another space. */
+  /** Keep the reply visible when there is no local return path or the request history is incomplete. */
   alwaysShown?: boolean;
 }): string {
   const name = args.from.name.trim() || "bot";
@@ -150,13 +150,12 @@ export function buildBotMessageWakePrompt(args: {
   const safeId = escapeDirectoryField(id);
   const label = safeName.replaceAll('"', "");
   const intent = args.intent ?? "request";
-  // Unless it asks the user something, a quiet turn's written reply stays out of the user's view.
   const keepsShown =
-    "The user may not see your written reply. If the user needs to know or decide something, use message_user or ask_user; that keeps this turn in their chat.";
+    "The user may not see your written reply. If the user needs to know or decide something, use message_user or ask_user. A file attached to your reply also keeps it visible.";
   const answersOwnRequest = args.inReplyTo === "request";
   const action =
-    (intent === "result" || intent === "status") && answersOwnRequest
-      ? `This is a ${intent} for work you delegated. Relay it to the user now, and include the actual substance — the real names, dates, numbers, and details ${safeName} sent — not just a note that a ${intent} arrived. A reply like "the summary came through" or "it's done" without repeating what it says is not acceptable. Do not stay silent and do not merely acknowledge it.`
+    (intent === "result" || intent === "status") && (answersOwnRequest || args.alwaysShown)
+      ? `This is a ${intent}${answersOwnRequest ? " for work you delegated" : ""}. Relay it to the user now, and include the actual substance — the real names, dates, numbers, and details ${safeName} sent — not just a note that a ${intent} arrived. A reply like "the summary came through" or "it's done" without repeating what it says is not acceptable. Do not stay silent and do not merely acknowledge it.`
       : intent === "result" || intent === "status" || intent === "fyi"
         ? `This is ${intent === "fyi" ? "an FYI" : `a ${intent}`} you did not ask for, so it ends quietly. Act on it if it needs action. Your written reply does not reach ${safeName}: if it needs the outcome, send it with message_bot to bot_id ${safeId}. ${keepsShown} If there is nothing to do, reply exactly NO_RESPONSE. Do not send an acknowledgement.`
         : delegatedAnswerAction(
@@ -174,7 +173,9 @@ export function buildBotMessageWakePrompt(args: {
     "",
     action,
     // An update may be left unanswered; inviting debate there only adds messages.
-    ...(isQuietPeerUpdate(intent, answersOwnRequest) ? [] : [BOT_DELIBERATION_GUIDANCE]),
+    ...(isQuietPeerUpdate(intent, answersOwnRequest || args.alwaysShown)
+      ? []
+      : [BOT_DELIBERATION_GUIDANCE]),
   ].join("\n");
 }
 

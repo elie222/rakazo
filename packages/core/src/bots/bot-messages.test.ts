@@ -105,6 +105,7 @@ describe("folded peer update", () => {
       {
         kind: "steps",
         peerInline: true,
+        peerReply: "Noted, nothing to do.",
         steps: [{ label: "Shell", count: 1, note: "Noted, nothing to do." }],
       },
     ]);
@@ -522,6 +523,7 @@ describe("inbound wake prompt", () => {
     expect(prompt).toContain("automatically returned to Researcher");
     expect(prompt).toContain(quietNote);
     expect(prompt).toContain("ask_user");
+    expect(prompt).toContain("A file attached to your reply also keeps it visible.");
     const question = buildBotMessageWakePrompt({
       from: bots[0]!,
       text: "Which repo?",
