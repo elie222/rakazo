@@ -2,7 +2,14 @@ import { mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { clearSetup, readSetup, setupFilePath, writeSetup } from "./setup-store.js";
+import {
+  clearSetup,
+  readSavedSetup,
+  readSetup,
+  savedStartupTarget,
+  setupFilePath,
+  writeSetup,
+} from "./setup-store.js";
 
 let userData: string;
 
@@ -20,22 +27,40 @@ describe("setup store", () => {
   });
 
   it("keeps the chosen instance across launches", async () => {
-    await writeSetup(userData, { mode: "existing", serverUrl: "https://rakazo.example.com" });
+    await writeSetup(userData, { mode: "existing", serverUrl: "https://rakazo.example.com" }, []);
     await expect(readSetup(userData)).resolves.toEqual({
       mode: "existing",
       serverUrl: "https://rakazo.example.com",
     });
   });
 
+  it("saves only the earlier servers that still let the file be read back", async () => {
+    // The largest headers a server accepts, with values that JSON escaping doubles.
+    const headers = Object.fromEntries(
+      Array.from({ length: 8 }, (_, index) => [`x-${"a".repeat(250)}${index}`, '"'.repeat(1024)]),
+    );
+    const servers = Array.from({ length: 5 }, (_, index) => ({
+      mode: "existing" as const,
+      serverUrl: `https://server-${index}.example.com`,
+      headers,
+    }));
+    const current = { mode: "existing" as const, serverUrl: "https://rakazo.example.com" };
+
+    const kept = await writeSetup(userData, current, servers);
+
+    expect(kept.length).toBeLessThan(servers.length);
+    await expect(readSavedSetup(userData)).resolves.toEqual({ setup: current, servers: kept });
+  });
+
   it("clears saved setup so first-run runs again", async () => {
-    await writeSetup(userData, { mode: "existing", serverUrl: "https://rakazo.example.com" });
+    await writeSetup(userData, { mode: "existing", serverUrl: "https://rakazo.example.com" }, []);
     await clearSetup(userData);
     await expect(readSetup(userData)).resolves.toBeNull();
   });
 
   it("creates the user data directory when it does not exist yet", async () => {
     const nested = path.join(userData, "nested", "profile");
-    await writeSetup(nested, { mode: "new", serverUrl: "http://127.0.0.1:5173" });
+    await writeSetup(nested, { mode: "new", serverUrl: "http://127.0.0.1:5173" }, []);
     await expect(readSetup(nested)).resolves.toEqual({
       mode: "new",
       serverUrl: "http://127.0.0.1:5173",
@@ -43,7 +68,7 @@ describe("setup store", () => {
   });
 
   it.runIf(process.platform !== "win32")("keeps the saved address private", async () => {
-    await writeSetup(userData, { mode: "existing", serverUrl: "https://rakazo.example.com" });
+    await writeSetup(userData, { mode: "existing", serverUrl: "https://rakazo.example.com" }, []);
     const info = await stat(setupFilePath(userData));
     expect(info.mode & 0o777).toBe(0o600);
   });
@@ -70,7 +95,7 @@ describe("setup store", () => {
       await writeFile(victim, "untouched", "utf8");
       await symlink(victim, setupFilePath(userData));
 
-      await writeSetup(userData, { mode: "existing", serverUrl: "https://rakazo.example.com" });
+      await writeSetup(userData, { mode: "existing", serverUrl: "https://rakazo.example.com" }, []);
 
       await expect(readSetup(userData)).resolves.toEqual({
         mode: "existing",
@@ -83,6 +108,16 @@ describe("setup store", () => {
   it("falls back to setup when the saved file is corrupt", async () => {
     await writeFile(setupFilePath(userData), "{ not json", "utf8");
     await expect(readSetup(userData)).resolves.toBeNull();
+  });
+
+  it("opens setup for a saved file it cannot read, and Cloud only on a first launch", async () => {
+    await expect(savedStartupTarget(userData, { saved: null })).resolves.toMatchObject({
+      source: "cloud",
+    });
+    await writeFile(setupFilePath(userData), "{ not json", "utf8");
+    await expect(
+      savedStartupTarget(userData, { saved: await readSetup(userData) }),
+    ).resolves.toEqual({ kind: "setup" });
   });
 
   it("does not buffer an oversized saved setup", async () => {

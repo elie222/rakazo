@@ -1,3 +1,4 @@
+import type { ScopedBatchAction } from "@rakazo/contracts";
 import { CATALOG_APPROVAL_TOOL } from "@rakazo/contracts";
 import {
   isToolEffectIdempotencyKey,
@@ -153,7 +154,7 @@ export async function recordEffect(
   request: unknown,
   legacyIdempotencyKey?: string,
   consumedIds?: Set<string>,
-  batchActions?: string[],
+  batchActions?: (string | ScopedBatchAction)[],
 ) {
   if (kind === RUN_TURN_CHECKPOINT_KIND) throw new Error("Unsupported tool effect kind");
   const existing = await deps.prisma.externalEffect.findUnique({
@@ -233,6 +234,9 @@ export async function recordEffect(
     }
   }
 
+  // Only a pre-fix row can be the answer here, and the modern-key test is a cheap string
+  // comparison while `stableJsonValue` serializes the whole stored request. This runs on every
+  // tool call, so testing the key first keeps a long run from re-serializing its own history.
   const prior = await deps.prisma.externalEffect.findMany({
     where: { runId: run.id, spaceId: run.spaceId, kind },
     orderBy: { createdAt: "asc" },
@@ -249,13 +253,13 @@ export async function recordEffect(
             candidate.kind !== kind
           )
             return false;
+          // Live later occurrences use a new modern key; do not steal an earlier modern row.
+          if (isToolEffectIdempotencyKey(candidate.idempotencyKey, run.id, kind)) return false;
           try {
-            if (stableJsonValue(candidate.request) !== expectedRequest) return false;
+            return stableJsonValue(candidate.request) === expectedRequest;
           } catch {
             return false;
           }
-          // Live later occurrences use a new modern key; do not steal an earlier modern row.
-          return !isToolEffectIdempotencyKey(candidate.idempotencyKey, run.id, kind);
         });
   if (legacy) {
     consumedIds?.add(legacy.id);
@@ -313,7 +317,7 @@ function underRunLease<T>(
 }
 
 export async function completeEffect(
-  deps: ExecutorDeps,
+  store: Pick<Prisma.TransactionClient, "externalEffect">,
   effectId: string,
   expectedStatus: "intended" | "executing",
   result: unknown,
@@ -325,7 +329,7 @@ export async function completeEffect(
     "details" in result
       ? (result as { details: unknown }).details
       : result;
-  return completeExternalEffect(deps.prisma, effectId, expectedStatus, storedResult as never);
+  return completeExternalEffect(store, effectId, expectedStatus, storedResult);
 }
 
 export function uncertainEffectError(toolName: string): Error {

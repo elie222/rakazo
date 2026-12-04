@@ -1,7 +1,7 @@
 # The bot browser: chromium by default, or BROWSER=chrome (Google Chrome, amd64
 # only) or BROWSER=brave (installed below).
 ARG BROWSER=chromium
-FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS capture-builder
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS capture-builder
 COPY apt-security.sh /tmp/apt-security.sh
 RUN /tmp/apt-security.sh && rm -f /tmp/apt-security.sh
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends \
@@ -22,7 +22,7 @@ RUN cc -O3 -fPIC -shared -Wall -Wextra -Werror -o librakazo-xcapture.so xcapture
 # Only that key goes into the keyring apt trusts for the Google Chrome
 # repository. Other builds never contact Google; the empty file they get is
 # removed below.
-FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS chrome-keyring
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS chrome-keyring
 ARG BROWSER
 COPY apt-security.sh /tmp/apt-security.sh
 RUN set -eux; \
@@ -42,12 +42,15 @@ RUN set -eux; \
   gpg --batch --export "$fingerprint" > /google-chrome.gpg; \
   gpg --batch --show-keys --with-colons /google-chrome.gpg | grep -qx "fpr:::::::::$fingerprint:"
 
-FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 COPY apt-security.sh /tmp/apt-security.sh
 RUN /tmp/apt-security.sh
 # Dev tools let bots clone repos and fetch artifacts; containers run uid 1000
 # with no privilege escalation, so nothing can be installed at runtime.
 # Compilers stay in the builder stage; heavier toolchains are a separate call.
+# mesa-vulkan-drivers lets the browser render on a GPU render node when the
+# deployment passes one in (SANDBOX_COMPUTER_GPU); vulkaninfo tells whether that
+# GPU works. Without a node nothing loads them.
 # Debian names fd-find's binary fdfind, so the image links it as fd.
 ARG BROWSER
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends \
@@ -68,6 +71,8 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get inst
     procps \
     bash \
     $([ "$BROWSER" = chromium ] && echo chromium) \
+    mesa-vulkan-drivers \
+    vulkan-tools \
     fonts-liberation \
     fonts-dejavu-core \
     fonts-noto-cjk \
@@ -110,14 +115,22 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get inst
   && chmod +x /usr/bin/fbsetbg \
   && ln -sfn /bin/true /usr/bin/xmessage
 # Google Chrome or Brave replaces Chromium only when built with BROWSER=chrome
-# or BROWSER=brave. The default build installs Chromium above, so this step does
-# nothing for it. repo_add_once=false keeps Chrome's package from adding a
-# second repository entry without the pinned key.
+# or BROWSER=brave. For the default Chromium build, remove Debian's conflicting
+# or duplicate /etc/chromium.d defaults (--enable-gpu-rasterization, --disable-pings,
+# duplicate --no-default-browser-check / --disable-dev-shm-usage, and empty
+# --load-extension=) while keeping --enable-remote-extensions so /usr/bin/chromium
+# does not inject --disable-background-networking and --disable-extensions-except=.
+# repo_add_once=false keeps Chrome's package from adding a second repository entry
+# without the pinned key.
 COPY --from=chrome-keyring /google-chrome.gpg /usr/share/keyrings/google-chrome.gpg
 RUN set -eux; \
     [ "$BROWSER" = chrome ] || rm /usr/share/keyrings/google-chrome.gpg; \
     case "$BROWSER" in \
-      chromium) ;; \
+      chromium) \
+        rm -f /etc/chromium.d/default-flags /etc/chromium.d/dev-shm; \
+        printf '%s\n' \
+          'export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --enable-remote-extensions"' \
+          > /etc/chromium.d/extensions ;; \
       chrome) \
         echo "deb [signed-by=/usr/share/keyrings/google-chrome.gpg arch=amd64] https://dl.google.com/linux/chrome/deb/ stable main" \
           > /etc/apt/sources.list.d/google-chrome.list; \

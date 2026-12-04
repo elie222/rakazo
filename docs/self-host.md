@@ -9,8 +9,11 @@ English | [简体中文](./zh-CN/self-host.md)
 
 ## What you need
 
-- Docker Engine 26 or newer with the Compose plugin, curl and OpenSSL. Nothing else is needed for
-  the published images.
+- A server with 2 vCPUs and 4 GB of RAM. Rakazo itself uses about 1 GB; each running bot computer
+  can use up to 2 GB (`RAKAZO_COMPUTER_MEMORY`), so add memory for several busy bots or use a
+  remote computer provider.
+- Docker Engine 26 or newer with the Compose plugin, curl and OpenSSL. On Linux, running the
+  installer as root installs Docker for you. Nothing else is needed for the published images.
 - A model: an OpenRouter key, a connection added in the app after signup, or a model server you
   run yourself ([models](./self-host-models.md)).
 - For a public host, a domain and TLS ([production deployment](./self-host-production.md)).
@@ -38,10 +41,12 @@ from that release instead of `main`.
 `SANDBOX_PROVIDER` defaults to `docker`. The images Compose file runs a sandbox supervisor
 (from the app image, on the internal network only) and pulls `ghcr.io/elie222/rakazo/computer`.
 Signup and local Docker computers work without an E2B account. Optional remote providers: set
-`SANDBOX_PROVIDER` to `e2b`, `novita`, `daytona`, `createos`, or `boat` and add the matching API key. The published-images
+`SANDBOX_PROVIDER` to `e2b`, `novita`, `daytona`, `createos`, `boat`, or `digitalocean` and add the matching API key. The published-images
 Compose stack requires `SANDBOX_SUPERVISOR_TOKEN` for every provider; leave it empty and `compose up` fails closed.
 
-Optional: set `OPENROUTER_API_KEY` or connect a model in the UI after signup. Other providers,
+Optional: set `OPENROUTER_API_KEY` or connect a model in the UI after signup. Claude Pro or Max
+and eligible ChatGPT plans connect with their own sign-in in **Settings → Models**
+([model subscriptions](./model-subscriptions.md)). Other providers,
 local models and approvals are covered in [models](./self-host-models.md).
 
 The example defaults to `latest`, which follows stable releases only. Every publish is multi-arch
@@ -73,10 +78,79 @@ the local Docker computer. For in-stack Caddy plus remote E2B computers, use the
 [production Compose](./self-host-production.md#public-single-vm-deployment) path and `infra/compose/Caddyfile.prod`
 instead of this host proxy.
 
+### From a Docker panel
+
+Server panels that deploy a Compose file from a URL (Hostinger's Docker Manager, Coolify, Dokploy
+and similar) need no shell, installer or `.env`. Paste:
+
+```text
+https://raw.githubusercontent.com/elie222/rakazo/main/infra/compose/docker-compose.standalone.yml
+```
+
+It is the images Compose file with one addition: on first start, a one-shot `secrets` service
+generates every secret the installer would ([secrets checklist](./self-host-secrets.md)) into the
+`secrets` volume. Later starts reuse them and never replace one. Each service gets a copy of only
+the secrets it uses. A value you set as an environment variable in the panel always wins over the
+generated one, so set it before the first start or not at all: a changed database password or
+`ENCRYPTION_KEY` breaks an existing install.
+
+Set `RAKAZO_PUBLIC_URL` to the address people open, such as `https://app.example.com`, whenever
+they reach Rakazo by anything but `127.0.0.1`: it sets `BETTER_AUTH_URL`, `WEB_ORIGIN` and `API_URL`
+and allows its host, and without it the app refuses that address. Optional variables:
+
+- `OPENROUTER_API_KEY`, or add a model in the app after signup.
+- `RAKAZO_WEB_BIND`: the web port stays on `127.0.0.1:5173`, so nothing is public until you choose.
+  When the panel's proxy reaches the `web` service on port 5173 over Docker's network, leave it.
+  To open the app directly at the server's address, set `RAKAZO_WEB_BIND=0.0.0.0` and
+  `RAKAZO_PUBLIC_URL=http://<server-address>:5173`. That serves sign-in over plain HTTP, so use it
+  only to try Rakazo and put TLS in front before real use.
+
+The `secrets` volume holds `ENCRYPTION_KEY`, so back it up with the database: encrypted content
+cannot be read without it. Removing the stack's volumes deletes both.
+
+[Admin commands](#admin-commands) run through the same start step, which reads the generated
+secrets: `docker compose exec api sh /run/rakazo-secrets/start node dist/cli/admin.js …`.
+
 ### Restricted networks / mirror downloads
 
 If the installer, Compose downloads, or image pulls are blocked, use the
 [restricted-network guide](./self-host-restricted-network.md) for mirror settings and local files.
+
+## Hosting platforms
+
+To run Rakazo without managing a server, [deploy on Railway](https://railway.com/new/template/rakazo-template)
+([setup guide](../infra/railway/README.md)) or
+[deploy to Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo)
+([setup guide](../infra/render/README.md)).
+
+## Any VPS: paste user data
+
+Hosts such as DigitalOcean, Vultr, Akamai (Linode), Hetzner and Hostinger take a cloud-init
+"user data" script when you create a server. Create an Ubuntu 22.04 or newer server of the
+[size above](#what-you-need), paste [`infra/cloud-init/user-data.yaml`](../infra/cloud-init/user-data.yaml)
+into that field, and Rakazo installs itself into `/opt/rakazo` on first boot with no SSH.
+`/var/log/cloud-init-output.log` shows progress.
+
+Its two settings are optional. `OPENROUTER_API_KEY` gives everyone a model; user data stays readable
+from the host's metadata service, so you may prefer to connect a model in the app instead. Without
+`RAKAZO_DOMAIN`, Rakazo listens only on the server's loopback: open an SSH tunnel with
+`ssh -N -L 5173:127.0.0.1:5173 root@SERVER_IP` and browse to `http://127.0.0.1:5173`.
+
+To serve it publicly, point a domain's DNS at the server and run:
+
+```bash
+sudo bash /opt/rakazo/setup-server.sh --domain app.example.com
+```
+
+This sets the public origins in `.env`, restarts the stack and starts Caddy, which serves the
+domain with an automatic HTTPS certificate. Setting `RAKAZO_DOMAIN` in the user data does the same
+on first boot. Signup is open, so once your account exists, close it:
+
+```bash
+sudo bash /opt/rakazo/setup-server.sh --close-signup
+```
+
+The script is safe to rerun, and the login message repeats the next step.
 
 ## Docker Compose (single machine)
 
@@ -111,6 +185,8 @@ On Apple silicon Macs with macOS 26 or later, builds that include a server bundl
 
 Other builds and platforms use Docker Compose and the published images (see [Published images](#published-images-no-checkout)); their managed API gets a Docker-assigned loopback port. These Docker containers keep running after the app quits. **Quit and Stop Bots** in the application menu stops the managed stack and quits, for either runtime; switching to another server also stops it. Unpackaged development builds normally have no server bundle; use **Existing instance** for the source development stack.
 
+On headless Linux hosts running the API and worker directly, install Fontconfig and a Latin font for PNG chart labels. On Debian and Ubuntu, install `fontconfig` and `fonts-dejavu-core`.
+
 For source development in WSL, keep the checkout and `data` directory in the Linux filesystem (for example, `~/rakazo`), and run `pnpm dev` as your normal user. The host-run supervisor matches bot container UID/GID to that user. If Docker Desktop container IPs are unreachable, set `SANDBOX_CONTROL_VIA_LOOPBACK=true` in `.env`; this publishes the token-protected control service on a random loopback port. Leave this unset for the Compose-hosted supervisor.
 
 Compose bot homes mount only their own subdirectory of the application volume using Docker volume semantics. Docker's internal volume paths are never used as host bind mounts.
@@ -120,8 +196,8 @@ Compose bot homes mount only their own subdirectory of the application volume us
 - [Configuration](./self-host-configuration.md): how settings reach each service, run limits, the
   database and outbound proxies.
 - [Secrets](./self-host-secrets.md): the required keys and how to keep them.
-- [Sign-in and accounts](./self-host-accounts.md): who can sign up, email, SSO, passkeys and
-  passwords.
+- [Sign-in and accounts](./self-host-accounts.md): who can sign up, [setting up a team](./self-host-accounts.md#set-up-a-team),
+  email, SSO, passkeys and passwords.
 - [Models](./self-host-models.md): model providers, local models, approvals, media generation and
   voice.
 - [Tools and integrations](./self-host-integrations.md): web search, memory, MCP servers,
@@ -167,7 +243,44 @@ one line, `{"botId","url","key","created"}`, for piping into another program so 
 out of chat and logs. Each new key is recorded as a `credential.changed`
 [security event](./self-host-observability.md#security-events) with `by: operator`.
 
+### Pausing a Space
+
+```sh
+node dist/cli/admin.js space pause <space-id>
+node dist/cli/admin.js space status <space-id>
+node dist/cli/admin.js space resume <space-id>
+```
+
+`space pause` freezes a Space, for example while its database is copied elsewhere. Its runs in
+progress are cancelled. No new run starts from any trigger, its routines and queued jobs wait,
+and its members and API keys get a "This space is paused" error. Chat messages and webhooks
+sent to it are accepted and dropped, so nothing replays when it resumes. Email to its bots is
+refused as a temporary failure instead, so the sender's mail server keeps it and delivers it once
+the Space resumes, or reaches its new server after a move. Its computers
+are left as they are. `space status` reports whether runs are still active; run `space pause`
+again if any are. A stopped run's worker can finish its current step for a few minutes, so when
+`status` names a time, wait until then before copying. `space resume` restores it as it was:
+waiting jobs run, and routines that came due while it was paused run once. Both are recorded in
+the audit log.
+
+### Deleting a computer
+
+```sh
+node dist/cli/admin.js computer delete <computer-id> --confirm
+```
+
+`computer delete` permanently removes a cloud computer no bot uses: its sandbox at the provider,
+its saved files and its row. Its usage history stays. It refuses while a bot is still on the
+computer. Omit `--confirm` to preview it.
+
 ### Account deletion and billing
+
+Grant complimentary own-key access with `node dist/cli/admin.js access grant <email> <free-months> [standard|pro|max|ultra]`.
+For example, `node dist/cli/admin.js access grant person@example.test 6 max` gives Max benefits for
+six 30-day months without creating a subscription. Grants of the same named tier extend its expiry.
+The highest unexpired named tier applies while the organization uses its own API key and has no
+active subscription or subscription awaiting billing recovery. Omitting the tier uses the original
+Standard access grant.
 
 Run these from the API container. Omit `--confirm` to preview the target and action.
 
@@ -195,9 +308,16 @@ Attach a diagnostics report to a [self-host issue](https://github.com/elie222/ra
 docker compose -f docker-compose.images.yml exec api node dist/cli/diagnostics.js
 ```
 
-From a checkout, use `-f infra/compose/docker-compose.yml` (or the production file) instead. The
-report lists the revision, which features are on, migration status, each bot's MCP servers with
-their health, and the latest runs. It prints no secrets, settings values, names, addresses,
+From a checkout, run this from the repository root instead, with
+`infra/compose/docker-compose.prod.yml` for a production deployment:
+
+```bash
+docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node dist/cli/diagnostics.js
+```
+
+The report lists the revision, which features are on, migration status, job queue health, each
+bot's MCP servers with their health, failed runs from the last day grouped by kind, and the latest
+runs. It prints no secrets, settings values, names, addresses,
 paths or message content; servers, bots and runs appear only as short hashes.
 
 When a user asks their bot to report a bug or send feedback, the report is saved on your server

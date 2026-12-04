@@ -60,7 +60,11 @@ interface ModelSpec {
 export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
   Message: {
     table: "messages",
-    fields: { blocks: { plainKeys: MESSAGE_BLOCK_PLAIN_KEYS }, toolHistory: { hidden: true } },
+    fields: {
+      blocks: { plainKeys: MESSAGE_BLOCK_PLAIN_KEYS },
+      toolHistory: { hidden: true },
+      replyQuotes: { plainKeys: NO_PLAINTEXT_KEYS },
+    },
     space: { parent: "threads" },
     ownerRelation: "thread",
     searchTokens: "han-pairs",
@@ -111,6 +115,12 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
     fields: { prompt: {} },
     space: { column: "spaceId" },
     ownerRelation: "thread",
+  },
+  PageReaderState: {
+    table: "page_reader_states",
+    fields: { values: { plainKeys: NO_PLAINTEXT_KEYS } },
+    space: { column: "spaceId" },
+    ownerRelation: "user",
   },
   /** A bot's inbox. Recipients and file names stay plaintext; `key` and `messageId` are lookups. */
   BotEmailMessage: {

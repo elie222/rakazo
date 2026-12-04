@@ -96,7 +96,6 @@ vi.mock("../api/session", () => ({
 vi.mock("../notifications/live-notifications", () => ({ afterChatNotifyChange }));
 vi.mock("../artifacts/artifacts", () => ({
   listSpaceArtifacts,
-  matchesArtifactQuery: (item: { name: string }, query: string) => item.name.includes(query),
   removeArtifact,
 }));
 vi.mock("expo-router", () => ({
@@ -209,6 +208,7 @@ vi.mock("../native/native", () => ({
   native: color,
   useMobileTokens: () => color,
   useThemedStyles: (createStyles: () => unknown) => createStyles(),
+  useResolvedAppearance: () => "light",
 }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => color }));
 vi.mock("../routines/routine", async (importOriginal) => ({
@@ -244,6 +244,7 @@ vi.mock("../../components/cards/run-error-sheet", () => ({
     details ? createElement("dialog", { open: true }, details) : null,
 }));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
+vi.mock("../../components/thread/routine-event-row", () => ({ WebhookKeyButton: () => null }));
 vi.mock("../../components/native/native-segmented-control", () => ({
   NativeSegmentedControl: ({
     options,
@@ -380,25 +381,34 @@ const listCalls = () => rpc.mock.calls.filter(([procedure]) => procedure === "ro
 const routinesRow = () => button("Routines");
 
 describe("bot profile", () => {
-  it("links the bot's settings, routines, pages, artifacts and computer", async () => {
-    profileRpc(async () => []);
+  it("links the bot's settings and features in order of priority", async () => {
+    profileRpc(async () => [], { bot: async () => ({ ...fixtureBot, meetingsEnabled: true }) });
     await render(createElement(BotProfile));
 
     expect(container.textContent).toContain("Fixture");
+    const rows = [...container.querySelectorAll("button")].map((node) => node.textContent);
+    expect(rows.slice(0, 6)).toEqual([
+      "Edit",
+      "Computer",
+      "Routines0 on",
+      "Pages",
+      "Artifacts",
+      "Meetings",
+    ]);
     button("Edit").click();
+    button("Computer").click();
     routinesRow().click();
     button("Pages").click();
     button("Artifacts").click();
-    button("Computer").click();
+    button("Meetings").click();
     expect(push.mock.calls).toEqual([
       [{ pathname: "/bot-settings", params: { botId: "bot-fixture" } }],
+      [{ pathname: "/computer", params: { botId: "bot-fixture", name: "Fixture" } }],
       [{ pathname: "/routines", params: { botId: "bot-fixture", name: "Fixture" } }],
       [{ pathname: "/pages", params: { botId: "bot-fixture" } }],
       [{ pathname: "/artifacts", params: { botId: "bot-fixture" } }],
-      [{ pathname: "/computer", params: { botId: "bot-fixture", name: "Fixture" } }],
+      [{ pathname: "/meetings", params: { botId: "bot-fixture" } }],
     ]);
-    const rows = [...container.querySelectorAll("button")].map((node) => node.textContent);
-    expect(rows.slice(0, 5)).toEqual(["Edit", "Routines0 on", "Pages", "Artifacts", "Computer"]);
   });
 
   it("keeps the bot's less common actions in its … menu, and clears the open chat", async () => {
@@ -410,10 +420,15 @@ describe("bot profile", () => {
       }[]
     )();
     const items = menu!.menu.items;
-    expect(items.map((item) => item.label)).toEqual(["Clear conversation", "Archive", "Delete…"]);
+    expect(items.map((item) => item.label)).toEqual([
+      "Duplicate",
+      "Clear conversation",
+      "Archive",
+      "Delete…",
+    ]);
     const cleared = vi.fn();
     const stop = onConversationCleared(cleared);
-    items[0]!.onPress();
+    items[1]!.onPress();
     const [, , buttons] = alert.mock.lastCall as [
       string,
       string,

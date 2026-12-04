@@ -4,10 +4,12 @@ import type { PrismaClient } from "../database/client.js";
 const RESPONSE_BLOCK_KINDS = new Set<string>([
   "card",
   "chart",
+  "products",
   "app",
   "ask",
   "choice",
   "app_connect",
+  "feedback_receipt",
   "tool_question",
   "connect",
   "computer",

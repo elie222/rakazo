@@ -20,11 +20,15 @@ export const UsageRecordSchema = z.object({
   usageSource: z.string().nullable().optional(),
   callId: z.string().nullable().optional(),
   operationId: z.string().nullable().optional(),
-  operationKind: z.enum(["answer", "setup", "retrieval", "subagent", "compaction"]).optional(),
+  operationKind: z
+    .enum(["answer", "setup", "retrieval", "subagent", "compaction", "image", "video"])
+    .optional(),
   parentRunId: z.string().nullable().optional(),
   agentId: z.string().nullable().optional(),
   createdAt: z.string(),
 });
+
+export type UsageRecord = z.infer<typeof UsageRecordSchema>;
 
 /** Token and cost totals are null when any counted call lacks that figure. */
 const UsageTotalsSchema = z.object({
@@ -46,6 +50,8 @@ export const UsageDateRangeSchema = z.enum(["today", "7d", "30d", "all"]);
 export type UsageDateRange = z.infer<typeof UsageDateRangeSchema>;
 
 export const UsageBreakdownInputSchema = z.object({
+  /** Omit to add up every Space the member belongs to. */
+  spaceId: Id.optional(),
   /** Omit or null to include every bot. */
   botId: Id.nullish(),
   provider: z.string().min(1).optional(),
@@ -82,6 +88,19 @@ export const UsageBreakdownBotSchema = z.object({
 });
 export type UsageBreakdownBot = z.infer<typeof UsageBreakdownBotSchema>;
 
+export const UsageBreakdownRoutineSchema = UsageTotalsSchema.required().extend({
+  /**
+   * Null for everything no routine started: chats, messages from other bots, background work,
+   * and the runs of a routine that was since deleted.
+   */
+  id: Id.nullable(),
+  name: z.string().nullable(),
+  /** The routine's bot, which tells two routines with one name apart. */
+  botName: z.string().nullable(),
+  runs: z.number(),
+});
+export type UsageBreakdownRoutine = z.infer<typeof UsageBreakdownRoutineSchema>;
+
 export const UsageBreakdownSchema = z.object({
   range: UsageDateRangeSchema,
   /** Each bot with usage in the range, for the bot selector. */
@@ -94,6 +113,8 @@ export const UsageBreakdownSchema = z.object({
     tokensPartial: z.boolean().optional(),
   }),
   models: z.array(UsageBreakdownModelSchema),
+  /** The selection split by the routine that started each run, largest first. */
+  routines: z.array(UsageBreakdownRoutineSchema),
   /** One point per day, or per month for an all-time history longer than two months. */
   overTimeUnit: z.enum(["day", "month"]),
   overTime: z.array(UsageBreakdownPointSchema),

@@ -1,8 +1,7 @@
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
-  isBackgroundRun,
-  isPeerRun,
+  createThreadRunClassifier,
   loadAllMessages,
   loadMessagePage,
   shouldForwardBackgroundThreadEvent,
@@ -87,16 +86,6 @@ describe("thread message pages", () => {
     ]);
   });
 
-  it("caches peer-run classification for live events", async () => {
-    const findUnique = vi.fn(async () => ({ trigger: "bot_message" }));
-    const prisma = { run: { findUnique } } as unknown as PrismaClient;
-    const cache = new Map<string, Promise<boolean>>();
-
-    await expect(isPeerRun(prisma, "run-peer", cache)).resolves.toBe(true);
-    await expect(isPeerRun(prisma, "run-peer", cache)).resolves.toBe(true);
-    expect(findUnique).toHaveBeenCalledTimes(1);
-  });
-
   it("forwards peer waiting, ask, and text events on an open thread", () => {
     expect(shouldForwardPeerThreadEvent({ type: "run.waiting_input", payload: {} })).toBe(true);
     expect(shouldForwardPeerThreadEvent({ type: "computer.takeover.requested", payload: {} })).toBe(
@@ -128,7 +117,17 @@ describe("thread message pages", () => {
       const chart = { kind: "chart", name: "Results", spec: {}, data: [] };
       // A page a peer run saved is its reply too.
       const page = { kind: "page", pageId: "page-1", version: 1, title: "Results" };
-      for (const blocks of [[chart], [{ kind: "text", text: "Results" }, chart], [page]]) {
+      for (const blocks of [
+        [chart],
+        [{ kind: "text", text: "Results" }, chart],
+        [page],
+        [
+          {
+            kind: "products",
+            items: [{ title: "Kettle", images: ["https://images.example.test/photo.png"] }],
+          },
+        ],
+      ]) {
         expect(shouldForwardPeerThreadEvent({ type, payload: { blocks } })).toBe(true);
         expect(shouldForwardBackgroundThreadEvent({ type, payload: { blocks } })).toBe(false);
       }
@@ -158,6 +157,16 @@ describe("thread message pages", () => {
         },
         { id: "peer-chart", runId: "run-peer", blocks: [chart] },
         {
+          id: "peer-products",
+          runId: "run-peer",
+          blocks: [
+            {
+              kind: "products",
+              items: [{ title: "Kettle", images: ["https://images.example.test/photo.png"] }],
+            },
+          ],
+        },
+        {
           id: "peer-page",
           runId: "run-peer",
           blocks: [{ kind: "page", pageId: "page-1", version: 1, title: "Results" }],
@@ -165,7 +174,7 @@ describe("thread message pages", () => {
       ].map((row, index) => ({
         ...row,
         threadId: "thread-1",
-        seq: 5 - index,
+        seq: 6 - index,
         role: "bot",
         botId: "bot-1",
         replyToMessageId: null,
@@ -185,14 +194,16 @@ describe("thread message pages", () => {
         },
       } as unknown as PrismaClient;
 
-      const page = await loadMessagePage(prisma, "thread-1", undefined, 5, around);
+      const page = await loadMessagePage(prisma, "thread-1", undefined, 6, around);
 
       expect(page.messages.map((message) => message.id)).toEqual([
         "peer-page",
+        "peer-products",
         "peer-chart",
         "peer-mixed",
       ]);
       expect(page.messages.map((message) => message.blocks)).toEqual([
+        rows[5]?.blocks,
         rows[4]?.blocks,
         rows[3]?.blocks,
         rows[2]?.blocks,
@@ -259,13 +270,20 @@ describe("thread message pages", () => {
     ]);
   });
 
-  it("caches background-run classification for live events", async () => {
-    const findUnique = vi.fn(async () => ({ trigger: "tickets" }));
+  it.each([
+    ["bot_message", "peer"],
+    ["tickets", "background"],
+    ["user", "ordinary"],
+    [null, "ordinary"],
+  ])("classifies a run with trigger %s once for live events", async (trigger, kind) => {
+    const findUnique = vi.fn(async () => (trigger === null ? null : { trigger }));
     const prisma = { run: { findUnique } } as unknown as PrismaClient;
-    const cache = new Map<string, Promise<boolean>>();
+    const classifyRun = createThreadRunClassifier(prisma);
 
-    await expect(isBackgroundRun(prisma, "run-ticket", cache)).resolves.toBe(true);
-    await expect(isBackgroundRun(prisma, "run-ticket", cache)).resolves.toBe(true);
+    await expect(Promise.all([classifyRun("run"), classifyRun("run")])).resolves.toEqual([
+      kind,
+      kind,
+    ]);
     expect(findUnique).toHaveBeenCalledTimes(1);
   });
 

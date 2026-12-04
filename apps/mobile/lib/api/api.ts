@@ -29,6 +29,7 @@ import { clearUnsentSends } from "../thread/send/thread-feedback";
 import type { EndpointResult } from "./endpoint";
 import { defaultApiBase, normalizeApiBase } from "./endpoint";
 import { fetchServer } from "./server-headers";
+import { forgetServerSession } from "./server-sessions";
 import {
   clearSessionToken,
   currentSessionGeneration,
@@ -220,6 +221,7 @@ let passwordChangesInFlight = 0;
 export function passwordChangeInFlight() {
   return passwordChangesInFlight > 0;
 }
+const headerRecord = (headers: HeadersInit | undefined) => Object.fromEntries(new Headers(headers));
 export async function fetchAuthenticatedAccountJson<T>(
   path: string,
   init: RequestInit,
@@ -228,7 +230,10 @@ export async function fetchAuthenticatedAccountJson<T>(
   const context = await captureApiRequestContext(null);
   return withMobileResponse(
     `${context.apiBase}${path}`,
-    { ...init, headers: { origin: "rakazo://", ...context.headers } },
+    {
+      ...init,
+      headers: { ...headerRecord(init.headers), origin: "rakazo://", ...context.headers },
+    },
     context.apiBase,
     async (response, signal) => {
       if (
@@ -510,12 +515,17 @@ async function reconcileProvisionalSignOuts(): Promise<void> {
   });
 }
 /**
- * Sends a pending revocation to its server. Success or 401 (the session is already invalid)
- * completes it; the server's sign-out also ends that session's push registration. Everything
- * else — a refusing proxy, throttling, a server failure, no connection — retries.
+ * Posts to a server as one of its sessions, whichever server the app is using now: a pending
+ * revocation, or the end of push on a server switched away from. Success or 401 (the session is
+ * already invalid) completes it; the server's sign-out also ends that session's push
+ * registration. Everything else (a refusing proxy, throttling, a server failure, no connection)
+ * is retried by the caller.
  */
-async function deliverPendingSignOut(record: PendingSignOut): Promise<"delivered" | "retry"> {
-  const url = `${record.apiBase}/api/auth/sign-out`;
+export async function sendAsSession(
+  record: { apiBase: string; token: string; headers: Record<string, string> },
+  path: string,
+): Promise<"delivered" | "retry"> {
+  const url = `${record.apiBase}${path}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), RPC_TIMEOUT_MS);
   try {
@@ -580,7 +590,7 @@ export function deliverSignOutRecord(record: PendingSignOut, persisted = true): 
             (candidate) => samePendingSignOut(candidate, record) && !candidate.provisional,
           )
         : record;
-      if (current && (await deliverPendingSignOut(current)) === "delivered") {
+      if (current && (await sendAsSession(current, "/api/auth/sign-out")) === "delivered") {
         await removePendingSignOut(current);
       }
     } catch {
@@ -649,7 +659,9 @@ export function subscribeSessionRejected(listener: () => void): () => void {
 async function rejectSession() {
   // The server ended the session; the user never asked to leave. Keep the unsent
   // queue, so the app can report those messages before a sign-in deletes them.
+  const apiBase = currentApiBase();
   await clearSessionToken({ keepUnsent: true });
+  await forgetServerSession(apiBase);
   for (const listener of sessionRejectedListeners) listener();
 }
 export type RpcOptions = {
@@ -697,6 +709,17 @@ async function request(
               ? { ...input, settingsScope: consentTarget.settingsScope }
               : input,
           consentContext,
+        ),
+      decline: (input) =>
+        rpc(
+          "aiConsent/decline",
+          {
+            ...input,
+            botId: consentTarget.botId,
+            groupId: consentTarget.groupId,
+            routineId: consentTarget.routineId,
+          },
+          { requestContext: consentContext },
         ),
       coalesceKey: consentContext ? aiConsentCoalesceKey(consentContext) : undefined,
     });
@@ -932,7 +955,9 @@ export async function resumeSelectedSpaceNotifications(
 ): Promise<void> {
   const apiBase = currentApiBase();
   const sessionGeneration = currentSessionGeneration();
-  const token = await loadSessionToken();
+  // Does not wait out a server switch; the checks below drop a resume it made stale.
+  const snapshot = await snapshotSessionToken();
+  const token = snapshot.ok ? snapshot.value : "";
   if (
     generation !== currentSpaceSelectionGeneration() ||
     sessionGeneration !== currentSessionGeneration() ||

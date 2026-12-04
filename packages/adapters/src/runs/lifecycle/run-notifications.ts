@@ -33,6 +33,7 @@ async function runNotice(
 ): Promise<{
   enabled: boolean;
   groupId: string | null;
+  externalConversationId?: string | null;
   bot?: { id: string; name: string; color: string; avatarSet: string };
 }> {
   // A routine carries its own notify setting, which decides on its failures.
@@ -48,13 +49,14 @@ async function runNotice(
     },
     select: {
       bot: { select: { id: true, name: true, color: true, avatarSet: true, notifyOnFinish: true } },
-      thread: { select: { groupId: true } },
+      thread: { select: { groupId: true, externalConversationId: true } },
     },
   });
   if (!source) return { enabled: false, groupId: null };
   return {
     enabled: routine ? routine.notify : Boolean(source.thread.groupId || source.bot.notifyOnFinish),
     groupId: source.thread.groupId,
+    externalConversationId: source.thread.externalConversationId,
     bot: source.bot,
   };
 }
@@ -109,6 +111,7 @@ export async function notifyRun(
     recipients,
     message,
     groupId: notice.groupId,
+    externalConversationId: notice.externalConversationId,
     bot: notice.bot,
     retryOnFailure: options.retryOnFailure,
   });
@@ -186,6 +189,7 @@ async function deliverChatNotice(
     recipients: string[];
     message: NotificationMessage;
     groupId: string | null;
+    externalConversationId?: string | null;
     bot?: { id: string; name: string; color: string; avatarSet: string };
     retryOnFailure?: boolean;
   },
@@ -204,7 +208,13 @@ async function deliverChatNotice(
       : new Set<string>();
   const recipients = input.recipients.filter((userId) => !snoozing.has(userId));
   for (const userId of recipients) {
-    publishChatAlert(deps.events, { spaceId, userId }, message, groupId);
+    publishChatAlert(
+      deps.events,
+      { spaceId, userId },
+      message,
+      groupId,
+      input.externalConversationId,
+    );
   }
   const notifications = deps.notifications;
   if (!notifications || !recipients.length) return;
@@ -257,6 +267,8 @@ export function publishChatAlert(
   run: { spaceId: string; userId: string },
   message: NotificationMessage,
   groupId: string | null,
+  /** A team-chat conversation's thread, whose page answers what its runs ask. */
+  externalConversationId?: string | null,
 ) {
   void (async () =>
     events?.publishChatAlert?.(run.userId, {
@@ -267,6 +279,8 @@ export function publishChatAlert(
       botId: message.botId,
       threadId: message.threadId,
       ...(groupId ? { groupId } : {}),
+      // Only a question goes to that page: it answers asks, and only the run's own person sees it.
+      ...(externalConversationId && message.kind === "help" ? { externalConversationId } : {}),
     }))().catch((error) => getLogger().error("chat alert publish", error));
 }
 
@@ -308,7 +322,9 @@ export function completionMarksUnread(
 ): boolean {
   if (trigger === "bot_message") return userFacingPeerReply;
   if (isBackgroundRunTrigger(trigger)) return false;
-  return (trigger !== "routine" && trigger !== "reaction") || Boolean(text);
+  return (
+    (trigger !== "routine" && trigger !== "reaction" && trigger !== "webhook") || Boolean(text)
+  );
 }
 
 export function subagentMarksUnread(
@@ -320,6 +336,6 @@ export function subagentMarksUnread(
   return (
     status === "failed" ||
     (trigger === "bot_message" && userFacingPeerReply) ||
-    (trigger !== "routine" && trigger !== "bot_message")
+    (trigger !== "routine" && trigger !== "webhook" && trigger !== "bot_message")
   );
 }

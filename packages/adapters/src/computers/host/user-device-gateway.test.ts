@@ -9,6 +9,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
+import { routeSourceAddress } from "../../devices/transport/desktop-forwarding.js";
 import type { HostComputerRequest } from "./host-computer-protocol.js";
 import type { UserDeviceSocket } from "./user-device-gateway.js";
 import {
@@ -31,6 +32,7 @@ interface DeviceRow {
   name: string;
   platform: string;
   tokenHash: string;
+  kind?: string;
   createdAt?: Date;
   revokedAt: Date | null;
   lastSeenAt: Date | null;
@@ -51,8 +53,17 @@ function fakePrisma() {
     typeof where.id === "string" ? [where.id] : (where.id?.in ?? [...devices.keys()]);
   const prisma = {
     userDevice: {
-      findUnique: async ({ where }: { where: { tokenHash: string } }) =>
-        [...devices.values()].find((row) => row.tokenHash === where.tokenHash) ?? null,
+      findUnique: async ({
+        where,
+      }: {
+        where: { tokenHash?: string; id?: string; kind?: string };
+      }) =>
+        [...devices.values()].find(
+          (row) =>
+            (where.id === undefined || row.id === where.id) &&
+            (where.tokenHash === undefined || row.tokenHash === where.tokenHash) &&
+            (where.kind === undefined || (row.kind ?? "computer") === where.kind),
+        ) ?? null,
       update: async ({ where, data }: { where: { id: string }; data: Partial<DeviceRow> }) =>
         Object.assign(devices.get(where.id)!, data),
       updateMany: async ({ where, data }: { where: { id: { in: string[] } }; data: object }) => {
@@ -63,12 +74,17 @@ function fakePrisma() {
         where,
         select,
       }: {
-        where: { id?: { in: string[] }; userId?: string };
+        where: { id?: { in: string[] }; userId?: string; kind?: string };
         select?: { connections?: { where: { heartbeatAt: { gt: Date } } } };
       }) =>
         where.userId !== undefined
           ? [...devices.values()]
-              .filter((row) => row.userId === where.userId && !row.revokedAt)
+              .filter(
+                (row) =>
+                  row.userId === where.userId &&
+                  !row.revokedAt &&
+                  (row.kind ?? "computer") === where.kind,
+              )
               .map((row) => ({
                 ...row,
                 connections: [...connections.values()].filter(
@@ -80,8 +96,27 @@ function fakePrisma() {
           : ids(where)
               .map((id) => devices.get(id))
               .filter((row) => row?.revokedAt),
-      findFirst: async ({ where }: { where: { userId: string; revokedAt: null } }) =>
-        [...devices.values()].find((row) => row.userId === where.userId && !row.revokedAt) ?? null,
+      findFirst: async ({
+        where,
+        orderBy,
+      }: {
+        where: { userId: string; revokedAt: null; kind: string };
+        orderBy?: { createdAt: "asc" | "desc" };
+      }) => {
+        const matches = [...devices.values()].filter(
+          (row) =>
+            row.userId === where.userId &&
+            !row.revokedAt &&
+            (row.kind ?? "computer") === where.kind,
+        );
+        if (orderBy) {
+          const direction = orderBy.createdAt === "asc" ? 1 : -1;
+          matches.sort(
+            (a, b) => direction * ((a.createdAt?.getTime() ?? 0) - (b.createdAt?.getTime() ?? 0)),
+          );
+        }
+        return matches[0] ?? null;
+      },
     },
     userDeviceConnection: {
       upsert: async ({ where, create }: { where: { deviceId: string }; create: ConnectionRow }) =>
@@ -102,7 +137,11 @@ function fakePrisma() {
       findFirst: async ({
         where,
       }: {
-        where: { deviceId?: string; heartbeatAt: { gt: Date }; device: { userId: string } };
+        where: {
+          deviceId?: string;
+          heartbeatAt: { gt: Date };
+          device: { userId: string; kind: string };
+        };
       }) => {
         const row = [...connections.values()]
           .filter((connection) => {
@@ -111,6 +150,7 @@ function fakePrisma() {
               device &&
               (where.deviceId === undefined || connection.deviceId === where.deviceId) &&
               device.userId === where.device.userId &&
+              (device.kind ?? "computer") === where.device.kind &&
               !device.revokedAt &&
               connection.heartbeatAt > where.heartbeatAt.gt
             );
@@ -238,14 +278,68 @@ describe("device tokens", () => {
     expect(validUserDeviceForwardSecret(secret, secret)).toBe(false);
   });
 
-  it("advertises a bound host as is and a wildcard host by its network address", () => {
-    expect(userDeviceInternalAddress("127.0.0.1", 3100)).toBe("http://127.0.0.1:3100");
-    expect(userDeviceInternalAddress("::1", 3100)).toBe("http://[::1]:3100");
-    expect(userDeviceInternalAddress("0.0.0.0", 3100)).toMatch(/^http:\/\/.+:3100$/);
+  it("advertises a bound host as is and a wildcard host by its network address", async () => {
+    const databaseUrl = "postgres://rakazo@127.0.0.1:5432/rakazo";
+    await expect(
+      userDeviceInternalAddress({ apiHost: "127.0.0.1", port: 3100, databaseUrl }),
+    ).resolves.toBe("http://127.0.0.1:3100");
+    await expect(
+      userDeviceInternalAddress({ apiHost: "::1", port: 3100, databaseUrl }),
+    ).resolves.toBe("http://[::1]:3100");
+    await expect(
+      userDeviceInternalAddress({ apiHost: "0.0.0.0", port: 3100, databaseUrl }),
+    ).resolves.toMatch(/^http:\/\/.+:3100$/);
+  });
+
+  it("advertises a wildcard host on the network it reaches the database through", async () => {
+    const nic = (address: string) => ({
+      address,
+      netmask: "255.255.0.0",
+      family: "IPv4" as const,
+      mac: "02:42:ac:00:00:01",
+      internal: false,
+      cidr: `${address}/16`,
+    });
+    const address = await userDeviceInternalAddress(
+      { apiHost: "0.0.0.0", port: 3100, databaseUrl: "postgres://rakazo@postgres:5432/rakazo" },
+      {
+        interfaces: () => ({ eth0: [nic("172.20.0.2")], eth1: [nic("172.18.0.3")] }),
+        sourceAddress: async (host) => (host === "postgres" ? "172.18.0.3" : undefined),
+      },
+    );
+    expect(address).toBe("http://172.18.0.3:3100");
+  });
+
+  it("finds the local address routed to a host", async () => {
+    await expect(routeSourceAddress("127.0.0.1")).resolves.toBe("127.0.0.1");
   });
 });
 
 describe("user device gateway in the holding process", () => {
+  it("returns the earliest pairedSince date when the newer computer was inserted first", async () => {
+    const { devices, deviceRows } = setup();
+    const userId = "pair-order-user";
+    const earlier = new Date("2026-01-01T00:00:00.000Z");
+    const later = new Date("2026-01-02T00:00:00.000Z");
+    for (const [name, createdAt] of [
+      ["Later", later],
+      ["Earlier", earlier],
+    ] as const) {
+      deviceRows.set(name, {
+        id: name,
+        userId,
+        name,
+        platform: "linux",
+        kind: "computer",
+        tokenHash: hashUserDeviceToken(createUserDeviceToken()),
+        revokedAt: null,
+        lastSeenAt: null,
+        createdAt,
+      });
+    }
+    await expect(devices.pairedSince(userId)).resolves.toEqual(earlier);
+  });
+
   it("streams values, skipping heartbeats, until done", async () => {
     const { hub, devices, connections } = setup();
     const socket = new FakeSocket();
@@ -536,7 +630,7 @@ describe("user device gateway from another process", () => {
     await vi.waitFor(() => expect(socket.sent).toContainEqual({ type: "cancel", id }));
   });
 
-  it("is offline when the holding process is unreachable or no longer holds the socket", async () => {
+  it("reports a forwarding failure when the holding process is unreachable", async () => {
     const { hub, prisma } = setup();
     await hub.attach(device, new FakeSocket());
     const unreachable = new UserDevices({
@@ -548,16 +642,21 @@ describe("user device gateway from another process", () => {
     });
     const signal = new AbortController().signal;
     await expect(collect(unreachable.request("user-1", environment, signal))).rejects.toThrow(
-      USER_DEVICE_OFFLINE_MESSAGE,
+      "Rakazo could not reach your computer. Check the result before retrying.",
     );
+  });
+
+  it("is offline when the holding process no longer holds the socket", async () => {
+    const { hub, prisma } = setup();
+    await hub.attach(device, new FakeSocket());
     const moved = new UserDevices({
       prisma,
       forwardSecret: secret,
       fetch: (async () => new Response(null, { status: 409 })) as typeof fetch,
     });
-    await expect(collect(moved.request("user-1", environment, signal))).rejects.toThrow(
-      USER_DEVICE_OFFLINE_MESSAGE,
-    );
+    await expect(
+      collect(moved.request("user-1", environment, new AbortController().signal)),
+    ).rejects.toThrow(USER_DEVICE_OFFLINE_MESSAGE);
   });
 
   it("refuses a forwarded request for a connection this process does not hold", async () => {

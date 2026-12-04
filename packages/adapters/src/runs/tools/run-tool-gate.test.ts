@@ -1,6 +1,7 @@
 import type * as Core from "@rakazo/core";
 import type * as Db from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { approvalPausedToolResult } from "../../approvals/approval-effect.js";
 import { gateToolCall } from "./run-tool-gate.js";
 import type { ToolRequest } from "./run-tool-request.js";
 
@@ -193,4 +194,103 @@ describe("gateToolCall: typing into a page after outside content, in Auto", () =
     ]);
     expect(reviewOnly).toEqual([false, true]);
   });
+});
+
+describe("MCP resume explicit approval", () => {
+  beforeEach(() => {
+    plans.length = 0;
+  });
+
+  it.each([false, true])(
+    "requires a person even with an existing allow rule (Auto Review enabled: %s)",
+    async (autoEnabled) => {
+      const name = "installed__install-1__resume";
+      const executionId = JSON.stringify(["pi-tool", "main", "call-resume"]);
+      const request: ToolRequest = {
+        name: name,
+        args: { executionId: "exec-1" },
+        executionId,
+        connectorCall: {
+          tool: name,
+          args: { executionId: "exec-1" },
+          executionId,
+          route: { connectorId: "installed", resourceId: "install-1", toolName: "resume" },
+        },
+        effectRequest: { executionId: "exec-1" },
+        resolvedTool: {
+          name,
+          description: "Continue a paused action",
+          inputSchema: { type: "object" },
+          readOnly: true,
+          explicitApproval: true,
+        },
+        catalogRemapped: false,
+        nextApprovedTool: undefined,
+        approvedEffectKey: undefined,
+        replayEffectToolName: name,
+        fleetSummary: undefined,
+        heldForApproval: false,
+        settingsChange: false,
+        ignoresAllowRules: false,
+        purchase: undefined,
+        cardUse: undefined,
+        loginUse: undefined,
+      };
+      const ctx = {
+        deps: { prisma: {}, autoReview: autoEnabled ? {} : undefined },
+        run: { id: "run-1", userId: "user-1", spaceId: "space-1", trigger: "user" },
+        runId: "run-1",
+        bot: { id: "bot-1", name: "Helper" },
+        thread: { id: "thread-1" },
+        context: { signal: new AbortController().signal },
+        source: { ownerStartedRun: true },
+        tools: { connector: new Map(), connectedPlugins: [] },
+        state: {
+          tainted: false,
+          effects: { consumedIds: new Set(), counts: new Map(), occurrences: [] },
+        },
+        trust: {
+          loadApprovalRules: async () => [
+            { effect: "always_allow", matchKind: "tool", matchValue: name },
+          ],
+          loadAutoReviewPreference: async () => ({
+            enabled: autoEnabled,
+            skipApprovals: false,
+          }),
+        },
+      };
+      await expect(gateToolCall(ctx as never, request, undefined)).rejects.toThrow("asks the user");
+      expect(plans).toEqual(["ask"]);
+    },
+  );
+});
+
+it("pauses a scoped batch when action verification is interrupted", async () => {
+  const controller = new AbortController();
+  const name = "mcp__notes__call";
+  const args = { calls: [{ path: "tools.notes.rename" }] };
+  const request = {
+    name,
+    args,
+    executionId: "call-1",
+    connectorCall: { tool: name, args, executionId: "call-1" },
+    resolvedTool: {
+      batch: {
+        items: "calls",
+        action: "path",
+        approvalScope: {
+          resolve: async () => {
+            controller.abort();
+            return undefined;
+          },
+        },
+      },
+    },
+  } as unknown as ToolRequest;
+  const approval = { pausePending: false };
+  const ctx = { context: { signal: controller.signal }, state: { approval } };
+  await expect(gateToolCall(ctx as never, request, undefined)).resolves.toEqual({
+    result: approvalPausedToolResult(),
+  });
+  expect(approval.pausePending).toBe(true);
 });

@@ -1,4 +1,4 @@
-import { BotAvatarValueSchema, parseBotAvatarValue } from "@rakazo/contracts";
+import { BotAvatarValueSchema, isBotAvatarFileUrl, parseBotAvatarValue } from "@rakazo/contracts";
 import { lightTokens } from "@rakazo/ui-tokens";
 import type { AvatarEyes } from "./avatar-shape.js";
 import {
@@ -30,6 +30,7 @@ export function notificationAvatarSource(bot: {
   color: string;
   avatarSet?: string | null;
 }): string {
+  if (isBotAvatarFileUrl(bot.color)) return bot.color;
   const parsed = BotAvatarValueSchema.safeParse(bot.color).success
     ? parseBotAvatarValue(bot.color)
     : null;
@@ -38,7 +39,7 @@ export function notificationAvatarSource(bot: {
     bot.id,
     parsed && "color" in parsed ? parsed.color : bot.color,
   ).hex;
-  // The push is flattened onto white, so the eyes are inked for a light page.
+  // A push has no page behind cut-out eyes, so the eyes are inked as on a light page.
   let viewBox: string;
   let body: string;
   if (parsed?.kind === "shape") {

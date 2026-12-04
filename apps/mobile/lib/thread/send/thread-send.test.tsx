@@ -110,7 +110,7 @@ async function chat(messages: object[]) {
       mentions: [],
       skill: null,
       replyTargetId: sender.replyTarget?.id,
-      replyQuote: sender.replyQuote,
+      replyQuotes: [],
       attachmentIds: [],
     }),
     addReply: (text: string) => {
@@ -120,7 +120,6 @@ async function chat(messages: object[]) {
       draft = "";
     },
   } as never;
-  /** What the server receives for the composer's message. */
   const sent = async (): Promise<Record<string, unknown> | undefined> => {
     payloads.length = 0;
     await act(async () => sender.send());
@@ -250,14 +249,14 @@ it("sends a page's reply about that page: its card here, else a link, over an ea
   });
 
   // A message picked to reply to before the page opened gives way to the page.
-  await act(async () => twoPages.sender().setReplyTarget(said("m3", "hi") as never));
+  await act(async () => twoPages.sender().replyToMessage(said("m3", "hi") as never));
   await twoPages.tapOnPage("p-new", "New plan", "Ship it");
   expect(await twoPages.sent()).toMatchObject({ replyToMessageId: "m2", fromPage: true });
   await act(async () => twoPages.root.unmount());
 
   // The page's card isn't loaded here: the message names the page instead.
   const noCard = await chat([said("m3", "hi")]);
-  await act(async () => noCard.sender().setReplyTarget(said("m3", "hi") as never));
+  await act(async () => noCard.sender().replyToMessage(said("m3", "hi") as never));
   await noCard.tapOnPage("p-old", "Q3 [draft]", "Use option B");
   const linked = await noCard.sent();
   expect(linked).toMatchObject({ text: "[Q3 \\[draft\\]](page:p-old)\nUse option B" });
@@ -272,7 +271,7 @@ it("sends a page's reply about that page: its card here, else a link, over an ea
 it("keeps a reply the user picks after the page's reply lands", async () => {
   const picked = await chat([card("m1", "p-old"), said("m3", "hi")]);
   await picked.tapOnPage("p-old", "Old plan", "Use option B");
-  await act(async () => picked.sender().setReplyTarget(said("m3", "hi") as never));
+  await act(async () => picked.sender().replyToMessage(said("m3", "hi") as never));
   expect(await picked.sent()).toMatchObject({
     replyToMessageId: "m3",
     text: "Use option B",
@@ -298,6 +297,22 @@ it("forgets the page once the user clears its reply from the composer", async ()
   await act(async () => cleared.sender().composerRef.current?.addReply("now"));
   expect(await cleared.sent()).toMatchObject({ replyToMessageId: "m1", fromPage: true });
   await act(async () => cleared.root.unmount());
+});
+
+it("stacks picked passages and sends them alone, each with its comment", async () => {
+  const view = await chat([said("m1", "first words"), said("m2", "second words")]);
+  await act(async () => view.sender().addQuote(said("m1", "first words") as never, "first"));
+  await act(async () => view.sender().addQuote(said("m2", "second words") as never, "second"));
+  await act(async () => view.sender().setQuoteComment(1, " why? "));
+  expect(await view.sent()).toMatchObject({
+    text: undefined,
+    replyToMessageId: undefined,
+    replyQuotes: [
+      { messageId: "m1", text: "first" },
+      { messageId: "m2", text: "second", comment: "why?" },
+    ],
+  });
+  await act(async () => view.root.unmount());
 });
 
 it("refuses text over the message limit with an alert and keeps the draft", async () => {

@@ -39,6 +39,8 @@ import {
   BrowserStillRunningError,
   BrowserStoppedReleaseError,
   ComputerScreenUnavailableError,
+  PAGE_BROWSER_INTERRUPTED,
+  PAGE_BROWSER_TIMED_OUT,
   screenSessionKey,
 } from "./computer-screens.js";
 import {
@@ -55,6 +57,8 @@ import {
 } from "./extra-displays.js";
 
 export interface LinuxDesktopHost {
+  /** /proc/meminfo describes the guest VM running the browser. */
+  browserVmMemory?: boolean;
   environment(computer: ComputerRef, context: AdapterContext): Promise<DesktopEnvironment>;
   run(
     computer: ComputerRef,
@@ -112,6 +116,14 @@ export class LinuxDesktop {
     const result = await this.host.run(computer, command, context);
     if (result.code === 75) throw new ComputerScreenUnavailableError();
     if (result.code === BROWSER_STILL_RUNNING_EXIT) throw new BrowserStillRunningError();
+    // Logged before the exit is judged: the restarted browser can still fail to come up.
+    if (startsScreen && result.stdout.includes("RAKAZO_BROWSER_RESTARTED=unresponsive")) {
+      getLogger().warn("computer.browser_restarted", {
+        "sandbox.id": computer.id,
+        provider: computer.kind,
+        reason: "unresponsive",
+      });
+    }
     // Only the screen startup script sets this status; an app the desktop launched may exit with it.
     if (startsScreen && result.code === SCREEN_NOT_READY_EXIT) {
       // Only the first line: the rest is the browser's or display's own log.
@@ -288,6 +300,9 @@ export class LinuxDesktop {
           // Uploads are confined to the bot's home, which is the workspace here.
           `HOME=${shellQuote(env.workspaceDir)}`,
           "RAKAZO_BROWSER_ARGS_STDIN=1",
+          ...(request.command !== "purchase_check" && this.host.browserVmMemory
+            ? ["RAKAZO_BROWSER_VM_MEMORY=1"]
+            : []),
           "/usr/local/bin/rakazo-page-browser",
           request.command,
         ].join(" "),
@@ -299,7 +314,7 @@ export class LinuxDesktop {
     );
     if (result.code === 124) {
       throw new Error(
-        `Page browser timed out; the page may be busy or blocked by a dialog. ${
+        `${PAGE_BROWSER_TIMED_OUT}; the page may be busy or blocked by a dialog. ${
           request.command === "act"
             ? "Inspect the screen before continuing."
             : "Retry once before using other tools."
@@ -307,7 +322,7 @@ export class LinuxDesktop {
       );
     }
     if (Buffer.byteLength(result.stdout) > PAGE_BROWSER_MAX_OUTPUT)
-      throw new Error("Page browser unavailable or interrupted");
+      throw new Error(PAGE_BROWSER_INTERRUPTED);
     // Exit 2 is the page browser refusing the command before touching the page (an older
     // computer image does not know it). Pass its reply on, so a caller can tell "cannot
     // check" from a check that failed.
@@ -315,7 +330,7 @@ export class LinuxDesktop {
       const refused = refusedCommand(result.stdout);
       if (refused) return refused;
     }
-    if (result.code !== 0) throw new Error("Page browser unavailable or interrupted");
+    if (result.code !== 0) throw new Error(PAGE_BROWSER_INTERRUPTED);
     return JSON.parse(result.stdout) as PageBrowserResult;
   }
 
@@ -577,6 +592,14 @@ const BROWSER_POLICY_DIRS = [
  */
 const APT = "apt-get -o DPkg::Lock::Timeout=60";
 
+/**
+ * Bot scripts often call the unversioned `python`, which images that ship only python3 lack.
+ * `root` prefixes the link when the setup is not already running as root.
+ */
+export function linkPythonCommand(root = ""): string {
+  return `command -v python >/dev/null 2>&1 || ${root}ln -s "$(command -v python3)" /usr/local/bin/python || echo "could not link python to python3" >&2`;
+}
+
 export const PREPARE_LINUX_DESKTOP = [
   "set -eu",
   // Two processes can prepare the same computer at once, and their package installs would
@@ -615,6 +638,7 @@ export const PREPARE_LINUX_DESKTOP = [
   ...FIND_MISSING_DESKTOP_TOOLS.map((line) => `  ${line}`),
   '  if [ -n "$missing" ]; then echo "desktop tools still missing after install:$missing" >&2; exit 1; fi',
   "fi",
+  linkPythonCommand("$root "),
   // Bots read pages visually; without a color emoji font every emoji is an empty box. The
   // desktop works without it, so an image whose package manager is broken still runs.
   "if [ ! -e /usr/share/fonts/truetype/noto/NotoColorEmoji.ttf ]; then",

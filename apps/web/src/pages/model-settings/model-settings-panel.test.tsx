@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { i18n } from "@lingui/core";
 import type { ModelCredential } from "@rakazo/contracts";
 import { QueryClient, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -12,7 +13,9 @@ vi.mock("@lingui/react/macro", () => ({
   useLingui: () => ({ t: (strings: TemplateStringsArray) => strings.join("") }),
   Trans: ({ children }: { children: ReactNode }) => children,
 }));
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock("@rakazo/ui-web", () => ({
+  toast,
   Button: ({ children, onClick }: { children: ReactNode; onClick?: () => void }) => (
     <button type="button" onClick={onClick}>
       {children}
@@ -70,6 +73,8 @@ let host: HTMLDivElement;
 let root: ReturnType<typeof createQueryRoot>;
 
 beforeEach(() => {
+  i18n.load("en", {});
+  i18n.activate("en");
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   host = document.body.appendChild(document.createElement("div"));
   root = createQueryRoot(host, new QueryClient({ defaultOptions: { queries: { retry: false } } }));
@@ -93,7 +98,7 @@ it("keeps showing what was saved when reading the connections again fails", asyn
   await vi.waitFor(() => expect(button("Edit")).toBeDefined());
   await act(async () => button("Edit")?.click());
   await act(async () => button("Save")?.click());
-  await vi.waitFor(() => expect(host.querySelector('[role="status"]')?.textContent).toBe("Saved."));
+  await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Saved"));
 
   expect(client.models.saveModelSettings).toHaveBeenCalledWith({
     credentialId: "connection-1",

@@ -10,7 +10,10 @@ import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import { Message } from "chat";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatSdkMessagingSurface } from "../../../messaging/chat-sdk-surface.js";
-import { messagingPlatformsFromEnv } from "../../../messaging/messaging-platforms.js";
+import {
+  messagingPlatformsFromEnv,
+  splitOutboundBody,
+} from "../../../messaging/messaging-platforms.js";
 import { LazyLarkAdapter } from "./lazy-adapter.js";
 import { Domain, decodeThreadId, encodeThreadId } from "./thread-id.js";
 
@@ -60,7 +63,7 @@ function createSurface(encrypted = false) {
   surface.onInbound(async (event) => {
     events.push(event);
   });
-  return { surface, events, adapter: platforms[0]!.adapter };
+  return { surface, events, adapter: platforms[0]!.adapter, outbound: platforms[0]!.outbound };
 }
 
 function message(chatType = "p2p", sender = "ou-test") {
@@ -277,6 +280,27 @@ describe("Lark messaging conformance", () => {
       createHash("sha256").update(key).digest("hex").slice(0, 32),
       createHash("sha256").update(key).digest("hex").slice(0, 32),
     ]);
+  });
+
+  it("splits a long reply so each post request stays within Lark's 30 KB", async () => {
+    const { surface, outbound } = createSurface();
+    const threadId = await surface.openDirectThread("lark", "ou-test", context);
+    const thai = "รายงานประจำวัน ".repeat(900);
+    const quoted = '> "ผลลัพธ์" 😀 done\n'.repeat(900);
+    for (const body of splitOutboundBody(outbound, `${thai}\n\n${quoted}`)) {
+      await surface.sendToThread({ threadId, body }, context);
+    }
+
+    const posts = request.mock.calls
+      .map(([config]) => config as { url: string; data?: { content?: string } })
+      .filter((config) => config.url.endsWith("/im/v1/messages"));
+    expect(posts.length).toBeGreaterThan(1);
+    for (const post of posts) {
+      expect(Buffer.byteLength(JSON.stringify(post.data))).toBeLessThanOrEqual(30 * 1024);
+    }
+    const sent = posts.map((post) => post.data?.content ?? "").join("");
+    expect(sent.split("รายงานประจำวัน")).toHaveLength(901);
+    expect(sent.split("ผลลัพธ์")).toHaveLength(901);
   });
 
   it("rejects an invalid encrypted signature", async () => {

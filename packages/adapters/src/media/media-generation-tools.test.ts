@@ -19,6 +19,7 @@ function setup() {
   const row = {
     id: "local-job",
     status: "media_pending",
+    request: {},
     result: { provider: "fake", jobId: "remote-job" },
   };
   const externalEffect = {
@@ -28,6 +29,7 @@ function setup() {
       .mockResolvedValue({ ...row, status: "media_submitting", result: { provider: "fake" } }),
     update: vi.fn().mockResolvedValue(row),
     updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+    delete: vi.fn().mockResolvedValue({}),
   };
   const attach = vi.fn().mockResolvedValue({
     artifactId: "artifact",
@@ -39,6 +41,7 @@ function setup() {
     args: { prompt: "draw" } as Record<string, unknown>,
     executionId: "execution",
     provider,
+    source: { kind: "hosted" as const },
     prisma: {
       externalEffect,
       artifact: { findFirst: vi.fn().mockResolvedValue(null) },
@@ -96,6 +99,93 @@ describe("bot media tools", () => {
     );
     expect(publish).toHaveBeenCalledTimes(1);
   });
+  it("saves the submission's price and charges it with the stored image", async () => {
+    const { options, externalEffect, attach } = setup();
+    const charge = { organizationId: "org", micros: 40_000 };
+    externalEffect.create.mockImplementation(async ({ data }) => ({
+      id: "local-job",
+      status: "media_submitting",
+      request: data.request,
+      result: data.result,
+    }));
+    const result = await generateMediaFromTool({ ...options, price: async () => ({ charge }) });
+    expect(result).toMatchObject({ status: "completed" });
+    expect(externalEffect.create.mock.calls[0]?.[0].data.request).toMatchObject({ charge });
+    expect(attach.mock.calls[0]?.[2].charge).toEqual({
+      organizationId: "org",
+      kind: "image",
+      amountMicros: 40_000,
+    });
+  });
+  it("charges what the provider reported instead of the saved price", async () => {
+    const { options, externalEffect, attach, provider } = setup();
+    vi.spyOn(provider, "generateImage").mockResolvedValue({
+      bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      mimeType: "image/png",
+      costMicros: 12_000,
+    });
+    externalEffect.create.mockImplementation(async ({ data }) => ({
+      id: "local-job",
+      status: "media_submitting",
+      request: data.request,
+      result: data.result,
+    }));
+    const charge = { organizationId: "org", micros: 40_000 };
+    await generateMediaFromTool({ ...options, price: async () => ({ charge }) });
+    expect(attach.mock.calls[0]?.[2].charge.amountMicros).toBe(12_000);
+  });
+  it("submits nothing when the media balance cannot cover the price", async () => {
+    const { options, externalEffect, provider } = setup();
+    const generate = vi.spyOn(provider, "generateImage");
+    const error = "Not enough media balance left this month for this image.";
+    expect(await generateMediaFromTool({ ...options, price: async () => ({ error }) })).toEqual({
+      error,
+    });
+    expect(externalEffect.create).not.toHaveBeenCalled();
+    expect(generate).not.toHaveBeenCalled();
+  });
+  it("hands an own-key image's model and cost to be recorded, and none for a hosted one", async () => {
+    const { options, provider, attach } = setup();
+    vi.spyOn(provider, "generateImage").mockResolvedValue({
+      bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      mimeType: "image/png",
+      costMicros: 40_000,
+    });
+    await generateMediaFromTool({
+      ...options,
+      source: { kind: "connection", connectionId: "connection", model: "lab/draw" },
+    });
+    expect(attach.mock.calls[0]![2].spend).toEqual({
+      role: "image",
+      provider: "fake",
+      model: "lab/draw",
+      costMicros: 40_000,
+      estimated: false,
+    });
+    await generateMediaFromTool({ ...options, executionId: "hosted" });
+    expect(attach.mock.calls[1]![2].spend).toBeUndefined();
+  });
+  it("counts an own-key image whose response names no cost at the model's listed price", async () => {
+    const { options, provider, attach } = setup();
+    Object.assign(provider, {
+      prices: { imageMicros: 52_000, videoMicros: 0 },
+      pricesListed: { image: true, video: false },
+    });
+    await generateMediaFromTool({
+      ...options,
+      source: { kind: "connection", connectionId: "connection", model: "lab/draw" },
+    });
+    expect(attach.mock.calls[0]![2].spend).toMatchObject({ costMicros: 52_000, estimated: true });
+  });
+  it("leaves an own-key image's cost unknown when neither the response nor a listed price says", async () => {
+    const { options, provider, attach } = setup();
+    Object.assign(provider, { prices: { imageMicros: 200_000, videoMicros: 0 } });
+    await generateMediaFromTool({
+      ...options,
+      source: { kind: "connection", connectionId: "connection", model: "lab/draw" },
+    });
+    expect(attach.mock.calls[0]![2].spend.costMicros).toBeUndefined();
+  });
   it("names an attached image after the format the provider returned", async () => {
     const { options, provider, attach } = setup();
     vi.spyOn(provider, "generateImage").mockResolvedValue({
@@ -125,14 +215,17 @@ describe("bot media tools", () => {
     }
     expect(externalEffect.create).not.toHaveBeenCalled();
   });
-  it("enforces durable two-submission limit", async () => {
+  it.each([
+    ["generate_image", 8],
+    ["generate_video", 2],
+  ] as const)("enforces a durable per-run limit on %s", async (name, limit) => {
     const { options, externalEffect, provider } = setup();
     externalEffect.create.mockRejectedValue({ code: "P2002" });
     const generate = vi.spyOn(provider, "generateImage");
-    expect(await generateMediaFromTool(options)).toMatchObject({
+    expect(await generateMediaFromTool({ ...options, name })).toMatchObject({
       error: expect.stringContaining("limit reached"),
     });
-    expect(externalEffect.create).toHaveBeenCalledTimes(2);
+    expect(externalEffect.create).toHaveBeenCalledTimes(limit);
     expect(generate).not.toHaveBeenCalled();
   });
   it("does not rebill a replayed execution", async () => {
@@ -282,6 +375,42 @@ describe("bot media tools", () => {
     expect(externalEffect.updateMany).toHaveBeenCalledWith({
       where: { id: row.id, status: "media_polling" },
       data: { status: "media_pending" },
+    });
+  });
+  it("backs out an image whose hold leaves the balance short once images started together count", async () => {
+    const { options, provider, externalEffect } = setup();
+    const generate = vi.spyOn(provider, "generateImage");
+    const charge = { organizationId: "org", micros: 40_000 };
+    const price = vi.fn(async (_kind: string, heldBy?: unknown) =>
+      heldBy ? { error: "No balance left." } : { charge },
+    );
+    expect(await generateMediaFromTool({ ...options, price })).toEqual({
+      error: "No balance left.",
+    });
+    expect(price).toHaveBeenLastCalledWith("image", expect.objectContaining({ id: "local-job" }));
+    expect(externalEffect.delete).toHaveBeenCalledWith({ where: { id: "local-job" } });
+    expect(generate).not.toHaveBeenCalled();
+  });
+  it("backs out an image whose second balance check fails", async () => {
+    const { options, provider, externalEffect } = setup();
+    const generate = vi.spyOn(provider, "generateImage");
+    const charge = { organizationId: "org", micros: 40_000 };
+    const price = vi.fn(async (_kind: string, heldBy?: unknown) => {
+      if (heldBy) throw new Error("database unavailable");
+      return { charge };
+    });
+    expect(await generateMediaFromTool({ ...options, price })).toHaveProperty("error");
+    expect(externalEffect.delete).toHaveBeenCalledWith({ where: { id: "local-job" } });
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it("releases a failed image's hold on the balance", async () => {
+    const { options, provider, externalEffect } = setup();
+    vi.spyOn(provider, "generateImage").mockRejectedValue(new Error("refused"));
+    expect(await generateMediaFromTool(options)).toHaveProperty("error");
+    expect(externalEffect.updateMany).toHaveBeenCalledWith({
+      where: { id: "local-job", status: "media_submitting" },
+      data: { status: "media_failed" },
     });
   });
   it("rejects oversized or wrong-MIME adapter output before storage", async () => {

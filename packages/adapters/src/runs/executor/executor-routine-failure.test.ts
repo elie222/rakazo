@@ -53,6 +53,7 @@ interface Scenario {
   noRoutine?: boolean;
   setupFailsOnce?: boolean;
   oneShot?: boolean;
+  endsAt?: Date;
 }
 
 async function failRun(scenario: Scenario) {
@@ -137,10 +138,15 @@ async function failRun(scenario: Scenario) {
             scenario.nextRunAt === undefined
               ? new Date(NOW.getTime() + 24 * 60 * MINUTE)
               : scenario.nextRunAt,
+          ...(scenario.endsAt
+            ? { endsAt: scenario.endsAt, active: true, watch: null, userId: "user-1" }
+            : {}),
+          ...(scenario.oneShot ? { userId: "user-1", active: false, lastRunAt: NOW } : {}),
         };
       }),
       count: vi.fn(async () => 0),
       deleteMany: vi.fn(async () => ({ count: 1 })),
+      updateMany: vi.fn(async () => ({ count: 1 })),
     },
     chatGroup: { findMany: vi.fn(async () => []) },
     event: { count: vi.fn(async () => scenario.toolCalls ?? 0) },
@@ -174,6 +180,9 @@ async function failRun(scenario: Scenario) {
         nextMessageSeq: 1,
       })),
     },
+    steeringMessage: {
+      findMany: vi.fn(async () => []),
+    },
     message: {
       findMany: vi.fn(async () => []),
       findUnique: vi.fn(async () => null),
@@ -190,6 +199,7 @@ async function failRun(scenario: Scenario) {
     connection: { findMany: vi.fn(async () => []) },
     userModelPreference: { findFirst: vi.fn(async () => null) },
     spaceSettingOverride: { findUnique: vi.fn(async () => null) },
+    aiDataDecline: { findMany: vi.fn(async () => []) },
     userModelRoleChoice: {
       findMany: vi.fn(async ({ where }: { where: { role: string } }) =>
         where.role !== "main"
@@ -226,6 +236,7 @@ async function failRun(scenario: Scenario) {
             }
           : null,
       ),
+      findMany: vi.fn(async () => []),
     },
     deploymentSettings: {
       findUnique: vi.fn(async () => ({
@@ -240,7 +251,7 @@ async function failRun(scenario: Scenario) {
     externalEffect: { findMany: vi.fn(async () => []) },
     artifact: { findMany: vi.fn(async () => []) },
     $queryRaw: vi.fn(async () => []),
-    space: { findUnique: vi.fn(async () => null) },
+    space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
   };
   const finalizeRun = vi.fn(async () => ({ continuationRunId: null }));
@@ -398,7 +409,7 @@ describe("a routine run's prompt", () => {
   it("tells the bot it is one scheduled run, before the routine's own words", async () => {
     const { runtimeRun } = await failRun({ error: new Error("Invalid API key") });
     expect(prompt(runtimeRun)).toMatch(
-      /^This is one scheduled run of your routine "Inbox sweep": do the work now, and do not schedule it again\.\n\nSweep the inbox/,
+      /^This is one scheduled run of your routine "Inbox sweep": do the work now, and do not schedule it again\.[^\n]*\n\nSweep the inbox/,
     );
   });
 
@@ -408,8 +419,36 @@ describe("a routine run's prompt", () => {
       routineGone: true,
     });
     expect(prompt(runtimeRun)).toMatch(
-      /^This is one scheduled run of your routine: do the work now, and do not schedule it again\.\n\nSweep the inbox/,
+      /^This is one scheduled run of your routine: do the work now, and do not schedule it again\.[^\n]*\n\nSweep the inbox/,
     );
+  });
+
+  it("tells the bot when no run of the routine is left before its end", async () => {
+    const { runtimeRun } = await failRun({
+      error: new Error("Invalid API key"),
+      nextRunAt: null,
+      endsAt: new Date(NOW.getTime() + 60 * MINUTE),
+    });
+    expect(prompt(runtimeRun)).toContain(
+      "It is the last run: the routine reaches its end date and is deleted after it",
+    );
+  });
+
+  it("ends a routine whose last run fails for good, once none of its runs is under way", async () => {
+    const endsAt = new Date(NOW.getTime() + 60 * MINUTE);
+    const { prisma } = await failRun({
+      error: new Error("Invalid API key"),
+      nextRunAt: null,
+      endsAt,
+    });
+    expect(prisma.routine.deleteMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        active: true,
+        nextRunAt: null,
+        endsAt,
+        runs: { none: { status: { in: expect.any(Array) } } },
+      }),
+    });
   });
 
   it("leaves other runs and daily check-ins without it", async () => {

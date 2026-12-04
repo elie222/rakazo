@@ -1,6 +1,6 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { artifactTypeLabel } from "@rakazo/core";
+import { artifactTypeLabel, matchesArtifactQuery } from "@rakazo/core";
 import {
   useFocusEffect,
   useIsFocused,
@@ -31,21 +31,19 @@ import { errorText } from "../lib/api/user-error";
 import { mobileTokens } from "../lib/appearance/appearance";
 import { isMediaArtifact, mediaArtifactGallery } from "../lib/artifacts/artifact-gallery";
 import type { MobileArtifactSummary } from "../lib/artifacts/artifacts";
-import {
-  listSpaceArtifacts,
-  matchesArtifactQuery,
-  removeArtifact,
-} from "../lib/artifacts/artifacts";
+import { listSpaceArtifacts, removeArtifact } from "../lib/artifacts/artifacts";
 import { formatActivityRelativeTime } from "../lib/inbox/activity";
 import { useContentBottomInset } from "../lib/layout/content-bottom-inset";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { native, useThemedStyles } from "../lib/native/native";
 import { rpcQuery } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
+import { useBackToSettings } from "../lib/settings/back-to-settings";
 
 const PAGE_SIZE = 30;
 
 export default function ArtifactsScreen() {
+  useBackToSettings();
   const sideInsets = useSideInsets();
   const navigation = useNavigation();
   const router = useRouter();

@@ -386,6 +386,7 @@ export class TeamChat {
               name: true,
               modelProvider: true,
               modelId: true,
+              modelCredentialId: true,
               teamChatAmbientEnabled: true,
               teamChatRules: true,
             },

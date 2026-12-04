@@ -26,6 +26,7 @@ import { cancelResponseBody } from "@rakazo/core";
 import { Agent } from "undici";
 import { sensitiveQueryParameter } from "../integrations/connector-http.js";
 import { combineSignals } from "../integrations/connector-safety.js";
+import { mcpToolFields } from "../integrations/mcp-tool-metadata.js";
 import type { ResolvedAddress, ResolveHostname } from "../network/network-address.js";
 import {
   createAddressCheckedLookup,
@@ -34,7 +35,6 @@ import {
 } from "../network/network-address.js";
 import { createCheckedProxyDispatcher } from "../network/proxy-dispatcher.js";
 import { dispatcherFetch, fetchPairedWithDispatcher } from "../network/undici-fetch.js";
-import { composioMcpToolFields } from "../providers/integration/composio/composio-batch.js";
 import { credentialDigest } from "../secrets/credential-digest.js";
 import { mcpToolAppResourceUri, mcpToolVisibleToModel } from "./mcp-app.js";
 import type { McpCallAsker } from "./mcp-elicitation.js";
@@ -42,9 +42,11 @@ import {
   callMcpToolAsking,
   MCP_ANSWER_ALLOWANCE_MS,
   McpElicitationRouter,
+  mcpRequestMeta,
   newRemoteMcpClient,
 } from "./mcp-elicitation.js";
 import { limitMcpResponseBody } from "./mcp-response-limit.js";
+import { limitRemoteMcpPayload } from "./mcp-result-limit.js";
 import { withoutDuplicatedStructuredText } from "./mcp-structured-text.js";
 
 const DEFAULT_MAX_MCP_TOOLS = 250;
@@ -64,9 +66,9 @@ export const MCP_HTTP_TIMEOUTS = {
   headersTimeout: MCP_TOOL_MAX_TOTAL_MS + MCP_ANSWER_ALLOWANCE_MS + 60_000,
   bodyTimeout: MCP_TOOL_MAX_TOTAL_MS + MCP_ANSWER_ALLOWANCE_MS + 60_000,
 } as const;
-const MAX_RESULT_BYTES = 1_000_000;
 
 export type { ResolveHostname } from "../network/network-address.js";
+export { limitRemoteMcpPayload };
 
 export interface RemoteUrlPolicy {
   /** Deployment-owner escape for loopback / LAN / Docker-network endpoints. Default off. */
@@ -134,22 +136,11 @@ export interface SafeRemoteFetch {
 const resolveHostname: ResolveHostname = (hostname) =>
   lookup(hostname, { all: true, verbatim: true });
 
-/** The ConnectorTool fields every MCP server's tool maps the same way; name, description
- * and app routing differ by caller. */
-export function mcpToolFields(
-  tool: Tool,
-  endpoint?: string | null,
-): Pick<ConnectorTool, "inputSchema" | "readOnly" | "batch" | "outgoingDraft"> {
-  return {
-    inputSchema: tool.inputSchema as Record<string, unknown>,
-    readOnly: tool.annotations?.readOnlyHint,
-    ...composioMcpToolFields(tool.name, endpoint),
-  };
-}
-
 export async function listRemoteMcpTools(options: RemoteMcpOptions): Promise<ConnectorTool[]> {
-  const list = async (client: Client, signal: AbortSignal | undefined): Promise<ConnectorTool[]> =>
-    (await listMcpTools(client, { signal, timeout: MCP_TIMEOUT_MS })).tools.map((tool) => ({
+  const list: McpRun<ConnectorTool[]> = async (client, signal, router) =>
+    (
+      await listMcpTools(client, { signal, timeout: MCP_TIMEOUT_MS }, router !== undefined)
+    ).tools.map((tool) => ({
       name: tool.name,
       description: tool.description ?? tool.title ?? tool.name,
       ...mcpToolFields(tool, options.endpoint),
@@ -174,14 +165,20 @@ function positiveIntegerOrDefault(value: string | undefined, fallback: number): 
 export async function listMcpTools(
   client: Client,
   options: RequestOptions,
+  elicitation = false,
 ): Promise<{ tools: Tool[]; ttlMs?: number }> {
+  const meta = mcpRequestMeta(elicitation);
   const maxTools = positiveIntegerOrDefault(process.env.MCP_MAX_TOOLS, DEFAULT_MAX_MCP_TOOLS);
   const maxPages = positiveIntegerOrDefault(process.env.MCP_MAX_PAGES, DEFAULT_MAX_MCP_PAGES);
   const tools: Tool[] = [];
   let ttlMs: number | undefined;
   let cursor: string | undefined;
   for (let page = 0; page < maxPages && tools.length < maxTools; page += 1) {
-    const result = await client.listTools(cursor ? { cursor } : undefined, options);
+    const params = { ...(cursor ? { cursor } : {}), ...(meta ? { _meta: meta } : {}) };
+    const result = await client.listTools(
+      Object.keys(params).length > 0 ? params : undefined,
+      options,
+    );
     const visible = result.tools.filter(mcpToolVisibleToModel);
     tools.push(...visible.slice(0, maxTools - tools.length));
     if (typeof result.ttlMs === "number" && Number.isFinite(result.ttlMs))
@@ -232,7 +229,7 @@ async function callMcpTool(
 ): Promise<unknown> {
   const result =
     long || router
-      ? await callMcpToolAsking(client, router ?? new McpElicitationRouter(), toolName, args, {
+      ? await callMcpToolAsking(client, router, toolName, args, {
           signal,
           idleMs: long ? MCP_TOOL_TIMEOUT_MS : MCP_TIMEOUT_MS,
           totalMs: long ? MCP_TOOL_MAX_TOTAL_MS : MCP_TIMEOUT_MS,
@@ -943,18 +940,6 @@ function assertPublicAddresses(addresses: ResolvedAddress[]): void {
   ) {
     throw new ConnectionSetupError("Connector URL resolves to a private address");
   }
-}
-
-export function limitRemoteMcpPayload(value: unknown): unknown {
-  const serialized = JSON.stringify(value);
-  if (serialized === undefined) return value;
-  if (Buffer.byteLength(serialized, "utf8") <= MAX_RESULT_BYTES) return value;
-  const bytes = Buffer.allocUnsafe(MAX_RESULT_BYTES);
-  const written = bytes.write(serialized, 0, MAX_RESULT_BYTES, "utf8");
-  return {
-    truncated: true,
-    content: bytes.toString("utf8", 0, written),
-  };
 }
 
 /** Whether the server rejected the request because it no longer knows the

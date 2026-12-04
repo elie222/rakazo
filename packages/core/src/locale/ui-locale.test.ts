@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { matchUiLocale } from "./ui-locale.js";
 
-const ALL = ["en", "de", "es", "he", "pl", "pt-BR", "ru", "th", "zh-CN", "zh-TW"] as const;
+const ALL = ["en", "de", "es", "he", "pl", "pt-BR", "ru", "th", "vi", "zh-CN", "zh-TW"] as const;
 const FEW = ["en", "de", "zh-CN"] as const;
 
 describe("matchUiLocale", () => {
@@ -14,6 +14,8 @@ describe("matchUiLocale", () => {
     expect(matchUiLocale("pl-PL", ALL)).toBe("pl");
     expect(matchUiLocale("th-TH", ALL)).toBe("th");
     expect(matchUiLocale(" TH_th ", ALL)).toBe("th");
+    expect(matchUiLocale("vi-VN", ALL)).toBe("vi");
+    expect(matchUiLocale(" VI_vn ", ALL)).toBe("vi");
     expect(matchUiLocale(" PL_pl ", ALL)).toBe("pl");
     expect(matchUiLocale("iw-IL", ALL)).toBe("he");
     expect(matchUiLocale("zh_Hans_CN", ALL)).toBe("zh-CN");

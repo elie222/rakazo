@@ -1,15 +1,16 @@
-import type { MessageBlock, ToolHistory } from "@rakazo/contracts";
+import type { MessageBlock, ReplyQuote, ToolHistory } from "@rakazo/contracts";
 import { ToolHistorySchema, truncateReplyQuote } from "@rakazo/contracts";
 import type { AgentHistorySegment } from "@rakazo/core";
 import {
   blocksToAgentHistorySegments,
   blocksToAgentHistoryText,
+  blocksWithoutQuoteComments,
   messageReaction,
   withToolHistory,
 } from "@rakazo/core";
 import { isPageCardMessage } from "@rakazo/core/message-quote";
 import type { PrismaClient } from "@rakazo/db";
-import { storedMessageBlocks } from "@rakazo/db";
+import { storedMessageBlocks, storedReplyQuotes } from "@rakazo/db";
 import { replyTargetNote } from "../../runtime/context/history-replay.prompt.js";
 
 type QuotedMessage = {
@@ -22,6 +23,7 @@ type QuotedMessage = {
 type ReplyMessage = QuotedMessage & {
   replyToMessageId?: string | null;
   replyQuote?: string | null;
+  replyQuotes?: unknown;
   replyTo?: QuotedMessage | null;
 };
 
@@ -29,40 +31,75 @@ function messageBlocks(message: QuotedMessage): MessageBlock[] {
   return storedMessageBlocks(message);
 }
 
-function replyContext(source: ReplyMessage, threadId: string): string | undefined {
-  const target = source.replyTo;
-  if (!target || target.threadId !== threadId) return undefined;
+/** The note on what a reply points at, and the quotes whose comments it carries. */
+function replyContext(
+  source: ReplyMessage,
+  threadId: string,
+): { note: string; quotes: ReplyQuote[] } | undefined {
+  const target = source.replyTo?.threadId === threadId ? source.replyTo : undefined;
   const emoji = messageReaction({ ...source, blocks: messageBlocks(source) });
+  // A deleted first source leaves its stored quotes, so the other passages still reach the bot.
+  const stored = emoji ? [] : storedReplyQuotes(source);
+  if (!target && !stored.length) return undefined;
   // A selected-text excerpt narrows the reply to just that span; reactions stay
   // on the whole-message path because a reaction always targets the message.
   // A page card is always read whole, so the bot gets the page's id, not just its title.
-  const wholePage = isPageCardMessage(messageBlocks(target));
+  const wholePage = target ? isPageCardMessage(messageBlocks(target)) : false;
   const excerpt =
-    !emoji && !wholePage && typeof source.replyQuote === "string"
+    !emoji && !wholePage && typeof source.replyQuote === "string" && source.replyQuote.trim()
       ? source.replyQuote.trim()
-      : undefined;
+      : target
+        ? undefined
+        : stored[0]?.quote;
+  const [first, ...more] = excerpt ? stored : [];
   const targetPayload = excerpt
-    ? { quotedText: truncateReplyQuote(excerpt) }
+    ? {
+        quotedText: truncateReplyQuote(excerpt),
+        ...(first?.comment ? { comment: first.comment } : {}),
+        ...(more.length
+          ? {
+              alsoQuoted: more.map((quote) => ({
+                messageId: quote.messageId,
+                quotedText: truncateReplyQuote(quote.quote),
+                ...(quote.comment ? { comment: quote.comment } : {}),
+              })),
+            }
+          : {}),
+      }
     : (() => {
-        const content = blocksToAgentHistoryText(messageBlocks(target));
+        const content = target ? blocksToAgentHistoryText(messageBlocks(target)) : "";
         return {
           content: content.slice(0, 20_000),
           ...(content.length > 20_000 ? { truncated: true } : {}),
         };
       })();
   const quote = JSON.stringify({
-    messageId: target.id,
-    role: target.role,
-    botId: target.botId ?? undefined,
+    messageId: target?.id ?? first?.messageId,
+    role: target?.role,
+    botId: target?.botId ?? undefined,
     ...targetPayload,
   })
     .replaceAll("<", "\\u003c")
     .replaceAll(">", "\\u003e");
-  return replyTargetNote(emoji, quote);
+  const quotes = first ? [first, ...more] : [];
+  return {
+    note: replyTargetNote(
+      emoji,
+      quote,
+      quotes.some((item) => item.comment),
+    ),
+    quotes,
+  };
+}
+
+/** A reply's own blocks: its quotes' comments reach the bot beside each quote instead. */
+function ownBlocks(message: ReplyMessage, quotes: ReplyQuote[] | undefined): MessageBlock[] {
+  return blocksWithoutQuoteComments(messageBlocks(message), quotes);
 }
 
 export function messageToAgentHistoryText(message: ReplyMessage): string {
-  return [replyContext(message, message.threadId), blocksToAgentHistoryText(messageBlocks(message))]
+  const context = replyContext(message, message.threadId);
+  return [context?.note, blocksToAgentHistoryText(ownBlocks(message, context?.quotes))]
     .filter(Boolean)
     .join("\n\n");
 }
@@ -71,12 +108,17 @@ export function messageToAgentHistoryText(message: ReplyMessage): string {
 export function messageToAgentHistorySegments(
   message: ReplyMessage & { toolHistory?: string | null },
 ): AgentHistorySegment[] | undefined {
+  const context = replyContext(message, message.threadId);
   const segments = blocksToAgentHistorySegments(
-    withToolHistory(messageBlocks(message), parsedToolHistory(message.toolHistory)),
+    withToolHistory(ownBlocks(message, context?.quotes), parsedToolHistory(message.toolHistory)),
   );
   if (!segments.some((segment) => "steps" in segment)) return undefined;
-  const context = replyContext(message, message.threadId);
-  return context ? [{ text: context }, ...segments] : segments;
+  return context ? [{ text: context.note }, ...segments] : segments;
+}
+
+/** The runtime's record of the turn a reply ended, when it kept one. */
+export function messageTranscript(message: { toolHistory?: string | null }): string | undefined {
+  return parsedToolHistory(message.toolHistory)?.transcript;
 }
 
 /** A message's stored tool history, or none when it has none or it cannot be read. */
@@ -95,7 +137,7 @@ export async function loadReplyContext(
   prisma: PrismaClient,
   threadId: string,
   sourceMessageId: string | null | undefined,
-): Promise<string | undefined> {
+): Promise<{ note: string; quotes: ReplyQuote[] } | undefined> {
   if (!sourceMessageId) return undefined;
   const selection = { id: true, threadId: true, role: true, botId: true, blocks: true } as const;
   const source = await prisma.message.findFirst({
@@ -104,6 +146,7 @@ export async function loadReplyContext(
       ...selection,
       replyToMessageId: true,
       replyQuote: true,
+      replyQuotes: true,
       replyTo: { select: selection },
     },
   });

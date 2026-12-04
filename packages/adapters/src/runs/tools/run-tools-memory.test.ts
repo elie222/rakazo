@@ -1,6 +1,7 @@
-import { MEMORY_REVISION_CONFLICT_ERROR, MemoryRevisionConflictError } from "@rakazo/adapter-kit";
+import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
 import { HistoryReadInputSchema, HistorySearchInputSchema } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
+import { RememberInputSchema } from "../../tools/builtin-conversation.tool-definition.js";
 import { memoryTools, withoutBlankFields } from "./run-tools-memory.js";
 
 describe("history tool arguments", () => {
@@ -50,45 +51,16 @@ it.each(["Provider-generated context", ""])(
       bot: { id: "bot-1" },
       context: {},
       state: { tainted: false },
-      memory: { semantic: { reflect: vi.fn(async () => ({ ok: true, value: text })) } },
+      memory: {
+        scope: "isolated",
+        semantic: { reflect: vi.fn(async () => ({ ok: true, value: text })) },
+      },
       deps: { prisma: { run: { updateMany: vi.fn(async () => ({ count: 1 })) } } },
     };
     await memoryTools.reflect_memory!(ctx as never, { args: { query: "Question" } } as never);
     expect(ctx.state.tainted).toBe(Boolean(text));
   },
 );
-
-describe("saving shared memory over a newer revision", () => {
-  const save = (failure: Error) => {
-    const finish = vi.fn((result: unknown) => result);
-    const ctx = {
-      runId: "run-1",
-      thread: { id: "thread-1" },
-      context: {},
-      deps: {
-        memory: {
-          read: vi.fn(async () => ({ documents: [{ revision: 1 }] })),
-          commit: vi.fn().mockRejectedValue(failure),
-        },
-      },
-    };
-    return memoryTools.save_shared_memory!(
-      ctx as never,
-      { args: { path: "team.md", content: "new" }, finish } as never,
-    );
-  };
-
-  it("tells the bot to read again", async () => {
-    await expect(save(new MemoryRevisionConflictError())).resolves.toEqual({
-      error: MEMORY_REVISION_CONFLICT_ERROR,
-    });
-  });
-
-  it("lets another failure through, even one quoting the conflict", async () => {
-    const failure = new Error(MEMORY_REVISION_CONFLICT_ERROR);
-    await expect(save(failure)).rejects.toBe(failure);
-  });
-});
 
 describe("deleting a shared memory document", () => {
   const del = (path: string, documents: Array<{ id: string; path: string }>, removed = true) => {
@@ -136,5 +108,165 @@ describe("deleting a shared memory document", () => {
     await expect(result).resolves.toEqual({
       error: "team.md was already deleted.",
     });
+  });
+});
+
+describe("remembering in another private memory document", () => {
+  const remember = (args: Record<string, unknown>, documents: unknown[]) => {
+    const memory = {
+      read: vi.fn(async () => ({ documents })),
+      commit: vi.fn(async () => ({})),
+    };
+    const ctx = {
+      runId: "run-1",
+      run: { userId: "user-1" },
+      bot: { id: "bot-1" },
+      thread: { id: "thread-1" },
+      context: {},
+      deps: {
+        memory,
+        now: () => new Date("2026-03-05T23:30:00Z"),
+        prisma: { user: { findUnique: async () => ({ timezone: "Pacific/Auckland" }) } },
+      },
+    };
+    const result = memoryTools.remember!(
+      ctx as never,
+      { args, finish: (value: unknown) => value } as never,
+    );
+    return { memory, result };
+  };
+
+  it("edits one entry and leaves the rest of the document", async () => {
+    const { memory, result } = remember(
+      {
+        path: "USER.md",
+        operations: [
+          { action: "replace", old_text: "Lives in Paris", content: "- Lives in Berlin" },
+        ],
+      },
+      [{ path: "USER.md", content: "# User\n- Lives in Paris\n- Likes tea\n", revision: 3 }],
+    );
+    await expect(result).resolves.toEqual({ ok: true });
+    expect(memory.read).toHaveBeenCalledWith({ scope: "bot", botId: "bot-1", path: "USER.md" }, {});
+    expect(memory.commit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: "USER.md",
+        content: "# User\n- Lives in Berlin (saved 2026-03-06)\n- Likes tea\n",
+        expectedRevision: 3,
+      }),
+      {},
+    );
+  });
+
+  it("edits the Space's shared memory again after a concurrent save", async () => {
+    const { memory, result } = remember(
+      { shared: true, operations: [{ action: "add", content: "Invoices go to Dana." }] },
+      [{ path: "MEMORY.md", content: "# Team\n", revision: 2 }],
+    );
+    memory.commit.mockRejectedValueOnce(new MemoryRevisionConflictError());
+    await expect(result).resolves.toEqual({ ok: true });
+    expect(memory.read).toHaveBeenCalledWith({ scope: "user", path: "MEMORY.md" }, {});
+    expect(memory.commit).toHaveBeenCalledTimes(2);
+    expect(memory.commit).toHaveBeenLastCalledWith(
+      {
+        scope: "user",
+        path: "MEMORY.md",
+        content: "# Team\nInvoices go to Dana. (saved 2026-03-06)\n",
+        expectedRevision: 2,
+        sourceRunId: "run-1",
+        sourceThreadId: "thread-1",
+      },
+      {},
+    );
+  });
+
+  it("says an added fact was already saved instead of reporting a plain success", async () => {
+    const { memory, result } = remember(
+      { operations: [{ action: "add", content: "Invoices go to Dana." }] },
+      [{ path: "MEMORY.md", content: "Invoices go to Dana. (saved 2026-02-01)\n", revision: 4 }],
+    );
+    await expect(result).resolves.toEqual({
+      ok: true,
+      alreadySaved: ["Invoices go to Dana."],
+      note: expect.stringContaining("already had"),
+    });
+    expect(memory.commit).not.toHaveBeenCalled();
+  });
+
+  it("stamps a temporary entry with its end", async () => {
+    const { memory, result } = remember(
+      {
+        operations: [
+          { action: "add", content: "No visits to the flat.", until: "2026-03-19" },
+          {
+            action: "add",
+            content: "Quote 7 days for delivery.",
+            until: "the courier backlog clears",
+          },
+        ],
+      },
+      [{ path: "MEMORY.md", content: "", revision: 1 }],
+    );
+    await expect(result).resolves.toEqual({ ok: true });
+    expect(memory.commit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content:
+          "No visits to the flat. (saved 2026-03-06, ends 2026-03-19)\nQuote 7 days for delivery. (saved 2026-03-06, ends when the courier backlog clears)\n",
+      }),
+      {},
+    );
+  });
+});
+
+describe("remember arguments", () => {
+  const issues = (operation: Record<string, unknown>) =>
+    RememberInputSchema.safeParse({ operations: [operation] }).error?.issues.map((issue) => ({
+      path: issue.path.join("."),
+      message: issue.message,
+    }));
+  const replaceNeedsContent =
+    "replace needs content, the entry's new text. Use remove to drop an entry.";
+
+  it("requires content for replace and names the field", () => {
+    for (const content of [undefined, ""]) {
+      expect(issues({ action: "replace", old_text: "Lives in Paris", content })).toEqual([
+        { path: "operations.0.content", message: replaceNeedsContent },
+      ]);
+    }
+  });
+
+  it("accepts each action with the fields it needs", () => {
+    for (const operation of [
+      { action: "add", content: "Works at Combient.", until: "2026-03-19" },
+      { action: "replace", old_text: "Paris", content: "Lives in Berlin." },
+      { action: "remove", old_text: "Likes tea" },
+    ]) {
+      expect(issues(operation)).toBeUndefined();
+    }
+  });
+
+  it("still requires content for add and old_text for replace and remove", () => {
+    expect(issues({ action: "add" })).toEqual([
+      { path: "operations.0.content", message: "add needs content." },
+    ]);
+    expect(issues({ action: "replace", content: "x" })).toEqual([
+      { path: "operations.0.old_text", message: "replace needs old_text, the entry to change." },
+    ]);
+    expect(issues({ action: "remove" })).toEqual([
+      { path: "operations.0.old_text", message: "remove needs old_text, the entry to change." },
+    ]);
+  });
+
+  it("returns the error as the tool result without saving", async () => {
+    const memory = { read: vi.fn(), commit: vi.fn() };
+    const result = await memoryTools.remember!(
+      { deps: { memory } } as never,
+      {
+        args: { operations: [{ action: "replace", old_text: "Lives in Paris" }] },
+        finish: (value: unknown) => value,
+      } as never,
+    );
+    expect(result).toEqual({ error: `operations.0.content: ${replaceNeedsContent}` });
+    expect(memory.read).not.toHaveBeenCalled();
   });
 });

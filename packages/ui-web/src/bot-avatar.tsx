@@ -1,9 +1,11 @@
 import type { BotAvatarSet, BotColorDef } from "@rakazo/contracts";
-import { BOT_COLOR_LIST, BOT_COLORS } from "@rakazo/contracts";
+import { BOT_COLOR_LIST, BOT_COLORS, isBotAvatarFileUrl } from "@rakazo/contracts";
 import type { AvatarEyes, LogoAvatarActivity } from "@rakazo/core";
 import {
   avatarEyeRects,
   avatarIdentitySeed,
+  avatarPhaseMs,
+  avatarSharedTimeMs,
   botEyeTone,
   DEFAULT_BOT_AVATAR_COLOR,
   isRunWorking,
@@ -19,9 +21,10 @@ import {
   shippedBotAvatarShapePath,
 } from "@rakazo/core";
 import type { ComponentProps, CSSProperties } from "react";
-import { memo, useEffect, useMemo, useSyncExternalStore } from "react";
+import { memo, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useBotAvatarActivity } from "./bot-avatar-activity.js";
 import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.js";
+import { syncAvatarAnimations } from "./lib/sync-avatar-animations.js";
 import { cn } from "./lib/utils.js";
 import { LogoAvatar } from "./logo-avatar.js";
 import "./styles.css";
@@ -49,9 +52,8 @@ export function parseBotAvatar(
   imageUrl?: string;
 } {
   if (!rawColor) return { color: "#F97316", isImage: false };
-  // Only data: image URLs are rendered. Arbitrary http(s)/blob values in `color`
-  // must not become <img src> (SSRF / tracking when other members view the bot).
-  if (rawColor.startsWith("data:image/")) {
+  // Arbitrary URLs would let someone track other members viewing the bot.
+  if (rawColor.startsWith("data:image/") || isBotAvatarFileUrl(rawColor)) {
     return { color: "#F97316", isImage: true, imageUrl: rawColor };
   }
   if (rawColor.includes("::shape_")) {
@@ -96,16 +98,19 @@ export const BotAvatar = memo(function BotAvatar({
   className,
 }: BotAvatarProps) {
   const isWorking = isRunWorking(status);
+  const [failedImage, setFailedImage] = useState<string>();
 
   const parsed = useMemo(() => parseBotAvatar(color, identity), [color, identity]);
-  const effectiveId = identity || parsed.color || "agent";
+  const { imageUrl, shapeIndex } = parsed;
+  const avatarColor = parsed.isImage ? DEFAULT_BOT_AVATAR_COLOR : parsed.color;
+  const effectiveId = identity || avatarColor || "agent";
 
   const colorDef = useMemo(
-    () => resolvePersonaColorDef(effectiveId, parsed.color),
-    [effectiveId, parsed.color],
+    () => resolvePersonaColorDef(effectiveId, avatarColor),
+    [effectiveId, avatarColor],
   );
 
-  if (parsed.isImage && parsed.imageUrl) {
+  if (imageUrl && imageUrl !== failedImage) {
     return (
       <div
         className={cn("rakazo-bot-avatar relative shrink-0 select-none", className)}
@@ -113,7 +118,12 @@ export const BotAvatar = memo(function BotAvatar({
         style={{ width: size, height: size }}
       >
         <div className="rakazo-bot-avatar-picture relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
-          <img src={parsed.imageUrl} alt="" className="h-full w-full object-cover" />
+          <img
+            src={imageUrl}
+            alt=""
+            className="h-full w-full object-cover"
+            onError={() => setFailedImage(imageUrl)}
+          />
         </div>
         {isWorking ? (
           <svg
@@ -142,10 +152,12 @@ export const BotAvatar = memo(function BotAvatar({
     );
   }
 
-  if (parsed.shapeIndex === undefined && avatarSet === "rakazo") {
+  if (shapeIndex === undefined && avatarSet === "rakazo") {
     const Avatar = activity === undefined ? LiveLogoAvatar : LogoAvatar;
     return (
       <Avatar
+        // Another bot brings new CSS loops; a fresh avatar joins them to the shared clock.
+        key={effectiveId}
         avatarValue={color ? colorDef.hex : undefined}
         identity={effectiveId}
         size={size}
@@ -155,7 +167,7 @@ export const BotAvatar = memo(function BotAvatar({
       />
     );
   }
-  if (parsed.shapeIndex === undefined) {
+  if (shapeIndex === undefined) {
     return (
       <OrganicAvatar
         color={colorDef.hex}
@@ -171,7 +183,7 @@ export const BotAvatar = memo(function BotAvatar({
     <MascotAvatar
       color={colorDef.hex}
       seed={avatarIdentitySeed(effectiveId)}
-      body={shippedBotAvatarShapePath(parsed.shapeIndex)}
+      body={shippedBotAvatarShapePath(shapeIndex)}
       viewBox={VIEWBOX}
       eyes={SHIPPED_BOT_AVATAR_EYES}
       size={size}
@@ -248,12 +260,23 @@ function MascotAvatar({
     () => false,
   );
   const { ref, visible } = useAvatarMotionVisibility(!reducedMotion);
-  useEffect(() => {
+  const morphMs = 4800 + (seed % 24) * 100;
+  // The CSS loops take their timing from the shape family alone; this offset keeps two
+  // different bots of one family from moving in unison while copies of one bot still match.
+  const phaseMs = avatarPhaseMs(seed);
+  useLayoutEffect(() => {
+    const svg = ref.current;
+    if (!svg) return;
+    // Every copy of a bot's avatar moves together, however long each has been on screen.
+    syncAvatarAnimations(svg, phaseMs);
     // jsdom has no SMIL clock, so these are optional.
-    if (visible) ref.current?.unpauseAnimations?.();
-    else ref.current?.pauseAnimations?.();
-  }, [ref, visible]);
-  const duration = `${4.8 + (seed % 24) / 10}s`;
+    if (!visible) {
+      svg.pauseAnimations?.();
+      return;
+    }
+    svg.unpauseAnimations?.();
+    svg.setCurrentTime?.(((avatarSharedTimeMs() + phaseMs) % morphMs) / 1000);
+  }, [ref, visible, isWorking, reducedMotion, morphMs, phaseMs]);
   const eyeOrigin = `${(eyes.leftCx + eyes.rightCx) / 2}px ${eyes.cy}px`;
   const unit = viewBoxWidth(viewBox) / viewBoxWidth(ORGANIC_AVATAR_VIEWBOX);
 
@@ -293,12 +316,12 @@ function MascotAvatar({
             } as CSSProperties
           }
         >
-          {/* Only a working body morphs. A late <animate> joins the svg clock mid-loop. */}
+          {/* Only a working body morphs, on the svg clock the effect above sets. */}
           {morph && !reducedMotion && mode === "working" && isWorking ? (
             <animate
               attributeName="d"
               values={`${body};${morph};${body}`}
-              dur={duration}
+              dur={`${morphMs}ms`}
               repeatCount="indefinite"
             />
           ) : null}

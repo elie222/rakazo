@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import type { ModelCatalogEntry, ModelCredential, ModelRoleView } from "@rakazo/contracts";
+import { i18n } from "@lingui/core";
+import type {
+  MediaModelsView,
+  ModelCatalogEntry,
+  ModelCredential,
+  ModelRoleView,
+} from "@rakazo/contracts";
 
 import { MAX_MODEL_CONTEXT_WINDOW, MAX_MODEL_MAX_TOKENS } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
@@ -63,16 +69,28 @@ const { push, back, replace, params, rpcCalls, saved, pinnedTo, focus } = vi.hoi
     roleCatalog: [] as ModelCatalogEntry[],
     roleSettings: { primary: null, backups: [] } as ModelRoleView,
     extraCredentials: [] as ModelCredential[],
+    media: {
+      image: { options: [], selected: null },
+      video: { options: [], selected: null },
+    } as MediaModelsView,
     // A failed save either keeps the bot's own model or finds it already cleared elsewhere.
     failBotUpdates: {} as Record<string, "kept" | "changed elsewhere">,
     needsModel: false,
     enabledModelIds: undefined as string[] | undefined,
     /** Procedures that answer with a failure. */
     failing: [] as string[],
+    organization: {
+      connections: [] as { id: string; provider: string; modelId: string; label: string }[],
+      selectedId: null as string | null,
+      canManage: false,
+    },
+    /** Settings the Space keeps its own copy of. */
+    overrides: [] as string[],
   },
 }));
 const settingsRouter = { push, back, replace };
 
+vi.mock("../platform/app-version", () => ({ analyticsAppVersion: () => undefined }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../api/api", () => ({
@@ -101,13 +119,28 @@ vi.mock("../api/api", () => ({
     if (procedure === "models/probeOpenAiCompatible")
       return { models: Array.from({ length: 11 }, (_, index) => `found-${index}`) };
     if (procedure === "models/role") return saved.roleSettings;
+    if (procedure === "models/media") return saved.media;
+    if (procedure === "models/setMedia") {
+      const { role, credentialId, modelId } = input as {
+        role: "image" | "video";
+        credentialId: string;
+        modelId: string;
+      };
+      saved.media = {
+        ...saved.media,
+        [role]: { ...saved.media[role], selected: { credentialId, modelId } },
+      };
+      return saved.media;
+    }
     if (procedure === "models/setRole") {
       const {
-        role: _role,
+        role,
         scope: _scope,
         expectedUserId: _user,
         ...patch
       } = input as ModelRoleView & { role: string; scope: string; expectedUserId: string };
+      // Choosing a main model replaces the organization model, as the server does.
+      if (role === "main" && "primary" in patch) saved.organization.selectedId = null;
       saved.roleSettings = { ...saved.roleSettings, ...patch };
       return saved.roleSettings;
     }
@@ -166,6 +199,15 @@ vi.mock("../api/api", () => ({
           managed: true,
         },
       ];
+    if (procedure === "spaceSettings/overrides") return saved.overrides;
+    if (procedure === "models/organizationConnections/available") return saved.organization;
+    if (procedure === "models/organizationConnections/select") {
+      saved.organization = {
+        ...saved.organization,
+        selectedId: (input as { id: string | null }).id,
+      };
+      return {};
+    }
     if (procedure === "models/credentials")
       return [
         ...saved.extraCredentials,
@@ -188,6 +230,16 @@ vi.mock("../api/api", () => ({
   },
 }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
+const preferenceListeners = vi.hoisted(() => new Set<() => unknown>());
+vi.mock("../api/roster-signals", () => ({
+  useSpaceChanges: (kind: string, onChange: () => unknown, enabled: boolean) => {
+    useEffect(() => {
+      if (kind !== "preferences" || !enabled) return;
+      preferenceListeners.add(onChange);
+      return () => void preferenceListeners.delete(onChange);
+    }, [kind, onChange, enabled]);
+  },
+}));
 vi.mock("expo-router", () => ({
   useIsFocused: () => focus.on,
   useRouter: () => settingsRouter,
@@ -346,6 +398,10 @@ async function renderConnection(request: Partial<ModelConnectionRequest> = {}) {
   await act(async () => root.render(createElement(ModelConnection)));
 }
 
+// The shared level labels read the active catalog.
+i18n.load("en", {});
+i18n.activate("en");
+
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   queryClient.clear();
@@ -353,6 +409,9 @@ beforeEach(async () => {
   saved.roleCatalog = [];
   saved.roleSettings = { primary: null, backups: [] };
   saved.extraCredentials = [];
+  saved.organization = { connections: [], selectedId: null, canManage: false };
+  saved.overrides = [];
+  saved.media = { image: { options: [], selected: null }, video: { options: [], selected: null } };
   delete params.spaceId;
   back.mockClear();
   container = document.createElement("div");
@@ -1017,6 +1076,66 @@ it("paints a revisit from cache without a spinner and refreshes behind it", asyn
   }
 });
 
+it("reads the connections again when the server says one landed while the list is open", async () => {
+  await remount(async () => {
+    await act(async () => root.render(createElement(Models)));
+  });
+  expect(container.textContent).toContain("Fixture");
+  saved.label = "Signed in elsewhere";
+  try {
+    await act(async () => {
+      for (const listener of preferenceListeners) await listener();
+    });
+    expect(container.textContent).toContain("Signed in elsewhere");
+  } finally {
+    saved.label = "Fixture";
+  }
+});
+
+it("offers the image models the member's keys make and saves the one chosen", async () => {
+  const option = (modelId: string, label: string) => ({
+    credentialId: "key",
+    modelId,
+    label,
+    provider: "lab",
+    connectionLabel: "Work",
+  });
+  saved.media = {
+    image: {
+      options: [option("draw-2", "Draw 2"), option("draw-mini", "Draw Mini")],
+      selected: { credentialId: "key", modelId: "draw-2" },
+    },
+    video: { options: [], selected: null },
+  };
+  await remount(async () => {
+    await act(async () => root.render(createElement(Models)));
+  });
+  expect(container.textContent).not.toContain("Video model");
+  const row = [...container.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("Draw 2"),
+  )!;
+  await act(async () => row.click());
+  const request = modelPickerRequest(
+    (push.mock.calls.at(-1)![0] as { params: { requestId: string } }).params.requestId,
+  )!;
+  expect(request.title).toBe("Image model");
+  expect(request.choices.map((choice) => choice.modelLabel)).toEqual(["Draw 2", "Draw Mini"]);
+  await act(async () => request.onSelect(request.choices[1]!));
+  expect(rpcCalls.find(([procedure]) => procedure === "models/setMedia")?.[1]).toEqual({
+    role: "image",
+    credentialId: "key",
+    modelId: "draw-mini",
+    scope: "account",
+  });
+  await vi.waitFor(() =>
+    expect(
+      [...container.querySelectorAll("button")].some((button) =>
+        button.textContent?.includes("Draw Mini"),
+      ),
+    ).toBe(true),
+  );
+});
+
 it("offers a retry when the first load fails, then shows the model lists", async () => {
   queryClient.clear();
   saved.failMe = true;
@@ -1214,4 +1333,80 @@ it("keeps native picker credit and personal selections distinct for the same mod
     modelId: "model-example",
     credentialId: "personal-example",
   });
+});
+
+it("runs the main model on an organization model until another model is picked", async () => {
+  const personal = {
+    provider: "anthropic",
+    modelId: "model-example",
+    credentialId: "personal-example",
+  };
+  saved.organization.connections = [
+    { id: "org-model", provider: "anthropic", modelId: "shared-model", label: "Shared" },
+  ];
+  saved.roleCatalog = [
+    {
+      provider: "anthropic",
+      providerName: "Anthropic",
+      id: "model-example",
+      label: "Example",
+      billing: "",
+    },
+  ];
+  saved.extraCredentials = [
+    {
+      id: "personal-example",
+      provider: "anthropic",
+      label: "Personal",
+      hasKey: true,
+      isDefault: false,
+    },
+  ];
+  saved.roleSettings = { primary: personal, backups: [] };
+  await remount(async () => {
+    await act(async () => root.render(createElement(Models)));
+  });
+  async function openPicker(title: string) {
+    const row = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.startsWith(title),
+    );
+    await act(async () => row!.click());
+    return modelPickerRequest(
+      (push.mock.calls.at(-1)![0] as { params: { requestId: string } }).params.requestId,
+    )!;
+  }
+
+  const first = await openPicker("Example");
+  await act(async () => {
+    first.onSelect(first.choices.find((choice) => choice.providerLabel === "Organization")!);
+  });
+  expect(saved.organization.selectedId).toBe("org-model");
+  expect(saved.roleSettings.primary).toEqual(personal);
+
+  const second = await openPicker("Shared");
+  expect(second.selectedKey).toBe("organization:org-model");
+  rpcCalls.length = 0;
+  await act(async () => {
+    second.onSelect(second.choices.find((choice) => choice.label.startsWith("Example"))!);
+  });
+  expect(saved.organization.selectedId).toBeNull();
+  const procedures = rpcCalls.map(([procedure]) => procedure);
+  expect(procedures).toContain("models/setRole");
+  expect(procedures).not.toContain("models/organizationConnections/select");
+  expect(saved.roleSettings.primary).toEqual(personal);
+});
+
+it("leaves organization models out of the account's list while the Space keeps its own", async () => {
+  saved.organization = {
+    connections: [
+      { id: "org-model", provider: "anthropic", modelId: "shared-model", label: "Shared" },
+    ],
+    selectedId: "org-model",
+    canManage: false,
+  };
+  saved.overrides = ["models"];
+  await remount(async () => {
+    await act(async () => root.render(createElement(Models)));
+  });
+  expect(container.textContent).not.toContain("Shared");
 });

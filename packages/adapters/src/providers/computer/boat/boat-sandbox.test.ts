@@ -33,6 +33,7 @@ import {
 } from "../../../computers/sandbox/sandbox-test-support.js";
 import { ComputerBrowserProvider } from "../../../computers/screens/computer-browser.js";
 import { PREPARE_LINUX_DESKTOP } from "../../../computers/screens/linux-desktop.js";
+import { isEgressRefused } from "../../../network/network-address.js";
 import { BOAT_COMPUTER_SNAPSHOT, BoatSandboxProvider } from "./boat-sandbox.js";
 import type { BoatRecovery } from "./boat-sandbox.test-support.js";
 import {
@@ -1113,6 +1114,23 @@ describe("BoatSandboxProvider", () => {
     }
   });
 
+  it("resends a command Boat refused while the sandbox restores its disk", async () => {
+    const run = vi.spyOn(FakeBoatApi.prototype, "command");
+    const { provider, computer } = await boat();
+    await provider.prepare(computer, context);
+    run.mockRejectedValueOnce(
+      boatError(502, "sandbox_direct_failed", "sandbox_restoring", { retryable: true }),
+    );
+    const events = [];
+    for await (const event of provider.execute(computer, { argv: ["echo", "awake"] }, context)) {
+      events.push(event);
+    }
+    expect(events).toEqual([
+      { type: "stdout", data: "awake\n" },
+      { type: "exit", code: 0 },
+    ]);
+  });
+
   it("retries a Boat server error once for reads but never resends a command", async () => {
     const lookup = FakeBoatApi.prototype.get;
     const get = vi.spyOn(FakeBoatApi.prototype, "get");
@@ -2177,6 +2195,28 @@ describe("BoatSandboxProvider", () => {
     expect(init?.signal).toBe(context.signal);
   });
 
+  it("refuses a private address for an API URL saved in Settings", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    const provider = new BoatSandboxProvider({
+      apiKey: "test-key",
+      apiUrl: "http://127.0.0.1:9/api/v1",
+      publicUrlsOnly: true,
+    });
+    const computer = {
+      id: "bx_private",
+      providerRef: "bx_private",
+      kind: "boat" as const,
+      botId: "bot-a",
+    };
+
+    const error = await provider
+      .readFile(computer, "notes.txt", context)
+      .catch((failure: unknown) => failure);
+
+    expect(isEgressRefused(error)).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("restores mixed workspace files through inline writes and private binary uploads", async () => {
     const create = vi.spyOn(FakeBoatApi.prototype, "create");
     const resume = vi.spyOn(FakeBoatApi.prototype, "resume");
@@ -2622,7 +2662,7 @@ describe("BoatSandboxProvider", () => {
   it.each([
     ["timed out", { exitCode: 124, timedOut: true }, "timed out"],
     ["met an unreadable file", { exitCode: 3, timedOut: false }, "an entry could not be read"],
-  ])("reports a workspace archive that %s without its output", async (name, ending, status) => {
+  ])("reports a workspace archive that %s without its output", async (_name, ending, status) => {
     const output = "/home/user/rakazo-home/private.txt\n";
     const run = FakeBoatApi.prototype.command;
     vi.spyOn(FakeBoatApi.prototype, "command").mockImplementation(async function (
@@ -2645,7 +2685,7 @@ describe("BoatSandboxProvider", () => {
     const error = await exportAll(provider, computer).catch((failure: Error) => failure);
 
     const failure = error instanceof WorkspaceSaveFailedError ? error.cause : error;
-    expect(error instanceof WorkspaceSaveFailedError).toBe(name === "timed out");
+    expect(error).toBeInstanceOf(WorkspaceSaveFailedError);
     expect((failure as Error).message).toBe(`could not archive Boat workspace (${status})`);
     expect(createDownloadUrl).not.toHaveBeenCalled();
   });
@@ -3034,7 +3074,7 @@ describe("BoatSandboxProvider", () => {
           "bot-a",
           undefined,
           0,
-          "DISPLAY=:20 RAKAZO_CDP_PORT=9241 HOME='/home/user/rakazo-home' RAKAZO_BROWSER_ARGS_STDIN=1 /usr/local/bin/rakazo-page-browser act",
+          "DISPLAY=:20 RAKAZO_CDP_PORT=9241 HOME='/home/user/rakazo-home' RAKAZO_BROWSER_ARGS_STDIN=1 RAKAZO_BROWSER_VM_MEMORY=1 /usr/local/bin/rakazo-page-browser act",
         ),
         input: `${JSON.stringify({ command: "act", actions: [fill] })}\n`,
       },

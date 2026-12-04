@@ -1,6 +1,6 @@
 import type { ConnectorCall, ConnectorTool } from "@rakazo/adapter-kit";
 import { BOT_INSTRUCTIONS_MAX_LENGTH, BotSecretAuth, OneTimeCodeTarget } from "@rakazo/contracts";
-import { redactSecrets } from "@rakazo/core";
+import { approvalCardExpires, redactSecrets, textEditsGiven } from "@rakazo/core";
 import { runLoginKind } from "@rakazo/db";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import type { TerminatingToolResult } from "../../approvals/approval-effect.js";
@@ -26,6 +26,12 @@ import {
   dropUnchangedOwnBotArgs,
 } from "../../bots/update-bot-patch.js";
 import { validCloudAgentArgs } from "../../cloud-agents/cloud-agent-tools.js";
+import { externalLoginUseRefusal } from "../../credential-providers/external-login-use.js";
+import { resolvePhoneTarget } from "../../devices/tools/phone-app-usage.js";
+import {
+  PHONE_APP_USAGE_TOOL,
+  phoneAppUsageArgs,
+} from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { sanitizeConnectorError } from "../../integrations/connector-safety.js";
 import { paidRequestEffect, restorePaidRequest } from "../../payments/paid-request.js";
 import type { PurchaseApproval, UncheckedPress } from "../../payments/purchase-gate.js";
@@ -48,6 +54,7 @@ import {
   vaultCardUseOf,
   vaultLoginUseOf,
 } from "../../secrets/vault/vault-card-use.js";
+import { attachFileWithScreenshot } from "../../tools/builtin-computer.tool-definition.js";
 import {
   isFleetApprovalTool,
   modelLabel,
@@ -59,6 +66,7 @@ import { SCHEDULE_TOOL_NAMES } from "../../tools/schedule-tools.js";
 import { SKILL_TOOL_NAMES } from "../../tools/skill-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
 import {
+  isRunTainted,
   markReadOutsideContent,
   neverAsks,
   OWN_INSTRUCTIONS_BASELINE_UNKNOWN_ERROR,
@@ -72,7 +80,7 @@ import { fleetPrepareDeps } from "../turn/run-model.js";
 import { refusal } from "../turn/tool-refusal.js";
 import { BUILTIN_AGENT_TOOL_NAMES, FLEET_WRITE_TOOL_NAMES_SET } from "./run-tool-selection.js";
 import { holdSharedPageSave } from "./run-tools-pages.js";
-import { scheduleCreateRefusal } from "./run-tools-tasks.js";
+import { scheduleCreateRefusal, scheduleUpdatePreview } from "./run-tools-tasks.js";
 import { USER_COMPUTER_TOOLS } from "./run-tools-user-computer.js";
 
 /** A tool call resolved to the tool it runs and the exact request an approval covers. */
@@ -106,6 +114,30 @@ export interface ToolRequest {
 }
 
 type ToolError = { error: string };
+
+/**
+ * Why the owner's own device is off in this run even though the run is theirs: a routine whose
+ * permission was turned off or edited mid-run, or a routine or webhook task handed to the run.
+ */
+async function ownerDeviceRefusal(
+  ctx: RunContext,
+  device: "computer" | "phone",
+): Promise<string | undefined> {
+  const { prisma } = ctx.deps;
+  if (ctx.source.ownerComputerRoutine && !(await routineRunUsesOwnerComputer(prisma, ctx.run)))
+    return `This routine no longer has permission to use the user's ${device}.`;
+  const handedOver = await prisma.steeringMessage.findFirst({
+    where: {
+      runId: ctx.runId,
+      claimedAt: { not: null },
+      originTrigger: { in: ["routine", "webhook"] },
+    },
+    select: { id: true, originTrigger: true },
+  });
+  if (!handedOver) return undefined;
+  const joined = handedOver.originTrigger === "webhook" ? "A webhook" : "A routine";
+  return `${joined} joined this run, so the user's ${device} is off until the run ends.`;
+}
 
 /** A prepare-step refusal: a plain error, or a result that ends the turn on a repeat. */
 type PrepareRefusal = ToolError | TerminatingToolResult;
@@ -393,6 +425,17 @@ async function askingLoginUse(
   return approved;
 }
 
+function archivesItself(
+  bot: { id: string; name: string },
+  name: string,
+  args: Record<string, unknown>,
+) {
+  if (name !== "archive_bot") return false;
+  const botId = args.bot_id || args.botId;
+  if (botId) return String(botId) === bot.id;
+  return String(args.confirm_name ?? args.confirmName ?? "").trim() === bot.name;
+}
+
 /**
  * Check bot-management and instruction-proposal preconditions, and canonicalize the
  * requests whose approval card shows resolved names. Updates the request in place.
@@ -404,6 +447,25 @@ export async function prepareToolRequest(
   const { deps, run, bot } = ctx;
   const { name, executionId, nextApprovedTool } = request;
   let { args } = request;
+  // A bot that archived itself only finishes its reply; retrying its own archive still reconciles.
+  if ((ctx.state.selfArchived || bot.archivedAt) && !archivesItself(bot, name, args))
+    return refusal("bot_archived", "You are archived, so no more tools can run. Send your reply.");
+  if (name === "attach_file" && args.screenshot === true) {
+    if (!ctx.tools.builtins.includes(attachFileWithScreenshot)) {
+      return refusal(
+        "screenshot_unavailable",
+        "Screenshot attachments are unavailable in this run.",
+      );
+    }
+    if (args.path != null && args.path !== "") {
+      return refusal("screenshot_with_path", "Choose either a workspace path or a screenshot.");
+    }
+    // An outside request for the live screen needs review even if regular attachments are allowed.
+    if (!ctx.source.ownerStartedRun || (await isRunTainted(ctx))) {
+      request.heldForApproval = true;
+      request.ignoresAllowRules = true;
+    }
+  }
   if (
     (SCHEDULE_TOOL_NAMES.has(name) || SKILL_TOOL_NAMES.has(name) || name === "remove_mcp_server") &&
     (ctx.source.messagingChannelRun ||
@@ -430,30 +492,21 @@ export async function prepareToolRequest(
       );
     if (isSubagentToolExecution(executionId))
       return refusal("helper_user_computer", "Helpers cannot use the user's computer.");
-    // Turning the switch off or editing the routine mid-run ends its use of the computer.
-    if (
-      ctx.source.ownerComputerRoutine &&
-      !(await routineRunUsesOwnerComputer(deps.prisma, ctx.run))
-    )
-      return refusal(
-        "user_computer_unavailable",
-        "The user's computer is not available in this run.",
-      );
-    // Routines and webhooks reach no one's computer, including through a run they were handed to.
-    if (
-      await deps.prisma.steeringMessage.findFirst({
-        where: {
-          runId: ctx.runId,
-          claimedAt: { not: null },
-          originTrigger: { in: ["routine", "webhook"] },
-        },
-        select: { id: true },
-      })
-    )
-      return refusal(
-        "user_computer_unavailable",
-        "The user's computer is not available in this run.",
-      );
+    const refused = await ownerDeviceRefusal(ctx, "computer");
+    if (refused) return refusal("user_computer_unavailable", refused);
+  }
+  if (name === PHONE_APP_USAGE_TOOL) {
+    const owner = ctx.source.userComputerOwner;
+    if (!owner || isSubagentToolExecution(executionId))
+      return refusal("phone_unavailable", "The user's phone is not available in this run.");
+    const refused = await ownerDeviceRefusal(ctx, "phone");
+    if (refused) return refusal("phone_unavailable", refused);
+    const input = phoneAppUsageArgs.safeParse(args);
+    if (!input.success) return refusal("phone_args_invalid", input.error.issues[0]!.message);
+    const target = await resolvePhoneTarget(deps.prisma, owner, input.data.phone);
+    if ("error" in target) return refusal("phone_unavailable", target.error);
+    args = { ...input.data, phone: target.deviceId };
+    request.effectRequest = args;
   }
   // The card shows and the effect stores the events in their short form, so padding can't hide one.
   if ((name === "schedule_create" || name === "schedule_update") && "on" in args) {
@@ -494,11 +547,21 @@ export async function prepareToolRequest(
           ? "Bot management is off for this bot, so it reaches only its own routines."
           : "This tool is disabled for this bot.",
       );
-    if (!ctx.source.ownerStartedRun)
+    const unattended = !ctx.source.ownerStartedRun && approvalCardExpires(run.trigger);
+    if (!ctx.source.ownerStartedRun && !unattended)
       return refusal("run_not_owner_started", "Bot management tools need a run you started.");
-    // Text from a channel or webhook may have asked for it, so it goes through the approval mode,
-    // and an Always allow rule saved for calls the owner asked for does not skip it.
-    if (fleetWrite && (await ctx.trust.receivedOutsideMessage())) {
+    // Text from a channel or webhook, or whatever started a run nobody is watching, may have asked
+    // for it, so it goes through the approval mode, and an Always allow rule saved for calls the
+    // owner asked for does not skip it.
+    // Reading another bot's instructions or routine prompts waits too: a run nobody is watching
+    // may answer a bot from another Space.
+    const readsPrivateText =
+      unattended &&
+      ((name === "list_fleet" && argumentGiven(args.bot_id)) || name === "schedule_list");
+    if (
+      readsPrivateText ||
+      (fleetWrite && (unattended || (await ctx.trust.receivedOutsideMessage())))
+    ) {
       request.heldForApproval = true;
       request.ignoresAllowRules = true;
     }
@@ -507,9 +570,21 @@ export async function prepareToolRequest(
     if (managedRoutines && nextApprovedTool !== name) {
       const target = await resolveBot(deps.prisma, ctx.fleetRun, args);
       if ("error" in target) return refusal("bot_management_request_invalid", target.error);
+      // Whether an edit's text is found would tell a run nobody is watching what another bot's
+      // prompt holds, before any card.
+      if (target.id !== bot.id && unattended && textEditsGiven(args.promptEdits))
+        return refusal(
+          "bot_management_request_invalid",
+          "promptEdits needs a run the owner started. Send the whole prompt instead.",
+        );
       const { bot_id: _id, bot_name: _name, ...rest } = args;
       args = target.id === bot.id ? rest : { ...rest, bot_id: target.id, bot_name: target.name };
     }
+  }
+  // Only a persisted approval may supply the before-values the save checks against.
+  if (name === "schedule_update" && nextApprovedTool !== name) {
+    const { expected: _modelExpected, ...given } = args;
+    args = given;
   }
   if (name === "update_bot" && argumentGiven(args.bot_id)) {
     // An approved replay runs the stored request, whose settings were checked before the card.
@@ -625,6 +700,8 @@ export async function prepareToolRequest(
       return {
         error: "Type a saved card and sign in with a saved login in separate browser_act calls.",
       };
+    const externalRefusal = await externalLoginUseRefusal(ctx, request, args);
+    if (externalRefusal) return externalRefusal;
     // A desktop press has no check on the page right before it, as a browser_act click does: one the user
     // approved goes ahead only while the page still shows what the card did.
     if (name === "computer_act" && approved) {
@@ -695,6 +772,14 @@ export async function prepareToolRequest(
   )
     request.effectRequest = args;
   return undefined;
+}
+
+/** Prepare the review and persist its before-values only in the request replayed after approval. */
+export async function prepareScheduleUpdateApproval(ctx: RunContext, request: ToolRequest) {
+  const prepared = await scheduleUpdatePreview(ctx, request.args);
+  if ("error" in prepared) return refusal("schedule_update_refused", prepared.error);
+  request.fleetSummary = prepared.summary;
+  if (prepared.pinned) request.effectRequest = { ...request.args, expected: prepared.pinned };
 }
 
 /** What the model is told when a press could not be checked for a payment, so nothing was pressed. */
@@ -774,7 +859,8 @@ async function currentModelNames(
 
 /**
  * `update_bot` on this bot itself. Under Never ask instructions are written at once; otherwise
- * they go through approval like any other action, and runs someone else started cannot change them.
+ * they go through approval like any other action, and runs someone else started cannot change
+ * them, except a run nobody is watching, whose owner answers its card.
  */
 async function prepareOwnBotUpdate(
   ctx: RunContext,
@@ -841,13 +927,22 @@ async function prepareOwnBotUpdate(
   if (args.memoryScope === "shared")
     return refusal("owner_only_settings", "Only the owner can share your memory, in Settings.");
   const unguarded = await neverAsks(ctx);
+  // A run nobody is watching asks its owner on a card that expires unanswered.
+  const unattended = !ctx.source.ownerStartedRun && approvalCardExpires(run.trigger);
   if (OWNER_SETTINGS.some((key) => argumentGiven(args[key]))) {
-    if (isSubagentToolExecution(executionId) || (!unguarded && !ctx.source.ownerStartedRun))
+    if (
+      isSubagentToolExecution(executionId) ||
+      (!unguarded && !ctx.source.ownerStartedRun && !unattended)
+    )
       return refusal(
         "owner_only_model_settings",
         "Only the owner can change your settings, from their own chat.",
       );
     request.settingsChange = true;
+    if (unattended) {
+      request.heldForApproval = true;
+      request.ignoresAllowRules = true;
+    }
   }
   if (!argumentGiven(args.instructions)) return undefined;
   if (isSubagentToolExecution(executionId))
@@ -863,8 +958,9 @@ async function prepareOwnBotUpdate(
   request.args = { ...args, instructions };
   if (unguarded) return undefined;
   // A run someone else started acts with their authority, and its card is theirs to answer. A new
-  // bot's first run sets the instructions its creator asked for.
-  if (run.trigger !== "created" && !ctx.source.ownerStartedRun)
+  // bot's first run sets the instructions its creator asked for, and the owner answers the card of
+  // a run nobody is watching.
+  if (run.trigger !== "created" && !ctx.source.ownerStartedRun && !unattended)
     return refusal(
       "instructions_run_not_owner_started",
       "Instruction changes are blocked for runs someone else started.",
@@ -887,5 +983,6 @@ async function prepareOwnBotUpdate(
     previousInstructionsFromBaseline: true,
   };
   request.heldForApproval = true;
+  if (unattended) request.ignoresAllowRules = true;
   return undefined;
 }
