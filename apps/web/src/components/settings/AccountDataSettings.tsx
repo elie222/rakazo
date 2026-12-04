@@ -98,6 +98,7 @@ export function AccountDataSettings({
         variant={standalone ? "default" : "secondary"}
         size={standalone ? "default" : "sm"}
         aria-label={t`Import data`}
+        data-testid="account-import"
         disabled={pending !== null}
         aria-busy={pending === "import"}
         onClick={() => fileInput.current?.click()}
@@ -122,10 +123,15 @@ export function AccountDataSettings({
   if (standalone === "import") return importControl;
   return (
     <>
-      <SettingsRow label={<Trans>Data</Trans>}>
-        {exportButton}
-        {importControl}
-      </SettingsRow>
+      <SettingsRow
+        label={<Trans>Your data</Trans>}
+        control={
+          <>
+            {exportButton}
+            {importControl}
+          </>
+        }
+      />
       {onImportAgent ? (
         <SettingsRow
           label={<Trans>Agent from another app</Trans>}
