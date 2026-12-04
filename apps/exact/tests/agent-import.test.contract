@@ -47,7 +47,7 @@ test "The import review identifies a skill the parser skipped"
   expect text "agent-import-excluded-skipped:0" == "Excluded"
 
 test "A Rakazo bot export reviews the paused routine and the content it leaves behind"
-  answer fetch "https://rakazo.test/rpc/bots/importPreview" with 200 {"json":{"source":"rakazo","suggestedName":"Archive helper","instructions":[{"id":"i1","title":"Instructions","content":"Summarize the sample archive.","role":"working","stock":false}],"memory":[],"skills":[],"model":null,"mcpServers":[],"routines":[{"id":"ru1","title":"Weekly archive","content":"Summarize the week's archive.","status":{"kind":"ready"},"warnings":[]}],"apiKeys":[],"leftovers":[],"skipped":[]}}
+  answer fetch "https://rakazo.test/rpc/bots/importPreview" with 200 {"json":{"source":"rakazo","suggestedName":"Archive helper","instructions":[{"id":"i1","title":"Instructions","content":"Summarize the sample archive.","role":"working","stock":false}],"memory":[],"skills":[],"model":null,"mcpServers":[],"routines":[{"id":"ru1","title":"Weekly archive","content":"Summarize the week's archive.","status":{"kind":"ready"},"warnings":[]}],"apiKeys":[],"leftovers":[{"id":"lf1","title":"Calendar recap","content":"Set up a new calendar trigger.","containsKey":false}],"skipped":[{"path":"files","reason":"not_copied"},{"path":"history","reason":"not_copied"}]}}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"
@@ -64,5 +64,6 @@ test "A Rakazo bot export reviews the paused routine and the content it leaves b
   clock data
   clock settle
   expect tree has "agent-import-item-ru1"
-  expect text "agent-import-excluded-export-left-out:files" == "Excluded"
-  expect text "agent-import-excluded-export-left-out:history" == "Excluded"
+  expect tree has "agent-import-item-lf1"
+  expect text "agent-import-excluded-skipped:0" == "Excluded"
+  expect text "agent-import-excluded-skipped:1" == "Excluded"

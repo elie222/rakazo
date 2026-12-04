@@ -28,6 +28,7 @@ shape ImportChoices
   memory: string[]
   skills: string[]
   routines: string[]
+  leftovers: string[]
 
 shape ImportReview
   error: string
@@ -59,7 +60,7 @@ component AgentImport
   state expanded = ""
   state selected: string[] = []
   state groups: ImportGroup[] = []
-  state choices = ImportChoices(instructions=[], memory=[], skills=[], routines=[])
+  state choices = ImportChoices(instructions=[], memory=[], skills=[], routines=[], leftovers=[])
   state error = ""
   derive reviewing = key != "" and reviewedSpace == spaceId
   derive width = sheetSide(page.platform, viewport.width, 560)

@@ -28,7 +28,7 @@ const EMPTY: Review = {
   name: "",
   groups: [],
   selected: [],
-  choices: { instructions: [], memory: [], skills: [], routines: [] },
+  choices: { instructions: [], memory: [], skills: [], routines: [], leftovers: [] },
 };
 
 async function readReply(storage: Storage, path: string, maximumBytes: number): Promise<string> {
@@ -121,12 +121,14 @@ export const agentImportSources: Pick<
         memory: eligible.memory.map(({ id }) => id),
         skills: eligible.skills,
         routines: eligible.routines,
+        leftovers: exported ? eligible.leftovers : [],
       };
       const selected = [
         ...choices.instructions,
         ...choices.memory,
         ...choices.skills,
         ...choices.routines,
+        ...choices.leftovers,
       ];
       const allowed = new Set(selected);
       const groups = [
@@ -134,20 +136,19 @@ export const agentImportSources: Pick<
         { title: "Memory", items: plan.memory },
         { title: "Skills", items: plan.skills },
         { title: "Paused routines", items: plan.routines },
+        { title: "Send to the new bot", items: exported ? plan.leftovers : [] },
         {
           title: "Not imported",
-          items: [
-            ...plan.skipped.map(({ path, reason }, index) => ({
-              id: `skipped:${index}`,
-              title: path,
-              content: reason === "invalid_skill" ? "This isn’t a valid skill." : "",
-            })),
-            ...(exported?.leftOut.map((kind) => ({
-              id: `export-left-out:${kind}`,
-              title: kind === "files" ? "Workspace files" : "Chat history",
-              content: "",
-            })) ?? []),
-          ],
+          items: plan.skipped.map(({ path, reason }, index) => ({
+            id: `skipped:${index}`,
+            title:
+              reason === "not_copied" && path === "files"
+                ? "Workspace files"
+                : reason === "not_copied" && path === "history"
+                  ? "Chat history"
+                  : path,
+            content: reason === "invalid_skill" ? "This isn’t a valid skill." : "",
+          })),
         },
       ];
       result = {
@@ -195,6 +196,7 @@ export const agentImportSources: Pick<
               .map((id) => ({ id, destination: "bot" as const })),
             skills: choices.skills.filter((item) => included.has(item)),
             routines: choices.routines.filter((item) => included.has(item)),
+            leftovers: choices.leftovers.filter((item) => included.has(item)),
           },
         },
         { space: spaceId, timeout: 120_000 },
