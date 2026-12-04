@@ -34,7 +34,10 @@ type Save = {
   state: "pending" | "saved" | "rejected" | "expired";
   expiresAt: number;
   endedAt?: number;
+  /** A saved one's login, its field labels and whether it makes codes, kept for its status. */
   itemId?: string;
+  fields?: { hidden: boolean; label: string }[];
+  code?: boolean;
 };
 type SaveRequest = {
   bot: string;
@@ -239,13 +242,13 @@ function parseSaveRequest(plaintext: string): SaveRequest | undefined {
 
 /** A save as its status payload, keys in sorted order. */
 function saveStatus(save: Save): string {
-  const saved =
-    save.state === "saved" ? readLogins().logins.find((l) => l.id === save.itemId) : undefined;
+  // From the save itself, so the answer stays whole after its login is edited or deleted.
+  const saved = save.state === "saved" && save.itemId && save.fields;
   return JSON.stringify({
-    ...(saved?.totp && { code: true }),
+    ...(saved && save.code && { code: true }),
     ...(save.state === "pending" && { expiresAt: save.expiresAt }),
-    ...(saved && { fields: saved.fields.map(({ hidden, label }) => ({ hidden, label })) }),
-    ...(saved && { itemId: saved.id }),
+    ...(saved && { fields: save.fields }),
+    ...(saved && { itemId: save.itemId }),
     requestId: save.requestId,
     saveId: save.saveId,
     state: save.state,
@@ -661,7 +664,12 @@ async function approve() {
     });
     writeFileSync(options.logins, JSON.stringify(file, null, 2));
   }
-  end(now, still, { state: "saved", itemId: id });
+  end(now, still, {
+    state: "saved",
+    itemId: id,
+    fields: request.fields.map(({ hidden, label }) => ({ hidden, label })),
+    code: Boolean(request.otp && totpSecret(request.otp)),
+  });
   console.error(`Saved as ${id}.`);
 }
 

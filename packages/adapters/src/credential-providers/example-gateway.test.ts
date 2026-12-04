@@ -319,4 +319,15 @@ describe("example credential provider gateway", () => {
     expect((await providerSaveStatus(pairing, "save_example_again")).state).toBe("saved");
     copyFileSync(path.join(example, "logins.example.json"), logins);
   });
+
+  it("still answers a save as saved once its login is deleted", async () => {
+    const sent = await requestProviderSave(pairing, "save_example_deleted", saveRequest);
+    await command(["approve", sent.saveId], "y\n");
+    copyFileSync(path.join(example, "logins.example.json"), logins);
+    expect(await providerSaveStatus(pairing, "save_example_deleted")).toMatchObject({
+      state: "saved",
+      itemId: `saved-${sent.saveId}`,
+      fields: saveRequest.fields.map(({ hidden, label }) => ({ hidden, label })),
+    });
+  });
 });
