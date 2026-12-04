@@ -1,5 +1,7 @@
+import { ClientError } from "@rakazo/core";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createRepos } from "../bots/bot-repository.js";
+import { restoreArchivedBot } from "../bots/bot-restore.js";
 import { ComputerLimitError } from "../computers/computers.js";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
@@ -142,5 +144,52 @@ describePostgres("archived groups and their bots (PostgreSQL)", () => {
       process.env.SANDBOX_MAX_COMPUTERS_PER_USER = "3";
       await groups.restoreGroup(actor, pair.id);
       expect(await archivedAt([dee.id, eve.id])).toEqual([false, false]);
+    }));
+
+  const shareWith = (botIds: string[], access: "space" | "selected") =>
+    asSystem(prisma).bot.updateMany({ where: { id: { in: botIds } }, data: { access } });
+  const refusal = (promise: Promise<unknown>) =>
+    promise.then(
+      () => undefined,
+      (error: unknown) => (error instanceof ClientError ? error.code : error),
+    );
+
+  it("restores a group only while all its bots are shared with the same people", () =>
+    runAsTenant(owner, async () => {
+      const groups = createGroupRepos(prisma);
+      const [fay, gus] = [await bot("Fay"), await bot("Gus")];
+      const duo = await groups.createGroup(actor, { name: "Duo", botIds: [fay.id, gus.id] });
+      await groups.archiveGroup(actor, duo.id);
+      await shareWith([gus.id], "selected");
+
+      expect(await refusal(groups.restoreGroup(actor, duo.id))).toBe("CONFLICT");
+      expect(
+        (await asSystem(prisma).chatGroup.findUniqueOrThrow({ where: { id: duo.id } })).archivedAt,
+      ).not.toBeNull();
+
+      await shareWith([fay.id], "selected");
+      await groups.restoreGroup(actor, duo.id);
+      await expect(groups.getGroup(actor, duo.id)).resolves.toMatchObject({ archivedAt: null });
+    }));
+
+  it("restores a bot into an active group only while it matches the group's other active bots", () =>
+    runAsTenant(owner, async () => {
+      const groups = createGroupRepos(prisma);
+      const [hal, ivy, jay] = [await bot("Hal"), await bot("Ivy"), await bot("Jay")];
+      await groups.createGroup(actor, { name: "Trio", botIds: [hal.id, ivy.id, jay.id] });
+      // Jay stays archived and shared with the whole Space, so it never blocks Ivy.
+      await archive([ivy.id, jay.id]);
+      await shareWith([ivy.id], "selected");
+      const archivedIvy = await asSystem(prisma).bot.findUniqueOrThrow({
+        where: { id: ivy.id },
+        select: { id: true, name: true, computer: { select: { id: true, userId: true } } },
+      });
+
+      expect(await refusal(restoreArchivedBot(prisma, archivedIvy))).toBe("CONFLICT");
+      expect(await archivedAt([ivy.id])).toEqual([true]);
+
+      await shareWith([hal.id], "selected");
+      await restoreArchivedBot(prisma, archivedIvy);
+      expect(await archivedAt([hal.id, ivy.id])).toEqual([false, false]);
     }));
 });

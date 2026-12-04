@@ -25,7 +25,6 @@ import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   commitBotUpdate,
   createGroupRepos,
-  createRepos,
   InstructionConflictError,
   IsolationError,
   isRecordNotFound,
@@ -758,10 +757,6 @@ export async function organizeBot(
       const target = await resolveBot(deps.prisma, run, args);
       if ("error" in target) return { error: target.error };
       if (!target.thread) return { error: NOT_FOUND };
-      // A named section is always the user's own: found or created by name in their scope.
-      if (section) {
-        await createRepos(deps.prisma).createBotSection(actor, { botId: target.id, name: section });
-      }
       await commitBotUpdate({
         prisma: deps.prisma,
         notify: (threadId, seq) => deps.events.notify(threadId, seq),
@@ -769,6 +764,8 @@ export async function organizeBot(
         threadId: target.thread.id,
         botId: target.id,
         emitBotUpdated: true,
+        // In the guarded transaction, so a refused audience check also undoes the section.
+        ...(section ? { section: { actor, name: section } } : {}),
         guard: (tx) => assertFleetBotAudience(tx, run, [target.id]),
         data: {
           ...(pinned !== undefined ? { pinned } : {}),
@@ -784,13 +781,10 @@ export async function organizeBot(
     ) {
       return { error: NOT_FOUND };
     }
-    if (section) {
-      await createRepos(deps.prisma).createBotSection(actor, { groupId: target.id, name: section });
-    }
     const updated = await createGroupRepos(deps.prisma).updateGroup(actor, {
       groupId: target.id,
       pinned,
-      ...(section === null ? { sectionId: null } : {}),
+      ...(section === null ? { sectionId: null } : section ? { sectionName: section } : {}),
       sourceThreadId: run.threadId,
       extraLockBotIds: [run.botId],
       guard: (tx) =>

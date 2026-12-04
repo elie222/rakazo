@@ -102,6 +102,7 @@ function makeFixture(
     spaceId: bot.spaceId,
     userId: bot.userId,
     access: bot.access,
+    archivedAt: null,
     computerId: bot.computerId,
     computer: bot.computerId
       ? {
@@ -165,6 +166,7 @@ function makeFixture(
         },
       ),
     },
+    chatGroup: { findFirst: vi.fn(async () => null) },
     routine: { updateMany: routineUpdateMany },
     run: {
       findFirst: vi.fn(async () => null),

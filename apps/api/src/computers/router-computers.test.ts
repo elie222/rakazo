@@ -1020,13 +1020,16 @@ describe("bot restore computer quota", () => {
       count: vi.fn(async (args: { where: { id?: string } }) => (args.where.id ? 0 : inUse)),
     };
     const $queryRaw = vi.fn(async () => [{ lock: "1" }]);
+    // The bot is in no group.
+    const chatGroup = { findMany: vi.fn(async () => []) };
+    const chatGroupMember = { findMany: vi.fn(async () => []) };
     const prisma = {
       bot: botApi,
       computer,
       routine: { findMany: vi.fn(async () => []) },
       $queryRaw,
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
-        callback({ $queryRaw, computer, bot: botApi }),
+        callback({ $queryRaw, computer, bot: botApi, chatGroup, chatGroupMember }),
       ),
     };
     const handler = new RPCHandler(

@@ -41,13 +41,13 @@ import {
 import { readStateFor, snoozedUntilFor, unreadFor } from "../threads/thread-reads.js";
 import { chooseBotAvatar } from "./bot-avatar-choice.js";
 import { botThreadPreviews } from "./bot-previews.js";
+import { findOrCreateBotSectionInTx } from "./bot-sections.js";
 import {
   BOT_ACCESS_SELECTED,
   BOT_ACCESS_SPACE,
   botVisibleWhere,
   groupVisibleWhere,
   visibleBotsWhere,
-  visibleSectionTarget,
 } from "./bot-visibility.js";
 
 function isBotCreateConflict(error: unknown, clientId?: string): boolean {
@@ -380,32 +380,8 @@ export function createRepos(
       actor: Actor,
       input: { botId?: string; groupId?: string; name: string },
     ) {
-      const { name } = input;
       return prisma.$transaction(async (tx) => {
-        const target = await visibleSectionTarget(tx, actor, input);
-        if (!target) throw new IsolationError();
-
-        // Sections belong to the space: a name another member already used is the same section.
-        await lockSpaceForContentCreation(tx, actor);
-        const section =
-          (await tx.botSection.findFirst({
-            where: { spaceId: actor.spaceId, name },
-            orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-          })) ??
-          (await tx.botSection.create({
-            data: {
-              spaceId: actor.spaceId,
-              userId: actor.userId,
-              name,
-              position:
-                ((
-                  await tx.botSection.aggregate({
-                    where: { spaceId: actor.spaceId },
-                    _max: { position: true },
-                  })
-                )._max.position ?? -1) + 1,
-            },
-          }));
+        const { target, section } = await findOrCreateBotSectionInTx(tx, actor, input);
         if (input.botId) {
           await tx.bot.update({ where: { id: target.id }, data: { sectionId: section.id } });
         } else {

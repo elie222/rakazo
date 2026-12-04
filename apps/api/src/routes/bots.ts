@@ -59,7 +59,7 @@ import {
   IsolationError,
   isRecordNotFound,
   recordSecurityEvent,
-  restoreBotUnderComputerQuota,
+  restoreArchivedBot,
   runAsSystem,
   settingsTarget,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -606,16 +606,7 @@ export function botsRoutes(ctx: RouterContext) {
           await resumeRoutinesAfterRestore(deps, context.actor.userId, [bot.id]);
           return { ok: true as const };
         }
-        if (bot.computer) {
-          // The limit is the computer's owner's: a shared Team Computer is the space owner's.
-          await restoreBotUnderComputerQuota(deps.prisma, {
-            userId: bot.computer.userId,
-            botId: bot.id,
-            computerId: bot.computer.id,
-          });
-        } else {
-          await deps.prisma.bot.update({ where: { id: bot.id }, data: { archivedAt: null } });
-        }
+        await restoreArchivedBot(deps.prisma, bot);
         await resumeRoutinesAfterRestore(deps, context.actor.userId, [bot.id]);
         return { ok: true as const };
       }),

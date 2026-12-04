@@ -1,9 +1,11 @@
+import type { Actor } from "@rakazo/contracts";
 import { displayName } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { Bot, Prisma, PrismaClient } from "../database/client.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS } from "../threads/events.js";
 import { writeBotInstructions } from "./bot-instructions.js";
+import { findOrCreateBotSectionInTx } from "./bot-sections.js";
 
 type AppendEvent = typeof appendEventInTransaction;
 
@@ -40,6 +42,8 @@ export async function commitBotUpdate(
     reason?: string;
     /** Runs inside the transaction before taking the thread lock, to hold group and bot locks in canonical order. */
     guard?: (tx: Prisma.TransactionClient) => Promise<void>;
+    /** Move the bot into the Space's section with this name, created if missing, in this transaction. */
+    section?: { actor: Pick<Actor, "userId" | "spaceId">; name: string };
   },
   appendEvent: AppendEvent = appendEventInTransaction,
 ): Promise<{ id: string; name: string; description: string } | null> {
@@ -67,7 +71,8 @@ export async function commitBotUpdate(
     !options.emitBotUpdated &&
     options.data.instructions === undefined &&
     !options.instructionRestore &&
-    !options.guard
+    !options.guard &&
+    !options.section
   ) {
     return options.prisma.bot.update({
       where: { id: options.botId, ...options.expectedSettings },
@@ -79,6 +84,13 @@ export async function commitBotUpdate(
   const { instructions, ...data } = options.data;
   const committed = await withTransactionRetry(() =>
     options.prisma.$transaction(async (tx) => {
+      // The Space lock precedes every other lock here (spaces -> chat_groups -> user -> bots).
+      const named = options.section
+        ? await findOrCreateBotSectionInTx(tx, options.section.actor, {
+            botId: options.botId,
+            name: options.section.name,
+          })
+        : undefined;
       // The owner's share lock comes first: a timezone save holds the user row while it
       // moves routines, and a routine wake inserts a task whose foreign key waits for the
       // thread, so thread → user closes a cycle user → routines → thread around this write.
@@ -105,7 +117,7 @@ export async function commitBotUpdate(
       }
       const updated = await tx.bot.update({
         where: { id: options.botId, ...options.expectedSettings },
-        data,
+        data: { ...data, ...(named ? { sectionId: named.section.id } : {}) },
         select: { id: true, name: true, description: true },
       });
       if (!options.emitBotUpdated) return { updated, seq: undefined as number | undefined };

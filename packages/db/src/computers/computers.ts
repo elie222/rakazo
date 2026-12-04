@@ -217,6 +217,18 @@ async function lockUserForComputerQuota(
 }
 
 /**
+ * Take the computer quota locks of these users in sorted order, before any bot row lock, for a
+ * transaction that will restore bots on their computers. Nothing to lock without a limit.
+ */
+export async function lockComputerQuotaUsers(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+  userIds: string[],
+): Promise<void> {
+  if (resolveMaxComputersPerUser() <= 0) return;
+  for (const userId of [...new Set(userIds)].sort()) await lockUserForComputerQuota(tx, userId);
+}
+
+/**
  * A restore re-links the bot to its Computer row, which reactivates the quota
  * if that row was only referenced by archived bots (the dedicated case; a team
  * row shared with live bots keeps counting).

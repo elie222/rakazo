@@ -2,6 +2,7 @@ import type { Actor, Group, GroupMember, SpaceGroup } from "@rakazo/contracts";
 import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN, resolveBotAvatarSet } from "@rakazo/contracts";
 import { ClientError, displayName } from "@rakazo/core";
 import { deletePageShareSecrets } from "../artifacts/page-shares.js";
+import { findOrCreateBotSectionInTx } from "../bots/bot-sections.js";
 import {
   botVisibleSql,
   botVisibleWhere,
@@ -11,6 +12,7 @@ import {
 } from "../bots/bot-visibility.js";
 import {
   expireComputerExecutionLeases,
+  lockComputerQuotaUsers,
   restoreBotUnderComputerQuota,
 } from "../computers/computers.js";
 import type { PrismaClient } from "../database/client.js";
@@ -510,6 +512,8 @@ export function createGroupRepos(prisma: PrismaClient) {
         expectedBotIds?: string[];
         pinned?: boolean;
         sectionId?: string | null;
+        /** The Space's section with this name, created if missing, in this transaction. */
+        sectionName?: string;
         sourceThreadId?: string;
         extraLockBotIds?: string[];
         guard?: GroupWriteGuard;
@@ -517,6 +521,13 @@ export function createGroupRepos(prisma: PrismaClient) {
     ): Promise<{ group: Group; cancelledRunIds: string[]; computers: RunTeardownTarget[] }> {
       const updated = await withTransactionRetry(() =>
         prisma.$transaction(async (tx) => {
+          // The Space lock comes before any group or bot lock (spaces -> chat_groups -> bots).
+          const named = input.sectionName
+            ? await findOrCreateBotSectionInTx(tx, actor, {
+                groupId: input.groupId,
+                name: input.sectionName,
+              })
+            : undefined;
           const source = input.sourceThreadId
             ? await tx.thread.findUnique({
                 where: { id: input.sourceThreadId },
@@ -646,7 +657,7 @@ export function createGroupRepos(prisma: PrismaClient) {
             data: {
               updatedAt: new Date(),
               pinned: input.pinned,
-              sectionId: input.sectionId,
+              sectionId: named?.section.id ?? input.sectionId,
             },
           });
           const loaded = await tx.chatGroup.findFirstOrThrow({
@@ -718,11 +729,30 @@ export function createGroupRepos(prisma: PrismaClient) {
     /**
      * A group needs its bots to open, so its archived bots come back with it, each within its
      * computer's quota and all in one transaction: one that doesn't fit leaves everything archived.
+     * Its bots must still be seen by the same people, since their sharing may have changed while
+     * the group was archived.
      */
     async restoreGroup(actor: Actor, groupId: string) {
       await withTransactionRetry(() =>
         prisma.$transaction(async (tx) => {
           await lockSpaceGroup(tx, actor, groupId, { viewerUserId: actor.userId });
+          const members = await tx.chatGroupMember.findMany({
+            where: { groupId },
+            select: { botId: true, bot: { select: { computer: { select: { userId: true } } } } },
+          });
+          // Canonical order: chat_groups -> user (computer quota) -> bots, each sorted.
+          await lockComputerQuotaUsers(
+            tx,
+            members.flatMap((member) => (member.bot.computer ? [member.bot.computer.userId] : [])),
+          );
+          const botIds = members.map((member) => member.botId).sort();
+          if (botIds.length) {
+            await tx.$queryRaw(
+              Prisma.sql`SELECT id FROM "bots" WHERE id IN (${Prisma.join(botIds)}) ORDER BY id FOR NO KEY UPDATE`,
+            );
+          }
+          const [first, ...rest] = botIds;
+          if (first && !(await sameAudience(tx, rest, first))) throw mixedAudienceError();
           const archived = await tx.chatGroupMember.findMany({
             where: { groupId, bot: { archivedAt: { not: null } } },
             select: {

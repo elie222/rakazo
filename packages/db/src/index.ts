@@ -26,6 +26,8 @@ export * from "./bots/bot-email-attachments.js";
 export * from "./bots/bot-email-sends.js";
 export * from "./bots/bot-instructions.js";
 export * from "./bots/bot-repository.js";
+export * from "./bots/bot-restore.js";
+export * from "./bots/bot-sections.js";
 export * from "./bots/bot-update.js";
 export * from "./bots/bot-visibility.js";
 export * from "./bots/memory-config.js";

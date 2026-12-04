@@ -28,6 +28,7 @@ type SharingBot = {
   name: string;
   userId: string;
   access: string;
+  archivedAt: Date | null;
   computer: { scope: string } | null;
 };
 
@@ -53,11 +54,61 @@ async function loadSharingBot(
       name: true,
       userId: true,
       access: true,
+      archivedAt: true,
       computer: { select: { scope: true } },
     },
   });
   if (!bot) throw new IsolationError();
   return bot;
+}
+
+/** Everyone who sees a bot shared with chosen people; undefined when the whole Space sees it. */
+function effectiveAudience(
+  mode: string,
+  creatorId: string,
+  memberIds: string[],
+  ownerIds: string[],
+): Set<string> | undefined {
+  return mode === SELECTED ? new Set([creatorId, ...memberIds, ...ownerIds]) : undefined;
+}
+
+/**
+ * Bots in an active group are seen by the same people, so the sharing of an active bot in a group
+ * with another active bot may change only when exactly the same people keep seeing it.
+ */
+async function assertGroupedAudienceKept(
+  prisma: Pick<Prisma.TransactionClient, "chatGroup" | "botMember">,
+  bot: Pick<SharingBot, "id" | "name" | "userId" | "access" | "archivedAt">,
+  input: { mode: BotShareMode; memberIds: string[] },
+  ownerIds: string[],
+) {
+  if (bot.archivedAt) return;
+  const group = await prisma.chatGroup.findFirst({
+    where: {
+      archivedAt: null,
+      AND: [
+        { members: { some: { botId: bot.id } } },
+        { members: { some: { botId: { not: bot.id }, bot: { archivedAt: null } } } },
+      ],
+    },
+    orderBy: { id: "asc" },
+    select: { name: true },
+  });
+  if (!group) return;
+  const storedMemberIds = (
+    await prisma.botMember.findMany({ where: { botId: bot.id }, select: { userId: true } })
+  ).map((member) => member.userId);
+  const current = effectiveAudience(bot.access, bot.userId, storedMemberIds, ownerIds);
+  const requested = effectiveAudience(input.mode, bot.userId, input.memberIds, ownerIds);
+  const same =
+    current === undefined || requested === undefined
+      ? current === requested
+      : current.size === requested.size && [...current].every((userId) => requested.has(userId));
+  if (same) return;
+  throw new ClientError(
+    "CONFLICT",
+    `${bot.name} is in the group ${group.name}. Bots in a group must be shared with the same people. Archive the group first.`,
+  );
 }
 
 /** Only the person who made a bot and the Space's owners decide who it is shared with. */
@@ -148,6 +199,16 @@ export async function assertBotSharingChange(
   if (input.mode === SELECTED) {
     await assertMembersInSpace(prisma, actor.spaceId, [...new Set(input.memberIds)]);
   }
+  const owners = await prisma.spaceMember.findMany({
+    where: { spaceId: bot.spaceId, role: { contains: "owner" } },
+    select: { userId: true },
+  });
+  await assertGroupedAudienceKept(
+    prisma,
+    bot,
+    input,
+    owners.map((owner) => owner.userId),
+  );
   return {
     needsDedicatedComputer: input.mode === SELECTED && bot.computer?.scope !== "dedicated",
   };
@@ -181,6 +242,7 @@ export async function setBotSharing(
           name: true,
           userId: true,
           access: true,
+          archivedAt: true,
           computerId: true,
           computer: {
             select: {
@@ -228,6 +290,12 @@ export async function setBotSharing(
           );
         }
       }
+      await assertGroupedAudienceKept(
+        tx,
+        current,
+        { mode: input.mode, memberIds },
+        lockedMemberships.filter((row) => row.role.includes("owner")).map((row) => row.userId),
+      );
 
       await tx.bot.update({
         where: { id: current.id },
@@ -257,7 +325,8 @@ export async function setBotSharing(
       };
 
       // Routines belong to the person who made them: pause any whose owner lost access to the bot
-      // or to a group containing the bot.
+      // or to a group containing it (archived, or with no other active bot, as only those allow
+      // a change).
       await tx.routine.updateMany({
         where: removedFrom,
         data: { active: false, nextRunAt: null, resumeOnRestore: false },
