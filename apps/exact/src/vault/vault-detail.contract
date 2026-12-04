@@ -39,6 +39,7 @@ component VaultDetail
   state editing = false
   state confirming = false
   state password = ""
+  state signInError = ""
   state epoch = 0
   mutation revealed as shape VaultReveal then afterReveal
   mutation removal as shape Reply then afterRemove
@@ -49,7 +50,6 @@ component VaultDetail
   derive code = answer.method == "code"
   derive native = page.platform == "ios" or page.platform == "macos"
   derive sso = answer.method == "sso" or answer.method == "choice"
-  derive signInError = match signIn { case some(r) => r.error, case none => "" }
   derive detailError = answer.error != "" ? answer.error : confirming and sso and signInError != "" ? signInError : identityError
   derive showing = shown and answer.fields.length > 0
   derive rows = showing ? answer.fields : item.fields
@@ -66,16 +66,21 @@ component VaultDetail
     showItem("")
   action showItem(proof: string)
     clearIdentity()
+    signInError = ""
     password = ""
     confirming = true
     send revealed = revealVaultItem(spaceId, item.name, native, proof)
   action signInAgain
     if not busy
+      signInError = ""
       send signIn = startVaultSignIn(spaceId, item.name, editing, page.platform)
   action openSignIn
-    let url = match signIn { case some(r) => r.url, case none => "" }
-    if url != ""
-      send browser = openBrowser(url=url)
+    match signIn
+      case some(result)
+        signInError = result.error
+        if result.url != ""
+          send browser = openBrowser(url=result.url)
+      case none
   action emailCode
     if not busy
       send revealed = requestVaultIdentityCode(spaceId)
@@ -85,6 +90,7 @@ component VaultDetail
   action editPassword(value: string)
     password = value
   action cancelConfirm
+    signInError = ""
     confirming = false
     editing = false
     password = ""

@@ -264,7 +264,7 @@ test "an SSO account can start a fresh browser sign-in to reveal a Vault item" o
   answer fetch "https://rakazo.test/rpc/vault/list" with 200 {"json":[{"name":"region","origin":"","auth":{"type":"command"},"title":"Region","note":"","policy":"allow","allBots":true,"botIds":[],"createdAt":"2026-01-01T08:00:00.000Z","updatedAt":"2026-01-01T08:00:00.000Z"}]}
   answer fetch "https://rakazo.test/rpc/vault/reveal" with 403 {"json":{"message":"Confirm it's you","code":"IDENTITY_CONFIRMATION_REQUIRED"}}
   answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword":false,"emailDeletion":false,"ssoLinked":true,"freshOidcAuth":false,"sso":{"name":"Company SSO"}}
-  answer fetch "https://rakazo.test/api/auth/sign-in/social" with 200 {"url":"https://identity.example.test/authorize?state=fixture"}
+  answer fetch "https://rakazo.test/api/auth/sign-in/social" with 400 {"message":"Fixture sign-in refused."}
   answer fetch "https://rakazo.test/rpc/vault/activity" with 200 {"json":[]}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
@@ -280,6 +280,15 @@ test "an SSO account can start a fresh browser sign-in to reveal a Vault item" o
   clock data
   expect tree has "vault-confirm-sso"
   expect tree missing "vault-confirm-password"
+  tap "vault-confirm-sso"
+  clock data
+  expect text "vault-item-error" == "Fixture sign-in refused."
+  tap "vault-confirm-cancel"
+  tap "vault-show-value"
+  clock data
+  expect tree has "vault-confirm-sso"
+  expect tree missing "vault-item-error"
+  answer fetch "https://rakazo.test/api/auth/sign-in/social" with 200 {"url":"https://identity.example.test/authorize?state=fixture"}
   tap "vault-confirm-sso"
   clock data
   expect disabled "vault-item-edit"
