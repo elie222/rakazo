@@ -92,7 +92,7 @@ component ThreadPane
   resource missing = missingPictures(kind, id) with live.seq as shape string[] else empty()
   resource pictures = keptPictures(kind, id, missing) with live.seq as shape Kept else empty()
   resource thread = thread(kind, id, time.utcOffset, chat.name, showToolActivity, revealedToolMessage) with live.seq + pictures.count + revision as shape Thread else empty()
-  derive setupRows = showingThread ? thread.rows.filter(r => r.kind == "setup").map(r => r.id) : []
+  derive setupRows = thread.loaded and (showingThread or lastShownChat.id == id) ? thread.rows.filter(r => r.kind == "setup").map(r => r.id) : []
   resource setup = importSetupRead(kind, id, setupRows) with setupRevision as shape SetupMarks[] else empty()
   derive setupMarks = current(setup) ? setup : []
   resource callProgress = readVoiceCall(ownCall ? voiceCall.id : "") with live.seq as shape CallProgress else empty()

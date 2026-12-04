@@ -595,7 +595,7 @@ export const areas = [
         mobileGap: "No import screen.",
         exact: ["route:agentImport"],
         status: "partial",
-        gap: "Imports an assistant’s Markdown reply or a single Rakazo bot export. A setup checklist opens apps, models and routines. Other structured exports, folders and archives, and batch imports remain.",
+        gap: "Imports an assistant’s Markdown reply or a single Rakazo bot export. The setup checklist opens Model settings, Connect apps and specific routines. Other structured exports, folders and archives, and batch imports remain.",
       },
       {
         id: "oauth-returns",
