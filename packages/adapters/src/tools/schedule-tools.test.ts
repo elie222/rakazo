@@ -2222,6 +2222,7 @@ describe("schedule tools with events", () => {
   const owner = { spaceId: "ws-1", botId: "bot-1", userId: "user-1", threadId: "thread-1" };
 
   function eventDeps(options: { botUserId?: string; provider?: string } = {}) {
+    const remove = vi.fn();
     const create = vi.fn(async (args: { data: Record<string, unknown> }) => ({
       id: "routine-1",
       ...args.data,
@@ -2253,7 +2254,7 @@ describe("schedule tools with events", () => {
     };
     const prisma = accountZonePrisma(
       {
-        routine: { create, findMany: noRoutines },
+        routine: { create, delete: remove, findMany: noRoutines },
         user: { findUnique: vi.fn(async () => null) },
         bot: {
           findFirst: vi.fn(async () => ({ id: "bot-1", userId: options.botUserId ?? "user-1" })),
@@ -2275,8 +2276,21 @@ describe("schedule tools with events", () => {
       jobs: { enqueue },
       secretStore: { put },
     } as unknown as Parameters<typeof createScheduleFromTool>[0];
-    return { deps, create, enqueue, put, key, notices };
+    return { deps, create, remove, enqueue, put, key, notices };
   }
+
+  it("removes the new routine when storing its webhook key throws", async () => {
+    const { deps, put, remove } = eventDeps();
+    const error = new Error("Secret store unavailable");
+    put.mockRejectedValueOnce(error);
+    await expect(
+      createScheduleFromTool(deps, {
+        ...owner,
+        ...scheduleCreateFields({ name: "Hook", prompt: "Check", on: { webhook: true } }),
+      }),
+    ).rejects.toBe(error);
+    expect(remove).toHaveBeenCalledWith({ where: { id: "routine-1" } });
+  });
 
   it("refuses an end on a routine events start, before making its webhook key", async () => {
     const { deps, create, put } = eventDeps();

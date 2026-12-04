@@ -317,7 +317,9 @@ describe("bot sharing service", () => {
     );
     expect(updated.mode).toBe("selected");
     expect(updated.memberIds).toEqual(["user-alice"]);
-    expect(events.publishSpaceChange).toHaveBeenCalledWith("space-1", "routines");
+    for (const kind of ["routines", "runs", "artifacts", "board", "pages"]) {
+      expect(events.publishSpaceChange).toHaveBeenCalledWith("space-1", kind);
+    }
   });
 
   it("rejects chosen members who are not in the Space", async () => {

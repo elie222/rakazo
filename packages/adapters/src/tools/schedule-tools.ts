@@ -22,7 +22,7 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { Prisma, runAsSystemInTransaction } from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import { getLogger } from "@rakazo/logging";
 import {
   newRoutineEnd,
   routineEndError,
@@ -744,32 +744,33 @@ export async function createScheduleFromTool(
     throw error;
   }
   if ("error" in row) return { error: row.error };
-  const keyError = await ensureWebhookKey(
-    deps,
-    { spaceId: input.spaceId, botId: routineBotId, userId: input.userId },
-    events,
-  );
-  if (keyError) {
-    await bestEffort(
-      "schedule.deleteOrphanRoutine",
-      deps.prisma.routine.delete({ where: { id: row.id } }),
-    );
-    return { error: keyError };
-  }
-
+  let ready = false;
   try {
-    if (wakeAt) await deps.jobs.enqueue(routineWakeupJob(row.id, wakeAt));
-  } catch {
-    try {
-      await deps.prisma.routine.delete({ where: { id: row.id } });
-    } catch {
-      // Do not soft-return while the row may still be active.
-      await deps.prisma.routine.update({
-        where: { id: row.id },
-        data: { active: false, nextRunAt: null },
-      });
+    const keyError = await ensureWebhookKey(
+      deps,
+      { spaceId: input.spaceId, botId: routineBotId, userId: input.userId },
+      events,
+    );
+    if (keyError) return { error: keyError };
+    if (wakeAt) {
+      try {
+        await deps.jobs.enqueue(routineWakeupJob(row.id, wakeAt));
+      } catch {
+        return { error: "Could not schedule the reminder. Try again." };
+      }
     }
-    return { error: "Could not schedule the reminder. Try again." };
+    ready = true;
+  } finally {
+    if (!ready) {
+      try {
+        await deps.prisma.routine.delete({ where: { id: row.id } });
+      } catch {
+        await deps.prisma.routine.update({
+          where: { id: row.id },
+          data: { active: false, nextRunAt: null },
+        });
+      }
+    }
   }
 
   try {

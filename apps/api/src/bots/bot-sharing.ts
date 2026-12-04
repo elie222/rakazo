@@ -421,6 +421,10 @@ export async function applyBotSharing(
       bestEffort("wake continuation run after sharing change", wakeRun(deps.jobs, runId)),
     ),
   );
-  await deps.events.publishSpaceChange?.(actor.spaceId, "routines");
+  await Promise.all(
+    (["routines", "runs", "artifacts", "board", "pages"] as const).map((kind) =>
+      deps.events.publishSpaceChange?.(actor.spaceId, kind),
+    ),
+  );
   return result.sharing;
 }
