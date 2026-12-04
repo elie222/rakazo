@@ -490,11 +490,26 @@ export function threadsRoutes(ctx: RouterContext) {
           callId: input.callId,
           from: ["ringing"],
           status: "answered",
+          answerKey: input.answerKey,
         });
         if (answered?.status !== "answered")
           throw new ORPCError("CONFLICT", { message: "This call is no longer ringing." });
         return { opening: answered.opening, reason: answered.reason };
       }),
+      releaseCallAnswer: callsEnabled.threads.releaseCallAnswer.handler(
+        async ({ context, input }) => {
+          const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+          if (target.kind !== "bot") throw new IsolationError();
+          await settleCallRequest(deps, {
+            threadId: target.threadId,
+            callId: input.callId,
+            from: ["answered"],
+            status: "missed",
+            releaseAnswerKey: input.answerKey,
+          });
+          return { ok: true as const };
+        },
+      ),
       declineCall: callsEnabled.threads.declineCall.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         if (target.kind !== "bot") throw new IsolationError();

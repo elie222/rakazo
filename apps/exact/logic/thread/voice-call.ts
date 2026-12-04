@@ -14,11 +14,11 @@ import { ApiError, KEPT, Refusal, reply, rpc, serverBase } from "../api/client.t
 import type { CallRecord } from "./call-records.ts";
 import {
   abandonedCall,
-  clearKeptCall,
-  keepCall,
-  keptCall,
-  keptCalls,
+  listCallRecords,
+  readCallRecord,
   recordCallPresence,
+  removeCallRecord,
+  writeCallRecord,
 } from "./call-records.ts";
 import { openThread } from "./thread-store.ts";
 
@@ -38,9 +38,8 @@ function belongsTo(call: Call, store: Store): boolean {
 
 async function checkedCall(callId: string, store: Store, storage: Storage): Promise<Call> {
   const call = active;
-  if (call?.id !== callId || call.closing || !(await keptCall(storage, callId)))
+  if (call?.id !== callId || call.closing || !(await readCallRecord(storage, callId)))
     throw new Refusal("The call has ended.");
-  if (await abandonedCall(storage, call)) throw new Refusal("The call has ended.");
   await tokenForCall(call, store);
   if (active !== call || call.closing || !belongsTo(call, store))
     throw new Refusal("The call has ended.");
@@ -50,7 +49,7 @@ async function checkedCall(callId: string, store: Store, storage: Storage): Prom
 export async function callRecordingContext(callId: string, store: Store, storage: Storage) {
   const call = await checkedCall(callId, store, storage);
   const thread = openThread("bot", call.botId);
-  if (!thread.snapshot || thread.stale)
+  if (!thread.snapshot || thread.stale || !thread.connected)
     throw new Refusal("Wait for the conversation to reconnect.");
   const refusal = callPromptRefusal(callTurn(thread.snapshot, "").kind);
   if (refusal) throw new Refusal(refusal);
@@ -76,11 +75,33 @@ async function tokenForCall(call: Call, store: Store): Promise<string> {
   return token;
 }
 
+async function releasePendingAnswer(call: Call, store: Store, storage: Storage): Promise<void> {
+  const pending = call.pendingAnswer;
+  if (!pending) return;
+  // A window that persisted its confirmed call will close that record normally.
+  if (!(await readCallRecord(storage, pending.callId))) {
+    const token = await tokenForCall(call, store);
+    await rpc(
+      store,
+      "threads/releaseCallAnswer",
+      { botId: call.botId, callId: pending.callId, answerKey: call.id },
+      { base: call.base, space: call.space, token },
+    ).catch((error) => {
+      if (!(error instanceof ApiError && error.status === 404)) throw error;
+    });
+  }
+  await removeCallRecord(storage, call.id);
+}
+
 function finishCall(call: Call, store: Store, storage: Storage): Promise<void> {
   if (call.closing) return call.closing;
+  if (call.pendingAnswer) {
+    if (callIsRinging(call.pendingAnswer)) return Promise.resolve();
+    return releasePendingAnswer(call, store, storage);
+  }
   if (active === call) call.closedAt ??= Date.now();
   const elapsed =
-    call.closedAt === undefined
+    call.closedAt === undefined || call.closedAt < call.startedAt
       ? {}
       : { durationSeconds: Math.max(0, Math.floor((call.closedAt - call.startedAt) / 1000)) };
   let failure: unknown;
@@ -106,7 +127,7 @@ function finishCall(call: Call, store: Store, storage: Storage): Promise<void> {
     })
     .then(async () => {
       if (failure) throw failure;
-      await clearKeptCall(storage, call.id);
+      await removeCallRecord(storage, call.id);
       if (active === call) active = undefined;
     })
     .finally(() => {
@@ -118,7 +139,7 @@ function finishCall(call: Call, store: Store, storage: Storage): Promise<void> {
 async function finishLocalCall(call: Call, store: Store, storage: Storage): Promise<void> {
   const recorded = await bestEffort(
     "check the saved Exact voice call before closing it",
-    keptCall(storage, call.id).then((record) => record ?? null),
+    readCallRecord(storage, call.id).then((record) => record ?? null),
   );
   if (recorded !== null) await finishCall(call, store, storage);
   else if (active === call) active = undefined;
@@ -149,22 +170,25 @@ export async function forgetVoiceCall(
   storage: Storage,
   base: string,
   token: string,
-): Promise<void> {
-  const pending = (await bestEffort("read pending Exact voice calls", keptCalls(storage))) ?? [];
+): Promise<string[]> {
+  const pending =
+    (await bestEffort("read pending Exact voice calls", listCallRecords(storage))) ?? [];
   const calls = new Map(pending.map((saved) => [saved.id, saved]));
   if (active) calls.set(active.id, active);
   const owned = await bestEffort(
     "check the Exact voice calls owned by this session",
     ownedVoiceCalls([...calls.values()], store, base, token),
   );
+  const ownedCalls = owned ?? [];
   await Promise.all(
-    (owned ?? []).map((call) =>
+    ownedCalls.map((call) =>
       bestEffort(
         "close Exact voice call before clearing session",
         finishCall(call, store, storage),
       ),
     ),
   );
+  return ownedCalls.map((call) => call.id);
 }
 
 export const voiceCallSources: Pick<
@@ -208,24 +232,6 @@ export const voiceCallSources: Pick<
         active = undefined;
       }
       if (store.get(KEPT.token) !== token || serverBase(store) !== base) return;
-      let opening: string | undefined;
-      if (incomingId) {
-        if (!callIsRinging({ expiresAt })) {
-          settled = true;
-          return;
-        }
-        try {
-          const answered = await respondToIncomingCall({ expiresAt }, () =>
-            rpc(store, "threads/answerCall", { botId, callId: incomingId }, options),
-          );
-          settled = true;
-          opening = answered.opening;
-        } catch (error) {
-          if (!(error instanceof ApiError && error.status === 409)) throw error;
-          settled = true;
-          return;
-        }
-      }
       const record = {
         base,
         space,
@@ -234,24 +240,67 @@ export const voiceCallSources: Pick<
         id: incomingId || newClientId(),
         startedAt: Date.now(),
       };
+      let reservation: Call | undefined;
+      let opening: string | undefined;
+      if (incomingId) {
+        if (!callIsRinging({ expiresAt })) {
+          settled = true;
+          return;
+        }
+        const pending = {
+          ...record,
+          id: newClientId(),
+          pendingAnswer: { callId: incomingId, expiresAt },
+        };
+        await writeCallRecord(storage, pending);
+        reservation = { ...pending, token };
+        if (!belongsTo(reservation, store)) return;
+        try {
+          const answered = await respondToIncomingCall({ expiresAt }, () =>
+            rpc(
+              store,
+              "threads/answerCall",
+              { botId, callId: incomingId, answerKey: pending.id },
+              options,
+            ),
+          );
+          settled = true;
+          opening = answered.opening;
+          record.startedAt = Date.now();
+        } catch (error) {
+          if (!(error instanceof ApiError && error.status === 409)) throw error;
+          settled = true;
+          await bestEffort(
+            "remove an Exact pickup refused by the server",
+            removeCallRecord(storage, pending.id),
+          );
+          return;
+        }
+      }
       const call = { ...record, token, opening };
+      if (!belongsTo(call, store)) return;
       try {
-        await keepCall(storage, record);
+        await writeCallRecord(storage, record);
       } catch (error) {
-        if (incomingId)
+        if (reservation)
           await bestEffort(
             "close an incoming Exact call that could not be saved",
-            finishCall(call, store, storage),
+            releasePendingAnswer(reservation, store, storage),
           );
         throw error;
       }
+      if (reservation)
+        await bestEffort(
+          "remove the confirmed Exact call's reservation",
+          removeCallRecord(storage, reservation.id),
+        );
       if (!belongsTo(call, store)) {
         if (incomingId)
           await bestEffort(
             "close an incoming Exact call after a session change",
             finishCall(call, store, storage),
           );
-        else await clearKeptCall(storage, call.id);
+        else await removeCallRecord(storage, call.id);
         return;
       }
       active = call;
@@ -281,8 +330,7 @@ export const voiceCallSources: Pick<
     const empty = { canSpeak: false, blocked: false, replyId: "", speech: "", ended: false };
     const call = active;
     if (!call || call.id !== callId || call.closing) return empty;
-    if (!(await keptCall(storage, callId)) || (await abandonedCall(storage, call)))
-      return { ...empty, ended: true };
+    if (!(await readCallRecord(storage, callId))) return { ...empty, ended: true };
     const token = await bestEffort(
       "verify the Exact voice call session",
       tokenForCall(call, store).catch((error) => {
@@ -310,7 +358,7 @@ export const voiceCallSources: Pick<
     );
     const blocked = callPromptRefusal(callTurn(snapshot, "").kind) !== "";
     return {
-      canSpeak: !thread.stale && !blocked,
+      canSpeak: thread.connected && !thread.stale && !blocked,
       blocked,
       replyId: lastReply?.id ?? (call.opening ? `opening:${call.id}` : ""),
       speech: lastReply ? speechFromBlocks(lastReply.blocks) : (call.opening ?? ""),
@@ -323,7 +371,7 @@ export const voiceCallSources: Pick<
       if (!speech.trim()) return;
       const { botId, ...call } = await checkedCall(callId, store, storage);
       const thread = openThread("bot", botId);
-      if (!thread.snapshot || thread.stale)
+      if (!thread.snapshot || thread.stale || !thread.connected)
         throw new Refusal("Wait for the conversation to reconnect.");
       const turn = callTurn(thread.snapshot, speech.trim());
       const refusal = callPromptRefusal(turn.kind);
@@ -352,7 +400,7 @@ export const voiceCallSources: Pick<
   touchVoiceCall: ([callId], _store, storage) =>
     reply(async () => {
       const call = active;
-      if (call?.id !== callId || call.closing || !(await keptCall(storage, callId))) return;
+      if (call?.id !== callId || call.closing || !(await readCallRecord(storage, callId))) return;
       if (active === call && !call.closing) await recordCallPresence(storage, call);
     }),
 
@@ -361,7 +409,7 @@ export const voiceCallSources: Pick<
       const base = serverBase(store);
       const token = store.get(KEPT.token);
       if (!token || !base) return;
-      const calls = await keptCalls(storage);
+      const calls = await listCallRecords(storage);
       const stale = await Promise.all(
         calls
           .filter((call) => call.base === base && call.id !== active?.id)

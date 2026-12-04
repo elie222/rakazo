@@ -105,6 +105,7 @@ component ThreadPane
     dialVoiceCall: action
     speakVoiceReply: action
     resumeHandsFreeCall: action
+    sendHeldVoiceTurn: action
     cancelCallRecording: action
     endVoiceCall: action
     consumeDictation: action
@@ -118,12 +119,9 @@ component ThreadPane
     after(1, addDictation)
   state draftRevision = 0
   resource composer = composerIdentity(kind, id) as shape ComposerIdentity else empty()
-  // The bots the `@` word being typed could name.
   resource mention = mentionPicker(kind, id, draft) as shape MentionPicker else empty()
-  // Escape closes the picker until the draft changes.
   state dismissedRevision = -1
   derive mentioning = current(mention) and mention.options.length > 0 and not pending(sent) and dismissedRevision != draftRevision
-  // The option Return or Tab picks, back on the first whenever the draft changes.
   state mentionIndex = 0
   derive highlighted = mentionIndex < mention.options.length ? mentionIndex : 0
   // Each chat keeps its own draft. `visit` counts the chats the pane has shown, so every opening
@@ -135,7 +133,6 @@ component ThreadPane
   resource storedDraft = composerDraft(kind, id, visit) as shape Draft else empty()
   mutation draftKept as shape Reply queue
   state attempt = 0
-  // `live` reads the chat, then holds its event stream open; `thread` is what those events made.
   resource live = threadLive(kind, id, attempt) as shape Live else empty()
   // Pictures are files on this device: the ones a chat still lacks are fetched, and the count of
   // those kept moves so the transcript reads again and shows them.
@@ -145,12 +142,15 @@ component ThreadPane
   resource callProgress = readVoiceCall(ownCall ? voiceCall.id : "") with live.seq as shape CallProgress else empty()
   task callBotSpoke when ownCall and voiceCall.id != "" and current(callProgress) and not voiceCall.playing and not dictation.busy and callProgress.speech != "" key=callProgress.replyId
     after(1, readCallReply)
-  task listenHandsFree when ownCall and voiceCall.listenReady and current(callProgress) and callProgress.canSpeak and not voiceCall.playing and not dictation.busy key=voiceCall.id
-    after(1, resumeCallWhenReady)
-  action resumeCallWhenReady
-    resumeHandsFreeCall()
   action readCallReply
     speakVoiceReply(callProgress.replyId, callProgress.speech, false)
+  task callTurnReady when ownCall and current(callProgress) and callProgress.canSpeak and (voiceCall.clipWaiting or (voiceCall.listenReady and not voiceCall.playing and not dictation.busy)) key=voiceCall.id
+    after(1, proceedCallTurn)
+  action proceedCallTurn
+    if voiceCall.clipWaiting
+      sendHeldVoiceTurn()
+    else
+      resumeHandsFreeCall()
   task callBotEnded when ownCall and voiceCall.id != "" and callProgress.ended key=voiceCall.id
     after(1, readCallEnd)
   action readCallEnd

@@ -477,13 +477,15 @@ export const sessionSources: Pick<
       if (!token) return;
       const base = serverBase(store);
       await forgetVoiceCall(store, storage, base, token);
-      if (store.get(KEPT.token) !== token || serverBase(store) !== base) return;
+      if (store.get(KEPT.token) !== token || serverBase(store) !== base)
+        throw new Refusal("The session changed. Try signing out again.");
       try {
         await auth(store, "sign-out", { method: "POST", body: {} }, { base, token });
       } catch (error) {
         reportAuthFailure("Server sign-out failed.", error);
       }
-      if (store.get(KEPT.token) === token && serverBase(store) === base)
-        await forgetSession(store, storage);
+      if (store.get(KEPT.token) !== token || serverBase(store) !== base)
+        throw new Refusal("The session changed. Try signing out again.");
+      await forgetSession(store, storage);
     }),
 };
