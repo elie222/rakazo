@@ -243,3 +243,61 @@ test "Replacing a voice connection refreshes its available speech models"
   type "voice-speech-model" "replacement-fixture"
   clock data
   expect text "voice-speech-model" == "replacement-fixture"
+
+test "A separate transcription connection can save a vocabulary and clear it"
+  answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json":["voice"]}
+  answer fetch "https://rakazo.test/rpc/voice/catalog" with 200 {"json":[{"id":"speech-fixture","name":"Studio Speech","description":"","transcribe":true,"serverEndpoint":true,"transcriptionVocabulary":true}]}
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[{"id":"v1","provider":"speech-fixture","hasKey":false,"isDefault":true,"voiceId":"","speechModel":"","transcribe":true,"endpoint":"https://speech.rakazo.test/v1"}]}
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"speech-fixture","voiceId":""}}
+  answer fetch "https://rakazo.test/rpc/voice/voices" with 200 {"json":[]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s1/voice"
+  clock data
+  tap "voice-edit-connection"
+  expect tree missing "voice-stt-key"
+  type "voice-stt-server" "https://transcription.rakazo.test/v1"
+  expect tree has "voice-stt-key"
+  type "voice-stt-model" "fixture-transcriber"
+  type "voice-stt-vocabulary" "Perihelion"
+  answer fetch "https://rakazo.test/rpc/voice/connect" with 200 {"json":{"id":"v1","provider":"speech-fixture","hasKey":false,"isDefault":true,"voiceId":"","speechModel":"","transcribe":true,"endpoint":"https://speech.rakazo.test/v1","sttEndpoint":"https://transcription.rakazo.test/v1","sttModel":"fixture-transcriber","transcriptionVocabulary":"Perihelion"}}
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[{"id":"v1","provider":"speech-fixture","hasKey":false,"isDefault":true,"voiceId":"","speechModel":"","transcribe":true,"endpoint":"https://speech.rakazo.test/v1","sttEndpoint":"https://transcription.rakazo.test/v1","sttModel":"fixture-transcriber","transcriptionVocabulary":"Perihelion"}]}
+  tap "voice-connect"
+  clock data
+  tap "voice-edit-connection"
+  clock data
+  expect text "voice-stt-server" == "https://transcription.rakazo.test/v1"
+  expect text "voice-stt-vocabulary" == "Perihelion"
+  type "voice-stt-vocabulary" ""
+  answer fetch "https://rakazo.test/rpc/voice/connect" with 200 {"json":{"id":"v1","provider":"speech-fixture","hasKey":false,"isDefault":true,"voiceId":"","speechModel":"","transcribe":true,"endpoint":"https://speech.rakazo.test/v1","sttEndpoint":"https://transcription.rakazo.test/v1","sttModel":"fixture-transcriber"}}
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[{"id":"v1","provider":"speech-fixture","hasKey":false,"isDefault":true,"voiceId":"","speechModel":"","transcribe":true,"endpoint":"https://speech.rakazo.test/v1","sttEndpoint":"https://transcription.rakazo.test/v1","sttModel":"fixture-transcriber"}]}
+  tap "voice-connect"
+  clock data
+  tap "voice-edit-connection"
+  clock data
+  expect text "voice-stt-vocabulary" == ""
+
+test "Editing the transcription endpoint clears its unsaved key and vocabulary"
+  answer fetch "https://rakazo.test/rpc/voice/catalog" with 200 {"json":[{"id":"speech-fixture","name":"Studio Speech","description":"","transcribe":true,"serverEndpoint":true,"transcriptionVocabulary":true}]}
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[{"id":"v1","provider":"speech-fixture","hasKey":false,"isDefault":true,"voiceId":"","speechModel":"","transcribe":true,"endpoint":"https://speech.rakazo.test/v1","sttEndpoint":"https://transcription.rakazo.test/v1","transcriptionVocabulary":"Perihelion"}]}
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"speech-fixture","voiceId":""}}
+  answer fetch "https://rakazo.test/rpc/voice/voices" with 200 {"json":[]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock data
+  tap "voice-edit-connection"
+  clock data
+  expect text "voice-stt-vocabulary" == "Perihelion"
+  type "voice-stt-key" "fixture-transcription-key"
+  type "voice-stt-vocabulary" "Aphelion"
+  type "voice-stt-server" "https://another.rakazo.test/v1"
+  clock data
+  expect text "voice-stt-key" == ""
+  expect text "voice-stt-vocabulary" == ""

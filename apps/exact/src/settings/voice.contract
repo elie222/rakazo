@@ -17,8 +17,11 @@ shape VoiceProvider
   freeformVoice: bool
   serverEndpoint: bool
   baseUrl: string
+  sttBaseUrl: string
   ttsModel: string
   sttModel: string
+  transcriptionVocabularyLimit: number
+  transcriptionVocabulary: string
   voiceId: string
   speechModel: string
   canSetSpeechModel: bool
@@ -37,7 +40,18 @@ shape VoiceSettings
 shape VoiceChoices
   items: LabeledChoice[]
 
-fn noProvider(): VoiceProvider = VoiceProvider(id="", name="", available=false, connected=false, hasKey=false, keyless=false, minKeyLength=0, freeformVoice=false, serverEndpoint=false, baseUrl="", ttsModel="", sttModel="", voiceId="", speechModel="", canSetSpeechModel=false, listsSpeechModels=false, modelSignIn="", modelSignInKey="", connections=[])
+shape TranscriptionVocabulary
+  value: string
+
+shape TranscriptionEdit
+  baseUrl: string
+  apiKey: string
+  editVocabulary: bool
+  vocabulary: string
+
+fn noTranscriptionEdit(): TranscriptionEdit = TranscriptionEdit(baseUrl="", apiKey="", editVocabulary=false, vocabulary="")
+
+fn noProvider(): VoiceProvider = VoiceProvider(id="", name="", available=false, connected=false, hasKey=false, keyless=false, minKeyLength=0, freeformVoice=false, serverEndpoint=false, baseUrl="", sttBaseUrl="", ttsModel="", sttModel="", transcriptionVocabularyLimit=0, transcriptionVocabulary="", voiceId="", speechModel="", canSetSpeechModel=false, listsSpeechModels=false, modelSignIn="", modelSignInKey="", connections=[])
 
 component VoicePane
   inject
@@ -66,6 +80,10 @@ component VoicePane
   state baseUrl = ""
   state ttsModel = ""
   state sttModel = ""
+  state sttBaseUrl = ""
+  state sttApiKey = ""
+  state vocabularyDraft = ""
+  state vocabularyEdited = false
   state customVoice = ""
   state enteringVoiceId = false
   state speechModelDraft = ""
@@ -77,6 +95,8 @@ component VoicePane
   derive provider = match first(settings.providers.filter(p => p.id == wanted).concat(settings.providers)) { case some(p) => p, case none => noProvider() }
   resource choices = voiceChoices(spaceId, provider.id, provider.connected and provider.available) with revision as shape VoiceChoices else empty()
   resource speechModels = voiceSpeechModels(spaceId, provider.id, provider.connected and provider.available and provider.canSetSpeechModel and provider.listsSpeechModels) with revision as shape VoiceChoices else empty()
+  resource vocabulary = voiceTranscriptionVocabulary(provider, baseUrl, sttBaseUrl) as shape TranscriptionVocabulary else empty()
+  derive vocabularyValue = vocabularyEdited ? vocabularyDraft : (current(vocabulary) ? vocabulary.value : "")
   mutation saved as shape Reply refreshes settings, choices, speechModels then afterSave
   derive error = match saved { case some(r) => r.error, case none => "" }
   derive busy = pending(saved)
@@ -101,33 +121,51 @@ component VoicePane
     if not busy
       stopSample()
       selected = id
-      editing = false
-      apiKey = ""
+      cancelConnection()
       customVoice = ""
       enteringVoiceId = false
       editingSpeechModel = false
       speechModelDraft = ""
-      changing = false
   action editConnection
     stopSample()
     selected = provider.id
     changing = false
     if provider.keyless and not provider.serverEndpoint
       changing = true
-      send saved = connectVoice(spaceId, provider.id, "", "", "", "", "", provider.voiceId)
+      send saved = connectVoice(spaceId, provider.id, "", "", "", "", "", provider.voiceId, noTranscriptionEdit())
     else
       baseUrl = provider.baseUrl
+      sttBaseUrl = provider.sttBaseUrl
       ttsModel = provider.ttsModel
       sttModel = provider.sttModel
+      clearTranscriptionEdit()
       editing = true
+  action clearTranscriptionEdit
+    sttApiKey = ""
+    vocabularyDraft = ""
+    vocabularyEdited = false
   action cancelConnection
     editing = false
     apiKey = ""
+    clearTranscriptionEdit()
     changing = false
   action editKey(value: string)
     apiKey = value
   action editUrl(value: string)
+    if value.trim() != baseUrl.trim()
+      apiKey = ""
+      if sttBaseUrl.trim() == ""
+        clearTranscriptionEdit()
     baseUrl = value
+  action editTranscriptionUrl(value: string)
+    if value.trim() != sttBaseUrl.trim()
+      clearTranscriptionEdit()
+    sttBaseUrl = value
+  action editTranscriptionKey(value: string)
+    sttApiKey = value
+  action editVocabulary(value: string)
+    vocabularyDraft = value.slice(0, provider.transcriptionVocabularyLimit)
+    vocabularyEdited = true
   action editSpeechModel(value: string)
     ttsModel = value
   action editTranscriptionModel(value: string)
@@ -150,12 +188,13 @@ component VoicePane
     if not busy and canConnect
       stopSample()
       changing = true
-      send saved = connectVoice(spaceId, provider.id, apiKey.trim(), "", baseUrl.trim(), ttsModel.trim(), sttModel.trim(), provider.voiceId)
+      let transcription = TranscriptionEdit(baseUrl=sttBaseUrl.trim(), apiKey=sttApiKey.trim(), editVocabulary=(provider.transcriptionVocabularyLimit > 0 and vocabularyEdited), vocabulary=vocabularyDraft.trim())
+      send saved = connectVoice(spaceId, provider.id, apiKey.trim(), "", (provider.serverEndpoint ? baseUrl.trim() : ""), ttsModel.trim(), sttModel.trim(), provider.voiceId, transcription)
   action useConnection(id: string)
     if not busy
       stopSample()
       changing = true
-      send saved = connectVoice(spaceId, provider.id, "", id, "", "", "", provider.voiceId)
+      send saved = connectVoice(spaceId, provider.id, "", id, "", "", "", provider.voiceId, noTranscriptionEdit())
   action pickVoice(id: string)
     if not busy and id != ""
       stopSample()
@@ -298,15 +337,31 @@ component VoicePane
                 SettingsRow(label="Server URL", first=true)
                   FormInput(value=baseUrl, label="Server URL", placeholder="https://", kind="url", disabled=busy,
                     edit=editUrl, submit=connect, testId="voice-server")
+                if not provider.keyless
+                  SettingsRow(label="Speech API key", first=false)
+                    FormInput(value=apiKey, label="Speech API key", placeholder=(provider.hasKey ? "Paste a replacement key" : "Optional"), kind="password", disabled=busy,
+                      edit=editKey, submit=connect, testId="voice-key")
                 SettingsRow(label="Speech model", first=false)
                   FormInput(value=ttsModel, label="Speech model", placeholder="Default", kind="text", disabled=busy,
                     edit=editSpeechModel, submit=connect, testId="voice-tts-model")
+                SettingsRow(label="Transcription server URL", first=false)
+                  FormInput(value=sttBaseUrl, label="Transcription server URL", placeholder="Same as Server URL", kind="url", disabled=busy,
+                    edit=editTranscriptionUrl, submit=connect, testId="voice-stt-server")
+                if sttBaseUrl.trim() != ""
+                  SettingsRow(label="Transcription API key", first=false)
+                    FormInput(value=sttApiKey, label="Transcription API key", placeholder="Optional", kind="password", disabled=busy,
+                      edit=editTranscriptionKey, submit=connect, testId="voice-stt-key")
                 SettingsRow(label="Transcription model", first=false)
                   FormInput(value=sttModel, label="Transcription model", placeholder="Default", kind="text", disabled=busy,
                     edit=editTranscriptionModel, submit=connect, testId="voice-stt-model")
-              if not provider.keyless
-                SettingsRow(label="API key", first=(not provider.serverEndpoint))
-                  FormInput(value=apiKey, label="API key", placeholder=(provider.hasKey ? "Paste a replacement key" : provider.serverEndpoint ? "Optional" : ""), kind="password", disabled=busy,
+                if provider.transcriptionVocabularyLimit > 0
+                  SettingsRow(label="Transcription vocabulary", first=false)
+                    FormInput(value=vocabularyValue, label="Transcription vocabulary", placeholder="Names and terms (optional)",
+                      kind="text", disabled=busy,
+                      edit=editVocabulary, submit=connect, testId="voice-stt-vocabulary")
+              else if not provider.keyless
+                SettingsRow(label="API key", first=true)
+                  FormInput(value=apiKey, label="API key", placeholder=(provider.hasKey ? "Paste a replacement key" : ""), kind="password", disabled=busy,
                     edit=editKey, submit=connect, testId="voice-key")
               row justify-content="end" gap=8 padding=12
                 SettingsButton(label="Cancel", kind="secondary", enabled=(not busy), press=cancelConnection, testId="voice-cancel")

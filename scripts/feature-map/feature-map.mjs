@@ -567,7 +567,7 @@ export const areas = [
         mobile: ["(settings)/voice"],
         exact: ["src/settings/voice.contract", "route:spaceVoice"],
         status: "partial",
-        gap: "Account and Space provider connections, speech models, voice selection and playback previews work. A device can use its local voice. Call settings, language filtering and advanced transcription settings remain.",
+        gap: "Account and Space provider connections, speech models, voice selection and playback previews work, along with separate transcription servers, keys and vocabulary. A device can use its local voice. Call settings and language filtering remain.",
       },
     ],
   },
