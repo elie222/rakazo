@@ -838,6 +838,9 @@ async function playWithHtmlAudio(
  */
 const CLIP_START_MS = 3_000;
 
+/** Maximum time a paused-by-OS interruption may stay silent before settling as failed. */
+const CLIP_INTERRUPTION_GRACE_MS = 60_000;
+
 async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): Promise<void> {
   if (session?.isStopped) return;
   await changeAudioMode(async () => {
@@ -855,6 +858,7 @@ async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): 
     await new Promise<void>((resolve, reject) => {
       let settled = false;
       let started = false;
+      let pauseWatchdogArmed = false;
       let lastMovedTime = 0;
       let timer: ReturnType<typeof setTimeout> | undefined;
       const finish = (error?: Error) => {
@@ -867,6 +871,7 @@ async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): 
         else resolve();
       };
       const armStartupWatchdog = () => {
+        clearTimeout(timer);
         timer = setTimeout(() => finish(new Error(t`Could not play that clip.`)), CLIP_START_MS);
       };
       const armDurationWatchdog = (remainingSec: number) => {
@@ -898,17 +903,22 @@ async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): 
           !session?.isPaused
         ) {
           const moved = !started || status.currentTime > lastMovedTime;
-          if (moved || !timer) {
+          if (moved || !timer || pauseWatchdogArmed) {
             started = true;
+            pauseWatchdogArmed = false;
             lastMovedTime = Math.max(lastMovedTime, status.currentTime);
             armDurationWatchdog(Math.max(0, status.duration - status.currentTime));
           }
           return;
         }
-        if (started && !status.playing) {
-          // A system interruption or background pause is not a stalled clip.
+        if (started && !status.playing && !session?.isPaused && !pauseWatchdogArmed) {
+          // Bound OS interruptions or lost background sessions so the speech loop never hangs.
+          pauseWatchdogArmed = true;
           clearTimeout(timer);
-          timer = undefined;
+          timer = setTimeout(
+            () => finish(new Error(t`Could not play that clip.`)),
+            CLIP_INTERRUPTION_GRACE_MS,
+          );
         }
       });
       session?.setPlayer({
@@ -916,10 +926,12 @@ async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): 
           player.pause();
           // A long pause is not a stalled start. Leaving this timer armed
           // rejects the clip and drops Resume.
+          pauseWatchdogArmed = false;
           clearTimeout(timer);
           timer = undefined;
         },
         resume: () => {
+          pauseWatchdogArmed = false;
           player.play();
           if (!timer) armStartupWatchdog();
         },

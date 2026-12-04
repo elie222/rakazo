@@ -1146,6 +1146,28 @@ describe("call audio", () => {
     }
   });
 
+  it("rejects an interrupted clip if the OS never resumes playback within the grace window", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.stubGlobal("Audio", undefined);
+    try {
+      const { player, report } = reportingPlayer((report) =>
+        report({ playing: true, currentTime: 0, duration: 6 }),
+      );
+      const played = playSpeechClip(new Uint8Array([1, 2, 3]));
+      const rejected = expect(played).rejects.toThrow("Could not play that clip.");
+      await vi.advanceTimersByTimeAsync(500);
+      report({ playing: true, currentTime: 1, duration: 6 });
+      report({ playing: false, currentTime: 1, duration: 6 });
+      await vi.advanceTimersByTimeAsync(59_000);
+      expect(player.release).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1_000);
+      await rejected;
+      expect(player.release).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each([
     ["call", () => setCallAudio(true), () => setCallAudio(false)],
     ["dictation", () => setDictationAudio(true), () => setDictationAudio(false)],
