@@ -25,7 +25,14 @@ describe("Rakazo skill", () => {
 
   it("links the release notes the site serves from the repository's changelog", () => {
     expect(RAKAZO_DOCS_URLS).toContain(CHANGELOG_URL);
-    expect(existsSync(repoFile("apps/www/src/pages/changelog.md.ts"))).toBe(true);
+    // The route must serve the repository's own changelog, not a copy of it.
+    expect(readFileSync(repoFile("apps/www/src/pages/changelog.md.ts"), "utf8")).toContain(
+      'getCollection("changelog")',
+    );
+    // The collection reads the repository's own changelog, so there is no second copy.
+    expect(readFileSync(repoFile("apps/www/src/content.config.ts"), "utf8")).toContain(
+      'new URL("../../../CHANGELOG.md", import.meta.url)',
+    );
   });
 });
 
