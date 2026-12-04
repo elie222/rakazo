@@ -291,9 +291,10 @@ export const Transcript = memo(function Transcript({
     () => separateAskAnswers(reactionView.visibleMessages),
     [reactionView.visibleMessages],
   );
-  const visibleReceipts = reactionView.visibleMessages.filter((message) =>
-    messageHasVisibleBlocks(message.blocks, showToolActivity),
-  );
+  // A reply made only of quotes has no blocks of its own to show.
+  const shown = (message: ThreadMessage) =>
+    messageHasVisibleBlocks(message.blocks, showToolActivity) || Boolean(message.replyQuotes);
+  const visibleReceipts = reactionView.visibleMessages.filter(shown);
   const exchanges = peerExchangeLines({ ...transcript, messages: visibleReceipts });
   const shownMessages = visibleReceipts.filter(
     (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
@@ -307,8 +308,7 @@ export const Transcript = memo(function Transcript({
   if (tailOnly && scrollRequest) setTailOnly(false);
   const showTail = tailOnly && !scrollRequest;
   const items = groupVoiceChats(reactionView.visibleMessages).filter(
-    (item) =>
-      item.kind === "voiceChat" || messageHasVisibleBlocks(item.message.blocks, showToolActivity),
+    (item) => item.kind === "voiceChat" || shown(item.message),
   );
   const shownItems = showTail ? items.slice(-FIRST_FRAME_ROWS) : items;
   const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);
@@ -341,8 +341,9 @@ export const Transcript = memo(function Transcript({
     ) {
       return false;
     }
-    onQuote(quoteDraft.message, quoteDraft.text);
+    // Clear the selection first: onQuote focuses the composer, and clearing afterwards drops its caret.
     selection.removeAllRanges();
+    onQuote(quoteDraft.message, quoteDraft.text);
     setQuoteDraft(null);
     return true;
   }, [onQuote, quoteDraft]);
@@ -758,17 +759,21 @@ export const Transcript = memo(function Transcript({
                                   block.kind === "tool_question",
                               )
                             ? "relative w-full min-w-0 max-w-[min(calc(100%_-_8rem),36rem)] [@media(hover:none)]:max-w-xl"
-                            : `relative ${
-                                message.blocks.some(
-                                  (block) =>
-                                    block.kind === "app_connect" ||
-                                    block.kind === "page" ||
-                                    block.kind === "computer" ||
-                                    block.kind === "routine_event",
-                                ) || pageView.pages.has(message.id)
-                                  ? "w-full"
-                                  : "w-fit"
-                              } min-w-0 ${bubbleFrameWidth(message.role)}`
+                            : // Product cards scroll across the transcript, wider than a bubble, but
+                              // still leave room for the actions beside them.
+                              message.blocks.some((block) => block.kind === "products")
+                              ? "relative w-full min-w-0 max-w-[calc(100%_-_8rem)] [@media(hover:none)]:max-w-none"
+                              : `relative ${
+                                  message.blocks.some(
+                                    (block) =>
+                                      block.kind === "app_connect" ||
+                                      block.kind === "page" ||
+                                      block.kind === "computer" ||
+                                      block.kind === "routine_event",
+                                  ) || pageView.pages.has(message.id)
+                                    ? "w-full"
+                                    : "w-fit"
+                                } min-w-0 ${bubbleFrameWidth(message.role)}`
                       }
                     >
                       <MessageView

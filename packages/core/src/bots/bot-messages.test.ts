@@ -105,15 +105,25 @@ describe("folded peer update", () => {
         "Reply to Lumi",
       ),
     ).toEqual([
-      { kind: "steps", steps: [{ label: "Shell", count: 1, note: "Noted, nothing to do." }] },
+      {
+        kind: "steps",
+        peerInline: true,
+        steps: [{ label: "Shell", count: 1, note: "Noted, nothing to do." }],
+      },
     ]);
   });
 
   it("folds a reply without work into a step of its own", () => {
     expect(foldedPeerUpdateBlocks([{ kind: "text", text: "Noted." }], "Reply to Lumi")).toEqual([
-      { kind: "steps", steps: [{ label: "Reply to Lumi", count: 1, note: "Noted." }] },
+      {
+        kind: "steps",
+        peerInline: true,
+        steps: [{ label: "Reply to Lumi", count: 1, note: "Noted." }],
+      },
     ]);
-    expect(foldedPeerUpdateBlocks([steps], "Reply to Lumi")).toEqual([steps]);
+    expect(foldedPeerUpdateBlocks([steps], "Reply to Lumi")).toEqual([
+      { ...steps, peerInline: true },
+    ]);
   });
 
   it("keeps a reply with a file, image or card whole", () => {
@@ -133,7 +143,7 @@ describe("quiet delegated reply", () => {
 
   it("keeps only the work when the reply is text the requester receives", () => {
     expect(quietDelegatedReplyBlocks([steps, { kind: "text", text: "Done: PR #12." }])).toEqual([
-      steps,
+      { ...steps, peerInline: true },
     ]);
     expect(quietDelegatedReplyBlocks([{ kind: "text", text: "Done." }])).toEqual([]);
   });
@@ -233,17 +243,34 @@ describe("addressing", () => {
 describe("directory", () => {
   it("lists teammates with ids and says delivery is asynchronous", () => {
     const directory =
-      renderBotDirectory([
-        { ...bots[0]!, description: "Investigates source-backed questions" },
-        bots[1]!,
-      ]) ?? "";
+      renderBotDirectory(
+        [{ ...bots[0]!, description: "Investigates source-backed questions" }, bots[1]!],
+        [{ name: "message_bot" }, { name: "create_child_routine" }],
+      ) ?? "";
     expect(directory).toContain("Researcher (id: b_1): Investigates source-backed questions");
     expect(directory).toContain("Investigates source-backed questions");
     expect(directory).toContain("Analyst (id: b_2)");
     expect(directory).toContain("async");
     expect(directory).toContain("does not end your turn");
-    expect(directory).toContain("Later updates only if they add something new");
+    expect(directory).toContain("not each step");
   });
+
+  it.each([
+    { available: [], expected: [] },
+    { available: ["message_bot"], expected: ["message_bot"] },
+    { available: ["create_child_routine"], expected: ["create_child_routine"] },
+  ])(
+    "keeps the roster and names only tools the run can use ($available)",
+    ({ available, expected }) => {
+      const directory =
+        renderBotDirectory(
+          bots,
+          available.map((name) => ({ name })),
+        ) ?? "";
+      expect(directory).toContain("Researcher (id: b_1)");
+      expect([...new Set(directory.match(/message_bot|create_child_routine/g))]).toEqual(expected);
+    },
+  );
 
   it("treats directory fields as untrusted prompt data", () => {
     const directory =

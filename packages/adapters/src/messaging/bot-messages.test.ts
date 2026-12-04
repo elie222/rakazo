@@ -53,6 +53,7 @@ function deps(
               : {}),
           },
     );
+  const messageFindMany = vi.fn().mockResolvedValue([]);
   const tx = {
     $queryRaw: vi.fn().mockResolvedValue([{ id: "thread" }]),
     $executeRaw: vi.fn().mockResolvedValue(0),
@@ -75,6 +76,7 @@ function deps(
     task: { create: vi.fn().mockResolvedValue({ id: "task-1" }) },
     message: {
       findUnique: messageFindUnique,
+      findMany: messageFindMany,
       create: vi.fn().mockResolvedValue({ id: "message-1", seq: 1 }),
       update: vi.fn().mockResolvedValue({}),
     },
@@ -98,7 +100,7 @@ function deps(
           ],
         ),
     },
-    message: { findUnique: messageFindUnique, findMany: vi.fn().mockResolvedValue([]) },
+    message: { findUnique: messageFindUnique, findMany: messageFindMany },
     run: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
     steeringMessage: { count: vi.fn().mockResolvedValue(0) },
     $transaction: vi.fn(async (fn: (client: unknown) => unknown) => {
@@ -555,6 +557,51 @@ describe("messaging another bot", () => {
     expect(prompt(answered)).toContain("you did not ask for, so it ends quietly");
   });
 
+  it("keeps a newer request open when a result explicitly answered an older one", async () => {
+    const harness = deps();
+    const request = (id: string) => ({
+      id,
+      blocks: [
+        {
+          kind: "bot_message_sent",
+          toBotId: "bot-sender",
+          toBotName: "Researcher",
+          text: id,
+          intent: "request",
+        },
+      ],
+    });
+    vi.mocked(harness.deps.prisma.message.findMany).mockResolvedValue([
+      {
+        id: "old-result",
+        replyToMessageId: "old-request",
+        blocks: [
+          {
+            kind: "bot_message_received",
+            fromBotId: "bot-sender",
+            fromBotName: "Researcher",
+            text: "old answer",
+            intent: "result",
+          },
+        ],
+      },
+      request("new-request"),
+      request("old-request"),
+    ] as never);
+
+    await messageBot(harness.deps, run, sender, {
+      bot_id: "bot-target",
+      message: "new answer",
+      intent: "result",
+    });
+
+    expect(harness.tx.message.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ replyToMessageId: "new-request" }),
+      }),
+    );
+  });
+
   it("answers a follow-up request to the target's result quietly, as a fresh one", async () => {
     const prompt = (harness: ReturnType<typeof deps>) =>
       (harness.tx.task.create.mock.calls.at(-1)![0] as { data: { prompt: string } }).data.prompt;
@@ -839,7 +886,7 @@ describe("hop lookup", () => {
             findUnique: vi.fn().mockResolvedValue({
               blocks: [received("result")],
               threadId: "thread-1",
-              createdAt: new Date("2026-11-30T12:00:00Z"),
+              seq: 5,
               replyTo: null,
             }),
             findMany: vi.fn().mockResolvedValue(earlier),
@@ -1096,8 +1143,18 @@ describe("quiet delegated replies", () => {
 
   it("keeps the answer in the chat when the user wrote to the bot while it worked", async () => {
     const harness = deps(request("request"));
-    vi.mocked(harness.deps.prisma.steeringMessage.count).mockResolvedValue(1);
+    vi.mocked(harness.deps.prisma.message.findMany).mockResolvedValue([
+      { id: "held-message", role: "user", blocks: [{ kind: "text", text: "Another question" }] },
+    ] as never);
     await expect(answer(harness)).resolves.toBe("skipped");
+  });
+
+  it("leaves a connected agent's answer alone because there is no local return link", async () => {
+    const harness = deps({
+      hopBlocks: [{ ...request("request").hopBlocks[0], returnToMessageId: undefined }],
+    });
+    await expect(answer(harness)).resolves.toBe("skipped");
+    expect(harness.enqueue).not.toHaveBeenCalled();
   });
 
   it("keeps the answer in the chat when no active requester takes it", async () => {
@@ -1275,7 +1332,7 @@ describe("automatic outcome return", () => {
     await expect(
       returnBotMessageOutcome(harness.deps, delegated, sender, "Could not complete", "status", {
         forceUnread: true,
-        afterResult: "My result was already sent, but the run that sent it then failed: boom",
+        failed: true,
       }),
     ).resolves.toBe(true);
     expect(harness.tx.message.create).toHaveBeenCalledWith(

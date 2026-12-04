@@ -352,6 +352,19 @@ describe("remote clipboard copy", () => {
     expect(listeners.size).toBe(0);
   });
 
+  it("resumes clipboard writes when the same viewer leaves view-only mode", () => {
+    const { rfb, listeners } = rfbTarget();
+    const writeText = vi.fn(async (_text: string) => {});
+    let viewOnly = true;
+    attachRemoteClipboardCopy(rfb, { clipboard: { writeText }, accepts: () => !viewOnly });
+    const event = { detail: { text: "sample" } };
+    listeners.get("clipboard")?.(event);
+    expect(writeText).not.toHaveBeenCalled();
+    viewOnly = false;
+    listeners.get("clipboard")?.(event);
+    expect(writeText).toHaveBeenCalledWith("sample");
+  });
+
   it("ignores events without text", () => {
     const { rfb, listeners } = rfbTarget();
     const writeText = vi.fn(async (_text: string) => {});

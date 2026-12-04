@@ -6,6 +6,7 @@ import {
   dismissableAskMessageIds,
   groupVoiceChats,
   memberName,
+  messageAuthorName,
   otherAuthor,
   separateAskAnswers,
   timeSeparatorIds,
@@ -50,6 +51,7 @@ export function useLatestRowActions(current: MessageRowActions): MessageRowActio
       speak: (message) => rowActionsRef.current.speak(message),
       react: (message, reaction) => rowActionsRef.current.react(message, reaction),
       markUnread: (message) => rowActionsRef.current.markUnread(message),
+      setPin: (pin) => rowActionsRef.current.setPin(pin),
       answer: (message, answer, fields, dismiss, remember) =>
         rowActionsRef.current.answer(message, answer, fields, dismiss, remember),
       openBot: (id, name) => rowActionsRef.current.openBot(id, name),
@@ -71,6 +73,7 @@ export function useThreadRows({
   userId,
   transcript,
   rowActions,
+  pinnedIds,
   botId,
   groupId,
   inGroup,
@@ -91,6 +94,7 @@ export function useThreadRows({
   userId: string;
   transcript: ReturnType<typeof useThreadTranscript>;
   rowActions: MessageRowActions;
+  pinnedIds?: ReadonlySet<string>;
   botId?: string;
   groupId?: string;
   inGroup: boolean;
@@ -141,14 +145,19 @@ export function useThreadRows({
       const parent = message.replyToMessageId
         ? messagesById.get(message.replyToMessageId)
         : undefined;
-      const replyBotId = message.replyPreview?.botId ?? parent?.botId;
-      const replyAuthor =
-        (message.replyPreview?.role ?? parent?.role) === "user"
-          ? (otherAuthor(message.replyPreview?.author ?? parent?.author, userId)?.name ?? t`You`)
-          : (memberName(snap?.members, replyBotId) ??
-            mentionBots.find((bot) => bot.id === replyBotId)?.name ??
-            displayName ??
-            t`Bot`);
+      const replyAuthor = messageAuthorName(
+        {
+          role: message.replyPreview?.role ?? parent?.role,
+          botId: message.replyPreview?.botId ?? parent?.botId,
+          author: message.replyPreview?.author ?? parent?.author,
+        },
+        userId,
+        (replyBotId) =>
+          memberName(snap?.members, replyBotId) ??
+          mentionBots.find((bot) => bot.id === replyBotId)?.name ??
+          displayName,
+        { you: t`You`, bot: t`Bot` },
+      );
       const messageReactions = reactionView.reactions.get(message.id);
       const activityBotId =
         !inGroup && message.role === "bot" && message.id.startsWith("progress:")
@@ -185,6 +194,7 @@ export function useThreadRows({
           headerAdjacent={threadHeaderFloats() && message.id === visibleMessages[0]?.id}
           unreadDivider={message.id === unreadDividerId}
           markedUnread={message.id === markedUnreadMessageId}
+          pinned={pinnedIds?.has(message.id)}
           authorName={
             message.role === "user" ? otherAuthor(message.author, userId)?.name : undefined
           }
@@ -241,6 +251,7 @@ export function useThreadRows({
       visibleMessages[0]?.id,
       unreadDividerId,
       markedUnreadMessageId,
+      pinnedIds,
       columnWidth,
       userId,
       t,

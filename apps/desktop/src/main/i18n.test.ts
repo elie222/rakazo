@@ -20,6 +20,7 @@ import { ES_MESSAGES } from "./locales/es.js";
 import { HE_MESSAGES } from "./locales/he.js";
 import { PL_MESSAGES } from "./locales/pl.js";
 import { TH_MESSAGES } from "./locales/th.js";
+import { VI_MESSAGES } from "./locales/vi.js";
 import { readUiLocale, writeUiLocale } from "./setup/setup-store.js";
 
 const srcDir = path.resolve(import.meta.dirname, "..");
@@ -71,6 +72,8 @@ describe("desktop language", () => {
     [null, "pl-PL", "pl"],
     ["th", "en-US", "th"],
     [null, "th-TH", "th"],
+    ["vi", "en-US", "vi"],
+    [null, "vi-VN", "vi"],
     // The app offers languages the desktop has no catalog for yet; those read English.
     ["it", "es-CL", "en"],
     [null, "it-IT", "en"],
@@ -107,6 +110,15 @@ describe("desktop language", () => {
     expect(t("Check for Updates…")).toBe("ตรวจสอบการอัปเดต…");
     expect(t("Rakazo {version} is ready to install.", { version: "1.2.0" })).toBe(
       "Rakazo 1.2.0 พร้อมติดตั้งแล้ว",
+    );
+  });
+
+  it("uses the Vietnamese catalog at startup and interpolates native messages", () => {
+    expect(startDesktopLocale("vi-VN", "en-US")).toBe("vi");
+    expect(desktopMessages()).toBe(VI_MESSAGES);
+    expect(t("Check for Updates…")).toBe("Kiểm tra cập nhật…");
+    expect(t("Rakazo {version} is ready to install.", { version: "1.2.0" })).toBe(
+      "Rakazo 1.2.0 đã sẵn sàng để cài.",
     );
   });
 

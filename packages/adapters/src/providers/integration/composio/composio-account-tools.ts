@@ -57,6 +57,11 @@ export function composioAccountTools(
     connection: ConnectedConnector,
   ) => Promise<{ session?: ComposioSession; connectedAccounts: Record<string, string[]> }>,
   isNoAuth: (app: string) => Promise<boolean | undefined>,
+  prepareArgs: (
+    tool: string,
+    args: Record<string, unknown>,
+    context: AdapterContext,
+  ) => Promise<Record<string, unknown>>,
 ) {
   async function tools(context: AdapterContext) {
     const catalogs = new Map<string, Promise<ConnectorTool[]>>();
@@ -121,7 +126,10 @@ export function composioAccountTools(
         yield { type: "error", message: "The selected account needs to be reconnected." };
         return;
       }
-      const result = await session.execute(route.toolName, call.args);
+      const result = await session.execute(
+        route.toolName,
+        await prepareArgs(route.toolName, call.args, context),
+      );
       if (result.error || result.resultType !== "completed") {
         yield {
           type: "error",

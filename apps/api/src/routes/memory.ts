@@ -11,11 +11,11 @@ import {
 } from "@rakazo/adapters";
 import { isDeletableMemoryDocument } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import { findSpaceMemoryConfig, IsolationError } from "@rakazo/db";
+import { IsolationError } from "@rakazo/db";
 import {
   disconnectMemoryProvider,
   persistMemoryProviderConfig,
-  serializeSpaceMemoryConfig,
+  readMemoryProviderConfig,
   updateMemoryProviderConfig,
   updateMemoryProviderDefaultScope,
 } from "../integrations/memory-provider-config.js";
@@ -141,10 +141,9 @@ export function memoryRoutes(ctx: RouterContext) {
         });
         return docs.map((d) => `# ${d.path}\n\n${d.content}`).join("\n\n");
       }),
-      providerConfig: authed.memory.providerConfig.handler(async ({ context }) => {
-        const config = await findSpaceMemoryConfig(deps.prisma, context.actor.spaceId);
-        return config ? serializeSpaceMemoryConfig(config) : null;
-      }),
+      providerConfig: authed.memory.providerConfig.handler(({ context, input }) =>
+        readMemoryProviderConfig(deps, context.actor, input?.scope),
+      ),
       providers: authed.memory.providers.handler(() => memoryProviderDescriptors()),
       connectProvider: authed.memory.connectProvider.handler(async ({ context, input }) =>
         persistMemoryProviderConfig(deps, context.actor, input),
@@ -153,10 +152,10 @@ export function memoryRoutes(ctx: RouterContext) {
         updateMemoryProviderConfig(deps, context.actor, input),
       ),
       setDefaultScope: authed.memory.setDefaultScope.handler(async ({ context, input }) =>
-        updateMemoryProviderDefaultScope(deps, context.actor, input.defaultMemoryScope),
+        updateMemoryProviderDefaultScope(deps, context.actor, input),
       ),
-      disconnectProvider: authed.memory.disconnectProvider.handler(async ({ context }) =>
-        disconnectMemoryProvider(deps, context.actor),
+      disconnectProvider: authed.memory.disconnectProvider.handler(async ({ context, input }) =>
+        disconnectMemoryProvider(deps, context.actor, input?.scope),
       ),
     },
     scratchpad: {

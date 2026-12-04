@@ -1,0 +1,335 @@
+use Page, Reply, BotModel from "../shapes.contract"
+use RoutineTimezone, RoutineScheduleOptions, RoutineScheduleDraft, RoutineInterval, RoutineDraft, RoutineWatchDraft, RoutineEdit, RoutineInbound, RoutineKey from "./shapes.contract"
+use FieldLabel, TextField from "../ui/fields.contract"
+use PrimaryButton, SmallButton from "../ui/buttons.contract"
+use Switch from "../ui/switch.contract"
+use ModelMenu from "../ui/model-menu.contract"
+use RoutineSchedule, InboundTrigger, EmailTrigger, MessageTrigger, WatchTrigger, TriggerMenu from "./routine-triggers.contract"
+use RoutineRunHistory from "./routine-runs.contract"
+
+// A routine on a phone or a narrow window: a new one when `routineId` is "", else the one it names.
+component RoutineScreen
+  props
+    entry: Entry
+    botId: string
+    routineId: string
+    deviceZone: string
+    revision: number
+    changed: action
+    back: action
+  view
+    column navigationKey=`${entry.id}` navigationScroll="routine-form" position="absolute" inset=0
+      background-color="background"
+      header
+        button id="back" press=back aria-label="Back"
+          image "symbol:back"
+        text "Routine" role="heading" aria-level=2
+      RoutineForm(place="route", botId=botId, routineId=routineId, deviceZone=deviceZone, revision=revision, changed=changed,
+        back=back)
+
+fn intervalFor(options: RoutineScheduleOptions, unit: string, amount: string): RoutineInterval = match first(options.intervals.filter(i => i.unit == unit and i.from == amount)) { case some(i) => i, case none => RoutineInterval(unit=unit, from=amount, amount=amount, amounts=[amount]) }
+
+fn presetCronOf(options: RoutineScheduleOptions, s: RoutineScheduleDraft): string = match first(options.presetCrons.filter(p => p.freq == s.freq and (p.time == "" or p.time == s.time) && (p.unit == "" or (p.unit == s.unit and p.amount == s.amount)))) { case some(p) => p.cron, case none => "" }
+
+fn emptyWatch(every: string): RoutineWatchDraft = RoutineWatchDraft(on=false, kind="files", paths="", command="", url="", tool="", args="{}", track="", every=every, loud=false, label="")
+
+fn emptyDraft(): RoutineDraft = RoutineDraft(name="", prompt="", active=true, schedules=[], endsOn="", webhook=false, github=false, message="", email="", modelKey="", thinking="", inChat=false, useComputer=false, watch=emptyWatch("15"), timezone="")
+
+// The web's routine editor: Active, Name, Instruction, its triggers, Save, and for a saved routine
+// Run now, Delete and its run history. Another member's routine is read only, with Make a copy.
+component RoutineForm
+  props
+    // Where this form is drawn ("panel" or "route"): a window can hold both, so each names its own menus.
+    place: string
+    botId: string
+    routineId: string
+    // Where a routine runs when the account names no timezone.
+    deviceZone: string
+    // Moves when the server says something changed, so the run history reads again.
+    revision: number
+    changed: action
+    back: action
+  // The draft as edited here; until the first edit the form shows the routine as loaded.
+  state local: RoutineDraft = emptyDraft()
+  state edited = false
+  // Make a copy turns the form into a new routine like this one.
+  state copying = false
+  state advanced = false
+  state keyShown = false
+  state keyEpoch = 0
+  state password = ""
+  state runs = 0
+  resource page = exactPage() as shape Page
+  resource zone = routineTimezone(deviceZone) as shape RoutineTimezone else empty()
+  resource options = routineScheduleOptions() as shape RoutineScheduleOptions else empty()
+  resource edit = routineEdit(botId, routineId, copying) as shape RoutineEdit else empty()
+  derive d = edited ? local : edit.draft
+  resource canEnd = routineCanEnd(d) as shape bool else empty()
+  resource inbound = routineInbound(botId) as shape RoutineInbound else empty()
+  resource model = routineModel(d.modelKey, d.thinking) as shape BotModel else empty()
+  mutation saved as shape Reply then afterSave
+  mutation ran as shape Reply then afterRun
+  mutation removed as shape Reply then afterRemove
+  mutation activeSaved as shape Reply refreshes edit
+  mutation key as shape RoutineKey refreshes inbound then afterKey
+  derive savedId = copying ? "" : edit.id
+  derive readOnly = savedId != "" and not edit.editable
+  derive saveError = match saved { case some(r) => r.error, case none => "" }
+  derive actionError = match ran { case some(r) => r.error, case none => "" } + match removed { case some(r) => r.error, case none => "" } + match activeSaved { case some(r) => r.error, case none => "" }
+  derive shownKey = match key { case some(k) => k, case none => RoutineKey(secret="", error="", confirm=false) }
+  derive secret = keyShown ? shownKey.secret : ""
+  derive busy = pending(saved) or pending(removed) or pending(ran)
+  derive events = d.webhook or d.github or d.message != "" or d.email != ""
+  derive hasTrigger = d.schedules.length > 0 or d.watch.on or events
+  derive loading = routineId != "" and pending(edit) and edit.id == "" and not edit.missing
+  derive canSave = not busy and not loading and hasTrigger and zone.timezone != "" and not readOnly
+  action retryZone
+    refresh zone
+  action change(next: RoutineDraft)
+    local = next
+    edited = true
+  action editName(value: string)
+    change(RoutineDraft(d, name=value))
+  action editPrompt(value: string)
+    change(RoutineDraft(d, prompt=value))
+  action toggleActive(checked: bool)
+    if readOnly
+      send activeSaved = setRoutineActive(savedId, checked)
+    else
+      change(RoutineDraft(d, active=checked))
+  // A new schedule's id is past every id the draft holds.
+  action addSchedule(freq: string, timed: bool, cron: string)
+    change(RoutineDraft(d, schedules=d.schedules.concat([RoutineScheduleDraft(id=sum(d.schedules.map(s => s.id + 1)), freq=freq, timed=timed, time=options.defaultTime,
+      amount=options.defaultAmount, unit=options.defaultUnit, cron=(freq == "Advanced" ? cron : ""),
+      frequencies=options.frequencies, times=options.times, amounts=intervalFor(options, options.defaultUnit, options.defaultAmount).amounts)])))
+  action removeSchedule(id: number)
+    change(RoutineDraft(d, schedules=d.schedules.filter(s => s.id != id)))
+  action editFrequency(id: number, value: string)
+    let timed = options.frequencies.filter(f => f.value == value && f.timed).length > 0
+    change(RoutineDraft(d, schedules=d.schedules.map(s => s.id == id ? RoutineScheduleDraft(s, freq=value, timed=timed, cron=(value == "Advanced" ? presetCronOf(options, s) : s.cron)) : s)))
+  action editTime(id: number, value: string)
+    change(RoutineDraft(d, schedules=d.schedules.map(s => s.id == id ? RoutineScheduleDraft(s, time=value) : s)))
+  action editAmount(id: number, value: string)
+    change(RoutineDraft(d, schedules=d.schedules.map(s => s.id == id ? RoutineScheduleDraft(s, amount=value) : s)))
+  action editUnit(id: number, value: string)
+    change(RoutineDraft(d, schedules=d.schedules.map(s => s.id == id ? RoutineScheduleDraft(s, unit=value, amounts=intervalFor(options, value, s.amount).amounts, amount=intervalFor(options, value, s.amount).amount) : s)))
+  action editCron(id: number, value: string)
+    change(RoutineDraft(d, schedules=d.schedules.map(s => s.id == id ? RoutineScheduleDraft(s, cron=value) : s)))
+  action editEnd(value: string)
+    change(RoutineDraft(d, endsOn=value))
+  action clearEnd
+    change(RoutineDraft(d, endsOn=""))
+  // A bot that outside events start never gets the owner's computer, nor does a watch's run.
+  action addInbound(kind: string)
+    change(RoutineDraft(d, webhook=(d.webhook or kind == "webhook"), github=(d.github or kind == "github"), useComputer=false))
+    if not inbound.keyConfigured and not pending(key)
+      keyShown = true
+      send key = ensureRoutineKey(botId)
+  action removeWebhook
+    change(RoutineDraft(d, webhook=false))
+  action removeGithub
+    change(RoutineDraft(d, github=false))
+  action addMessage(provider: string)
+    change(RoutineDraft(d, message=provider, useComputer=false))
+  action removeMessage
+    change(RoutineDraft(d, message=""))
+  action addEmail
+    change(RoutineDraft(d, email="owner", useComputer=false))
+  action editEmail(value: string)
+    change(RoutineDraft(d, email=value))
+  action removeEmail
+    change(RoutineDraft(d, email=""))
+  action addWatch
+    change(RoutineDraft(d, watch=RoutineWatchDraft(emptyWatch(options.watchMinutes), on=true), useComputer=false))
+  action editWatch(next: RoutineWatchDraft)
+    change(RoutineDraft(d, watch=next))
+  action removeWatch
+    change(RoutineDraft(d, watch=emptyWatch(options.watchMinutes)))
+  action toggleAdvanced
+    advanced = not advanced
+  action pickModel(value: string)
+    change(RoutineDraft(d, modelKey=value, thinking=""))
+  action pickThinking(value: string)
+    change(RoutineDraft(d, thinking=value))
+  // A run in the chat reads the whole conversation, so it never gets the computer.
+  action toggleInChat(on: bool)
+    change(RoutineDraft(d, inChat=on, useComputer=(on ? false : d.useComputer)))
+  action toggleComputer(on: bool)
+    change(RoutineDraft(d, useComputer=on))
+  action revealKey
+    keyShown = true
+    password = ""
+    send key = revealRoutineKey(botId)
+  action hideKey
+    keyShown = false
+  action rotateKey
+    keyShown = true
+    send key = rotateRoutineKey(botId)
+  action editPassword(value: string)
+    password = value
+  action confirmKey
+    if password != "" and not pending(key)
+      send key = confirmRoutineKey(botId, password)
+  action afterKey
+    keyEpoch = keyEpoch + 1
+  // A key on screen hides again after a while, as the Vault's values do.
+  task hideShownKey when secret != "" key=keyEpoch
+    after(30000, hideKey)
+  action copyValue(value: string)
+    copyText(value)
+  action makeCopy
+    copying = true
+    edited = false
+  action save
+    if canSave
+      send saved = saveRoutine(botId, savedId, d, zone.timezone)
+  action afterSave
+    if saveError == ""
+      changed()
+      back()
+  action runNow
+    if savedId != "" and not busy
+      send ran = runRoutine(savedId)
+  action afterRun
+    runs = runs + 1
+  action askDelete
+    showModal(`delete-routine-${place}-form`)
+  action confirmDelete
+    send removed = removeRoutine(savedId)
+  action afterRemove
+    if match removed { case some(r) => r.error, case none => "" } == ""
+      changed()
+      back()
+  view
+    column flex=1 min-height=0 min-width=0 testId="routine-screen"
+      scroll id="routine-form" flex=1 min-height=0
+        if loading
+          row justify-content="center" padding="48px 0"
+            progress aria-label="Loading"
+        else if edit.missing
+          text "This routine no longer exists." color="muted-foreground" padding="24px 16px" testId="routine-missing"
+        else
+          column padding="8px 16px 20px" gap=20
+            if readOnly and edit.owner != ""
+              text `Only ${edit.owner} can change this routine.` color="muted-foreground" testId="routine-owner-note"
+            row align-items="center" gap=10
+              Switch(checked=d.active, label="Active", enabled=(not busy and not pending(activeSaved)), native=(page.platform == "ios"),
+                toggle=toggleActive, testId="routine-active")
+              text "Active" flex=1
+              if savedId != ""
+                SmallButton(label="Delete", height=30, inset=12, font="-exact-subheadline", fill="transparent", busy=busy,
+                  press=askDelete, testId="routine-delete")
+                SmallButton(label=(pending(ran) ? "Running…" : "Run now"), height=30, inset=12, font="-exact-subheadline",
+                  fill="transparent", busy=busy, press=runNow, testId="routine-run")
+            if d.active and edit.delayed and savedId != ""
+              text "Schedule delayed" color="warning" role="status" testId="routine-delayed"
+            if actionError != "" and not busy
+              text actionError color="destructive" role="alert" testId="routine-action-error"
+            column
+              FieldLabel(label="Name")
+              TextField(value=d.name, label="Name", placeholder="Name this routine", kind="text", align="start", limit=options.nameLimit,
+                focus=false, disabled=(busy or readOnly), edit=editName, submit=save, testId="routine-name")
+            column
+              FieldLabel(label="Instruction")
+              textarea value=d.prompt input=editPrompt disabled=(busy or readOnly) rows=4 aria-label="Instruction"
+                placeholder="What should this routine do each time it runs?" padding="10px 14px" border="1px solid input"
+                border-radius="radius.card" background-color="transparent" color="foreground" testId="routine-instructions"
+            column gap=8
+              row align-items="center" gap=8
+                text "When to run" color="muted-foreground" testId="routine-when"
+                text zone.timezone color="muted-foreground" font="-exact-footnote" min-width=0 flex=1
+                if not readOnly
+                  button press=toggleAdvanced appearance="none" background-color="transparent" color="muted-foreground"
+                    aria-label="Advanced" aria-expanded=advanced testId="routine-advanced"
+                    image "symbol:adjust"
+              if advanced and not readOnly
+                column padding=12 gap=10 border-radius="radius.row" border="1px solid border" testId="routine-advanced-settings"
+                  row align-items="center" gap=8
+                    text "Model" flex=1
+                    ModelMenu(model=model, menuId=`routine-model-${place}`, models=true, thinking=false, settingsTarget=(page.platform == "macos" ? "settings" : "_self"), enabled=(not busy),
+                      pickModel=pickModel, pickThinking=pickThinking, testId="routine-model")
+                      text model.name line-clamp=1 min-width=0 testId="routine-model-name"
+                      image "symbol:chooser" font="-exact-caption1" aria-hidden="true"
+                  if model.levels.length > 0
+                    row align-items="center" gap=8
+                      text "Thinking" flex=1
+                      ModelMenu(model=model, menuId=`routine-thinking-${place}`, models=false, thinking=true, settingsTarget=(page.platform == "macos" ? "settings" : "_self"), enabled=(not busy),
+                        pickModel=pickModel, pickThinking=pickThinking, testId="routine-thinking")
+                        text model.thinkingTitle line-clamp=1 min-width=0 testId="routine-thinking-name"
+                        image "symbol:chooser" font="-exact-caption1" aria-hidden="true"
+                  if not d.watch.on
+                    row align-items="center" gap=10
+                      Switch(checked=d.inChat, label="Run in the chat", enabled=(not busy), native=(page.platform == "ios"),
+                        toggle=toggleInChat, testId="routine-in-chat")
+                      text "Run in the chat"
+                  if edit.computer and not d.watch.on and not d.inChat and not events
+                    row align-items="center" gap=10
+                      Switch(checked=d.useComputer, label="Use my computer", enabled=(not busy), native=(page.platform == "ios"),
+                        toggle=toggleComputer, testId="routine-computer")
+                      text "Use my computer"
+              for s in d.schedules key=s.id
+                RoutineSchedule(schedule=s, busy=(busy or readOnly), remove=removeSchedule(s.id),
+                  frequency=editFrequency(s.id), time=editTime(s.id), amount=editAmount(s.id), unit=editUnit(s.id),
+                  cron=editCron(s.id))
+              if d.webhook
+                InboundTrigger(kind="webhook", saved=(savedId != ""), configured=inbound.keyConfigured, url=inbound.webhookUrl,
+                  secret=secret, busy=(busy or readOnly or pending(key)), remove=removeWebhook, reveal=revealKey, hide=hideKey,
+                  rotate=rotateKey, copy=copyValue)
+              if d.github
+                InboundTrigger(kind="github", saved=(savedId != ""), configured=inbound.keyConfigured, url=inbound.githubUrl,
+                  secret=secret, busy=(busy or readOnly or pending(key)), remove=removeGithub, reveal=revealKey, hide=hideKey,
+                  rotate=rotateKey, copy=copyValue)
+              if (d.webhook or d.github) and shownKey.confirm and keyShown
+                column gap=8 testId="routine-key-confirm"
+                  FieldLabel(label="Confirm it's you")
+                  row gap=8 align-items="center"
+                    column flex=1 min-width=0
+                      TextField(value=password, label="Password", placeholder="Password", kind="password", align="start", limit=200,
+                        focus=true, disabled=pending(key), edit=editPassword, submit=confirmKey, testId="routine-key-password")
+                    SmallButton(label="Confirm", height=36, inset=12, font="-exact-subheadline", fill="transparent",
+                      busy=(pending(key) or password == ""), press=confirmKey, testId="routine-key-confirm-submit")
+              if shownKey.error != "" and not pending(key)
+                text shownKey.error color="destructive" role="alert" font="-exact-footnote" testId="routine-key-error"
+              if d.watch.on
+                WatchTrigger(watch=d.watch, kinds=options.watchKinds, status=edit.status, statusFailed=edit.statusFailed,
+                  busy=(busy or readOnly), change=editWatch, remove=removeWatch)
+              if d.message != ""
+                MessageTrigger(provider=d.message, busy=(busy or readOnly), remove=removeMessage)
+              if d.email != ""
+                EmailTrigger(address=inbound.emailAddress, ownerDomain=inbound.ownerDomain, senders=d.email,
+                  busy=(busy or readOnly), change=editEmail, remove=removeEmail)
+              if canEnd
+                column
+                  FieldLabel(label="Ends")
+                  row align-items="center" gap=8
+                    input type="date" value=d.endsOn min=zone.today change=editEnd disabled=(busy or readOnly) aria-label="Ends"
+                      testId="routine-ends" min-height="control.default" border="1px solid input" border-radius="radius.control"
+                      padding="0 8px" background-color="transparent" color="foreground"
+                    if d.endsOn != "" and not readOnly
+                      button press=clearEnd disabled=busy appearance="none" background-color="transparent" color="muted-foreground"
+                        aria-label="Remove end date" testId="routine-clear-end"
+                        image "symbol:close"
+              if not readOnly
+                TriggerMenu(place=place, draft=d, options=options, inbound=inbound, busy=busy, addSchedule=addSchedule,
+                  addInbound=addInbound, addMessage=addMessage, addEmail=addEmail, addWatch=addWatch)
+            if readOnly
+              if edit.copyable
+                PrimaryButton(label="Make a copy", enabled=(not busy), press=makeCopy, testId="routine-copy")
+            else
+              PrimaryButton(label=(pending(saved) ? "Saving…" : "Save"), enabled=canSave, press=save, testId="routine-save")
+            if zone.error != ""
+              row align-items="center" gap=8
+                text zone.error color="destructive" role="alert" flex=1 testId="routine-error"
+                SmallButton(label="Try again", height=26, inset=9, font="-exact-subheadline", fill="transparent",
+                  busy=pending(zone), press=retryZone, testId="routine-retry-zone")
+            else if saveError != "" and not pending(saved)
+              text saveError color="destructive" role="alert" testId="routine-error"
+            if savedId != ""
+              RoutineRunHistory(routineId=savedId, revision=(revision + runs))
+      dialog id=`delete-routine-${place}-form` role="alertdialog" aria-label=`Delete ${d.name}?`
+        text "This cannot be undone."
+        button press=confirmDelete destructive=true commandfor=`delete-routine-${place}-form` command="close"
+          testId="routine-delete-confirm"
+          text "Delete"
+        button commandfor=`delete-routine-${place}-form` command="close"
+          text "Cancel"

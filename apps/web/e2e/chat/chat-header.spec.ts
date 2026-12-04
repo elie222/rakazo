@@ -18,7 +18,10 @@ test("the chat header floats over the transcript", async ({ page }, testInfo) =>
   for (let item = 1; item <= 8; item++) {
     const text = `Question ${item}: what is the status of launch item ${item}? The draft is reviewed and the checklist is complete.`;
     await composer.fill(text);
+    // The bubble shows before the send returns, and Enter does nothing until it has.
+    const sent = page.waitForResponse("**/rpc/threads/send");
     await composer.press("Enter");
+    expect((await sent).ok()).toBe(true);
     await expect(transcript.getByText(text, { exact: true })).toBeVisible();
   }
 

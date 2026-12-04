@@ -16,6 +16,42 @@ describe("truncate", () => {
 });
 
 describe("buildApprovalAskBlock", () => {
+  const scopedBatch = {
+    items: "calls",
+    action: "path",
+    arguments: "input",
+    acceptsSingle: true,
+    approvalScope: {
+      connectionId: "notes-1",
+      connectionName: "Personal notes",
+      resolve: async () => ({}),
+    },
+  };
+
+  it("offers only one-time approval when a scoped batch's paths exceed the preview", () => {
+    const calls = Array.from({ length: 16 }, (_, i) => ({
+      path: `tools.notes.action${i}${"x".repeat(400)}`,
+      input: {},
+    }));
+    const block = buildApprovalAskBlock("effect", "notes_call", { calls }, [], {
+      batch: scopedBatch,
+    });
+    expect(block).toMatchObject({
+      actions: [{ id: "allow" }, { id: "deny" }],
+    });
+  });
+
+  it("offers a saved rule when only the scoped action's input is truncated", () => {
+    const calls = { path: "tools.notes.writeNote", input: { body: "x".repeat(5_000) } };
+    const block = buildApprovalAskBlock("effect", "notes_call", { calls }, [], {
+      batch: scopedBatch,
+    });
+    expect(block).toMatchObject({
+      detail: expect.stringMatching(/^Personal notes\ntools\.notes\.writeNote\n/),
+      actions: [{ id: "allow" }, { id: "always" }, { id: "deny" }],
+    });
+  });
+
   it("binds the approval to its effect and redacts secrets", () => {
     const block = buildApprovalAskBlock(
       "effect-1",
@@ -337,14 +373,14 @@ describe("bot management approval cards", () => {
   });
 
   it("never offers always allow on a tool that needs explicit approval", () => {
-    const block = buildApprovalAskBlock(
-      "effect-1",
-      "set_child_instructions",
-      { bot_id: "bot-a" },
-      [],
-    );
-    if (block.kind !== "ask") throw new Error("expected ask block");
-    expect(block.actions?.map((action) => action.id)).toEqual(["allow", "deny"]);
+    for (const toolName of ["set_child_instructions", "mcp__demo__resume", "resume"]) {
+      const block = buildApprovalAskBlock("effect-1", toolName, { bot_id: "bot-a" }, []);
+      if (block.kind !== "ask") throw new Error("expected ask block");
+      expect(
+        block.actions?.map((action) => action.id),
+        toolName,
+      ).toEqual(["allow", "deny"]);
+    }
   });
 });
 
@@ -476,10 +512,13 @@ describe("approval card arguments", () => {
       { batch: { items: "tools", action: "tool_slug", arguments: "arguments" } },
     );
     if (block.kind !== "ask") throw new Error("expected ask block");
-    expect(block.detail?.split("\n").slice(0, 3)).toEqual([
+    expect(block.detail?.split("\n").slice(0, 6)).toEqual([
       "Draft post",
+      "",
       "Gmail send email",
       "To email: g@example.test",
+      "",
+      "Draft post",
     ]);
   });
 
@@ -544,15 +583,11 @@ describe("approval card arguments", () => {
       { batch: { items: "tools", action: "tool_slug", arguments: "arguments" } },
     );
     if (block.kind !== "ask") throw new Error("expected ask block");
-    expect(block.detail?.split("\n")).toEqual([
-      "Send note",
-      "ID: 1",
-      "Send note",
-      "ID: 1",
-      "Archive",
-      "ID: 1",
-      "Send note",
-      "ID: 1",
+    expect(block.detail?.split("\n\n")).toEqual([
+      "Send note\nID: 1",
+      "Send note\nID: 1",
+      "Archive\nID: 1",
+      "Send note\nID: 1",
     ]);
   });
 
@@ -582,7 +617,7 @@ describe("approval card arguments", () => {
       { batch: { items: "tools", action: "tool_slug", arguments: "arguments" } },
     );
     if (block.kind !== "ask") throw new Error("expected ask block");
-    expect(block.detail?.split("\n")).toEqual(["Send note", "Send note"]);
+    expect(block.detail).toBe("Send note\n\nSend note");
   });
 
   it("redacts a secret in a tool name or argument key before rewording it", () => {

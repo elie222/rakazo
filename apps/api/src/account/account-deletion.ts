@@ -2,9 +2,7 @@ import type { AdapterContext } from "@rakazo/adapter-kit";
 import {
   destroyBot,
   forgetPageShareSecrets,
-  removeAgentHome,
   removeDeletedBotsFromLegacyTeamHome,
-  toComputerRef,
 } from "@rakazo/adapters";
 import { requestDeadline } from "@rakazo/core";
 import type { HeldLease, Prisma, ThreadEvents } from "@rakazo/db";
@@ -23,7 +21,6 @@ import {
   leaveInvitedSpaces,
   listStalledOrganizationDeletions,
   recordAuditEvent,
-  recordComputerRunEnd,
   releaseOrganizationDeletionClaim,
   renewAccountDeletionClaims,
   restoreSpaceDeletionClaims,
@@ -36,6 +33,7 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { BillingService } from "../billing/billing.js";
+import { DELETABLE_COMPUTER_SELECT, deleteUnusedComputer } from "../computers/computer-deletion.js";
 import { cleanOrganizationConnections } from "../integrations/organization-connection-deletion.js";
 import type { RouterDeps } from "../router.js";
 import type { SpaceDeletionDeps } from "../spaces/space-deletion.js";
@@ -416,35 +414,14 @@ async function deleteClaimedSpaces(
 
   const computers = await deps.prisma.computer.findMany({
     where: input.computers,
-    select: {
-      id: true,
-      spaceId: true,
-      homeKey: true,
-      kind: true,
-      providerRef: true,
-      bots: { select: { id: true } },
-    },
+    select: DELETABLE_COMPUTER_SELECT,
   });
   input.signal?.throwIfAborted();
   await settleAll(
     computers.map(async (computer) => {
       // Only someone else's bot can still be on it, and its files are theirs.
-      if (computer.bots.length) {
+      if (!(await deleteUnusedComputer(deps, computer, context(computer.spaceId), input.lease)))
         getLogger().warn("account.delete.computer_in_use", { "computer.id": computer.id });
-        return;
-      }
-      if (computer.providerRef) {
-        await deps.sandbox.destroy(toComputerRef(computer), context(computer.spaceId));
-        await recordComputerRunEnd(deps.prisma, computer, "deleted");
-      }
-      await removeAgentHome(deps.home, computer.homeKey, deps.dataDir);
-      // The row holds the stored home's key, so the stored copy is unreadable from here on.
-      await deps.prisma.$transaction(async (tx) => {
-        if (input.lease) await assertLeaseHeld(tx, input.lease);
-        await tx.computer.deleteMany({
-          where: { id: computer.id, providerRef: computer.providerRef, bots: { none: {} } },
-        });
-      });
     }),
   );
 

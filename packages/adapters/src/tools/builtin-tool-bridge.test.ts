@@ -69,16 +69,27 @@ describe("built-in tool bridge", () => {
     // most used deferred tool, and a lookup before each message cost a step; schedule_create says
     // whether a routine runs in its chat, and takes the events (webhook, Git, chat, email) a
     // routine can start on, saying a Git event needs no connected app; schedule_list reaches a
-    // managed bot's routines; update_bot carries the settings its owner can change;
+    // managed bot's routines; update_bot carries the settings its owner can change and says
+    // another bot's are read with list_fleet;
     // update_preferences includes the chat model picker and reply streaming; remember takes a
-    // list of operations so one call can make room and add, each with an optional end, and edits
+    // list of operations so one call can make room and add, each with the fields its action needs
+    // and an optional end, and edits
     // the Space's shared memory too, and says what stays out of memory and how to make room
     // without abbreviating; shell says to open the bot's screen when a graphical program
     // finds no display; schedule_create takes an end date for a repeat or watch, so a limited
-    // stretch is one routine; find_tool also finds apps and paid services.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(38_343);
+    // stretch is one routine; find_tool also finds apps and paid services; attach_file says to
+    // read a file the bot did not make before sending it; with create_child_routine offered,
+    // schedule_create says a job in a teammate's area goes on that teammate; find_tool's name
+    // index lists show_products.
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(39_200);
     expect(deferred.map((tool) => tool.name)).toEqual(
-      expect.arrayContaining(["render_plot", "create_space", "generate_secret", "scratchpad_add"]),
+      expect.arrayContaining([
+        "render_plot",
+        "show_products",
+        "create_space",
+        "generate_secret",
+        "scratchpad_add",
+      ]),
     );
   });
 
@@ -91,11 +102,27 @@ describe("built-in tool bridge", () => {
     expect(partitionTools(core)).toEqual({ listed: core, deferred: [] });
   });
 
+  it("offers search when paid services are enabled and there are no deferred tools", () => {
+    const paidTool = selectBuiltinToolsForRun({
+      graphicalToolsAllowed: false,
+      groupId: null,
+      trigger: "user",
+      semanticMemoryEnabled: false,
+      messagingChannelRun: false,
+      paidServicesEnabled: true,
+    }).filter((tool) => tool.name === "service_call");
+    expect(partitionTools(paidTool).listed.map((tool) => tool.name)).toEqual([
+      "service_call",
+      FIND_TOOL,
+    ]);
+  });
+
   it("names deferred tools by area in find_tool, without schemas", () => {
     const { listed, deferred } = partitionTools(ownerChat);
     const description = listed.find((tool) => tool.name === FIND_TOOL)!.description;
     for (const tool of deferred) expect(description).toContain(tool.name);
     expect(description).toContain("secrets:\n");
+    expect(description).toMatch(/media:\n {2}[^\n]*\bshow_products\b/);
     expect(description).not.toContain("inputSchema");
     expect(listed.some((tool) => tool.name === USE_TOOL)).toBe(true);
   });
@@ -111,6 +138,7 @@ describe("built-in tool bridge", () => {
 
     const names = async (query: string) =>
       (await find(deferred, { query })).tools.map((tool) => tool.name);
+    expect(await names("products")).toContain("show_products");
     expect(await names("chart")).toContain("render_plot");
     expect((await names("new space"))[0]).toBe("create_space");
     expect((await names("generate password"))[0]).toBe("generate_secret");

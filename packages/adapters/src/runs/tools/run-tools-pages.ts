@@ -2,10 +2,12 @@ import type { MessageBlock } from "@rakazo/contracts";
 import {
   Id,
   IsoDate,
+  PAGE_ICON_COLORS,
   PAGE_IMAGE_PREFIX,
   PAGE_IMAGES_MAX,
   PAGE_LIST_MAX_LIMIT,
   PAGE_TITLE_MAX_LENGTH,
+  PageIconColorSchema,
   PageTitleSchema,
 } from "@rakazo/contracts";
 import {
@@ -13,6 +15,7 @@ import {
   containsSecret,
   escapeSearchWildcards,
   redactSecrets,
+  textEditsGiven,
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
@@ -26,11 +29,13 @@ import {
   signalPageUsers,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { isPageIcon } from "@rakazo/page-kit/icon-names";
 import { checkPageSource, PAGE_KIT_GUIDE } from "@rakazo/page-kit/validate";
 import { z } from "zod";
 import { MAX_APPROVAL_DETAIL_LENGTH } from "../../approvals/approval-ask.js";
 import { argumentGiven } from "../../bots/update-bot-patch.js";
 import { TOOL_RESULT_TEXT_LIMIT } from "../../runtime/pi/pi-runtime-limits.js";
+import { editText } from "../../tools/text-edits.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent, neverAsks } from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
@@ -45,46 +50,6 @@ import {
   stagePageImages,
   storePageImages,
 } from "./run-tools-page-images.js";
-
-const MAX_EDITS = 50;
-
-type PageEdit = { find: string; replace: string };
-
-/** All edits or none: each `find` must occur exactly once in the result of the edits before it. */
-function applyPageEdits(
-  source: string,
-  edits: readonly PageEdit[],
-): { ok: true; source: string } | { ok: false; error: string } {
-  let next = source;
-  for (const [index, edit] of edits.entries()) {
-    const label = `Edit ${index + 1}`;
-    if (!edit.find) return { ok: false, error: `${label}: find is empty.` };
-    const at = next.indexOf(edit.find);
-    if (at === -1) return { ok: false, error: `${label}: find text was not found in the page.` };
-    if (next.indexOf(edit.find, at + 1) !== -1) {
-      return {
-        ok: false,
-        error: `${label}: find text occurs more than once; include more surrounding text.`,
-      };
-    }
-    next = next.slice(0, at) + edit.replace + next.slice(at + edit.find.length);
-  }
-  return { ok: true, source: next };
-}
-
-function parseEdits(value: unknown): PageEdit[] | string {
-  if (!Array.isArray(value) || value.length === 0) return "edits must be a non-empty list.";
-  if (value.length > MAX_EDITS) return `Send at most ${MAX_EDITS} edits at once.`;
-  const edits: PageEdit[] = [];
-  for (const [index, item] of value.entries()) {
-    const edit = item as Partial<PageEdit> | null;
-    if (typeof edit?.find !== "string" || typeof edit.replace !== "string") {
-      return `Edit ${index + 1}: needs find and replace strings.`;
-    }
-    edits.push({ find: edit.find, replace: edit.replace });
-  }
-  return edits;
-}
 
 /**
  * A bot reaches its own pages and its group's pages, from any of its chats or routines; another
@@ -155,8 +120,7 @@ async function listPages(ctx: RunContext, args: Record<string, unknown>) {
 }
 
 function editsGiven(args: Record<string, unknown>): boolean {
-  // Serializers send unused optional fields blank, an empty list included.
-  return Array.isArray(args.edits) ? args.edits.length > 0 : argumentGiven(args.edits);
+  return textEditsGiven(args.edits);
 }
 
 function imagesGiven(args: Record<string, unknown>): boolean {
@@ -172,8 +136,8 @@ function proposedSource(
 ): { ok: true; source: string } | { ok: false; error: string } {
   if (!editsGiven(args))
     return { ok: true, source: argumentGiven(args.source) ? String(args.source) : current };
-  const edits = parseEdits(args.edits);
-  return typeof edits === "string" ? { ok: false, error: edits } : applyPageEdits(current, edits);
+  const edited = editText(current, args.edits, "edits", "the page");
+  return edited.ok ? { ok: true, source: edited.text } : edited;
 }
 
 /** Text kept on each side of a change inside a line, so the card shows where it is. */
@@ -321,6 +285,8 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     if (!parsed.success) return { error: "title must be 1 to 200 characters." };
     title = redactSecrets(parsed.data, ctx.secrets).slice(0, PAGE_TITLE_MAX_LENGTH);
   }
+  const appIcon = parseAppIcon(args);
+  if (typeof appIcon === "string") return { error: appIcon, unchanged: true };
 
   const page = pageId
     ? await deps.prisma.page.findFirst({
@@ -343,6 +309,12 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   const current = currentVersion?.source ?? "";
   const previousImages = currentVersion ? pageVersionImages(currentVersion, "reject") : {};
 
+  if (page && !hasSource && !hasEdits && !title && !hasImages && Object.keys(appIcon).length) {
+    await deps.prisma.page.update({ where: { id: page.id }, data: appIcon });
+    if (deps.events?.publishSpaceChange)
+      await bestEffort("signal page icon", signalPage(deps.prisma, deps.events, page.id));
+    return { pageId: page.id, ...appIcon };
+  }
   if (page && !hasSource && !hasEdits && !title && !hasImages) {
     // The stored source may hold outside text an earlier run put in the page, so reading it
     // taints this run like any other outside content; saves only confirm this run's own write.
@@ -422,7 +394,16 @@ async function savePage(ctx: RunContext, call: ToolCall) {
             botId: bot.id,
             groupId: thread.groupId,
             title: title!,
-            versions: { create: { version: 1, title: title!, source, code: check.code } },
+            ...appIcon,
+            versions: {
+              create: {
+                version: 1,
+                title: title!,
+                source,
+                code: check.code,
+                abilities: check.abilities,
+              },
+            },
           },
         });
         const stored = await storePageImages(tx, created, {}, staged, source);
@@ -448,7 +429,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
               ? { visibility: { in: ["private", approvedVisibility] } }
               : {}),
         },
-        data: { currentVersion: version, title, updatedAt: new Date() },
+        data: { currentVersion: version, title, ...appIcon, updatedAt: new Date() },
       });
       if (moved.count === 0) throw new PageChangedError();
       let nextTitle =
@@ -469,7 +450,15 @@ async function savePage(ctx: RunContext, call: ToolCall) {
         source,
       );
       await tx.pageVersion.create({
-        data: { pageId: page.id, version, title: nextTitle, source, code: check.code, images },
+        data: {
+          pageId: page.id,
+          version,
+          title: nextTitle,
+          source,
+          code: check.code,
+          abilities: check.abilities,
+          images,
+        },
       });
       return { pageId: page.id, version, title: nextTitle, kept: keptImages };
     });
@@ -525,6 +514,21 @@ function missingImages(source: string, kept: string[]): string[] {
 }
 
 class PageChangedError extends Error {}
+
+function parseAppIcon(
+  args: Record<string, unknown>,
+): { icon?: string; iconColor?: string } | string {
+  const icon = argumentGiven(args.icon) ? args.icon : undefined;
+  const iconColor = argumentGiven(args.iconColor) ? args.iconColor : undefined;
+  if (icon !== undefined && !isPageIcon(icon))
+    return "icon must be one of the page kit's icon names.";
+  if (iconColor !== undefined && !PageIconColorSchema.safeParse(iconColor).success)
+    return `iconColor must be one of ${PAGE_ICON_COLORS.join(", ")}.`;
+  return {
+    ...(icon !== undefined ? { icon } : {}),
+    ...(iconColor !== undefined ? { iconColor: iconColor as string } : {}),
+  };
+}
 
 export const pageTools: ToolHandlers = {
   async save_page(ctx, call) {

@@ -164,6 +164,12 @@ export async function completeRun(ctx: RunContext) {
     quietBlocks && quietReturn === "sent"
       ? quietBlocks
       : await quietPeerUpdateBlocks(ctx, replyBlocks);
+  const visibleBlocks =
+    quietReturn === "undelivered"
+      ? blocks.map((block) =>
+          block.kind === "text" ? { ...block, peerInline: true as const } : block,
+        )
+      : blocks;
   // An answer that could not reach its requester is the only copy, so the user hears of it.
   const marksUnread =
     (!ctx.allowSilentEmptyRun || blocks.length > 0 || reply.publishedMidTurnUserMessage) &&
@@ -184,7 +190,7 @@ export async function completeRun(ctx: RunContext) {
     leaseOwner: ctx.workerId,
     leaseFence: ctx.fence,
     outcome: "completed",
-    blocks,
+    blocks: visibleBlocks,
     markUnread: !groupSilentEnd && marksUnread,
     // Only a reply that holds the whole turn stands for it; earlier messages of this run would
     // sit between the turn's prompt and the reply.

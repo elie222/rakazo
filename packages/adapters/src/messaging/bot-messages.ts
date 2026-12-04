@@ -3,6 +3,7 @@ import {
   BOT_MESSAGE_MAX_LENGTH,
   BOT_MESSAGE_TOO_LONG,
   botMessageContext,
+  botMessageFailureAfterResult,
   botMessageHopExhausted,
   botMessageWaitingText,
   buildBotMessageWakePrompt,
@@ -20,6 +21,7 @@ import {
   appendEventInTransaction,
   createThreadMessageInTransaction,
   isUniqueViolation,
+  readMessageBlocks,
   spaceTakesWork,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -57,7 +59,7 @@ export async function loadBotMessageContext(
     select: {
       blocks: true,
       threadId: true,
-      createdAt: true,
+      seq: true,
       replyTo: { select: { id: true, blocks: true } },
     },
   });
@@ -83,7 +85,8 @@ export async function loadBotMessageContext(
       // still answers the request this bot has open with the sender.
       (repliedTo === undefined &&
         source !== null &&
-        (await hasOpenRequestTo(prisma, source.threadId, context.fromBotId, source.createdAt))));
+        (await findOpenRequestTo(prisma, source.threadId, context.fromBotId, source.seq)) !==
+          undefined));
   const repliesToRequest = answersOpenRequest || (context.intent === "fyi" && repliesToOwnRequest);
   return { ...context, repliesToRequest, repliesToOwnRequest };
 }
@@ -92,43 +95,43 @@ export async function loadBotMessageContext(
 const OPEN_REQUEST_LOOKBACK = 100;
 
 /**
- * Whether the bot of `threadId` sent `peerBotId` a request or question that no result from
- * `peerBotId` has answered since: an unlinked result or status from that bot then answers it.
+ * Find the latest outstanding request to the peer. Explicit result links settle their own
+ * requests; each older unlinked result settles at most one preceding request.
  */
-export async function hasOpenRequestTo(
-  prisma: PrismaClient,
+async function findOpenRequestTo(
+  prisma: Pick<PrismaClient, "message">,
   threadId: string,
   peerBotId: string,
-  before?: Date,
-): Promise<boolean> {
+  beforeSeq?: number,
+): Promise<string | undefined> {
   const recent = await prisma.message.findMany({
-    where: { threadId, ...(before ? { createdAt: { lt: before } } : {}) },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    where: { threadId, seq: beforeSeq === undefined ? undefined : { lt: beforeSeq } },
+    orderBy: { seq: "desc" },
     take: OPEN_REQUEST_LOOKBACK,
-    select: { id: true, blocks: true },
+    select: { id: true, blocks: true, replyToMessageId: true },
   });
+  const answered = new Set<string>();
+  let unlinkedResults = 0;
   for (const message of recent) {
-    const blocks = storedMessageBlocks(message);
-    if (
-      blocks.some(
-        (block) =>
-          block.kind === "bot_message_received" &&
-          block.fromBotId === peerBotId &&
-          block.intent === "result",
-      )
-    )
-      return false;
-    if (
-      blocks.some(
-        (block) =>
-          block.kind === "bot_message_sent" &&
-          block.toBotId === peerBotId &&
-          (block.intent === undefined || block.intent === "request" || block.intent === "question"),
-      )
-    )
-      return true;
+    for (const block of storedMessageBlocks(message)) {
+      if (
+        block.kind === "bot_message_received" &&
+        block.fromBotId === peerBotId &&
+        block.intent === "result"
+      ) {
+        if (message.replyToMessageId) answered.add(message.replyToMessageId);
+        else unlinkedResults += 1;
+      } else if (
+        block.kind === "bot_message_sent" &&
+        block.toBotId === peerBotId &&
+        (block.intent === undefined || block.intent === "request" || block.intent === "question") &&
+        !answered.has(message.id)
+      ) {
+        if (unlinkedResults === 0) return message.id;
+        unlinkedResults -= 1;
+      }
+    }
   }
-  return false;
 }
 
 /** Bots named in a resolution error; a large Space must not turn one tool result into a wall. */
@@ -235,34 +238,10 @@ export async function messageBot(
       note: `Already sent to ${target.name} in this turn; it was not sent again.`,
     }) as const;
 
-  // The delivery replies to the target's own message, as replyToMessageId below records.
-  const repliesToTarget =
-    sourceContext?.fromBotId === target.id &&
-    intent !== "fyi" &&
-    sourceContext.returnToMessageId !== undefined;
-  // A result or status sent from a later run carries no link, yet answers the request the
-  // target still has open with this bot; the target reads it as what it asked for.
-  const answersOpenRequest =
-    !repliesToTarget &&
-    (intent === "result" || intent === "status") &&
-    (await hasOpenRequestTo(deps.prisma, targetThreadId, sender.id));
-  const wakePrompt = buildBotMessageWakePrompt({
-    from: sender,
-    text: message,
-    intent,
-    ...(repliesToTarget
-      ? {
-          inReplyTo:
-            sourceContext.intent === undefined ||
-            sourceContext.intent === "request" ||
-            sourceContext.intent === "question"
-              ? ("request" as const)
-              : ("message" as const),
-        }
-      : answersOpenRequest
-        ? { inReplyTo: "request" as const }
-        : {}),
-  });
+  const replyToPeer =
+    sourceContext?.fromBotId === target.id && intent !== "fyi"
+      ? sourceContext.returnToMessageId
+      : undefined;
   const outboundBlock: MessageBlock = {
     kind: "bot_message_sent",
     toBotId: target.id,
@@ -358,14 +337,32 @@ export async function messageBot(
           intent,
           returnToMessageId: outbound.id,
         };
+        // Resolve later results while the target thread is locked. The stored reply link
+        // makes completion use the same classification as the wake prompt.
+        const openRequest =
+          !replyToPeer && (intent === "result" || intent === "status")
+            ? await findOpenRequestTo(tx, targetThreadId, sender.id)
+            : undefined;
+        const inReplyTo = replyToPeer
+          ? sourceContext?.intent === undefined ||
+            sourceContext.intent === "request" ||
+            sourceContext.intent === "question"
+            ? "request"
+            : "message"
+          : openRequest
+            ? "request"
+            : undefined;
+        const wakePrompt = buildBotMessageWakePrompt({
+          from: sender,
+          text: message,
+          intent,
+          inReplyTo,
+        });
         const inbound = await createThreadMessageInTransaction(tx, {
           threadId: targetThreadId,
           role: "user",
           blocks: [inboundBlock, ...files],
-          replyToMessageId:
-            sourceContext?.fromBotId === target.id && intent !== "fyi"
-              ? sourceContext.returnToMessageId
-              : undefined,
+          replyToMessageId: replyToPeer ?? openRequest,
           clientNonce: deliveryKey,
           markUnread: options?.forceUnread === true,
         });
@@ -489,16 +486,25 @@ async function runTurnedToUser(
   });
   if (steered > 0) return true;
   const posted = await prisma.message.findMany({
-    where: { threadId: run.threadId, runId: run.id, role: "bot" },
-    select: { id: true, blocks: true },
+    where: {
+      threadId: run.threadId,
+      runId: run.id,
+      OR: [{ role: "bot" }, { role: "user", authorUserId: { not: null } }],
+    },
+    select: { id: true, role: true, blocks: true },
   });
-  return posted.some((message) =>
-    storedMessageBlocks(message).some((block) =>
-      block.kind === "bot_message_sent"
-        ? requesterId !== undefined && block.toBotId === requesterId && block.intent === "result"
-        : !isToolActivityBlock(block),
-    ),
-  );
+  return posted.some((message) => {
+    if (message.role === "user") return true;
+    const { blocks, intact } = readMessageBlocks(message);
+    return (
+      !intact ||
+      blocks.some((block) =>
+        block.kind === "bot_message_sent"
+          ? requesterId !== undefined && block.toBotId === requesterId && block.intent === "result"
+          : !isToolActivityBlock(block),
+      )
+    );
+  });
 }
 
 /**
@@ -507,7 +513,9 @@ async function runTurnedToUser(
  */
 async function answersQuietly(prisma: PrismaClient, run: DelegatedRun): Promise<boolean> {
   const source = await loadBotMessageContext(prisma, run.sourceMessageId);
-  if (!source || !isQuietPeerRequest(source.intent, source.repliesToOwnRequest)) return false;
+  // Connected agents in another Space use a different delivery path and have no return link.
+  if (!source?.returnToMessageId || !isQuietPeerRequest(source.intent, source.repliesToOwnRequest))
+    return false;
   return !(await runTurnedToUser(prisma, run, source.fromBotId));
 }
 
@@ -562,11 +570,8 @@ export async function returnBotMessageOutcome(
   intent: "result" | "status" = "result",
   options?: {
     forceUnread?: boolean;
-    /**
-     * What to send when a result already went out, such as a run that failed after it returned
-     * its answer quietly. It goes under a key of its own, so the requester still hears of it.
-     */
-    afterResult?: string;
+    /** The run failed even though it may already have sent a result. */
+    failed?: boolean;
   },
 ) {
   const requesterId = await requesterBotId(deps.prisma, run);
@@ -589,14 +594,14 @@ export async function returnBotMessageOutcome(
         block.intent === "result",
     ),
   );
-  if (alreadyReturned && options?.afterResult) {
+  if (alreadyReturned && options?.failed) {
     const notice = await messageBot(
       deps,
       run,
       sender,
       {
         bot_id: requesterId,
-        message: clampBotMessage(options.afterResult),
+        message: clampBotMessage(botMessageFailureAfterResult(text)),
         intent: "status",
         deliveryKey: `auto-outcome-after-result:${run.id}`,
       },

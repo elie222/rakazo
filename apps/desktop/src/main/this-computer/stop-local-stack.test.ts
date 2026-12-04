@@ -97,63 +97,185 @@ describe("stop stack left behind", () => {
     running: boolean,
     stop = vi.fn(async () => stopped),
     phase: DesktopLocalStackPhase = "idle",
+    webUrl = "http://127.0.0.1:45173",
   ) {
     return {
       managedStackRunning: () => running,
+      servesAddress: vi.fn(async (_url: string) => false),
       state: () => ({ phase }) as DesktopLocalStackState,
       stop,
-      webUrl: () => "http://127.0.0.1:45173",
+      webUrl: () => webUrl,
     };
   }
 
   it("stops a running stack once the app switches to another server", async () => {
     const running = stack(true);
     const rebuildMenu = vi.fn();
-    stopStackLeftBehind({
+    await stopStackLeftBehind({
       previousMode: "existing",
       mode: "existing",
       serverUrl: "https://rakazo.example",
       stack: running,
       rebuildMenu,
-    });
+    }).decided;
     expect(running.stop).toHaveBeenCalledOnce();
     // A stop that changes no phase still refreshes the menu once it settles.
     await vi.waitFor(() => expect(rebuildMenu).toHaveBeenCalledOnce());
   });
 
-  it("always stops when leaving This computer, even with nothing flagged", () => {
+  it("always stops when leaving This computer, even with nothing flagged", async () => {
     const unflagged = stack(false, undefined, "failed");
-    stopStackLeftBehind({
+    await stopStackLeftBehind({
       previousMode: "new",
       mode: "existing",
       serverUrl: "https://rakazo.example",
       stack: unflagged,
       rebuildMenu: vi.fn(),
-    });
+    }).decided;
     expect(unflagged.stop).toHaveBeenCalledOnce();
   });
 
-  it("keeps the stack when its own address is chosen as an existing server", () => {
+  it("keeps the stack when its own address is chosen as an existing server", async () => {
     const own = stack(true);
-    stopStackLeftBehind({
+    await stopStackLeftBehind({
       previousMode: "new",
       mode: "existing",
       serverUrl: "http://127.0.0.1:45173/",
       stack: own,
       rebuildMenu: vi.fn(),
-    });
+    }).decided;
     expect(own.stop).not.toHaveBeenCalled();
   });
 
-  it("stops a start that has not launched anything yet", () => {
+  it("keeps its exact configured address on any host, without asking the stack", async () => {
+    const own = stack(true, undefined, "idle", "http://10.0.0.8:3100");
+    await stopStackLeftBehind({
+      previousMode: "new",
+      mode: "existing",
+      serverUrl: "http://10.0.0.8:3100/",
+      stack: own,
+      rebuildMenu: vi.fn(),
+    }).decided;
+    expect(own.servesAddress).not.toHaveBeenCalled();
+    expect(own.stop).not.toHaveBeenCalled();
+  });
+
+  it("keeps the stack when it answers at a loopback alias of its address", async () => {
+    const own = stack(true);
+    own.servesAddress.mockResolvedValue(true);
+    await stopStackLeftBehind({
+      previousMode: "new",
+      mode: "existing",
+      serverUrl: "http://localhost:45173",
+      stack: own,
+      rebuildMenu: vi.fn(),
+    }).decided;
+    expect(own.servesAddress).toHaveBeenCalledWith("http://localhost:45173");
+    expect(own.stop).not.toHaveBeenCalled();
+  });
+
+  it("stops the stack when it does not answer a loopback alias of its address", async () => {
+    const own = stack(true);
+    await stopStackLeftBehind({
+      previousMode: "new",
+      mode: "existing",
+      serverUrl: "http://[::1]:45173",
+      stack: own,
+      rebuildMenu: vi.fn(),
+    }).decided;
+    expect(own.servesAddress).toHaveBeenCalledWith("http://[::1]:45173");
+    expect(own.stop).toHaveBeenCalledOnce();
+  });
+
+  it("stops only after the stack has answered about the address", async () => {
+    const answering = deferred<boolean>();
+    const own = stack(true);
+    own.servesAddress.mockReturnValue(answering.promise);
+    const settling = stopStackLeftBehind({
+      previousMode: "new",
+      mode: "existing",
+      serverUrl: "http://localhost:45173",
+      stack: own,
+      rebuildMenu: vi.fn(),
+    }).decided;
+    await flush();
+    expect(own.stop).not.toHaveBeenCalled();
+    answering.resolve(false);
+    await settling;
+    expect(own.stop).toHaveBeenCalledOnce();
+  });
+
+  it("decides once the stop began, and settles once the stack has stopped", async () => {
+    const stopping = deferred<DesktopLocalStackState>();
+    const own = stack(
+      true,
+      vi.fn(() => stopping.promise),
+    );
+    const stop = stopStackLeftBehind({
+      previousMode: "existing",
+      mode: "existing",
+      serverUrl: "https://rakazo.example",
+      stack: own,
+      rebuildMenu: vi.fn(),
+    });
+
+    // A later switch waits only for the decision. A quit also waits for the stack's stop.
+    await stop.decided;
+    expect(own.stop).toHaveBeenCalledOnce();
+    let settled = false;
+    void stop.settled.then(() => {
+      settled = true;
+    });
+    await flush();
+    expect(settled).toBe(false);
+
+    stopping.resolve(stopped);
+    await stop.settled;
+    expect(settled).toBe(true);
+  });
+
+  it("asks nothing about an address when no stack is running", async () => {
+    const idle = stack(false);
+    await stopStackLeftBehind({
+      previousMode: "existing",
+      mode: "existing",
+      serverUrl: "http://localhost:45173",
+      stack: idle,
+      rebuildMenu: vi.fn(),
+    }).decided;
+    expect(idle.servesAddress).not.toHaveBeenCalled();
+    expect(idle.stop).not.toHaveBeenCalled();
+  });
+
+  it("stops the stack for addresses that only resemble its own", async () => {
+    const own = stack(true);
+    // Another port, another scheme, and a host outside loopback on the same port.
+    const serverUrls = [
+      "http://localhost:5173",
+      "https://localhost:45173",
+      "http://192.168.1.5:45173",
+    ];
+    for (const serverUrl of serverUrls) {
+      await stopStackLeftBehind({
+        previousMode: "new",
+        mode: "existing",
+        serverUrl,
+        stack: own,
+        rebuildMenu: vi.fn(),
+      }).decided;
+    }
+    expect(own.stop).toHaveBeenCalledTimes(serverUrls.length);
+  });
+
+  it("stops a start that has not launched anything yet", async () => {
     const pulling = stack(false, undefined, "pulling");
-    stopStackLeftBehind({
+    await stopStackLeftBehind({
       previousMode: "existing",
       mode: "existing",
       serverUrl: "https://rakazo.example",
       stack: pulling,
       rebuildMenu: vi.fn(),
-    });
+    }).decided;
     expect(pulling.stop).toHaveBeenCalledOnce();
   });
 

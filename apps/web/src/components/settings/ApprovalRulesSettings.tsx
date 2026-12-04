@@ -13,6 +13,8 @@ import {
   approvalRuleChoices,
   approvalRuleEffectChoices,
   approvalRuleLabel,
+  approvalRulePath,
+  withSavedApprovalRule,
 } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import {
@@ -28,6 +30,7 @@ import {
   SectionHeading,
   ToggleGroup,
   ToggleGroupItem,
+  toast,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
@@ -36,6 +39,7 @@ import { useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
 import { SpendingLimitSettings } from "../billing/SpendingLimitSettings";
+import { Notice } from "../Notice";
 import { SettingsGroup, SettingsRow } from "./SettingsRows";
 
 type Change =
@@ -55,7 +59,13 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
   const autoReview = autoReviewQuery.data ?? null;
   const loading = rulesQuery.isPending || autoReviewQuery.isPending;
   const loadFailed = rulesQuery.error ?? autoReviewQuery.error;
+  const failures: Record<Change["kind"], string> = {
+    mode: t`Could not save Auto Review`,
+    rule: t`Could not save rule`,
+    remove: t`Could not remove rule`,
+  };
   const change = useSave({
+    onFailed: (error, next: Change) => toast.error(errorText(error, failures[next.kind])),
     save: async (next: Change, rpc) => {
       if (next.kind === "mode") {
         return setAutoReview(await rpc.autoReview.set({ scope, mode: next.mode }));
@@ -66,15 +76,6 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
     },
   });
   const saving = change.pending;
-  const failures: Record<Change["kind"], string> = {
-    mode: t`Could not save Auto Review`,
-    rule: t`Could not save rule`,
-    remove: t`Could not remove rule`,
-  };
-  const actionError =
-    change.error && change.input ? errorText(change.error, failures[change.input.kind]) : null;
-  const error =
-    actionError ?? (loadFailed ? errorText(loadFailed, t`Could not load approval rules`) : null);
   const modes: Array<{ mode: ApprovalMode; label: string }> = [
     { mode: "never", label: t`Never ask` },
     // Auto needs an approval model; it stays listed while chosen so the choice is visible.
@@ -105,15 +106,7 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
       matchKind: rule.matchKind,
       matchValue: rule.matchValue,
     });
-    // Saving replaces any other effect on the same match.
-    await setRules((current) => [
-      ...current.filter(
-        (other) =>
-          other.matchKind !== saved.matchKind ||
-          other.matchValue.toLowerCase() !== saved.matchValue.toLowerCase(),
-      ),
-      saved,
-    ]);
+    await setRules((current) => withSavedApprovalRule(current, saved));
   }
 
   const modeDetail =
@@ -168,8 +161,7 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
       {/* Spending is the person's own across every Space, so it is set with the account's approvals. */}
       {scope === "account" ? <SpendingLimitSettings /> : null}
       <section className="space-y-4">
-        {/* Inset like a settings group title, so the heading starts where row text does. */}
-        <div className="mx-px flex items-center justify-between gap-3 px-4">
+        <div className="flex items-center justify-between gap-3">
           <SectionHeading variant="heading">
             <Trans>Rules</Trans>
           </SectionHeading>
@@ -198,32 +190,37 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
                 className={unused ? "opacity-50" : undefined}
               >
                 <SettingsGroup title={title} data-testid={`approval-rules-${effect}`}>
-                  {matching.map((rule) => (
-                    <SettingsRow
-                      key={rule.id}
-                      label={approvalRuleLabel(rule)}
-                      control={
-                        <RuleControls
-                          rule={rule}
-                          disabled={saving}
-                          onEffect={(effect) =>
-                            change.run({ kind: "rule", rule: { ...rule, effect } })
-                          }
-                          onRemove={() => change.run({ kind: "remove", rule })}
-                        />
-                      }
-                    />
-                  ))}
+                  {matching.map((rule) => {
+                    const path = approvalRulePath(rule);
+                    return (
+                      <SettingsRow
+                        key={rule.id}
+                        label={approvalRuleLabel(rule)}
+                        control={
+                          <RuleControls
+                            rule={rule}
+                            disabled={saving}
+                            onEffect={(effect) =>
+                              change.run({ kind: "rule", rule: { ...rule, effect } })
+                            }
+                            onRemove={() => change.run({ kind: "remove", rule })}
+                          />
+                        }
+                      >
+                        {path ? (
+                          <p className="break-all text-body-sm text-muted-foreground">{path}</p>
+                        ) : null}
+                      </SettingsRow>
+                    );
+                  })}
                 </SettingsGroup>
               </div>
             );
           })}
         </div>
       </section>
-      {error ? (
-        <p role="alert" className="text-body-sm text-destructive">
-          {error}
-        </p>
+      {loadFailed ? (
+        <Notice tone="error">{errorText(loadFailed, t`Could not load approval rules`)}</Notice>
       ) : null}
     </div>
   );

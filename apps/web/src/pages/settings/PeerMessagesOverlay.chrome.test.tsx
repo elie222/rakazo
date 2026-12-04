@@ -88,6 +88,16 @@ it("leaves the header flush and inherited in an RTL browser", async () => {
   expect(header.querySelector('[aria-hidden="true"].app-drag')).toBeNull();
 });
 
+it("uses the compact header grid with a native Windows frame", async () => {
+  window.rakazoDesktop = { platform: "win32", nativeWindowFrame: true } as RakazoDesktop;
+  const view = await render();
+  const header = view.firstElementChild!;
+  expect(header.classList).toContain("grid-cols-[1.75rem_minmax(0,1fr)_1.75rem]");
+  expect(header.querySelector('div[aria-hidden="true"]')).toBeNull();
+  const buttons = [...header.querySelectorAll("button")];
+  expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual(["Close"]);
+});
+
 it("does not override RTL for application-rendered window controls", async () => {
   document.documentElement.dir = "rtl";
   window.rakazoDesktop = { platform: "win32" } as RakazoDesktop;

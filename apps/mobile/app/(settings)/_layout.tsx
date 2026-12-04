@@ -96,6 +96,7 @@ export default function SettingsLayout() {
           contentStyle: { backgroundColor: native.groupedPage },
         }}
       />
+      <Stack.Screen name="this-phone" options={glassHeaderOptions(t`This phone`)} />
       <Stack.Screen name="models" options={glassHeaderOptions(t`Models`)} />
       <Stack.Screen name="voice" options={glassHeaderOptions(t`Voice`)} />
       <Stack.Screen name="wallet" options={glassHeaderOptions(t`Wallet`)} />
@@ -137,16 +138,23 @@ export default function SettingsLayout() {
         }}
       />
       <Stack.Screen
-        name="organization"
+        name="organization/index"
         options={{
           ...glassHeaderOptions(t`Organization`),
           contentStyle: { backgroundColor: native.groupedPage },
         }}
       />
       <Stack.Screen
-        name="organization-members"
+        name="organization/members"
         options={{
           ...glassHeaderOptions(t`Members`),
+          contentStyle: { backgroundColor: native.groupedPage },
+        }}
+      />
+      <Stack.Screen
+        name="organization/models"
+        options={{
+          ...glassHeaderOptions(t`Models`),
           contentStyle: { backgroundColor: native.groupedPage },
         }}
       />

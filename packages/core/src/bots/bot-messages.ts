@@ -97,7 +97,9 @@ export function quietDelegatedReplyBlocks(
 ): MessageBlock[] | undefined {
   if (!blocks.every((block) => block.kind === "text" || isToolActivityBlock(block)))
     return undefined;
-  return blocks.filter((block) => isToolActivityBlock(block));
+  return blocks
+    .filter(isToolActivityBlock)
+    .map((block) => (block.kind === "steps" ? { ...block, peerInline: true as const } : block));
 }
 
 /**
@@ -119,7 +121,7 @@ export function foldedPeerUpdateBlocks(
   if (!text) return kept;
   return kept.some((block) => block.kind === "steps")
     ? noteLastToolStep(kept, text)
-    : [...kept, { kind: "steps", steps: [{ label, count: 1, note: text }] }];
+    : [...kept, { kind: "steps", peerInline: true, steps: [{ label, count: 1, note: text }] }];
 }
 
 /** Resolve by id first, then an unambiguous exact name, then case-insensitively. */

@@ -228,6 +228,14 @@ export function pluginSourceHeaders(
 export const readPublicPluginText: PluginTextReader = async (url, maxBytes, signal) =>
   (await fetchSafeWebText(url, { maxBytes, signal, headers: pluginSourceHeaders(url) })).body;
 
+/** An unauthenticated caller may only preview repositories that GitHub serves anonymously. */
+export const fetchAnonymousGitHubRepo: PluginRepoFetcher = (ref, signal) =>
+  fetchGitHubRepo(
+    ref,
+    signal,
+    async (url, maxBytes, signal) => (await fetchSafeWebText(url, { maxBytes, signal })).body,
+  );
+
 export async function fetchGitHubRepo(
   ref: PluginSourceRef,
   signal?: AbortSignal,
@@ -238,18 +246,16 @@ export async function fetchGitHubRepo(
     throw new Error("Only public github.com plugin sources are supported right now");
   const repo = url.pathname;
   const deadline = deadlineSignal(30_000, signal);
-  const commit = JSON.parse(
-    await read(
-      `https://api.github.com/repos${repo}/commits/${encodeURIComponent(ref.ref ?? "HEAD")}`,
-      512_000,
-      deadline,
-    ),
-  ) as { sha?: string; commit?: { tree?: { sha?: string } } };
-  const sha = commit.sha;
+  // The list endpoint omits the changed files and patches a single-commit lookup includes.
+  const query = new URLSearchParams({ per_page: "1", ...(ref.ref ? { sha: ref.ref } : {}) });
+  const [commit] = JSON.parse(
+    await read(`https://api.github.com/repos${repo}/commits?${query}`, 512_000, deadline),
+  ) as Array<{ sha?: string; commit?: { tree?: { sha?: string } } } | undefined>;
+  const sha = commit?.sha;
   if (!sha || !FULL_SHA.test(sha)) throw new Error("Could not resolve plugin commit SHA");
   if (ref.ref && FULL_SHA.test(ref.ref) && ref.ref !== sha)
     throw new Error("Plugin commit SHA did not match the requested pin");
-  const treeSha = commit.commit?.tree?.sha;
+  const treeSha = commit?.commit?.tree?.sha;
   if (!treeSha || !FULL_SHA.test(treeSha)) throw new Error("Could not resolve plugin tree");
   const tree = JSON.parse(
     await read(
@@ -483,7 +489,6 @@ function collectSkills(
       continue;
     }
     if (names.has(parsed.name.toLowerCase())) {
-      if (!agentSkillBundle) throw new Error("Plugin contains duplicate skill names");
       skipped.push({
         kind: "skill_invalid",
         name: parsed.name,
@@ -647,37 +652,26 @@ function collectMcpServers(
   } catch {
     doc = null;
   }
-  if (
-    !isRecord(doc) ||
-    !isRecord(doc.mcpServers) ||
-    (schema &&
-      (doc.$schema !== schema.replace("plugin.schema.json", "mcp.schema.json") ||
-        Object.keys(doc).some((key) => !["$schema", "mcpServers"].includes(key))))
-  ) {
-    skipped.push({
-      kind: "mcp_invalid",
-      name: path,
-      reason: "Invalid or mismatched MCP configuration",
-    });
+  // Some plugins list their servers without the `mcpServers` wrapper.
+  const servers = isRecord(doc) ? (isRecord(doc.mcpServers) ? doc.mcpServers : doc) : null;
+  if (!servers) {
+    skipped.push({ kind: "mcp_invalid", name: path, reason: "Invalid MCP configuration" });
     return [];
   }
   const out: PluginMcpServerEntry[] = [];
-  for (const [name, entry] of Object.entries(doc.mcpServers)) {
+  for (const [name, entry] of Object.entries(servers)) {
+    if (name === "$schema") continue;
     if (!isRecord(entry)) {
       skipped.push({ kind: "mcp_invalid", name, reason: "Server must be an object" });
       continue;
     }
-    const type = entry.type ?? (!schema && entry.command ? "stdio" : undefined);
+    const type = entry.type ?? (entry.command ? "stdio" : entry.url ? "http" : undefined);
     if (type === "stdio") {
       skipped.push({ kind: "mcp_stdio", name, reason: "Local MCP execution is disabled" });
       continue;
     }
-    if (!["streamable-http", "sse", ...(!schema ? ["http"] : [])].includes(String(type))) {
+    if (!["streamable-http", "http", "sse"].includes(String(type))) {
       skipped.push({ kind: "unsupported_transport", name, reason: "Unsupported MCP transport" });
-      continue;
-    }
-    if (schema && Object.keys(entry).some((key) => !["type", "url", "headers"].includes(key))) {
-      skipped.push({ kind: "mcp_invalid", name, reason: "Unknown MCP server field" });
       continue;
     }
     const transport = type === "sse" ? "sse" : "streamable_http";
@@ -862,6 +856,12 @@ function unsupportedParts(paths: string[]): string[] {
   return [...parts].sort();
 }
 
+/** Editor-only parts and unknown manifest fields never ran here, so leaving them out loses nothing. */
+const IGNORABLE_SKIPS = new Set<PluginSkippedEntry["kind"]>(["unsupported_field", "editor_only"]);
+export function installsInPart(plugin: Pick<ParsedPlugin, "skipped">): boolean {
+  return plugin.skipped.some((part) => !IGNORABLE_SKIPS.has(part.kind));
+}
+
 export type PluginCompleteness = { hasConnector: boolean; skillCount: number };
 
 /** Classify manifest-backed plugin directories and manifestless Agent Skills catalogs. */
@@ -899,7 +899,6 @@ export function classifyPluginFiles(
       return "incomplete";
     return { hasConnector: false, skillCount: validSkills.length };
   }
-  if (unsupportedParts(paths).length) return "incomplete";
   // The same totals a preview enforces, so browse never offers a plugin it would refuse.
   const fetched = paths.filter(isFetchedComponent);
   if (

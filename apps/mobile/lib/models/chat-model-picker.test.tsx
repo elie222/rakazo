@@ -131,6 +131,7 @@ vi.mock("../api/session", () => ({
 // Cache updates reach the screen inside act instead of on a later timer.
 notifyManager.setScheduler((callback) => callback());
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
+vi.mock("../api/roster-signals", () => ({ useSpaceChanges: () => {} }));
 vi.mock("../api/api", () => ({
   currentApiBase: () => "https://app.example.test",
   captureApiRequestContext: async (spaceId: string | null = "space-fixture") => ({
@@ -334,21 +335,23 @@ vi.mock("../voice/bot-voices", () => ({
 vi.mock("../voice/device-voice", () => ({ loadDeviceVoiceEnabled: async () => false }));
 vi.mock("../voice/voice", () => ({ stopVoicePlayback: () => undefined }));
 vi.mock("expo-speech", () => ({ stop: async () => undefined, speak: () => undefined }));
-vi.mock("expo-router", () => ({
-  Stack: { Screen: () => null },
-  useRouter: () => ({
-    back: mocks.back,
-    push: mocks.push,
-    replace: mocks.replace,
-    dismissTo: mocks.dismissTo,
-    setParams: mocks.setParams,
-  }),
-  useNavigation: () => ({ setOptions: mocks.setOptions }),
-  useLocalSearchParams: () => mocks.params,
-  useIsFocused: () => mocks.focused,
-  useFocusEffect: (effect: () => (() => void) | undefined) =>
-    useEffect(() => (mocks.focused ? effect() : undefined), [effect, mocks.focused]),
-}));
+vi.mock("expo-router", () => {
+  const navigation = { setOptions: mocks.setOptions, setParams: mocks.setParams };
+  return {
+    Stack: { Screen: () => null },
+    useRouter: () => ({
+      back: mocks.back,
+      push: mocks.push,
+      replace: mocks.replace,
+      dismissTo: mocks.dismissTo,
+    }),
+    useNavigation: () => navigation,
+    useLocalSearchParams: () => mocks.params,
+    useIsFocused: () => mocks.focused,
+    useFocusEffect: (effect: () => (() => void) | undefined) =>
+      useEffect(() => (mocks.focused ? effect() : undefined), [effect, mocks.focused]),
+  };
+});
 vi.mock("react-native", () => {
   const view = ({
     children,

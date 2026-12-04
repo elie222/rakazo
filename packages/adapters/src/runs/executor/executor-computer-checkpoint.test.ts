@@ -241,7 +241,7 @@ function fixture(runId = "run-1") {
   const choice = { modelId: "main-a" };
   const prisma = {
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
-    space: { findUnique: vi.fn(async () => null) },
+    space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     $queryRaw: vi.fn(async () => []),
     $executeRaw: vi.fn(async () => 0),
     spaceMember: { findUnique: async () => ({ id: "member-1" }) },
@@ -281,6 +281,9 @@ function fixture(runId = "run-1") {
     thread: {
       findUniqueOrThrow: vi.fn(async () => ({ id: run.threadId, groupId: null })),
       update: vi.fn(async () => ({ nextMessageSeq: 2, nextEventSeq: 2 })),
+    },
+    steeringMessage: {
+      findMany: vi.fn(async () => []),
     },
     message: {
       findMany: vi.fn(async () => []),

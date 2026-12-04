@@ -22,6 +22,10 @@ export type RoutineDraft = {
   endsOn: string;
 };
 
+/** What a routine saved with a blank name or instruction is given. */
+export const ROUTINE_DEFAULT_NAME = "Routine";
+export const ROUTINE_DEFAULT_PROMPT = "Check in.";
+
 export function emptyRoutineDraft(): RoutineDraft {
   return {
     name: "",
@@ -113,14 +117,49 @@ export function formatRoutineEnd(endsAt: string, timezone: string, locale: strin
 
 /**
  * The routine a copy starts from: paused, so it never runs alongside the original. Null for a
- * one-time routine, whose schedule is only set up from chat.
+ * one-time routine, whose schedule is only set up from chat. Copies drop creator-only inbound
+ * triggers unless the viewer is allowed to use the bot's inbound triggers.
  */
 export function routineCopy<
-  T extends Pick<Routine, "crons" | "name" | "active"> & { endsAt?: string | null },
+  T extends Pick<Routine, "crons" | "name" | "active"> & {
+    endsAt?: string | null;
+    editable?: boolean;
+    canUseInboundTriggers?: boolean;
+    webhookEnabled?: boolean;
+    githubEnabled?: boolean;
+    emailSenders?: Routine["emailSenders"];
+  },
 >(routine: T, name: string, now = Date.now()): T | null {
   if (isOneShotRoutineCrons(routine.crons)) return null;
   const ended = routine.endsAt != null && Date.parse(routine.endsAt) <= now;
-  return { ...routine, name, active: false, ...(ended ? { endsAt: null } : {}) };
+  const keepCreatorTriggers = routine.canUseInboundTriggers ?? routine.editable !== false;
+  return {
+    ...routine,
+    name,
+    active: false,
+    ...(ended ? { endsAt: null } : {}),
+    ...(keepCreatorTriggers
+      ? {}
+      : {
+          ...(routine.webhookEnabled !== undefined ? { webhookEnabled: false } : {}),
+          ...(routine.githubEnabled !== undefined ? { githubEnabled: false } : {}),
+          ...(routine.emailSenders !== undefined ? { emailSenders: null } : {}),
+        }),
+  };
+}
+
+/** Whether outside events start it (webhook, Git, chat app or email), so it can't use the computer. */
+export function routineEventTriggered(
+  triggers: Partial<
+    Pick<Routine, "webhookEnabled" | "githubEnabled" | "messageProvider" | "emailSenders">
+  >,
+): boolean {
+  return Boolean(
+    triggers.webhookEnabled ||
+      triggers.githubEnabled ||
+      triggers.messageProvider ||
+      triggers.emailSenders,
+  );
 }
 
 /**

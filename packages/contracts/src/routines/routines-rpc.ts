@@ -15,14 +15,23 @@ import {
   RoutineEmailSendersSchema,
   RoutineSchema,
 } from "./routine.js";
-import { RoutineWatchSchema } from "./routine-watch.js";
+import { McpRoutineEventTypeSchema, RoutineWatchSchema } from "./routine-watch.js";
 
 export const routinesRpc = {
   routines: {
+    mcpEventServers: oc.input(botId).output(z.array(z.object({ id: Id, name: z.string() }))),
+    mcpEventTypes: oc
+      .input(z.object({ botId: Id, serverId: Id }))
+      .output(z.array(McpRoutineEventTypeSchema)),
     listForMentions: oc
       .input(z.object({ botIds: z.array(Id).min(1).max(ROUTINE_MENTION_BATCH_MAX) }))
       .output(z.array(z.object({ botId: Id, routines: z.array(RoutineSchema) }))),
-    list: oc.input(botId).output(z.array(RoutineSchema)),
+    list: oc
+      .input(botId.extend({ includeActiveRuns: z.boolean().optional() }))
+      .output(z.array(RoutineSchema)),
+    stopRun: oc
+      .input(botId.extend({ routineId: Id, runId: Id }))
+      .output(z.object({ ok: z.literal(true) })),
     history: oc
       .input(
         z.object({
