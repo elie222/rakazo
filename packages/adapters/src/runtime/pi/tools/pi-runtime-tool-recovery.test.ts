@@ -144,4 +144,19 @@ describe("recovering shortened connector results", () => {
     const result = await reader.execute("read", { id });
     expect(JSON.parse(firstText(result.content))).toHaveProperty("error");
   });
+
+  it("redacts dotted credential keys in recovered evidence", async () => {
+    const body = "A long comment. ".repeat(2_000);
+    const executeTool = vi.fn(async () => ({ body, "api.key": "fixture-value" }));
+    const tools = toAgentTools([connector], hostFor(executeTool));
+    const result = await tools
+      .find((tool) => tool.name === connector.name)!
+      .execute("original", {});
+    const id = /read_tool_result, id "([^"]+)"/.exec(firstText(result.content))?.[1];
+    expect(id).toBeDefined();
+
+    const reader = tools.find((tool) => tool.name === READ_TOOL_RESULT)!;
+    const page = await reader.execute("read", { id, offset: JSON.stringify({ body }).length });
+    expect(JSON.parse(firstText(page.content)).text).toContain('"api.key":"[redacted]"');
+  });
 });
