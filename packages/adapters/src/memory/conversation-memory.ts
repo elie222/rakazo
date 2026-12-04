@@ -143,7 +143,10 @@ function conversationText(message: { id: string; blocks: unknown }): {
   const list = storedMessageBlocks(message);
   const received = receivedBotMessage(list);
   if (received) return { content: received.text.trim(), speaker: received.fromBotName };
-  return { content: messageBlocksText(list).trim() };
+  const foldedReply = list
+    .flatMap((block) => (block.kind === "steps" && block.peerReply ? [block.peerReply] : []))
+    .at(-1);
+  return { content: (foldedReply ?? messageBlocksText(list)).trim() };
 }
 
 /**

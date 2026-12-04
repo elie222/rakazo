@@ -27,6 +27,7 @@ export class ApiError extends Error {
     readonly code: string,
     /** The refusal's `data.reason`, for the refusals that name one. */
     readonly reason = "",
+    readonly data?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -108,7 +109,7 @@ function requestHeaders(store: Store, options: RequestOptions): Record<string, s
   return { ...headers, ...options.headers };
 }
 
-type ErrorDetail = { message?: unknown; code?: unknown; data?: { reason?: unknown } };
+type ErrorDetail = { message?: unknown; code?: unknown; data?: Record<string, unknown> };
 
 type ErrorBody = ErrorDetail & { json?: ErrorDetail };
 
@@ -130,6 +131,7 @@ async function failure(response: Response): Promise<ApiError> {
     response.status,
     typeof detail.code === "string" ? detail.code : "",
     typeof reason === "string" ? reason : "",
+    detail.data,
   );
 }
 

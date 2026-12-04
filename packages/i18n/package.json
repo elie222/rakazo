@@ -13,6 +13,7 @@
     "./computer-preview": "./src/computer-preview.ts",
     "./computer-usage": "./src/computer-usage.ts",
     "./cron": "./src/cron.ts",
+    "./image-skip": "./src/image-skip.ts",
     "./import-need": "./src/import-need.ts",
     "./identity-display": "./src/identity-display.ts",
     "./meeting": "./src/meeting.ts",

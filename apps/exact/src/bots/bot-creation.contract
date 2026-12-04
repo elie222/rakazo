@@ -2,10 +2,6 @@ use Created from "./shapes.contract"
 
 members App
   mutation created as shape Created refreshes inbox then afterCreate
-  mutation importedAgent as shape Created refreshes inbox then afterAgentImport
-  state agentImportError = ""
-  state agentImportSpace = ""
-  state agentImportEntry = ""
   derive createError = match created { case some(r) => r.error, case none => "" }
   derive createdId = match created { case some(r) => r.id, case none => "" }
   action create(name: string, id: string, color: string)
@@ -17,20 +13,9 @@ members App
       send kept = keepChat(inbox.spaceId, createdId)
       nav = nativeBar ? replace(nav, path("chat", "bot", createdId)) : back(nav)
   action openAgentImport
-    agentImportError = ""
     nav = top(nav).name == "newBot" ? replace(nav, "/import") : push(nav, "/import")
-  action importAgent(entryId: string, spaceId: string, readId: string, botId: string, secrets: bool, name: string, flipped: string[], spaceMemory: string[])
-    if not pending(importedAgent) and spaceId != "" and spaceId == inbox.spaceId
-      agentImportError = ""
-      agentImportSpace = spaceId
-      agentImportEntry = entryId
-      send importedAgent = createAgentImport(readId, spaceId, botId, secrets, name, flipped, spaceMemory)
-  action afterAgentImport
-    match importedAgent
-      case some(result)
-        if `${top(nav).id}` == agentImportEntry and inbox.spaceId == agentImportSpace
-          agentImportError = result.error
-          if result.id != ""
-            openTemplateBot(result.id)
-      case none
-        agentImportError = ""
+  action importedBotsChanged
+    refresh inbox
+  action openImportedBot(entryId: string, spaceId: string, id: string)
+    if `${top(nav).id}` == entryId and inbox.spaceId == spaceId
+      openTemplateBot(id)
