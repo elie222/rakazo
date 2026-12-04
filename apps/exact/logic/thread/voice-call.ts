@@ -1,0 +1,368 @@
+import {
+  callClientNonce,
+  callTurn,
+  createCallSendTracker,
+  latestSpokenCallReply,
+  newClientId,
+} from "@rakazo/core/call-client";
+import { speechFromBlocks } from "@rakazo/core/speech-text";
+import { bestEffort } from "@rakazo/logging/best-effort";
+import type { Sources, Storage, Store } from "../../app.contract.d.ts";
+import { ApiError, KEPT, Refusal, reply, rpc, serverBase } from "../api/client.ts";
+import type { CallRecord } from "./call-records.ts";
+import {
+  abandonedCall,
+  listCallRecords,
+  readCallRecord,
+  recordCallPresence,
+  removeCallRecord,
+  writeCallRecord,
+} from "./call-records.ts";
+import { openThread } from "./thread-store.ts";
+
+type Call = CallRecord & { token: string; closedAt?: number; closing?: Promise<void> };
+
+const sends = createCallSendTracker();
+let active: Call | undefined;
+
+/** The pinned Exact host supports this lease but omits it from its generated Store type. */
+export function withCallLifecycle(store: Store, work: () => Promise<void>): Promise<void> {
+  const leased = store as Store & {
+    exclusive(name: string, work: () => Promise<void>): Promise<void>;
+  };
+  return leased.exclusive(KEPT.callLifecycle, work);
+}
+
+function callReply(store: Store, work: () => Promise<void>) {
+  return reply(() => withCallLifecycle(store, work));
+}
+
+function belongsTo(call: Call, store: Store): boolean {
+  return serverBase(store) === call.base && store.get(KEPT.token) === call.token;
+}
+
+export async function checkedCall(callId: string, store: Store, storage: Storage): Promise<Call> {
+  const call = active;
+  if (call?.id !== callId || call.closing || !(await readCallRecord(storage, callId)))
+    throw new Refusal("The call has ended.");
+  await tokenForCall(call, store);
+  if (active !== call || call.closing || !belongsTo(call, store))
+    throw new Refusal("The call has ended.");
+  return call;
+}
+
+export async function callRecordingContext(callId: string, store: Store, storage: Storage) {
+  const call = await checkedCall(callId, store, storage);
+  const thread = openThread("bot", call.botId);
+  if (!thread.snapshot || thread.stale || !thread.connected)
+    throw new ApiError("Wait for the conversation to reconnect.", 0, "UNREACHABLE");
+  const refusal = callPromptRefusal(callTurn(thread.snapshot, "").kind);
+  if (refusal) throw new Refusal(refusal);
+  return { base: call.base, space: call.space, token: call.token };
+}
+
+function callPromptRefusal(kind: ReturnType<typeof callTurn>["kind"]): string {
+  if (kind === "enter_code") return "Enter the code in chat.";
+  if (kind === "approve_on_screen") return "Review the request in chat.";
+  return "";
+}
+
+async function tokenForCall(call: Call, store: Store): Promise<string> {
+  const base = serverBase(store);
+  const token = store.get(KEPT.token);
+  if (!token || base !== call.base) throw new Refusal("Sign in again to end the call.");
+  if (token === call.token) return token;
+  // Account settings may rotate the session in another Exact window.
+  const { userId } = await rpc(store, "me", {}, { base, token, space: null });
+  if (userId !== call.userId || store.get(KEPT.token) !== token || serverBase(store) !== base)
+    throw new Refusal("Sign in again to end the call.");
+  call.token = token;
+  return token;
+}
+
+function finishCall(call: Call, store: Store, storage: Storage): Promise<void> {
+  if (call.closing) return call.closing;
+  if (active === call) call.closedAt ??= Date.now();
+  const elapsed =
+    call.closedAt === undefined || call.closedAt < call.startedAt
+      ? {}
+      : { durationSeconds: Math.max(0, Math.floor((call.closedAt - call.startedAt) / 1000)) };
+  let failure: unknown;
+  call.closing = sends
+    .closeAfterSends(call.id, async () => {
+      try {
+        const token = await tokenForCall(call, store);
+        await rpc(
+          store,
+          "threads/endCall",
+          {
+            botId: call.botId,
+            callId: call.id,
+            ...elapsed,
+          },
+          { base: call.base, space: call.space, token },
+        ).catch((error) => {
+          if (!(error instanceof ApiError && error.status === 404)) throw error;
+        });
+      } catch (error) {
+        failure = error;
+      }
+    })
+    .then(async () => {
+      if (failure) throw failure;
+      await removeCallRecord(storage, call.id);
+      if (active === call) active = undefined;
+    })
+    .finally(() => {
+      call.closing = undefined;
+    });
+  return call.closing;
+}
+
+async function finishLocalCall(call: Call, store: Store, storage: Storage): Promise<void> {
+  const recorded = await bestEffort(
+    "check the saved Exact voice call before closing it",
+    readCallRecord(storage, call.id).then((record) => record ?? null),
+  );
+  if (recorded !== null) await finishCall(call, store, storage);
+  else if (active === call) active = undefined;
+}
+
+export function detachVoiceCall(): void {
+  active = undefined;
+}
+
+async function ownedVoiceCalls(
+  calls: CallRecord[],
+  store: Store,
+  base: string,
+  token: string,
+): Promise<Call[]> {
+  const local = calls.filter((call) => call.base === base);
+  if (local.length === 0 || store.get(KEPT.token) !== token || serverBase(store) !== base)
+    return [];
+  const { userId } = await rpc(store, "me", {}, { base, token, space: null });
+  if (store.get(KEPT.token) !== token || serverBase(store) !== base) return [];
+  return local
+    .filter((call) => call.userId === userId)
+    .map((call) => (active?.id === call.id ? active : { ...call, token }));
+}
+
+async function callRecordsForSession(
+  store: Store,
+  storage: Storage,
+  base: string,
+  token: string,
+): Promise<Call[]> {
+  const pending =
+    (await bestEffort("read pending Exact voice calls", listCallRecords(storage))) ?? [];
+  const calls = new Map(pending.map((saved) => [saved.id, saved]));
+  if (active) calls.set(active.id, active);
+  return (
+    (await bestEffort(
+      "check the Exact voice calls owned by this session",
+      ownedVoiceCalls([...calls.values()], store, base, token),
+    )) ?? []
+  );
+}
+
+export async function forgetVoiceCall(
+  store: Store,
+  storage: Storage,
+  base: string,
+  token: string,
+): Promise<void> {
+  await bestEffort(
+    "coordinate Exact call cleanup across windows",
+    withCallLifecycle(store, async () => {
+      const ownedCalls = await callRecordsForSession(store, storage, base, token);
+      await Promise.all(
+        ownedCalls.map((call) =>
+          bestEffort(
+            "close Exact voice call before clearing session",
+            finishCall(call, store, storage),
+          ),
+        ),
+      );
+    }),
+  );
+}
+
+export const voiceCallSources: Pick<
+  Sources,
+  | "startVoiceCall"
+  | "sendVoiceTurn"
+  | "readVoiceCall"
+  | "hangUpVoiceCall"
+  | "touchVoiceCall"
+  | "recoverVoiceCalls"
+> = {
+  startVoiceCall: async ([space, botId], store, storage) => {
+    let id = "";
+    let settings = "";
+    const { error } = await callReply(store, async () => {
+      const token = store.get(KEPT.token);
+      if (!token || !space || !botId) return;
+      const base = serverBase(store);
+      const options = { base, token, space };
+      const profile = await rpc(store, "me", {}, { ...options, space: null });
+      if (!profile.phoneCallsEnabled) throw new Refusal("Calls are no longer available.");
+      const [voice, consent] = await Promise.all([
+        rpc(store, "voice/status", {}, options),
+        rpc(store, "aiConsent/status", { uses: ["voice"] }, options),
+      ]);
+      if (consent.recipients.some((recipient) => !recipient.allowed)) {
+        settings = "ai-data-sharing";
+        throw new Refusal("Review AI data sharing in Account settings before starting a call.");
+      }
+      if (!voice.ready || !voice.transcribe) {
+        settings = "voice";
+        throw new Refusal("Connect speech and transcription in Voice settings to make a call.");
+      }
+      if (store.get(KEPT.token) !== token || serverBase(store) !== base) return;
+      const previous = active;
+      if (previous?.base === base && previous.userId === profile.userId) {
+        await finishLocalCall(previous, store, storage);
+      } else if (previous) {
+        // Leave the saved call for recovery under its own account.
+        active = undefined;
+      }
+      const record = {
+        base,
+        space,
+        botId,
+        userId: profile.userId,
+        id: newClientId(),
+        startedAt: Date.now(),
+      };
+      const call = { ...record, token };
+      if (!belongsTo(call, store)) return;
+      await writeCallRecord(storage, record);
+      if (!belongsTo(call, store)) {
+        await removeCallRecord(storage, call.id);
+        return;
+      }
+      active = call;
+      id = call.id;
+    });
+    return { id, settings, error };
+  },
+
+  readVoiceCall: async ([callId], store, storage) => {
+    const empty = { canSpeak: false, blocked: false, replyId: "", speech: "", ended: false };
+    const call = active;
+    if (!call || call.id !== callId || call.closing) return empty;
+    if (!(await readCallRecord(storage, callId))) return { ...empty, ended: true };
+    const token = await bestEffort(
+      "verify the Exact voice call session",
+      tokenForCall(call, store).catch((error) => {
+        if (
+          error instanceof Refusal ||
+          (error instanceof ApiError && [401, 403].includes(error.status))
+        )
+          return null;
+        throw error;
+      }),
+    );
+    if (!token || active !== call || call.closing || !belongsTo(call, store)) return empty;
+    const thread = openThread("bot", call.botId);
+    const snapshot = thread.snapshot;
+    if (!snapshot) return empty;
+    const lastReply = latestSpokenCallReply(
+      snapshot.messages.filter((message) => !message.id.startsWith("progress:")),
+      callId,
+    );
+    const ended = snapshot.messages.some((message) =>
+      message.blocks.some((block) => block.kind === "voice_call" && block.callId === callId),
+    );
+    const blocked = callPromptRefusal(callTurn(snapshot, "").kind) !== "";
+    return {
+      canSpeak: thread.connected && !thread.stale && !blocked,
+      blocked,
+      replyId: lastReply?.id ?? "",
+      speech: lastReply ? speechFromBlocks(lastReply.blocks) : "",
+      ended,
+    };
+  },
+
+  sendVoiceTurn: ([callId, speech], store, storage) =>
+    callReply(store, async () => {
+      if (!speech.trim()) return;
+      const call = await checkedCall(callId, store, storage);
+      if (active !== call || call.closing || !belongsTo(call, store))
+        throw new Refusal("The call has ended.");
+      const { botId } = call;
+      const thread = openThread("bot", botId);
+      if (!thread.snapshot || thread.stale || !thread.connected)
+        throw new Refusal("Wait for the conversation to reconnect.");
+      const turn = callTurn(thread.snapshot, speech.trim());
+      const refusal = callPromptRefusal(turn.kind);
+      if (refusal) throw new Refusal(refusal);
+      const clientNonce = callClientNonce(callId);
+      const input = { botId, clientNonce };
+      const sent =
+        turn.kind === "answer"
+          ? rpc(
+              store,
+              "threads/answer",
+              { ...input, runId: turn.runId, messageId: turn.messageId, answer: turn.answer },
+              call,
+            )
+          : turn.kind === "follow_up"
+            ? rpc(store, "threads/followUp", { ...input, text: speech.trim() }, call)
+            : rpc(store, "threads/send", { ...input, text: speech.trim() }, call);
+      const release = sends.track(callId, sent);
+      try {
+        await sent;
+      } finally {
+        release();
+      }
+    }),
+
+  touchVoiceCall: ([callId], _store, storage) =>
+    reply(async () => {
+      const call = active;
+      if (call?.id !== callId || call.closing || !(await readCallRecord(storage, callId))) return;
+      if (active === call && !call.closing) await recordCallPresence(storage, call);
+    }),
+
+  recoverVoiceCalls: (_args, store, storage) =>
+    reply(async () => {
+      const base = serverBase(store);
+      const token = store.get(KEPT.token);
+      if (!token || !base) return;
+      const calls = await listCallRecords(storage);
+      const stale = await Promise.all(
+        calls
+          .filter((call) => call.base === base && call.id !== active?.id)
+          .map(async (call) =>
+            (await bestEffort("check Exact voice call presence", abandonedCall(storage, call)))
+              ? call
+              : undefined,
+          ),
+      );
+      const owned = await ownedVoiceCalls(
+        stale.filter((call) => call !== undefined),
+        store,
+        base,
+        token,
+      );
+      await Promise.all(
+        owned.map((call) =>
+          bestEffort(
+            "recover an abandoned Exact voice call",
+            (async () => {
+              if (active?.id !== call.id && (await abandonedCall(storage, call)))
+                await finishCall(call, store, storage);
+            })(),
+          ),
+        ),
+      );
+    }),
+
+  hangUpVoiceCall: ([callId], store, storage) =>
+    reply(async () => {
+      const call = active;
+      if (call?.id === callId) await finishLocalCall(call, store, storage);
+    }),
+};

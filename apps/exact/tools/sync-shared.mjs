@@ -76,6 +76,7 @@ const CODE = {
   "messaging-requests": "core/src/messaging/messaging-requests",
   "room-settings": "core/src/bots/room-settings",
   "thread-cards": "core/src/threads/thread-cards",
+  "call-client": "core/src/calls/call-client",
   "speech-text": "core/src/calls/speech-text",
   "voice-response": "core/src/calls/voice-response",
   "routine-presets": "core/src/routines/routine-presets",
