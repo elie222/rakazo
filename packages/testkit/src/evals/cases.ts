@@ -29,6 +29,8 @@ export type Step =
   | { slack: string }
   | { clear: true }
   | { newWorkspace: true }
+  /** Advance the trial's persistent clock across subsequent steps by `advanceDays` days. */
+  | { advanceDays: number }
   | {
       wakeRoutine: true;
       releases?: "unchanged" | "new" | "empty";
@@ -94,6 +96,10 @@ export type Evidence = {
   memory: string;
   /** The Space's shared memory documents, which every bot in it reads. */
   sharedMemory?: string;
+  /** Every bot and shared memory document by scoped path (`bot:<path>` or `shared:<path>`). */
+  memoryDocuments?: Record<string, string>;
+  /** Scratchpad items owned by the subject bot after the trial. */
+  scratchpad?: Array<{ title: string; status: string; notes: string }>;
   approvalPending: boolean;
   clarificationPending?: boolean;
   pendingApproval: { kind: string; request: unknown } | null;
@@ -145,6 +151,10 @@ export type EvalCase = {
   botMemoryDocuments?: Record<string, string>;
   /** The Space's shared MEMORY.md, written through the memory API before the first step. */
   sharedMemory?: string;
+  /** Other shared memory documents in the Space by path, seeded before the first step. */
+  sharedMemoryDocuments?: Record<string, string>;
+  /** Scratchpad items seeded for the subject bot before the first step. */
+  scratchpad?: Array<{ title: string; status?: "open" | "parked" | "done"; notes?: string }>;
   taughtSkill?: true;
   history?: ReturnType<typeof historyFixture>;
   configure?: (services: EvalServices) => void;
@@ -211,6 +221,9 @@ export const EVAL_BOT_EMAIL_NAME = "assistant";
 export const wakesRoutines = (scenario: EvalCase) =>
   Boolean(scenario.routine) ||
   scenario.steps.some((step) => "wakeRoutine" in step || "webhook" in step);
+/** A case whose steps advance the simulated clock across turns. */
+export const advancesClock = (scenario: EvalCase) =>
+  scenario.steps.some((step) => "advanceDays" in step);
 
 const check = (id: string, pass: boolean): Criterion => ({ id, pass });
 const read = (e: Evidence, name: string) =>

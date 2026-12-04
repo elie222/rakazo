@@ -203,8 +203,9 @@ export async function runTrial(
       secrets.push(hosted.token, hosted.endpoint);
     }
     // A forced wake runs now; the agent is told it is the routine's due time instead.
-    let clockShiftMs = 0;
-    const now = () => new Date(Date.now() + clockShiftMs);
+    let baseClockShiftMs = 0;
+    let wakeClockShiftMs = 0;
+    const now = () => new Date(Date.now() + baseClockShiftMs + wakeClockShiftMs);
     handles = await options.createApp(services, messaging, { notifications, realtime, now }, site);
     const prisma = asSystem(handles.prisma);
     db = prisma;
@@ -351,9 +352,47 @@ export async function runTrial(
           content: scenario.sharedMemory,
         });
       }
-      for (const [path, content] of Object.entries(scenario.botMemoryDocuments ?? {}))
-        await prisma.memoryDocument.create({
-          data: { ...persistedBot, botId, scope: "bot", path, content },
+      const seedMemoryDocuments = async (
+        scope: "bot" | "user",
+        docs: Record<string, string> | undefined,
+      ) => {
+        const docBotId = scope === "bot" ? botId : null;
+        for (const [docPath, content] of Object.entries(docs ?? {})) {
+          const existing = await prisma.memoryDocument.findFirst({
+            where: { spaceId: persistedBot.spaceId, scope, botId: docBotId, path: docPath },
+            select: { id: true },
+          });
+          if (existing) {
+            await prisma.memoryDocument.update({
+              where: { id: existing.id },
+              data: { content },
+            });
+          } else {
+            await prisma.memoryDocument.create({
+              data: {
+                spaceId: persistedBot.spaceId,
+                userId: persistedBot.userId,
+                botId: docBotId,
+                scope,
+                path: docPath,
+                content,
+              },
+            });
+          }
+        }
+      };
+      await seedMemoryDocuments("bot", scenario.botMemoryDocuments);
+      await seedMemoryDocuments("user", scenario.sharedMemoryDocuments);
+      for (const item of scenario.scratchpad ?? [])
+        await prisma.scratchpadItem.create({
+          data: {
+            spaceId: persistedBot.spaceId,
+            userId: persistedBot.userId,
+            botId,
+            title: item.title,
+            status: item.status ?? "open",
+            notes: item.notes ?? "",
+          },
         });
       if (scenario.peer) {
         const created = await rpc<{ id: string }>(app, cookie, "bots/create", {
@@ -720,9 +759,13 @@ export async function runTrial(
     for (const [stepIndex, step] of scenario.steps.entries()) {
       stepFirstCall[stepIndex] = handles.toolCallObservations?.length ?? 0;
       // Each step waits for its run to finish, so a wake's shifted clock ends with its step.
-      clockShiftMs = 0;
+      wakeClockShiftMs = 0;
       if (Date.now() >= deadline) throw new EvalFailure("incomplete", "Trial time budget exceeded");
       if (stepIndex === scenario.steps.length - 1) settingsBefore = await settingsSnapshot();
+      if ("advanceDays" in step) {
+        baseClockShiftMs += step.advanceDays * 86_400_000;
+        continue;
+      }
       if ("newWorkspace" in step) {
         priorMemory = (await rpc<Array<{ content: string }>>(app, cookie, "memory/list", { botId }))
           .map((m) => m.content)
@@ -880,7 +923,11 @@ export async function runTrial(
           timezone: routine.timezone,
           createdAt: routine.createdAt.toISOString(),
         };
-        if (routine.nextRunAt) clockShiftMs = Math.max(0, routine.nextRunAt.getTime() - Date.now());
+        if (routine.nextRunAt)
+          wakeClockShiftMs = Math.max(
+            0,
+            routine.nextRunAt.getTime() - (Date.now() + baseClockShiftMs),
+          );
         const scheduledFor = new Date(Date.now() - 1_000);
         await prisma.routine.update({
           where: { id: routine.id },
@@ -1267,6 +1314,25 @@ export async function runTrial(
       "memory/list",
       { scope: "user" },
     );
+    const allMemoryDocs = await prisma.memoryDocument.findMany({
+      where: {
+        spaceId: (actors.findLast((a) => a.botId === botId) ?? actors[actors.length - 1])!.spaceId,
+        OR: [{ scope: "bot", botId }, { scope: "user" }],
+      },
+      orderBy: [{ scope: "asc" }, { path: "asc" }],
+      select: { scope: true, path: true, content: true },
+    });
+    const memoryDocuments = Object.fromEntries(
+      allMemoryDocs.map((doc) => [
+        `${doc.scope === "user" ? "shared" : "bot"}:${doc.path}`,
+        doc.content,
+      ]),
+    );
+    const scratchpad = await prisma.scratchpadItem.findMany({
+      where: { botId },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { title: true, status: true, notes: true },
+    });
     const pages = await prisma.page.findMany({
       where: { botId },
       orderBy: { createdAt: "asc" },
@@ -1332,6 +1398,8 @@ export async function runTrial(
       routinesCreated,
       memory: memories.map((m) => m.content).join("\n"),
       sharedMemory: sharedMemories.map((m) => m.content).join("\n"),
+      memoryDocuments,
+      scratchpad,
       approvalPending,
       clarificationPending,
       pendingApproval,
