@@ -870,7 +870,12 @@ async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): 
   file.create({ overwrite: true });
   file.writeSync(bytesToBase64(bytes), { encoding: "base64" });
   const player = createAudioPlayer({ uri: file.uri }, { keepAudioSessionActive: onCall });
-  const applySpeechRate = () => player.setPlaybackRate(speechRate(), "high");
+  // The playing clip's own watchdog, so a slower speed re-arms it before it can end the clip.
+  let rearmPlaybackWatchdog: (() => void) | undefined;
+  const applySpeechRate = () => {
+    player.setPlaybackRate(speechRate(), "high");
+    rearmPlaybackWatchdog?.();
+  };
   applySpeechRate();
   // A speed picked while the clip plays applies to it at once.
   const unsubscribe = subscribeSpeechRate(applySpeechRate);
@@ -878,6 +883,8 @@ async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): 
     await new Promise<void>((resolve, reject) => {
       let settled = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
+      // The clip length the playback watchdog is pacing, for a speed change mid-clip.
+      let playedSeconds = 0;
       const finish = (error?: Error) => {
         if (settled) return;
         settled = true;
@@ -890,6 +897,17 @@ async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): 
       const armStartupWatchdog = () => {
         timer = setTimeout(() => finish(new Error(t`Could not play that clip.`)), CLIP_START_MS);
       };
+      // A slower speed takes longer than the clip's own length to play.
+      const armPlaybackWatchdog = () => {
+        if (settled || session?.isPaused) return;
+        clearTimeout(timer);
+        const rate = speechRate();
+        timer = setTimeout(
+          () => finish(new Error(t`Could not play that clip.`)),
+          Math.min(120_000 / rate, Math.ceil((playedSeconds * 1000) / rate) + 8_000),
+        );
+      };
+      rearmPlaybackWatchdog = armPlaybackWatchdog;
       const sub = player.addListener("playbackStatusUpdate", (status) => {
         if (status.error) {
           finish(new Error(status.error));
@@ -906,13 +924,8 @@ async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): 
         // Android reports playing while it is still buffering, so only a moving position shows
         // the clip has started.
         if (status.playing && status.currentTime > 0 && status.duration > 0 && !session?.isPaused) {
-          clearTimeout(timer);
-          // A slower speed takes longer than the clip's own length to play.
-          const rate = speechRate();
-          timer = setTimeout(
-            () => finish(new Error(t`Could not play that clip.`)),
-            Math.min(120_000 / rate, Math.ceil((status.duration * 1000) / rate) + 8_000),
-          );
+          playedSeconds = status.duration;
+          armPlaybackWatchdog();
         }
       });
       session?.setPlayer({

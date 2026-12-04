@@ -1153,6 +1153,33 @@ describe("call audio", () => {
     }
   });
 
+  it("re-arms the playback watchdog when a clip slows after it started", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.stubGlobal("Audio", undefined);
+    await saveSpeechRate(2);
+    try {
+      const { player, report } = reportingPlayer((report) =>
+        report({ playing: true, currentTime: 0, duration: 6 }),
+      );
+      const played = playSpeechClip(new Uint8Array([1, 2, 3]));
+      await vi.advanceTimersByTimeAsync(500);
+      report({ playing: true, currentTime: 0.5, duration: 6 });
+      // At the fast speed the watchdog is armed for half the clip's length.
+      await saveSpeechRate(0.5);
+      expect(player.setPlaybackRate).toHaveBeenLastCalledWith(0.5, "high");
+      // Six seconds of audio at half speed takes twelve, and a stalled player reports nothing.
+      await vi.advanceTimersByTimeAsync(11_500);
+      expect(player.release).not.toHaveBeenCalled();
+
+      report({ playing: false, currentTime: 6, duration: 6, didJustFinish: true });
+      await played;
+      expect(player.release).toHaveBeenCalledOnce();
+    } finally {
+      await saveSpeechRate(1);
+      vi.useRealTimers();
+    }
+  });
+
   it.each([
     ["call", () => setCallAudio(true), () => setCallAudio(false)],
     ["dictation", () => setDictationAudio(true), () => setDictationAudio(false)],
