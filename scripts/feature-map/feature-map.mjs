@@ -328,7 +328,7 @@ export const areas = [
       },
       {
         id: "bot-options",
-        name: "Bot switches: notifications, own computer, read aloud, check-ins, other bots",
+        name: "Bot switches: notifications, own computer, brief updates, read aloud, check-ins, other bots",
         web: ["panel:settings"],
         mobile: ["bot-settings"],
         exact: ["route:botSettings"],

@@ -382,3 +382,39 @@ test "a bot's settings list its memory notes once it has learned something, and 
   clock settle
   expect text "note-content" == "Prefer journals"
   expect tree has "note-delete"
+
+test "Brief updates appears in bot settings after enabling its Lab"
+  size 390x844
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1","labs":[],"labsAvailable":["brief_updates"]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "open-bot-settings"
+  clock data
+  expect tree missing "bot-brief-updates"
+  type "home" "/settings/labs"
+  clock settle
+  clock data
+  expect tree has "lab-brief_updates"
+  answer fetch "https://rakazo.test/rpc/preferences/update" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1","labs":["brief_updates"],"labsAvailable":["brief_updates"]}}
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1","labs":["brief_updates"],"labsAvailable":["brief_updates"]}}
+  tap "lab-brief_updates"
+  clock data
+  expect tree missing "labs-error"
+  type "home" "/bot/b1"
+  clock settle
+  clock data
+  expect tree has "bot-brief-updates"
+  answer fetch "https://rakazo.test/rpc/bots/update" with 409 {"json":{"message":"The bot changed. Try again."}}
+  tap "bot-brief-updates"
+  clock data
+  expect text "bot-switch-error" == "The bot changed. Try again."
+  answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","replyMode":"messages"}}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","replyMode":"messages"}}
+  tap "bot-brief-updates"
+  clock data
+  expect tree missing "bot-switch-error"

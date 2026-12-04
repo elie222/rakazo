@@ -272,7 +272,7 @@ component PaneBody
     else if pane == "ai-data-sharing"
       AiSharingPane(inset=inset)
     else if pane == "labs"
-      LabsPane(inset=inset)
+      LabsPane(inset=inset, profileChanged=profileChanged)
     else if pane == "usage"
       UsagePane(inset=inset, spaces=spaces, revision=usageRevision, modelRevision=modelsRevision)
     else if pane == "billing" and session.billingEnabled
