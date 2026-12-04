@@ -29,12 +29,12 @@ component RoutineRunHistory
             text "Could not load run history" color="destructive" role="alert" flex=1
             SmallButton(label="Try again", height=26, inset=9, font="-exact-subheadline", fill="transparent",
               busy=pending(history), press=reload, testId="routine-runs-retry")
-        for run in history.runs key=run.id
+        for run, i in history.runs key=run.id
           column border-bottom="1px solid border" padding="8px 0" gap=4 testId="routine-run-row"
             if run.messageId != "" and chatIds.includes(run.chatId)
               button press=openMessage(run.chatKind, run.chatId, run.messageId) appearance="none" display="flex"
                 gap=10 align-items="center" min-height="control.default" padding=0 background-color="transparent" color="foreground"
-                aria-label=`View run from ${run.at} in chat` testId=`routine-run-chat-${run.id}`
+                aria-label=`View run ${i + 1} from ${run.at} in chat` testId=`routine-run-chat-${run.id}`
                 RoutineRunLine(run=run)
                 image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
             else

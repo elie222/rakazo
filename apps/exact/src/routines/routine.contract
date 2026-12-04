@@ -360,8 +360,12 @@ members App
     routinePicked = ""
   action routineDidChange
     routinesChanged = routinesChanged + 1
-  derive routineChatIds = inbox.chats.map(chat => chat.id)
+  derive routineChatIds = inbox.bots.map(bot => bot.id).concat(inbox.chats.filter(chat => chat.kind == "group").map(chat => chat.id))
   action openRoutineMessage(kind: string, id: string, messageId: string)
-    if not nativeBar and top(nav).name != "inbox"
-      nav = go(nav, "/")
-    openHit(kind, id, messageId, "")
+    if kind == "bot" and not inbox.chats.map(chat => chat.id).includes(id)
+      pointAtMessage(id, messageId)
+      nav = push(nav, path("chat", kind, id))
+    else
+      if not nativeBar and top(nav).name != "inbox"
+        nav = go(nav, "/")
+      openHit(kind, id, messageId, "")
