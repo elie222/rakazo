@@ -27,6 +27,7 @@ function offers(bot: Bot): string[] {
   const shown = offered.get(bot.id) ?? new Set<string>();
   offered.set(bot.id, shown);
   if (bot.autoSpeak || bot.voiceId) shown.add("readAloud");
+  if (bot.replyMode === "messages") shown.add("briefUpdates");
   if (bot.dailyCheckIns === false) shown.add("checkIns");
   if (bot.crossSpaceCommunication === false) shown.add("crossSpace");
   if (bot.fleetManagement === false) shown.add("fleet");
@@ -67,6 +68,7 @@ export const botSettingsSources: Pick<
       instructions: bot.instructions,
       description: bot.description ?? "",
       notify: bot.notifyOnFinish ?? true,
+      briefUpdates: bot.replyMode === "messages",
       ownComputer: bot.computerMode === "dedicated",
       readAloud: bot.autoSpeak ?? false,
       checkIns: bot.dailyCheckIns ?? true,
@@ -121,6 +123,10 @@ export const botSettingsSources: Pick<
           { botId, mode: on ? "dedicated" : "team" },
           { timeout: COMPUTER_TIMEOUT_MS },
         );
+        return;
+      }
+      if (key === "briefUpdates") {
+        await rpc(store, "bots/update", { botId, replyMode: on ? "messages" : "chat" });
         return;
       }
       const field = SWITCHES[key as keyof typeof SWITCHES];

@@ -1,32 +1,16 @@
 import { i18n } from "@lingui/core";
 import type { MeetingPlatform, MeetingStatus } from "@rakazo/contracts";
 import { meetingPlatformNames } from "@rakazo/core";
+import { meetingStatusMessages } from "./meeting-status.js";
+
+export { transcriptTime } from "@rakazo/core";
 
 export function meetingPlatformLabel(platform: MeetingPlatform): string {
   return meetingPlatformNames[platform];
 }
 
 export function meetingStatusLabel(status: MeetingStatus): string {
-  switch (status) {
-    case "scheduled":
-      return i18n._({ id: "Scheduled", message: "Scheduled" });
-    case "joining":
-      return i18n._({ id: "Joining…", message: "Joining…" });
-    case "waiting":
-      return i18n._({ id: "Waiting for admission", message: "Waiting for admission" });
-    case "joined":
-      return i18n._({ id: "In the meeting", message: "In the meeting" });
-    case "leaving":
-      return i18n._({ id: "Leaving…", message: "Leaving…" });
-    case "processing":
-      return i18n._({ id: "Preparing transcript…", message: "Preparing transcript…" });
-    case "ready":
-      return i18n._({ id: "Transcript ready", message: "Transcript ready" });
-    case "failed":
-      return i18n._({ id: "Meeting failed", message: "Meeting failed" });
-    case "ended":
-      return i18n._({ id: "Meeting ended", message: "Meeting ended" });
-  }
+  return i18n._(meetingStatusMessages[status]);
 }
 
 export function meetingTime(utcMs: number, locale = i18n.locale || "en"): string {
@@ -36,17 +20,6 @@ export function meetingTime(utcMs: number, locale = i18n.locale || "en"): string
     hour: "numeric",
     minute: "2-digit",
   });
-}
-
-/** A turn's offset into the meeting: "4:05", or "1:02:03" once it passes an hour. */
-export function transcriptTime(offsetMs: number): string {
-  const total = Math.floor(Math.max(0, offsetMs) / 1000);
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const seconds = String(total % 60).padStart(2, "0");
-  return hours > 0
-    ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}`
-    : `${minutes}:${seconds}`;
 }
 
 type CalendarEventState = {

@@ -8,6 +8,7 @@ import {
   ActionAutoReviewSettingsSchema,
   ApprovalModeSchema,
   EffectiveApprovalTargetSchema,
+  parseConnectionToolRuleValue,
 } from "./approvals.js";
 import {
   CATALOG_SEARCH_QUERY_MAX_LENGTH,
@@ -323,11 +324,17 @@ export const integrationsRpc = {
     ),
     set: oc
       .input(
-        approvalWriteInput.extend({
-          effect: z.enum(["always_allow", "require_approval", "deny"]),
-          matchKind: z.enum(["tool", "connector", "site"]),
-          matchValue: z.string().trim().min(1),
-        }),
+        approvalWriteInput
+          .extend({
+            effect: z.enum(["always_allow", "require_approval", "deny"]),
+            matchKind: z.enum(["tool", "connector", "site", "connection_tool"]),
+            matchValue: z.string().trim().min(1),
+          })
+          .refine(
+            ({ matchKind, matchValue }) =>
+              matchKind !== "connection_tool" || Boolean(parseConnectionToolRuleValue(matchValue)),
+            { path: ["matchValue"], error: "Invalid connection tool" },
+          ),
       )
       .output(ActionApprovalRuleSchema),
     remove: oc

@@ -93,3 +93,21 @@ test "A connection can be removed after its provider becomes unavailable"
   tap "voice-disconnect-confirm"
   clock data
   expect tree missing "voice-disconnect"
+
+test "A voice provider can open Models sign-in before it has a connection"
+  answer fetch "https://rakazo.test/rpc/voice/catalog" with 200 {"json":[{"id":"orbit","name":"Orbit","description":"","transcribe":true,"modelSignIn":"Sign in to Orbit"}]}
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"orbit","providerName":"Orbit","id":"orbit-one","label":"One","auth":"oauth","signIn":"pkce","oauthLabel":"Sign in to Orbit"}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock data
+  clock settle
+  expect text "voice-model-sign-in" == "Sign in to Orbit"
+  tap "voice-model-sign-in"
+  clock data
+  clock settle
+  expect tree has "connection-form"

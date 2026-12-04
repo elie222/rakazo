@@ -9,6 +9,7 @@ shape BotDetails
   // How other bots see it.
   description: string
   notify: bool
+  briefUpdates: bool
   ownComputer: bool
   readAloud: bool
   checkIns: bool
@@ -17,7 +18,7 @@ shape BotDetails
   // The voice that reads replies aloud, "" for the account's default.
   voice: string
   // The switches offered only once the bot has them changed from the default: "readAloud",
-  // "checkIns", "crossSpace", "fleet".
+  // "briefUpdates", "checkIns", "crossSpace", "fleet".
   offers: string[]
   // Earlier instructions, newest first.
   history: InstructionVersion[]

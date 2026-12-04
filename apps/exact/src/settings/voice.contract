@@ -16,6 +16,8 @@ shape VoiceProvider
   ttsModel: string
   sttModel: string
   voiceId: string
+  modelSignIn: string
+  modelSignInKey: string
   connections: LabeledChoice[]
 
 shape VoiceSettings
@@ -26,12 +28,13 @@ shape VoiceSettings
 shape VoiceChoices
   items: LabeledChoice[]
 
-fn noProvider(): VoiceProvider = VoiceProvider(id="", name="", available=false, connected=false, hasKey=false, keyless=false, minKeyLength=0, freeformVoice=false, serverEndpoint=false, baseUrl="", ttsModel="", sttModel="", voiceId="", connections=[])
+fn noProvider(): VoiceProvider = VoiceProvider(id="", name="", available=false, connected=false, hasKey=false, keyless=false, minKeyLength=0, freeformVoice=false, serverEndpoint=false, baseUrl="", ttsModel="", sttModel="", voiceId="", modelSignIn="", modelSignInKey="", connections=[])
 
 component VoicePane
   props
     inset: number
     revision: number
+    go: action
   resource settings = voiceSettings() with revision as shape VoiceSettings else empty()
   state selected = ""
   state editing = false
@@ -173,11 +176,15 @@ component VoicePane
                 SettingsButton(label="Disconnect", kind="destructive", enabled=(not busy),
                   press=askDisconnect, testId="voice-disconnect")
             else if not editing
+              if provider.modelSignIn != ""
+                SettingsRow(label="Models", first=true)
+                  SettingsButton(label=provider.modelSignIn, kind="secondary", enabled=(not busy),
+                    press=go(path("modelConnect", provider.modelSignInKey)), testId="voice-model-sign-in")
               for c, i in provider.connections key=c.key
                 SettingsRow(label=c.label, first=(i == 0))
                   SettingsButton(label="Use connection", kind="secondary", enabled=(not busy),
                     press=useConnection(c.key), testId=`voice-use-connection-${c.key}`)
-              SettingsRow(label="Connection", first=(provider.connections.length == 0))
+              SettingsRow(label="Connection", first=(provider.connections.length == 0 and provider.modelSignIn == ""))
                 if provider.connected
                   SettingsButton(label="Disconnect", kind="destructive", enabled=(not busy),
                     press=askDisconnect, testId="voice-disconnect")

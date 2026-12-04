@@ -118,16 +118,21 @@ describePostgres("account export (PostgreSQL)", () => {
           historyCompactionSummary: "Summary mentions PERIWINKLE",
         },
       });
-      await createThreadMessage(prisma, {
+      const firstMessage = await createThreadMessage(prisma, {
         threadId: thread.id,
         role: "user",
         blocks: [{ kind: "text", text: "The codeword is MARIGOLD" }],
       });
-      await createThreadMessage(prisma, {
+      const reply = await createThreadMessage(prisma, {
         threadId: thread.id,
         role: "bot",
         botId: `mine-${suffix}`,
         blocks: [{ kind: "text", text: "Noted" }],
+        replyQuotes: [{ messageId: firstMessage.id, quote: "MARIGOLD" }],
+      });
+      await prisma.message.update({
+        where: { id: reply.id },
+        data: { pinnedAt: now },
       });
       const source = (heading: string) => `export default () => <Page title="${heading}" />;`;
       const page = await prisma.page.create({
@@ -268,6 +273,7 @@ describePostgres("account export (PostgreSQL)", () => {
             title: `Ticket in ${spaceId}`,
             assigneeBotId: spaceId === ownedSpace ? `mine-${suffix}` : `theirs-${suffix}`,
             createdByUserId: spaceId === ownedSpace ? exporter : other,
+            archivedAt: spaceId === ownedSpace ? new Date("2026-06-01T00:00:00.000Z") : null,
           },
         });
         await prisma.ticketComment.create({
@@ -375,6 +381,10 @@ describePostgres("account export (PostgreSQL)", () => {
     expect(owns("message")[0]!.blocks).toEqual([
       { kind: "text", text: "The codeword is MARIGOLD" },
     ]);
+    expect(owns("message")[1]).toMatchObject({
+      pinnedAt: expect.any(String),
+      replyQuotes: [{ messageId: owns("message")[0]!.id, quote: "MARIGOLD" }],
+    });
     expect(owns("page_version").map((version) => version.source)).toEqual([
       'export default () => <Page title="Draft 1" />;',
       'export default () => <Page title="Draft 2" />;',
@@ -535,10 +545,18 @@ describePostgres("account export (PostgreSQL)", () => {
               return record.historyCompactionSummary
                 ? [`thread ${record.historyCompactionSummary}`]
                 : [];
-            case "message":
+            case "message": {
+              const quotes = record.replyQuotes?.map(({ messageId, quote }) => {
+                const source = list.find(
+                  (item) => item.type === "message" && item.id === messageId,
+                );
+                return { seq: source?.type === "message" ? source.seq : null, quote };
+              });
               return [
                 `message ${record.seq} ${record.role} ${named(JSON.stringify(record.blocks))}`,
+                `pin ${record.pinnedAt ?? ""} quotes ${JSON.stringify(quotes ?? [])}`,
               ];
+            }
             case "page":
               return [`page ${record.title} v${record.currentVersion} ${record.pinnedAt !== null}`];
             case "page_version":
@@ -554,7 +572,9 @@ describePostgres("account export (PostgreSQL)", () => {
             case "board":
               return [`board ${record.name}`];
             case "ticket":
-              return [`ticket ${record.number} ${record.title} ${record.createdByExporter}`];
+              return [
+                `ticket ${record.number} ${record.title} ${record.createdByExporter} ${record.archivedAt}`,
+              ];
             case "ticket_comment":
               return [`comment ${record.body} ${record.authoredByExporter}`];
             default:

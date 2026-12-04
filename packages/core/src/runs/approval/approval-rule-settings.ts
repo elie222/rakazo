@@ -1,0 +1,194 @@
+import type {
+  EffectiveApprovalTarget,
+  RpcInput,
+  RpcOutput,
+  ActionApprovalRule as StoredActionApprovalRule,
+} from "@rakazo/contracts";
+import { BUILTIN_TOOL_NAMES, parseConnectionToolRuleValue } from "@rakazo/contracts";
+import { humanizeToolName } from "../../messages/events.js";
+import type { ActionApprovalRule, ApprovalMode } from "../action-approval.js";
+import { connectorToolRequiresApproval, toolAllowsStandingApproval } from "../action-approval.js";
+
+/** The order rule lists group by: what goes through, what asks, what is refused. */
+export const APPROVAL_RULE_EFFECTS = ["always_allow", "require_approval", "deny"] as const;
+
+/** Whether a rule with this effect does anything in this mode: Never ask honours only blocks. */
+export function approvalRuleApplies(
+  mode: ApprovalMode | null | undefined,
+  effect: ActionApprovalRule["effect"],
+): boolean {
+  return mode !== "never" || effect === "deny";
+}
+
+/**
+ * The effects a person can switch a rule to. An older category rule can only be removed, and a tool
+ * a person approves every time cannot be allowed, though it can still be blocked.
+ */
+export function approvalRuleEffectChoices(
+  rule: ActionApprovalRule,
+): ReadonlyArray<ActionApprovalRule["effect"]> {
+  if (rule.matchKind === "category") return [];
+  if (rule.matchKind === "tool" && !toolAllowsStandingApproval(rule.matchValue)) {
+    return APPROVAL_RULE_EFFECTS.filter((effect) => effect !== "always_allow");
+  }
+  return APPROVAL_RULE_EFFECTS;
+}
+
+export type AppPermissionTool = RpcOutput<"connections/tools">[number];
+export type AppToolPermission = ActionApprovalRule["effect"] | "default";
+export type AppToolPermissionChange = { key: string; permission: AppToolPermission };
+
+export function appToolPermissionChoices(mode: ApprovalMode | null | undefined) {
+  return [
+    { permission: "default", disabled: false },
+    ...APPROVAL_RULE_EFFECTS.map((permission) => ({
+      permission,
+      disabled: !approvalRuleApplies(mode, permission),
+    })),
+  ] satisfies { permission: AppToolPermission; disabled: boolean }[];
+}
+
+export function groupAppPermissionTools(tools: readonly AppPermissionTool[]) {
+  const reads: AppPermissionTool[] = [];
+  const other: AppPermissionTool[] = [];
+  for (const tool of tools) {
+    const group = connectorToolRequiresApproval(tool.name, tool.readOnly) ? other : reads;
+    group.push(tool);
+  }
+  return { reads, other };
+}
+
+export function appToolRules(rules: readonly StoredActionApprovalRule[]) {
+  return new Map(
+    rules
+      .filter((rule) => rule.matchKind === "tool")
+      .map((rule) => [rule.matchValue.toLowerCase(), rule]),
+  );
+}
+
+type AppToolPermissionRequest =
+  | { kind: "set"; input: RpcInput<"approvalRules/set"> }
+  | { kind: "remove"; input: RpcInput<"approvalRules/remove"> };
+
+export function appToolPermissionRequest(
+  { key, permission }: AppToolPermissionChange,
+  rules: ReturnType<typeof appToolRules>,
+  expectedTarget: EffectiveApprovalTarget,
+): AppToolPermissionRequest | undefined {
+  if (permission === "default") {
+    const rule = rules.get(key.toLowerCase());
+    return rule ? { kind: "remove", input: { id: rule.id, expectedTarget } } : undefined;
+  }
+  return {
+    kind: "set",
+    input: { effect: permission, matchKind: "tool", matchValue: key, expectedTarget },
+  };
+}
+
+const APP_TOOL_RULE_PREFIX = "app-tool/";
+
+export function appToolApprovalKey(route?: {
+  connectionId?: string;
+  connectorId: string;
+  resourceId?: string;
+  toolName: string;
+}): string | undefined {
+  if (!route?.connectionId || !route.resourceId) return undefined;
+  return (
+    APP_TOOL_RULE_PREFIX + JSON.stringify([route.connectorId, route.resourceId, route.toolName])
+  );
+}
+
+export function connectorToolApprovalIdentity(
+  name: string,
+  route?: Parameters<typeof appToolApprovalKey>[0],
+) {
+  const approvalName = route?.connectionId ? route.toolName : name;
+  const aliases = approvalName === name ? [] : [name];
+  const appKey = appToolApprovalKey(route);
+  if (appKey) aliases.push(appKey);
+  return { name: approvalName, aliases };
+}
+
+/** A site reads as itself; a tool, app or older category by its name. */
+export function approvalRuleLabel(rule: ActionApprovalRule): string {
+  if (rule.matchKind === "connection_tool") {
+    const target = parseConnectionToolRuleValue(rule.matchValue);
+    if (target) return `${connectionToolActionLabel(target.path)} · ${target.connectionName}`;
+  }
+  if (rule.matchKind === "site") return rule.matchValue;
+  if (rule.matchKind === "tool" && rule.matchValue.startsWith(APP_TOOL_RULE_PREFIX)) {
+    try {
+      const parts: unknown = JSON.parse(rule.matchValue.slice(APP_TOOL_RULE_PREFIX.length));
+      if (Array.isArray(parts) && typeof parts[1] === "string" && typeof parts[2] === "string") {
+        return `${humanizeToolName(parts[1])} · ${humanizeToolName(parts[2])}`;
+      }
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+  }
+  return humanizeToolName(rule.matchValue);
+}
+
+export function connectionToolActionLabel(path: string): string {
+  return humanizeToolName(
+    path
+      .replace(/^tools(?=[.[])/, "")
+      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+      .replace(/[.[\]"'-]+/g, " "),
+  );
+}
+
+export function approvalRulePath(rule: ActionApprovalRule): string | undefined {
+  return rule.matchKind === "connection_tool"
+    ? parseConnectionToolRuleValue(rule.matchValue)?.path
+    : undefined;
+}
+
+/** The target within one match kind. Connection paths keep their case and ignore the display name. */
+export function approvalRuleTargetKey(matchKind: string, matchValue: string): string {
+  if (matchKind === "connection_tool") {
+    const target = parseConnectionToolRuleValue(matchValue);
+    if (target) return JSON.stringify([target.connectionId, target.path]);
+  }
+  return matchValue.toLowerCase();
+}
+
+export function withSavedApprovalRule(
+  current: StoredActionApprovalRule[],
+  saved: StoredActionApprovalRule,
+): StoredActionApprovalRule[] {
+  const target = approvalRuleTargetKey(saved.matchKind, saved.matchValue);
+  return [
+    ...current.filter(
+      (rule) =>
+        rule.matchKind !== saved.matchKind ||
+        approvalRuleTargetKey(rule.matchKind, rule.matchValue) !== target,
+    ),
+    saved,
+  ];
+}
+
+/** A built-in tool a person can add a rule for. */
+export type ApprovalRuleChoice = { matchKind: "tool"; matchValue: string; label: string };
+
+/**
+ * What the rule picker lists: every built-in tool that has no rule yet, by name. Apps are left out:
+ * an app rule matches a kind guessed from the action's name, which some providers' actions lack.
+ */
+export function approvalRuleChoices(
+  rules: ReadonlyArray<ActionApprovalRule>,
+): ApprovalRuleChoice[] {
+  const taken = new Set(
+    rules.filter((rule) => rule.matchKind === "tool").map((rule) => rule.matchValue.toLowerCase()),
+  );
+  return BUILTIN_TOOL_NAMES.filter((name) => !taken.has(name))
+    .map(
+      (name): ApprovalRuleChoice => ({
+        matchKind: "tool",
+        matchValue: name,
+        label: humanizeToolName(name),
+      }),
+    )
+    .sort((a, b) => a.label.localeCompare(b.label));
+}

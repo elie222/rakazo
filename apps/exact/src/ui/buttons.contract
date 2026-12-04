@@ -77,9 +77,25 @@ component SmallButton
     press: action
     testId: string
   view
+    NamedSmallButton(label=label, accessibleName=label, height=height, inset=inset, font=font, fill=fill,
+      busy=busy, press=press, testId=testId)
+
+component NamedSmallButton
+  props
+    label: string
+    accessibleName: string
+    height: number
+    inset: number
+    font: string
+    fill: string
+    busy: bool
+    press: action
+    testId: string
+  view
     button press=press disabled=busy appearance="none" min-height=height padding=`0 ${inset}px`
       border-radius=(height < 24 ? "radius.mark" : "radius.control") flex-shrink=0 display="flex" align-items="center" justify-content="center"
-      background-color=fill border="1px solid border" color="foreground" opacity=(busy ? 0.5 : 1) testId=testId
+      background-color=fill border="1px solid border" color="foreground" opacity=(busy ? 0.5 : 1)
+      aria-label=accessibleName testId=testId
       :hover
         background-color = "accent"
       text label font=font font-weight=500

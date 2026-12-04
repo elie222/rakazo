@@ -3,7 +3,7 @@ import { getLogContext, runWithLogContext } from "./context.js";
 import { generateSpanId, generateTraceId } from "./ids.js";
 import { getLogger } from "./logger.js";
 import { wasReportedError } from "./reported-errors.js";
-import type { JobCorrelation, LogBindings } from "./types.js";
+import type { JobCorrelation, JobDeferral, LogBindings } from "./types.js";
 import { JOB_CORRELATION_VERSION } from "./types.js";
 
 const CORRELATION_FIELD = "__rakazoLog";
@@ -84,6 +84,8 @@ export async function runCorrelatedJob<T>(options: {
   payload: unknown;
   correlation?: JobCorrelation;
   run: () => Promise<T>;
+  /** Names a failure the job chose, to be tried again later, rather than one that went wrong. */
+  deferral?: (error: unknown) => JobDeferral | undefined;
 }): Promise<T> {
   const logger = getLogger();
   const correlation = options.correlation ?? createJobCorrelation();
@@ -105,11 +107,18 @@ export async function runCorrelatedJob<T>(options: {
       });
       return result;
     } catch (error) {
-      logger.error("job.completed", error, {
-        "job.duration_ms": Math.round(performance.now() - started),
-        "job.outcome": "error",
-        "error.report": !wasReportedError(error),
-      });
+      const duration = { "job.duration_ms": Math.round(performance.now() - started) };
+      const deferral = options.deferral?.(error);
+      // A held job did not run, so there is nothing to show but that it waits.
+      if (deferral === "held") logger.info("job.completed", { ...duration, "job.outcome": "held" });
+      else if (deferral === "deferred")
+        logger.warn("job.completed", { ...duration, "job.outcome": "deferred", error });
+      else
+        logger.error("job.completed", error, {
+          ...duration,
+          "job.outcome": "error",
+          "error.report": !wasReportedError(error),
+        });
       throw error;
     }
   });

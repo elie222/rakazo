@@ -2,6 +2,7 @@ import type { VoiceCatalogEntry } from "@rakazo/contracts";
 import { voiceConnectionForm } from "@rakazo/contracts";
 import type { Sources } from "../../app.contract.d.ts";
 import { reply, rpc } from "../api/client.ts";
+import { modelRef } from "../models/providers.ts";
 
 export const voiceSources: Pick<
   Sources,
@@ -32,12 +33,14 @@ export const voiceSources: Pick<
       defaultProvider: status.provider ?? "",
       providers: [...catalog, ...unavailable].map((entry) => {
         const credential = credentials.find((item) => item.provider === entry.id);
-        const { modelConnections, serverEndpoint, minKeyLength } = voiceConnectionForm({
-          entry,
-          credential,
-          apiKey: "",
-          baseUrl: "",
-        });
+        const { modelConnections, modelSignIn, serverEndpoint, minKeyLength } = voiceConnectionForm(
+          {
+            entry,
+            credential,
+            apiKey: "",
+            baseUrl: "",
+          },
+        );
         return {
           id: entry.id,
           name: entry.name,
@@ -52,6 +55,8 @@ export const voiceSources: Pick<
           ttsModel: credential?.ttsModel ?? "",
           sttModel: credential?.sttModel ?? "",
           voiceId: credential?.voiceId ?? "",
+          modelSignIn: modelSignIn ?? "",
+          modelSignInKey: modelSignIn ? modelRef(entry.id) : "",
           connections: modelConnections.map(({ id, label }) => ({ key: id, label })),
         };
       }),

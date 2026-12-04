@@ -9,6 +9,7 @@ shape Routine
   owner: string
   model: string
   canToggle: bool
+  activeRunId: string
 
 // `today` is the date in the timezone, the earliest a routine may end. `error` says why the
 // account could not be read, and then `timezone` is empty.
