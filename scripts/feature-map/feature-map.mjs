@@ -134,7 +134,12 @@ export const areas = [
         name: "Search chats and messages",
         web: ["pages/shell/sidebar/use-sidebar-search.ts", "pages/shell/chat/chat-find-bar.tsx"],
         mobile: ["search"],
-        exact: ["route:inbox", "route:activity", "src/inbox/chat-list.contract", "src/thread/thread.contract"],
+        exact: [
+          "route:inbox",
+          "route:activity",
+          "src/inbox/chat-list.contract",
+          "src/thread/thread.contract",
+        ],
         status: "partial",
         gap: "Finds chats by name across Spaces and searches messages, files, links and routines in the current Space. Find in chat is on the window only and marks the whole message rather than the words. Activity filters active and recent runs by text, status and date.",
       },
