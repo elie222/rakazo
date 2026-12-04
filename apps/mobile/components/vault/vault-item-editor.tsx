@@ -602,13 +602,18 @@ export function VaultItemEditor({
                   maxLength: VaultItemTitle.maxLength ?? undefined,
                 },
               )}
-              <View style={styles.separator} />
-              {field(t`When to use`, draft.note, (note) => update({ note }), {
-                autoCapitalize: "sentences",
-                ...noAutofill,
-                // The longest note the server accepts; a longer one fails the whole save.
-                maxLength: VaultItemNote.maxLength ?? undefined,
-              })}
+              {/* A provider keeps no note, so a login sent to one offers none, as on the web. */}
+              {saveTo ? null : (
+                <>
+                  <View style={styles.separator} />
+                  {field(t`When to use`, draft.note, (note) => update({ note }), {
+                    autoCapitalize: "sentences",
+                    ...noAutofill,
+                    // The longest note the server accepts; a longer one fails the whole save.
+                    maxLength: VaultItemNote.maxLength ?? undefined,
+                  })}
+                </>
+              )}
             </View>
           )}
           {controls.policies.length || controls.picker || controls.note ? (

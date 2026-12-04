@@ -157,6 +157,27 @@ it("sends a new login to the chosen provider instead of saving it", async () => 
   ]);
 });
 
+it("offers no note for a login sent to a provider, which keeps none", async () => {
+  await act(async () =>
+    root.render(
+      createElement(VaultItemEditor, {
+        kind: "login",
+        onClose: () => {},
+        onSave: async () => {},
+        saveTargets: {
+          providers: [{ connectionId: "conn-a", label: "Example provider" }],
+          bots: [],
+        },
+        sendToProvider: async () => {},
+      }),
+    ),
+  );
+  const note = () => container.querySelector('input[aria-label="When to use"]');
+  expect(note()).not.toBeNull();
+  await act(async () => button("Save in: Example provider")?.click());
+  expect(note()).toBeNull();
+});
+
 it("keeps what was typed when a send isn't confirmed or fails", async () => {
   const send = vi
     .fn()
