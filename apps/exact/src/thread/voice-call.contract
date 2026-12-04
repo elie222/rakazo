@@ -49,8 +49,8 @@ members App
     after(1, leaveCallIfNeeded)
   task callPresence when callId != "" and liveCall and not callClosing key=`${callId}:${presenceRevision}`
     after(30000, markVoiceCallPresent)
-  task recoverAfterOpening when session.signedIn and page.presented and page.visibilityState != "hidden" key=sessionEpoch
-    after(120000, recoverAbandonedCalls)
+  task recoverOnFocus when session.signedIn and page.presented and page.hasFocus key=`${sessionEpoch}:${page.hasFocus}`
+    change(recoverAbandonedCalls)
   action markVoiceCallPresent
     if callId != "" and liveCall and not callClosing
       send presence = touchVoiceCall(callId)
@@ -96,7 +96,7 @@ members App
     if liveCall and recording == callId and text != ""
       send callSent = sendVoiceTurn(recording, text)
   action afterCallTurn
-    if liveCall and callId != ""
+    if liveCall and callId != "" and not callClosing
       callError = match callSent { case some(result) => result.error, case none => "Could not send the voice turn." }
   action speakVoiceReply(messageId: string, text: string)
     if liveCall and callId != "" and not callClosing and messageId != callReply and not voiceCall.playing and not dictation.busy
@@ -128,6 +128,7 @@ members App
       if error == ""
         callId = ""
         callClosing = false
+        callError = ""
       else
         callError = error
 

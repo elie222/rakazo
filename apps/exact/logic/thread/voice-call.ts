@@ -20,7 +20,7 @@ import {
 } from "./call-records.ts";
 import { openThread } from "./thread-store.ts";
 
-type Call = CallRecord & { token: string; closing?: Promise<void> };
+type Call = CallRecord & { token: string; closedAt?: number; closing?: Promise<void> };
 
 const sends = createCallSendTracker();
 let active: Call | undefined;
@@ -70,10 +70,11 @@ async function tokenForCall(call: Call, store: Store): Promise<string> {
 
 function finishCall(call: Call, store: Store, storage: Storage): Promise<void> {
   if (call.closing) return call.closing;
+  if (active === call) call.closedAt ??= Date.now();
   const elapsed =
-    active === call
-      ? { durationSeconds: Math.max(0, Math.floor((Date.now() - call.startedAt) / 1000)) }
-      : {};
+    call.closedAt === undefined
+      ? {}
+      : { durationSeconds: Math.max(0, Math.floor((call.closedAt - call.startedAt) / 1000)) };
   let failure: unknown;
   call.closing = sends
     .closeAfterSends(call.id, async () => {
