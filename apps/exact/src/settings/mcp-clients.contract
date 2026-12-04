@@ -1,6 +1,6 @@
 use Reply from "../shapes.contract"
 use McpClients from "./shapes.contract"
-use SettingsSection, NamedSettingsButton, SettingsError from "../ui/settings.contract"
+use SettingsSection, SettingsButton, NamedSettingsButton, SettingsError from "../ui/settings.contract"
 
 component McpClientList
   props
@@ -22,8 +22,17 @@ component McpClientList
   action afterDisconnect
     problem = match disconnected { case some(r) => r.error, case none => "" }
     refresh clients
+  action retry
+    if not pending(clients)
+      refresh clients
   view
-    if clients.items.length > 0
+    if failed(clients)
+      SettingsSection(title="MCP clients")
+        row min-height="row.default" padding="8px 16px" gap=12 align-items="center" box-sizing="border-box"
+          text "Could not load clients." flex=1 min-width=0 color="muted-foreground" testId="mcp-clients-load-error"
+          SettingsButton(label="Try again", kind="secondary", enabled=(not pending(clients)), press=retry,
+            testId="mcp-clients-retry")
+    else if clients.items.length > 0
       SettingsSection(title="MCP clients")
         for client, i in clients.items key=client.key
           column

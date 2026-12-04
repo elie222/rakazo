@@ -110,11 +110,13 @@ test "the Account section disconnects only the confirmed MCP client"
   clock settle
   expect text "mcp-client-name-client-1" == "notes.example.test"
   expect text "mcp-client-name-client-2" == "MCP client"
+  scroll "mcp-client-disconnect-client-1"
   tap "mcp-client-disconnect-client-1"
   clock settle
   tap "mcp-client-cancel"
   clock settle
   expect tree has "mcp-client-client-1"
+  scroll "mcp-client-disconnect-client-1"
   tap "mcp-client-disconnect-client-1"
   clock settle
   answer fetch "https://rakazo.test/rpc/mcpClients/disconnect" with 200 {"json": {"ok": true}}
@@ -123,6 +125,24 @@ test "the Account section disconnects only the confirmed MCP client"
   clock data
   expect tree missing "mcp-client-client-1"
   expect tree has "mcp-client-client-2"
+
+test "the Account section can retry loading MCP clients"
+  answer fetch "https://rakazo.test/rpc/mcpClients/list" with 503 {"json": {"code": "SERVICE_UNAVAILABLE"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/account"
+  clock data
+  clock settle
+  expect tree has "mcp-clients-load-error"
+  answer fetch "https://rakazo.test/rpc/mcpClients/list" with 200 {"json": [{"id": "client-1", "label": "notes.example.test"}]}
+  scroll "mcp-clients-retry"
+  tap "mcp-clients-retry"
+  clock data
+  expect tree missing "mcp-clients-load-error"
+  expect text "mcp-client-name-client-1" == "notes.example.test"
 
 test "the Account section deletes a password account once the password is right" on web, macos
   answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword": true, "passwordChangeEnabled": true, "freshOidcAuth": false, "ssoLinked": false, "emailDeletion": false, "sso": null}

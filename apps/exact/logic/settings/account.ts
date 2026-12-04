@@ -174,8 +174,8 @@ export const accountSources: Pick<
       const clients = await rpc(store, "mcpClients/list", undefined, { space: null });
       return { items: clients.map(({ id, label }) => ({ key: id, title: label || "MCP client" })) };
     } catch (error) {
-      rethrowBake(error);
-      return { items: [] };
+      if (error instanceof ApiError && error.status === 404) return { items: [] };
+      throw error;
     }
   },
 
