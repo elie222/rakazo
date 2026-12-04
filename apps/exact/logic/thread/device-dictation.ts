@@ -59,6 +59,6 @@ export const deviceDictationSources: Pick<
         );
       }
     });
-    return { text, settings: error ? "voice" : "", error };
+    return { text, settings: error ? "voice" : "", error, retryable: false };
   },
 };
