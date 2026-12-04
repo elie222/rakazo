@@ -129,6 +129,7 @@ component App
   members "./src/thread/hands-free.contract"
   members "./src/bots/bot-creation.contract"
   provide
+    memoryNotesRevision = signals.memory
     activeThreadKey
     speechRosterRevision = signals.roster
     sendWithEnter
@@ -327,9 +328,7 @@ component App
     picked = ""
     send spaceChosen = chooseSpace(id)
     nav = go(nav, "/")
-  // Each alert shows as the system's notification unless its chat is open in front, one at a
-  // time when several arrive together. Only the main window shows them, and one older than a
-  // minute is a kept answer from an earlier launch.
+  // Only the main window shows recent alerts for chats that are not open in front.
   state shownAlert = 0
   task notifyAlert when page.name == "main" and session.signedIn and signals.alerts > shownAlert key=`${shownAlert}:${signals.alerts}`
     after(1, showNextAlert)
