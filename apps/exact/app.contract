@@ -130,8 +130,12 @@ component App
   members "./src/thread/hands-free.contract"
   members "./src/bots/bot-creation.contract"
   provide
+    activeThreadKey
+    speechRosterRevision = signals.roster
     sendWithEnter
     setSendWithEnter
+    showToolActivity
+    setShowToolActivity
     openGroupMember
     callsAvailable
     voiceCall
@@ -742,6 +746,8 @@ component App
       send kept = keepChat(inbox.spaceId, createdGroupId)
       nav = nativeBar ? replace(nav, path("chat", "group", createdGroupId)) : back(nav)
   action chooseSpace(id: string)
+    query = ""
+    searching = false
     linkedChat = ""
     send spaceChosen = chooseSpace(id)
   action openNewSpace

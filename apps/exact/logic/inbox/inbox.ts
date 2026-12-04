@@ -38,12 +38,13 @@ function alertOf(value: unknown, seq: number): Alert | null {
 }
 
 /**
- * What the app's one signal stream last said, for the resource that holds it open. `seq` counts
- * roster signals; every other field counts the signals of that name, so a screen
+ * What the app's one signal stream last said, for the resource that holds it open. Each field
+ * counts the signals of that name, so a screen
  * re-reads on the one it cares about without opening a stream of its own.
  */
 const QUIET = {
   seq: 0,
+  roster: 0,
   alerts: 0,
   recent: [] as Alert[],
   computerUpdates: 0,
@@ -62,7 +63,7 @@ const QUIET = {
 };
 let signals = QUIET;
 
-type SpaceChange = Exclude<keyof typeof QUIET, "seq" | "alerts" | "recent">;
+type SpaceChange = Exclude<keyof typeof QUIET, "seq" | "roster" | "alerts" | "recent">;
 
 function isSpaceChange(kind: unknown): kind is SpaceChange {
   return (
@@ -323,6 +324,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
           signals = {
             ...signals,
             seq: signals.seq + 1,
+            roster: signals.roster + 1,
             integrations: signals.integrations + Number(opening),
             routines: signals.routines + Number(opening),
             preferences: signals.preferences + Number(opening),
