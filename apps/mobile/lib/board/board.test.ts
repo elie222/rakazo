@@ -67,9 +67,9 @@ describe("boardSections", () => {
     );
 
     expect(sections.map((section) => [section.title, section.showStatus])).toEqual([
-      ["Apollo · Acme", true],
-      ["Apollo · No Customer", true],
-      ["No Project · No Customer", true],
+      ["Apollo / Acme", true],
+      ["Apollo / No Customer", true],
+      ["No Project / No Customer", true],
     ]);
     expect(sections[0]!.tickets.map((row) => row.id)).toEqual(["2", "1"]);
   });
@@ -100,7 +100,7 @@ describe("ticketFieldSummary", () => {
 
   it("names the values the ticket has, in field order", () => {
     expect(ticketFieldSummary(row, [due, customer, project], "en-US")).toBe(
-      "Due: Jun 3, 2026 · Project: Apollo",
+      "Due: Jun 3, 2026; Project: Apollo",
     );
   });
 
