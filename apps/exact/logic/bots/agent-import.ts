@@ -71,6 +71,7 @@ type Read = {
 };
 
 const reads = new Map<string, Read>();
+let readsAsked = 0;
 
 const RAKAZO = "rakazo";
 const ANOTHER = "another";
@@ -592,10 +593,12 @@ const NO_REVIEW: Review = {
 
 function previewError(error: unknown, source: Read | undefined): string {
   rethrowBake(error);
+  const path = source?.candidates[0]?.file?.path;
   if (
     error instanceof ApiError &&
     error.message === AGENT_IMPORT_NOT_FOUND &&
-    source?.candidates[0]
+    source &&
+    (path === GROK_BOT_EXPORT_PATH || path === RAKAZO_BOT_EXPORT_PATH)
   )
     return exportError("not_export", source.origin);
   if (error instanceof ApiError || error instanceof Refusal) return error.message;
@@ -628,10 +631,11 @@ export const agentImportSources: Pick<
   readAgentImport: async ([spaceId, origin, paths, names, text], _store, storage) => {
     try {
       if (!spaceId) throw new Refusal("Choose a Space to import into.");
+      const asked = ++readsAsked;
       const source = await read(storage, spaceId, origin, paths, names, text);
       const id = crypto.randomUUID();
-      // One import is open at a time: an earlier read is let go with its files.
-      reads.clear();
+      // One import is open at a time: the newest read lets go of earlier ones and their files.
+      if (asked === readsAsked) reads.clear();
       reads.set(id, source);
       return {
         error: "",
