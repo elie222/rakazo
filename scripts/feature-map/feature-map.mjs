@@ -208,8 +208,7 @@ export const areas = [
         mobile: [],
         mobileGap: "The chat app's link opens the web page in the phone's browser.",
         exact: ["route:linkExternal"],
-        status: "partial",
-        gap: "A notification can open the server's approval page in the browser. No screen in Exact.",
+        status: "done",
       },
       {
         id: "tool-steps",
@@ -242,6 +241,14 @@ export const areas = [
         web: ["/app/:botId", "pages/shell/chat/image-gallery.tsx"],
         mobile: ["thread", "image"],
         exact: ["route:chat", "src/thread/attachments.contract"],
+        status: "done",
+      },
+      {
+        id: "skip-image",
+        name: "Keep a sent image in chat while skipping it in later model turns",
+        web: ["pages/shell/chat/message-hover-actions.tsx"],
+        mobile: ["thread"],
+        exact: ["src/thread/attachments.contract"],
         status: "done",
       },
       {
@@ -305,8 +312,7 @@ export const areas = [
         web: ["pages/shell/bots/create-bot-dialog.tsx"],
         mobile: ["new-bot"],
         exact: ["route:newBot", "route:templates"],
-        status: "partial",
-        gap: "Can start from an assistant’s supported backup, export or Markdown reply, or a Rakazo bot export. Choosing a folder directly remains.",
+        status: "done",
       },
       {
         id: "bot-profile",
@@ -453,7 +459,7 @@ export const areas = [
         mobile: ["routine"],
         exact: ["route:newRoutine", "route:routine", "src/routines/routine.contract"],
         status: "partial",
-        gap: "An MCP event change trigger is kept but not set up, the Email trigger needs the bot's address claimed first, and confirming it's you takes a password only.",
+        gap: "MCP event triggers can be created and edited with filters. The Email trigger needs the bot's address claimed first, and confirming it's you takes a password only.",
       },
       {
         id: "routine-runs",
@@ -471,11 +477,17 @@ export const areas = [
       {
         id: "pages",
         name: "A bot's pages",
-        web: ["panel:pages", "/page/:pageId", "/page/:pageId/email"],
+        web: [
+          "panel:pages",
+          "/page/:pageId",
+          "/page/:pageId/email",
+          "/page/:pageId/print",
+          "/page/:pageId/print/email",
+        ],
         mobile: ["pages", "page"],
         exact: ["route:pages", "route:pageView"],
         status: "partial",
-        gap: "A page's own buttons cannot reply in its chat, ask its bot, copy text or open links, and a page cannot be emailed, saved as a PDF or installed as an app.",
+        gap: "Page installs through the browser. A desktop launcher and emailing a page remain.",
       },
       {
         id: "page-sharing",
@@ -568,7 +580,7 @@ export const areas = [
         mobile: ["(settings)/mcp-server", "(settings)/plugin", "(settings)/tool-source"],
         exact: ["route:apps", "route:appMcpServer"],
         status: "partial",
-        gap: "An MCP sign-in finishes on the web callback, so it needs a browser signed in to the web app. No plugin install for the organization, choosing the Spaces a source or plugin reaches, or credential files for a stdio server.",
+        gap: "Exact edits individual MCP server tool permissions. An MCP sign-in finishes on the web callback, so it needs a browser signed in to the web app. No plugin install for the organization, choosing the Spaces a source or plugin reaches, or credential files for a stdio server.",
       },
       {
         id: "skills",
@@ -595,7 +607,7 @@ export const areas = [
         mobileGap: "No import screen.",
         exact: ["route:agentImport"],
         status: "partial",
-        gap: "Imports supported assistant backups and exports, Rakazo bot exports and Markdown replies, including batches of bots. Choosing folders directly remains.",
+        gap: "Direct folder import is available on iOS and macOS. On other hosts, choose a backup, an export or a Markdown reply.",
       },
       {
         id: "oauth-returns",
@@ -614,11 +626,11 @@ export const areas = [
       {
         id: "account",
         name: "Account: name, password, passkeys, data",
-        web: ["settings:general"],
+        web: ["settings:general", "API_KEYS_PAGE_PATH"],
         mobile: ["(settings)/account", "(settings)/profile", "(settings)/change-password"],
         exact: ["route:settings", "route:settingsPane", "pane:account"],
         status: "partial",
-        gap: "Name, password, passkeys the account already has (rename and delete), trusted sites, sign-out and deleting the account with a password or emailed code. Adding a passkey, linking a sign-in provider and confirming a deletion with single sign-on are not here. API keys, connected tool clients and account export and import are web only for now.",
+        gap: "Name, password, passkeys the account already has (rename and delete), trusted sites, sign-out and deleting the account with a password or emailed code. Adding a passkey, linking a sign-in provider and confirming a deletion with single sign-on are not here. Exact opens account export and import in the browser. Exact manages API keys and connected MCP clients. API key creation uses the browser when it needs fresh SSO.",
       },
       {
         id: "preferences",

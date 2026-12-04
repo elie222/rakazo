@@ -36,7 +36,7 @@ const CREATED = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
 
 type PasskeyBody = { id?: unknown; name?: unknown; createdAt?: unknown } | null;
 
-async function readSecurity(
+export async function readAccountSecurity(
   store: Parameters<typeof auth>[0],
   options?: Parameters<typeof auth>[3],
 ): Promise<AccountSecurity> {
@@ -64,18 +64,21 @@ function createdLabel(at: unknown): string {
 export const accountSources: Pick<
   Sources,
   | "accountSecurity"
+  | "accountDataPage"
   | "changePassword"
   | "passkeys"
   | "renamePasskey"
   | "deletePasskey"
   | "trustedSites"
   | "removeTrustedSite"
+  | "mcpClients"
+  | "disconnectMcpClient"
   | "requestDeletionCode"
   | "deleteAccount"
 > = {
   accountSecurity: async (_args, store) => {
     try {
-      const security = await readSecurity(store);
+      const security = await readAccountSecurity(store);
       return {
         loaded: true,
         password: security.hasPassword && security.passwordChangeEnabled !== false,
@@ -85,6 +88,17 @@ export const accountSources: Pick<
       rethrowBake(error);
       return NO_SECURITY;
     }
+  },
+
+  accountDataPage: async ([importing], store) => {
+    let url = "";
+    const { error } = await reply(async () => {
+      const pages = await rpc(store, "export/accountPage", undefined, { space: null });
+      const target = importing ? pages.importUrl : pages.url;
+      if (!target) throw new Refusal("Account import is unavailable on this server.");
+      url = target;
+    });
+    return { url, error };
   },
 
   changePassword: ([currentPassword, newPassword, confirmation], store) =>
@@ -155,6 +169,21 @@ export const accountSources: Pick<
       await rpc(store, "trustedLinkSites/remove", { site }, { space: null });
     }),
 
+  mcpClients: async (_args, store) => {
+    try {
+      const clients = await rpc(store, "mcpClients/list", undefined, { space: null });
+      return { items: clients.map(({ id, label }) => ({ key: id, title: label || "MCP client" })) };
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return { items: [] };
+      throw error;
+    }
+  },
+
+  disconnectMcpClient: ([id], store) =>
+    reply(async () => {
+      await rpc(store, "mcpClients/disconnect", { id }, { space: null });
+    }),
+
   requestDeletionCode: (_args, store) =>
     reply(async () => {
       await auth(store, "request-account-deletion", { method: "POST", body: {} });
@@ -165,7 +194,7 @@ export const accountSources: Pick<
       const token = store.get(KEPT.token);
       if (!token) throw new Refusal("The session changed. Confirm deletion again.");
       const base = serverBase(store);
-      const security = await readSecurity(store, { base, token });
+      const security = await readAccountSecurity(store, { base, token });
       const proof = security.hasPassword
         ? { password }
         : code.trim()

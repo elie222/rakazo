@@ -306,6 +306,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
     const calls = exhaustiveProtectedCalls([
       ["me"],
       ["apiKeys/list"],
+      ["apiKeys/settingsPage"],
       ["apiKeys/create", { name: "script" }],
       ["apiKeys/revoke", { id: "missing-key" }],
       ["mcpConsent", { accept: true, query: "sig=fixture" }],
@@ -678,6 +679,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["usage/limits"],
       ["usage/breakdown", {}],
       ["export/bot", { botId: "missing-bot" }],
+      ["export/accountPage"],
       ["export/accountToken"],
       ["notifications/subscribe"],
       ["notifications/subscribeCalls"],
@@ -762,6 +764,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["mcp/servers/save"],
       ["mcp/servers/remove"],
       ["mcp/servers/test"],
+      ["mcp/servers/tools"],
       ["mcp/servers/agents"],
       ["mcp/assignments/list"],
       ["mcp/assignments/all"],

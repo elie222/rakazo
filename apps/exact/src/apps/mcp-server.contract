@@ -3,6 +3,7 @@
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use Reply, Page from "../shapes.contract"
 use McpServerPage, McpDraft, McpAdded, AppCheck from "./shapes.contract"
+use ToolGroup, ToolPermissions from "./tool-permissions.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsButton, SettingsError, SettingsValue, ActionRow, SwitchRow from "../ui/settings.contract"
 
 fn replyError(r: option<Reply>): string = match r { case some(x) => x.error, case none => "" }
@@ -45,6 +46,7 @@ component McpServerView
   state access = "all"
   state botIds = []
   state advanced = false
+  state toolsOpen = false
   state checks = 0
   resource server = mcpServerPage(spaceId, serverId) with revision + saves as shape McpServerPage else empty()
   mutation saved as shape Reply then afterSave
@@ -122,6 +124,8 @@ component McpServerView
     issuer = v
   action toggleVerbatim(v: bool)
     verbatim = v
+  action toggleTools
+    toolsOpen = not toolsOpen
   action toggleAdvanced
     advanced = not advanced
   action pickAccess(v: string)
@@ -202,6 +206,13 @@ component McpServerView
             else if server.signedIn and server.manageable
               ActionRow(label="Disconnect", destructive=false, busy=busy, first=false, press=disconnect,
                 testId="mcp-server-sign-out")
+          if server.manageable and server.enabled
+            SettingsSection(title="")
+              ToolGroup(title="Tool permissions", open=toolsOpen, first=true, toggle=toggleTools,
+                testId="mcp-server-tools")
+              if toolsOpen
+                ToolPermissions(spaceId=spaceId, sourceId=server.id, serverSlug=server.slug, server=true,
+                  revision=server.revision)
           if actionError != ""
             SettingsError(message=actionError, testId="mcp-server-action-error")
         if not editable

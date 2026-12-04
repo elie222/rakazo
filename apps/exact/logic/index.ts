@@ -5,6 +5,7 @@ import { appsSources } from "./apps/apps.ts";
 import { mcpServerSources } from "./apps/mcp-servers.ts";
 import { ownedSources } from "./apps/owned.ts";
 import { pluginSources } from "./apps/plugins.ts";
+import { toolPermissionSources } from "./apps/tool-permissions.ts";
 import { sessionSources } from "./auth/session.ts";
 import { billingSources } from "./billing/billing.ts";
 import { referralSources } from "./billing/referral.ts";
@@ -35,13 +36,16 @@ import { modelOptionsSources } from "./models/model-options.ts";
 import { modelsSources } from "./models/models.ts";
 import { onboardingSources } from "./onboarding/onboarding.ts";
 import { organizationSources } from "./organizations/organizations.ts";
+import { pageActionSources } from "./pages/page-actions.ts";
 import { pageViewSources } from "./pages/page-view.ts";
 import { pagesSources } from "./pages/pages.ts";
 import { panelSources } from "./panel/panel.ts";
 import { routineInboundSources } from "./routines/routine-inbound.ts";
+import { routineMcpSources } from "./routines/routine-mcp-events.ts";
 import { routineRunSources } from "./routines/routine-runs.ts";
 import { routineSources } from "./routines/routines.ts";
 import { accountSources } from "./settings/account.ts";
+import { apiKeySources } from "./settings/api-keys.ts";
 import { approvalSources } from "./settings/approvals.ts";
 import { generalSources } from "./settings/general.ts";
 import { messagingSources } from "./settings/messaging.ts";
@@ -51,6 +55,7 @@ import { voiceSources } from "./settings/voice.ts";
 import { spaceSources } from "./spaces/spaces.ts";
 import { templateSources } from "./templates/templates.ts";
 import { attachmentSources } from "./thread/attachments.ts";
+import { conversationRequestSources } from "./thread/conversation-requests.ts";
 import { deviceDictationSources } from "./thread/device-dictation.ts";
 import { dictationSources } from "./thread/dictation.ts";
 import { draftSources } from "./thread/drafts.ts";
@@ -114,6 +119,7 @@ const sources: Sources = {
   ...agentImportSources,
   ...groupSources,
   ...threadSources,
+  ...conversationRequestSources,
   ...messagePinSources,
   ...mentionSources,
   ...draftSources,
@@ -125,6 +131,7 @@ const sources: Sources = {
   ...panelSources,
   ...computersSources,
   ...routineSources,
+  ...routineMcpSources,
   ...routineInboundSources,
   ...routineRunSources,
   ...appsSources,
@@ -132,6 +139,7 @@ const sources: Sources = {
   ...ownedSources,
   ...mcpServerSources,
   ...pluginSources,
+  ...toolPermissionSources,
   ...settingsSources,
   ...messagingSources,
   ...voiceSources,
@@ -144,6 +152,7 @@ const sources: Sources = {
   ...onboardingSources,
   ...approvalSources,
   ...accountSources,
+  ...apiKeySources,
   ...usageSources,
   ...generalSources,
   ...botSettingsSources,
@@ -158,6 +167,7 @@ const sources: Sources = {
   ...modelOptionsSources,
   ...pagesSources,
   ...pageViewSources,
+  ...pageActionSources,
   ...artifactSources,
   ...boardSources,
   ...vaultSources,

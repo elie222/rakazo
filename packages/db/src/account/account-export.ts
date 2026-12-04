@@ -1,5 +1,9 @@
 import type { AccountExportManifest, AccountExportRecord } from "@rakazo/contracts";
-import { PageIconColorSchema, ReplyQuotesSchema } from "@rakazo/contracts";
+import {
+  PageIconColorSchema,
+  ReplyQuotesSchema,
+  RoutineEventFiltersSchema,
+} from "@rakazo/contracts";
 import {
   groupVisibleWhere,
   visibleArtifactWhere,
@@ -485,6 +489,14 @@ async function* spaceRecords(
       notify: routine.notify,
       inChat: routine.inChat,
       messageProvider: routine.messageProvider,
+      // An import brings routines in paused, so a condition that cannot be read is left for the
+      // owner to set again rather than stopping the archive.
+      eventFilters: readJsonColumn(
+        RoutineEventFiltersSchema,
+        routine.eventFilters,
+        { table: "routines", column: "eventFilters", id: routine.id },
+        { fallback: {} },
+      ),
       modelProvider: routine.modelProvider,
       modelId: routine.modelId,
       thinkingLevel: routine.thinkingLevel,

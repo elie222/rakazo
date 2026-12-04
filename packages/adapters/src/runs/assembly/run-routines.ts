@@ -14,6 +14,7 @@ import {
   isOneShotRoutineCrons,
   nextRoutineRunDateAcross,
 } from "@rakazo/core";
+import type { Prisma } from "@rakazo/db";
 import {
   accountDeactivated,
   canSeeBot,
@@ -21,6 +22,7 @@ import {
   isUniqueViolation,
   SpaceDeletionInProgressError,
   spaceTakesWork,
+  THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { routineRunModelPin } from "../../models/model-selection.js";
@@ -247,7 +249,9 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     spaceId: routine.spaceId,
     userId: routine.userId,
   });
-  const claimed = await deps.prisma.$transaction(async (tx) => {
+  const timerTick = routine.watch == null && !isOneShotRoutineCrons(routine.crons);
+  const timerNonce = timerTick ? routineTimerNonce(routine.id, scheduledFor) : undefined;
+  const claim = async (tx: Prisma.TransactionClient) => {
     if (!(await spaceTakesWork(tx, routine.spaceId))) return null;
     // Re-check visibility inside the claim transaction so a concurrent sharing removal cannot
     // leave a new routine run queued.
@@ -309,8 +313,6 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     const routinePrompt =
       expandSkillReferencesInPrompt(current.prompt, skillRecords) +
       (watchTick?.run ? watchTick.note : "");
-    const timerTick = routine.watch == null && !isOneShotRoutineCrons(routine.crons);
-    const timerNonce = timerTick ? routineTimerNonce(routine.id, scheduledFor) : undefined;
     if (timerNonce) {
       const pending = await findPendingRoutineTick(tx, {
         routineId: routine.id,
@@ -367,7 +369,11 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
       },
     });
     return { ...run, coalesced: false };
-  });
+  };
+  const claimed = await deps.prisma.$transaction(
+    claim,
+    timerNonce ? THREAD_LOCK_TRANSACTION_OPTIONS : undefined,
+  );
   if (!claimed) return;
   if (claimed === "skipped") {
     if (nextRunAt) await deps.jobs.enqueue(routineWakeupJob(routine.id, nextRunAt));

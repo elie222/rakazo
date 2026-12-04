@@ -107,6 +107,26 @@ const columns: Array<{ heading: string; links: FooterLink[] }> = [
       { href: "/terms/", label: linkLabels.terms },
     ],
   },
+  {
+    heading: linkLabels.marketplaces,
+    links: [
+      {
+        href: "https://aws.amazon.com/marketplace/pp/prodview-ppn277acbcj4g",
+        label: `AWS Marketplace · ${linkLabels.marketplaceSelfHosted}`,
+        external: true,
+      },
+      {
+        href: "https://marketplace.microsoft.com/en-us/product/inbox-zero.rakazo-hosted?tab=Overview",
+        label: `Microsoft Marketplace · ${linkLabels.marketplaceHosted}`,
+        external: true,
+      },
+      {
+        href: "https://marketplace.digitalocean.com/apps/rakazo",
+        label: `DigitalOcean Marketplace · ${linkLabels.marketplaceSelfHosted}`,
+        external: true,
+      },
+    ],
+  },
 ];
 ---
 

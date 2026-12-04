@@ -32,7 +32,7 @@ fn intervalFor(options: RoutineScheduleOptions, unit: string, amount: string): R
 
 fn presetCronOf(options: RoutineScheduleOptions, s: RoutineScheduleDraft): string = match first(options.presetCrons.filter(p => p.freq == s.freq and (p.time == "" or p.time == s.time) && (p.unit == "" or (p.unit == s.unit and p.amount == s.amount)))) { case some(p) => p.cron, case none => "" }
 
-fn emptyWatch(every: string): RoutineWatchDraft = RoutineWatchDraft(on=false, kind="files", paths="", command="", url="", tool="", args="{}", track="", every=every, loud=false, label="")
+fn emptyWatch(every: string): RoutineWatchDraft = RoutineWatchDraft(on=false, kind="files", paths="", command="", url="", tool="", args="{}", track="", every=every, loud=false, serverId="", eventName="", filterEdits=[])
 
 fn emptyDraft(): RoutineDraft = RoutineDraft(name="", prompt="", active=true, schedules=[], endsOn="", runAtLocal="", webhook=false, github=false, message="", email="", modelKey="", thinking="", inChat=false, useComputer=false, watch=emptyWatch("15"), timezone="")
 
@@ -324,8 +324,8 @@ component RoutineForm
               if shownKey.error != "" and not pending(key)
                 text shownKey.error color="destructive" role="alert" font="-exact-footnote" testId="routine-key-error"
               if d.watch.on
-                WatchTrigger(watch=d.watch, kinds=options.watchKinds, status=edit.status, statusFailed=edit.statusFailed,
-                  busy=(busy or readOnly), change=editWatch, remove=removeWatch)
+                WatchTrigger(botId=botId, watch=d.watch, kinds=options.watchKinds, status=edit.status, statusFailed=edit.statusFailed, revision=revision,
+                  savedMcp=(edit.draft.watch.kind == "mcp"), busy=(busy or readOnly), change=editWatch, remove=removeWatch)
               if d.message != ""
                 MessageTrigger(provider=d.message, busy=(busy or readOnly), remove=removeMessage)
               if d.email != ""
@@ -377,7 +377,7 @@ component RoutineForm
 members App
   state routineBot = ""
   state routinesChanged = 0
-  derive routineRevision = signals.seq + signals.routines + routinesChanged
+  derive routineRevision = signals.seq + signals.routines + signals.integrations + routinesChanged
   // The routine the panel shows, "" for a new one.
   state routinePicked = ""
   state routineScheduling = false

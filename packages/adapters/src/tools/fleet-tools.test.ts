@@ -651,6 +651,24 @@ describe("prepareFleetRequest create_child_routine", () => {
     });
   });
 
+  it("lists the words that limit its events on the card", async () => {
+    const { deps } = fakeFleet(fleet);
+    const prepared = await prepareFleetRequest(deps, run, "create_child_routine", {
+      bot_name: "Writer",
+      name: "Invoices",
+      prompt: "File it",
+      on: { webhook: { contains: ["invoice", "receipt", "past due"] }, git: true },
+    });
+    expect(prepared).toMatchObject({
+      summary: {
+        lines: [
+          'Starts on webhook only when it contains "invoice", "receipt", or "past due", git',
+          "Prompt: File it",
+        ],
+      },
+    });
+  });
+
   it("refuses events another member's bot or a one-time schedule cannot take", async () => {
     const { deps } = fakeFleet({
       bots: [...fleet.bots, { id: "bot-theirs", name: "Theirs", userId: "user-2" }],
@@ -1775,6 +1793,7 @@ describe("createChildRoutine", () => {
           githubEnabled: false,
           messageProvider: "slack",
           emailSenders: null,
+          eventFilters: {},
         },
       ],
     });

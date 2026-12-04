@@ -74,6 +74,14 @@ const approvalWriteInput = settingsScopeInput.extend({
   expectedTarget: EffectiveApprovalTargetSchema.optional(),
 });
 
+const AppPermissionToolSchema = z.object({
+  name: z.string(),
+  description: z.string(),
+  /** The provider's own read-only hint; the name decides when it is absent. */
+  readOnly: z.boolean().optional(),
+  approvalKey: z.string().optional(),
+});
+
 const ConnectionBeginInput = z.object({
   connectorId: z.string().optional(),
   provider: z.string(),
@@ -185,6 +193,8 @@ export const integrationsRpc = {
       remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
       /** Launch the server once (installing a stdio package if needed), list its tools, close it. */
       test: oc.input(z.object({ id: Id })).output(McpServerSchema),
+      /** The server's tools, listed as `test` does, to set each one's approval. */
+      tools: oc.input(z.object({ id: Id })).output(z.array(AppPermissionToolSchema)),
       /** Which agents can use the server: all of them, or only `botIds`. */
       agents: oc
         .input(z.object({ id: Id }).merge(McpServerAccessInput))
@@ -253,17 +263,9 @@ export const integrationsRpc = {
       .output(ConnectionSchema),
     revoke: oc.input(z.object({ connectionId: Id })).output(z.object({ ok: z.literal(true) })),
     /** Tools the connected provider exposes. Read-only; no per-tool allowlist yet. */
-    tools: oc.input(z.object({ connectorId: z.string(), provider: z.string() })).output(
-      z.array(
-        z.object({
-          name: z.string(),
-          description: z.string(),
-          /** The provider's own read-only hint; the name decides when it is absent. */
-          readOnly: z.boolean().optional(),
-          approvalKey: z.string().optional(),
-        }),
-      ),
-    ),
+    tools: oc
+      .input(z.object({ connectorId: z.string(), provider: z.string() }))
+      .output(z.array(AppPermissionToolSchema)),
   },
   /** External messaging surface: link state, group channels, agent connections. */
   messaging: {

@@ -28,6 +28,8 @@ const routine = {
   webhookEnabled: false,
   githubEnabled: false,
   messageProvider: null,
+  emailSenders: null,
+  watch: null,
   modelProvider: null,
   modelId: null,
   thinkingLevel: null,

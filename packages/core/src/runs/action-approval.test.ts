@@ -36,6 +36,16 @@ import {
   watchToolRefusal,
   withSavedApprovalRule,
 } from "./approval/action-approval.js";
+import { groupAppPermissionTools } from "./approval/approval-rule-settings.js";
+
+it("groups MCP tools by the full name used by the approval gate", () => {
+  const tool = {
+    name: "fetch_page",
+    description: "Fetch a page",
+    approvalKey: "mcp__web-search__fetch_page",
+  };
+  expect(groupAppPermissionTools([tool]).reads).toEqual([tool]);
+});
 
 describe("toolRequiresApproval", () => {
   it.each([

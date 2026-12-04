@@ -9,6 +9,7 @@ use ActivityScreen from "./src/inbox/activity.contract"
 use ChatList, Sidebar from "./src/inbox/chat-list.contract"
 use ThreadPane from "./src/thread/thread.contract"
 use ThreadScreen from "./src/thread/thread-screen.contract"
+use ConversationRequestsScreen from "./src/thread/conversation-requests.contract"
 use IncomingCallOffer from "./src/thread/incoming-call.contract"
 use RightPanel from "./src/panel/right-panel.contract"
 use ComputerScreen from "./src/panel/computer.contract"
@@ -30,6 +31,7 @@ use TemplatesScreen from "./src/templates/templates.contract"
 use NoteScreen from "./src/knowledge/memory.contract"
 use PagesScreen from "./src/pages/pages.contract"
 use PageScreen from "./src/pages/page-view.contract"
+use PageReplyOffer from "./src/pages/shapes.contract"
 use PageShareScreen from "./src/pages/page-share.contract"
 use PageReviewScreen, SharedPagesScreen from "./src/pages/page-review.contract"
 use Commands from "./src/commands/commands.contract"
@@ -134,9 +136,13 @@ component App
   members "./src/thread/hands-free.contract"
   members "./src/bots/bot-creation.contract"
   provide
+    accountSessionRevision = sessionEpoch
     runRevision = signals.runs
     memoryNotesRevision = signals.memory
     activeThreadKey
+    pageReplyOffer
+    takePageReply
+    pageReplyScope
     speechRosterRevision = signals.roster
     sendWithEnter
     setSendWithEnter
@@ -374,9 +380,9 @@ component App
       heldLink = at.url
       nav = go(nav, "/")
     else if at.name == "linkExternal"
-      // Team-chat approvals use the server's web page, as on mobile.
-      openURL(session.server + path("linkExternal", at.params.id) + `?space=${encodeURIComponent(target)}`)
-      nav = go(nav, "/")
+      if target != inbox.spaceId and inbox.spaces.map(s => s.id).includes(target)
+        picked = ""
+        send spaceChosen = chooseSpace(target)
     else
       let kind = at.name == "linkGroup" ? "group" : "bot"
       if at.name == "linkHome"
@@ -581,7 +587,7 @@ component App
       openRoutineLink(url)
     else if inviteLink(url) and not session.signedIn
       heldLink = url
-    else if url.startsWith("/apps/mcp/")
+    else if url.startsWith("/apps/mcp/") or url.startsWith("/app/c/")
       nav = push(nav, url)
     else if url.startsWith("/settings/space/") and (url.endsWith("/approvals") or url.endsWith("/voice") or url.endsWith("/models") or url.endsWith("/vault") or url.endsWith("/memory"))
       nav = push(nav, url)
@@ -690,6 +696,21 @@ component App
     refresh inbox
   action openPage(id: string)
     nav = push(nav, path("pageView", id))
+  derive pageReplyScope = `${sessionEpoch}:${inbox.spaceId}`
+  state pageReplyOffer = PageReplyOffer(chat="", scope="", pageId="", title="", text="", revision=0)
+  action offerPageReply(kind: string, id: string, pageId: string, title: string, text: string)
+    pageReplyOffer = PageReplyOffer(chat=`${kind}:${id}`, scope=pageReplyScope, pageId=pageId, title=title, text=text, revision=pageReplyOffer.revision + 1)
+    let below = top(back(nav))
+    if below.name == "chat" and below.params.kind == kind and below.params.id == id
+      nav = back(nav)
+    else if nativeBar or chatOf(inbox.chats, id).name == ""
+      nav = replace(nav, path("chat", kind, id))
+    else
+      pick(id)
+      nav = go(nav, "/")
+  action takePageReply(revision: number)
+    if pageReplyOffer.revision == revision
+      pageReplyOffer = PageReplyOffer(chat="", scope="", pageId="", title="", text="", revision=revision)
   action openPageShare(id: string)
     nav = push(nav, path("pageShare", id))
   action openPageReview(id: string)
@@ -874,6 +895,9 @@ component App
             opening=newBotOpenings, create=create, openTemplates=openTemplates, openImport=openAgentImport, back=goBack)
         if e.name == "agentImport" and session.signedIn
           AgentImport(entry=e, spaceId=inbox.spaceId, changed=importedBotsChanged, openCreated=openImportedBot, back=goBack)
+        if e.name == "linkExternal" and session.signedIn and (not pending(inbox) or current(inbox) or searchParam(e, "space") != "")
+          ConversationRequestsScreen(entry=e, conversationId=e.params.id,
+            spaceId=(searchParam(e, "space") == "" ? inbox.spaceId : searchParam(e, "space")), revision=signals.runs, back=goBack)
         if e.name == "templates" and session.signedIn
           TemplatesScreen(entry=e, signedIn=session.signedIn, revision=templatesChanged, busy=pending(templateCreated),
             error=templateError, errorFor=templateTried, create=makeFromTemplate, openBot=openListedBot, back=goBack)
@@ -881,7 +905,7 @@ component App
           NewGroup(entry=e, busy=pending(groupCreated), error=groupCreateError, sized=(not nativeBar),
             opening=newGroupOpenings, create=createGroup, back=goBack)
         if ["settings", "settingsPane", "spaceSettings", "spaceApprovals", "spaceVoice", "spaceModels", "spaceVault", "spaceMemory"].includes(e.name) and session.signedIn
-          SettingsScreen(entry=e, voiceRevision=signals.preferences, usageRevision=(routineRevision + signals.organizations), sub=(e.name == "spaceApprovals" ? "approvals" : e.name == "spaceVoice" ? "voice" : e.name == "spaceModels" ? "models" : e.name == "spaceVault" ? "vault" : e.name == "spaceMemory" ? "memory" : ""), subId="", subKey="", modelsRevision=modelsChanged, modelsChanged=modelsDidChange, go=follow,
+          SettingsScreen(entry=e, preferencesRevision=signals.preferences, usageRevision=(routineRevision + signals.organizations), sub=(e.name == "spaceApprovals" ? "approvals" : e.name == "spaceVoice" ? "voice" : e.name == "spaceModels" ? "models" : e.name == "spaceVault" ? "vault" : e.name == "spaceMemory" ? "memory" : ""), subId="", subKey="", modelsRevision=modelsChanged, modelsChanged=modelsDidChange, go=follow,
             pane=(e.name == "settingsPane" ? e.params.pane : ["spaceSettings", "spaceApprovals", "spaceVoice", "spaceModels", "spaceVault", "spaceMemory"].includes(e.name) ? "space" : ""),
             wide=settingsWide, windowed=settingsWindow, session=session, spaceId=inbox.spaceId, spaces=inbox.spaces,
             subject=(["spaceSettings", "spaceApprovals", "spaceVoice", "spaceModels", "spaceVault", "spaceMemory"].includes(e.name) ? e.params.id : ""), scheme=scheme, chooseScheme=chooseScheme,
@@ -893,19 +917,19 @@ component App
         if e.name == "newOrganization" and session.signedIn
           NewOrganization(entry=e, sized=(not nativeBar), done=spaceMade, back=goBack)
         if e.name == "modelConnection" and session.signedIn
-          SettingsScreen(entry=e, voiceRevision=signals.preferences, usageRevision=(routineRevision + signals.organizations), pane="models", sub="connection", subId=e.params.id, subKey="", modelsRevision=modelsChanged,
+          SettingsScreen(entry=e, preferencesRevision=signals.preferences, usageRevision=(routineRevision + signals.organizations), pane="models", sub="connection", subId=e.params.id, subKey="", modelsRevision=modelsChanged,
             modelsChanged=modelsDidChange, go=follow, wide=settingsWide, windowed=settingsWindow, session=session,
             spaceId=inbox.spaceId, spaces=inbox.spaces, subject="", scheme=scheme, chooseScheme=chooseScheme,
             done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload, revision=signals.seq + signals.organizations,
             profileChanged=profileChanged, deleted=afterSignOut)
         if e.name == "modelConnect" and session.signedIn
-          SettingsScreen(entry=e, voiceRevision=signals.preferences, usageRevision=(routineRevision + signals.organizations), pane="models", sub="add", subId=e.params.key, subKey="", modelsRevision=modelsChanged,
+          SettingsScreen(entry=e, preferencesRevision=signals.preferences, usageRevision=(routineRevision + signals.organizations), pane="models", sub="add", subId=e.params.key, subKey="", modelsRevision=modelsChanged,
             modelsChanged=modelsDidChange, go=follow, wide=settingsWide, windowed=settingsWindow, session=session,
             spaceId=inbox.spaceId, spaces=inbox.spaces, subject="", scheme=scheme, chooseScheme=chooseScheme,
             done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload, revision=signals.seq + signals.organizations,
             profileChanged=profileChanged, deleted=afterSignOut)
         if e.name == "modelOptions" and session.signedIn
-          SettingsScreen(entry=e, voiceRevision=signals.preferences, usageRevision=(routineRevision + signals.organizations), pane="models", sub="model", subId=e.params.id, subKey=e.params.model, modelsRevision=modelsChanged,
+          SettingsScreen(entry=e, preferencesRevision=signals.preferences, usageRevision=(routineRevision + signals.organizations), pane="models", sub="model", subId=e.params.id, subKey=e.params.model, modelsRevision=modelsChanged,
             modelsChanged=modelsDidChange, go=follow, wide=settingsWide, windowed=settingsWindow, session=session,
             spaceId=inbox.spaceId, spaces=inbox.spaces, subject="", scheme=scheme, chooseScheme=chooseScheme,
             done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload, revision=signals.seq + signals.organizations,
@@ -954,7 +978,7 @@ component App
           PagesScreen(entry=e, kind=e.params.kind, ownerId=e.params.id, revision=signals.pages, time=time, open=openPage,
             share=openPageShare, back=goBack)
         if e.name == "pageView" and session.signedIn
-          PageScreen(entry=e, pageId=e.params.id, theme=pageTheme, review=openPageReview, share=openPageShare, back=goBack)
+          PageScreen(entry=e, pageId=e.params.id, space=inbox.spaceId, active=(top(nav).id == e.id), theme=pageTheme, review=openPageReview, share=openPageShare, back=goBack, offerReply=offerPageReply)
         if e.name == "pageShare" and session.signedIn
           PageShareScreen(entry=e, pageId=e.params.id, revision=signals.pages, back=goBack)
         if e.name == "pageReview" and session.signedIn

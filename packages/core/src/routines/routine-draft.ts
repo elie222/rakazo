@@ -169,6 +169,15 @@ export function routineEventTriggered(
   );
 }
 
+/** A routine's event words as a quoted list ("invoice" or "receipt"), to say when it starts. */
+export function quotedEventPhrases(phrases: readonly string[], locale: string): string {
+  const quoted = phrases.map((phrase) => `"${phrase}"`);
+  // Not every mobile engine has ListFormat; a plain list still reads.
+  return typeof Intl.ListFormat === "function"
+    ? new Intl.ListFormat(locale, { type: "disjunction" }).format(quoted)
+    : quoted.join(", ");
+}
+
 /**
  * The "Use my computer" part of an editor's update, given the name and prompt it will send. Turning
  * it on approves the prompt shown, and so does saving an edited prompt or name while it shows on,

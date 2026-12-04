@@ -42,6 +42,7 @@ import {
 } from "@rakazo/core/agent-import-selection";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
 import { ApiError, Refusal, reply, rethrowBake, rpc } from "../api/client.ts";
+import { readAgentImportDirectory } from "./agent-import-directory.ts";
 import { importStatusText, need } from "./import-status.ts";
 
 type Review = Result<"reviewAgentImport">;
@@ -173,12 +174,12 @@ async function rememberExports(source: Read, receipts: Map<string, ExportReceipt
   }
 }
 
-function readError(error: unknown): string {
+function readError(error: unknown, directory = false): string {
   rethrowBake(error);
-  if (error instanceof AgentImportArchiveError)
-    return error.reason === "too_large" ? TOO_LARGE : UNREADABLE_BACKUP;
+  if (error instanceof AgentImportArchiveError && error.reason === "too_large") return TOO_LARGE;
   if (error instanceof Refusal) return error.message;
-  return UNREADABLE;
+  if (directory) return "This folder could not be read.";
+  return error instanceof AgentImportArchiveError ? UNREADABLE_BACKUP : UNREADABLE;
 }
 
 async function readBytes(
@@ -327,6 +328,7 @@ async function read(
   paths: string[],
   names: string[],
   text: string,
+  folder: string,
 ): Promise<Read> {
   const assistant = AGENT_IMPORT_ASSISTANTS.find((item) => item.id === originId);
   const fresh = (candidates: Candidate[], reader: AgentImportReader | null = null): Read => ({
@@ -339,6 +341,11 @@ async function read(
     prepared: new Map(),
   });
   if (assistant?.home) {
+    if (folder) {
+      // Browser document handles cannot tell the app whether a name points through a symlink.
+      if (exactHost() !== "native") throw new Refusal("Choose a backup of the folder.");
+      return fresh([], await readAgentImportDirectory(storage, folder));
+    }
     const [path] = paths;
     if (!path) throw new Refusal(UNREADABLE);
     return fresh([], await readArchive(storage, path));
@@ -761,7 +768,11 @@ export const agentImportSources: Pick<
     },
   ],
 
-  readAgentImport: async ([entryId, spaceId, origin, paths, names, text], _store, storage) => {
+  readAgentImport: async (
+    [entryId, spaceId, origin, paths, names, text, folder],
+    _store,
+    storage,
+  ) => {
     try {
       if (!spaceId) throw new Refusal("Choose a Space to import into.");
       const scope = JSON.stringify([entryId, spaceId]);
@@ -769,7 +780,7 @@ export const agentImportSources: Pick<
         exportSession = { scope, receipts: new Map<string, ExportReceipt>() };
       const receipts = exportSession.receipts;
       const asked = ++readsAsked;
-      const source = await read(storage, spaceId, origin, paths, names, text);
+      const source = await read(storage, spaceId, origin, paths, names, text, folder);
       await rememberExports(source, receipts);
       const id = crypto.randomUUID();
       // One import is open at a time: the newest read lets go of earlier ones and their files.
@@ -800,7 +811,7 @@ export const agentImportSources: Pick<
       };
     } catch (error) {
       return {
-        error: readError(error),
+        error: readError(error, folder !== ""),
         id: "",
         spaceId,
         bots: [],

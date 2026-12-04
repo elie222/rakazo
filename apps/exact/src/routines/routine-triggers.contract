@@ -1,5 +1,6 @@
 // What starts a routine, each drawn as the web's trigger card, and the menu that adds them.
 use RoutineScheduleDraft, RoutineScheduleOptions, RoutineDraft, RoutineWatchDraft, RoutineInbound, RoutineFrequency from "./shapes.contract"
+use McpEventTrigger, WatchInterval from "./routine-mcp-event.contract"
 use Switch from "../ui/switch.contract"
 
 // A trigger card's first line: its icon, what it is, and its remove button.
@@ -150,10 +151,12 @@ component MessageTrigger
         title=(provider == "slack" ? "Slack message" : provider == "teams" ? "Teams message" : "Message event"),
         removeLabel="Remove message trigger", busy=busy, remove=remove, testId="routine-remove-message")
 
-// When something changes: what to check, how often, and what counts as a change. An MCP event,
-// set up on the web, is shown by name.
+// The change trigger and its kind-specific options.
 component WatchTrigger
   props
+    botId: string
+    revision: number
+    savedMcp: bool
     watch: RoutineWatchDraft
     kinds: RoutineFrequency[]
     status: string
@@ -162,7 +165,9 @@ component WatchTrigger
     change: action
     remove: action
   action kind(value: string)
-    change(RoutineWatchDraft(watch, kind=value))
+    if value != watch.kind
+      let crossesMcp = watch.kind == "mcp" or value == "mcp"
+      change(RoutineWatchDraft(watch, kind=value, args=(crossesMcp ? "{}" : watch.args), loud=(not crossesMcp and watch.loud), serverId="", eventName="", filterEdits=[]))
   action paths(value: string)
     change(RoutineWatchDraft(watch, paths=value))
   action command(value: string)
@@ -181,12 +186,14 @@ component WatchTrigger
     change(RoutineWatchDraft(watch, loud=on))
   view
     column padding=12 gap=10 border-radius="radius.row" border="1px solid border" testId="routine-watch-card"
-      TriggerHead(symbol="symbol:activity", title=(watch.kind == "mcp" ? watch.label : "When something changes"),
+      TriggerHead(symbol="symbol:activity", title="When something changes",
         removeLabel="Remove change trigger", busy=busy, remove=remove, testId="routine-remove-watch")
-      if watch.kind != "mcp"
-        select value=watch.kind change=kind disabled=busy aria-label="What to watch" testId="routine-watch-kind"
-          for k in kinds key=k.value
-            option k.label value=k.value
+      select value=watch.kind change=kind disabled=busy aria-label="What to watch" testId="routine-watch-kind"
+        for k in kinds key=k.value
+          option k.label value=k.value
+      if watch.kind == "mcp"
+        McpEventTrigger(botId=botId, watch=watch, revision=revision, savedMcp=savedMcp, busy=busy, change=change)
+      else
         if watch.kind == "files"
           textarea value=watch.paths input=paths disabled=busy rows=2 aria-label="Files or folders, one per line"
             placeholder="reports/latest.csv" padding="8px 10px" border="1px solid input" border-radius="radius.control"
@@ -206,12 +213,7 @@ component WatchTrigger
           textarea value=watch.args input=args disabled=busy rows=2 aria-label="Tool arguments (JSON)" padding="8px 10px"
             border="1px solid input" border-radius="radius.control" background-color="transparent" color="foreground"
             font-family="monospace" testId="routine-watch-args"
-        row align-items="center" gap=8
-          text "Check every" color="muted-foreground"
-          input type="number" value=watch.every input=every disabled=busy aria-label="Check every" min=5 max=1440 width=64
-            min-height="control.default" padding="0 8px" border="1px solid input" border-radius="radius.control"
-            testId="routine-watch-every"
-          text "minutes" color="muted-foreground"
+        WatchInterval(value=watch.every, busy=busy, edit=every)
         if watch.kind != "files"
           input type="text" value=watch.track input=track disabled=busy aria-label="Fields to compare (optional)"
             placeholder="Fields to compare (optional)" min-height="control.default" padding="0 8px" border="1px solid input"

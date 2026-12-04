@@ -15,9 +15,11 @@ import {
   needsThreadSnapshotAfterEvent,
   openThreadWindow,
   prependThreadHistoryPage,
+  recordThreadImageSkips,
   reduceThreadSnapshot,
   rememberTerminalRun,
 } from "@rakazo/core/live-thread";
+import { pageReply } from "@rakazo/core/page-links";
 import { isSecretAskBlock, MESSAGE_REACTIONS } from "@rakazo/core/thread-cards";
 import { isRetiredImportSetup } from "@rakazo/core/tool-activity";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -196,6 +198,7 @@ export const threadSources: Pick<
   | "sendMessage"
   | "replyTarget"
   | "reactToMessage"
+  | "skipThreadImage"
   | "loadOlder"
   | "findMessage"
   | "showLatestMessages"
@@ -301,7 +304,7 @@ export const threadSources: Pick<
 
   // The files are saved first, each as an artifact of the chat, and the message names them.
   sendMessage: (
-    [kind, id, text, paths, names, types, clientNonce, replyTo, picked],
+    [kind, id, text, paths, names, types, clientNonce, replyTo, picked, pageId, pageTitle],
     store,
     storage,
   ) =>
@@ -314,9 +317,12 @@ export const threadSources: Pick<
         const file = { path, name: names[at] ?? "File", type: types[at] ?? "" };
         artifactIds.push(await upload(store, storage, kind, id, file, `${clientNonce}-${at}`));
       }
+      const page = pageId ? { id: pageId, title: pageTitle } : null;
+      const composed = pageReply(text, thread.snapshot?.messages ?? [], page, replyTo);
       const receipt = await rpc(store, "threads/send", {
         ...threadTarget(kind, id),
-        text,
+        ...composed,
+        ...(composed.replyToMessageId ? { fromPage: true } : {}),
         ...(mentions.length > 0 ? { mentions } : {}),
         ...(artifactIds.length > 0 ? { artifactIds } : {}),
         ...(replyTo ? { replyToMessageId: replyTo } : {}),
@@ -331,7 +337,7 @@ export const threadSources: Pick<
       // With the stream down the message would not arrive on its own.
       if (!thread.connected) thread.stale = true;
       thread.seq += 1;
-      await sentDraft(storage, kind, id, text);
+      await sentDraft(storage, kind, id, { text, pageId, pageTitle });
       await releaseComposerFiles(storage, paths);
     }),
 
@@ -430,6 +436,24 @@ export const threadSources: Pick<
       // The reaction arrives as an event; without the stream it has to be read.
       thread.stale = true;
       thread.seq += 1;
+    }),
+
+  skipThreadImage: ([kind, id, messageId, artifactId], store) =>
+    reply(async () => {
+      const thread = openThread(kind, id);
+      const space = thread.snapshot?.spaceId;
+      const cleared = thread.cleared;
+      const threadId = thread.snapshot?.threadId;
+      await rpc(
+        store,
+        "threads/skipImage",
+        { ...threadTarget(kind, id), messageId, artifactId },
+        { space },
+      );
+      if (thread.snapshot && thread.snapshot.threadId === threadId && thread.cleared === cleared) {
+        thread.snapshot = recordThreadImageSkips(thread.snapshot, messageId, [artifactId]);
+        thread.seq += 1;
+      }
     }),
 
   markRead: ([kind, id], store) =>

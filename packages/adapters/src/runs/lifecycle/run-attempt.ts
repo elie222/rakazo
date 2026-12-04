@@ -16,6 +16,7 @@ import {
   retryWhileDatabaseUnavailable,
   settleReleasedTakeoverCards,
   spacePaused,
+  THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { bestEffort, enrichLogContext, getLogger } from "@rakazo/logging";
 import type { ComputerExecutionLease } from "../../computers/computer-lifecycle.js";
@@ -477,6 +478,7 @@ async function cancelRunForLostAccess(
   options: { continuation?: boolean } = {},
 ): Promise<boolean> {
   const cancelled = await deps.prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR NO KEY UPDATE`;
     const current = await tx.run.findUnique({
       where: { id: run.id },
       select: {
@@ -501,7 +503,7 @@ async function cancelRunForLostAccess(
     const continuationId =
       options.continuation === false ? null : await createPendingSteeringRun(tx, run);
     return { seq: event.seq, continuationId };
-  });
+  }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if (!cancelled) return true;
   await deps.events.notify(run.threadId, cancelled.seq);
   if (cancelled.continuationId) await wakeRun(deps.jobs, cancelled.continuationId);
