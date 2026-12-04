@@ -1,5 +1,6 @@
 import type { RoutineWatch } from "@rakazo/contracts";
 import {
+  applyMcpEventFilterEdits,
   McpRoutineEventSchema,
   mcpEventLabel,
   readMcpEventArguments,
@@ -17,31 +18,14 @@ function fieldValue(field: EventField, value: unknown): string {
   return typeof value === "number" || typeof value === "boolean" ? String(value) : "";
 }
 
-function filterValue(edit: Watch["filterEdits"][number]): string | boolean | number {
-  if (edit.kind === "choice") return edit.value.slice("choice:".length);
-  if (edit.kind === "boolean") return edit.value === "true";
-  if (edit.kind !== "number" && edit.kind !== "integer") return edit.value;
-  const value = Number(edit.value);
-  if (!Number.isFinite(value) || (edit.kind === "integer" && !Number.isInteger(value))) {
-    throw new Refusal("Check the numeric event filters.");
-  }
-  return value;
-}
-
 function eventArguments(args: string, edits: Watch["filterEdits"]): Record<string, unknown> {
-  const parsed = readMcpEventArguments(args);
-  if (!parsed) throw new Refusal("Event filters must be a JSON object.");
-  for (const edit of edits) {
-    if (edit.value === "") delete parsed[edit.name];
-    else
-      Object.defineProperty(parsed, edit.name, {
-        value: filterValue(edit),
-        enumerable: true,
-        configurable: true,
-        writable: true,
-      });
-  }
-  return parsed;
+  const result = applyMcpEventFilterEdits(args, edits);
+  if ("arguments" in result) return result.arguments;
+  throw new Refusal(
+    result.error === "numeric"
+      ? "Check the numeric event filters."
+      : "Event filters must be a JSON object.",
+  );
 }
 
 export function mcpWatchInput(
@@ -68,7 +52,7 @@ export function mcpWatchInput(
     arguments: eventArguments(watch.args, watch.filterEdits),
   });
   if (!parsed.success) throw new Refusal("Check the MCP event filters.");
-  return { kind: "mcp", everyMinutes, loud: false, mcpEvent: parsed.data };
+  return { kind: "mcp", everyMinutes, loud: watch.loud, mcpEvent: parsed.data };
 }
 
 export const routineMcpSources: Pick<

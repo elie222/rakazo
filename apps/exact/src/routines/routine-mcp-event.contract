@@ -31,10 +31,12 @@ component McpEventTrigger
     editing = true
   action pickServer(id: string)
     if id != watch.serverId
+      editing = true
       advanced = false
       change(RoutineWatchDraft(watch, serverId=id, eventName="", args="{}", filterEdits=[]))
   action pickEvent(name: string)
     if name != watch.eventName
+      editing = true
       advanced = false
       change(RoutineWatchDraft(watch, eventName=name, args="{}", filterEdits=[]))
   action editFilter(name: string, kind: string, value: string)

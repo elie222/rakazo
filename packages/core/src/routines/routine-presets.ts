@@ -6,7 +6,11 @@ export {
   ROUTINE_WATCH_MIN_MINUTES,
 } from "@rakazo/contracts";
 export { wallClock, zonedDateTime } from "../primitives/time.js";
-export { mcpEventLabel, readMcpEventArguments } from "./mcp-event-draft.js";
+export {
+  applyMcpEventFilterEdits,
+  mcpEventLabel,
+  readMcpEventArguments,
+} from "./mcp-event-draft.js";
 export {
   draftFromRoutine,
   formatRoutineEnd,

@@ -466,7 +466,7 @@ test "a routine can watch an MCP event with a typed filter"
   clock data
   expect tree missing "routine-screen"
 
-test "a saved routine shows its MCP event and restores the filter when editing"
+test "a saved routine can reopen and reselect its MCP event"
   size 402x874
   answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json": [{"id": "routine-build", "botId": "b1", "name": "Build digest", "prompt": "Summarize the build.", "crons": [], "timezone": "UTC", "active": true, "notify": true, "inChat": false, "webhookEnabled": false, "githubEnabled": false, "messageProvider": null, "emailSenders": null, "modelProvider": null, "modelId": null, "thinkingLevel": null, "watch": {"kind": "mcp", "everyMinutes": 20, "loud": false, "mcpEvent": {"serverId": "build-server", "name": "build.completed", "arguments": {"project": "example"}}}, "watchState": null, "lastRunAt": null, "nextRunAt": null, "endsAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}]}
   answer fetch "https://rakazo.test/rpc/routines/mcpEventServers" with 200 {"json": [{"id": "build-server", "name": "Build events"}]}
@@ -485,3 +485,15 @@ test "a saved routine shows its MCP event and restores the filter when editing"
   clock data
   expect text "routine-mcp-filter-project" == "example"
   expect text "routine-watch-every" == "20"
+  scroll "routine-watch-kind"
+  type "routine-watch-kind" "files"
+  type "routine-watch-kind" "mcp"
+  clock data
+  scroll "routine-mcp-server"
+  type "routine-mcp-server" "build-server"
+  clock data
+  scroll "routine-mcp-event"
+  type "routine-mcp-event" "build.completed"
+  clock data
+  expect tree has "routine-mcp-filter-project"
+  expect tree missing "routine-mcp-edit"

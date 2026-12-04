@@ -165,8 +165,9 @@ component WatchTrigger
     change: action
     remove: action
   action kind(value: string)
-    let nextArgs = watch.kind == "mcp" or value == "mcp" ? "{}" : watch.args
-    change(RoutineWatchDraft(watch, kind=value, args=nextArgs, serverId="", eventName="", filterEdits=[]))
+    if value != watch.kind
+      let crossesMcp = watch.kind == "mcp" or value == "mcp"
+      change(RoutineWatchDraft(watch, kind=value, args=(crossesMcp ? "{}" : watch.args), loud=(not crossesMcp and watch.loud), serverId="", eventName="", filterEdits=[]))
   action paths(value: string)
     change(RoutineWatchDraft(watch, paths=value))
   action command(value: string)
