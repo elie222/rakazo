@@ -182,3 +182,22 @@ test "A Rakazo bot export reviews the paused routine and the content it leaves b
   clock data
   clock settle
   expect tree missing "agent-import"
+
+test "an assistant folder opens the review without making a backup" on web, macos, ios
+  answer fetch "https://rakazo.test/rpc/bots/importPreview" with 200 {"json":{"source":"openclaw","suggestedName":"Sample workspace","instructions":[{"id":"i1","title":"SOUL.md","content":"Use short notes for this sample workspace.","role":"persona","stock":false}],"memory":[],"skills":[],"model":null,"mcpServers":[],"routines":[],"apiKeys":[],"skipped":[]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/import"
+  clock data
+  clock settle
+  tap "agent-import-origin-openclaw"
+  clock settle
+  tap "agent-import-choose-folder"
+  pick "open-directory" "../fixtures/agent-home/.openclaw"
+  clock data
+  clock settle
+  expect text "agent-import-count-instructions" == "1"
+  expect tree has "agent-import-create"

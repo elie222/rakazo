@@ -306,7 +306,7 @@ export const areas = [
         mobile: ["new-bot"],
         exact: ["route:newBot", "route:templates"],
         status: "partial",
-        gap: "Can start from an assistant’s supported backup, export or Markdown reply, or a Rakazo bot export. Choosing a folder directly and creating several bots at once remain.",
+        gap: "Can start from an assistant’s supported folder, backup, export or Markdown reply, or a Rakazo bot export. Creating several bots at once remains.",
       },
       {
         id: "bot-profile",
@@ -595,7 +595,7 @@ export const areas = [
         mobileGap: "No import screen.",
         exact: ["route:agentImport"],
         status: "partial",
-        gap: "Imports supported assistant backups and exports, Rakazo bot exports and Markdown replies. Choosing folders directly and creating several bots at once remain.",
+        gap: "Imports supported assistant folders, backups and exports, Rakazo bot exports and Markdown replies. Folder selection needs a supported picker. Creating several bots at once remains.",
       },
       {
         id: "oauth-returns",
