@@ -175,7 +175,6 @@ component ThreadPane
   derive holdingPrevious = floatingTitle and not showingThread and thread.loaded and lastShownChat.id != id and not loadFailed
   derive shownChat = holdingPrevious ? lastShownChat : chat
   derive shownRows = showingThread or holdingPrevious ? thread.rows : []
-  // The files picked for the next message, as parallel lists: where each copy is, its name, its type.
   state attachedPaths = []
   state attachedNames = []
   state attachedTypes = []
@@ -328,7 +327,6 @@ component ThreadPane
     draft = `${draft.slice(0, mention.start)}@${name}${suffix == "" ? " " : ""}${suffix}`
     changeDraft()
     focus("composer")
-  // The chat the message on its way was sent from.
   state sentChat = ""
   derive canPost = not attaching and not holdingPrevious and composer.id != "" and (draft.trim() != "" or attachedPaths.length > 0) and not pending(sent) and not dictationBusy
   action post
@@ -378,7 +376,6 @@ component ThreadPane
           send releasedFiles = releaseComposerFiles(result.files.map(file => file.path))
       case none
         attachmentError = "Could not open the attachment."
-  // A message takes four files, as on the other clients.
   action attached(files: Picked[])
     if not pending(sent) and files.length > 0
       attachedPaths = attachedPaths.concat(files.map(f => f.path)).slice(0, 4)
@@ -441,7 +438,6 @@ component ThreadPane
   action cancelReply
     replyId = ""
     focus("composer")
-  // After a refusal only the button asks again.
   action reachedTop
     if olderError == ""
       earlier()
@@ -569,7 +565,6 @@ component ThreadPane
   action clearMark
     marked = ""
 
-  // Find in chat, on a window: the rows whose words hold the query, stepped through oldest first.
   state finding = false
   state findQuery = ""
   state findIndex = 0
