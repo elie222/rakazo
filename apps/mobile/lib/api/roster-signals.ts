@@ -45,7 +45,6 @@ async function follow(signal: AbortSignal) {
         () => {
           if (connection.signal.aborted) return;
           opened = true;
-          refreshCapabilities();
           void refreshOrganizationUnread();
           invalidateWatchChat("roster");
           // Each connection opens with a signal, so a reconnect catches up on what it missed.
@@ -85,7 +84,9 @@ async function follow(signal: AbortSignal) {
           else for (const listener of spaceChangeListeners) listener(kind);
         },
         () => {
-          if (!connection.signal.aborted) void refreshOrganizationReads();
+          if (connection.signal.aborted) return;
+          void refreshOrganizationReads();
+          refreshCapabilities();
         },
       );
     } catch (error) {
