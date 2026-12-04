@@ -116,8 +116,7 @@ export async function forgetSession(
   forgetInbox();
   forgetThreads();
   forgetArtifacts();
-  await forgetPictures(storage);
-  await forgetDrafts(storage, keepIncoming);
+  await Promise.all([forgetDrafts(storage, keepIncoming), forgetPictures(storage)]);
 }
 
 function reportAuthFailure(message: string, error: unknown): void {
@@ -396,7 +395,7 @@ export const sessionSources: Pick<
       }
       // A refusal of a session that has since been replaced says nothing about the new one.
       if (store.get(KEPT.token) !== token || serverBase(store) !== base) return { changed: false };
-      await forgetSession(store, storage, true);
+      await forgetSession(store, storage);
       return { changed: true };
     }
   },

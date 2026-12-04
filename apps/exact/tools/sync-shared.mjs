@@ -130,6 +130,7 @@ const CODE = {
   subscription: "core/src/billing/subscription",
   billing: "contracts/src/billing/billing",
   search: "core/src/primitives/search",
+  retry: "core/src/primitives/retry",
   "bot-templates": "core/src/bots/bot-templates",
   "open-work-list": "core/src/bots/open-work-list",
   "artifact-sandbox": "core/src/computers/artifact-sandbox",

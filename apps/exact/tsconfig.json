@@ -53,6 +53,7 @@
       "@rakazo/core/device-timezone": ["./shared/device-timezone"],
       "@rakazo/core/live-thread": ["./shared/live-thread"],
       "@rakazo/core/attachment-mime": ["./shared/attachment-mime"],
+      "@rakazo/core/retry": ["./shared/retry"],
       "@rakazo/core/model-connection-error": ["./shared/model-connection-error"],
       "@rakazo/core/model-connection-form": ["./shared/model-connection-form"],
       "@rakazo/core/model-oauth": ["./shared/model-oauth"],
