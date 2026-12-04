@@ -1,4 +1,6 @@
 export const TOOL_RESULT_UNAVAILABLE = "That tool result is unavailable in this attempt.";
+export const TOOL_RESULT_BAD_OFFSET =
+  "Invalid offset. Use nextOffset from the previous page or omit offset to start again.";
 export const RECOVERABLE_TEXT_OMITTED = "[…]";
 
 const RECOVERY_NOTICE_LEAD = '[Rakazo shortened this result. Read it with read_tool_result, id "';

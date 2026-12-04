@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { sliceWellFormed, textBoundary } from "@rakazo/core";
 import { redactKeptToolText } from "../../integrations/connector-safety.js";
 import {
+  TOOL_RESULT_BAD_OFFSET,
   TOOL_RESULT_UNAVAILABLE,
   toolResultRecoveryNotice,
 } from "./tool-result-recovery.prompt.js";
@@ -82,15 +83,15 @@ export class ToolResultRecovery {
 
   read({ id, offset = 0 }: Record<string, unknown>): string {
     const text = typeof id === "string" ? this.results.get(id) : undefined;
+    if (text === undefined) return JSON.stringify({ error: TOOL_RESULT_UNAVAILABLE });
     if (
-      text === undefined ||
       typeof offset !== "number" ||
       !Number.isSafeInteger(offset) ||
       offset < 0 ||
       offset >= text.length ||
       textBoundary(text, offset) !== offset
     )
-      return JSON.stringify({ error: TOOL_RESULT_UNAVAILABLE });
+      return JSON.stringify({ error: TOOL_RESULT_BAD_OFFSET });
     return encodePage(text.slice(offset), offset, PAGE_MAX_BYTES);
   }
 }

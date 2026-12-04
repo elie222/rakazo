@@ -30,3 +30,16 @@ describe("connector result retention limits", () => {
     expect(recovery.notice("long", long)).toBeDefined();
   });
 });
+
+it("lets the bot recover from an offset beyond the retained text", () => {
+  const recovery = new ToolResultRecovery();
+  const text = "Comment evidence. ".repeat(100);
+  recovery.offer("comment", text);
+  const notice = recovery.notice("comment", text);
+  const id = /id "([^"]+)"/.exec(notice ?? "")?.[1];
+  expect(id).toBeDefined();
+  expect(JSON.parse(recovery.read({ id, offset: text.length + 1 })).error).toContain(
+    "Invalid offset",
+  );
+  expect(JSON.parse(recovery.read({ id })).text).toBe(text);
+});
