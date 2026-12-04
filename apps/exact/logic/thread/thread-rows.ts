@@ -6,6 +6,7 @@ import { newestPageCards, pageCardSuperseded } from "@rakazo/core/page-links";
 import { speakable, speechFromBlocks } from "@rakazo/core/speech-text";
 import {
   answerableAskMessageIds,
+  blocksWithoutQuoteComments,
   canPinMessage,
   canReactToThreadMessage,
   canRetryRun,
@@ -21,6 +22,7 @@ import {
   peerExchangeLines,
   previewMessageText,
   projectMessageReactions,
+  quotableTextBlocks,
   replyAttachment,
   replyLabel,
   replyLineLabel,
@@ -81,6 +83,8 @@ export function blankRow(id: string, kind: string, at: number): Row {
     voiceBotId: "",
     copy: "",
     reply: "",
+    quotes: [],
+    quoteSource: "",
     reactions: [],
     artifactId: "",
     skipModel: false,
@@ -138,33 +142,45 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
   const bubble = message.role === "user" ? "mine" : message.role === "system" ? "note" : "bot";
   const rows: Row[] = [];
   let said = false;
-  const say = (index: number, kind: string, text: string): void => {
+  const selectable =
+    bubble !== "note" &&
+    !live &&
+    !message.id.startsWith("subagent:") &&
+    quotableTextBlocks(blocks).length > 0
+      ? message.id
+      : "";
+  const say = (index: number, kind: string, text: string, quoteSource = ""): void => {
     const last = rows.at(-1);
     // Text blocks that follow each other read as one bubble.
     if (last?.kind === kind && kind !== "note") {
       last.text = `${last.text}\n\n${text}`;
+      last.quoteSource ||= quoteSource;
       return;
     }
     // The first bubble keeps the message's own id, which is what anchors the transcript.
     const id = said ? `${blockRowId(message.id, index)}:${rows.length}` : message.id;
     said = true;
-    rows.push({ ...blankRow(id, kind, at), text });
+    rows.push({ ...blankRow(id, kind, at), text, quoteSource });
   };
   const card = (index: number, row: CardRow | null) => {
     if (row) rows.push({ ...blankRow(blockRowId(message.id, index), row.kind, at), ...row });
   };
   let peerShown = false;
-  blocks.forEach((block, index) => {
+  // Keep each block's original index for card actions after hiding the leading quote comments.
+  const displayBlocks = blocksWithoutQuoteComments(blocks, message.replyQuotes);
+  const skipped = blocks.length - displayBlocks.length;
+  displayBlocks.forEach((block, position) => {
+    const index = position + skipped;
     const id = blockRowId(message.id, index);
     switch (block.kind) {
       case "text":
         // A bot's tables are drawn as tables; what a person typed stays as they typed it.
         if (bubble !== "bot") {
-          if (block.text.trim()) say(index, bubble, block.text.trim());
+          if (block.text.trim()) say(index, bubble, block.text.trim(), selectable);
           break;
         }
         splitTables(block.text).forEach((segment, part) => {
-          if ("text" in segment) say(index, bubble, flattenLists(segment.text));
+          if ("text" in segment) say(index, bubble, flattenLists(segment.text), selectable);
           else
             rows.push({
               ...blankRow(`${blockRowId(message.id, index)}:table${part}`, "table", at),
@@ -457,6 +473,12 @@ export function threadView(
   for (const message of visibleMessages) {
     const messageAt = message.createdAt ? Date.parse(message.createdAt) : at || Date.now();
     const next = messageRows(message, messageAt, reading);
+    const quotes = message.replyQuotes ?? [];
+    if (quotes.length && next.length === 0) {
+      next.unshift({
+        ...blankRow(message.id, message.role === "user" ? "mine" : "bot", messageAt),
+      });
+    }
     if (next.length === 0) continue;
     const last = next.at(-1);
     // The message's reply line and actions sit on its first bubble, else its first attachment,
@@ -466,8 +488,17 @@ export function threadView(
       next.find((row) => row.kind === "image" || row.kind === "file") ??
       next.find((row) => row.kind !== "note");
     const replyRow = actionable ?? next[0];
-    if (replyRow)
-      replyRow.reply = replyLine(message, snapshot.messages, members, botName, viewerId);
+    if (replyRow) {
+      if (quotes.length) {
+        replyRow.quotes = quotes.map(({ messageId, quote, comment }) => ({
+          messageId,
+          text: quote,
+          comment: comment ?? "",
+        }));
+      } else {
+        replyRow.reply = replyLine(message, snapshot.messages, members, botName, viewerId);
+      }
+    }
     if (actionable && !message.id.startsWith("progress:") && !message.id.startsWith("subagent:")) {
       actionable.messageId = message.id;
       actionable.reactable = canReactToThreadMessage(message);

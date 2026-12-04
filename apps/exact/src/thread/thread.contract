@@ -14,12 +14,14 @@ use ComposerModel from "./composer-model.contract"
 use ChatDetailsIcon, NextIcon, PreviousIcon from "../ui/icons.contract"
 use DictationButton, DictationView from "./dictation.contract"
 use ReadAloudState, SpokenMessagePlayer from "./read-aloud.contract"
+use QuoteSelectionButton, DraftQuotes from "./quote-selection.contract"
 use CallProgress, VoiceCallControls, VoiceCallView from "./voice-call.contract"
 
 // The chat itself, wherever it is placed: a route on a phone, the middle pane of a window.
 component ThreadPane
   members "./video-attachment.contract"
   members "./auto-read-aloud.contract"
+  members "./quote-selection.contract"
   members "./composer-dictation.contract"
   props
     kind: string
@@ -233,6 +235,8 @@ component ThreadPane
 
   action edit(v: string)
     if draft != v
+      if page.platform == "ios" and selectedExcerpts.length > 0
+        clearQuoteSelection()
       // A pick whose name left the draft names nothing.
       mentioned = mentioned.filter((m, i) => match mentionedNames.at(i) { case some(n) => v.includes(`@${n}`), case none => false })
       mentionedNames = mentionedNames.filter(n => v.includes(`@${n}`))
@@ -245,7 +249,7 @@ component ThreadPane
   task keeping when draftRevision != openedRevision key=draftRevision
     change(keepDraftNow)
   action keepDraftNow
-    send draftKept = keepDraft(kind, id, draft, mentioned, mentionedNames, attachedPaths, attachedNames, attachedTypes, replyPageId, replyPageTitle)
+    send draftKept = keepDraft(kind, id, draft, mentioned, mentionedNames, attachedPaths, attachedNames, attachedTypes, replyPageId, replyPageTitle, draftQuotes)
   task restoring when current(storedDraft) and storedDraft.visit == visit key=visit
     change(restoreDraft)
   action restoreDraft
@@ -253,6 +257,7 @@ component ThreadPane
       draft = storedDraft.text
       replyPageId = storedDraft.pageId
       replyPageTitle = storedDraft.pageTitle
+      draftQuotes = storedDraft.quotes
       mentioned = storedDraft.mentioned
       mentionedNames = storedDraft.mentionedNames
       attachedPaths = storedDraft.paths
@@ -265,6 +270,7 @@ component ThreadPane
   action acceptPageReply
     if pageReplyOffer.chat == chatKey and pageReplyOffer.chat == activeThreadKey and pageReplyOffer.scope == pageReplyScope and draftRestored and not pending(sent)
       replyId = ""
+      draftQuotes = []
       replyPageId = pageReplyOffer.pageId
       replyPageTitle = pageReplyOffer.title
       draft = draft.trim() == "" ? pageReplyOffer.text : `${draft}\n\n${pageReplyOffer.text}`
@@ -304,17 +310,19 @@ component ThreadPane
     focus("composer")
   state sentChat = ""
   state sentRevision = -1
-  derive canPost = not attaching and not holdingPrevious and composer.id != "" and (draft.trim() != "" or attachedPaths.length > 0) and not pending(sent) and not dictationBusy
+  derive canPost = not attaching and not holdingPrevious and composer.id != "" and (draft.trim() != "" or attachedPaths.length > 0 or draftQuotes.length > 0) and draftRestored and not pending(sent) and not dictationBusy
   action post
     if canPost
       let target = replyShown ? replyingId : ""
       sentReplyId = target
       sentChat = chatKey
       sentRevision = draftRevision
-      send sent = sendMessage(kind, id, draft.trim(), attachedPaths, attachedNames, attachedTypes, `${composer.id}:${draftRevision}`, target, mentioned, replyPageId, replyPageTitle)
+      sentQuotes = draftQuotes
+      send sent = sendMessage(kind, id, draft.trim(), attachedPaths, attachedNames, attachedTypes, `${composer.id}:${draftRevision}`, target, mentioned, replyPageId, replyPageTitle, draftQuotes)
   // A chat opened meanwhile keeps its own draft; the data module empties the one that was sent.
   action afterSend
     if sendError == "" and sentChat == chatKey
+      removeSentQuotes()
       attachedPaths = []
       attachedNames = []
       attachedTypes = []
@@ -410,7 +418,10 @@ component ThreadPane
   action replyTo(messageId: string)
     replyId = messageId
     replyChat = chatKey
-    if replyPageId != ""
+    if draftQuotes.length > 0
+      draftQuotes = []
+      changeDraft()
+    else if replyPageId != ""
       replyPageId = ""
       replyPageTitle = ""
       changeDraft()
@@ -447,6 +458,9 @@ component ThreadPane
     draft = ""
     replyPageId = ""
     replyPageTitle = ""
+    draftQuotes = []
+    selectedExcerpts = []
+    quoteError = ""
     mentioned = []
     mentionedNames = []
     attachedPaths = []
@@ -676,7 +690,8 @@ component ThreadPane
             setupMarks=setup, settingsTarget=(page.platform == "macos" ? "settings" : "_self"),
             answer=answer, toggle=toggleSteps, hovered=(r.messageId != "" and (r.messageId == hoveredId or r.messageId == focusedId)),
             pointer=(page.platform != "ios" and (floatingTitle or page.platform == "macos")),
-            marked=(r.id == marked), hoverMessage=hoverMessage, focusMessage=focusMessage, aimMessage=aimMessage, replyTo=replyTo, viewPicture=viewPicture,
+            marked=(r.id == marked), hoverMessage=hoverMessage, focusMessage=focusMessage, aimMessage=aimMessage, replyTo=replyTo,
+            selectQuote=selectQuote(chatKey, r.id, r.quoteSource), jumpToQuote=jumpToMessage, viewPicture=viewPicture,
             openFile=openFile, openPage=openPage, video=videoPreview, showVideo=showVideo, failVideo=failVideo, shares=shares, nativeSwitch=(page.platform == "ios"), filesBusy=pending(fetchedFile), fetchingFile=fetchingFile,
             signing=(signingKind == kind and signingId == id and (pending(cardStarted) or signingConnection != "") ? signingRow : ""),
             signIn=signIn, openPeer=openPeer)
@@ -842,6 +857,8 @@ component ThreadPane
         Refusal(message=answerError, testId="answer-error")
       if retryError != "" and not pending(retried)
         Refusal(message=retryError, testId="retry-error")
+      if quoteError != ""
+        Refusal(message=quoteError, testId="quote-error")
       if sendError != ""
         Refusal(message=sendError, testId="send-error")
       if reactError != "" and not pending(reacted)
@@ -866,6 +883,10 @@ component ThreadPane
         // One rounded field of glass over the chat, which a window outlines with a hairline.
         column width="100%" box-sizing="border-box" max-width="60rem" border-radius="radius.composer"
           backgroundMaterial="glass" border=(floatingTitle ? "1px solid border" : "none") drop=dropFiles testId="composer-bar"
+          if canQuoteSelection
+            QuoteSelectionButton(chord=quoteChord, preview=(page.platform == "ios" ? pickedExcerpt.text : ""), add=addSelectionQuote, dismiss=clearQuoteSelection)
+          if draftQuotes.length > 0
+            DraftQuotes(quotes=draftQuotes, commentLimit=composer.maxQuoteComment, remove=removeDraftQuote, editComment=editQuoteComment)
           if replyLabel != ""
             row align-items="center" gap=8 padding="10px 12px 0" color="muted-foreground" testId="reply-chip"
               image "symbol:reply" font="-exact-footnote" aria-hidden="true"

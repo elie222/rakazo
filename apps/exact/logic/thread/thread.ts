@@ -1,5 +1,10 @@
 import type { MessageReaction, RpcOutput } from "@rakazo/contracts";
-import { MessageBlock } from "@rakazo/contracts";
+import {
+  MAX_REPLY_QUOTES,
+  MessageBlock,
+  REPLY_QUOTE_COMMENT_MAX_LENGTH,
+  truncateReplyQuote,
+} from "@rakazo/contracts";
 import {
   importSetupStateInput,
   isImportSetupComplete,
@@ -31,6 +36,7 @@ import { DECLINE, DISMISS, secretAnswer, secretRefusal, toolQuestionAnswer } fro
 import { keepFile, keepPictures, releaseComposerFiles, upload } from "./attachments.ts";
 import { answerCard, beginCardSignIn, checkCardSignIn } from "./card-actions.ts";
 import { sentDraft } from "./drafts.ts";
+import { withoutFlattenedListMarkers } from "./markdown-lists.ts";
 import { messageMentions } from "./mentions.ts";
 import { peerChat } from "./peer-chat.ts";
 import {
@@ -195,6 +201,7 @@ export const threadSources: Pick<
   | "thread"
   | "threadLive"
   | "composerIdentity"
+  | "quoteSelection"
   | "sendMessage"
   | "replyTarget"
   | "reactToMessage"
@@ -297,14 +304,37 @@ export const threadSources: Pick<
     return { ...answer, path };
   },
 
+  quoteSelection: async ([kind, id, messageId, hint]) => {
+    let quote: string | undefined;
+    const answer = await reply(async () => {
+      const message = openThread(kind, id).snapshot?.messages.find(
+        (entry) => entry.id === messageId,
+      );
+      if (!message) throw new Refusal("That passage can’t be quoted.");
+      const { deriveMessageQuote } = await import("@rakazo/core/message-quote");
+      const blocks = message.blocks as MessageBlock[];
+      const format = message.role === "user" ? "plain-text" : "markdown";
+      const original = deriveMessageQuote(blocks, hint, format);
+      const cleaned = !original && format === "markdown" ? withoutFlattenedListMarkers(hint) : hint;
+      quote =
+        original ?? (cleaned !== hint ? deriveMessageQuote(blocks, cleaned, format) : undefined);
+      if (!quote) throw new Refusal("That passage can’t be quoted.");
+    });
+    return { ...answer, messageId, text: quote ?? "" };
+  },
+
   composerIdentity: () => {
     composers += 1;
-    return { id: `${Date.now().toString(36)}-${composers}-${Math.random().toString(36).slice(2)}` };
+    return {
+      id: `${Date.now().toString(36)}-${composers}-${Math.random().toString(36).slice(2)}`,
+      maxQuotes: MAX_REPLY_QUOTES,
+      maxQuoteComment: REPLY_QUOTE_COMMENT_MAX_LENGTH,
+    };
   },
 
   // The files are saved first, each as an artifact of the chat, and the message names them.
   sendMessage: (
-    [kind, id, text, paths, names, types, clientNonce, replyTo, picked, pageId, pageTitle],
+    [kind, id, text, paths, names, types, clientNonce, replyTo, picked, pageId, pageTitle, quotes],
     store,
     storage,
   ) =>
@@ -326,6 +356,15 @@ export const threadSources: Pick<
         ...(mentions.length > 0 ? { mentions } : {}),
         ...(artifactIds.length > 0 ? { artifactIds } : {}),
         ...(replyTo ? { replyToMessageId: replyTo } : {}),
+        ...(quotes.length
+          ? {
+              replyQuotes: quotes.map(({ messageId, text, comment }) => ({
+                messageId,
+                text: truncateReplyQuote(text.trim()),
+                ...(comment.trim() ? { comment: comment.trim() } : {}),
+              })),
+            }
+          : {}),
         clientNonce,
       });
       leaveHistory(thread);
@@ -337,7 +376,7 @@ export const threadSources: Pick<
       // With the stream down the message would not arrive on its own.
       if (!thread.connected) thread.stale = true;
       thread.seq += 1;
-      await sentDraft(storage, kind, id, { text, pageId, pageTitle });
+      await sentDraft(storage, kind, id, { text, pageId, pageTitle, paths, quotes });
       await releaseComposerFiles(storage, paths);
     }),
 

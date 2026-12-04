@@ -276,10 +276,13 @@ export const areas = [
       },
       {
         id: "message-actions",
-        name: "Copy, reply, react and read aloud on a message",
-        web: ["pages/shell/chat/message-hover-actions.tsx"],
+        name: "Copy, reply, quote selected text, react and read aloud on a message",
+        web: [
+          "pages/shell/chat/message-hover-actions.tsx",
+          "pages/shell/chat/quote-selection-button.tsx",
+        ],
         mobile: ["thread"],
-        exact: ["src/thread/message.contract"],
+        exact: ["src/thread/message.contract", "src/thread/quote-selection.contract"],
         status: "done",
       },
       {
@@ -801,9 +804,12 @@ export const areas = [
         web: ["pages/shell/keyboard-shortcuts-dialog.tsx"],
         mobile: [],
         mobileGap: "n/a on a phone.",
-        exact: ["src/commands/commands.contract", "src/inbox/chat-list.contract"],
-        status: "partial",
-        gap: "Shortcuts collapse the sidebar, toggle chat details, open the composer model picker, cycle thinking levels and dictate. Back and Forward revisit chats in the split view. Quote selection remains.",
+        exact: [
+          "src/commands/commands.contract",
+          "src/inbox/chat-list.contract",
+          "src/inbox/chat-history.contract",
+        ],
+        status: "done",
       },
       {
         id: "share-in",

@@ -73,6 +73,7 @@
       "@rakazo/core/subscription": ["./shared/subscription"],
       "@rakazo/core/spending": ["./shared/spending"],
       "@rakazo/core/thread-cards": ["./shared/thread-cards"],
+      "@rakazo/core/message-quote": ["./shared/message-quote"],
       "@rakazo/core/call-client": ["./shared/call-client"],
       "@rakazo/core/speech-text": ["./shared/speech-text"],
       "@rakazo/core/voice-response": ["./shared/voice-response"],

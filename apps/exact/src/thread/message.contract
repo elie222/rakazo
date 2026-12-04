@@ -6,6 +6,7 @@ use PictureRow, FileRow from "./attachments.contract"
 use VideoAttachment, VideoPreview from "./video-attachment.contract"
 use DraftCard, HelperCard, CloudCard, UndoCard, ConnectCard, PeerChip, SetupCard from "./rich-cards.contract"
 use Avatar from "../ui/avatar.contract"
+use MessageQuotes from "./quote-selection.contract"
 
 component Message
   props
@@ -30,6 +31,8 @@ component Message
     focusMessage: action
     aimMessage: action
     replyTo: action
+    selectQuote: action
+    jumpToQuote: action
     viewPicture: action
     openFile: action
     video: VideoPreview
@@ -55,6 +58,10 @@ component Message
             max-width="80%" margin="4px 4px 0" color="muted-foreground"
             image "symbol:reply" font="-exact-caption2" aria-hidden="true"
             text row.reply font="-exact-caption1" line-clamp=1 min-width=0 testId=`reply-${row.id}`
+        if row.quotes.length > 0 and row.kind != "mine" and row.kind != "bot"
+          column align-self=(row.mine ? "flex-end" : "flex-start") max-width="80%" margin="3px 0"
+            border-radius="radius.bubble" background-color=(row.mine ? (bubble == "" ? "chat-user" : bubble) : "card")
+            MessageQuotes(quotes=row.quotes, ink=(row.mine ? "chat-user-foreground" : "card-foreground"), jump=jumpToQuote)
         if row.kind == "day"
           text `${formatDay(row.at, time.epochAtZero, time.utcOffset, "section")} ${formatTime(row.at, time.utcOffset, "short")}`
             align-self="center" margin="12px 0 6px" font="-exact-subheadline" color="muted-foreground"
@@ -70,8 +77,11 @@ component Message
             column margin="3px 0" border-radius="radius.bubble" max-width=(pointer ? "min(80%, calc(100% - 96px))" : "80%") min-width=0
               background-color=(bubble == "" ? "chat-user" : bubble)
               contextmenu=aimMessage(row.messageId, row.copy, row.reactable) contextPopover=(row.messageId == "" ? "" : "message-menu")
-              text row.text margin="8px 14px" white-space="pre-wrap" overflow-wrap="break-word"
-                color="chat-user-foreground" user-select="text" testId=`message-${row.id}`
+              if row.quotes.length > 0
+                MessageQuotes(quotes=row.quotes, ink="chat-user-foreground", jump=jumpToQuote)
+              if row.text != ""
+                text row.text margin="8px 14px" white-space="pre-wrap" overflow-wrap="break-word"
+                  color="chat-user-foreground" user-select="text" selectionchange=selectQuote testId=`message-${row.id}`
         else if row.kind == "note"
           text row.text align-self="center" margin="4px 0" font="-exact-footnote" color="muted-foreground"
             text-align="center" testId=`message-${row.id}`
@@ -154,9 +164,11 @@ component Message
             column margin="3px 0" border-radius="radius.bubble" max-width=(pointer ? "min(85%, calc(100% - 96px))" : "85%") min-width=0
               background-color="card"
               contextmenu=aimMessage(row.messageId, row.copy, row.reactable) contextPopover=(row.messageId == "" ? "" : "message-menu")
-              text row.text markup="markdown" margin="8px 14px" overflow-wrap="break-word" color="card-foreground"
-                user-select="text"
-                testId=`message-${row.id}`
+              if row.quotes.length > 0
+                MessageQuotes(quotes=row.quotes, ink="card-foreground", jump=jumpToQuote)
+              if row.text != ""
+                text row.text markup="markdown" margin="8px 14px" overflow-wrap="break-word" color="card-foreground"
+                  user-select="text" selectionchange=selectQuote testId=`message-${row.id}`
             if pointer and row.messageId != ""
               MessageActions(row=row, shown=hovered, aimMessage=aimMessage, replyTo=replyTo)
         if row.reactions.length > 0

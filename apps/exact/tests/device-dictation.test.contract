@@ -195,3 +195,38 @@ test "Erasing an edit during keyboard dictation leaves the transcript for review
   clock settle
   expect text "composer" == "Keep these words."
   expect tree missing "send-error"
+
+test "Dictating into a quote draft leaves the reply for review" on web
+  prefer permission.microphone granted
+  prefer permission.speech-recognition granted
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock data
+  clock settle
+  tap "device-dictation"
+  type "home" "/"
+  clock data
+  clock settle
+  tap "chat-b1"
+  clock data
+  clock settle
+  tap "message-m2" dblclick
+  tap "quote-selection"
+  clock data
+  expect tree has "draft-quote-0"
+  type "composer" key "Meta+D"
+  clock data
+  clock settle
+  expect tree has "dictation-stop"
+  prefer extension speech-recognition.heard="Review this reply."
+  clock +2500
+  type "composer" key "Meta+D"
+  clock data
+  clock settle
+  expect text "composer" == "Review this reply."
+  expect tree has "draft-quote-0"
+  expect tree missing "send-error"
