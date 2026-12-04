@@ -2,6 +2,7 @@ use Page from "../shapes.contract"
 use SpaceRow from "../inbox/shapes.contract"
 use ModelAllowance, NamedUsage, UsageLine, UsageModelLine, UsageModelRef, UsageReport from "./shapes.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsError, SettingsButton, ActionRow from "../ui/settings.contract"
+use IconButton from "../ui/buttons.contract"
 
 component UsagePane
   props
@@ -86,26 +87,33 @@ component UsagePane
     awayFromUsage = false
     refresh allowances
   action retryAllowances
-    refresh allowances
+    if not pending(allowances)
+      refresh allowances
   action retry
     refresh usage
     if failed(allowances)
       retryAllowances()
   view
     SettingsPage(inset=inset, testId="usage-pane")
-      for plan in allowances key=plan.key
-        SettingsSection(title=plan.title)
-          for limit, i in plan.windows key=limit.key
-            column testId=`allowance-${limit.key}`
-              if i > 0
-                box height=1 background-color="border"
-              column padding="8px 16px" gap=4
-                row gap=12 align-items="baseline"
-                  text limit.label flex=1 min-width=0
-                  text `${limit.percent}% used` testId=`allowance-${limit.key}-percent`
-                progress value=limit.percent max=100 aria-label=limit.label accent-color="foreground"
-                if limit.resets != ""
-                  text `Resets ${limit.resets}` color="muted-foreground" font="-exact-footnote" testId=`allowance-${limit.key}-reset`
+      for plan, p in allowances key=plan.key
+        column gap=8
+          row align-items="center" gap=8 margin="0 16px"
+            text plan.title flex=1 min-width=0 font-weight=500
+            if p == 0
+              IconButton(symbol="symbol:refresh", label="Refresh allowances", fill="transparent", press=retryAllowances,
+                testId="allowance-refresh")
+          SettingsSection(title="")
+            for limit, i in plan.windows key=limit.key
+              column testId=`allowance-${limit.key}`
+                if i > 0
+                  box height=1 background-color="border"
+                column padding="8px 16px" gap=4
+                  row gap=12 align-items="baseline"
+                    text limit.label flex=1 min-width=0
+                    text `${limit.percent}% used` testId=`allowance-${limit.key}-percent`
+                  progress value=limit.percent max=100 aria-label=limit.label accent-color="foreground"
+                  if limit.resets != ""
+                    text `Resets ${limit.resets}` color="muted-foreground" font="-exact-footnote" testId=`allowance-${limit.key}-reset`
       if failed(allowances) and not pending(allowances) and ready and usage.error == ""
         column gap=8
           SettingsError(message="Could not load subscription allowances.", testId="allowance-error")
