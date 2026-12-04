@@ -40,6 +40,7 @@ export const calendarSources: Pick<
       loaded: true,
       available: data.available,
       connected: data.connected,
+      calendarLabel: data.calendarLabel,
       connecting: data.connecting === true,
       disconnecting: data.disconnecting === true,
       events: data.events.map((event) => {

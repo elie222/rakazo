@@ -91,6 +91,7 @@ export async function forgetSession(store: Store, storage: Storage): Promise<voi
   store.forget(KEPT.space);
   store.forget(KEPT.chats);
   store.forget(KEPT.providerSignIn);
+  store.forget(KEPT.calendarSignIn);
   forgetInbox();
   forgetThreads();
   forgetArtifacts();

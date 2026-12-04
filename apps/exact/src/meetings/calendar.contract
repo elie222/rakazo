@@ -13,12 +13,22 @@ shape UpcomingMeeting
   canShare: bool
   actions: LabeledChoice[]
 
+shape CalendarSignIn
+  url: string
+  error: string
+
+shape CalendarSignInOutcome
+  botId: string
+  space: string
+  error: string
+
 shape UpcomingMeetings
   loaded: bool
   available: bool
   connecting: bool
   disconnecting: bool
   connected: bool
+  calendarLabel: string
   events: UpcomingMeeting[]
 
 fn eventTitle(event: UpcomingMeeting): string = event.title.trim() == "" ? "Untitled meeting" : event.title
@@ -38,11 +48,33 @@ component MeetingCalendarScreen
   resource upcoming = upcomingMeetings(botId, space, time.timeZone) with revision as shape UpcomingMeetings else empty()
   resource page = exactPage() as shape Page
   mutation saved as shape Reply refreshes upcoming then afterSave
+  mutation disconnected as shape Reply refreshes upcoming then afterDisconnect
+  mutation started as shape CalendarSignIn then openCalendarSignIn
   state expanded = ""
   state share = false
   state attempted = ""
   derive saveError = attempted == "" ? "" : match saved { case some(r) => r.error, case none => "" }
-  derive busy = pending(saved)
+  derive authError = match started { case some(r) => r.error, case none => "" }
+  derive disconnectError = match disconnected { case some(r) => r.error, case none => "" }
+  derive busy = pending(saved) or pending(started) or pending(disconnected)
+  action connect
+    if not busy
+      send started = beginCalendarSignIn(botId, space, page.platform != "web")
+  action openCalendarSignIn
+    let url = match started { case some(result) => result.url, case none => "" }
+    if url != ""
+      openURL(url)
+  action confirmDisconnect
+    showModal("calendar-disconnect")
+  action dismissDisconnect
+    close("calendar-disconnect")
+  action disconnect
+    close("calendar-disconnect")
+    if not busy
+      send disconnected = disconnectCalendar(space)
+  action afterDisconnect
+    if disconnectError == ""
+      changed()
   action expand(id: string)
     if not busy
       expanded = expanded == id ? "" : id
@@ -81,7 +113,9 @@ component MeetingCalendarScreen
         else if upcoming.connecting or upcoming.disconnecting
           text (upcoming.connecting ? "Connecting calendar…" : "Disconnecting calendar…") color="muted-foreground"
         else if not upcoming.connected
-          text "Connect a calendar in Rakazo on web or mobile." color="muted-foreground"
+          SettingsSection(title="")
+            SettingsButton(label=(upcoming.calendarLabel == "" ? "Connect calendar" : `Connect ${upcoming.calendarLabel}`),
+              kind="primary", enabled=(not busy), press=connect, testId="calendar-connect")
         else if upcoming.events.length == 0
           text "No upcoming meetings" color="muted-foreground"
         else
@@ -108,9 +142,46 @@ component MeetingCalendarScreen
                         press=select(event.id, choice.key), testId=`calendar-${choice.key}`)
           if saveError != "" and not busy
             SettingsError(message=saveError, testId="calendar-save-error")
+        if upcoming.connected and not upcoming.disconnecting
+          SettingsButton(label="Disconnect calendar", kind="destructive", enabled=(not busy),
+            press=confirmDisconnect, testId="calendar-disconnect-open")
+        if authError != ""
+          SettingsError(message=authError, testId="calendar-connect-error")
+        if disconnectError != ""
+          SettingsError(message=disconnectError, testId="calendar-disconnect-error")
+      dialog id="calendar-disconnect" aria-label="Disconnect calendar" padding=0 border="1px solid border"
+        border-radius="radius.sheet" background-color="popover" color="popover-foreground" width="min(360px, 90vw)"
+        column gap=16 padding=16
+          text "Disconnect calendar?" role="heading" font-weight=600
+          text "Your bot will be removed from upcoming meetings on this calendar." color="muted-foreground"
+          row gap=8 justify-content="end"
+            SettingsButton(label="Cancel", kind="secondary", enabled=true, press=dismissDisconnect, testId="calendar-disconnect-cancel")
+            SettingsButton(label="Disconnect", kind="destructive", enabled=(not busy), press=disconnect, testId="calendar-disconnect-confirm")
+
 
 members App
   state calendarChanged = 0
+  state calendarReturnEntry = -1
+  mutation calendarAuthorization as shape CalendarSignInOutcome then afterCalendarAuthorization
+  task returnFromCalendar when top(nav).name == "calendarSignInReturn" and session.signedIn and not pending(calendarAuthorization) key=top(nav).id
+    after(1, finishCalendarAuthorization)
+  action finishCalendarAuthorization
+    if top(nav).name == "calendarSignInReturn" and top(nav).id != calendarReturnEntry and not pending(calendarAuthorization)
+      calendarReturnEntry = top(nav).id
+      send calendarAuthorization = finishCalendarSignIn(top(nav).url)
+  action afterCalendarAuthorization
+    if top(nav).id == calendarReturnEntry
+      match calendarAuthorization
+        case some(result)
+          if result.error != ""
+            notice = result.error
+          if result.space == inbox.spaceId and result.botId != ""
+            nav = replace(nav, path("meetingCalendar", result.botId))
+            meetingCalendarChanged()
+          else
+            nav = replace(nav, "/")
+        case none
+          nav = replace(nav, "/")
   action openMeetingCalendar(botId: string)
     nav = push(nav, path("meetingCalendar", botId))
   action meetingCalendarChanged
