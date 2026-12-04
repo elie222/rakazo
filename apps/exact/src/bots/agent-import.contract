@@ -21,6 +21,7 @@ shape ImportBot
   id: string
   name: string
   refusal: string
+  chars: number
 
 // What was read on this device for a Space: `id` names it, "" when nothing was. `bots` lists them
 // when there are several.
@@ -29,6 +30,27 @@ shape ImportRead
   id: string
   spaceId: string
   bots: ImportBot[]
+  outcomes: ImportOutcome[]
+  maxBatchBots: number
+  maxBatchChars: number
+
+shape ImportOutcome
+  candidateId: string
+  id: string
+  error: string
+
+shape ImportCreated
+  readId: string
+  spaceId: string
+  candidateId: string
+  id: string
+  error: string
+
+shape ImportBatch
+  readId: string
+  spaceId: string
+  error: string
+  outcomes: ImportOutcome[]
 
 // One thing the import would bring. `checked` is whether it starts ticked and `off` whether it can be.
 // A memory item (`memory`) chooses whose memory it joins, and reads as `spaceTitle` in every bot's.
@@ -75,16 +97,15 @@ fn chosen(i: ImportItem, flipped: string[]): bool = flipped.includes(i.id) ? not
 fn offItem(i: ImportItem, keyed: string[]): bool = i.off or (i.needs != "" and not keyed.includes(i.needs))
 fn ticked(i: ImportItem, flipped: string[], keyed: string[]): bool = not offItem(i, keyed) and chosen(i, flipped)
 fn tickedCount(s: ImportSection, flipped: string[], keyed: string[]): number = s.items.filter(i => ticked(i, flipped, keyed)).length
+fn outcomeOf(outcomes: ImportOutcome[], id: string): ImportOutcome = match first(outcomes.filter(o => o.candidateId == id)) { case some(o) => o, case none => ImportOutcome(candidateId=id, id="", error="") }
+fn firstImported(bots: ImportBot[], outcomes: ImportOutcome[]): string = match first(bots.map(b => outcomeOf(outcomes, b.id).id).filter(id => id != "")) { case some(id) => id, case none => "" }
 
 component AgentImport
   props
     entry: Entry
     spaceId: string
-    busy: bool
-    importError: string
-    // Makes the bot: this sheet, the Space, the read, the bot of it reviewed, whether keys are
-    // included, its name, and the boxes and memory choices changed from what the review started with.
-    create: action
+    changed: action
+    openCreated: action
     back: action
   state origin = ""
   state reply = ""
@@ -100,17 +121,27 @@ component AgentImport
   state sectionFlips: string[] = []
   state expanded = ""
   state skippedOpen = false
+  state unpicked: string[] = []
+  state outcomes: ImportOutcome[] = []
+  state batchError = ""
+  state createError = ""
   resource page = exactPage() as shape Page
   resource viewport = exactViewport() as shape Viewport
   resource origins = agentImportOrigins() as shape ImportOrigin[] else empty()
   // A read that lists several bots previews none until one is picked.
   resource review = reviewAgentImport(reviewing ? readId : "", readSpace, botId, secrets) as shape ImportReview else empty()
   mutation read as shape ImportRead then afterRead
+  mutation created as shape ImportCreated then afterCreate
+  mutation batch as shape ImportBatch then afterBatch
   derive source = originOf(origins, origin)
-  derive result = match read { case some(r) => r, case none => ImportRead(error="", id="", spaceId="", bots=[]) }
+  derive result = match read { case some(r) => r, case none => ImportRead(error="", id="", spaceId="", bots=[], outcomes=[], maxBatchBots=0, maxBatchChars=0) }
   // A read belongs to the Space it was made in: another Space starts over.
   derive current = readId != "" and readSpace == spaceId
   derive bots = current and result.id == readId ? result.bots : []
+  derive pickedBots = bots.filter(b => b.refusal == "" and not unpicked.includes(b.id) and outcomeOf(outcomes, b.id).id == "")
+  derive firstCreated = firstImported(bots, outcomes)
+  derive limitHit = pickedBots.length > result.maxBatchBots or sum(pickedBots.map(b => b.chars)) > result.maxBatchChars
+  derive busy = pending(created) or pending(batch)
   derive reviewing = current and (bots.length == 0 or botId != "")
   derive shown = not pending(review) and review.readId == readId and review.spaceId == readSpace
   derive keyed = keysOf(review).filter(i => chosen(i, flipped)).map(i => i.provider)
@@ -125,19 +156,22 @@ component AgentImport
   action filesPicked(files: Picked[])
     if files.length > 0 and not reading
       readError = ""
-      send read = readAgentImport(spaceId, origin, files.map(f => f.path), files.map(f => f.name), "")
+      send read = readAgentImport(`${entry.id}`, spaceId, origin, files.map(f => f.path), files.map(f => f.name), "")
   action editReply(v: string)
     reply = v
     readError = ""
   action readReply
     if reply.trim() != "" and not reading
       readError = ""
-      send read = readAgentImport(spaceId, origin, [""].filter(p => p != ""), [""].filter(p => p != ""), reply)
+      send read = readAgentImport(`${entry.id}`, spaceId, origin, [""].filter(p => p != ""), [""].filter(p => p != ""), reply)
   action afterRead
     if result.error != ""
       readError = result.error
     else if result.spaceId == spaceId
       readSpace = result.spaceId
+      unpicked = []
+      outcomes = result.outcomes
+      batchError = ""
       startReview(result.id, "")
   action startReview(id: string, bot: string)
     readId = id
@@ -145,13 +179,40 @@ component AgentImport
     secrets = false
     named = false
     name = ""
+    createError = ""
     flipped = []
     spaceMemory = []
     sectionFlips = []
     expanded = ""
     skippedOpen = false
   action pickBot(id: string)
-    startReview(readId, id)
+    if not busy
+      startReview(readId, id)
+  action pickForImport(id: string, on: bool)
+    if not busy
+      unpicked = on ? unpicked.filter(p => p != id) : unpicked.concat([id])
+  action importPicked
+    if current and not reviewing and not busy and pickedBots.length > 0 and not limitHit
+      batchError = ""
+      send batch = createAgentImportBatch(readId, readSpace, pickedBots.map(b => b.id))
+  action afterBatch
+    match batch
+      case some(r)
+        if current and r.readId == readId and r.spaceId == readSpace
+          batchError = r.error
+          let next = outcomes.filter(o => not r.outcomes.map(n => n.candidateId == o.candidateId).includes(true)).concat(r.outcomes)
+          outcomes = next
+          if r.outcomes.map(o => o.id != "").includes(true)
+            changed()
+          let first = firstImported(bots, next)
+          let left = bots.map(b => outcomeOf(next, b.id).id == "").includes(true)
+          if first != "" and not left and r.error == ""
+            openCreated(`${entry.id}`, readSpace, first)
+      case none
+        batchError = ""
+  action finishBatch
+    if current and not busy and firstCreated != ""
+      openCreated(`${entry.id}`, readSpace, firstCreated)
   action copyPrompt
     copyText(source.prompt)
   action editName(v: string)
@@ -171,7 +232,22 @@ component AgentImport
     secrets = on
   action submit
     if reviewing and shown and shownName.trim() != "" and review.sections.length > 0 and not busy
-      create(`${entry.id}`, readSpace, readId, botId, secrets, shownName.trim(), flipped, spaceMemory)
+      createError = ""
+      send created = createAgentImport(readId, readSpace, botId, secrets, shownName.trim(), flipped, spaceMemory)
+  action afterCreate
+    match created
+      case some(r)
+        if current and r.readId == readId and r.spaceId == readSpace and r.candidateId == botId
+          createError = r.error
+          if r.id != ""
+            changed()
+            if bots.map(b => b.id != botId and outcomeOf(outcomes, b.id).id == "").includes(true)
+              outcomes = outcomes.filter(o => o.candidateId != botId).concat([ImportOutcome(candidateId=botId, id=r.id, error="")])
+              botId = ""
+            else
+              openCreated(`${entry.id}`, readSpace, r.id)
+      case none
+        createError = ""
   action step
     if busy
       origin = origin
@@ -209,21 +285,12 @@ component AgentImport
             if shown and review.sections.length > 0
               PrimaryButton(label=(busy ? "Creating…" : "Create bot"), enabled=(shownName.trim() != "" and not busy),
                 press=submit, testId="agent-import-create")
-              if importError != "" and not busy
-                SettingsError(message=importError, testId="agent-import-create-error")
+              if createError != "" and not busy
+                SettingsError(message=createError, testId="agent-import-create-error")
           else if current
-            SettingsSection(title="")
-              for b, i in bots key=b.id
-                if b.refusal == ""
-                  NavRow(title=b.name, detail="", first=(i == 0), press=pickBot(b.id), testId=`agent-import-bot-${b.id}`)
-                else
-                  column
-                    if i > 0
-                      box height=1 background-color="border"
-                    column min-height="row.default" padding="8px 16px" gap=2 justify-content="center" box-sizing="border-box"
-                      testId=`agent-import-bot-${b.id}`
-                      text b.name line-clamp=1 color="muted-foreground"
-                      text b.refusal font="-exact-footnote" color="destructive"
+            ImportBotList(bots=bots, outcomes=outcomes, unpicked=unpicked, count=pickedBots.length,
+              limitHit=limitHit, hasCreated=(firstCreated != ""), error=batchError, busy=busy,
+              pick=pickForImport, review=pickBot, create=importPicked, done=finishBatch)
           else if origin == ""
             if pending(origins) and origins.length == 0
               row justify-content="center" padding="24px 0"
@@ -269,6 +336,81 @@ component AgentImport
             SettingsError(message=readError, testId="agent-import-error")
       input type="file" id="agent-import-files" multiple=(source.kind == "prompt" or source.kind == "export") display="none"
         change=filesPicked testId="agent-import-files"
+
+component ImportBotList
+  props
+    bots: ImportBot[]
+    outcomes: ImportOutcome[]
+    unpicked: string[]
+    count: number
+    limitHit: bool
+    hasCreated: bool
+    error: string
+    busy: bool
+    pick: action
+    review: action
+    create: action
+    done: action
+  derive canImport = count > 0 or (not hasCreated and bots.map(b => b.refusal == "").includes(true))
+  view
+    column gap=16
+      SettingsSection(title="")
+        for b, i in bots key=b.id
+          ImportBotRow(bot=b, outcome=outcomeOf(outcomes, b.id), picked=(not unpicked.includes(b.id)),
+            first=(i == 0), busy=busy, pick=pick, review=review)
+      if limitHit
+        SettingsError(message="Too many for one import. Untick some, then import the rest after.", testId="agent-import-batch-limit")
+      if error != ""
+        SettingsError(message=error, testId="agent-import-batch-error")
+      if hasCreated or canImport
+        row justify-content="flex-end" gap=8 flex-wrap="wrap"
+          if hasCreated
+            SettingsButton(label="Done", kind=(count == 0 ? "primary" : "secondary"), enabled=(not busy), press=done, testId="agent-import-batch-done")
+          if canImport
+            SettingsButton(label=(busy ? "Importing…" : count == 1 ? "Import 1 bot" : `Import ${count} bots`),
+              kind="primary", enabled=(not busy and count > 0 and not limitHit), press=create, testId="agent-import-batch")
+
+component ImportBotRow
+  props
+    bot: ImportBot
+    outcome: ImportOutcome
+    picked: bool
+    first: bool
+    busy: bool
+    pick: action
+    review: action
+  derive imported = outcome.id != ""
+  derive selectable = bot.refusal == "" and not imported
+  derive reason = bot.refusal != "" ? bot.refusal : outcome.error
+  view
+    column
+      if not first
+        box height=1 background-color="border"
+      row align-items="center" gap=12 min-height="row.default" padding="8px 16px" box-sizing="border-box"
+        if imported
+          image "symbol:checkmark" font="-exact-footnote" color="success" aria-label="Imported"
+            testId=`agent-import-batch-created-${bot.id}`
+        else if selectable
+          input type="checkbox" checked=picked change=pick(bot.id) disabled=busy
+            aria-label=bot.name testId=`agent-import-batch-pick-${bot.id}`
+        if selectable
+          button press=review(bot.id) disabled=busy appearance="none" display="flex" align-items="center" gap=8
+            flex=1 min-width=0 padding=0 background-color="transparent" color="foreground"
+            aria-label=`Review ${bot.name}` testId=`agent-import-bot-${bot.id}`
+            ImportBotLabel(name=bot.name, reason=reason)
+            text "Review" font="-exact-footnote" color="muted-foreground"
+        else
+          ImportBotLabel(name=bot.name, reason=reason)
+
+component ImportBotLabel
+  props
+    name: string
+    reason: string
+  view
+    column flex=1 min-width=0 gap=2 align-items="flex-start"
+      text name line-clamp=1 text-align="start"
+      if reason != ""
+        text reason font="-exact-footnote" color="destructive" text-align="start"
 
 // What a read would import: the new bot's name, then a section per kind of thing, a box per item.
 component ImportReviewForm
