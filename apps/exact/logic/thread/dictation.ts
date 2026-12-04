@@ -1,12 +1,15 @@
 import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
+import { readVoiceError } from "@rakazo/core/voice-response";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Sources, Store } from "../../app.contract.d.ts";
-import { Refusal, reply, rpc, serverRequest } from "../api/client.ts";
+import { ApiError, Refusal, reply, rpc, serverRequest } from "../api/client.ts";
 import { toBase64, UPLOAD_MAX_BYTES } from "./attachments.ts";
-
+import { callRecordingFolder, callRecordingOwner } from "./call-records.ts";
 import { DICTATION_CACHE, prepareDictationCache } from "./dictation-cache.ts";
+import { callRecordingContext, checkedCall } from "./voice-call.ts";
 
 const TRANSCRIPTION_PATH = "/api/voice/transcribe";
+const TRANSCRIPTION_TIMEOUT_MS = 60_000;
 
 async function transcriptionAllowed(store: Store, spaceId: string): Promise<boolean> {
   const consent = await rpc(
@@ -19,7 +22,7 @@ async function transcriptionAllowed(store: Store, spaceId: string): Promise<bool
 }
 
 export const dictationSources: Pick<Sources, "prepareDictation" | "finishDictation"> = {
-  prepareDictation: async ([spaceId], store, storage) => {
+  prepareDictation: async ([spaceId, callId], store, storage) => {
     let path = "";
     let settings = "";
     const { error } = await reply(async () => {
@@ -33,20 +36,34 @@ export const dictationSources: Pick<Sources, "prepareDictation" | "finishDictati
         settings = "ai-data-sharing";
         throw new Refusal(AI_CONSENT_REQUIRED);
       }
-      await prepareDictationCache(storage);
-      path = `${DICTATION_CACHE}/clip-${crypto.randomUUID()}`;
+      if (callId) {
+        const folder = callRecordingFolder(callId);
+        if (!folder) throw new Refusal("Could not prepare dictation.");
+        await checkedCall(callId, store, storage);
+        await storage.fs.mkdir(folder);
+        path = `${folder}/audio`;
+      } else {
+        await prepareDictationCache(storage);
+        path = `${DICTATION_CACHE}/clip-${crypto.randomUUID()}`;
+      }
     });
     return { path, settings, error };
   },
-  finishDictation: async ([spaceId, path, mimeType, discard], store, storage) => {
+  finishDictation: async ([spaceId, path, mimeType, discard, callId], store, storage) => {
     let text = "";
     let settings = "";
+    let retryable = false;
     const { error } = await reply(async () => {
-      if (
-        !path.startsWith(`${DICTATION_CACHE}/clip-`) ||
-        path.slice(DICTATION_CACHE.length + 1).includes("/")
-      )
-        throw new Refusal("Could not read the recording.");
+      const draftClip =
+        path.startsWith(`${DICTATION_CACHE}/clip-`) &&
+        !path.slice(DICTATION_CACHE.length + 1).includes("/");
+      const owner = callRecordingOwner(path);
+      const validClip = discard
+        ? draftClip || Boolean(owner)
+        : callId
+          ? callId === owner
+          : draftClip;
+      if (!validClip) throw new Refusal("Could not read the recording.");
       try {
         if (discard) return;
         if (!(await transcriptionAllowed(store, spaceId))) {
@@ -57,24 +74,42 @@ export const dictationSources: Pick<Sources, "prepareDictation" | "finishDictati
         if (size <= 0) return;
         if (size > UPLOAD_MAX_BYTES) throw new Refusal("The recording is too long.");
         const bytes = new Uint8Array(await storage.fs.readFile(path));
+        const scope = callId
+          ? await callRecordingContext(callId, store, storage)
+          : { space: spaceId };
         const response = await serverRequest(
           store,
           TRANSCRIPTION_PATH,
-          { method: "POST", body: { audioBase64: toBase64(bytes), mimeType } },
-          { space: spaceId, timeout: 60_000 },
+          {
+            method: "POST",
+            body: { audioBase64: toBase64(bytes), mimeType, callId: callId || undefined },
+          },
+          { ...scope, timeout: TRANSCRIPTION_TIMEOUT_MS },
         );
-        const body = (await response.json()) as { text?: unknown; error?: unknown; code?: unknown };
         if (!response.ok) {
-          if (body.code === "AI_CONSENT_REQUIRED") settings = "ai-data-sharing";
+          retryable = Boolean(callId && (response.status === 429 || response.status >= 500));
+          const body = await readVoiceError(
+            response,
+            AbortSignal.timeout(TRANSCRIPTION_TIMEOUT_MS),
+          );
+          if (body.code === "AI_CONSENT_REQUIRED") {
+            settings = "ai-data-sharing";
+            retryable = false;
+          }
           throw new Refusal(
             typeof body.error === "string" ? body.error : "Could not transcribe the recording.",
           );
         }
+        const body = (await response.json()) as { text?: unknown };
         if (typeof body.text === "string") text = body.text.trim();
+      } catch (error) {
+        if (callId && error instanceof ApiError)
+          retryable = error.status === 0 || error.status === 429 || error.status >= 500;
+        throw error;
       } finally {
-        await bestEffort("remove Exact dictation recording", storage.fs.rm(path));
+        if (!retryable) await bestEffort("remove Exact dictation recording", storage.fs.rm(path));
       }
     });
-    return { text, settings, error };
+    return { text, settings, error, retryable };
   },
 };
