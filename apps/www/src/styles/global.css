@@ -1068,8 +1068,8 @@ html[data-platform="web"] [data-show]:not([data-show~="web"]) {
 
 .site-footer__columns {
   display: grid;
-  grid-template-columns: repeat(3, minmax(140px, auto));
-  gap: 48px;
+  grid-template-columns: repeat(4, minmax(0, auto));
+  gap: clamp(24px, 3vw, 48px);
 }
 
 .site-footer__column h2 {
