@@ -34,6 +34,7 @@
 //   signup-survey.js the signup survey's choices and answers, from `@rakazo/contracts`
 //   labs.js          the Labs features an account opts into, from `@rakazo/contracts`
 //   vault.js         the Vault's bot access, save and import rules of `@rakazo/core`, with vault.d.ts
+//   import-setup.js, tool-activity.js  the checklist an imported agent's chat keeps, and when it is retired
 //   network-host.js  the server address validation from `@rakazo/contracts`
 //   groups.js        a group's member limits and default name from `@rakazo/contracts`
 //   bot-email.js     how `@rakazo/contracts` suggests and checks a bot's email address name
@@ -66,6 +67,8 @@ const CODE = {
   "agent-import": "contracts/src/integrations/agent-import",
   "agent-import-document": "core/src/agent-import/document",
   "agent-import-selection": "core/src/agent-import/selection",
+  "import-setup": "core/src/agent-import/setup",
+  "tool-activity": "core/src/runs/tool-activity",
   "live-thread": "core/src/threads/live-thread",
   "attachment-mime": "core/src/messages/attachments",
   "avatar-art": "core/src/avatars/avatar-art",

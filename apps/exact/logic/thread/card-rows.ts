@@ -1,4 +1,9 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import type { AgentImportSetupState, MessageBlock } from "@rakazo/contracts";
+import {
+  isImportSetupComplete,
+  isImportSetupDone,
+  isImportSetupVerifiable,
+} from "@rakazo/core/import-setup";
 import type { LiveThreadMessage } from "@rakazo/core/live-thread";
 import {
   cloudAgentHttpsUrl,
@@ -7,6 +12,7 @@ import {
 } from "@rakazo/core/thread-cards";
 import type { Result } from "../../app.contract.d.ts";
 import { botAvatar } from "../bots/avatar.ts";
+import { need } from "../bots/import-status.ts";
 
 type Row = Result<"thread">["rows"][number];
 type Option = Row["options"][number];
@@ -157,6 +163,48 @@ export function serverRow(
       status === "pending" && canAnswer
         ? [option(APPROVE, block.needsOAuth ? "Authorize" : "Approve"), option(NOT_NOW, "Not now")]
         : [],
+  };
+}
+
+/**
+ * What an imported agent still needs set up, one field per item: `value` is "done" once it is, and
+ * `key` the screen that finishes it ("" for none). A row Rakazo cannot check keeps the list open.
+ */
+export function setupRow(
+  block: Extract<MessageBlock, { kind: "import_setup" }>,
+  state: AgentImportSetupState | null,
+  botId: string,
+): CardRow {
+  const complete = isImportSetupComplete(block, state);
+  return {
+    kind: "setup",
+    text: complete ? "Setup complete" : "Finish setting up",
+    state: complete ? "done" : "open",
+    fields: block.items.map((item, index) => {
+      const detail =
+        item.kind === "model"
+          ? need({ kind: "api_key", provider: item.providerName ?? item.provider })
+          : item.kind === "routine"
+            ? need({ kind: "turn_on" })
+            : item.needs.map(need).join(", ");
+      return {
+        ...valueField(
+          item.kind === "model"
+            ? "/settings/models"
+            : item.kind === "mcp"
+              ? "/apps"
+              : item.kind === "routine" && botId
+                ? `/bot/${botId}/routine/${item.routineId}`
+                : `:${index}`,
+          item.kind === "model" ? item.title : item.name,
+          "setup",
+          isImportSetupDone(item, state) ? "done" : "",
+        ),
+        description: [detail, isImportSetupVerifiable(item) ? "" : "Check this yourself"]
+          .filter(Boolean)
+          .join(", "),
+      };
+    }),
   };
 }
 

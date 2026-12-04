@@ -48,6 +48,8 @@
     "../../../packages/core/src/bots/bot-templates.ts",
     "../../../packages/core/src/agent-import/document.ts",
     "../../../packages/core/src/agent-import/selection.ts",
+    "../../../packages/core/src/agent-import/setup.ts",
+    "../../../packages/core/src/runs/tool-activity.ts",
     "../../../packages/core/src/bots/open-work-list.ts",
     "../../../packages/core/src/devices/user-device-client.ts",
     "../../../packages/core/src/computers/artifact-sandbox.ts",

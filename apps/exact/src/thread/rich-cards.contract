@@ -1,5 +1,6 @@
 // The richer cards a transcript holds: a draft to send, a helper at work, a cloud agent, a change to
-// undo, an app or MCP server to connect, and the chip a bot-to-bot exchange leaves.
+// undo, an app or MCP server to connect, what an imported agent still needs, and the chip a
+// bot-to-bot exchange leaves.
 use Row from "./shapes.contract"
 use Avatar from "../ui/avatar.contract"
 
@@ -219,3 +220,35 @@ component PeerChip
         background-color = "accent"
       Avatar(avatar=row.avatar, initial="", size=20)
       text row.text font="-exact-footnote" font-weight=500 line-clamp=1 min-width=0
+
+// What an imported agent still needs set up, each item with Open where it is finished, until every
+// item is done. An item's `key` is where that is, starting ":" for nowhere here.
+component SetupCard
+  props
+    row: Row
+    openSetup: action
+  view
+    column align-self="flex-start" margin="3px 0" width="100%" max-width="27.5rem" box-sizing="border-box"
+      padding="12px 14px" border="1px solid border" border-radius="radius.card" background-color="card"
+      role="group" aria-label=row.text testId=`setup-${row.id}`
+      if row.state == "done"
+        row align-items="center" gap=6 color="success" testId=`setup-done-${row.id}`
+          image "symbol:checkmark" font="-exact-footnote" aria-hidden="true"
+          text row.text font-weight=500
+      else
+        text row.text font-weight=500 color="card-foreground" margin="0 0 4px"
+        for f, i in row.fields key=`${f.key}\n${f.label}`
+          column
+            if i > 0
+              box height=1 background-color="border"
+            row min-height="row.default" gap=12 align-items="center" padding="6px 0" box-sizing="border-box"
+              testId=`setup-item-${row.id}-${i}`
+              column flex=1 min-width=0 gap=2
+                text f.label color="card-foreground" line-clamp=1
+                if f.description != ""
+                  text f.description font="-exact-subheadline" color="muted-foreground"
+              if f.value == "done"
+                image "symbol:checkmark" color="success" aria-label="Done" testId=`setup-check-${row.id}-${i}`
+              else if not f.key.startsWith(":")
+                CardButton(label="Open", primary=false, enabled=true, press=openSetup(f.key),
+                  testId=`setup-open-${row.id}-${i}`)

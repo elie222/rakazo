@@ -1,4 +1,5 @@
-import type { MessageReaction, RpcOutput } from "@rakazo/contracts";
+import type { MessageBlock, MessageReaction, RpcOutput } from "@rakazo/contracts";
+import { importSetupStateInput } from "@rakazo/core/import-setup";
 import type { LiveThreadMessage, ThreadSnapshotEvent } from "@rakazo/core/live-thread";
 import {
   appendNewerThreadPage,
@@ -13,6 +14,8 @@ import {
   rememberTerminalRun,
 } from "@rakazo/core/live-thread";
 import { isSecretAskBlock, MESSAGE_REACTIONS } from "@rakazo/core/thread-cards";
+import { isRetiredImportSetup } from "@rakazo/core/tool-activity";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Overlay, Result, Sources, Store } from "../../app.contract.d.ts";
 import type { LiveEnd } from "../api/client.ts";
 import { ApiError, Refusal, reply, rethrowBake, rpc, rpcStream } from "../api/client.ts";
@@ -25,6 +28,7 @@ import { messageMentions } from "./mentions.ts";
 import { peerChat } from "./peer-chat.ts";
 import {
   blankRow,
+  blockRowId,
   messageRowId,
   missingPictures,
   replyTargetLabel,
@@ -99,8 +103,36 @@ async function readSnapshot(
   if (thread.cleared !== cleared) return;
   // Pages the reader already loaded stay; a snapshot older than what the events built is dropped.
   thread.snapshot = mergeThreadSnapshot(thread.snapshot, next, true);
+  await readImportSetup(store, thread);
   thread.stale = false;
   thread.seq += 1;
+}
+
+/** What each imported agent's checklist has done, read with the snapshot that holds it. */
+async function readImportSetup(store: Store, thread: OpenThread): Promise<void> {
+  const checklists = (thread.snapshot?.messages ?? []).flatMap((message) =>
+    (message.blocks as MessageBlock[]).flatMap((block, index) =>
+      block.kind === "import_setup" && !isRetiredImportSetup(block)
+        ? [
+            {
+              rowId: blockRowId(message.id, index),
+              botId: message.botId ?? (thread.kind === "bot" ? thread.id : ""),
+              block,
+            },
+          ]
+        : [],
+    ),
+  );
+  await Promise.all(
+    checklists.map(async ({ rowId, botId, block }) => {
+      if (!botId) return;
+      const state = await bestEffort(
+        "import setup state",
+        rpc(store, "bots/importSetupState", importSetupStateInput(botId, block)),
+      );
+      if (state) thread.importSetup.set(rowId, state);
+    }),
+  );
 }
 
 const snapshotReads = new Map<OpenThread, { cleared: number; read: Promise<void> }>();

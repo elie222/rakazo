@@ -1,10 +1,11 @@
-import type { ThreadSnapshot } from "@rakazo/contracts";
+import type { AgentImportSetupState, ThreadSnapshot } from "@rakazo/contracts";
 import type { LiveThreadSnapshot } from "@rakazo/core/live-thread";
 
 /** One open chat: its snapshot as live events have patched it, and the state of its stream. */
 export type OpenThread = {
-  /** "bot" or "group". */
+  /** "bot" or "group", and which. */
   kind: string;
+  id: string;
   snapshot: (ThreadSnapshot & LiveThreadSnapshot) | null;
   /** Counts applied changes, so the view re-reads when it moves. */
   seq: number;
@@ -23,6 +24,8 @@ export type OpenThread = {
   terminalRuns: Set<string>;
   /** What a card's own press settled that its block does not record (an undo, a connection). */
   settled: Map<string, string>;
+  /** What an imported agent's checklist has done, by its row; read with the snapshot. */
+  importSetup: Map<string, AgentImportSetupState>;
 };
 
 const threads = new Map<string, OpenThread>();
@@ -37,6 +40,7 @@ export function openThread(kind: string, id: string): OpenThread {
   if (!thread) {
     thread = {
       kind,
+      id,
       snapshot: null,
       seq: 0,
       connected: false,
@@ -48,6 +52,7 @@ export function openThread(kind: string, id: string): OpenThread {
       newerCursor: null,
       terminalRuns: new Set(),
       settled: new Map(),
+      importSetup: new Map(),
     };
     threads.set(key, thread);
   }

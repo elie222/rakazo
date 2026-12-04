@@ -4,7 +4,7 @@ use Row from "./shapes.contract"
 use AskCard, StepsLine, TableCard, PageCard from "./cards.contract"
 use PictureRow, FileRow from "./attachments.contract"
 use VideoAttachment, VideoPreview from "./video-attachment.contract"
-use DraftCard, HelperCard, CloudCard, UndoCard, ConnectCard, PeerChip from "./rich-cards.contract"
+use DraftCard, HelperCard, CloudCard, UndoCard, ConnectCard, PeerChip, SetupCard from "./rich-cards.contract"
 use Avatar from "../ui/avatar.contract"
 
 component Message
@@ -34,6 +34,7 @@ component Message
     showVideo: action
     failVideo: action
     openPage: action
+    openSetup: action
     // Whether files are shared rather than saved, whether one is on its way to this device, and which.
     shares: bool
     nativeSwitch: bool
@@ -75,11 +76,11 @@ component Message
             text-align="center" testId=`message-${row.id}`
         else if row.kind == "peer"
           PeerChip(row=row, openPeer=openPeer)
-        else if row.kind == "draft" or row.kind == "helper" or row.kind == "cloud" or row.kind == "undo" or row.kind == "connect" or row.kind == "server"
+        else if row.kind == "draft" or row.kind == "helper" or row.kind == "cloud" or row.kind == "undo" or row.kind == "connect" or row.kind == "server" or row.kind == "setup"
           row align-items="center" gap=6 hover=hoverMessage(row.messageId)
             focusin=focusMessage(row.messageId, true) focusout=focusMessage(row.messageId, false)
             contextmenu=aimMessage(row.messageId, row.copy, row.reactable) contextPopover=(row.messageId == "" ? "" : "message-menu")
-            column flex-shrink=1 min-width=0 width=(row.kind == "draft" ? "36rem" : row.kind == "helper" or row.kind == "server" or row.kind == "connect" ? "27.5rem" : "auto")
+            column flex-shrink=1 min-width=0 width=(row.kind == "draft" ? "36rem" : row.kind == "helper" or row.kind == "server" or row.kind == "connect" or row.kind == "setup" ? "27.5rem" : "auto")
               max-width=(pointer and row.messageId != "" ? "calc(100% - 96px)" : "100%")
               if row.kind == "draft"
                 DraftCard(row=row, busy=busy, answer=answer)
@@ -89,6 +90,8 @@ component Message
                 CloudCard(row=row)
               else if row.kind == "undo"
                 UndoCard(row=row, busy=busy, answer=answer)
+              else if row.kind == "setup"
+                SetupCard(row=row, openSetup=openSetup)
               else
                 ConnectCard(row=row, busy=busy, signing=(signing == row.id), answer=answer, signIn=signIn)
             if pointer and row.messageId != ""

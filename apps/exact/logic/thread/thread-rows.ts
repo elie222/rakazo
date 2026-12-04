@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import type { AgentImportSetupState, MessageBlock } from "@rakazo/contracts";
 import { artifactPreviewKind } from "@rakazo/contracts";
 import type { LiveThreadMessage } from "@rakazo/core/live-thread";
 import { activeThreadRuns, isActive, threadWindowMessages } from "@rakazo/core/live-thread";
@@ -26,6 +26,7 @@ import {
   replyLineLabel,
   separateAskAnswers,
 } from "@rakazo/core/thread-cards";
+import { isRetiredImportSetup } from "@rakazo/core/tool-activity";
 import type { Result } from "../../app.contract.d.ts";
 import { botAvatar, NO_AVATAR } from "../bots/avatar.ts";
 import { toolQuestionRow } from "./ask-forms.ts";
@@ -42,6 +43,7 @@ import {
   helperStoppable,
   peerRow,
   serverRow,
+  setupRow,
   undoRow,
 } from "./card-rows.ts";
 import { flattenLists } from "./markdown-lists.ts";
@@ -88,7 +90,7 @@ export function blankRow(id: string, kind: string, at: number): Row {
 }
 
 /** A block's row id, which also says where its block is: `<message id>#<block index>`. */
-function blockRowId(messageId: string, index: number): string {
+export function blockRowId(messageId: string, index: number): string {
   return `${messageId}#${index}`;
 }
 
@@ -108,8 +110,12 @@ type Reading = {
   newestPages: ReadonlyMap<string, string>;
   /** What a card's own press settled, by row. */
   settled: ReadonlyMap<string, string>;
+  /** What each imported agent's checklist has done, by row. */
+  importSetup: ReadonlyMap<string, AgentImportSetupState>;
   /** "bot" or "group": a helper is stopped only from its bot's own chat. */
   chatKind: string;
+  /** The bot whose chat this is, "" in a group. */
+  chatId: string;
   memberName: (botId: string) => string;
   /** The chip each bot-to-bot exchange opens with, by its first message; later ones draw none. */
   peerLines: ReadonlyMap<
@@ -244,6 +250,13 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
         break;
       case "cloud_agent":
         card(index, cloudRow(block));
+        break;
+      case "import_setup":
+        if (!isRetiredImportSetup(block))
+          card(
+            index,
+            setupRow(block, reading.importSetup.get(id) ?? null, message.botId ?? reading.chatId),
+          );
         break;
       case "app_connect":
         card(index, connectRow(block, reading.settled.get(id)));
@@ -416,7 +429,9 @@ export function threadView(
       messages.map(({ id, blocks }) => ({ id, blocks: blocks as MessageBlock[] })),
     ),
     settled: thread.settled,
+    importSetup: thread.importSetup,
     chatKind: thread.kind,
+    chatId: thread.kind === "bot" ? thread.id : "",
     memberName: (botId) => members.get(botId)?.name ?? "Bot",
     peerLines: exchanges.lines,
   };

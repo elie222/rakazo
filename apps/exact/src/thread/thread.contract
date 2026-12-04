@@ -30,6 +30,8 @@ component ThreadScreen
     openBot: action
     openGroup: action
     openPage: action
+    // An imported agent's checklist opens where an item is finished.
+    openSetup: action
     jump: string
     jumpKey: number
     jumped: action
@@ -65,7 +67,7 @@ component ThreadScreen
           button press=openGroup aria-label="Group settings" testId="open-group-settings"
             ChatAvatar(chat=chat, size=30)
       ThreadPane(kind=kind, id=id, chat=chat, floatingTitle=false, time=time, modelPicker=modelPicker, revision=revision, holdRead=false,
-        pinsRevision=pinsRevision, jump=jump, jumpKey=jumpKey, jumped=jumped, openPage=openPage, invite=false, openInvite=openInvite,
+        pinsRevision=pinsRevision, jump=jump, jumpKey=jumpKey, jumped=jumped, openPage=openPage, openSetup=openSetup, invite=false, openInvite=openInvite,
         openImport=openImport, meetings=false, openMeetings=openMeetings)
 
 // The chat itself, wherever it is placed: a route on a phone, the middle pane of a window.
@@ -90,6 +92,7 @@ component ThreadPane
     jumpKey: number
     jumped: action
     openPage: action
+    openSetup: action
     // The account can invite a friend, which a bot's chat offers beside its title.
     invite: bool
     openInvite: action
@@ -683,7 +686,7 @@ component ThreadPane
             answer=answer, toggle=toggleSteps, hovered=(r.messageId != "" and (r.messageId == hoveredId or r.messageId == focusedId)),
             pointer=(page.platform != "ios" and (floatingTitle or page.platform == "macos")),
             marked=(r.id == marked), hoverMessage=hoverMessage, focusMessage=focusMessage, aimMessage=aimMessage, replyTo=replyTo, viewPicture=viewPicture,
-            openFile=openFile, openPage=openPage, video=videoPreview, showVideo=showVideo, failVideo=failVideo, shares=shares, nativeSwitch=(page.platform == "ios"), filesBusy=pending(fetchedFile), fetchingFile=fetchingFile,
+            openFile=openFile, openPage=openPage, openSetup=openSetup, video=videoPreview, showVideo=showVideo, failVideo=failVideo, shares=shares, nativeSwitch=(page.platform == "ios"), filesBusy=pending(fetchedFile), fetchingFile=fetchingFile,
             signing=(signingKind == kind and signingId == id and (pending(cardStarted) or signingConnection != "") ? signingRow : ""),
             signIn=signIn, openPeer=openPeer)
       // One menu for every message: a right click or long press on a bubble, or its More button.
