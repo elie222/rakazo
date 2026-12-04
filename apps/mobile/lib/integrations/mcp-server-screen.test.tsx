@@ -31,6 +31,8 @@ vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../native/announce", () => ({ announceToScreenReader: vi.fn() }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
+  useResolvedAppearance: () => "light",
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
 vi.mock("../api/user-error", () => ({
@@ -52,14 +54,8 @@ vi.mock("expo-router", () => ({
   useRouter: () => ({ back }),
 }));
 vi.mock("../../components/bots/bot-avatar", () => ({ BotAvatar: () => null }));
-vi.mock("../../components/integrations/tool-permissions", () => ({
-  ToolPermissions: ({ tools }: { tools: Array<{ name: string }> }) => (
-    <ul>
-      {tools.map((tool) => (
-        <li key={tool.name}>{tool.name}</li>
-      ))}
-    </ul>
-  ),
+vi.mock("@expo/ui/community/menu", () => ({
+  MenuView: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => <i>✓</i> }));
 vi.mock("../../components/native/native-action-button", () => ({
@@ -154,6 +150,7 @@ vi.mock("react-native", () => {
   const View = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     View,
+    Pressable: View,
     ScrollView: View,
     Text: View,
     ActivityIndicator: () => <span role="status" />,
@@ -207,6 +204,16 @@ beforeEach(() => {
         { id: "bot-old", name: "Retired", archivedAt: "2026-10-01T00:00:00.000Z" },
       ];
     if (path === "mcp/assignments/all") return [];
+    if (path === "mcp/servers/tools")
+      return [
+        {
+          name: "create_issue",
+          description: "Create an issue",
+          approvalKey: "mcp__tracker__create_issue",
+        },
+      ];
+    if (path === "approvalRules/effective")
+      return { target: { scope: "account", spaceId: "space-1" }, rules: [], mode: "ask" };
     return server;
   }) as never);
   container = document.createElement("div");
@@ -254,7 +261,13 @@ const writes = () =>
   vi
     .mocked(rpc)
     .mock.calls.filter(
-      ([path]) => !["mcp/servers/list", "bots/list", "mcp/assignments/all"].includes(path),
+      ([path]) =>
+        ![
+          "mcp/servers/list",
+          "bots/list",
+          "mcp/assignments/all",
+          "approvalRules/effective",
+        ].includes(path),
     )
     .map(([path, body]) => [path, body]);
 
@@ -319,17 +332,13 @@ it("tests the connection", async () => {
 });
 
 it("lists the server's tools for their approvals only once they are opened", async () => {
-  const read = vi.mocked(rpc).getMockImplementation()!;
-  vi.mocked(rpc).mockImplementation(((path: string, ...rest: unknown[]) =>
-    path === "mcp/servers/tools"
-      ? Promise.resolve([{ name: "create_issue", description: "Create an issue" }])
-      : read(path as never, ...(rest as []))) as never);
   await render();
   expect(writes()).toEqual([]);
   await tap("Tool permissions");
   await act(flush);
   expect(writes()).toEqual([["mcp/servers/tools", { id: "srv-1" }]]);
-  expect(container.textContent).toContain("create_issue");
+  expect(container.textContent).toContain("Create issue");
+  expect(container.textContent).toContain("Default");
 });
 
 it("lets the server's startup deadline govern the tools request", async () => {
