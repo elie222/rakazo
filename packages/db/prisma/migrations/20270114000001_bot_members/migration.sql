@@ -1,9 +1,6 @@
 -- AlterTable
 ALTER TABLE "bots" ADD COLUMN "access" TEXT NOT NULL DEFAULT 'space';
 
--- CreateIndex
-CREATE UNIQUE INDEX "bots_spaceId_id_key" ON "bots"("spaceId", "id");
-
 -- CreateTable
 CREATE TABLE "bot_members" (
   "id" TEXT NOT NULL,

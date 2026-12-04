@@ -115,21 +115,16 @@ function makeFixture(
   });
 
   const tx = {
-    $queryRaw: vi.fn(async (query: unknown, ...values: unknown[]) => {
+    $queryRaw: vi.fn(async (query: unknown) => {
       const sql = Array.isArray(query)
         ? query.join("?")
         : typeof query === "object" && query && "strings" in query
           ? ((query as { strings: string[] }).strings ?? []).join("?")
           : "";
-      const params =
-        typeof query === "object" && query && "values" in query
-          ? ((query as { values: unknown[] }).values ?? [])
-          : values;
       if (sql.includes('"space_members"')) {
-        const wanted = new Set(params.slice(1).map(String));
         return spaceMembers
-          .filter((member) => wanted.has(member.userId))
-          .map((member) => ({ userId: member.userId, role: member.role }));
+          .map((member) => ({ userId: member.userId, role: member.role }))
+          .sort((a, b) => a.userId.localeCompare(b.userId));
       }
       return [{ id: bot.id }];
     }),

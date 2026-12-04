@@ -194,16 +194,12 @@ export async function setBotSharing(
       });
       if (!current) throw new IsolationError();
 
-      // Lock the actor and chosen space_members rows in sorted userId order FOR SHARE so neither
-      // ownership nor chosen memberships can disappear before bot_members is written.
-      const lockedUserIds = [
-        ...new Set([actor.userId, ...(input.mode === SELECTED ? memberIds : [])]),
-      ].sort();
+      // Lock every space_members row in sorted userId order FOR SHARE so no one can leave, be
+      // chosen, or become an owner between reading who keeps access and cancelling everyone else.
       const lockedMemberships = await tx.$queryRaw<Array<{ userId: string; role: string }>>(
         Prisma.sql`
           SELECT "userId", role FROM "space_members"
           WHERE "spaceId" = ${actor.spaceId}
-            AND "userId" IN (${Prisma.join(lockedUserIds)})
           ORDER BY "userId"
           FOR SHARE
         `,
@@ -248,14 +244,10 @@ export async function setBotSharing(
         };
       }
 
-      const owners = await tx.spaceMember.findMany({
-        where: { spaceId: actor.spaceId, role: { contains: "owner" } },
-        select: { userId: true },
-      });
       const allowed = new Set([
         current.userId,
         ...memberIds,
-        ...owners.map((owner) => owner.userId),
+        ...lockedMemberships.filter((row) => row.role.includes("owner")).map((row) => row.userId),
       ]);
       const allowedList = [...allowed];
       const removedFrom = {
