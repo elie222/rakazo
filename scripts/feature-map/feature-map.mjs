@@ -234,7 +234,7 @@ export const areas = [
         mobile: ["thread"],
         exact: ["route:chat"],
         status: "partial",
-        gap: "Up to 2.9 MB a file, picked from a dialog. No drop or paste.",
+        gap: "Up to 2.9 MB a file. Pick, drop, or paste files where the host supplies them.",
       },
       {
         id: "pictures-files",

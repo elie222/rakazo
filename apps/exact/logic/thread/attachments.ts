@@ -1,5 +1,5 @@
-import type { Storage, Store } from "../../app.contract.d.ts";
-import { Refusal, rethrowBake, rpc } from "../api/client.ts";
+import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
+import { Refusal, reply, rethrowBake, rpc } from "../api/client.ts";
 import { threadTarget } from "./thread-store.ts";
 
 /** Where downloaded pictures are kept so an `image` can show them; emptied at sign-out. */
@@ -217,6 +217,34 @@ export function keepMadeFile(
 ): Promise<string> {
   return keepMadeBytes(storage, key, name, async () => new TextEncoder().encode(await make()));
 }
+
+export const attachmentSources: Pick<Sources, "stageComposerFiles"> = {
+  stageComposerFiles: async ([documents, slots, visit], _store, storage) => {
+    const result: Result<"stageComposerFiles"> = { visit, files: [], error: "" };
+    for (const document of documents.slice(0, slots)) {
+      const { error } = await reply(async () => {
+        const name = document.match(/^doc:\/\d+\/([^/]+)$/)?.[1];
+        if (!name) throw new Refusal("Could not open the attachment.");
+        const info = await storage.fs.stat(document);
+        if (!info.isFile) throw new Refusal(`${name} is not a file.`);
+        let size = info.size;
+        const path = await keepMadeBytes(storage, crypto.randomUUID(), name, async () => {
+          if (info.size > UPLOAD_MAX_BYTES)
+            throw new Refusal(`${name} is too large to send from this app.`);
+          const bytes = new Uint8Array(await storage.fs.readFile(document));
+          if (bytes.length > UPLOAD_MAX_BYTES)
+            throw new Refusal(`${name} is too large to send from this app.`);
+          size = bytes.length;
+          return bytes;
+        });
+        if (path)
+          result.files.push({ path, name, type: "", size, width: 0, height: 0, duration: 0 });
+      });
+      result.error ||= error;
+    }
+    return result;
+  },
+};
 
 type PickedFile = { path: string; name: string; type: string };
 
