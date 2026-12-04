@@ -64,6 +64,16 @@ export function isRepeatingKey(name) {
 // Shift, Control, Alt, Meta, Super and Hyper, on either side.
 const isModifierKeysym = (keysym) => keysym >= 0xffe1 && keysym <= 0xffee;
 
+/**
+ * True while a hardware key is down on noVNC's own keyboard, the one on its canvas. That keyboard
+ * sends its keys straight to the computer, so a key it holds is the person's, and lifting it there
+ * would cut a key they are still pressing. noVNC exposes this on no public API.
+ */
+export function heldOnCanvas(rfb, keysym) {
+  const list = rfb._keyboard?._keyDownList;
+  return Boolean(list) && Object.values(list).includes(keysym);
+}
+
 // The character of each old X keysym, read back once from noVNC's lookup. Those characters all sit
 // below U+10000, and keysyms from 0xfd00 on are keys, not characters.
 const oldKeysymCharacters = new WeakMap();
@@ -143,7 +153,7 @@ export function createRemoteKeys(rfb, { onChange, lookupKeysym } = {}) {
     const pressed = [];
     for (const name of names) {
       const { keysym, code } = REMOTE_KEYS[name];
-      if (down.has(keysym)) continue;
+      if (down.has(keysym) || heldOnCanvas(rfb, keysym)) continue;
       down.set(keysym, code);
       rfb.sendKey(keysym, code, true);
       pressed.push(name);
@@ -151,10 +161,11 @@ export function createRemoteKeys(rfb, { onChange, lookupKeysym } = {}) {
     return pressed;
   }
 
+  // A modifier the person pressed on the canvas meanwhile is theirs to lift.
   function releaseModifiers(names) {
     for (const name of [...names].reverse()) {
       const { keysym, code } = REMOTE_KEYS[name];
-      if (down.delete(keysym)) rfb.sendKey(keysym, code, false);
+      if (down.delete(keysym) && !heldOnCanvas(rfb, keysym)) rfb.sendKey(keysym, code, false);
     }
   }
 

@@ -3,6 +3,7 @@
 // ordinary mouse and wheel events on its canvas.
 
 import { createGestureRecognizer, GESTURE } from "./remote-gestures.js";
+import { heldOnCanvas } from "./remote-keys.js";
 
 const SHIFT_KEYSYM = 0xffe1;
 const SHIFT_CODE = "ShiftLeft";
@@ -230,13 +231,15 @@ export function attachRemoteTrackpad(
   const releasePage = attachPageLock(documentTarget, windowTarget);
   const ExactMouseEvent = exactPointEvent(MouseEvent);
   const ExactWheelEvent = exactPointEvent(WheelEvent);
-  // The hook owns Shift so that it can keep one the person holds.
+  // The hook owns Shift so that it can keep one the person holds. Without it, a Shift held on the
+  // hardware keyboard is already down and stays theirs.
   const withModifiers =
     modifiers ??
     ((fn, { shift = false } = {}) => {
-      if (shift) rfb.sendKey(SHIFT_KEYSYM, SHIFT_CODE, true);
+      const press = shift && !heldOnCanvas(rfb, SHIFT_KEYSYM);
+      if (press) rfb.sendKey(SHIFT_KEYSYM, SHIFT_CODE, true);
       fn();
-      if (shift) rfb.sendKey(SHIFT_KEYSYM, SHIFT_CODE, false);
+      if (press && !heldOnCanvas(rfb, SHIFT_KEYSYM)) rfb.sendKey(SHIFT_KEYSYM, SHIFT_CODE, false);
     });
   const holdForDrag = holdModifiers ?? (() => () => {});
   const startScrollModifiers = scrollModifiers ?? (() => ({ run: withModifiers, end() {} }));

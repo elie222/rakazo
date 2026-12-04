@@ -57,8 +57,11 @@ function pointerFixture() {
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 800 }),
     contains: (target: unknown) => target === canvas,
   });
+  // noVNC's own keyboard on its canvas, which sends a hardware key straight to the computer.
+  const keyDownList: Record<string, number> = {};
   const rfb = Object.assign(new Hub(), {
     viewOnly: false,
+    _keyboard: { _keyDownList: keyDownList },
     sendKey: (_keysym: number, code?: string, down?: boolean) => {
       order.push(`${code}:${down ? "down" : "up"}`);
     },
@@ -135,9 +138,14 @@ function pointerFixture() {
   ];
   const moveFingers = (dx: number, dy: number): Point[] =>
     scrollFingers.map((point) => ({ ...point, x: point.x + dx, y: point.y + dy }));
+  const holdOnKeyboard = (code: string, keysym: number) => {
+    keyDownList[code] = keysym;
+    rfb.sendKey(keysym, code, true);
+  };
   return {
     dragPoint,
     fire,
+    holdOnKeyboard,
     keys,
     moveFingers,
     order,
@@ -274,6 +282,38 @@ describe("modifiers on a scroll gesture", () => {
     fire("touchend", [], moveFingers(0, -20));
     expect(keysOnly(order)).toEqual([]);
     expect(keys.modifierHeld("Control")).toBe(true);
+  });
+});
+
+describe("modifiers the person holds on a hardware keyboard", () => {
+  it("leaves a Shift held on the keyboard down through a sideways scroll", () => {
+    const { fire, holdOnKeyboard, moveFingers, order, scrollFingers } = pointerFixture();
+    holdOnKeyboard("ShiftLeft", 0xffe1);
+    order.length = 0;
+    fire("touchstart", scrollFingers);
+    fire("touchmove", moveFingers(-60, 0));
+    fire("touchend", [], moveFingers(-60, 0));
+    expect(order.filter((entry) => entry !== "mousemove")).toEqual(["wheel:50"]);
+  });
+
+  it("leaves a Ctrl held on the keyboard down around a click with Ctrl held in Keys", () => {
+    const { holdOnKeyboard, keys, order, tap } = pointerFixture();
+    keys.toggleModifier("Control");
+    holdOnKeyboard("ControlLeft", 0xffe3);
+    order.length = 0;
+    tap({ id: 1, x: 100, y: 500 });
+    vi.advanceTimersByTime(1000);
+    expect(order).toEqual(["mousemove", "mousedown", "mouseup"]);
+  });
+
+  it("does not lift a Ctrl the person still holds on the keyboard when a drag ends", () => {
+    const { dragPoint, fire, holdOnKeyboard, keys, order, startDrag } = pointerFixture();
+    keys.toggleModifier("Control");
+    startDrag();
+    holdOnKeyboard("ControlLeft", 0xffe3);
+    order.length = 0;
+    fire("touchend", [], [{ ...dragPoint, x: 130 }]);
+    expect(order.filter((entry) => entry !== "mousemove")).toEqual(["mouseup"]);
   });
 });
 

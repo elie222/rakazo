@@ -166,9 +166,12 @@ function trackpadFixture(
   let canvasAttached = true;
   const surface = { style, querySelector: () => (canvasAttached ? canvas : null) };
 
+  // noVNC's own keyboard on its canvas, which sends a hardware key straight to the computer.
+  const keyDownList: Record<string, number> = {};
   const rfb = Object.assign(new Hub(), {
     viewOnly: options.viewOnly === true,
     scaleViewport: true,
+    _keyboard: { _keyDownList: keyDownList },
     sendKey: (keysym: number, code?: string, down?: boolean) => {
       order.push(`key:${keysym}:${code}:${down}`);
     },
@@ -273,6 +276,7 @@ function trackpadFixture(
     documentTarget,
     fire,
     finger,
+    keyDownList,
     moveStage,
     order,
     overlay,
@@ -844,6 +848,19 @@ describe("attachRemoteTrackpad", () => {
       { ...b, x: 300 },
     ]);
     expect(order.filter((entry) => entry.startsWith("wheel"))).toEqual(["wheel:-50", "wheel:-50"]);
+  });
+
+  it("leaves a Shift held on a hardware keyboard down through a sideways scroll", () => {
+    const { fire, keyDownList, order } = trackpadFixture();
+    keyDownList.ShiftLeft = 0xffe1;
+    const a = { id: 1, x: 200, y: 500 };
+    const b = { id: 2, x: 240, y: 500 };
+    fire("touchstart", [a, b]);
+    fire("touchmove", [
+      { ...a, x: 140 },
+      { ...b, x: 180 },
+    ]);
+    expect(order.filter((entry) => !entry.startsWith("mouse"))).toEqual(["wheel:50"]);
   });
 
   it("routes the Shift wrap through the modifiers hook", () => {

@@ -169,6 +169,21 @@ describe("createRemoteKeys", () => {
     expect(keys.modifierHeld("Alt")).toBe(true);
   });
 
+  it("leaves a Ctrl held on the computer's keyboard down around a chord with Ctrl held", () => {
+    const { keys, rfb, sent } = keysFixture();
+    // noVNC's own keyboard on its canvas sends a hardware key straight to the computer.
+    Object.assign(rfb, { _keyboard: { _keyDownList: { ControlLeft: CTRL } } });
+    keys.toggleModifier("Control");
+    keys.toggleModifier("Alt");
+    keys.tap("Delete");
+    expect(sent).toEqual([
+      [ALT, "AltLeft", true],
+      [DELETE, "Delete", true],
+      [DELETE, "Delete", false],
+      [ALT, "AltLeft", false],
+    ]);
+  });
+
   // x11vnc types the exact keysym and lifts a Shift that would change it.
   describe("a held Shift", () => {
     it("types a letter as its capital, with Shift down around it", () => {

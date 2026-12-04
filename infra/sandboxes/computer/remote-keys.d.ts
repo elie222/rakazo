@@ -12,6 +12,9 @@ export function isRepeatingKey(name: string): boolean;
  */
 export function shiftedKeysym(keysym: number, lookup?: (codePoint: number) => number): number;
 
+/** True while a hardware key with this keysym is down on noVNC's own keyboard on its canvas. */
+export function heldOnCanvas(rfb: unknown, keysym: number): boolean;
+
 export type RemotePointerGesture = {
   /** Runs one step with the captured modifiers held. `shift` adds Shift for that step. */
   run(fn: () => void, hold?: { shift?: boolean }): void;
