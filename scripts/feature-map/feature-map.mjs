@@ -728,7 +728,7 @@ export const areas = [
         name: "Plans and billing",
         web: ["settings:billing", "pages/auth/Paywall.tsx"],
         mobile: ["(settings)/billing", "paywall"],
-        exact: ["pane:billing", "route:billingReturn"],
+        exact: ["pane:billing"],
         status: "partial",
         gap: "Settings shows the current plan and allowances and opens checkout, credit purchases, and billing management. Plan selection during onboarding and plan changes in Exact are still missing.",
       },
