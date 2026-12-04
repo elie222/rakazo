@@ -282,6 +282,9 @@ export function setSetupAppearance(
 ): void {
   setupOpen = active;
   applyEffectiveTheme(theme);
+  if (!active && theme && theme.themeSource === "system") {
+    systemDark = theme.shouldUseDarkColors;
+  }
 }
 
 /**

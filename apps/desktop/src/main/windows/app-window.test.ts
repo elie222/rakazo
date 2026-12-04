@@ -3,11 +3,23 @@ import type { PathLike } from "node:fs";
 import path from "node:path";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
+import type { BrowserWindow } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { desktop } from "../desktop-state.js";
+import { appWindowTargets, desktop } from "../desktop-state.js";
 import { sessionPartitionForServerUrl } from "../setup/setup-config.js";
-import { setSetupAppearance, startDesktopAppearance } from "../system/appearance.js";
-import { applyWindowThemeColor, PROBE_TIMEOUT_MS, resolveSessionForTarget } from "./app-window.js";
+import {
+  bindPendingAppearanceSender,
+  commitPendingAppearance,
+  preparePendingAppearance,
+  setSetupAppearance,
+  startDesktopAppearance,
+} from "../system/appearance.js";
+import {
+  applyWindowThemeColor,
+  PROBE_TIMEOUT_MS,
+  refreshAppWindowBackground,
+  resolveSessionForTarget,
+} from "./app-window.js";
 
 /** A hidden probe window whose navigation never finishes. */
 type ProbeWindow = EventEmitter & {
@@ -363,5 +375,44 @@ describe("app window theme color persistence", () => {
         origin: "https://app.example.com",
       }),
     );
+  });
+
+  it("refreshes the window background when setup releases forced dark after an OS theme change", async () => {
+    let source: "system" | "light" | "dark" = "system";
+    let osDark = false;
+    const theme = {
+      get themeSource() {
+        return source;
+      },
+      set themeSource(next: "system" | "light" | "dark") {
+        source = next;
+      },
+      get shouldUseDarkColors() {
+        return source === "dark" ? true : source === "light" ? false : osDark;
+      },
+    };
+    startDesktopAppearance({}, theme);
+    const setBackgroundColor = vi.fn();
+    const fakeWin = {
+      isDestroyed: () => false,
+      setBackgroundColor,
+    } as unknown as BrowserWindow;
+    desktop.mainWindow = fakeWin;
+    appWindowTargets.set(fakeWin, "https://app.example.com/chat");
+
+    try {
+      setSetupAppearance(true, theme);
+      preparePendingAppearance("https://app.example.com/chat", theme);
+      bindPendingAppearanceSender({});
+      await commitPendingAppearance(theme);
+      // OS switches to dark while setup is still forcing dark.
+      osDark = true;
+
+      setSetupAppearance(false, theme);
+      refreshAppWindowBackground(theme);
+      expect(setBackgroundColor).toHaveBeenCalledWith("#0A0A0A");
+    } finally {
+      desktop.mainWindow = null;
+    }
   });
 });

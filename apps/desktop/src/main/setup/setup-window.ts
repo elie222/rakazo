@@ -11,7 +11,7 @@ import { setSetupAppearance } from "../system/appearance.js";
 import { dockerDownloadUrl, isDesktopSetupLink } from "../this-computer/docker-cli.js";
 import type { LeftBehindStop } from "../this-computer/stop-local-stack.js";
 import type { createAppOpener } from "../windows/app-opener.js";
-import { markOnce, windowIcon } from "../windows/app-window.js";
+import { markOnce, refreshAppWindowBackground, windowIcon } from "../windows/app-window.js";
 import { setupWindowOptions } from "../windows/window-options.js";
 import {
   managedLocalOpenUrl,
@@ -106,6 +106,7 @@ function createSetupWindow() {
     if (desktop.setupWindow === win) {
       desktop.setupWindow = null;
       setSetupAppearance(false);
+      refreshAppWindowBackground();
     }
     // Closing setup without saving restores a connected session (Change Server cancel).
     restoreAppWindowAfterSetup();
@@ -164,6 +165,7 @@ export function destroySetupWindow() {
   const setup = desktop.setupWindow;
   desktop.setupWindow = null;
   setSetupAppearance(false);
+  refreshAppWindowBackground();
   if (setup !== null && !setup.isDestroyed()) setup.destroy();
 }
 type SetupIpcDeps = {

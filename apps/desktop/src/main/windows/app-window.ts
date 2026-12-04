@@ -114,6 +114,26 @@ export async function startAppIcon(userDataDir: string) {
     ),
   );
 }
+/** Recompute the live window's background after setup releases forced dark chrome. */
+export function refreshAppWindowBackground(theme?: DesktopThemeTarget) {
+  const win = desktop.mainWindow;
+  const url = win ? appWindowTargets.get(win) : undefined;
+  if (
+    !win ||
+    win.isDestroyed() ||
+    url === undefined ||
+    typeof win.setBackgroundColor !== "function"
+  ) {
+    return;
+  }
+  win.setBackgroundColor(
+    appWindowBackground(
+      serverSavedBackground(lastPaintedBackground(), safeOrigin(url)),
+      appWindowUsesDarkColors(theme),
+    ),
+  );
+}
+
 /** Before any window opens, sync native frame theme and listen for renderer updates. */
 export async function startAppAppearance(userDataDir: string) {
   await registerDesktopAppearance(userDataDir, nativeTheme);

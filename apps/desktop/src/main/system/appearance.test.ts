@@ -283,6 +283,14 @@ describe("desktop appearance sync", () => {
     expect(theme.themeSource).toBe("dark");
     setSetupAppearance(false, theme);
     expect(theme.themeSource).toBe("system");
+
+    // OS changes occurring while setup is open refresh the cached OS color on exit.
+    setSetupAppearance(true, theme);
+    theme.setOsDark(true);
+    expect(systemUsesDarkColors(theme)).toBe(false);
+    setSetupAppearance(false, theme);
+    expect(systemUsesDarkColors(theme)).toBe(true);
+    expect(appWindowUsesDarkColors(theme)).toBe(true);
   });
 
   it("caches OS app colors uniformly and picks the right launch background on OS theme shifts", async () => {
