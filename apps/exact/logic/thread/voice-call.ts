@@ -39,6 +39,7 @@ let active: Call | undefined;
 
 function callPreferences(store: Store) {
   return {
+    sounds: store.get(KEPT.callSounds) !== "0",
     greeting: store.get(KEPT.callGreeting) !== "0",
     autoLanguage: callAutoLanguagePreference.parse(store.get(KEPT.callAutoLanguage) ?? null),
   };
@@ -210,6 +211,7 @@ export async function forgetVoiceCall(
 export const voiceCallSources: Pick<
   Sources,
   | "callPreferences"
+  | "saveCallSounds"
   | "saveCallGreeting"
   | "saveCallAutoLanguage"
   | "startVoiceCall"
@@ -221,6 +223,11 @@ export const voiceCallSources: Pick<
   | "recoverVoiceCalls"
 > = {
   callPreferences: (_args, store) => callPreferences(store),
+  saveCallSounds: ([enabled], store) =>
+    reply(async () => {
+      if (enabled) store.forget(KEPT.callSounds);
+      else store.set(KEPT.callSounds, "0");
+    }),
   saveCallGreeting: ([enabled], store) =>
     reply(async () => {
       if (enabled) store.forget(KEPT.callGreeting);
@@ -235,6 +242,7 @@ export const voiceCallSources: Pick<
 
   startVoiceCall: async ([space, botId, botName, incomingId, expiresAt], store, storage) => {
     let id = "";
+    let sounds = false;
     let greeting = "";
     let settings = "";
     let settled = false;
@@ -362,12 +370,13 @@ export const voiceCallSources: Pick<
       }
       active = call;
       id = call.id;
+      sounds = preferences.sounds;
       if (!incomingId && preferences.greeting && botName.trim()) {
         const caller = displayName(profile.name, "").split(/\s+/u)[0];
         greeting = `Hello${caller ? ` ${caller}` : ""}, ${botName.trim()} here.`;
       }
     });
-    return { id, settings, error, settled, greeting };
+    return { id, settings, error, settled, greeting, sounds };
   },
 
   declineVoiceCall: async ([callId, expiresAt], store) => {

@@ -71,7 +71,7 @@ test "A stale Call button respects a server that turned calling off"
   expect text "voice-call-error" == "Calls are no longer available."
   expect tree missing "end-voice-call"
 
-test "An outgoing call starts with a spoken greeting"
+test "The opening call cue finishes before the greeting"
   answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"voice-fixture","voiceId":"warm"}}
   answer fetch "https://rakazo.test/rpc/aiConsent/status" with 200 {"json":{"scope":"space","version":"fixture-version","recipients":[]}}
   answer fetch "https://rakazo.test/rpc/voice/prepare" with 200 {"json":{"ready":true,"utterances":[]}}
@@ -86,9 +86,13 @@ test "An outgoing call starts with a spoken greeting"
   tap "start-voice-call"
   clock data
   clock settle
+  expect sound has "assets/calls/warm-start.wav"
+  expect sent renderReadAloud times == 0
+  clock +1220
+  clock data
   expect sent renderReadAloud.2 == "Hello Ada, Research here."
 
-test "Turning off the device greeting keeps the next outgoing call quiet"
+test "Turning off the device greeting skips speech on the next outgoing call"
   answer fetch "https://rakazo.test/rpc/voice/catalog" with 200 {"json":[]}
   answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[]}
   answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"voice-fixture","voiceId":"warm"}}
@@ -131,4 +135,64 @@ test "An opaque account name is omitted from the call greeting"
   tap "start-voice-call"
   clock data
   clock settle
+  clock +1220
+  clock data
   expect sent renderReadAloud.2 == "Hello, Research here."
+
+test "Turning off call sounds leaves the outgoing greeting enabled"
+  answer fetch "https://rakazo.test/rpc/voice/catalog" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"voice-fixture","voiceId":"warm"}}
+  answer fetch "https://rakazo.test/rpc/aiConsent/status" with 200 {"json":{"scope":"space","version":"fixture-version","recipients":[]}}
+  answer fetch "https://rakazo.test/rpc/voice/prepare" with 200 {"json":{"ready":true,"utterances":[]}}
+  answer fetch "https://rakazo.test/api/voice/speak" with 503 {"error":"Fixture greeting reached speech."}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock data
+  tap "call-sounds"
+  clock data
+  type "home" "/"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "start-voice-call"
+  clock data
+  clock settle
+  expect sound missing "assets/calls/warm-start.wav"
+  expect sent renderReadAloud.2 == "Hello Ada, Research here."
+
+test "A recorded turn plays the closing cue after the microphone stops"
+  prefer permission.microphone granted
+  answer stream "https://rakazo.test/rpc/threads/subscribe" method POST with 200
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"voice-fixture","voiceId":"warm"}}
+  answer fetch "https://rakazo.test/rpc/aiConsent/status" with 200 {"json":{"scope":"space","version":"fixture-version","recipients":[]}}
+  answer fetch "https://rakazo.test/rpc/voice/prepare" with 200 {"json":{"ready":true,"utterances":[]}}
+  answer fetch "https://rakazo.test/api/voice/speak" with 503 {"error":"Fixture greeting reached speech."}
+  answer fetch "https://rakazo.test/api/voice/transcribe" with 200 {"text":"What is the next item?"}
+  answer fetch "https://rakazo.test/rpc/threads/send" with 200 {"json":{"seq":3,"runId":"run-fixture","taskId":"task-fixture"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "start-voice-call"
+  clock data
+  clock +1220
+  clock data
+  clock settle
+  tap "record-voice-turn"
+  clock data
+  clock settle
+  clock +1500
+  expect sound missing "assets/calls/warm-end.wav"
+  tap "send-voice-turn"
+  clock data
+  clock settle
+  expect sound has "assets/calls/warm-end.wav"
+  expect sent sendVoiceTurn.1 == "What is the next item?"
