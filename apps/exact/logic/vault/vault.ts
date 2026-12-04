@@ -39,6 +39,17 @@ async function optional<T>(read: Promise<T>): Promise<T | null> {
   }
 }
 
+/** Older servers only let a member manage their account item's bots one Space at a time. */
+async function accountBots(store: Store, request: VaultTarget["request"]) {
+  try {
+    return await rpc(store, "vault/bots", {}, request);
+  } catch (error) {
+    rethrowBake(error);
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
 /** Whether the Space keeps its own vault. Only a server from before Space overrides has no answer. */
 async function ownVault(store: Store, request: VaultTarget["request"]): Promise<boolean> {
   try {
@@ -167,7 +178,13 @@ export const vaultSources: Pick<
     const { scope, request, list } = vaultTarget(store, spaceId);
     const read = ++list.reads;
     const override = ownVault(store, request);
-    const readItems = () => rpc(store, "vault/list", { scope }, request);
+    const readItems = () =>
+      rpc(
+        store,
+        "vault/list",
+        scope === "account" ? { scope, everySpace: true } : { scope },
+        request,
+      );
     const [items, customized, emails] = await Promise.all([
       spaceId ? override.then((enabled) => (enabled ? readItems() : [])) : readItems(),
       override,
@@ -226,11 +243,35 @@ export const vaultSources: Pick<
   // archived bot is named so; when archived bots can't be read, no choice is offered.
   vaultBots: async ([spaceId, chosen], store) => {
     const { request, list } = vaultTarget(store, spaceId);
-    const none = { loaded: true, choosable: false, bots: [], ownVault: false, note: "" };
+    const none = { loaded: true, choosable: false, bots: [], everySpace: false, note: "" };
     if (!vaultBotsChoosable([...list.items.values()])) return none;
-    const [bots, navigation, own, archived] = await Promise.all([
+    const [acrossSpaces, navigation] = spaceId
+      ? ([null, null] as const)
+      : await Promise.all([
+          accountBots(store, request),
+          optional(rpc(store, "spaces/list", {}, request)),
+        ]);
+    if (acrossSpaces) {
+      const namedSpaces =
+        (navigation?.spaces.length ?? new Set(acrossSpaces.map((bot) => bot.spaceId)).size) > 1;
+      const choices = vaultBotChoices(
+        acrossSpaces.filter((bot) => !bot.archived),
+        acrossSpaces.filter((bot) => bot.archived),
+        chosen,
+        (name) => `${name} (archived)`,
+      );
+      return {
+        ...none,
+        everySpace: true,
+        choosable: true,
+        bots: choices.map((bot) => ({
+          key: bot.id,
+          label: namedSpaces ? `${bot.name} (${bot.spaceName})` : bot.name,
+        })),
+      };
+    }
+    const [bots, own, archived] = await Promise.all([
       rpc(store, "bots/list", {}, request),
-      spaceId ? null : optional(rpc(store, "spaces/list", {}, request)),
       spaceId ? false : ownVault(store, request),
       chosen.length ? optional(rpc(store, "bots/listArchived", {}, request)) : [],
     ]);
@@ -247,7 +288,7 @@ export const vaultSources: Pick<
         : vaultBotChoices(bots, archived ?? [], chosen, (name) => `${name} (archived)`).map(
             (bot) => ({ key: bot.id, label: bot.name }),
           ),
-      ownVault: own,
+      everySpace: false,
       note,
     };
   },
@@ -309,12 +350,12 @@ export const vaultSources: Pick<
     return revealed(store, name, target);
   },
 
-  saveVaultItem: async ([spaceId, draft, choosable], store) => {
+  saveVaultItem: async ([spaceId, draft, choosable, everySpace], store) => {
     const target = vaultTarget(store, spaceId);
     let name = "";
     let notice = "";
     const { error } = await reply(async () => {
-      const input = vaultPut(draft, choosable, target);
+      const input = vaultPut(draft, choosable, everySpace, target);
       const saved = await rpc(store, "vault/put", input, target.request);
       name = saved.name;
       // An older server drops what it doesn't know silently, but the item is saved, so say what.

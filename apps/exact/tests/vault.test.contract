@@ -19,6 +19,7 @@ answer fetch "https://rakazo.test/rpc/connections/list" with 200 {"json": [{"id"
 answer fetch "https://rakazo.test/rpc/spaces/members/list" with 200 {"json": {"spaceName": "Personal", "canManage": true, "members": [{"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "image": null, "role": "owner"}, {"userId": "u2", "name": "Grace", "email": "grace@rakazo.test", "image": null, "role": "member"}]}}
 answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": []}
 answer fetch "https://rakazo.test/rpc/bots/listArchived" with 200 {"json": []}
+answer fetch "https://rakazo.test/rpc/vault/bots" with 404 {"json":{"code":"NOT_FOUND","message":"Not found"}}
 answer fetch "https://rakazo.test/rpc/groups/listArchived" with 200 {"json": []}
 answer fetch "https://rakazo.test/rpc/health" with 200 {"json": {"ok": true, "version": "1.2.3"}}
 answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources."}}
@@ -275,6 +276,39 @@ test "an item whose activity can't be read says so instead of showing no uses" o
   clock data
   expect tree has "vault-activity-error"
   expect tree missing "vault-item-uses"
+
+test "account Vault items can be limited to bots in another Space"
+  size 402x874
+  answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json":["credentials"]}
+  answer fetch "https://rakazo.test/rpc/vault/list" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/vault/bots" with 200 {"json":[{"id":"b3","name":"Scout","color":"#3EC5A8","spaceId":"s2","spaceName":"Work","archived":false}]}
+  answer fetch "https://rakazo.test/rpc/bots/emailAddresses" with 200 {"json":{"addresses":[]}}
+  answer fetch "https://rakazo.test/rpc/vault/activity" with 200 {"json":[]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/vault"
+  clock data
+  clock settle
+  expect tree has "vault-own-space"
+  tap "vault-new"
+  tap "vault-new-variable"
+  clock data
+  scroll "vault-bots-chosen"
+  tap "vault-bots-chosen"
+  expect text "vault-bot-b3" == "Scout (Work)"
+  expect tree missing "vault-bot-b1"
+  tap "vault-bot-b3"
+  type "vault-variable" "REGION"
+  type "vault-value" "fixture-value"
+  answer fetch "https://rakazo.test/rpc/vault/put" with 200 {"json":{"name":"region","origin":"","auth":{"type":"command"},"title":"REGION","note":"","policy":"allow","allBots":false,"botIds":["b3"],"createdAt":"2026-01-01T08:00:00.000Z","updatedAt":"2026-01-01T08:00:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/vault/list" with 200 {"json":[{"name":"region","origin":"","auth":{"type":"command"},"title":"REGION","note":"","policy":"allow","allBots":false,"botIds":["b3"],"createdAt":"2026-01-01T08:00:00.000Z","updatedAt":"2026-01-01T08:00:00.000Z"}]}
+  scroll "vault-save"
+  tap "vault-save"
+  clock data
+  expect text "vault-item-title" == "REGION"
 
 test "A customized Space Vault shows its own items"
   answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": ["credentials"]}
