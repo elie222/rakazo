@@ -235,6 +235,28 @@ it("removes old choices if refreshing the voice list fails", async () => {
   expect(container.textContent).not.toContain("Old voice label");
 });
 
+it("reloads speech model choices from a changed connection", async () => {
+  let changed = false;
+  mocks.rpc = async (method) => {
+    if (method === "voice/catalog")
+      return [{ id: "elevenlabs", name: "ElevenLabs", speechModel: true, speechModels: true }];
+    if (method === "voice/credentials")
+      return [{ provider: "elevenlabs", voiceId: "saved-voice", speechModel: "first" }];
+    if (method === "voice/status") return { configured: true, ready: true, provider: "elevenlabs" };
+    if (method === "voice/models")
+      return changed
+        ? [{ id: "second", label: "Second model" }]
+        : [{ id: "first", label: "First model" }];
+    return [];
+  };
+  await render();
+  expect(container.textContent).toContain("First model");
+  changed = true;
+  await act(async () => mocks.voiceSignal?.());
+  expect(container.textContent).toContain("Second model");
+  expect(container.textContent).not.toContain("First model");
+});
+
 it("keeps a draft for the selected non-default provider on a preferences signal", async () => {
   mocks.rpc = async (method) => {
     if (method === "voice/catalog")

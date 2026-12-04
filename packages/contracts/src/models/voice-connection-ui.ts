@@ -103,18 +103,31 @@ export function savedVoiceTranscriptionVocabulary(
   }
 }
 
+export function selectVoiceProvider(
+  catalog: VoiceCatalogEntry[],
+  ...preferred: (string | null | undefined)[]
+): string {
+  return preferred.find((id) => catalog.some((entry) => entry.id === id)) ?? catalog[0]?.id ?? "";
+}
+
 /** Open Voice settings can be refreshed again before a previous read has settled. */
 export function observeVoiceSettingsRead(
   read: Promise<void>,
-  isCurrent: () => boolean,
-  onError: (error: unknown) => void,
-  onSettled: () => void,
+  options: {
+    isCurrent: () => boolean;
+    isCancelled: (error: unknown) => boolean;
+    bestEffort: (label: string, attempt: Promise<unknown>) => Promise<unknown>;
+    onError: (error: unknown) => void;
+    onSettled: () => void;
+  },
 ): void {
   void read
     .catch((error: unknown) => {
-      if (isCurrent()) onError(error);
+      if (options.isCancelled(error)) return;
+      if (options.isCurrent()) options.onError(error);
+      else return options.bestEffort("read superseded voice settings", Promise.reject(error));
     })
     .finally(() => {
-      if (isCurrent()) onSettled();
+      if (options.isCurrent()) options.onSettled();
     });
 }

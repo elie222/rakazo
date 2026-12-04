@@ -16,6 +16,7 @@ import {
   observeVoiceSettingsRead,
   remainingVoiceDraftEdits,
   savedVoiceTranscriptionVocabulary,
+  selectVoiceProvider,
   voiceConnectionForm,
 } from "@rakazo/contracts";
 import { fetchFresh } from "@rakazo/core/query";
@@ -81,7 +82,7 @@ export function VoiceSettingsOverlay({
     const credentials = queryClient.getQueryData(queries.voice.credentials.queryKey(scoped));
     const status = queryClient.getQueryData(queries.voice.status.queryKey(scoped));
     if (!catalog || !credentials || !status) return null;
-    const provider = selectedProvider(catalog, [status.provider]);
+    const provider = selectVoiceProvider(catalog, status.provider);
     const credential = credentials.find((entry) => entry.provider === provider);
     const voices = credential
       ? (queryClient.getQueryData(queries.voice.voices.queryKey({ input: { provider, scope } })) ??
@@ -121,6 +122,7 @@ export function VoiceSettingsOverlay({
     models: [],
   });
   const speechModelChoices = modelList.provider === provider ? modelList.models : NO_MODELS;
+  const [modelsRevision, setModelsRevision] = useState(0);
   const [apiKey, setApiKey] = useState("");
   const [voiceId, setVoiceId] = useState(
     cached?.credential?.voiceId || (cached?.credential ? (cached.voices[0]?.id ?? "") : ""),
@@ -257,7 +259,7 @@ export function VoiceSettingsOverlay({
     ]);
     if (version !== readsVersion.current) return;
     const current = providerRef.current;
-    const selected = selectedProvider(nextCatalog, [nextProvider, current, nextStatus.provider]);
+    const selected = selectVoiceProvider(nextCatalog, nextProvider, current, nextStatus.provider);
     setCatalog(nextCatalog);
     setCredentials(nextCredentials);
     setStatus(nextStatus);
@@ -298,20 +300,22 @@ export function VoiceSettingsOverlay({
   function reloadVoice(keepForm: boolean, reuse: boolean) {
     const read = refresh(undefined, { keepForm, reuse });
     const version = readsVersion.current;
-    observeVoiceSettingsRead(
-      read,
-      () => version === readsVersion.current,
-      (err) => {
-        if (!isCancelledError(err)) setError(errorText(err, t`Could not load voice settings`));
-      },
-      () => setLoading(false),
-    );
+    observeVoiceSettingsRead(read, {
+      isCurrent: () => version === readsVersion.current,
+      isCancelled: isCancelledError,
+      bestEffort,
+      onError: (err) => setError(errorText(err, t`Could not load voice settings`)),
+      onSettled: () => setLoading(false),
+    });
   }
 
   useEffect(() => {
     reloadVoice(Boolean(cached), true);
   }, []);
-  useEventListener(preferencesChanges, "change", () => reloadVoice(true, false));
+  useEventListener(preferencesChanges, "change", () => {
+    setModelsRevision((revision) => revision + 1);
+    reloadVoice(true, false);
+  });
 
   const selected = catalog.find((entry) => entry.id === provider) ?? catalog[0];
   const credential = credentials.find((entry) => entry.provider === provider);
@@ -333,24 +337,28 @@ export function VoiceSettingsOverlay({
   useEffect(() => {
     if (!listsSpeechModels || !selectedId) return;
     let current = true;
-    queryClient
-      .fetchQuery(
-        queries.voice.models.queryOptions({
-          input: { provider: selectedId, scope },
-          staleTime: 60_000,
-        }),
-      )
-      .then(
+    const options = queries.voice.models.queryOptions({ input: { provider: selectedId, scope } });
+    const read =
+      modelsRevision === 0
+        ? queryClient.fetchQuery({ ...options, staleTime: 60_000 })
+        : fetchFresh(queryClient, options);
+    void bestEffort(
+      "list voice speech models",
+      read.then(
         (models) => {
           if (current) setModelList({ provider: selectedId, models });
         },
-        // Without the list the field is still a text box.
-        () => undefined,
-      );
+        (error: unknown) => {
+          if (isCancelledError(error)) return;
+          if (current) setModelList({ provider: selectedId, models: [] });
+          throw error;
+        },
+      ),
+    );
     return () => {
       current = false;
     };
-  }, [listsSpeechModels, selectedId, scope, queryClient, queries]);
+  }, [listsSpeechModels, selectedId, scope, queryClient, queries, modelsRevision]);
   // Connections are managed from the account; a Space can still connect one it lacks.
   const managesConnection = scope === "account" || !credential;
   const keyless = Boolean(selected?.keyless);
@@ -984,13 +992,6 @@ export function VoiceSettingsOverlay({
       </DialogContent>
     </Dialog>
   );
-}
-
-function selectedProvider(
-  catalog: VoiceCatalogEntry[],
-  preferred: Array<string | null | undefined>,
-): string {
-  return preferred.find((id) => catalog.some((entry) => entry.id === id)) ?? catalog[0]?.id ?? "";
 }
 
 const NO_VOICES: VoiceInfo[] = [];

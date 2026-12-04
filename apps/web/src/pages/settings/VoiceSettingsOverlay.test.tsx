@@ -13,6 +13,7 @@ const voice = vi.hoisted(() => ({
   credentials: vi.fn(),
   status: vi.fn(),
   voices: vi.fn(),
+  models: vi.fn(),
   connect: vi.fn(),
   disconnect: vi.fn(),
   setVoice: vi.fn(),
@@ -803,6 +804,48 @@ it("removes old choices if a preference change cannot load its voice list", asyn
     await act(async () => spaceChanged("preferences", client));
     expect(container.querySelector('[role="alert"]')?.textContent).toBe("Voice list unavailable");
     expect(container.textContent).not.toContain("Old voice label");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("reloads speech model choices on a preference change", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  voice.catalog.mockResolvedValue([
+    {
+      id: "elevenlabs",
+      name: "ElevenLabs",
+      transcribe: true,
+      speechModel: true,
+      speechModels: true,
+    },
+  ]);
+  voice.credentials.mockResolvedValue([{ ...eleven, speechModel: "first" }]);
+  voice.status.mockResolvedValue({ ready: true, provider: "elevenlabs" });
+  voice.voices.mockResolvedValue([]);
+  voice.models.mockReset().mockResolvedValueOnce([{ id: "first", label: "First model" }]);
+  const client = new QueryClient();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => {
+      root.render(
+        withQueries(
+          <VoiceSettingsOverlay embedded scope="account" onClose={() => undefined} />,
+          client,
+        ),
+      );
+    });
+    expect(container.textContent).toContain("First model");
+    voice.credentials.mockResolvedValue([{ ...eleven, speechModel: "second" }]);
+    voice.models.mockResolvedValue([{ id: "second", label: "Second model" }]);
+    await act(async () => spaceChanged("preferences", client));
+    expect(voice.models).toHaveBeenCalledTimes(2);
+    expect(container.textContent).toContain("Second model");
+    expect(container.textContent).not.toContain("First model");
   } finally {
     await act(async () => root.unmount());
     container.remove();

@@ -43,6 +43,7 @@ test "Another provider's saved voice can become the account default"
   type "voice-provider" "alternate-fixture"
   clock data
   expect text "voice-choice" == "clear"
+  expect text "voice-use-saved" == "Make default"
   answer fetch "https://rakazo.test/rpc/voice/setVoice" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"alternate-fixture","voiceId":"clear"}}
   answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"alternate-fixture","voiceId":"clear"}}
   tap "voice-use-saved"

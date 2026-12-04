@@ -46,6 +46,8 @@ component VoicePane
   mutation saved as shape Reply refreshes settings, choices then afterSave
   derive error = match saved { case some(r) => r.error, case none => "" }
   derive busy = pending(saved)
+  derive changesDefault = provider.id != settings.defaultProvider
+  derive voiceLabel = changesDefault ? "Choose account default" : "Voice"
   derive canConnect = provider.id != "" and (provider.serverEndpoint ? baseUrl.trim() != "" : apiKey.trim().length >= provider.minKeyLength)
   action pickProvider(id: string)
     if not busy
@@ -130,13 +132,13 @@ component VoicePane
               for p in settings.providers key=p.id
                 option p.name value=p.id
           if provider.connected
-            SettingsRow(label="Voice", first=false)
+            SettingsRow(label=voiceLabel, first=false)
               if failed(choices)
                 SettingsButton(label="Retry", kind="secondary", enabled=(not busy), press=retryVoices, testId="voice-choices-retry")
               else if pending(choices)
                 progress aria-label="Loading voices"
               else if choices.items.length > 0 or provider.voiceId != ""
-                select value=provider.voiceId change=pickVoice disabled=busy aria-label="Voice" min-width=0 testId="voice-choice"
+                select value=provider.voiceId change=pickVoice disabled=busy aria-label=voiceLabel min-width=0 testId="voice-choice"
                   if provider.voiceId == ""
                     option "Choose a voice" value=""
                   else if not choices.items.map(c => c.key).includes(provider.voiceId)
@@ -152,7 +154,7 @@ component VoicePane
               SettingsRow(label="Voice ID", first=false)
                 FormInput(value=customVoice, label="Voice ID", placeholder="", kind="text", disabled=busy,
                   edit=editVoice, submit=saveCustomVoice, testId="voice-custom")
-                SettingsButton(label="Use voice", kind="secondary", enabled=(not busy and customVoice.trim() != ""),
+                SettingsButton(label=(changesDefault ? "Use as account default" : "Use voice"), kind="secondary", enabled=(not busy and customVoice.trim() != ""),
                   press=saveCustomVoice, testId="voice-custom-save")
         if error != "" and changing and not busy
           SettingsError(message=error, testId="voice-save-error")
