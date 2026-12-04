@@ -33,9 +33,13 @@ const CREATED = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
 
 type PasskeyBody = { id?: unknown; name?: unknown; createdAt?: unknown } | null;
 
-async function readSecurity(store: Parameters<typeof auth>[0]): Promise<AccountSecurity> {
+async function readSecurity(
+  store: Parameters<typeof auth>[0],
+  options?: Parameters<typeof auth>[3],
+): Promise<AccountSecurity> {
   try {
-    return (await auth<AccountSecurity>(store, "account-security", { method: "GET" })).body;
+    return (await auth<AccountSecurity>(store, "account-security", { method: "GET" }, options))
+      .body;
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) return LEGACY_SECURITY;
     throw error;
@@ -156,7 +160,9 @@ export const accountSources: Pick<
   deleteAccount: ([password, code], store, storage) =>
     reply(async () => {
       const token = store.get(KEPT.token);
-      const security = await readSecurity(store);
+      if (!token) return;
+      const base = serverBase(store);
+      const security = await readSecurity(store, { base, token });
       const proof = security.hasPassword
         ? { password }
         : code.trim()
@@ -168,7 +174,9 @@ export const accountSources: Pick<
         throw new Refusal(
           security.hasPassword ? "Enter your password." : "Enter the deletion code.",
         );
-      await auth(store, "delete-user", { method: "POST", body: proof });
-      if (store.get(KEPT.token) === token) await forgetSession(store, storage);
+      if (store.get(KEPT.token) !== token || serverBase(store) !== base) return;
+      await auth(store, "delete-user", { method: "POST", body: proof }, { base, token });
+      if (store.get(KEPT.token) === token && serverBase(store) === base)
+        await forgetSession(store, storage);
     }),
 };

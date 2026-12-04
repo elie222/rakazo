@@ -117,20 +117,47 @@ async function finishLocalCall(call: Call, store: Store, storage: Storage): Prom
   else if (active === call) active = undefined;
 }
 
-export async function forgetVoiceCall(store: Store, storage: Storage): Promise<void> {
-  const current = active;
+export function detachVoiceCall(): void {
+  active = undefined;
+}
+
+async function ownedVoiceCalls(
+  calls: CallRecord[],
+  store: Store,
+  base: string,
+  token: string,
+): Promise<Call[]> {
+  const local = calls.filter((call) => call.base === base);
+  if (local.length === 0 || store.get(KEPT.token) !== token || serverBase(store) !== base)
+    return [];
+  const { userId } = await rpc(store, "me", {}, { base, token, space: null });
+  if (store.get(KEPT.token) !== token || serverBase(store) !== base) return [];
+  return local
+    .filter((call) => call.userId === userId)
+    .map((call) => (active?.id === call.id ? active : { ...call, token }));
+}
+
+export async function forgetVoiceCall(
+  store: Store,
+  storage: Storage,
+  base: string,
+  token: string,
+): Promise<void> {
   const pending = (await bestEffort("read pending Exact voice calls", keptCalls(storage))) ?? [];
-  const calls = new Map<string, Call>(pending.map((saved) => [saved.id, { ...saved, token: "" }]));
-  if (current) calls.set(current.id, current);
+  const calls = new Map(pending.map((saved) => [saved.id, saved]));
+  if (active) calls.set(active.id, active);
+  const owned = await bestEffort(
+    "check the Exact voice calls owned by this session",
+    ownedVoiceCalls([...calls.values()], store, base, token),
+  );
   await Promise.all(
-    [...calls.values()].map((call) =>
+    (owned ?? []).map((call) =>
       bestEffort(
         "close Exact voice call before clearing session",
         finishCall(call, store, storage),
       ),
     ),
   );
-  if (active === current) active = undefined;
 }
 
 export const voiceCallSources: Pick<
@@ -266,23 +293,34 @@ export const voiceCallSources: Pick<
   recoverVoiceCalls: (_args, store, storage) =>
     reply(async () => {
       const base = serverBase(store);
-      if (!store.get(KEPT.token) || !base) return;
+      const token = store.get(KEPT.token);
+      if (!token || !base) return;
       const calls = await keptCalls(storage);
-      await Promise.all(
+      const stale = await Promise.all(
         calls
           .filter((call) => call.base === base && call.id !== active?.id)
-          .map((call) =>
-            bestEffort(
-              "recover an abandoned Exact voice call",
-              (async () => {
-                if (!(await abandonedCall(storage, call))) return;
-                const recovered = { ...call, token: "" };
-                await tokenForCall(recovered, store);
-                if (active?.id !== call.id && (await abandonedCall(storage, call)))
-                  await finishCall(recovered, store, storage);
-              })(),
-            ),
+          .map(async (call) =>
+            (await bestEffort("check Exact voice call presence", abandonedCall(storage, call)))
+              ? call
+              : undefined,
           ),
+      );
+      const owned = await ownedVoiceCalls(
+        stale.filter((call) => call !== undefined),
+        store,
+        base,
+        token,
+      );
+      await Promise.all(
+        owned.map((call) =>
+          bestEffort(
+            "recover an abandoned Exact voice call",
+            (async () => {
+              if (active?.id !== call.id && (await abandonedCall(storage, call)))
+                await finishCall(call, store, storage);
+            })(),
+          ),
+        ),
       );
     }),
 

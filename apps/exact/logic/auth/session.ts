@@ -27,7 +27,7 @@ import { forgetInbox } from "../inbox/inbox.ts";
 import { forgetPictures } from "../thread/attachments.ts";
 import { forgetDrafts } from "../thread/drafts.ts";
 import { forgetThreads } from "../thread/thread-store.ts";
-import { forgetVoiceCall } from "../thread/voice-call.ts";
+import { detachVoiceCall, forgetVoiceCall } from "../thread/voice-call.ts";
 
 type Session = Result<"session">;
 type Profile = Pick<
@@ -94,7 +94,7 @@ export async function readProfile(store: Store): Promise<Profile & { userId: str
 }
 
 export async function forgetSession(store: Store, storage: Storage): Promise<void> {
-  await forgetVoiceCall(store, storage);
+  detachVoiceCall();
   store.forget(KEPT.token);
   store.forget(KEPT.profile);
   store.forget(KEPT.space);
@@ -151,7 +151,14 @@ async function keepSession(
   token: string | null | undefined,
 ): Promise<void> {
   if (!token) throw new Refusal("The server did not start a session.");
+  const previous = { base: serverBase(store), token: store.get(KEPT.token) };
+  if (previous.token) {
+    await forgetVoiceCall(store, storage, previous.base, previous.token);
+    if (store.get(KEPT.token) !== previous.token || serverBase(store) !== previous.base)
+      throw new Refusal("The session changed. Sign in again.");
+  }
   await forgetSession(store, storage);
+  if (store.get(KEPT.token)) throw new Refusal("The session changed. Sign in again.");
   store.set(KEPT.server, base);
   store.set(KEPT.token, token);
 }
@@ -258,11 +265,12 @@ export const sessionSources: Pick<
   checkSession: async (_args, store, storage) => {
     const token = store.get(KEPT.token);
     if (!token) return { changed: false };
+    const base = serverBase(store);
     const kept = keptProfile(store);
     try {
-      const me = await rpc(store, "me", {}, { space: null, token });
+      const me = await rpc(store, "me", {}, { base, space: null, token });
       // An answer about a session that has since been replaced says nothing about the new one.
-      if (store.get(KEPT.token) !== token) return { changed: false };
+      if (store.get(KEPT.token) !== token || serverBase(store) !== base) return { changed: false };
       const now = profileOf(me);
       store.set(KEPT.profile, JSON.stringify(now));
       return {
@@ -281,7 +289,7 @@ export const sessionSources: Pick<
         return { changed: false };
       }
       // A refusal of a session that has since been replaced says nothing about the new one.
-      if (store.get(KEPT.token) !== token) return { changed: false };
+      if (store.get(KEPT.token) !== token || serverBase(store) !== base) return { changed: false };
       await forgetSession(store, storage);
       return { changed: true };
     }
@@ -465,12 +473,17 @@ export const sessionSources: Pick<
 
   signOut: (_args, store, storage) =>
     reply(async () => {
-      await forgetVoiceCall(store, storage);
+      const token = store.get(KEPT.token);
+      if (!token) return;
+      const base = serverBase(store);
+      await forgetVoiceCall(store, storage, base, token);
+      if (store.get(KEPT.token) !== token || serverBase(store) !== base) return;
       try {
-        await auth(store, "sign-out", { method: "POST", body: {} });
+        await auth(store, "sign-out", { method: "POST", body: {} }, { base, token });
       } catch (error) {
         reportAuthFailure("Server sign-out failed.", error);
       }
-      await forgetSession(store, storage);
+      if (store.get(KEPT.token) === token && serverBase(store) === base)
+        await forgetSession(store, storage);
     }),
 };
