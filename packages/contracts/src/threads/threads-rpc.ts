@@ -149,6 +149,8 @@ export const threadsRpc = {
           text: z.string().min(1),
           /** Carries the call id, so a turn taken mid-run stays in the call's card. */
           clientNonce: z.string().min(1).max(200).optional(),
+          /** The chat the call is in; refused when the bot's chat for this person moved. */
+          expectedThreadId: Id.optional(),
         }),
       )
       .output(z.object({ ok: z.literal(true) })),

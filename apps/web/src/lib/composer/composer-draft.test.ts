@@ -3,12 +3,17 @@ import { describe, expect, it, vi } from "vitest";
 import {
   appendComposerDraftText,
   beginComposerDraftSubmission,
+  chatThreadKey,
   clearComposerDrafts,
   composerDraftBindingsKey,
   composerDraftStorageKey,
+  forwardComposerOffers,
+  offerComposerText,
   readComposerDraft,
   readComposerDraftBindings,
   settleComposerDraftSubmission,
+  shownBotThreadId,
+  subscribeComposerOffer,
   writeComposerDraft,
 } from "./composer-draft.js";
 
@@ -29,6 +34,30 @@ describe("composer drafts", () => {
   it("scopes stored drafts per thread", () => {
     expect(composerDraftStorageKey("bot:1")).toBe("rakazo.composerDraft.bot:1");
     expect(composerDraftStorageKey("group:2")).toBe("rakazo.composerDraft.group:2");
+  });
+
+  it("keeps a bot's private and shared chats in separate drafts", () => {
+    const storage = memoryStorage();
+    const key = (snapshot: { botId: string; threadId: string } | null) =>
+      chatThreadKey("bot:bot-1", shownBotThreadId("bot-1", snapshot, "shared-1"));
+    writeComposerDraft(key({ botId: "bot-1", threadId: "private-1" }), "secret", storage);
+    expect(readComposerDraft(key({ botId: "bot-1", threadId: "shared-1" }), storage)).toBe("");
+    expect(readComposerDraft(key(null), storage)).toBe("");
+    expect(readComposerDraft(key({ botId: "bot-2", threadId: "private-1" }), storage)).toBe("");
+    expect(readComposerDraft(key({ botId: "bot-1", threadId: "private-1" }), storage)).toBe(
+      "secret",
+    );
+  });
+
+  it("hands what a card offers the chat to the composer of the thread on screen", () => {
+    const received = vi.fn();
+    const stopListening = subscribeComposerOffer("bot:bot-1:private-1", received);
+    const stopForwarding = forwardComposerOffers("bot:bot-1", "bot:bot-1:private-1");
+    offerComposerText("bot:bot-1", "make a chart");
+    stopForwarding();
+    offerComposerText("bot:bot-1", "late");
+    stopListening();
+    expect(received.mock.calls).toEqual([["make a chart"]]);
   });
 
   it("round-trips a draft and clears the key when empty", () => {

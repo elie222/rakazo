@@ -101,6 +101,20 @@ describe("call session", () => {
     vi.useRealTimers();
   });
 
+  it("ends the call once the bot has moved this person to another chat", async () => {
+    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+    await vi.mocked(runThreadSubscription).mock.calls.at(-1)![0].refresh();
+    send.mockRejectedValueOnce(new ORPCError("CHAT_MOVED", { status: 409 }));
+
+    await heard("are you still there");
+
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ botId: "call-bot", expectedThreadId: "thread-1" }),
+    );
+    expect(getSnapshot()).toBeNull();
+    expect(listen).toHaveBeenCalledOnce();
+  });
+
   it("starts listening for the bot on the call", async () => {
     await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: true });
     await Promise.resolve();

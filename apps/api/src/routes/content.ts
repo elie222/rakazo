@@ -26,9 +26,9 @@ import {
   listSpaceArtifacts,
 } from "../content/artifacts.js";
 import { querySpaceSearch } from "../content/search.js";
+import { assertShownThread } from "../threads/chat-moved.js";
 import { listSpaceRuns } from "../threads/runs.js";
 import { loadAllMessages } from "../threads/thread-message-pages.js";
-import { assertShownThread } from "../threads/thread-target.js";
 import type { RouterContext } from "./context.js";
 
 const EXPORT_MESSAGE_PAGE_SIZE = 500;

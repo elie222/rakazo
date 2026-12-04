@@ -324,8 +324,32 @@ export function composerDraftKey(target: { botId: string } | { groupId: string }
   return "botId" in target ? `bot:${target.botId}` : `group:${target.groupId}`;
 }
 
+/**
+ * The thread a bot chat shows the viewer: the open snapshot once it is this bot's, else the
+ * bot's own. A bot that switches between shared and private chats changes it.
+ */
+export function shownBotThreadId(
+  botId: string | undefined,
+  snapshot: { botId?: string | null; threadId: string } | null | undefined,
+  botThreadId: string | undefined,
+): string | undefined {
+  if (!botId) return undefined;
+  return snapshot?.botId === botId ? snapshot.threadId : botThreadId;
+}
+
+/** Where a chat's unsent words and files wait: the chat key narrowed to the thread on screen. */
+export function chatThreadKey(chatKey: string, threadId: string | undefined): string {
+  return threadId ? `${chatKey}:${threadId}` : chatKey;
+}
+
 const composerOffers = createKeyedListeners<string>();
 
 /** Text a card in the chat hands to that chat's composer; the person still sends it. */
 export const offerComposerText = composerOffers.emit;
 export const subscribeComposerOffer = composerOffers.subscribe;
+
+/** Hands what a card offers the whole chat to the composer of the thread on screen. */
+export function forwardComposerOffers(chatKey: string, draftKey: string): () => void {
+  if (chatKey === draftKey) return () => {};
+  return subscribeComposerOffer(chatKey, (text) => offerComposerText(draftKey, text));
+}

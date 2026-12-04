@@ -420,11 +420,16 @@ describe("deleteArtifactFamily", () => {
   });
 });
 
+// A bot with one shared chat, read before an upload's bytes are stored.
+const sharedBotPrisma = {
+  bot: { findFirst: async () => ({ conversationMode: "shared" }) },
+} as unknown as PrismaClient;
+
 describe("configured artifact upload limit", () => {
   it("normalizes uploads before validation/storage", async () => {
     const reachedStorage = new Error("reached storage");
     const put = vi.fn().mockRejectedValue(reachedStorage);
-    const deps = { prisma: {} as PrismaClient, artifacts: { put } as unknown as ArtifactStore };
+    const deps = { prisma: sharedBotPrisma, artifacts: { put } as unknown as ArtifactStore };
     await expect(
       createOwnedArtifact(deps, actor, {
         botId: "bot-1",
@@ -472,7 +477,7 @@ describe("configured artifact upload limit", () => {
     const stored = new Error("reached storage");
     const put = vi.fn().mockRejectedValue(stored);
     const deps = {
-      prisma: {} as PrismaClient,
+      prisma: sharedBotPrisma,
       artifacts: { put } as unknown as ArtifactStore,
       maxUploadSizeBytes: 12 * 1024 * 1024,
     };
@@ -496,7 +501,7 @@ describe("storeInboundAttachment", () => {
     const put = vi.fn().mockRejectedValue(reachedStorage);
     const findFirst = vi.fn(async () => existing);
     const deps = {
-      prisma: { artifact: { findFirst } } as unknown as PrismaClient,
+      prisma: { artifact: { findFirst }, bot: sharedBotPrisma.bot } as unknown as PrismaClient,
       artifacts: { put } as unknown as ArtifactStore,
       maxUploadSizeBytes: 8,
       downloadBudget,

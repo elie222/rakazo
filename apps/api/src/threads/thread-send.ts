@@ -7,10 +7,10 @@ import type { PrismaClient } from "@rakazo/db";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
 import type { RouterDeps } from "../router.js";
 import { botsRunOwnModels, modelSetup } from "../routes/shared.js";
+import { assertShownThread } from "./chat-moved.js";
 import { isStopMessage } from "./thread-stop.js";
 import { takeoverReleaser } from "./thread-takeover.js";
 import {
-  assertShownThread,
   replyParentBotId,
   resolveThreadTarget,
   sendTargetBotIds,

@@ -35,6 +35,14 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
   let db: PrismaClient;
   let sharedThreadId: string;
   const memoryProviders = { resolve: vi.fn(async () => null) };
+  let duringPut: (() => Promise<unknown>) | undefined;
+  const store = {
+    put: vi.fn(async () => {
+      await duringPut?.();
+      return { id: `stored-${suffix}` };
+    }),
+    remove: vi.fn(async () => undefined),
+  };
 
   const actor = (userId: string): Actor => ({
     spaceId,
@@ -50,7 +58,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
         events: createThreadEvents(db),
         memory: new MarkdownMemoryStore(db),
         jobs: { cancel: vi.fn(async () => undefined) },
-        artifacts: { remove: vi.fn(async () => undefined) },
+        artifacts: store,
         memoryProviders,
       } as unknown as RouterDeps),
       { context: { actor: actor(userId) } },
@@ -226,13 +234,16 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     expect(await texts(alice)).toContain("shared kickoff");
   });
 
-  it("refuses a send or upload from a private chat the bot has since left for shared", async () => {
+  it("refuses a send, call turn or upload from a private chat the bot has since left for shared", async () => {
     await setMode(alice, "private");
     const privateChat = (await chatOf(bob))!;
     await setMode(alice, "shared");
-    const moved = { code: "CONFLICT", message: "This chat changed. Open it again to send." };
+    const moved = { code: "CHAT_MOVED", message: "This chat changed. Open it again to send." };
     await expect(
       as(bob).threads.send({ botId, text: "meant privately", expectedThreadId: privateChat }),
+    ).rejects.toMatchObject(moved);
+    await expect(
+      as(bob).threads.followUp({ botId, text: "said on a call", expectedThreadId: privateChat }),
     ).rejects.toMatchObject(moved);
     await expect(
       as(bob).artifacts.create({
@@ -244,6 +255,29 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
       }),
     ).rejects.toMatchObject(moved);
     expect(await texts(bob)).not.toContain("meant privately");
+  });
+
+  it("refuses a private upload when the bot turns shared while its bytes are stored", async () => {
+    await setMode(alice, "private");
+    duringPut = () =>
+      system.bot.update({ where: { id: botId }, data: { conversationMode: "shared" } });
+    store.remove.mockClear();
+    try {
+      await expect(
+        as(bob).artifacts.create({
+          botId,
+          name: "mid-switch.txt",
+          mimeType: "text/plain",
+          contentBase64: "aGk=",
+        }),
+      ).rejects.toMatchObject({ code: "CHAT_MOVED" });
+    } finally {
+      duringPut = undefined;
+    }
+    expect(store.remove).toHaveBeenCalledWith(`stored-${suffix}`, expect.anything());
+    await expect(
+      system.artifact.count({ where: { storageKey: `stored-${suffix}` } }),
+    ).resolves.toBe(0);
   });
 
   it("hands none of a removed member's private chat or memory to the owner", async () => {

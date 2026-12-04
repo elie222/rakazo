@@ -28,6 +28,7 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  ChatMovedError,
   HIDDEN_ARTIFACT_MIME_TYPES,
   IsolationError,
   isPrivateBot,
@@ -207,12 +208,12 @@ async function storeOwnedArtifact(
   // An Office file keeps its type's own extension (attachmentStoredName).
   input = { ...input, name: attachmentStoredName(input.name, mimeType) };
   const context = createAdapterContext(actor, input.botId, `artifact-create:${input.botId}`);
-  const stored = await deps.artifacts.put({ name: input.name, mimeType, bytes }, context);
-  const hash = createHash("sha256").update(bytes).digest("hex");
   // A file sent to a private bot belongs to the sender's own chat with it.
   const memberUserId = input.groupId
     ? null
     : await privateMemberFor(deps.prisma, actor, input.botId);
+  const stored = await deps.artifacts.put({ name: input.name, mimeType, bytes }, context);
+  const hash = createHash("sha256").update(bytes).digest("hex");
   const { row, replay } = await withResolvedArtifactVersion(
     deps.prisma,
     {
@@ -223,6 +224,10 @@ async function storeOwnedArtifact(
       name: input.name,
     },
     async (tx, { rootArtifactId, version }) => {
+      // The bot may have switched between shared and private chats while the bytes were stored:
+      // the file is refused rather than shown to a different audience than the one it was sent to.
+      if (!input.groupId && (await lockedPrivateMember(tx, actor, input.botId)) !== memberUserId)
+        throw new ChatMovedError();
       // A retry of the same upload has the same name and target, so it waits on the same lock.
       const raced = await findReplayedArtifact(tx, actor, input);
       if (raced) return { row: raced, replay: true };
@@ -264,6 +269,18 @@ async function privateMemberFor(
     where: { id: botId, spaceId: actor.spaceId },
     select: { conversationMode: true },
   });
+  return bot && isPrivateBot(bot) ? actor.userId : null;
+}
+
+/** As privateMemberFor, holding the bot row so a mode switch waits for the upload to commit. */
+async function lockedPrivateMember(
+  tx: Prisma.TransactionClient,
+  actor: ArtifactOwner,
+  botId: string,
+): Promise<string | null> {
+  const [bot] = await tx.$queryRaw<Array<{ conversationMode: string }>>`
+    SELECT "conversationMode" FROM bots WHERE id = ${botId} AND "spaceId" = ${actor.spaceId}
+    FOR SHARE`;
   return bot && isPrivateBot(bot) ? actor.userId : null;
 }
 

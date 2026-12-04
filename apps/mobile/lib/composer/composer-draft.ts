@@ -8,18 +8,26 @@ export type ComposerDraftScope = { apiBase: string; userId: string; threadKey: s
 
 export type ComposerDraft = { text: string; bindings: ComposerMentionBinding[] };
 
-/** Uses the web draft key (`bot:<id>` or `group:<id>`) inside the server and account. */
+/**
+ * Uses the web draft key (`bot:<id>` or `group:<id>`, narrowed to the bot's thread on screen)
+ * inside the server and account, so a bot's shared and private chats keep separate drafts.
+ */
 export function composerDraftScope(
   userId: string,
   botId: string | undefined,
   groupId: string | undefined,
+  botThreadId?: string,
 ): ComposerDraftScope | undefined {
   if (!userId || (!botId && !groupId)) return undefined;
   try {
     return {
       apiBase: currentApiBase(),
       userId,
-      threadKey: groupId ? `group:${groupId}` : `bot:${botId}`,
+      threadKey: groupId
+        ? `group:${groupId}`
+        : botThreadId
+          ? `bot:${botId}:${botThreadId}`
+          : `bot:${botId}`,
     };
   } catch {
     return undefined;

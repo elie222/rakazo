@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import { CHAT_MOVED_ERROR_CODE } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   abortableDelay,
@@ -83,6 +84,17 @@ export function productionDeps({
       throw error;
     }
   };
+  // The chat the call began in; a turn is refused once the bot moves this person to another,
+  // and the call ends rather than speak into a chat that is no longer theirs.
+  let callThreadId: string | undefined;
+  const endOnMoved = async <T>(request: Promise<T>): Promise<T> => {
+    try {
+      return await request;
+    } catch (error) {
+      if ((error as { code?: unknown }).code === CHAT_MOVED_ERROR_CODE) onFeedLost();
+      throw error;
+    }
+  };
   const own: CallDeps = {
     dictate: dictateTurn,
     record: async (signal) => {
@@ -94,7 +106,13 @@ export function productionDeps({
     send: (botId, text, clientNonce) =>
       endOnUnauthorized(
         callContext().then(async (requestContext) => {
-          const sent = await rpc("threads/send", { botId, clientNonce, text }, { requestContext });
+          const sent = await endOnMoved(
+            rpc(
+              "threads/send",
+              { botId, clientNonce, text, expectedThreadId: callThreadId },
+              { requestContext },
+            ),
+          );
           return sent.runId;
         }),
       ),
@@ -107,7 +125,13 @@ export function productionDeps({
     followUp: (botId, text, clientNonce) =>
       endOnUnauthorized(
         callContext().then(async (requestContext) => {
-          await rpc("threads/followUp", { botId, text, clientNonce }, { requestContext });
+          await endOnMoved(
+            rpc(
+              "threads/followUp",
+              { botId, text, clientNonce, expectedThreadId: callThreadId },
+              { requestContext },
+            ),
+          );
         }),
       ),
     endCall: async (botId, id) => closeCall(botId, id, await callContext()),
@@ -126,7 +150,15 @@ export function productionDeps({
       watchReplies(
         botId,
         sessionCallId,
-        { onReply, onEnded, onThread, onFeedLost },
+        {
+          onReply,
+          onEnded,
+          onThread: (thread, reply) => {
+            callThreadId ??= thread.threadId;
+            onThread(thread, reply);
+          },
+          onFeedLost,
+        },
         requestContext,
       ),
   };

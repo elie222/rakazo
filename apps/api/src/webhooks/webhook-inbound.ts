@@ -15,7 +15,7 @@ import type { MessageBlock } from "@rakazo/contracts";
 import type { RoutineEvent } from "@rakazo/core";
 import { inboundRoutineBlock, jsonEventField } from "@rakazo/core";
 import type { PrismaClient, SendUserMessageInput } from "@rakazo/db";
-import { accountDeactivated, SpaceDeletionInProgressError } from "@rakazo/db";
+import { accountDeactivated, ChatMovedError, SpaceDeletionInProgressError } from "@rakazo/db";
 import type { Context } from "hono";
 
 export const WEBHOOK_MAX_BODY_BYTES = 64 * 1024;
@@ -376,7 +376,8 @@ export async function deliverWebhookEvent(
   // A mode switch committed after the target was read moves the owner's chat: deliver once more
   // to where it is now, and fail if it moved again so the sender retries.
   const sent = await send(target.threadId).catch(async (error: unknown) => {
-    if (!(error instanceof OwnerChatMovedError) || !deps.prisma) throw error;
+    const movedError = error instanceof OwnerChatMovedError || error instanceof ChatMovedError;
+    if (!movedError || !deps.prisma) throw error;
     const moved = await linkedChatThread(deps.prisma, owner);
     if (!moved || moved.id === target.threadId) throw error;
     return send(moved.id);

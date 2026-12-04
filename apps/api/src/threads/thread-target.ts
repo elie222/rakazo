@@ -21,7 +21,6 @@ import {
 import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
-  ClientError,
   callIdFromClientNonce,
   isConversationalRun,
   isQuestionAskBlock,
@@ -396,20 +395,6 @@ export function sendTargetBotIds(
 ): string[] {
   if (target.kind === "bot") return [target.botId];
   return groupSendTargets(target.members, input, replied).botIds;
-}
-
-/**
- * Refuses a send or upload aimed at a chat the client no longer should show: the bot switched
- * between one shared chat and private chats after the client loaded it.
- */
-export function assertShownThread(target: { threadId: string }, expectedThreadId?: string) {
-  if (expectedThreadId && expectedThreadId !== target.threadId) throw new ChatMovedError();
-}
-
-export class ChatMovedError extends ClientError {
-  constructor() {
-    super("CONFLICT", "This chat changed. Open it again to send.");
-  }
 }
 
 export async function resolveThreadTarget(

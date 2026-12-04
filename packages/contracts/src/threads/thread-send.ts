@@ -17,6 +17,9 @@ const ReplyQuoteInputSchema = z.object({
 });
 export type ReplyQuoteInput = z.infer<typeof ReplyQuoteInputSchema>;
 
+/** The code of a send refused because the bot switched between shared and private chats. */
+export const CHAT_MOVED_ERROR_CODE = "CHAT_MOVED";
+
 export const threadTarget = z
   .object({
     botId: Id.optional(),

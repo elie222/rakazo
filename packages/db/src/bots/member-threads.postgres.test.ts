@@ -195,6 +195,45 @@ describePostgres("private member chats (PostgreSQL)", () => {
     await system.member.deleteMany({ where: { organizationId } });
   });
 
+  it("takes no member's message into a private bot's shared chat, only the bot's own", async () => {
+    const soloBotId = `${botId}-solo`;
+    await system.bot.create({
+      data: {
+        id: soloBotId,
+        spaceId,
+        userId: alice,
+        name: "Solo",
+        color: "#000",
+        conversationMode: "private",
+      },
+    });
+    const shared = await system.thread.create({
+      data: { spaceId, userId: alice, botId: soloBotId },
+    });
+    const memberThreadId = await ensureMemberThread(system, {
+      spaceId,
+      userId: alice,
+      botId: soloBotId,
+    });
+    const write = (threadId: string, role: "user" | "bot") =>
+      runAsTenant({ spaceId, userId: alice }, () =>
+        db.$transaction((tx) =>
+          createThreadMessageInTransaction(tx, {
+            threadId,
+            role,
+            ...(role === "user" ? { authorUserId: alice } : {}),
+            blocks: [{ kind: "text", text: role }],
+          }),
+        ),
+      );
+    await expect(write(shared.id, "user")).rejects.toMatchObject({ code: "CHAT_MOVED" });
+    await expect(write(shared.id, "bot")).resolves.toMatchObject({ role: "bot" });
+    await expect(write(memberThreadId, "user")).resolves.toMatchObject({ role: "user" });
+    await expect(
+      system.message.count({ where: { threadId: shared.id, role: "user" } }),
+    ).resolves.toBe(0);
+  });
+
   it("shows a member's private chat, its messages, events and files to no other member", async () => {
     const threadId = await ensureMemberThread(system, { spaceId, userId: alice, botId });
     await system.$transaction(async (tx) => {

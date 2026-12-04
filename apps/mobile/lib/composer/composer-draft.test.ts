@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import type { ComposerDraftScope } from "./composer-draft";
-import { readComposerDraft, writeComposerDraft } from "./composer-draft";
+import { composerDraftScope, readComposerDraft, writeComposerDraft } from "./composer-draft";
 
 vi.mock("../api/api", () => ({ currentApiBase: () => "https://api.example.test" }));
 
@@ -94,6 +94,14 @@ beforeEach(() => {
   failing.copy = false;
   failing.create = false;
   failing.skip = "";
+});
+
+it("keeps a bot's private and shared chats in separate drafts", () => {
+  const privateChat = composerDraftScope("user-a", "bot-1", undefined, "private-1")!;
+  const sharedChat = composerDraftScope("user-a", "bot-1", undefined, "shared-1")!;
+  expect(writeComposerDraft(privateChat, "For me only", [])).toBe(true);
+  expect(readComposerDraft(sharedChat).text).toBe("");
+  expect(readComposerDraft(privateChat).text).toBe("For me only");
 });
 
 it("keeps drafts in documents, not the cache", () => {

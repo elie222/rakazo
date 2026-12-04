@@ -1,5 +1,7 @@
 import { t } from "@lingui/core/macro";
+import { ORPCError } from "@orpc/client";
 import type { BotAvatarSet, ProductEvent, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
+import { CHAT_MOVED_ERROR_CODE } from "@rakazo/contracts";
 import type { CallExchange } from "@rakazo/core";
 import {
   CALL_FAREWELL_TIMEOUT_MS,
@@ -97,6 +99,8 @@ let sessionEpoch = 0;
 let transcribe: boolean | undefined;
 let autoLanguage = false;
 let thread: ThreadSnapshot | null = null;
+/** The chat the call began in; a turn is refused once the bot moves this person to another. */
+let callThreadId: string | undefined;
 let feed: {
   controller: AbortController;
   load: () => Promise<ThreadSnapshot | null>;
@@ -177,6 +181,7 @@ export function startCall(call: {
   endCall();
   prepareCallAudio();
   callId = call.answered?.callId ?? newClientId();
+  callThreadId = undefined;
   transcribe = call.transcribe;
   autoLanguage = call.autoLanguage ?? callAutoLanguage.get();
   spokenMemory.clear();
@@ -549,6 +554,7 @@ function speakFarewell(payload: Record<string, unknown>) {
 
 function commit(next: ThreadSnapshot | null) {
   if (!next) return null;
+  callThreadId ??= next.threadId;
   const nextRuns = [...(next.activeRuns ?? []), ...(next.run ? [next.run] : [])];
   for (const run of [...(thread?.activeRuns ?? []), ...(thread?.run ? [thread.run] : [])]) {
     if (
@@ -713,14 +719,20 @@ async function handleTranscript(text: string) {
             clientNonce,
           })
         : turn.kind === "follow_up"
-          ? rpc.threads.followUp({ botId, text, clientNonce })
-          : rpc.threads.send({ botId, clientNonce, text });
+          ? rpc.threads.followUp({ botId, text, clientNonce, expectedThreadId: callThreadId })
+          : rpc.threads.send({ botId, clientNonce, text, expectedThreadId: callThreadId });
     releasePendingSend = callSends.track(turnCallId, sendRequest);
     const receipt = await sendRequest;
     if (!state || state.botId !== botId || callId !== turnCallId) return;
     if ("runId" in receipt) awaitedRunId = receipt.runId;
   } catch (error) {
     if (!state || state.botId !== botId || callId !== turnCallId) return;
+    // The bot switched between shared and private chats: this call's chat is no longer the
+    // person's, so nothing more is said into it.
+    if (error instanceof ORPCError && error.code === CHAT_MOVED_ERROR_CODE) {
+      endCall();
+      return;
+    }
     awaitingReply = false;
     set({ caption: errorText(error, t`Could not send that`) });
     void listen();

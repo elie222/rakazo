@@ -190,6 +190,13 @@ export function useThreadSend({
     const originThreadKey = initialGroupTarget ?? initialBotTarget;
     const submitted = composerRef.current?.snapshot();
     if (!submitted) return;
+    // The chat on screen when the person pressed send; a switch between shared and private
+    // chats while the send is prepared stops it rather than sending into the other chat.
+    const shownThreadId = () =>
+      initialBotTarget && history.snapRef.current?.botId === initialBotTarget
+        ? history.snapRef.current.threadId
+        : undefined;
+    const initialThreadId = shownThreadId();
     const attachments = attachmentsForThread(pendingAttachments, originThreadKey);
     const plan = resolveComposerSendPlan({
       text: submitted.promptText,
@@ -218,6 +225,7 @@ export function useThreadSend({
     }
     if (
       !isCurrentTarget(initialBotTarget, initialGroupTarget) ||
+      shownThreadId() !== initialThreadId ||
       JSON.stringify(submitted) !== JSON.stringify(composerRef.current?.snapshot())
     )
       return;
@@ -276,10 +284,7 @@ export function useThreadSend({
         replyTargetId: pageCard?.id ?? (sentQuotes.length ? undefined : replyTarget?.id),
         ...(sentQuotes.length ? { replyQuotes: sentQuotes } : {}),
         fromPage: pageCard ? true : undefined,
-        expectedThreadId:
-          botTarget && history.snapRef.current?.botId === botTarget
-            ? history.snapRef.current.threadId
-            : undefined,
+        expectedThreadId: botTarget ? initialThreadId : undefined,
       });
     } catch (error) {
       Alert.alert(t`Failed to send message`, errorText(error));
