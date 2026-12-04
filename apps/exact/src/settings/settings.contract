@@ -12,6 +12,7 @@ use ApprovalsPane from "./approvals.contract"
 use VoicePane from "./voice.contract"
 use SkillsPane from "../knowledge/skills.contract"
 use MemoryPane from "../knowledge/memory.contract"
+use MemoryProviderCard from "../knowledge/memory-provider.contract"
 use ModelsPane from "../models/models.contract"
 use ConnectionRoute, ConnectionBody from "../models/connection.contract"
 use ModelOptionsRoute, OptionsBody from "../models/model-options.contract"
@@ -85,7 +86,7 @@ component SettingsScreen
   derive shown = pane == "" or (pane == "billing" and not session.billingEnabled) ? "account" : pane == "appearance" ? "general" : pane
   derive spaceTitle = spaceNamed(spaces, subject)
   derive spaceDetail = shown == "space" and sub != ""
-  derive title = shown == "space" ? (sub == "approvals" ? `${spaceTitle} approvals` : sub == "voice" ? `${spaceTitle} voice` : sub == "models" ? `${spaceTitle} models` : sub == "vault" ? `${spaceTitle} Vault` : spaceTitle) : paneTitle(shown)
+  derive title = shown == "space" ? (sub == "approvals" ? `${spaceTitle} approvals` : sub == "voice" ? `${spaceTitle} voice` : sub == "models" ? `${spaceTitle} models` : sub == "vault" ? `${spaceTitle} Vault` : sub == "memory" ? `${spaceTitle} memory` : spaceTitle) : paneTitle(shown)
   derive sheetWidth = sheetSide(page.platform, viewport.width, 480)
   derive sheetHeight = sheetSide(page.platform, viewport.width, 560)
   view
@@ -241,6 +242,9 @@ component PaneBody
     native: bool
     profileChanged: action
     deleted: action
+  state memoryRevision = 0
+  action memoryChanged
+    memoryRevision = memoryRevision + 1
   action toModels
     go(path("settingsPane", "models"))
   view
@@ -269,7 +273,10 @@ component PaneBody
     else if pane == "skills"
       SkillsPane(inset=inset, spaceId=spaceId)
     else if pane == "memory"
-      MemoryPane(inset=inset, spaceId=spaceId)
+      MemoryPane(inset=inset, spaceId=spaceId, settingsRevision=revision)
+    else if pane == "space" and sub == "memory"
+      SettingsPage(inset=inset, testId="space-memory-pane")
+        MemoryProviderCard(spaceId=subject, revision=(revision + memoryRevision), changed=memoryChanged)
     else if pane == "spaces"
       SpacesPane(inset=inset, spaces=spaces, go=go)
     else if pane == "vault" or (pane == "space" and sub == "vault")

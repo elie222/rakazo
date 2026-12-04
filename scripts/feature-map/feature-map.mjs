@@ -635,10 +635,11 @@ export const areas = [
           "route:spaceSettings",
           "route:spaceModels",
           "route:spaceVault",
+          "route:spaceMemory",
           "src/spaces/spaces.contract",
         ],
         status: "partial",
-        gap: "A Space can customize its models, voice, Vault and cloud computer size. No memory provider for a Space.",
+        gap: "A Space can customize its models, voice, Vault, memory provider and cloud computer size.",
       },
       {
         id: "models",
@@ -661,7 +662,7 @@ export const areas = [
         mobile: ["(settings)/memory", "(settings)/memory-note"],
         exact: ["pane:memory"],
         status: "partial",
-        gap: "No memory provider settings, and no shared notes of other Spaces.",
+        gap: "Account memory provider settings and shared notes for the selected Space. No shared notes of other Spaces.",
       },
       {
         id: "approvals",
