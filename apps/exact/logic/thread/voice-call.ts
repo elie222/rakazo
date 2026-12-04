@@ -29,7 +29,7 @@ function belongsTo(call: Call, store: Store): boolean {
   return serverBase(store) === call.base && store.get(KEPT.token) === call.token;
 }
 
-async function checkedCall(callId: string, store: Store, storage: Storage): Promise<Call> {
+export async function checkedCall(callId: string, store: Store, storage: Storage): Promise<Call> {
   const call = active;
   if (call?.id !== callId || call.closing || !(await readCallRecord(storage, callId)))
     throw new Refusal("The call has ended.");
