@@ -94,6 +94,7 @@ export async function readProfile(store: Store): Promise<Profile & { userId: str
 }
 
 export async function forgetSession(store: Store, storage: Storage): Promise<void> {
+  await forgetVoiceCall(store);
   store.forget(KEPT.token);
   store.forget(KEPT.profile);
   store.forget(KEPT.space);
@@ -101,7 +102,6 @@ export async function forgetSession(store: Store, storage: Storage): Promise<voi
   store.forget(KEPT.providerSignIn);
   forgetInbox();
   forgetThreads();
-  forgetVoiceCall();
   forgetArtifacts();
   await forgetPictures(storage);
   await forgetDrafts(storage);
@@ -464,6 +464,7 @@ export const sessionSources: Pick<
 
   signOut: (_args, store, storage) =>
     reply(async () => {
+      await forgetVoiceCall(store);
       try {
         await auth(store, "sign-out", { method: "POST", body: {} });
       } catch (error) {

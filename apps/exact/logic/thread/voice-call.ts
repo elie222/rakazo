@@ -7,6 +7,7 @@ import {
   pendingCallSecretAsk,
 } from "@rakazo/core/call-client";
 import { speechFromBlocks } from "@rakazo/core/speech-text";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Sources, Store } from "../../app.contract.d.ts";
 import { ApiError, KEPT, Refusal, reply, rpc, serverBase } from "../api/client.ts";
 import { openThread } from "./thread-store.ts";
@@ -18,6 +19,7 @@ type Call = {
   space: string;
   token: string;
   startedAt: number;
+  closing?: Promise<void>;
 };
 
 const sends = createCallSendTracker();
@@ -37,8 +39,42 @@ export function callRecordingContext(callId: string, store: Store) {
   return { base: call.base, space: call.space, token: call.token };
 }
 
-export function forgetVoiceCall(): void {
-  active = undefined;
+function finishCall(call: Call, store: Store): Promise<void> {
+  if (call.closing) return call.closing;
+  let failure: unknown;
+  call.closing = sends
+    .closeAfterSends(call.id, async () => {
+      if (!belongsTo(call, store)) return;
+      try {
+        await rpc(
+          store,
+          "threads/endCall",
+          {
+            botId: call.botId,
+            callId: call.id,
+            durationSeconds: Math.max(0, Math.floor((Date.now() - call.startedAt) / 1000)),
+          },
+          call,
+        );
+      } catch (error) {
+        if (!(error instanceof ApiError && error.status === 404)) failure = error;
+      }
+    })
+    .then(() => {
+      if (failure) throw failure;
+      if (active === call) active = undefined;
+    })
+    .finally(() => {
+      call.closing = undefined;
+    });
+  return call.closing;
+}
+
+export async function forgetVoiceCall(store: Store): Promise<void> {
+  const call = active;
+  if (!call) return;
+  await bestEffort("close Exact voice call before clearing session", finishCall(call, store));
+  if (active === call) active = undefined;
 }
 
 export const voiceCallSources: Pick<
@@ -79,7 +115,10 @@ export const voiceCallSources: Pick<
       call?.id === callId && belongsTo(call, store) ? openThread("bot", call.botId) : undefined;
     const snapshot = thread?.snapshot;
     if (!snapshot) return { canSpeak: false, replyId: "", speech: "", ended: false };
-    const lastReply = latestSpokenCallReply(snapshot.messages, callId);
+    const lastReply = latestSpokenCallReply(
+      snapshot.messages.filter((message) => !message.id.startsWith("progress:")),
+      callId,
+    );
     const ended = snapshot.messages.some((message) =>
       message.blocks.some((block) => block.kind === "voice_call" && block.callId === callId),
     );
@@ -94,7 +133,7 @@ export const voiceCallSources: Pick<
   sendVoiceTurn: ([callId, speech], store) =>
     reply(async () => {
       const call = active;
-      if (call?.id !== callId || !belongsTo(call, store) || !speech.trim()) return;
+      if (call?.id !== callId || call.closing || !belongsTo(call, store) || !speech.trim()) return;
       const { botId } = call;
       const thread = openThread("bot", botId);
       if (!thread.snapshot) throw new Refusal("Wait for the conversation to load.");
@@ -125,27 +164,6 @@ export const voiceCallSources: Pick<
   hangUpVoiceCall: ([callId], store) =>
     reply(async () => {
       const call = active;
-      if (!call || call.id !== callId) return;
-      active = undefined;
-      let failure: unknown;
-      await sends.closeAfterSends(callId, async () => {
-        if (!belongsTo(call, store)) return;
-        try {
-          await rpc(
-            store,
-            "threads/endCall",
-            {
-              botId: call.botId,
-              callId,
-              durationSeconds: Math.max(0, Math.floor((Date.now() - call.startedAt) / 1000)),
-            },
-            call,
-          );
-        } catch (error) {
-          // Older servers may allow an ordinary voice turn without the call-card endpoint.
-          if (!(error instanceof ApiError && error.status === 404)) failure = error;
-        }
-      });
-      if (failure) throw failure;
+      if (call?.id === callId) await finishCall(call, store);
     }),
 };

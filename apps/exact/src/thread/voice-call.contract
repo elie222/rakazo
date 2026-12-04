@@ -1,6 +1,6 @@
 use Reply from "../shapes.contract"
 use DictationView from "./dictation.contract"
-use SmallButton from "../ui/buttons.contract"
+use SettingsButton from "../ui/settings.contract"
 
 shape CallStarted
   id: string
@@ -17,6 +17,8 @@ shape VoiceCallView
   id: string
   chat: string
   starting: bool
+  closing: bool
+  ending: bool
   sending: bool
   recording: bool
   playing: bool
@@ -26,8 +28,9 @@ shape VoiceCallView
 members App
   mutation calling as shape CallStarted then afterDial
   mutation callSent as shape Reply then afterCallTurn
-  mutation callEnded as shape Reply
+  mutation callEnded as shape Reply then afterCallEnded
   state callId = ""
+  state callClosing = false
   state callBot = ""
   state callSpace = ""
   state callChat = ""
@@ -37,7 +40,7 @@ members App
   state callReply = ""
   derive callsAvailable = session.phoneCallsEnabled
   derive liveCall = session.signedIn and callChat != "" and callChat == activeThreadKey and callSpace == inbox.spaceId and page.visibilityState != "hidden"
-  derive voiceCall = VoiceCallView(id=callId, chat=callChat, starting=pending(calling), sending=pending(callSent),
+  derive voiceCall = VoiceCallView(id=callId, chat=callChat, starting=pending(calling), closing=callClosing, ending=pending(callEnded), sending=pending(callSent),
     recording=(callRecording == callId and callId != ""), playing=(readWaiting or readingMessage != ""), error=callError, settings=callSettings)
   task leaveVoiceCall when callId != "" and not liveCall key=callId
     after(1, leaveCallIfNeeded)
@@ -66,7 +69,7 @@ members App
         if liveCall
           callError = "Could not start the call."
   action recordVoiceTurn
-    if liveCall and callId != "" and not pending(callSent) and not dictation.busy and not voiceCall.playing
+    if liveCall and callId != "" and not callClosing and not pending(callSent) and not dictation.busy and not voiceCall.playing
       callRecording = callId
       callError = ""
       dictate("start")
@@ -78,7 +81,7 @@ members App
     if liveCall and callId != ""
       callError = match callSent { case some(result) => result.error, case none => "Could not send the voice turn." }
   action speakVoiceReply(messageId: string, text: string)
-    if liveCall and callId != "" and messageId != callReply and not voiceCall.playing and not dictation.busy
+    if liveCall and callId != "" and not callClosing and messageId != callReply and not voiceCall.playing and not dictation.busy
       callReply = messageId
       readMessage(messageId, callBot, text)
   action cancelCallRecording
@@ -86,13 +89,21 @@ members App
       callRecording = ""
       dictate("discard")
   action endVoiceCall
-    if callId != ""
-      send callEnded = hangUpVoiceCall(callId)
-      cancelCallRecording()
-      stopReading()
-      callId = ""
+    if callId != "" and not pending(callEnded)
+      callClosing = true
       callError = ""
       callSettings = ""
+      cancelCallRecording()
+      stopReading()
+      send callEnded = hangUpVoiceCall(callId)
+  action afterCallEnded
+    if callClosing
+      let error = match callEnded { case some(result) => result.error, case none => "Could not end the call." }
+      if error == ""
+        callId = ""
+        callClosing = false
+      else
+        callError = error
 
 component VoiceCallControls
   props
@@ -105,16 +116,15 @@ component VoiceCallControls
     dictation: DictationView
   view
     row align-items="center" gap=8 padding="4px 12px"
-      if call.starting or call.sending or (call.recording and dictation.waiting)
-        progress aria-label=(call.starting ? "Starting call" : "Sending voice turn")
-      else if call.recording and dictation.recording
-        SmallButton(label="Send voice turn", height=30, inset=10, font="-exact-footnote", fill="transparent",
-          busy=false, press=dictate("stop"), testId="send-voice-turn")
-      else
-        button press=recordVoiceTurn disabled=(not canSpeak or call.playing or dictation.busy)
-          testId="record-voice-turn"
-          text "Speak"
+      if call.starting or call.ending or call.sending or (call.recording and dictation.waiting)
+        progress aria-label=(call.starting ? "Starting call" : call.ending ? "Ending call" : "Sending voice turn")
+      else if not call.closing
+        if call.recording and dictation.recording
+          SettingsButton(label="Send voice turn", kind="secondary", enabled=true, press=dictate("stop"), testId="send-voice-turn")
+        else
+          SettingsButton(label="Speak", kind="secondary", enabled=(canSpeak and not call.playing and not dictation.busy),
+            press=recordVoiceTurn, testId="record-voice-turn")
       box flex=1
-      if call.id != ""
-        SmallButton(label="End call", height=30, inset=10, font="-exact-footnote", fill="transparent",
-          busy=false, press=endVoiceCall, testId="end-voice-call")
+      if call.id != "" and not call.ending
+        SettingsButton(label=(call.closing ? "Retry end call" : "End call"), kind="secondary", enabled=true,
+          press=endVoiceCall, testId="end-voice-call")
