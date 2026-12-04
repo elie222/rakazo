@@ -13,7 +13,8 @@ const MAX_SAVED_RESULT_CHARS = 1_000_000;
 const MAX_SAVED_TOTAL_CHARS = 4_000_000;
 const MAX_PAUSED_RUN_STORES = 64;
 
-const savedStoresByRun = new Map<string, SavedToolResultStore>();
+const activeStoresByRun = new Map<string, SavedToolResultStore>();
+const pausedStoresByRun = new Map<string, SavedToolResultStore>();
 
 export type SavedToolResult = {
   id: string;
@@ -21,12 +22,7 @@ export type SavedToolResult = {
   text: string;
 };
 
-export interface SavedToolResultStore {
-  save(toolName: string, text: string): SavedToolResult | undefined;
-  get(id: string): SavedToolResult | undefined;
-}
-
-export function createSavedToolResultStore(): SavedToolResultStore {
+export function createSavedToolResultStore() {
   const runPrefix = globalThis.crypto.randomUUID().slice(0, 8);
   let seq = 0;
   let totalChars = 0;
@@ -57,27 +53,41 @@ export function createSavedToolResultStore(): SavedToolResultStore {
   };
 }
 
-/** Bounded per-run store lookup so paused runs keep saved outputs when resumed in the same process. */
+export type SavedToolResultStore = ReturnType<typeof createSavedToolResultStore>;
+
+/** Acquire the active run's saved-output store, resuming from the paused LRU when present. */
 export function savedToolResultStoreForRun(runId: string): SavedToolResultStore {
-  const existing = savedStoresByRun.get(runId);
-  if (existing) {
-    savedStoresByRun.delete(runId);
-    savedStoresByRun.set(runId, existing);
-    return existing;
+  const active = activeStoresByRun.get(runId);
+  if (active) return active;
+
+  const paused = pausedStoresByRun.get(runId);
+  if (paused) {
+    pausedStoresByRun.delete(runId);
+    activeStoresByRun.set(runId, paused);
+    return paused;
   }
-  while (savedStoresByRun.size >= MAX_PAUSED_RUN_STORES) {
-    const oldest = savedStoresByRun.keys().next().value;
-    if (oldest === undefined) break;
-    savedStoresByRun.delete(oldest);
-  }
+
   const store = createSavedToolResultStore();
-  savedStoresByRun.set(runId, store);
+  activeStoresByRun.set(runId, store);
   return store;
 }
 
-/** Retain a run's store across pause/yield for same-process resume, or drop it on completion. */
+/** Move a paused run's store into the bounded paused LRU, or release it when finished/cancelled. */
 export function releaseSavedToolResultStore(runId: string, keepForResume: boolean): void {
-  if (!keepForResume) savedStoresByRun.delete(runId);
+  const active = activeStoresByRun.get(runId);
+  activeStoresByRun.delete(runId);
+  const paused = pausedStoresByRun.get(runId);
+  pausedStoresByRun.delete(runId);
+
+  if (!keepForResume) return;
+  const store = active ?? paused;
+  if (!store) return;
+  while (pausedStoresByRun.size >= MAX_PAUSED_RUN_STORES) {
+    const oldest = pausedStoresByRun.keys().next().value;
+    if (oldest === undefined) break;
+    pausedStoresByRun.delete(oldest);
+  }
+  pausedStoresByRun.set(runId, store);
 }
 
 export function readSavedToolResult(
@@ -206,13 +216,31 @@ function boundedAnnotatedPreview(annotation: Record<string, unknown>, shortened:
   return best;
 }
 
+function hasTruthyError(value: unknown): boolean {
+  return (
+    value === true ||
+    (typeof value === "string" && value.length > 0) ||
+    (typeof value === "object" && value !== null)
+  );
+}
+
 function isToolResultError(result: unknown): boolean {
   if (!result || typeof result !== "object" || Array.isArray(result)) return false;
-  const record = result as { error?: unknown; isError?: unknown; details?: unknown };
-  if (record.isError === true || record.error != null) return true;
-  if (record.details && typeof record.details === "object" && !Array.isArray(record.details)) {
+  const record = result as {
+    kind?: unknown;
+    error?: unknown;
+    isError?: unknown;
+    details?: unknown;
+  };
+  if (record.isError === true || hasTruthyError(record.error)) return true;
+  if (
+    record.kind === "agent_tool_result" &&
+    record.details &&
+    typeof record.details === "object" &&
+    !Array.isArray(record.details)
+  ) {
     const details = record.details as { error?: unknown; isError?: unknown };
-    return details.isError === true || details.error != null;
+    return details.isError === true || hasTruthyError(details.error);
   }
   return false;
 }

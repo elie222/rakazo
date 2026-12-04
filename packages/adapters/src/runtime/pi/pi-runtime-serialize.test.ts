@@ -478,19 +478,41 @@ describe("serializeToolResult", () => {
     );
     expect(currentError).toContain("reported an error");
     expect(currentError).not.toContain("external call succeeded");
+
+    const okFalseError = serializeToolResult(
+      { error: false, details: { error: "nested" }, data: "ok ".repeat(5000) },
+      "retrieval",
+      "mcp__tracker__get_issue",
+      {},
+      undefined,
+      store,
+    );
+    const decodedOk = JSON.parse(okFalseError) as { rakazoSavedResult: { note: string } };
+    expect(decodedOk.rakazoSavedResult.note).toContain("external call succeeded");
+    expect(decodedOk.rakazoSavedResult.note).not.toContain("reported an error");
   });
 
-  it("reuses a run's saved store across pauses and releases it on completion", () => {
-    const runId = "pause-resume-unit";
-    const first = savedToolResultStoreForRun(runId);
-    const saved = first.save("mcp__test__op", "full-payload")!;
-    expect(savedToolResultStoreForRun(runId).get(saved.id)?.text).toBe("full-payload");
+  it("reuses a run's saved store across pauses without evicting busy active runs", () => {
+    const firstActiveId = "active-busy-0";
+    const firstStore = savedToolResultStoreForRun(firstActiveId);
+    const saved = firstStore.save("mcp__test__op", "full-payload")!;
+    const concurrentIds: string[] = [];
+    for (let i = 0; i < 70; i += 1) {
+      const id = `active-concurrent-${i}`;
+      concurrentIds.push(id);
+      savedToolResultStoreForRun(id).save("mcp__test__op", `other-${i}`);
+    }
+    try {
+      expect(savedToolResultStoreForRun(firstActiveId).get(saved.id)?.text).toBe("full-payload");
 
-    releaseSavedToolResultStore(runId, true);
-    expect(savedToolResultStoreForRun(runId).get(saved.id)?.text).toBe("full-payload");
+      releaseSavedToolResultStore(firstActiveId, true);
+      expect(savedToolResultStoreForRun(firstActiveId).get(saved.id)?.text).toBe("full-payload");
 
-    releaseSavedToolResultStore(runId, false);
-    expect(savedToolResultStoreForRun(runId).get(saved.id)).toBeUndefined();
-    releaseSavedToolResultStore(runId, false);
+      releaseSavedToolResultStore(firstActiveId, false);
+      expect(savedToolResultStoreForRun(firstActiveId).get(saved.id)).toBeUndefined();
+    } finally {
+      releaseSavedToolResultStore(firstActiveId, false);
+      for (const id of concurrentIds) releaseSavedToolResultStore(id, false);
+    }
   });
 });

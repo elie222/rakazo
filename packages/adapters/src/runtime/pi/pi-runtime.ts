@@ -1398,13 +1398,16 @@ export class PiAgentRuntime implements AgentRuntime {
         stopThinking();
         signal.removeEventListener("abort", stopThinking);
         queue.close();
-        const keepForResume = signal.aborted || Boolean(resumeHost?.pausePending) || yielded;
+        const paused = Boolean(resumeHost?.pausePending) || yielded;
         if (trackedBudget) {
-          releaseToolCallBudget(request.runId, keepForResume && !trackedBudget.exceeded);
+          releaseToolCallBudget(
+            request.runId,
+            (signal.aborted || paused) && !trackedBudget.exceeded,
+          );
         }
         releaseSavedToolResultStore(
           request.runId,
-          keepForResume && resumeHost?.savedToolResults !== undefined,
+          paused && resumeHost?.savedToolResults !== undefined,
         );
       }
     });

@@ -2968,6 +2968,72 @@ describe("Pi connector tool dispatch", () => {
     ).toContain("not saved");
   });
 
+  it("drops saved tool outputs when a run is cancelled instead of retaining them across turns", async () => {
+    const cancelController = new AbortController();
+    fakeAgentState.mode = "dispatch";
+    fakeAgentState.invoke = { name: "shell", args: { command: "cancel" } };
+    let savedId: string | undefined;
+    const runtime = new PiAgentRuntime();
+    const baseRequest = {
+      botId: "b",
+      threadId: "t",
+      runId: "cancelled-run",
+      prompt: "inspect output",
+      instructions: "Use shell.",
+      history: [],
+      tools: [shellTool, builtinAgentTools.find((tool) => tool.name === "read_tool_result")!],
+      model: { provider: "test", id: "dispatch-test-model" },
+      executeTool: vi.fn(async () => ({
+        stdout: `marker-${"evidence-".repeat(2500)}`,
+      })),
+    };
+
+    await expect(
+      (async () => {
+        for await (const _event of runtime.run(
+          {
+            ...baseRequest,
+            onToolCompleted: (completion: AgentToolCompletion) => {
+              const first = (
+                completion.result as { content?: Array<{ text?: string }> } | undefined
+              )?.content?.[0]?.text;
+              const match = first ? /"id":\s*"([^"]+)"/.exec(first) : null;
+              if (match) savedId = match[1];
+              cancelController.abort();
+            },
+          },
+          {
+            operationId: "3d",
+            traceId: "3d",
+            spaceId: "w",
+            userId: "u",
+            signal: cancelController.signal,
+          },
+        )) {
+          // Exhaust cancelled turn.
+        }
+      })(),
+    ).rejects.toThrow("Request aborted by user");
+    expect(savedId).toBeTruthy();
+
+    fakeAgentState.invoke = {
+      name: "use_tool",
+      args: { name: "read_tool_result", arguments: { id: savedId!, offset: 0, limit: 24 } },
+    };
+    for await (const _event of runtime.run(baseRequest, {
+      operationId: "3e",
+      traceId: "3e",
+      spaceId: "w",
+      userId: "u",
+      signal: new AbortController().signal,
+    })) {
+      // Exhaust verification turn.
+    }
+    expect(
+      (fakeAgentState.toolResult as { details?: { error?: string } }).details?.error,
+    ).toContain("not saved");
+  });
+
   it("clips structured tool results to one aggregate text budget", async () => {
     const first = "a".repeat(TOOL_RESULT_TEXT_LIMIT - 5);
     const image = {
