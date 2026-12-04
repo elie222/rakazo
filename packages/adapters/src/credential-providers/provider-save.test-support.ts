@@ -38,6 +38,8 @@ export async function fakeSaveGateway(input: {
     saving: true,
     /** Answer every save call with this signed status instead. */
     refuse: undefined as undefined | number,
+    /** Save calls fail as from a provider that is down. */
+    down: false,
     /** New saves are approved as they arrive, as by a provider that asks no one. */
     approveOnArrival: false,
     requests: [] as string[],
@@ -146,6 +148,7 @@ export async function fakeSaveGateway(input: {
       }
       if (!control.saving) return reply(404, '{"error":"not_found"}');
       if (control.refuse) return reply(control.refuse, '{"error":"refused"}');
+      if (control.down) return reply(503, '{"error":"unavailable"}');
       const seal = (requestId: string, plaintext: string) =>
         sealProviderPayload(
           input.key,

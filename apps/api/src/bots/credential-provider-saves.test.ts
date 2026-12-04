@@ -234,6 +234,36 @@ describe("saving a login to a provider", () => {
     );
   });
 
+  it("ends a save past its expiry while the provider is down", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { client, connectionId, gateway } = await setup();
+    const sent = await client.credentialProviders.requestSave({
+      connectionId,
+      bot: "*",
+      site: SITE,
+      fields,
+    });
+    gateway.control.down = true;
+    later();
+    expect((await client.credentialProviders.saveStatus({ requestId: sent.requestId })).state).toBe(
+      "pending",
+    );
+    vi.setSystemTime(Date.parse(sent.expiresAt ?? "") + 1);
+    expect((await client.credentialProviders.saveStatus({ requestId: sent.requestId })).state).toBe(
+      "expired",
+    );
+  });
+
+  it("does not count a save past its expiry as waiting", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { client, connectionId } = await setup();
+    const send = () =>
+      client.credentialProviders.requestSave({ connectionId, bot: "*", site: SITE, fields });
+    const [first] = [await send(), await send(), await send()];
+    vi.setSystemTime(Date.parse(first?.expiresAt ?? "") + 1);
+    await expect(send()).resolves.toMatchObject({ state: "pending" });
+  });
+
   it("allows three waiting saves at once", async () => {
     const { client, connectionId } = await setup();
     const send = () =>

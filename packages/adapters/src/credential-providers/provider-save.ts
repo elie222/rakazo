@@ -50,6 +50,8 @@ const CHECK_EVERY_MS = 10_000;
 const ENDED_KEPT_MS = 60 * 60_000;
 /** How long a read waits for the providers it asks. */
 const WAIT_MS = 3_000;
+/** How long a save whose expiry never arrived is waited for. */
+const UNANSWERED_MS = 15 * 60_000;
 
 const StoredSave = z.object({
   v: z.literal(1),
@@ -74,6 +76,10 @@ const StoredSave = z.object({
   login: z.string().optional(),
 });
 export type StoredSave = z.infer<typeof StoredSave>;
+
+/** When the provider stops holding a save: its stated expiry, or a default when none arrived. */
+const expiryOf = (save: StoredSave) =>
+  save.expiresAt ? Date.parse(save.expiresAt) : Date.parse(save.createdAt) + UNANSWERED_MS;
 
 export class ProviderSaveRefusedError extends ClientError {
   constructor(kind: "BAD_REQUEST" | "NOT_FOUND" | "TOO_MANY_REQUESTS", message: string) {
@@ -278,7 +284,8 @@ export async function startProviderSave(
   };
   const now = Date.now();
   const saves = await listSaveRows(deps, owner.userId);
-  if (saves.filter((save) => save.state === "pending").length >= PENDING_MAX)
+  const waiting = saves.filter((save) => save.state === "pending" && now <= expiryOf(save));
+  if (waiting.length >= PENDING_MAX)
     throw new ProviderSaveRefusedError(
       "TOO_MANY_REQUESTS",
       "Too many saves are waiting. Approve or reject them first.",
@@ -380,9 +387,11 @@ async function nextState(
     return await withStatus(deps, userId, checked, connection, status);
   } catch (error) {
     if (!(error instanceof CredentialProviderError)) throw error;
-    // A provider that no longer knows the request ends it once it would have expired anyway.
-    const late = !save.expiresAt || Date.now() > Date.parse(save.expiresAt);
-    return late && error.status && REFUSALS.has(error.status) ? ended(save, "expired") : checked;
+    // Past its expiry the provider holds it no longer, whether it answers or not; one that no
+    // longer knows the request ends it also when no expiry ever arrived.
+    const late = Date.now() > expiryOf(save);
+    const forgotten = !save.expiresAt && error.status !== undefined && REFUSALS.has(error.status);
+    return late || forgotten ? ended(save, "expired") : checked;
   }
 }
 
