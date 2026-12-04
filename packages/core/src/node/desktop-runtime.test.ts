@@ -398,7 +398,9 @@ describe("shared Linux desktop lifecycle", () => {
         "    225    \t0x1008ff1b (XF86Search)\t0x0000 (NoSymbol)\t0x1008ff1b (XF86Search)\t",
         "    226    \t0x101f600 (U1F600)\t",
       ];
-      expect(spareKeys(original, now)).toEqual([
+      // The control service placed these letters.
+      const placed = ["93 0x10005e9", "166 0x10005d0", "226 0x101f600"];
+      expect(spareKeys(original, now, { placed })).toEqual([
         "keycode 93 =",
         "keycode 121 =",
         "keycode 166 = XF86Back NoSymbol XF86Back",
@@ -423,6 +425,8 @@ describe("shared Linux desktop lifecycle", () => {
         "keycode 107 =",
         "keycode 108 =",
         "keycode 109 =",
+        "keycode 110 =",
+        "keycode 111 =",
         "keycode 121 = XF86AudioMute NoSymbol XF86AudioMute",
         "keycode 122 = XF86AudioLowerVolume NoSymbol XF86AudioLowerVolume",
         "keycode 191 = XF86Tools NoSymbol XF86Tools",
@@ -431,7 +435,7 @@ describe("shared Linux desktop lifecycle", () => {
       // x11vnc puts a person's letter on a key as the keysym noVNC sends: the old X keysym of
       // hebrew_aleph or Cyrillic_a, the Latin-1 value of é, or a Unicode keysym.
       const now = [
-        "     93    \t0x10005e9 (U05E9)\t0x0000 (NoSymbol)\t0x10005e9 (U05E9)\t",
+        "     93    \t0x06c1 (Cyrillic_a)\t0x06c1 (Cyrillic_a)\t0x06c1 (Cyrillic_a)\t0x06c1 (Cyrillic_a)\t",
         "     97    \t0xffca (F13)\t",
         "    103    \t",
         "    104    \t0x0ce0 (hebrew_aleph)\t0x0ce0 (hebrew_aleph)\t0x0ce0 (hebrew_aleph)\t0x0ce0 (hebrew_aleph)\t",
@@ -440,6 +444,8 @@ describe("shared Linux desktop lifecycle", () => {
         "    107    \t0xfe03 (ISO_Level3_Shift)\t",
         "    108    \t0x0ce1 (hebrew_bet)\t0x0ce1 (hebrew_bet)\t0x0ce1 (hebrew_bet)\t0x0ce1 (hebrew_bet)\t",
         "    109    \t0x00e8 (egrave)\t0x00e8 (egrave)\t0x00e8 (egrave)\t0x00e8 (egrave)\t",
+        "    110    \t0x101f600 (U1F600)\t0x101f600 (U1F600)\t0x101f600 (U1F600)\t0x101f600 (U1F600)\t",
+        "    111    \t0x1002014 (U2014)\t0x1002014 (U2014)\t0x1002014 (U2014)\t0x1002014 (U2014)\t",
         "    121   \t0x1008ff12 (XF86AudioMute)\t0x0000 (NoSymbol)\t0x1008ff12 (XF86AudioMute)\t",
         "    122    \t0x1008ff12 (XF86AudioMute)\t",
         "    191    \t0xffca (F13)\t0xffca (F13)\t0xffca (F13)\t",
@@ -450,20 +456,23 @@ describe("shared Linux desktop lifecycle", () => {
         '04/12/2026 09:00:01 added missing keysym to X display: 104 0xce0 "hebrew_aleph"',
         '04/12/2026 09:00:02 added missing keysym to X display: 093 0x6c1 "Cyrillic_a"',
         "04/12/2026 09:00:03 no empty keycodes left, reusing added keycode 106",
+        '04/12/2026 09:00:04 added missing keysym to X display: 110 0x101f600 "U1F600"',
       ];
       // The control service records each key it placed a letter on.
-      const placed = ["105 0xe9", "109 0xe9"];
+      const placed = ["105 0xe9", "109 0xe9", "230 0x10005e9"];
       // A letter added before a late snapshot is spare too, so that snapshot heals. Without a
-      // record or a log line, an old or Latin-1 keysym may be the computer's own, and stays.
+      // record or a log line any character may be the computer's own, a Unicode keysym too, and
+      // stays.
       expect(spareKeys(original, now, { placed, log })).toEqual([
         "keycode 93 =",
         "keycode 104 =",
         "keycode 105 =",
         "keycode 106 =",
+        "keycode 110 =",
         "keycode 121 =",
         "keycode 230 =",
       ]);
-      expect(spareKeys(original, now)).toEqual(["keycode 93 =", "keycode 121 =", "keycode 230 ="]);
+      expect(spareKeys(original, now)).toEqual(["keycode 121 ="]);
     },
   );
 
@@ -490,6 +499,25 @@ describe("shared Linux desktop lifecycle", () => {
       ];
       expect(spareKeys(original, jp, { placed, log })).toEqual([]);
       expect(spareKeys(original, br, { placed, log })).toEqual([]);
+    },
+  );
+
+  it.skipIf(process.platform !== "linux")(
+    "keeps a Unicode keysym the computer put on a key the display started without",
+    () => {
+      const original = ["keycode  97 =", "keycode 132 =", "keycode 149 ="];
+      // An ~/.Xmodmap with `keycode 97 = U2014 U2014`, and a keymap with more Unicode keysyms.
+      const now = [
+        "     97    \t0x1002014 (U2014)\t0x1002014 (U2014)\t0x1002014 (U2014)\t0x1002014 (U2014)\t",
+        "    132    \t0x10020aa (U20AA)\t0x10020ac (U20AC)\t0x10020aa (U20AA)\t0x10020ac (U20AC)\t",
+        "    149    \t0x10005e9 (U05E9)\t0x10005e9 (U05E9)\t0x10005e9 (U05E9)\t0x10005e9 (U05E9)\t",
+      ];
+      expect(spareKeys(original, now)).toEqual([]);
+      // A record or a log line for another letter on the key, or for the letter on another key,
+      // is no evidence for these.
+      const placed = ["97 0x10005d0", "150 0x10005e9"];
+      const log = ['04/12/2026 09:00:01 added missing keysym to X display: 132 0x101f600 "U1F600"'];
+      expect(spareKeys(original, now, { placed, log })).toEqual([]);
     },
   );
 
@@ -551,6 +579,10 @@ describe("shared Linux desktop lifecycle", () => {
           ].join("\n"),
         );
         writeFileSync(path.join(dir, "keymap-placed-1"), "248 0x10005e9\n249 0xe9\n");
+        writeFileSync(
+          path.join(dir, "x11vnc-control-1.log"),
+          '04/12/2026 09:00:01 added missing keysym to X display: 104 0x101f600 "U1F600"\n',
+        );
         expect(runReclaim(dir, { held: true })).toBeUndefined();
         expect(runReclaim(dir, { held: false })).toEqual([
           "keycode 104 =",

@@ -683,9 +683,11 @@ const CHARACTER_KEYSYM_VALUE = `/^0x([0-9a-e][0-9a-f]|f[0-9a-c])[0-9a-f][0-9a-f]
 // placed. A spare key is emptied only while everything on it is a letter x11vnc or the control
 // service added, or one of its own media keysyms. A layout or keymap the computer sets later can
 // put any character on a key the display started without (setxkbmap jp puts backslash and
-// underscore on 97), so a character other than a Unicode keysym counts as added only on a key the
-// record names for it, or on a key x11vnc's log names with a letter it logged adding. x11vnc logs
-// a letter the first time it adds it, with its key, and once that it reuses an added key.
+// underscore on 97, an ~/.Xmodmap can put U2014 there), so a character, a Unicode keysym too,
+// counts as added only on a key the record names for it, or on a key x11vnc's log names with a
+// letter it logged adding. x11vnc logs a letter the first time it adds it, with its key and the
+// keysym noVNC sent (0x01xxxxxx for one with no old X keysym), and once that it reuses an added
+// key. Only the key's own media keysyms are emptied with no such evidence.
 const KEYMAP_SPARE_KEYS = [
   `function bare(v) { v = tolower(v); sub(/^0x0*/, "", v); return v }`,
   `BEGIN { n = split("${KEYMAP_KEPT_KEYS}", k, " "); for (i = 1; i <= n; i++) kept[k[i]] = 1;`,
@@ -694,7 +696,7 @@ const KEYMAP_SPARE_KEYS = [
   `ARGV[2] = ""; ARGV[3] = "" }`,
   `FILENAME == ARGV[1] { if ($1 ~ /^[0-9]+$/) for (i = 2; i < NF; i++) if ($i ~ /^0x/ && $i != "0x0000") { name = $(i + 1); gsub(/[()]/, "", name); held[$1] = held[$1] " " $i "=" name } next }`,
   `/^keycode/ { if ($2 in kept) { print; next } media = " "; for (i = 4; i <= NF; i++) { if ($i ~ /^XF86/) media = media $i " "; else if ($i != "NoSymbol" && $i !~ ${UNICODE_KEYSYM_NAME} && $i !~ /${UNICODE_KEYSYM_VALUE}/) next }`,
-  `if (!($2 in held)) next; m = split(held[$2], h, " "); for (i = 1; i <= m; i++) { split(h[i], p, "="); if (index(media, " " p[2] " ") || p[1] ~ /${UNICODE_KEYSYM_VALUE}/) continue; if (p[1] !~ ${CHARACTER_KEYSYM_VALUE}) next; v = bare(p[1]); if (!(($2 in placed && placed[$2] == v) || ($2 in added && v in letter))) next } print "keycode " $2 " =" }`,
+  `if (!($2 in held)) next; m = split(held[$2], h, " "); for (i = 1; i <= m; i++) { split(h[i], p, "="); if (index(media, " " p[2] " ")) continue; if (p[1] !~ ${CHARACTER_KEYSYM_VALUE}) next; v = bare(p[1]); if (!(($2 in placed && placed[$2] == v) || ($2 in added && v in letter))) next } print "keycode " $2 " =" }`,
 ].join(" ");
 
 // A new display starts from the layout, before x11vnc or the control service puts a letter on a
