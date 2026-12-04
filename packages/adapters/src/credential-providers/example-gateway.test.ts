@@ -242,14 +242,13 @@ describe("example credential provider gateway", () => {
   });
 
   it("refuses a save whose title or values hold control characters", async () => {
-    let id = 0;
-    for (const text of ["Shop\rSite", "Shop\nSite", "Shop\u001b[2KSite"]) {
+    for (const [index, text] of ["Shop\rSite", "Shop\nSite", "Shop\u001b[2KSite"].entries()) {
       await expect(
-        requestProviderSave(pairing, `save_control_${(id += 1)}`, { ...saveRequest, title: text }),
+        requestProviderSave(pairing, `save_title_${index}`, { ...saveRequest, title: text }),
       ).rejects.toEqual(new CredentialProviderError("unavailable", 400));
       const [username, password] = saveRequest.fields;
       await expect(
-        requestProviderSave(pairing, `save_control_${(id += 1)}`, {
+        requestProviderSave(pairing, `save_username_${index}`, {
           ...saveRequest,
           fields: [{ ...username!, value: text }, password!],
         }),
