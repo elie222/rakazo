@@ -55,7 +55,10 @@ export const boardSources: Pick<
   boardTickets: async ([_revision, _names, archived], store) => {
     const scope = archived ? "archived" : "board";
     const { tickets } = await rpc(store, "tickets/list", { scope });
-    return { read: true, tickets: tickets.filter((ticket) => ticketInScope(ticket, scope)).map(card) };
+    return {
+      read: true,
+      tickets: tickets.filter((ticket) => ticketInScope(ticket, scope)).map(card),
+    };
   },
 
   ticketShown: async ([ticketId, _revision, _names], store) => {
