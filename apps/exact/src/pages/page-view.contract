@@ -40,7 +40,7 @@ component PageScreen
     asking = PageQuestionRequest(space="", chatKind="", chatId="", frame="", id="", text="", nonce="")
   action hear(text: string)
     if active and current(shown) and shown.file != ""
-      send heard = heardPage(pageId, 0, shown.saves, text, shown.file, space)
+      send heard = heardPage(pageId, 0, shown.saves, text, shown.file, shown.space)
   action afterHeard
     match heard
       case some(r)
@@ -74,7 +74,7 @@ component PageScreen
       else if allowed.kind == "copy"
         send copied = copyPageText(allowed.id, allowed.text, allowed.frame)
       else if allowed.kind == "ask"
-        asking = PageQuestionRequest(space=space, chatKind=shown.chatKind, chatId=shown.chatId, frame=allowed.frame, id=allowed.id, text=allowed.text, nonce=allowed.nonce)
+        asking = PageQuestionRequest(space=shown.space, chatKind=shown.chatKind, chatId=shown.chatId, frame=allowed.frame, id=allowed.id, text=allowed.text, nonce=allowed.nonce)
   action afterCopy
     match copied
       case some(r)

@@ -75,13 +75,14 @@ export const pageActionSources: Pick<Sources, "copyPageText" | "answerPageQuesti
       wire: JSON.stringify(pageAskAnswer(id, null)),
     });
     if (!id || !chatId) return { ...refused(""), done: false };
+    const scope = { space: space || null };
     let consent: Awaited<ReturnType<typeof rpc<"aiConsent/status">>> | undefined;
     const check = await reply(async () => {
       consent = await rpc(
         store,
         "aiConsent/status",
         { ...threadTarget(kind, chatId), uses: [...ASK_USES] },
-        { space },
+        scope,
       );
     });
     if (check.error) return refused(check.error);
@@ -109,7 +110,7 @@ export const pageActionSources: Pick<Sources, "copyPageText" | "answerPageQuesti
           },
           value: () => result,
         },
-        { space },
+        scope,
       );
     });
     return outcome.error ? refused(outcome.error) : result;

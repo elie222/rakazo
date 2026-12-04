@@ -25,7 +25,7 @@ shape PageShown
   title: string
   file: string
   saves: bool
-
+  space: string
   chatKind: string
   chatId: string
   ask: bool

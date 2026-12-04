@@ -13,7 +13,7 @@ import {
   withSandboxedArtifactCsp,
 } from "@rakazo/core/page-viewer";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
-import { ApiError, reply, rethrowBake, rpc, serverBase } from "../api/client.ts";
+import { ApiError, KEPT, reply, rethrowBake, rpc, serverBase } from "../api/client.ts";
 import { keepMadeFile } from "../thread/attachments.ts";
 import { NO_ACTION, readPageAction } from "./page-actions.ts";
 import { isGone } from "./pages.ts";
@@ -48,11 +48,22 @@ async function pageRuntime(store: Store): Promise<string> {
   return text;
 }
 
-async function pageImages(store: Store, pageId: string, version: number, images: PageImages) {
+async function pageImages(
+  store: Store,
+  pageId: string,
+  version: number,
+  images: PageImages,
+  space?: string | null,
+) {
   const read = await Promise.all(
     Object.entries(images ?? {}).map(async ([name, imageId]) => {
       try {
-        const image = await rpc(store, "pageReviews/image", { pageId, version, imageId });
+        const image = await rpc(
+          store,
+          "pageReviews/image",
+          { pageId, version, imageId },
+          { space },
+        );
         return [name, image.src] as const;
       } catch (error) {
         rethrowBake(error);
@@ -81,13 +92,14 @@ async function drawPage(
     chat?: boolean;
     ask?: boolean;
     confirmActions?: boolean;
+    space?: string | null;
   },
 ): Promise<string> {
   drawn += 1;
   return keepMadeFile(storage, `page-${page.pageId}`, `${drawn}.html`, async () => {
     const [kit, images] = await Promise.all([
       pageRuntime(store),
-      pageImages(store, page.pageId, page.version, page.images),
+      pageImages(store, page.pageId, page.version, page.images, options.space),
     ]);
     return withSandboxedArtifactCsp(
       pageViewerDocument({
@@ -165,12 +177,14 @@ export const pageViewSources: Pick<
       title: "",
       file: "",
       saves: false,
+      space: "",
       chatKind: "",
       chatId: "",
       ask: false,
     };
     try {
-      const page = await rpc(store, "pages/get", { pageId }, space ? { space } : {});
+      const drawnSpace = space || store.get(KEPT.space) || "";
+      const page = await rpc(store, "pages/get", { pageId }, { space: drawnSpace || null });
       const chatId = page.groupId ?? page.botId ?? "";
       const chatKind = page.groupId ? "group" : "bot";
       const ask = Boolean(chatId) && page.abilities?.includes("ask") === true;
@@ -179,12 +193,14 @@ export const pageViewSources: Pick<
         chat: Boolean(chatId),
         ask,
         confirmActions: true,
+        space: drawnSpace || null,
       });
       return {
         ...empty,
         title: page.title,
         file,
         saves: page.readerState !== undefined,
+        space: drawnSpace,
         chatKind,
         chatId,
         ask,
@@ -213,7 +229,14 @@ export const pageViewSources: Pick<
     const values = saves ? pageStateRequest(message) : null;
     if (!values) return { ...empty, action: readPageAction(message, frame) };
     const { error } = await reply(async () => {
-      await rpc(store, "pageReviews/saveState", { pageId, values }, space ? { space } : {});
+      await rpc(
+        store,
+        "pageReviews/saveState",
+        { pageId, values },
+        {
+          space: frame ? space || null : undefined,
+        },
+      );
     });
     return { ...empty, error: error && "Your changes aren't saved. Check your connection." };
   },
