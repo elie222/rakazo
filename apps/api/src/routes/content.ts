@@ -255,17 +255,9 @@ export function contentRoutes(ctx: RouterContext) {
           userId: context.actor.userId,
           signal: new AbortController().signal,
         };
-        const [memory, ownMemory, routines, files, history] = await Promise.all([
+        const [memory, routines, files, history] = await Promise.all([
           deps.prisma.memoryDocument.findMany({
             where: { botId: input.botId, spaceId: context.actor.spaceId },
-          }),
-          // The exporter's own private memory with the bot, never another member's.
-          deps.prisma.memberMemoryDocument.findMany({
-            where: {
-              botId: input.botId,
-              spaceId: context.actor.spaceId,
-              memberUserId: context.actor.userId,
-            },
           }),
           deps.prisma.routine.findMany({
             where: {
@@ -298,7 +290,7 @@ export function contentRoutes(ctx: RouterContext) {
             color: bot.color,
             avatarSet: resolveBotAvatarSet(bot.avatarSet),
           },
-          memory: [...ownMemory, ...memory].map((m) => ({ path: m.path, content: m.content })),
+          memory: memory.map((m) => ({ path: m.path, content: m.content })),
           routines: routines.map((r) => ({
             name: r.name,
             prompt: r.prompt,

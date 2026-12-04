@@ -37,12 +37,17 @@ export async function routineHomeThreadId(
     userId: string;
     memberUserId: string | null;
   },
-  botId: string,
+  /** The bot, or the bot as the caller already read it with its mode and shared chat. */
+  botOrId: string | { id: string; conversationMode: string; thread: { id: string } | null },
 ): Promise<string | null> {
-  const bot = await prisma.bot.findFirst({
-    where: { id: botId, spaceId: routine.spaceId },
-    select: { conversationMode: true, thread: { select: { id: true } } },
-  });
+  const botId = typeof botOrId === "string" ? botOrId : botOrId.id;
+  const bot =
+    typeof botOrId === "string"
+      ? await prisma.bot.findFirst({
+          where: { id: botId, spaceId: routine.spaceId },
+          select: { conversationMode: true, thread: { select: { id: true } } },
+        })
+      : botOrId;
   if (!bot) return null;
   if (isPrivateBot(bot)) {
     const group = routine.threadId

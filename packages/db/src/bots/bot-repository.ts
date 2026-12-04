@@ -208,10 +208,11 @@ async function ensureViewerMemberThreads(
 ) {
   const bots = await prisma.bot.findMany({
     where: { ...where, conversationMode: "private" },
-    select: { id: true, spaceId: true },
+    select: { id: true, spaceId: true, conversationMode: true },
   });
   const bySpace = new Map<string, string[]>();
-  for (const bot of bots) bySpace.set(bot.spaceId, [...(bySpace.get(bot.spaceId) ?? []), bot.id]);
+  for (const bot of bots.filter(isPrivateBot))
+    bySpace.set(bot.spaceId, [...(bySpace.get(bot.spaceId) ?? []), bot.id]);
   for (const [spaceId, botIds] of bySpace) {
     await ensureMemberThreads(prisma, { spaceId, userId, botIds });
   }

@@ -88,7 +88,13 @@ function groupRun() {
     deps: {
       prisma: {
         routine: { count, findMany, findFirst, deleteMany, updateMany },
-        bot: { findMany: findBots },
+        bot: {
+          findMany: findBots,
+          findFirst: vi.fn(
+            async (args: { where: { spaceId: string; id?: string } }) =>
+              (await findBots(args))[0] ?? null,
+          ),
+        },
         scratchpadItem: { findMany: vi.fn(async () => []) },
         taughtSkill: { findMany: vi.fn(async () => []) },
         space: { findFirst: vi.fn(async () => null) },
@@ -205,7 +211,12 @@ describe("routine tools on a bot this bot manages", () => {
       ),
     ).resolves.toEqual({ ok: true, routineId: "routine-colleague", name: "Colleague's" });
     expect(deleteMany).toHaveBeenCalledWith({
-      where: { spaceId: "s", botId: "other", id: "routine-colleague" },
+      where: {
+        spaceId: "s",
+        botId: "other",
+        id: "routine-colleague",
+        AND: [{ OR: [{ memberUserId: null }] }],
+      },
     });
   });
 

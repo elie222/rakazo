@@ -2,6 +2,7 @@ import type { Actor } from "@rakazo/contracts";
 import { RoutineHistorySchema } from "@rakazo/contracts";
 import { runFailureError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { routineActorVisibleWhere } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { listRoutineRuns } from "./routine-runs.js";
 
@@ -35,6 +36,7 @@ describe("routine history", () => {
         id: "routine-1",
         spaceId: actor.spaceId,
         bot: { archivedAt: null },
+        AND: [routineActorVisibleWhere(actor.userId)],
       },
       select: { botId: true },
     });

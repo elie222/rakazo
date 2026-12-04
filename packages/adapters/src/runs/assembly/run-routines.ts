@@ -196,7 +196,7 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     return;
   }
   if (!bot?.thread) return;
-  const homeThreadId = await routineHomeThreadId(deps.prisma, routine, bot.id);
+  const homeThreadId = await routineHomeThreadId(deps.prisma, routine, bot);
   if (!homeThreadId) return;
   const thread = { id: homeThreadId };
   const mcpEvent = parseRoutineWatch(routine.watch)?.mcpEvent;

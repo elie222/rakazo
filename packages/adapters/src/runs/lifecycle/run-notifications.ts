@@ -130,19 +130,19 @@ export async function notifyMemberMessage(
   input: { spaceId: string; threadId: string; authorUserId: string; text: string },
 ) {
   if (!deps.notifications && !deps.events.publishChatAlert) return;
-  // A private chat has one member, who wrote the message: nobody else is told.
-  const privateChat = await deps.prisma.thread.findFirst({
-    where: { id: input.threadId, spaceId: input.spaceId, memberUserId: { not: null } },
-    select: { id: true },
-  });
-  if (privateChat) return;
   const recipients = (await spaceMemberIds(deps.prisma, input.spaceId)).filter(
     (userId) => userId !== input.authorUserId,
   );
   if (!recipients.length) return;
   const [thread, author] = await Promise.all([
     deps.prisma.thread.findFirst({
-      where: { id: input.threadId, spaceId: input.spaceId, externalConversationId: null },
+      // A private chat has one member, who wrote the message: nobody else is told.
+      where: {
+        id: input.threadId,
+        spaceId: input.spaceId,
+        externalConversationId: null,
+        memberUserId: null,
+      },
       select: {
         bot: {
           select: { id: true, name: true, color: true, avatarSet: true, notifyOnFinish: true },

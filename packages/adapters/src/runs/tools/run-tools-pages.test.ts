@@ -215,7 +215,12 @@ describe("listing pages", () => {
     const result = await pageTools.save_page!(ctx, call({ list: true }));
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { spaceId: "space-1", userId: "user-1", OR: [{ botId: "bot-1" }] },
+        where: {
+          spaceId: "space-1",
+          userId: "user-1",
+          OR: [{ botId: "bot-1" }],
+          AND: [{ OR: [{ memberUserId: null }] }],
+        },
         orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
         take: PAGE_LIST_MAX_LIMIT + 1,
       }),
@@ -232,6 +237,20 @@ describe("listing pages", () => {
       ],
     });
     expect((ctx as { state: { tainted: boolean } }).state.tainted).toBe(true);
+  });
+
+  it("reaches a member's private-chat pages only from that member's private chat", async () => {
+    const shared = listing([]);
+    await pageTools.save_page!(shared.ctx, call({ list: true }));
+    expect((shared.findMany.mock.calls[0]![0] as { where: { AND: unknown } }).where.AND).toEqual([
+      { OR: [{ memberUserId: null }] },
+    ]);
+    const own = listing([]);
+    Object.assign(own.ctx, { privateMemberUserId: "user-1" });
+    await pageTools.save_page!(own.ctx, call({ list: true }));
+    expect((own.findMany.mock.calls[0]![0] as { where: { AND: unknown } }).where.AND).toEqual([
+      { OR: [{ memberUserId: null }, { memberUserId: "user-1" }] },
+    ]);
   });
 
   it("adds the group's pages in a group chat", async () => {
@@ -287,7 +306,10 @@ describe("listing pages", () => {
         userId: "user-1",
         OR: [{ botId: "bot-1" }, { groupId: "group-1" }],
         title: { contains: "Plan", mode: "insensitive" },
-        AND: { OR: [{ updatedAt: { lt: updatedAt } }, { updatedAt, id: { lt: "page-1" } }] },
+        AND: [
+          { OR: [{ memberUserId: null }] },
+          { OR: [{ updatedAt: { lt: updatedAt } }, { updatedAt, id: { lt: "page-1" } }] },
+        ],
       },
     });
   });

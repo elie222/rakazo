@@ -3,7 +3,7 @@ import type { MessagingInboundAttachment } from "@rakazo/adapter-kit";
 import type { InboundEmail } from "@rakazo/adapters";
 import {
   INBOUND_EMAIL_MAX_BYTES,
-  linkedChatThread,
+  ownerChatThreadId,
   readInboundEmail,
   storedRoutinesStartedBy,
 } from "@rakazo/adapters";
@@ -117,6 +117,7 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
           spaceId: true,
           userId: true,
           archivedAt: true,
+          conversationMode: true,
           thread: { select: { id: true } },
           space: { select: { pausedAt: true } },
         },
@@ -126,8 +127,7 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
   const bot = claimed?.bot;
   if (!bot || bot.archivedAt || !bot.thread) return ignored("no such bot");
   // On a bot that gives each member a private chat, the owner's mail reaches their own one.
-  const thread = await linkedChatThread(deps.prisma, { ...bot, botId: bot.id });
-  if (!thread) return ignored("no such bot");
+  const thread = { id: await ownerChatThreadId(deps.prisma, { ...bot, thread: bot.thread }) };
   dropped.botId = bot.id;
   if (bot.space.pausedAt) return paused();
   // A routine takes the owner's address as given: it starts only that owner's own bot, and servers

@@ -1,0 +1,168 @@
+import { randomBytes } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { withResolvedArtifactVersion } from "../artifacts/artifact-versions.js";
+import type { PrismaClient } from "../database/client.js";
+import { createDb } from "../database/client.js";
+import { asSystem, runAsTenant } from "../database/row-security.js";
+import { ensureMemberThread } from "./member-threads.js";
+
+// Needs DATABASE_URL as the runtime login and DATABASE_MIGRATION_URL as the owner, as
+// `pnpm test:integration` provides after `pnpm db:migrate`.
+const runtimeUrl = process.env.DATABASE_URL;
+const migrationUrl = process.env.DATABASE_MIGRATION_URL;
+const describePostgres =
+  process.env.VERIFY_DATABASE && runtimeUrl && migrationUrl && runtimeUrl !== migrationUrl
+    ? describe
+    : describe.skip;
+
+describePostgres("private member chats (PostgreSQL)", () => {
+  const suffix = `${process.pid}-${randomBytes(3).toString("hex")}`;
+  const organizationId = `member-org-${suffix}`;
+  const spaceId = `member-space-${suffix}`;
+  const alice = `member-alice-${suffix}`;
+  const bob = `member-bob-${suffix}`;
+  const botId = `member-bot-${suffix}`;
+  let owner: ReturnType<typeof createDb>;
+  let app: ReturnType<typeof createDb>;
+  let system: PrismaClient;
+  let db: PrismaClient;
+
+  beforeAll(async () => {
+    owner = createDb(migrationUrl!);
+    app = createDb(runtimeUrl!, { poolMax: 4 });
+    system = asSystem(owner.prisma);
+    db = app.prisma;
+    await system.organization.create({
+      data: { id: organizationId, name: "Team", slug: organizationId, createdAt: new Date() },
+    });
+    await system.space.create({ data: { id: spaceId, organizationId, name: "Team" } });
+    for (const userId of [alice, bob]) {
+      await system.user.create({
+        data: { id: userId, name: userId, email: `${userId}@rakazo.test`, emailVerified: true },
+      });
+    }
+    await system.bot.create({
+      data: {
+        id: botId,
+        spaceId,
+        userId: alice,
+        name: "Scout",
+        color: "#000",
+        conversationMode: "private",
+      },
+    });
+  });
+
+  afterAll(async () => {
+    if (!owner) return;
+    await system.space.deleteMany({ where: { id: spaceId } });
+    await system.user.deleteMany({ where: { id: { in: [alice, bob] } } });
+    await system.organization.deleteMany({ where: { id: organizationId } });
+    await owner.prisma.$disconnect();
+    await owner.pool.end();
+    await app.prisma.$disconnect();
+    await app.pool.end();
+  });
+
+  it("keeps each member's private memory from another member of the same Space", async () => {
+    const docs = new Map<string, string>();
+    for (const memberUserId of [alice, bob]) {
+      const doc = await system.memberMemoryDocument.create({
+        data: { spaceId, botId, memberUserId, path: "MEMORY.md", content: memberUserId },
+      });
+      await system.memberMemoryRevision.create({
+        data: { documentId: doc.id, revision: 1, content: memberUserId },
+      });
+      docs.set(memberUserId, doc.id);
+    }
+    const seen = (userId: string) =>
+      runAsTenant({ spaceId, userId }, async () => ({
+        documents: (await db.memberMemoryDocument.findMany({ select: { memberUserId: true } })).map(
+          (doc) => doc.memberUserId,
+        ),
+        revisions: (await db.memberMemoryRevision.findMany({ select: { content: true } })).map(
+          (row) => row.content,
+        ),
+      }));
+
+    await expect(seen(alice)).resolves.toEqual({ documents: [alice], revisions: [alice] });
+    await expect(seen(bob)).resolves.toEqual({ documents: [bob], revisions: [bob] });
+    await expect(
+      runAsTenant({ spaceId, userId: bob }, () =>
+        db.memberMemoryDocument.updateMany({
+          where: { id: docs.get(alice) },
+          data: { content: "overwritten" },
+        }),
+      ),
+    ).resolves.toEqual({ count: 0 });
+    await expect(
+      runAsTenant({ spaceId, userId: bob }, () =>
+        db.memberMemoryDocument.create({
+          data: { spaceId, botId, memberUserId: alice, path: "planted.md", content: "x" },
+        }),
+      ),
+    ).rejects.toThrow(/row-level security/);
+  });
+
+  it("settles concurrent first opens on one private chat per member", async () => {
+    const opened = await Promise.all(
+      Array.from({ length: 6 }, (_, index) =>
+        ensureMemberThread(system, { spaceId, userId: index % 2 ? bob : alice, botId }),
+      ),
+    );
+    const aliceChats = new Set(opened.filter((_, index) => index % 2 === 0));
+    const bobChats = new Set(opened.filter((_, index) => index % 2 === 1));
+    expect(aliceChats.size).toBe(1);
+    expect(bobChats.size).toBe(1);
+    expect([...aliceChats][0]).not.toBe([...bobChats][0]);
+    await expect(system.thread.count({ where: { memberBotId: botId } })).resolves.toBe(2);
+  });
+
+  it("refuses a private chat that names no member or also another owner", async () => {
+    await expect(
+      system.thread.create({ data: { spaceId, userId: alice, memberBotId: botId } }),
+    ).rejects.toThrow(/threads_member_pair_chk/);
+    await expect(
+      system.thread.create({
+        data: {
+          spaceId,
+          userId: alice,
+          memberBotId: botId,
+          memberUserId: alice,
+          helperBotId: botId,
+        },
+      }),
+    ).rejects.toThrow(/threads_owner_chk/);
+  });
+
+  it("keeps two members' same-named files in separate version families", async () => {
+    const upload = (memberUserId: string | null) =>
+      withResolvedArtifactVersion(
+        system,
+        { spaceId, botId, memberUserId, name: "report.pdf" },
+        (tx, { rootArtifactId, version }) =>
+          tx.artifact.create({
+            data: {
+              spaceId,
+              userId: memberUserId ?? alice,
+              botId,
+              memberUserId,
+              name: "report.pdf",
+              mimeType: "application/pdf",
+              size: 1,
+              hash: "h",
+              storageKey: `k-${randomBytes(4).toString("hex")}`,
+              rootArtifactId,
+              version,
+            },
+          }),
+      );
+    const aliceFirst = await upload(alice);
+    const bobFirst = await upload(bob);
+    const shared = await upload(null);
+    const aliceSecond = await upload(alice);
+
+    expect([aliceFirst.version, bobFirst.version, shared.version]).toEqual([1, 1, 1]);
+    expect(aliceSecond).toMatchObject({ version: 2, rootArtifactId: aliceFirst.id });
+  });
+});

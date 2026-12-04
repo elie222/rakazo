@@ -828,6 +828,7 @@ describe("storeInboundAttachment", () => {
     const deps = {
       prisma: {
         artifact: { findFirst: vi.fn().mockResolvedValue(null) },
+        bot: { findFirst: vi.fn().mockResolvedValue(null) },
         $transaction: vi.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(tx)),
       } as unknown as PrismaClient,
       artifacts: { put: vi.fn().mockResolvedValue({ id: "store-1" }) } as unknown as ArtifactStore,
@@ -868,6 +869,7 @@ describe("storeInboundAttachment", () => {
     const deps = {
       prisma: {
         artifact: { findFirst: vi.fn().mockResolvedValue(null) },
+        bot: { findFirst: vi.fn().mockResolvedValue(null) },
         $transaction: vi.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(tx)),
       } as unknown as PrismaClient,
       artifacts: { put: vi.fn().mockResolvedValue({ id: "store-2" }) } as unknown as ArtifactStore,
@@ -904,6 +906,7 @@ describe("storeInboundAttachment", () => {
     const deps = {
       prisma: {
         artifact: { findFirst: vi.fn().mockResolvedValue(null) },
+        bot: { findFirst: vi.fn().mockResolvedValue(null) },
         $transaction: vi.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(tx)),
       } as unknown as PrismaClient,
       artifacts: { put: vi.fn().mockResolvedValue({ id: "store-2" }) } as unknown as ArtifactStore,

@@ -6,20 +6,36 @@ import { ensureMemberThread, isPrivateBot } from "@rakazo/db";
  * private chat when the bot gives each member one.
  */
 export async function linkedChatThread(
-  prisma: Pick<PrismaClient, "bot" | "thread">,
+  prisma: Pick<PrismaClient, "thread">,
   owner: { spaceId: string; userId: string; botId: string },
 ): Promise<{ id: string } | null> {
-  const bot = await prisma.bot.findFirst({
-    where: { id: owner.botId, spaceId: owner.spaceId },
-    select: { conversationMode: true, thread: { select: { id: true } } },
+  const shared = await prisma.thread.findFirst({
+    where: { botId: owner.botId },
+    select: { id: true, bot: { select: { conversationMode: true } } },
   });
-  if (!bot) return null;
-  if (!isPrivateBot(bot)) return bot.thread;
+  if (!shared) return null;
   return {
-    id: await ensureMemberThread(prisma, {
+    id: await ownerChatThreadId(prisma, {
+      id: owner.botId,
       spaceId: owner.spaceId,
       userId: owner.userId,
-      botId: owner.botId,
+      conversationMode: shared.bot?.conversationMode,
+      thread: shared,
     }),
   };
+}
+
+/** The chat its owner's own events reach on a bot already read with its mode and shared chat. */
+export async function ownerChatThreadId(
+  prisma: Pick<PrismaClient, "thread">,
+  bot: {
+    id: string;
+    spaceId: string;
+    userId: string;
+    conversationMode?: string | null;
+    thread: { id: string };
+  },
+): Promise<string> {
+  if (!isPrivateBot(bot)) return bot.thread.id;
+  return ensureMemberThread(prisma, { spaceId: bot.spaceId, userId: bot.userId, botId: bot.id });
 }

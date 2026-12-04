@@ -323,6 +323,19 @@ it("shows the profile and folds the settings away", async () => {
   ).toEqual(["Model", "Notifications", "Own computer"]);
 });
 
+it("offers the conversation choice to whoever can switch it, and says when chats are private", async () => {
+  await render("Billing", { canChangeConversationMode: true });
+  await openSettings();
+  const row = document.getElementById(
+    container.querySelector('label[for$="-conversations"]')!.getAttribute("for")!,
+  );
+  expect(row).not.toBeNull();
+  expect(container.textContent).not.toContain("Each member gets a private chat");
+  await render("Billing", { conversationMode: "private" });
+  expect(container.querySelector('label[for$="-conversations"]')).not.toBeNull();
+  expect(container.textContent).toContain("Each member gets a private chat and private memory.");
+});
+
 describe("BotSettings model choices", () => {
   it("offers an email address under the name until the bot has one", async () => {
     vi.mocked(rpc.bots.emailAddress).mockResolvedValueOnce({ domain: "bots.test", address: null });

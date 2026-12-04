@@ -80,19 +80,19 @@ export function memoryRoutes(ctx: RouterContext) {
     actor: Actor,
     documentId: string,
   ): Promise<{ id: string; scope: "bot" | "user" | "member"; botId: string | null; path: string }> {
-    const member = await deps.prisma.memberMemoryDocument.findFirst({
-      where: { id: documentId, spaceId: actor.spaceId, memberUserId: actor.userId },
-    });
-    if (member) return { ...member, scope: "member" };
     const doc = await deps.prisma.memoryDocument.findFirst({
       where: { id: documentId, spaceId: actor.spaceId },
+      include: { bot: { select: { userId: true, conversationMode: true } } },
     });
-    if (!doc) throw new IsolationError();
-    if (doc.scope === "bot" && doc.botId) {
-      const bot = await deps.prisma.bot.findFirst({
-        where: { id: doc.botId, spaceId: actor.spaceId },
-        select: { userId: true, conversationMode: true },
+    if (!doc) {
+      const member = await deps.prisma.memberMemoryDocument.findFirst({
+        where: { id: documentId, spaceId: actor.spaceId, memberUserId: actor.userId },
       });
+      if (!member) throw new IsolationError();
+      return { ...member, scope: "member" };
+    }
+    if (doc.scope === "bot" && doc.botId) {
+      const bot = doc.bot;
       if (
         bot &&
         isPrivateBot(bot) &&

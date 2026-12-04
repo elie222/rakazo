@@ -9,7 +9,7 @@ import {
 import type { PrismaClient } from "@rakazo/db";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { ticketWakePrompt } from "../runs/wakeups/wakes.prompt.js";
-import { linkedChatThread } from "../threads/linked-chat-thread.js";
+import { ownerChatThreadId } from "../threads/linked-chat-thread.js";
 
 /** Assignment wakes only its current owner, without posting a chat message. */
 export async function wakeTicketAssignee(
@@ -31,23 +31,22 @@ export async function wakeTicketAssignee(
     if (!status.success || isTicketCompletedStatus(status.data)) return null;
     const bot = await tx.bot.findFirst({
       where: { id: input.botId, spaceId: input.spaceId, archivedAt: null },
-      select: { id: true, userId: true, thread: { select: { id: true } } },
+      select: { id: true, userId: true, conversationMode: true, thread: { select: { id: true } } },
     });
     if (!bot?.thread) return null;
     // A bot giving each member a private chat works its tickets in its owner's own chat.
-    const thread = await linkedChatThread(tx, {
+    const threadId = await ownerChatThreadId(tx, {
+      ...bot,
       spaceId: input.spaceId,
-      userId: bot.userId,
-      botId: bot.id,
+      thread: bot.thread,
     });
-    if (!thread) return null;
     const owner = await tx.user.findUnique({ where: { id: bot.userId }, select: { labs: true } });
     if (!hasLab(resolveLabs(owner?.labs, deps.deploymentLabs), "board")) return null;
     const task = await tx.task.create({
       data: {
         spaceId: input.spaceId,
         botId: bot.id,
-        threadId: thread.id,
+        threadId,
         userId: bot.userId,
         prompt: ticketWakePrompt(`${ticket.board.ticketPrefix}-${ticket.number}`),
         status: "queued",
@@ -57,7 +56,7 @@ export async function wakeTicketAssignee(
       data: {
         spaceId: input.spaceId,
         botId: bot.id,
-        threadId: thread.id,
+        threadId,
         userId: bot.userId,
         taskId: task.id,
         trigger: "tickets",

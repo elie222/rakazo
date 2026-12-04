@@ -796,15 +796,18 @@ export function BotSettings({
                   }}
                 />
               ) : null}
-              <ConversationModeRow
-                ids={ids}
-                mode={conversationMode}
-                disabled={saving || !bot.canChangeConversationMode}
-                onModeChange={(next) => {
-                  setConversationMode(next);
-                  void enqueueSave({ conversationMode: next });
-                }}
-              />
+              {/* Only someone who can switch it sees a shared bot's choice; a private bot always says so. */}
+              {bot.canChangeConversationMode || conversationMode === "private" ? (
+                <ConversationModeRow
+                  ids={ids}
+                  mode={conversationMode}
+                  disabled={saving || !bot.canChangeConversationMode}
+                  onModeChange={(next) => {
+                    setConversationMode(next);
+                    void enqueueSave({ conversationMode: next });
+                  }}
+                />
+              ) : null}
             </SettingsCard>
             <LoginBotSettings botId={bot.id} />
             <InstructionSettings key={bot.id} bot={bot} />
