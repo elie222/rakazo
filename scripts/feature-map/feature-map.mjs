@@ -268,7 +268,7 @@ export const areas = [
       {
         id: "rich-cards",
         name: "Rich cards: charts, apps, helpers, pages",
-        web: ["pages/shell/chat/message-cards.tsx"],
+        web: ["pages/shell/chat/message-cards.tsx", "pages/shell/chat/message-view.tsx"],
         mobile: ["thread"],
         exact: [
           "src/thread/cards.contract",

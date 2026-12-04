@@ -39,15 +39,17 @@ export function computerCardBot(message: LiveThreadMessage, kind: string, id: st
 export function computerRow(
   block: Extract<MessageBlock, { kind: "computer" }>,
   botId: string,
+  waiting: boolean,
   canAnswer: boolean,
   settled: string | undefined,
 ): CardRow {
-  const pending = isPendingTakeoverComputer(block) && !settled;
+  const asked = isPendingTakeoverComputer(block);
+  const pending = asked && waiting && !settled;
   return {
     kind: "computer",
     text: block.text,
     state: pending ? "pending" : "settled",
-    note: settled ?? block.state,
+    note: settled ?? (asked && !waiting ? "Closed" : block.state),
     computerBotId: botId,
     options:
       pending && botId && canAnswer ? [option("skipped", "Skip"), option("done", "I’m done")] : [],

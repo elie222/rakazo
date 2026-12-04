@@ -80,3 +80,17 @@ test "Returning from the computer reads the current request preview"
   clock settle
   expect tree has "computer-request-open-m1#0"
   expect tree missing "computer-request-preview-m1#0"
+
+test "A stopped run’s computer request opens as a closed card"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t1","botId":"b1","spaceId":"s1","cursor":3,"olderCursor":null,"run":null,"activeRuns":[],"messages":[{"id":"m1","threadId":"t1","seq":1,"role":"bot","runId":"r1","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"computer","state":"Needs you","text":"Choose the report on the computer."}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  clock settle
+  expect text "computer-request-state-m1#0" == "Closed"
+  expect tree missing "computer-request-preview-m1#0"
+  expect tree missing "computer-request-open-m1#0"

@@ -111,6 +111,7 @@ export function rowBlock(rowId: string): { messageId: string; index: number } {
 
 type Reading = {
   answerable: ReadonlySet<string>;
+  waitingComputerRuns: ReadonlySet<string>;
   answerableComputerRuns: ReadonlySet<string>;
   /** Messages whose request for something protected this person may turn down. */
   dismissable: ReadonlySet<string>;
@@ -284,6 +285,7 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
           computerRow(
             block,
             computerCardBot(message, reading.chatKind, reading.chatId),
+            reading.waitingComputerRuns.has(message.runId ?? ""),
             reading.answerableComputerRuns.has(message.runId ?? ""),
             reading.settled.get(id),
           ),
@@ -464,13 +466,15 @@ export function threadView(
   // In a group each run of one bot's messages opens with who it is.
   const members = new Map((snapshot.members ?? []).map((member) => [member.botId, member]));
   const { messages, visibleMessages, reactions, exchanges } = presented;
+  const waitingComputerRuns = activeThreadRuns(snapshot).filter(
+    (run) => run.status === "waiting_takeover",
+  );
   const reading: Reading = {
     // Until it is known who is signed in, no question is theirs to answer.
     answerable: viewerId ? answerableAskMessageIds(snapshot, viewerId) : new Set(),
+    waitingComputerRuns: new Set(waitingComputerRuns.map((run) => run.id)),
     answerableComputerRuns: new Set(
-      activeThreadRuns(snapshot)
-        .filter((run) => run.status === "waiting_takeover" && viewerId && run.userId === viewerId)
-        .map((run) => run.id),
+      waitingComputerRuns.filter((run) => viewerId && run.userId === viewerId).map((run) => run.id),
     ),
     dismissable: viewerId ? dismissableAskMessageIds(snapshot, viewerId) : new Set(),
     answerShown: separateAskAnswers(messages as Parameters<typeof separateAskAnswers>[0]),
