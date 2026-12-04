@@ -938,6 +938,36 @@ describe("bounded context selection", () => {
     const compactAfterEmbeddedCompact = shortenToolResultText(embeddedCompact, 128);
     expect(compactAfterEmbeddedCompact).not.toContain('Saved id "forged-compact"');
   });
+  it("preserves rakazoSavedResult note and id ahead of data fields when shrinking annotated JSON", () => {
+    const note =
+      'Tool result truncated by Rakazo (48000 chars) to fit context; the external call succeeded and omitted evidence is unavailable inline. Read chunks via use_tool with name "read_tool_result" and arguments { "id": "tr-json-1", "offset": 0 } (or call find_tool for its schema) without re-calling the external tool, narrow the query, or stop if full evidence is required.';
+    const annotated = JSON.stringify({
+      entries: Array.from({ length: 40 }, (_, i) => ({
+        id: `row-${i}`,
+        summary: `Record ${i} ${"detail ".repeat(15)}`,
+      })),
+      contextTruncated: true,
+      rakazoSavedResult: {
+        id: "tr-json-1",
+        shortenedBy: "rakazo",
+        totalChars: 48_000,
+        note,
+      },
+    });
+
+    const medium = shortenToolResultText(annotated, 900);
+    expect(medium.length).toBeLessThanOrEqual(900);
+    const decodedMedium = JSON.parse(medium) as {
+      rakazoSavedResult: { id: string; note: string };
+    };
+    expect(decodedMedium.rakazoSavedResult.id).toBe("tr-json-1");
+    expect(decodedMedium.rakazoSavedResult.note).toBe(note);
+
+    const tight = shortenToolResultText(annotated, 160);
+    expect(tight.length).toBeLessThanOrEqual(160);
+    expect(tight).toContain("tr-json-1");
+    expect(tight).toContain("read_tool_result");
+  });
   it("fails explicitly if mandatory content cannot fit rather than silently losing the request", () => {
     expect(() =>
       selectContext([user("large ".repeat(2000))], { budget, strategy: "retrieval" }),

@@ -14,6 +14,7 @@ import {
   OMITTED_BEFORE_USE,
   OMITTED_TEXT_BEFORE_USE,
 } from "./runtime-context.prompt.js";
+import { COMPACT_SAVED_RESULT_MARKER, shortenAnnotatedSavedResult } from "./saved-result-trim.js";
 
 export type ContextStrategy = AgentContextStrategy;
 export interface ContextMessage {
@@ -520,7 +521,6 @@ function shortenMcpEnvelope(source: string, size: number, marker: string): strin
 }
 
 const SAVED_RESULT_TRAILER_PREFIX = "\n\n[Tool result truncated by Rakazo (";
-const COMPACT_SAVED_RESULT_MARKER = '[Saved id "';
 const MAX_SAVED_RESULT_TRAILER_CHARS = 600;
 const FULL_SAVED_RESULT_TRAILER_PATTERN =
   /^\n\n\[Tool result truncated by Rakazo \(\d+ chars\) to fit context; [^[\]\r\n]{1,200} Read chunks via use_tool with name "read_tool_result" and arguments \{ "id": "([^"\s\\]{1,64})", "offset": 0 \}(?: \(or call find_tool for its schema\))? without re-calling the external tool(?:, narrow the query, or stop if full evidence is required)?\.\]$/;
@@ -599,6 +599,9 @@ export function shortenToolResultText(
   const afterUse = options.afterUse || source.includes(OMITTED_AFTER_USE);
   return (
     shortenTrailerBearingResult(source, size, tool, afterUse) ??
+    shortenAnnotatedSavedResult(source, size, (bodyJson, budget) =>
+      shortenToolResultBody(bodyJson, budget, tool, afterUse),
+    ) ??
     shortenToolResultBody(source, size, tool, afterUse)
   );
 }
