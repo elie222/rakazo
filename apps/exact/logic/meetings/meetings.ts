@@ -1,5 +1,6 @@
 import { canLeaveMeeting } from "@rakazo/contracts";
 import { meetingPlatformNames, transcriptTime } from "@rakazo/core/meeting-display";
+import { meetingStatusMessages } from "@rakazo/i18n/meeting-status";
 import type { Sources } from "../../app.contract.d.ts";
 import { reply, rpc } from "../api/client.ts";
 
@@ -22,15 +23,34 @@ export const meetingSources: Pick<
   }),
   botMeetings: async ([botId], store) => {
     const list = await rpc(store, "meetings/list", { botId });
+    // The visible date and time identify a meeting to the minute. Number rows
+    // that still share a platform and time, without using their internal IDs.
+    const timeKey = (meeting: (typeof list.meetings)[number]) =>
+      `${meeting.platform}:${Math.floor(meeting.createdAt / 60_000)}`;
+    const counts = new Map<string, number>();
+    for (const meeting of list.meetings) {
+      const key = timeKey(meeting);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    const seen = new Map<string, number>();
     return {
       loaded: true,
       enabled: list.enabled,
-      meetings: list.meetings.map((meeting) => ({
-        ...meeting,
-        platform: meetingPlatformNames[meeting.platform],
-        canLeave: canLeaveMeeting(meeting.status),
-        error: meeting.error ?? "",
-      })),
+      meetings: list.meetings.map((meeting) => {
+        const key = timeKey(meeting);
+        const number = (seen.get(key) ?? 0) + 1;
+        seen.set(key, number);
+        return {
+          id: meeting.id,
+          createdAt: meeting.createdAt,
+          transcriptAvailable: meeting.transcriptAvailable,
+          platform: meetingPlatformNames[meeting.platform],
+          statusLabel: meetingStatusMessages[meeting.status]?.message ?? "",
+          number: counts.get(key) === 1 ? 0 : number,
+          canLeave: canLeaveMeeting(meeting.status),
+          error: meeting.error ?? "",
+        };
+      }),
     };
   },
   joinBotMeeting: ([botId, url, shareTranscript], store) =>

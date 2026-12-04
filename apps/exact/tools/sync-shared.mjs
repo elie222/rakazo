@@ -70,6 +70,7 @@ const CODE = {
   "app-catalog": "core/src/integrations/app-catalog",
   "messaging-providers": "core/src/messaging/messaging-providers",
   "meeting-display": "core/src/meetings/meeting-display",
+  "meeting-status": "i18n/src/meeting-status",
   "messaging-requests": "core/src/messaging/messaging-requests",
   "thread-cards": "core/src/threads/thread-cards",
   "routine-presets": "core/src/routines/routine-presets",

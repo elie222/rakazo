@@ -22,6 +22,13 @@ test "A bot can join a meeting by link and leave while waiting"
   expect tree missing "meeting-share"
   type "meeting-link" "https://meet.google.com/abc-defg-hij"
   expect tree has "meeting-share"
+  answer fetch "https://rakazo.test/rpc/meetings/join" with 400 {"json":{"message":"This link has expired."}}
+  tap "meeting-join"
+  clock data
+  expect tree has "meeting-join-error"
+  tap "meeting-share"
+  type "meeting-link" "https://meet.google.com/jkl-mnop-qrs"
+  expect tree missing "meeting-join-error"
   answer fetch "https://rakazo.test/rpc/meetings/join" with 200 {"json":null}
   answer fetch "https://rakazo.test/rpc/meetings/list" with 200 {"json":{"enabled":true,"meetings":[{"id":"meeting-live","platform":"google_meet","status":"waiting","createdAt":1767258000000,"transcriptAvailable":false}]}}
   tap "meeting-join"

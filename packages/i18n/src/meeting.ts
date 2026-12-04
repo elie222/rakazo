@@ -1,6 +1,7 @@
 import { i18n } from "@lingui/core";
 import type { MeetingPlatform, MeetingStatus } from "@rakazo/contracts";
 import { meetingPlatformNames } from "@rakazo/core";
+import { meetingStatusMessages } from "./meeting-status.js";
 
 export { transcriptTime } from "@rakazo/core";
 
@@ -9,26 +10,7 @@ export function meetingPlatformLabel(platform: MeetingPlatform): string {
 }
 
 export function meetingStatusLabel(status: MeetingStatus): string {
-  switch (status) {
-    case "scheduled":
-      return i18n._({ id: "Scheduled", message: "Scheduled" });
-    case "joining":
-      return i18n._({ id: "Joining…", message: "Joining…" });
-    case "waiting":
-      return i18n._({ id: "Waiting for admission", message: "Waiting for admission" });
-    case "joined":
-      return i18n._({ id: "In the meeting", message: "In the meeting" });
-    case "leaving":
-      return i18n._({ id: "Leaving…", message: "Leaving…" });
-    case "processing":
-      return i18n._({ id: "Preparing transcript…", message: "Preparing transcript…" });
-    case "ready":
-      return i18n._({ id: "Transcript ready", message: "Transcript ready" });
-    case "failed":
-      return i18n._({ id: "Meeting failed", message: "Meeting failed" });
-    case "ended":
-      return i18n._({ id: "Meeting ended", message: "Meeting ended" });
-  }
+  return i18n._(meetingStatusMessages[status]);
 }
 
 export function meetingTime(utcMs: number, locale = i18n.locale || "en"): string {
