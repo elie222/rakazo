@@ -630,7 +630,7 @@ export const areas = [
         mobile: ["(settings)/account", "(settings)/profile", "(settings)/change-password"],
         exact: ["route:settings", "route:settingsPane", "pane:account"],
         status: "partial",
-        gap: "Name, password, passkeys the account already has (rename and delete), trusted sites, sign-out and deleting the account with a password or emailed code. Adding a passkey, linking a sign-in provider and confirming a deletion with single sign-on are not here. API keys, connected tool clients and account export and import are web only for now.",
+        gap: "Name, password, passkeys the account already has (rename and delete), trusted sites, sign-out and deleting the account with a password or emailed code. Adding a passkey, linking a sign-in provider and confirming a deletion with single sign-on are not here. Exact opens account export in the browser. API keys, connected tool clients and account import are web only.",
       },
       {
         id: "preferences",

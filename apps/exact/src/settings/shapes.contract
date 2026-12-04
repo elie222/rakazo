@@ -67,6 +67,10 @@ shape Spending
   period: string
   payments: Payment[]
 
+shape AccountExportPage
+  url: string
+  error: string
+
 // How the account signs in and can be deleted. `deleteWith` is "password", "code" (emailed),
 // "fresh" (a recent single sign-on needs no proof) or "" when only another client can confirm it.
 shape Security

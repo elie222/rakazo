@@ -64,6 +64,7 @@ function createdLabel(at: unknown): string {
 export const accountSources: Pick<
   Sources,
   | "accountSecurity"
+  | "accountExportPage"
   | "changePassword"
   | "passkeys"
   | "renamePasskey"
@@ -85,6 +86,14 @@ export const accountSources: Pick<
       rethrowBake(error);
       return NO_SECURITY;
     }
+  },
+
+  accountExportPage: async (_args, store) => {
+    let url = "";
+    const { error } = await reply(async () => {
+      url = (await rpc(store, "export/accountPage", undefined, { space: null })).url;
+    });
+    return { url, error };
   },
 
   changePassword: ([currentPassword, newPassword, confirmation], store) =>

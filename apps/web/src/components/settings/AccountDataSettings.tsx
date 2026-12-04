@@ -12,9 +12,11 @@ import { SettingsRow } from "./SettingsRows";
 export function AccountDataSettings({
   onImported,
   onImportAgent,
+  exportOnly = false,
 }: {
   onImported?: () => Promise<void>;
   onImportAgent?: () => void;
+  exportOnly?: boolean;
 }) {
   const { t } = useLingui();
   const { withIdentityConfirmation, identityDialog } = useIdentityConfirmation();
@@ -69,24 +71,35 @@ export function AccountDataSettings({
     transfer.run(action);
   }
 
+  const exportButton = (
+    <Button
+      variant={exportOnly ? "default" : "secondary"}
+      size={exportOnly ? "default" : "sm"}
+      aria-label={t`Export data`}
+      data-testid="account-export"
+      disabled={pending !== null}
+      aria-busy={pending === "export"}
+      onClick={() => start("export")}
+    >
+      {pending === "export" ? <Spinner aria-hidden /> : null}
+      <Trans>Export</Trans>
+    </Button>
+  );
+  if (exportOnly)
+    return (
+      <>
+        {exportButton}
+        {identityDialog}
+      </>
+    );
+
   return (
     <>
       <SettingsRow
         label={<Trans>Your data</Trans>}
         control={
           <>
-            <Button
-              variant="secondary"
-              size="sm"
-              aria-label={t`Export data`}
-              data-testid="account-export"
-              disabled={pending !== null}
-              aria-busy={pending === "export"}
-              onClick={() => start("export")}
-            >
-              {pending === "export" ? <Spinner aria-hidden /> : null}
-              <Trans>Export</Trans>
-            </Button>
+            {exportButton}
             <Button
               variant="secondary"
               size="sm"

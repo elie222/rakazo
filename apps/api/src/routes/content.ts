@@ -1,6 +1,10 @@
 import { planLimitsReader, readMemberPlanLimits, resolveBotWorkspacePath } from "@rakazo/adapters";
 import type { ExportManifest, UsageRecord } from "@rakazo/contracts";
-import { attachmentMaxBytes, resolveBotAvatarSet } from "@rakazo/contracts";
+import {
+  ACCOUNT_EXPORT_PAGE_PATH,
+  attachmentMaxBytes,
+  resolveBotAvatarSet,
+} from "@rakazo/contracts";
 import { AttachmentValidationError, ClientError } from "@rakazo/core";
 import { IsolationError, LISTED_ARTIFACT, parseComputerMode } from "@rakazo/db";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
@@ -285,6 +289,9 @@ export function contentRoutes(ctx: RouterContext) {
           history,
         };
       }),
+      accountPage: authed.export.accountPage.handler(() => ({
+        url: new URL(ACCOUNT_EXPORT_PAGE_PATH, deps.env.webOrigin).href,
+      })),
       accountToken: authed.export.accountToken.handler(async ({ context }) => {
         await requireIdentityConfirmation(deps.auth, context);
         return { token: await deps.auth.issueAccountExportToken(context.actor.userId) };
