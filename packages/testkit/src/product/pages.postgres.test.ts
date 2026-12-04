@@ -414,9 +414,7 @@ describePages("pages", () => {
     expect(request).toMatchObject({ botId: bot.id, history: [], tools: [] });
     expect(JSON.parse(request.prompt)).toEqual({
       source: page("Ready for review"),
-      reviewedSection: comment.section,
-      reviewedSectionOccurrence: 1,
-      reviewerFeedback: feedback,
+      comments: [{ section: comment.section, sectionOccurrence: 1, feedback }],
     });
     expect((await raw(app, reviewer, "pageReviews/draft", reviewedDraft)).status).toBe(404);
     expect((await raw(app, reviewer, "pageReviews/publish", reviewedDraft)).status).toBe(404);
@@ -753,6 +751,65 @@ describePages("pages", () => {
       expect(retry?.status).toBe("ready");
     });
     expect(revisionCalls).toHaveBeenCalledTimes(dispatched + 2);
+  });
+
+  it("drafts one revision for every open comment and resolves them together", async () => {
+    const owner = await signup(app, `revise-all-${stamp}@example.test`, "Author");
+    const bot = await createBot(app, owner, "Revise all bot");
+    await sendAndWait(app, owner, bot.id, {
+      text: `call save_page with ${JSON.stringify({ title: "Plan", source: page("Plan") })}`,
+    });
+    const { pageId } = (await lastResult(bot.id)) as { pageId: string };
+    const add = (body: string) =>
+      rpc<{ id: string }>(app, owner, "pageReviews/comment", {
+        pageId,
+        submissionId: randomUUID(),
+        version: 1,
+        section: "Plan",
+        body,
+      });
+    const first = await add("Shorter intro.");
+    const second = await add("Add totals.");
+    const resolved = await add("Already handled.");
+    await rpc(app, owner, "pageReviews/resolve", {
+      pageId,
+      commentId: resolved.id,
+      resolved: true,
+    });
+    const calls = revisionCalls.mock.calls.length;
+    revisionCalls.mockResolvedValueOnce(page("Plan revised"));
+    await rpc(app, owner, "pageReviews/askRevision", { pageId, all: true });
+    const draft = await vi.waitFor(async () => {
+      const row = await db().pageRevisionRequest.findFirstOrThrow({
+        where: { commentIds: { has: first.id } },
+      });
+      expect(row.status).toBe("ready");
+      return row;
+    });
+    expect(draft.commentIds).toEqual([first.id, second.id]);
+    expect(JSON.parse(revisionCalls.mock.calls[calls]![0].prompt).comments).toEqual([
+      { section: "Plan", feedback: "Shorter intro." },
+      { section: "Plan", feedback: "Add totals." },
+    ]);
+    const shown = { id: draft.id, status: "ready" };
+    expect(await rpc(app, owner, "pageReviews/comments", { pageId })).toMatchObject({
+      items: [
+        { id: resolved.id, revision: null },
+        { id: second.id, revision: shown },
+        { id: first.id, revision: shown },
+      ],
+    });
+    expect((await raw(app, owner, "pageReviews/askRevision", { pageId, all: true })).status).toBe(
+      409,
+    );
+    expect(await rpc(app, owner, "pageReviews/publish", { pageId, requestId: draft.id })).toEqual({
+      version: 2,
+    });
+    const after = await db().pageComment.findMany({
+      where: { id: { in: [first.id, second.id] } },
+      select: { resolvedAt: true },
+    });
+    expect(after.every(({ resolvedAt }) => resolvedAt)).toBe(true);
   });
 
   it("limits reviewer comments and drafts while reserving an allowance for the owner", async () => {

@@ -2590,6 +2590,8 @@ model PageComment {
 model PageRevisionRequest {
   id          String @id @default(cuid())
   commentId   String
+  /// Every comment one draft answers, its own included; empty when it answers only its own.
+  commentIds  String[] @default([])
   retryOf     String? @unique
   comment     PageComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
   requesterId String

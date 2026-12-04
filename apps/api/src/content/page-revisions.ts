@@ -1,6 +1,7 @@
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import {
   pageRevisionAuthorized,
+  pageRevisionCommentIds,
   pageRevisionJob,
   pageRevisionRequestSelect,
 } from "@rakazo/adapters";
@@ -49,36 +50,68 @@ export async function askPageRevision(
     start: (id: string) => void;
   },
   actor: Actor,
-  { pageId, commentId, retryOf }: { pageId: string; commentId: string; retryOf?: string },
+  input: { pageId: string } & ({ commentId: string; retryOf?: string } | { all: true }),
 ) {
+  const { pageId } = input;
   const id = await writePageReview(prisma, actor, pageId, async (tx, { page, owner, grant }) => {
     const pendingCutoff = pageRevisionPendingCutoff();
-    const comment = await tx.pageComment.findFirst({
-      where: { id: commentId, pageId, ...(owner ? {} : { authorId: actor.userId }) },
-      select: {
-        version: true,
-        resolvedAt: true,
-        requests: {
-          orderBy: { createdAt: "desc" },
-          take: 1,
-          select: pageRevisionRequestSelect,
-        },
-      },
-    });
-    if (!comment || comment.version < (grant?.firstVersion ?? 1)) throw new IsolationError();
-    const previous = comment.requests[0];
-    if (previous && !retryOf) return null;
-    if (retryOf && retryOf !== previous?.id) {
-      const replay = await tx.pageRevisionRequest.findFirst({
-        where: { commentId, retryOf },
-        select: { id: true },
+    const askable = {
+      pageId,
+      version: page.currentVersion,
+      resolvedAt: null,
+      ...(owner ? {} : { authorId: actor.userId }),
+    };
+    const openIds = async (ids?: string[]) =>
+      (
+        await tx.pageComment.findMany({
+          where: { ...askable, ...(ids ? { id: { in: ids } } : {}) },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          select: { id: true },
+        })
+      ).map(({ id }) => id);
+    let commentId: string;
+    let commentIds: string[] = [];
+    let retryOf: string | undefined;
+    let previous: Prisma.PageRevisionRequestGetPayload<{
+      select: typeof pageRevisionRequestSelect;
+    }> | null = null;
+    if ("all" in input) {
+      commentIds = await openIds();
+      const newest = commentIds.at(-1);
+      if (!newest) throw new ClientError("CONFLICT", "There are no open comments to revise");
+      commentId = newest;
+      if (commentIds.length < 2) commentIds = [];
+    } else {
+      ({ commentId, retryOf } = input);
+      const comment = await tx.pageComment.findFirst({
+        where: { id: commentId, pageId, ...(owner ? {} : { authorId: actor.userId }) },
+        select: { version: true, resolvedAt: true },
       });
-      if (replay) return null;
-      throw new ClientError("CONFLICT", "The bot request changed");
+      if (!comment || comment.version < (grant?.firstVersion ?? 1)) throw new IsolationError();
+      previous = await tx.pageRevisionRequest.findFirst({
+        where: { OR: [{ commentId }, { commentIds: { has: commentId } }] },
+        orderBy: { createdAt: "desc" },
+        select: pageRevisionRequestSelect,
+      });
+      if (previous && !retryOf) return null;
+      if (retryOf && retryOf !== previous?.id) {
+        const replay = await tx.pageRevisionRequest.findFirst({
+          where: { retryOf, OR: [{ commentId }, { commentIds: { has: commentId } }] },
+          select: { id: true },
+        });
+        if (replay) return null;
+        throw new ClientError("CONFLICT", "The bot request changed");
+      }
+      if (page.currentVersion !== comment.version) throw new StalePageReviewError();
+      if (comment.resolvedAt) throw new ClientError("CONFLICT", "Reopen this comment first");
+      if (previous?.status === "published") return null;
+      // Retrying a draft for several comments asks again for those still open.
+      if (previous?.commentIds.length) {
+        commentIds = await openIds(pageRevisionCommentIds(previous));
+        if (commentIds.length < 2) commentIds = [];
+        else commentId = commentIds.at(-1)!;
+      }
     }
-    if (page.currentVersion !== comment.version) throw new StalePageReviewError();
-    if (comment.resolvedAt) throw new ClientError("CONFLICT", "Reopen this comment first");
-    if (previous?.status === "published") return null;
     if (previous && (previous.status === "pending" || previous.status === "ready")) {
       const expired = previous.status === "pending" && previous.createdAt < pendingCutoff;
       if (!expired && (await pageRevisionAuthorized(tx, previous))) return null;
@@ -89,7 +122,7 @@ export async function askPageRevision(
     }
     const active = await tx.pageRevisionRequest.findFirst({
       where: {
-        comment: { pageId, version: comment.version, resolvedAt: null },
+        comment: { pageId, version: page.currentVersion, resolvedAt: null },
         OR: [{ status: "pending", createdAt: { gte: pendingCutoff } }, { status: "ready" }],
         AND: {
           OR: [
@@ -130,6 +163,7 @@ export async function askPageRevision(
     const request = await tx.pageRevisionRequest.create({
       data: {
         commentId,
+        commentIds,
         retryOf,
         requesterId: actor.userId,
         consentSpaceId: actor.spaceId,
@@ -158,7 +192,6 @@ async function loadDraft(tx: Prisma.TransactionClient, { pageId, requestId }: Dr
       draftCode: true,
       draftSource: true,
       resultVersion: true,
-      commentId: true,
     },
   });
   if (!request) throw new IsolationError();
@@ -231,8 +264,8 @@ export async function publishPageDraft(
         where: { id: request.id },
         data: { status: "published", resultVersion: version, draftCode: null, draftSource: null },
       });
-      await tx.pageComment.update({
-        where: { id: request.commentId },
+      await tx.pageComment.updateMany({
+        where: { id: { in: pageRevisionCommentIds(request) }, pageId: page.id, resolvedAt: null },
         data: { resolvedAt: new Date() },
       });
       return version;
