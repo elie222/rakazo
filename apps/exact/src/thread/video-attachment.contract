@@ -21,11 +21,8 @@ members ThreadPane
   state videoError = ""
   derive videoVisible = videoChat == chatKey and page.visibilityState != "hidden"
   derive videoPreview = VideoPreview(rowId=(videoVisible ? videoRow : ""), pending=pending(fetchedVideo), path=videoPath, error=videoError)
-  task leaveVideo when videoRow != "" and not videoVisible key=videoVisible
-    after(1, closeInactiveVideo)
-  action closeInactiveVideo
-    if not videoVisible
-      closeVideo()
+  task leaveVideo when not videoVisible key=videoVisible
+    change(closeVideo)
   action closeVideo
     videoRow = ""
     videoPath = ""
