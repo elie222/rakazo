@@ -225,6 +225,11 @@
       "development": "./src/calls/call-client.ts",
       "default": "./src/calls/call-client.ts"
     },
+    "./speech-locale": {
+      "types": "./src/calls/speech-locale.ts",
+      "development": "./src/calls/speech-locale.ts",
+      "default": "./src/calls/speech-locale.ts"
+    },
     "./speech-text": {
       "types": "./src/calls/speech-text.ts",
       "development": "./src/calls/speech-text.ts",

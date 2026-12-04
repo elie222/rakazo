@@ -7,6 +7,7 @@ shape CallStarted
   error: string
   settings: string
   settled: bool
+  greeting: string
 
 shape CallProgress
   canSpeak: bool
@@ -80,15 +81,16 @@ members App
   action leaveCallIfNeeded
     if not liveCall
       endVoiceCall()
-  action dialVoiceCall(botId: string)
+  action dialVoiceCall(botId: string, botName: string)
     if callsAvailable and not pending(calling) and not pending(acceptedCall) and not pending(callEnded) and callId == "" and not dictation.busy and activeThreadKey == `bot:${botId}`
+      stopReading()
       callChat = activeThreadKey
       callBot = botId
       callSpace = inbox.spaceId
       callError = ""
       callSettings = ""
       callReply = ""
-      send calling = startVoiceCall(inbox.spaceId, botId, "", "")
+      send calling = startVoiceCall(inbox.spaceId, botId, botName, "", "")
       recoverAbandonedCalls()
   action afterDial
     match calling
@@ -97,6 +99,8 @@ members App
           callId = result.id
           callError = result.error
           callSettings = result.settings
+          if result.greeting != ""
+            readMessage(`greeting:${result.id}`, callBot, result.greeting)
         else if result.id != ""
           callId = result.id
           callClosing = true

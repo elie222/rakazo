@@ -30,6 +30,7 @@
     "../../../packages/core/src/threads/thread-cards.ts",
     "../../../packages/core/src/messages/message-quote.ts",
     "../../../packages/core/src/calls/call-client.ts",
+    "../../../packages/core/src/calls/speech-locale.ts",
     "../../../packages/core/src/calls/speech-text.ts",
     "../../../packages/core/src/calls/voice-response.ts",
     "../../../packages/core/src/routines/routine-presets.ts",

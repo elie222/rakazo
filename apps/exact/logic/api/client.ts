@@ -6,6 +6,8 @@ import type { Store } from "../../app.contract.d.ts";
 export const KEPT = {
   token: "session.token",
   callLifecycle: "voice-call.lifecycle",
+  callGreeting: "voice-call.greeting",
+  callAutoLanguage: "voice-call.auto-language",
   server: "session.server",
   profile: "session.profile",
   space: "session.space",

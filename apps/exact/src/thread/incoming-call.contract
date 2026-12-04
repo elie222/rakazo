@@ -49,7 +49,7 @@ members App
   action answerIncomingCall
     if showIncomingCall and not respondingToCall and not pending(callEnded) and not dictation.busy
       captureIncomingCall()
-      send acceptedCall = startVoiceCall(inbox.spaceId, incoming.botId, incoming.id, incoming.expiresAt)
+      send acceptedCall = startVoiceCall(inbox.spaceId, incoming.botId, "", incoming.id, incoming.expiresAt)
   action useDeclinedCall
     match declinedCall
       case some(result)
