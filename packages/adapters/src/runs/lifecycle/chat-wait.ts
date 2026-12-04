@@ -1,6 +1,8 @@
 import {
   APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX,
+  CHAT_WAITING_RUN_TRIGGERS,
   isAppConnectionFollowUp,
+  PERSON_RUN_TRIGGERS,
   QUEUE_HOLDING_RUN_STATUSES,
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
@@ -14,7 +16,7 @@ import { wakeRun } from "../wakeups/wake-run.js";
 /** How long a run waits for its busy chat before it looks again, or a scheduled task hands over. */
 export const CHAT_WAIT_MS = 5 * 60_000;
 
-const CHAT_WAITING_TRIGGERS: readonly string[] = ["routine", "bot_message"];
+const CHAT_WAITING_TRIGGERS: readonly string[] = CHAT_WAITING_RUN_TRIGGERS;
 
 interface ChatWaitingRun {
   id: string;
@@ -52,7 +54,20 @@ export function claimWaitsForChat(
   return { OR: [{ routine: { is: { inChat: false } } }, chatFree] };
 }
 
-/** Another run in the chat is under way, or queued ahead of this one and due. */
+/** A person's turn that never waits for its chat, so a chat-waiting run must not start first. */
+const PERSON_TURN: Prisma.RunWhereInput = {
+  trigger: { in: [...PERSON_RUN_TRIGGERS] },
+  OR: [
+    { trigger: { not: "follow_up" } },
+    { clientNonce: null },
+    { NOT: { clientNonce: { startsWith: APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX } } },
+  ],
+};
+
+/**
+ * Another run in the chat is under way, or due and ahead of this one: queued earlier, or a
+ * person's turn, since someone waiting for an answer goes before work queued for the bot.
+ */
 function busyRunWhere(
   run: Pick<ChatWaitingRun, "id" | "botId" | "createdAt">,
   now: Date,
@@ -69,6 +84,7 @@ function busyRunWhere(
         OR: [
           { createdAt: { lt: run.createdAt } },
           { createdAt: run.createdAt, id: { lt: run.id } },
+          PERSON_TURN,
         ],
         AND: [{ OR: [{ wakeAt: null }, { wakeAt: { lte: now } }] }],
       },
