@@ -13,7 +13,7 @@ const FILES = "app:/cache/files";
  * A native request holds 4 MiB, and a file travels as base64 inside the call's JSON, which is a
  * third larger than the file.
  */
-const UPLOAD_MAX_BYTES = 2_900_000;
+export const UPLOAD_MAX_BYTES = 2_900_000;
 const TRANSFER_TIMEOUT_MS = 60_000;
 const EXTENSION: Record<string, string> = {
   "image/png": "png",
@@ -41,7 +41,7 @@ export function toBytes(base64: string): Uint8Array {
   return bytes;
 }
 
-function toBase64(bytes: Uint8Array): string {
+export function toBase64(bytes: Uint8Array): string {
   let binary = "";
   // In pieces, since one call cannot take a whole file's bytes as arguments.
   for (let at = 0; at < bytes.length; at += 0x8000)

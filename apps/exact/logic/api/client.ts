@@ -154,7 +154,16 @@ export async function rpc<Path extends RpcPath>(
 }
 
 /** A raw HTTP route scoped to the signed-in account. */
-export async function accountRequest(
+export function accountRequest(
+  store: Store,
+  path: string,
+  init: { method: "GET" | "POST" | "DELETE"; body?: unknown },
+  options: RequestOptions = {},
+): Promise<Response> {
+  return serverRequest(store, path, init, { ...options, space: null });
+}
+
+export async function serverRequest(
   store: Store,
   path: string,
   init: { method: "GET" | "POST" | "DELETE"; body?: unknown },
@@ -163,9 +172,9 @@ export async function accountRequest(
   try {
     return await fetch(`${options.base ?? serverBase(store)}${path}`, {
       method: init.method,
-      headers: requestHeaders(store, { ...options, space: null }),
+      headers: requestHeaders(store, options),
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
-      exactTimeout: RPC_TIMEOUT_MS,
+      exactTimeout: options.timeout ?? RPC_TIMEOUT_MS,
     });
   } catch (error) {
     rethrowBake(error);

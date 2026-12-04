@@ -61,6 +61,7 @@ export async function aiConsentStatus(
     };
   }
   const uses = query.uses ?? ["model", "memory", "voice"];
+  const transcribeOnly = query.voiceOperation === "transcribe";
   const modelsEnabled = uses.includes("model") && deps.env.agentRuntime !== "scripted";
   const target =
     query.botId || query.groupId ? await resolveThreadTarget(deps.prisma, actor, query) : null;
@@ -129,7 +130,7 @@ export async function aiConsentStatus(
         })
       : [],
     uses.includes("voice")
-      ? query.uses
+      ? query.uses || transcribeOnly
         ? findDefaultVoiceCredential(deps.prisma, actor, query.settingsScope).then((credential) =>
             credential ? [{ credential, isDefault: true }] : [],
           )
@@ -264,20 +265,24 @@ export async function aiConsentStatus(
   if (uses.includes("voice") && !voices.some((voice) => voice.isDefault)) {
     const included = await includedVoice(deps, actor, query.settingsScope);
     if (included)
-      for (const recipient of deploymentVoiceRecipients(included.deployment, included))
+      for (const recipient of deploymentVoiceRecipients(included.deployment, {
+        synthesize: included.synthesize && !transcribeOnly,
+        transcribe: included.transcribe,
+      }))
         add(recipient);
   }
   for (const voice of voices) {
     // A self-hosted server is disclosed by its own origin, like a custom model endpoint.
     const server = await voiceCredentialServer(deps, actor, voice.credential);
+    const baseUrl = transcribeOnly ? server?.sttEndpoint || server?.endpoint : server?.endpoint;
     add(
       aiRecipient({
         provider: voice.credential.provider,
         use: "voice",
-        ...(server?.endpoint ? { baseUrl: server.endpoint } : {}),
+        baseUrl,
       }),
     );
-    if (server?.sttEndpoint) {
+    if (!transcribeOnly && server?.sttEndpoint) {
       add(
         aiRecipient({
           provider: voice.credential.provider,

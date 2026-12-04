@@ -46,6 +46,7 @@ import { settingsSources } from "./settings/settings.ts";
 import { voiceSources } from "./settings/voice.ts";
 import { spaceSources } from "./spaces/spaces.ts";
 import { templateSources } from "./templates/templates.ts";
+import { dictationSources } from "./thread/dictation.ts";
 import { draftSources } from "./thread/drafts.ts";
 import { mentionSources } from "./thread/mentions.ts";
 import { messagePinSources } from "./thread/message-pins.ts";
@@ -61,10 +62,13 @@ import { vaultImportSources } from "./vault/vault-import.ts";
 // The displays are read to centre the Mac's Settings window. Alerts show as notifications.
 export const grants = [
   "device.notifications purpose.notifications",
+  "device.microphone purpose.dictation",
   "fs.read app:/cache/artifacts",
   "fs.write app:/cache/artifacts",
   "fs.read app:/cache/files",
   "fs.write app:/cache/files",
+  "fs.read app:/cache/dictation",
+  "fs.write app:/cache/dictation",
   "fs.read app:/tmp/picked",
   "fs.read app:/data/composer-drafts.json",
   "fs.write app:/data/composer-drafts.json",
@@ -98,6 +102,7 @@ const sources: Sources = {
   ...messagePinSources,
   ...mentionSources,
   ...draftSources,
+  ...dictationSources,
   ...panelSources,
   ...computersSources,
   ...routineSources,
