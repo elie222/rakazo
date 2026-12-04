@@ -2,6 +2,7 @@ use DeviceVoiceSettings from "../thread/device-voice.contract"
 use Reply, LabeledChoice, Page from "../shapes.contract"
 use IconButton from "../ui/buttons.contract"
 use ReadAloudState from "../thread/read-aloud.contract"
+use CallPreferences from "./call-preferences.contract"
 use FormInput from "../models/connection.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsButton, SettingsError, SwitchRow, ActionRow from "../ui/settings.contract"
 use speechRecognitionAvailability, installSpeechRecognition, SpeechRecognitionAvailability, SpeechRecognitionInstall from "@exact/speech-recognition"
@@ -56,6 +57,7 @@ fn noProvider(): VoiceProvider = VoiceProvider(id="", name="", available=false, 
 component VoicePane
   inject
     readAloud: ReadAloudState
+    callsAvailable: bool
     readSample: action
     samplePlayback: bool
     readNext: action
@@ -395,6 +397,8 @@ component VoicePane
               native=(page.platform == "ios"), toggle=setDeviceDictation, testId="device-dictation")
             if deviceDictationEnabled and deviceDictationAvailable and ["ios", "macos"].includes(page.platform)
               DeviceDictationLanguage()
+      if spaceId == "" and callsAvailable
+        CallPreferences(native=(page.platform == "ios"))
     dialog id="voice-disconnect-dialog" aria-label="Disconnect voice provider" padding=0 border="1px solid border"
       border-radius="radius.sheet" background-color="popover" color="popover-foreground" width="min(360px, 90vw)" testId="voice-disconnect-dialog"
       column gap=16 padding=16

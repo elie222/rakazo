@@ -39,7 +39,7 @@ component ThreadScreen
       header display="flex" align-items="center" gap=8
         text chat.name role="heading" aria-level=2 flex=1 testId="thread-title"
         if kind == "bot" and callsAvailable and voiceCall.id == "" and not voiceCall.starting
-          button press=dialVoiceCall(id) aria-label="Call" testId="start-voice-call"
+          button press=dialVoiceCall(id, chat.name) aria-label="Call" testId="start-voice-call"
             text "Call"
         // One item at the bar's end: a bot's settings, or a group's under its faces.
         if kind == "bot" and invite

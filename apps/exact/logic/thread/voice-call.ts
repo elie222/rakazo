@@ -1,3 +1,4 @@
+import { AppLocaleSchema } from "@rakazo/contracts";
 import {
   callClientNonce,
   callIsRinging,
@@ -7,7 +8,10 @@ import {
   newClientId,
   respondToIncomingCall,
 } from "@rakazo/core/call-client";
+import { displayName } from "@rakazo/core/display-name";
+import { callAutoLanguagePreference } from "@rakazo/core/speech-locale";
 import { speechFromBlocks } from "@rakazo/core/speech-text";
+import { matchUiLocale } from "@rakazo/core/ui-locale";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Sources, Storage, Store } from "../../app.contract.d.ts";
 import { ApiError, KEPT, Refusal, reply, rpc, serverBase } from "../api/client.ts";
@@ -24,6 +28,7 @@ import { openThread } from "./thread-store.ts";
 
 type Call = CallRecord & {
   token: string;
+  language?: string;
   opening?: string;
   closedAt?: number;
   closing?: Promise<void>;
@@ -31,6 +36,13 @@ type Call = CallRecord & {
 
 const sends = createCallSendTracker();
 let active: Call | undefined;
+
+function callPreferences(store: Store) {
+  return {
+    greeting: store.get(KEPT.callGreeting) !== "0",
+    autoLanguage: callAutoLanguagePreference.parse(store.get(KEPT.callAutoLanguage) ?? null),
+  };
+}
 
 /** The pinned Exact host supports this lease but omits it from its generated Store type. */
 export function withCallLifecycle(store: Store, work: () => Promise<void>): Promise<void> {
@@ -65,7 +77,7 @@ export async function callRecordingContext(callId: string, store: Store, storage
     throw new ApiError("Wait for the conversation to reconnect.", 0, "UNREACHABLE");
   const refusal = callPromptRefusal(callTurn(thread.snapshot, "").kind);
   if (refusal) throw new Refusal(refusal);
-  return { base: call.base, space: call.space, token: call.token };
+  return { base: call.base, space: call.space, token: call.token, language: call.language };
 }
 
 function callPromptRefusal(kind: ReturnType<typeof callTurn>["kind"]): string {
@@ -197,6 +209,9 @@ export async function forgetVoiceCall(
 
 export const voiceCallSources: Pick<
   Sources,
+  | "callPreferences"
+  | "saveCallGreeting"
+  | "saveCallAutoLanguage"
   | "startVoiceCall"
   | "declineVoiceCall"
   | "sendVoiceTurn"
@@ -205,8 +220,22 @@ export const voiceCallSources: Pick<
   | "touchVoiceCall"
   | "recoverVoiceCalls"
 > = {
-  startVoiceCall: async ([space, botId, incomingId, expiresAt], store, storage) => {
+  callPreferences: (_args, store) => callPreferences(store),
+  saveCallGreeting: ([enabled], store) =>
+    reply(async () => {
+      if (enabled) store.forget(KEPT.callGreeting);
+      else store.set(KEPT.callGreeting, "0");
+    }),
+  saveCallAutoLanguage: ([enabled], store) =>
+    reply(async () => {
+      const value = callAutoLanguagePreference.serialize(enabled);
+      if (value === null) store.forget(KEPT.callAutoLanguage);
+      else store.set(KEPT.callAutoLanguage, value);
+    }),
+
+  startVoiceCall: async ([space, botId, botName, incomingId, expiresAt], store, storage) => {
     let id = "";
+    let greeting = "";
     let settings = "";
     let settled = false;
     const { error } = await callReply(store, async () => {
@@ -267,7 +296,13 @@ export const voiceCallSources: Pick<
           return;
         }
       }
-      const call = { ...record, token, opening };
+      const preferences = callPreferences(store);
+      const locale = matchUiLocale(
+        profile.locale ?? globalThis.navigator?.language,
+        AppLocaleSchema.options,
+      );
+      const language = preferences.autoLanguage ? undefined : locale.split("-")[0];
+      const call = { ...record, token, opening, language };
       const pickup = receivedAnswerKey && {
         botId,
         callId: incomingId,
@@ -327,8 +362,12 @@ export const voiceCallSources: Pick<
       }
       active = call;
       id = call.id;
+      if (!incomingId && preferences.greeting && botName.trim()) {
+        const caller = displayName(profile.name, "").split(/\s+/u)[0];
+        greeting = `Hello${caller ? ` ${caller}` : ""}, ${botName.trim()} here.`;
+      }
     });
-    return { id, settings, error, settled };
+    return { id, settings, error, settled, greeting };
   },
 
   declineVoiceCall: async ([callId, expiresAt], store) => {
