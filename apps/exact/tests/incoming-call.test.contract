@@ -26,6 +26,26 @@ test "Answering a bot's call opens its chat with the microphone still closed"
   expect tree missing "send-voice-turn"
   expect tree missing "incoming-call"
 
+test "A failed answer preserves speech already being prepared in chat"
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"voice-fixture","voiceId":"warm"}}
+  answer fetch "https://rakazo.test/rpc/aiConsent/status" with 200 {"json":{"scope":"space","version":"fixture-version","recipients":[]}}
+  answer fetch "https://rakazo.test/rpc/voice/prepare" with 200 {"json":{"ready":true,"utterances":[]}} after 10000
+  answer fetch "https://rakazo.test/rpc/threads/answerCall" with 403 {"json":{"code":"FORBIDDEN","message":"The call could not be answered."}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "message-m2" contextmenu
+  tap "read-message-aloud"
+  expect tree has "stop-reading"
+  tap "incoming-call-answer"
+  clock data
+  expect tree has "incoming-call-error"
+  expect tree has "stop-reading"
+
 test "A declined call disappears even when the roster still lists it"
   size 390x844
   answer fetch "https://rakazo.test/rpc/notifications/declineIncomingCall" with 200 {"json":{"ok":true}}

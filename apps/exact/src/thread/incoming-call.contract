@@ -48,7 +48,6 @@ members App
       send declinedCall = declineVoiceCall(incoming.id, incoming.expiresAt)
   action answerIncomingCall
     if showIncomingCall and not respondingToCall and not pending(callEnded) and not dictation.busy
-      stopReading()
       captureIncomingCall()
       send acceptedCall = startVoiceCall(inbox.spaceId, incoming.botId, "", incoming.id, incoming.expiresAt)
   action useDeclinedCall

@@ -121,11 +121,14 @@ members App
   action playCallOpening(id: string, botId: string, sounds: bool, greeting: string)
     callSoundsEnabled = sounds
     if sounds
+      stopReading()
       greetingAfterCue = greeting
       callOpeningCue = true
       playSound("assets/calls/warm-start.wav", group="call-cues")
     else if greeting != ""
       readMessage(`greeting:${id}`, botId, greeting)
+    else
+      stopReading()
   action finishCallOpeningCue
     if liveCall and callOpeningCue and not callClosing
       if greetingAfterCue != ""
