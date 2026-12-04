@@ -382,13 +382,14 @@ export function threadView(
   if (!snapshot) return emptyThread();
   // In a group each run of one bot's messages opens with who it is.
   const members = new Map((snapshot.members ?? []).map((member) => [member.botId, member]));
+  const messages = threadWindowMessages(snapshot.messages, thread.newerCursor);
   const reading: Reading = {
     // Until it is known who is signed in, no question is theirs to answer.
     answerable: viewerId ? answerableAskMessageIds(snapshot, viewerId) : new Set(),
     dismissable: viewerId ? dismissableAskMessageIds(snapshot, viewerId) : new Set(),
-    answerShown: separateAskAnswers(snapshot.messages as Parameters<typeof separateAskAnswers>[0]),
+    answerShown: separateAskAnswers(messages as Parameters<typeof separateAskAnswers>[0]),
     newestPages: newestPageCards(
-      snapshot.messages.map(({ id, blocks }) => ({ id, blocks: blocks as MessageBlock[] })),
+      messages.map(({ id, blocks }) => ({ id, blocks: blocks as MessageBlock[] })),
     ),
     settled: thread.settled,
     chatKind: thread.kind,
@@ -401,7 +402,6 @@ export function threadView(
   let speaker = "";
   // An emoji-only reply is a reaction, counted under the message it answers.
   // A peer run's replies fold under the chip its exchange opens with, as the other clients show it.
-  const messages = threadWindowMessages(snapshot.messages, thread.newerCursor);
   const folded = foldPeerReplies(messages, { includePeerReceipts: true });
   const { visibleMessages, reactions } = projectMessageReactions(folded.messages);
   reading.peerLines = peerExchangeLines({ ...folded, messages: visibleMessages }).lines;
