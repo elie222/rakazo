@@ -706,12 +706,21 @@ describe("desktop clipboard from the app", () => {
     const parent = { postMessage: vi.fn() };
     const frameWindow = { ...events(), parent };
     const notice = { hidden: true, textContent: "" as string | null };
-    const writeText = vi.fn(async (_text: string) => {});
+    // The PC clipboard takes a write only while this frame's document has focus.
+    const pc = { focused: true, text: "" };
+    const writeText = vi.fn(async (text: string) => {
+      if (!pc.focused) throw new Error("Document is not focused");
+      pc.text = text;
+    });
     attachRemoteClipboardCopy(rfb as never, {
       clipboard: { writeText },
       windowTarget: frameWindow,
     });
-    const detach = attachParentClipboard(rfb, { windowTarget: frameWindow, notice });
+    const detach = attachParentClipboard(rfb, {
+      clipboard: { writeText },
+      windowTarget: frameWindow,
+      notice,
+    });
     const fromApp = (data: unknown, source: unknown = parent) =>
       frameWindow.emit("message", { data, source });
     const copyOnComputer = (text: string) =>
@@ -721,8 +730,21 @@ describe("desktop clipboard from the app", () => {
       rfb._rfbConnectionState = "connected";
       rfbEvents.emit("connect");
     };
-    return { connect, copyOnComputer, detach, frameWindow, fromApp, notice, parent, rfb };
+    return {
+      connect,
+      copyOnComputer,
+      detach,
+      frameWindow,
+      fromApp,
+      notice,
+      parent,
+      pc,
+      rfb,
+      writeText,
+    };
   }
+
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
   it("gives the computer the app's text as UTF-8, and presses nothing", () => {
     const { fromApp, rfb } = parentFixture();
@@ -846,6 +868,59 @@ describe("desktop clipboard from the app", () => {
     const { frameWindow, parent } = parentFixture();
     frameWindow.emit("focus");
     expect(parent.postMessage).toHaveBeenCalledExactlyOnceWith({ rakazoClipboardCheck: true }, "*");
+  });
+
+  it("keeps a computer copy the PC refused over the PC's older text, and hands it over on focus", async () => {
+    const { copyOnComputer, frameWindow, fromApp, parent, pc, rfb, writeText } = parentFixture();
+    fromApp({ rakazoClipboard: "X" });
+    pc.text = "X";
+    // The person is in the app's chat column when the agent copies on the computer.
+    pc.focused = false;
+    copyOnComputer("Y");
+    await settle();
+    expect(parent.postMessage).toHaveBeenLastCalledWith({ rakazoClipboardChanged: true }, "*");
+    // The app offers its unchanged clipboard again, as on any return or a read still out.
+    fromApp({ rakazoClipboard: "X" });
+    await settle();
+    expect(rfb.clipboardPasteFrom.mock.calls).toEqual([["X"]]);
+    // The person clicks back onto the screen.
+    pc.focused = true;
+    parent.postMessage.mockClear();
+    frameWindow.emit("focus");
+    expect(parent.postMessage.mock.calls).toEqual([
+      [{ rakazoClipboardChanged: true }, "*"],
+      [{ rakazoClipboardCheck: true }, "*"],
+    ]);
+    fromApp({ rakazoClipboard: "X" });
+    await settle();
+    expect(pc.text).toBe("Y");
+    expect(writeText).toHaveBeenLastCalledWith("Y");
+    expect(parent.postMessage).toHaveBeenLastCalledWith({ rakazoClipboardCopied: true }, "*");
+    // The app reads its clipboard again after the copy, and the computer already holds it.
+    fromApp({ rakazoClipboard: "Y" });
+    expect(rfb.clipboardPasteFrom.mock.calls).toEqual([["X"]]);
+    // Copying X again on the PC goes over.
+    fromApp({ rakazoClipboard: "X" });
+    expect(rfb.clipboardPasteFrom.mock.calls).toEqual([["X"], ["X"]]);
+  });
+
+  it("sends what the PC copied since over a computer copy it refused", async () => {
+    const { copyOnComputer, frameWindow, fromApp, parent, pc, rfb, writeText } = parentFixture();
+    fromApp({ rakazoClipboard: "X" });
+    pc.focused = false;
+    copyOnComputer("Y");
+    await settle();
+    // The person copies Z in another window and comes back.
+    fromApp({ rakazoClipboard: "Z" });
+    expect(rfb.clipboardPasteFrom.mock.calls).toEqual([["X"], ["Z"]]);
+    pc.focused = true;
+    parent.postMessage.mockClear();
+    frameWindow.emit("focus");
+    expect(parent.postMessage).toHaveBeenCalledExactlyOnceWith({ rakazoClipboardCheck: true }, "*");
+    fromApp({ rakazoClipboard: "Z" });
+    await settle();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith("Y");
+    expect(rfb.clipboardPasteFrom.mock.calls).toEqual([["X"], ["Z"]]);
   });
 
   it("does nothing for someone only watching, or outside a frame", () => {

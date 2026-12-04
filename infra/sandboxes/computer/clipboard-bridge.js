@@ -79,6 +79,12 @@ const phoneText = new WeakMap();
 const computerText = new WeakMap();
 // A computer copy the phone could not take because it was in another app.
 const pendingCopies = new WeakMap();
+// A computer copy the PC clipboard refused because the screen did not have focus. It goes to the
+// PC once the app's next read shows the PC copied nothing since, and gives way to anything it did.
+const refusedCopies = new WeakMap();
+// What the PC clipboard holds, as far as this page knows: the app's last offer, or a computer copy
+// written to it since.
+const hostText = new WeakMap();
 // The phone clipboard the computer held before a phone keyboard's text replaced it there, to go
 // back on the next read, so the computer's paste keys paste the phone's clipboard again.
 const replacedPhoneText = new WeakMap();
@@ -160,7 +166,8 @@ function computerCopy(rfb, wire) {
  * Tells the app around this frame that the computer's clipboard changed: with
  * { rakazoClipboardCopied: true } once the host clipboard holds the copy, so the app compares its
  * next read with that, and with { rakazoClipboardChanged: true } when the host clipboard refused
- * it, so the app offers the text it last read once more.
+ * it, so the app offers its clipboard once more and this page learns whether the PC copied
+ * anything since.
  */
 function tellParent(windowTarget, message) {
   const parent = windowTarget?.parent;
@@ -217,8 +224,8 @@ export function createPasteFlow(rfb, { notice = null } = {}) {
  * (ServerCutText). navigator.clipboard.writeText needs a secure context and
  * can be denied without a gesture. The copy is what the computer holds from then on, so the host's
  * next offer of the same text is not sent back to it. The app around this frame is told either way:
- * a refused copy waits for a phone's return where the phone sync runs, and otherwise the app offers
- * its clipboard again, as it may be text the computer no longer holds.
+ * a refused copy waits for a phone's return where the phone sync runs, and otherwise for the app's
+ * next offer, which says whether the PC copied anything newer.
  * @param {{ addEventListener?: (type: string, listener: (event: object) => void) => void, removeEventListener?: (type: string, listener: (event: object) => void) => void } | null | undefined} rfb
  * @param {{ accepts?: () => boolean, clipboard?: { writeText?: (text: string) => Promise<void> } | null, windowTarget?: any }} [options]
  * @returns {() => void} detach
@@ -237,16 +244,22 @@ export function attachRemoteClipboardCopy(rfb, options = {}) {
     if (copy === null) return;
     computerText.set(rfb, copy);
     pendingCopies.delete(rfb);
+    refusedCopies.delete(rfb);
     replacedPhoneText.delete(rfb);
     try {
       await clipboard.writeText(copy);
     } catch {
       // Refused while the person is in another app. The sync delivers it when they return.
-      if (syncedConnections.has(rfb)) pendingCopies.set(rfb, copy);
-      else tellParent(windowTarget, { rakazoClipboardChanged: true });
+      if (syncedConnections.has(rfb)) {
+        pendingCopies.set(rfb, copy);
+      } else {
+        refusedCopies.set(rfb, copy);
+        tellParent(windowTarget, { rakazoClipboardChanged: true });
+      }
       return;
     }
     phoneText.set(rfb, copy);
+    hostText.set(rfb, copy);
     tellParent(windowTarget, { rakazoClipboardCopied: true });
   };
   rfb.addEventListener("clipboard", onClipboard);
@@ -378,13 +391,17 @@ export function attachHostClipboardSync(rfb, options = {}) {
  * first. Text too large for the VNC clipboard is refused with a notice. When this window gets
  * focus the parent is asked to read its clipboard again ({ rakazoClipboardCheck: true }), since a
  * parent hears nothing when the person comes back to a screen that kept the focus.
+ * A computer copy the PC clipboard refused stays the computer's clipboard while the app offers
+ * only the PC text it offered before: that text is older, and the copy goes to the PC instead. A
+ * different offer is something the PC copied since, and goes over the computer copy.
  * @param {{ viewOnly?: boolean, clipboardPasteFrom?: (text: string) => void, _rfbConnectionState?: string, addEventListener?: Function, removeEventListener?: Function }} rfb
- * @param {{ windowTarget?: any, notice?: { hidden: boolean, textContent: string | null } | null }} [options]
+ * @param {{ clipboard?: { writeText?: (text: string) => Promise<void> } | null, windowTarget?: any, notice?: { hidden: boolean, textContent: string | null } | null }} [options]
  * @returns {() => void} detach
  */
 export function attachParentClipboard(rfb, options = {}) {
   const windowTarget = options.windowTarget ?? globalThis;
   const notice = options.notice ?? null;
+  const clipboard = options.clipboard ?? globalThis.navigator?.clipboard;
   const parent = windowTarget?.parent;
   if (rfb?.viewOnly || typeof rfb?.clipboardPasteFrom !== "function") return () => {};
   if (!parent || parent === windowTarget || typeof windowTarget.addEventListener !== "function") {
@@ -406,6 +423,17 @@ export function attachParentClipboard(rfb, options = {}) {
       notice.hidden = true;
     }, NOTICE_MS);
   };
+  // Writes a refused computer copy to the PC clipboard, which takes it once this window has focus.
+  const handOver = (copy) => {
+    if (typeof clipboard?.writeText !== "function") return;
+    Promise.resolve(clipboard.writeText(copy))
+      .then(() => {
+        if (refusedCopies.get(rfb) === copy) refusedCopies.delete(rfb);
+        hostText.set(rfb, copy);
+        tellParent(windowTarget, { rakazoClipboardCopied: true });
+      })
+      .catch(() => undefined);
+  };
   const offer = (text) => {
     if (rfb.viewOnly) return;
     if (!isRfbConnected(rfb)) {
@@ -413,6 +441,14 @@ export function attachParentClipboard(rfb, options = {}) {
       return;
     }
     waiting = null;
+    const unchanged = hostText.has(rfb) && hostText.get(rfb) === text;
+    hostText.set(rfb, text);
+    const refusedCopy = refusedCopies.get(rfb);
+    if (refusedCopy !== undefined && unchanged) {
+      handOver(refusedCopy);
+      return;
+    }
+    refusedCopies.delete(rfb);
     if (computerText.has(rfb) && computerText.get(rfb) === text) return;
     if (!fitsClipboard(text)) {
       if (refused !== text) tell(PASTE_REFUSED);
@@ -437,6 +473,9 @@ export function attachParentClipboard(rfb, options = {}) {
   };
   const onFocus = () => {
     try {
+      // The app offers only text that differs from its last read, and a refused copy needs that
+      // read offered again to tell whether the PC copied anything since.
+      if (refusedCopies.has(rfb)) parent.postMessage({ rakazoClipboardChanged: true }, "*");
       parent.postMessage({ rakazoClipboardCheck: true }, "*");
     } catch {
       // A parent that went away has no clipboard to give.

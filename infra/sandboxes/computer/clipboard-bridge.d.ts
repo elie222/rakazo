@@ -76,6 +76,7 @@ export function attachHostClipboardSync(
 export function attachParentClipboard(
   rfb: ClipboardRfb,
   options?: {
+    clipboard?: { writeText?: (text: string) => Promise<void> } | null;
     windowTarget?: unknown;
     notice?: { hidden: boolean; textContent: string | null } | null;
   },
