@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { AccountMemoryProviderValue } from "@rakazo/adapters";
@@ -17,7 +18,7 @@ import {
   spaceMemoryConnection,
   toStringRecord,
 } from "@rakazo/adapters";
-import type { Actor, SettingsScope, SpaceMemoryConfig } from "@rakazo/contracts";
+import type { Actor, SettingsScope } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { findSpaceMemoryConfig, Prisma, requireSpaceOwner, withTransactionRetry } from "@rakazo/db";
@@ -111,7 +112,17 @@ async function findSaved(
     : null;
 }
 
-type ConnectionVersion = Pick<SpaceMemoryConfig, "provider" | "updatedAt">;
+function connectionVersion(secretId: string, updatedAt: Date) {
+  return createHash("sha256")
+    .update(secretId)
+    .update(":")
+    .update(updatedAt.toISOString())
+    .digest("hex");
+}
+
+function nextSpaceUpdate(updatedAt: Date) {
+  return new Date(Math.max(Date.now(), updatedAt.getTime() + 1));
+}
 
 function connectionChanged() {
   return new ClientError(
@@ -121,14 +132,10 @@ function connectionChanged() {
 }
 
 function checkConnection(
-  expected: ConnectionVersion | undefined,
-  current: { provider: string; updatedAt: Date } | null,
+  expected: string | undefined,
+  current: { secretId: string; updatedAt: Date } | null,
 ) {
-  if (
-    expected &&
-    (expected.provider !== current?.provider ||
-      expected.updatedAt !== current?.updatedAt.toISOString())
-  )
+  if (expected && (!current || expected !== connectionVersion(current.secretId, current.updatedAt)))
     throw connectionChanged();
 }
 
@@ -165,9 +172,22 @@ export async function persistMemoryProviderConfig(
   },
 ) {
   const scope = await memoryConfigCopy(deps, actor, input.scope, true);
+  const expectedAccountSecretId =
+    input.expectedEmpty && scope === "account"
+      ? await loadAccountMemoryProvider(deps.prisma, deps.secrets, actor.userId)
+          .then((account) => {
+            if (account) throw connectionChanged();
+            return null;
+          })
+          .catch((error: unknown) => {
+            if (!isUnreadableAccountMemoryProvider(error)) throw error;
+            return error.secretId;
+          })
+      : undefined;
   return saveMemoryProviderConnection(deps, actor, scope, input, {
     defaultMemoryScope: input.defaultMemoryScope,
     expectedEmpty: input.expectedEmpty,
+    expectedAccountSecretId,
   });
 }
 
@@ -179,14 +199,14 @@ export async function updateMemoryProviderConfig(
     scope?: SettingsScope;
     settings: Record<string, string>;
     credentials: Record<string, string>;
-    expectedConnection?: ConnectionVersion;
+    expectedConnection?: string;
   },
 ) {
   const scope = await memoryConfigCopy(deps, actor, input.scope, true);
   const existing = await findSaved(deps, actor, scope);
   checkConnection(
     input.expectedConnection,
-    existing && { provider: existing.provider, updatedAt: existing.savedAt },
+    existing && { secretId: existing.secretId, updatedAt: existing.savedAt },
   );
   if (!existing) throw new MemoryProviderNotConnectedError();
   let movesCredentials: boolean;
@@ -273,7 +293,11 @@ async function saveMemoryProviderConnection(
     credentials: Record<string, string>;
   },
   target:
-    | { defaultMemoryScope: MemoryScope; expectedEmpty?: true }
+    | {
+        defaultMemoryScope: MemoryScope;
+        expectedEmpty?: true;
+        expectedAccountSecretId?: string | null;
+      }
     | {
         replacesSecretId: string;
         /** When the connection was read; a save since then means another edit won. */
@@ -323,11 +347,7 @@ async function saveMemoryProviderConnection(
       deps,
       actor,
       { ...prepared, defaultMemoryScope: target.defaultMemoryScope },
-      "replacesSecretId" in target
-        ? target.replacesSecretId
-        : target.expectedEmpty
-          ? null
-          : undefined,
+      "replacesSecretId" in target ? target.replacesSecretId : target.expectedAccountSecretId,
     );
   }
   const keptSecretId =
@@ -394,7 +414,10 @@ async function saveMemoryProviderConnection(
           const config = await tx.spaceMemoryConfig.upsert({
             where: { spaceId: actor.spaceId },
             create: { spaceId: actor.spaceId, ...connection },
-            update: connection,
+            update: {
+              ...connection,
+              ...(existing && { updatedAt: nextSpaceUpdate(existing.updatedAt) }),
+            },
           });
           let replaced: { id: string; ciphertext: string } | null = null;
           if (existing && existing.secretId !== secret.id) {
@@ -439,7 +462,7 @@ export async function updateMemoryProviderDefaultScope(
   input: {
     scope?: SettingsScope;
     defaultMemoryScope: MemoryScope;
-    expectedConnection?: ConnectionVersion;
+    expectedConnection?: string;
   },
 ) {
   const scope = await memoryConfigCopy(deps, actor, input.scope, true);
@@ -447,7 +470,7 @@ export async function updateMemoryProviderDefaultScope(
     const account = await loadAccountMemoryProvider(deps.prisma, deps.secrets, actor.userId);
     checkConnection(
       input.expectedConnection,
-      account && { provider: account.provider, updatedAt: account.savedAt },
+      account && { secretId: account.secret.id, updatedAt: account.savedAt },
     );
     if (!account) throw new MemoryProviderNotConnectedError();
     const { provider, settings, credentials } = account;
@@ -466,7 +489,10 @@ export async function updateMemoryProviderDefaultScope(
         if (!existing) throw new MemoryProviderNotConnectedError();
         return tx.spaceMemoryConfig.update({
           where: { id: existing.id },
-          data: { defaultMemoryScope: input.defaultMemoryScope },
+          data: {
+            defaultMemoryScope: input.defaultMemoryScope,
+            updatedAt: nextSpaceUpdate(existing.updatedAt),
+          },
         });
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
@@ -526,7 +552,7 @@ async function saveAccountConnection(
     throw error;
   }
   for (const secret of saved.replaced) await deleteStoredSecret(deps, secret);
-  return serializeSpaceMemoryConfig({ ...value, updatedAt: saved.savedAt });
+  return serializeSpaceMemoryConfig({ ...value, secretId: stored.id, updatedAt: saved.savedAt });
 }
 
 export function serializeSpaceMemoryConfig(config: {
@@ -534,6 +560,7 @@ export function serializeSpaceMemoryConfig(config: {
   settings: unknown;
   defaultMemoryScope: string;
   updatedAt: Date;
+  secretId?: string;
 }) {
   const settings = toStringRecord(config.settings);
   const connectionLabel = memoryProviderConnectionLabel(config.provider, settings);
@@ -542,6 +569,9 @@ export function serializeSpaceMemoryConfig(config: {
     settings,
     defaultMemoryScope: config.defaultMemoryScope as "isolated" | "shared",
     updatedAt: config.updatedAt.toISOString(),
+    ...(config.secretId && {
+      connectionVersion: connectionVersion(config.secretId, config.updatedAt),
+    }),
     ...(connectionLabel === undefined ? {} : { connectionLabel }),
   };
 }
@@ -550,14 +580,14 @@ export async function disconnectMemoryProvider(
   deps: MemoryProviderConfigDeps,
   actor: Actor,
   requested?: SettingsScope,
-  expectedConnection?: ConnectionVersion,
+  expectedConnection?: string,
 ) {
   const scope = await memoryConfigCopy(deps, actor, requested, true);
   if (scope === "account") {
     const account = expectedConnection ? await findSaved(deps, actor, scope) : null;
     checkConnection(
       expectedConnection,
-      account && { provider: account.provider, updatedAt: account.savedAt },
+      account && { secretId: account.secretId, updatedAt: account.savedAt },
     );
     const removed = await withTransactionRetry(() =>
       deps.prisma.$transaction(

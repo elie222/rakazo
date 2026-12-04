@@ -67,7 +67,7 @@ export const memoryProviderSources: Pick<Sources, "memoryProviderSettings" | "sa
         provider: saved?.provider ?? "",
         title: current?.displayName ?? "",
         connection: saved?.connectionLabel ?? "",
-        revision: saved?.updatedAt ?? "",
+        revision: saved?.connectionVersion ?? "",
         defaultScope: saved?.defaultMemoryScope ?? "isolated",
         providers: (listed ?? []).map((provider) => providerForm(provider, saved)),
       };
@@ -75,7 +75,7 @@ export const memoryProviderSources: Pick<Sources, "memoryProviderSettings" | "sa
     saveMemoryProvider: ([spaceId, kind, providerId, revision, wantedScope, fields], store) =>
       reply(async () => {
         const { scope, options } = target(store, spaceId);
-        const expectedConnection = { provider: providerId, updatedAt: revision };
+        const expectedConnection = revision || undefined;
         const checkSession = () => {
           if (options.token !== store.get(KEPT.token) || options.base !== serverBase(store))
             throw new Refusal("Sign in again before changing the memory provider.");

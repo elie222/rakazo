@@ -42,7 +42,7 @@ test "A named Space opens its own provider form"
 
 test "Only a Space owner can change its memory provider"
   answer fetch "https://rakazo.test/rpc/spaces/members/list" with 200 {"json":{"spaceName":"Work","canManage":false,"members":[]}}
-  answer fetch "https://rakazo.test/rpc/memory/providerConfig" with 200 {"json":{"provider":"fixture-memory","settings":{"mode":"hosted"},"defaultMemoryScope":"isolated","updatedAt":"2026-01-01T00:00:00.000Z","connectionLabel":"Hosted"}}
+  answer fetch "https://rakazo.test/rpc/memory/providerConfig" with 200 {"json":{"provider":"fixture-memory","settings":{"mode":"hosted"},"defaultMemoryScope":"isolated","updatedAt":"2026-01-01T00:00:00.000Z","connectionVersion":"1111111111111111111111111111111111111111111111111111111111111111","connectionLabel":"Hosted"}}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"

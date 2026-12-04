@@ -56,7 +56,7 @@ import {
   ScratchpadItemTitle,
 } from "./scratchpad.js";
 
-const memoryConnectionVersion = SpaceMemoryConfigSchema.pick({ provider: true, updatedAt: true });
+const memoryConnectionVersion = z.string().regex(/^[a-f0-9]{64}$/);
 
 export const botsRpc = {
   bots: {
