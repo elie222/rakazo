@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { interactiveScreenCommand } from "@rakazo/core/node/desktop-runtime";
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   attachHostClipboardSync,
@@ -744,8 +744,6 @@ describe("desktop clipboard from the app", () => {
     };
   }
 
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-
   it("gives the computer the app's text as UTF-8, and presses nothing", () => {
     const { fromApp, rfb } = parentFixture();
     fromApp({ rakazoClipboard: "שלום 😀" });
@@ -877,11 +875,11 @@ describe("desktop clipboard from the app", () => {
     // The person is in the app's chat column when the agent copies on the computer.
     pc.focused = false;
     copyOnComputer("Y");
-    await settle();
+    await flush();
     expect(parent.postMessage).toHaveBeenLastCalledWith({ rakazoClipboardChanged: true }, "*");
     // The app offers its unchanged clipboard again, as on any return or a read still out.
     fromApp({ rakazoClipboard: "X" });
-    await settle();
+    await flush();
     expect(rfb.clipboardPasteFrom.mock.calls).toEqual([["X"]]);
     // The person clicks back onto the screen.
     pc.focused = true;
@@ -892,7 +890,7 @@ describe("desktop clipboard from the app", () => {
       [{ rakazoClipboardCheck: true }, "*"],
     ]);
     fromApp({ rakazoClipboard: "X" });
-    await settle();
+    await flush();
     expect(pc.text).toBe("Y");
     expect(writeText).toHaveBeenLastCalledWith("Y");
     expect(parent.postMessage).toHaveBeenLastCalledWith({ rakazoClipboardCopied: true }, "*");
@@ -909,7 +907,7 @@ describe("desktop clipboard from the app", () => {
     fromApp({ rakazoClipboard: "X" });
     pc.focused = false;
     copyOnComputer("Y");
-    await settle();
+    await flush();
     // The person copies Z in another window and comes back.
     fromApp({ rakazoClipboard: "Z" });
     expect(rfb.clipboardPasteFrom.mock.calls).toEqual([["X"], ["Z"]]);
@@ -918,7 +916,7 @@ describe("desktop clipboard from the app", () => {
     frameWindow.emit("focus");
     expect(parent.postMessage).toHaveBeenCalledExactlyOnceWith({ rakazoClipboardCheck: true }, "*");
     fromApp({ rakazoClipboard: "Z" });
-    await settle();
+    await flush();
     expect(writeText).toHaveBeenCalledExactlyOnceWith("Y");
     expect(rfb.clipboardPasteFrom.mock.calls).toEqual([["X"], ["Z"]]);
   });
