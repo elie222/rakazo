@@ -131,3 +131,16 @@ test "A voice sample explains when the synthesis provider needs consent"
   clock settle
   expect tree has "sample-data-sharing"
   expect tree missing "voice-sample-audio"
+
+test "The included voice offers a sample without a saved connection"
+  answer fetch "https://rakazo.test/rpc/voice/catalog" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"speech-fixture","voiceId":"warm"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock data
+  clock settle
+  expect tree has "voice-sample"
