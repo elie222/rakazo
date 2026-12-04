@@ -35,7 +35,7 @@ const routine = (botId: string, id: string) => ({
 });
 function harness() {
   const findBots = vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
-    where.id.in.filter((id) => id !== "excluded").map((id) => ({ id })),
+    where.id.in.filter((id) => id !== "excluded").map((id) => ({ id, userId: actor.userId })),
   );
   const findRoutines = vi.fn(async ({ where }: { where: { botId: { in: string[] } } }) =>
     where.botId.in
@@ -47,6 +47,7 @@ function harness() {
   ]);
   const deps = {
     prisma: {
+      space: { findUnique: async () => null },
       bot: { findMany: findBots },
       routine: { findMany: findRoutines },
       spaceMember: { findMany: findOwners },
@@ -87,7 +88,7 @@ describe("routine mention batch endpoint", () => {
     expect(body[0].routines.map((row: { id: string }) => row.id)).toEqual(["bot-0-2", "bot-0-1"]);
     expect(h.findBots).toHaveBeenCalledExactlyOnceWith({
       where: { id: { in: ids }, spaceId: actor.spaceId, archivedAt: null },
-      select: { id: true },
+      select: { id: true, userId: true },
     });
     expect(h.findRoutines).toHaveBeenCalledExactlyOnceWith({
       where: { botId: { in: ids }, spaceId: actor.spaceId },

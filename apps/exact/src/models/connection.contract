@@ -1,0 +1,349 @@
+// One provider's connection: its key and the ids it needs besides, an OpenAI-compatible server's
+// address and model, or a subscription sign-in in the browser. A saved one lists the models whose
+// own settings can be set, and can be disconnected from Models.
+use openBrowser, BrowserResult from "@exact/in-app-browser"
+use Reply, Choice from "../shapes.contract"
+use ConnectionForm, Probe, Connected, SignInStart from "./shapes.contract"
+use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsButton, SettingsError from "../ui/settings.contract"
+use Switch from "../ui/switch.contract"
+use LinkRow, ChoiceMenu from "./models.contract"
+
+// The form as a route of its own, on a phone or a narrow window.
+component ConnectionRoute
+  props
+    entry: Entry
+    width: string
+    height: string
+    providerKey: string
+    credentialId: string
+    native: bool
+    go: action
+    // The connection changed, so Models reads again.
+    changed: action
+    // Back to Models.
+    done: action
+  view
+    column navigationKey=`${entry.id}` position="absolute" inset=0 width=width height=height display="flex"
+      flex-direction="column" background-color="background" testId="model-connection"
+      ConnectionBody(routed=true, inset=16, providerKey=providerKey, credentialId=credentialId, native=native, go=go,
+        changed=changed, done=done)
+
+// The form under its title: the platform's bar on a route, a back row in a settings pane.
+component ConnectionBody
+  props
+    routed: bool
+    inset: number
+    providerKey: string
+    credentialId: string
+    native: bool
+    go: action
+    changed: action
+    done: action
+  resource form = modelConnection(providerKey, credentialId) as shape ConnectionForm else empty()
+  derive loading = pending(form) and not form.loaded
+  derive failed = failed(form) and not form.loaded
+  derive title = form.title == "" ? "Provider" : form.title
+  // What the person typed; a field shows the form's own value until it is edited.
+  state apiKey = ""
+  state baseUrlDraft = ""
+  state baseUrlEdited = false
+  state modelDraft = ""
+  state modelEdited = false
+  // The model is typed rather than picked from what the server lists.
+  state typingModel = false
+  state accountId = ""
+  state gatewayId = ""
+  state projectId = ""
+  state region = ""
+  state routingEdited = ""
+  state retentionDraft = false
+  state retentionEdited = false
+  state notice = ""
+  // The sign-in under way, and the code pasted from its page.
+  state loginId = ""
+  state code = ""
+  state probeAsked = ""
+  mutation connected as shape Connected refreshes form then afterConnect
+  mutation probed as shape Probe then afterProbe
+  mutation started as shape SignInStart then afterStart
+  mutation browser as shape BrowserResult
+  mutation finished as shape Connected refreshes form then afterFinish
+  mutation cancelled as shape Reply
+  derive baseUrl = baseUrlEdited ? baseUrlDraft : form.baseUrl
+  derive modelId = modelEdited ? modelDraft : form.modelId
+  derive retention = retentionEdited ? retentionDraft : form.retentionOn
+  derive probe = match probed { case some(p) => p, case none => Probe(asked="", models=[], error="") }
+  derive probeKey = `${baseUrl}\n${apiKey}`
+  derive found = probe.asked == probeKey ? probe.models : []
+  derive start = match started { case some(r) => r, case none => SignInStart(error="", loginId="", mode="", url="", userCode="", expires=0) }
+  derive signingIn = loginId != "" and start.loginId == loginId
+  derive busy = pending(connected) or pending(started) or pending(finished)
+  derive connectError = match connected { case some(r) => r.error, case none => "" }
+  derive signInError = match started { case some(r) => r.error, case none => "" } + (match finished { case some(r) => r.error, case none => "" })
+  derive keepsRoute = form.legacyRoute and projectShown.trim() == "" and (regionShown.trim() == "" or regionShown.trim() == "global")
+  derive routingReady = form.routing.filter(f => (not keepsRoute or (f.key != "projectId" and f.key != "region")) and routingValue(f.key, accountShown, gatewayShown, projectShown, regionShown).trim() == "").length == 0
+  derive gatewayOnly = form.credentialId != "" and (form.routing.length > 0 or form.retention) and apiKey.trim() == ""
+  derive canSave = not busy and (form.compatible ? (baseUrl.trim() != "" and modelId.trim() != "" and (not form.preset or apiKey.trim() != "" or (form.hasKey and baseUrl.trim() == form.baseUrl))) : (routingReady and (gatewayOnly or apiKey.trim().length >= 8)))
+  derive saveLabel = pending(connected) ? "Saving…" : form.compatible or gatewayOnly ? "Save" : form.credentialId != "" ? "Replace API key" : "Connect API key"
+  derive accountShown = routingEdited.includes("|accountId|") ? accountId : form.accountId
+  derive gatewayShown = routingEdited.includes("|gatewayId|") ? gatewayId : form.gatewayId
+  derive projectShown = routingEdited.includes("|projectId|") ? projectId : form.projectId
+  derive regionShown = routingEdited.includes("|region|") ? region : form.region
+
+  action editKey(v: string)
+    apiKey = v
+    notice = ""
+  action editBaseUrl(v: string)
+    // A typed key belongs to the server it was entered for.
+    if baseUrl.trim() != "" and v.trim() != baseUrl.trim()
+      apiKey = ""
+    baseUrlDraft = v
+    baseUrlEdited = true
+    notice = ""
+  action editModel(v: string)
+    modelDraft = v
+    modelEdited = true
+    notice = ""
+  action pickModel(key: string)
+    if key == "\n"
+      typingModel = true
+    else
+      modelDraft = key
+      modelEdited = true
+  action editRouting(key: string, v: string)
+    routingEdited = routingEdited.includes(`|${key}|`) ? routingEdited : `${routingEdited}|${key}|`
+    notice = ""
+    if key == "accountId"
+      accountId = v
+    else if key == "gatewayId"
+      gatewayId = v
+    else if key == "projectId"
+      projectId = v
+    else
+      region = v
+  action toggleRetention(on: bool)
+    retentionDraft = on
+    retentionEdited = true
+  action save
+    if canSave
+      notice = ""
+      send connected = connectModel(form.providerKey, form.credentialId, apiKey, modelId, baseUrl,
+        accountShown, gatewayShown, projectShown, regionShown, retention)
+  action afterConnect
+    if connectError == ""
+      apiKey = ""
+      changed()
+      if form.credentialId == ""
+        done()
+      else
+        notice = "Saved."
+
+  // An OpenAI-compatible server's models are asked for once its address stops changing.
+  task discover when form.compatible and baseUrl.trim() != "" key=probeKey
+    after(450, askModels)
+  action askModels
+    probeAsked = probeKey
+    send probed = probeModels(form.providerKey, form.credentialId, baseUrl, apiKey)
+  action afterProbe
+    if not modelEdited and form.modelId == "" and probe.asked == probeKey
+      let next = match first(probe.models) { case some(m) => m, case none => "" }
+      modelDraft = next
+      modelEdited = next != ""
+
+  action openSetup
+    send browser = openBrowser(url=form.setupUrl)
+  action signIn
+    if not busy
+      begin()
+  action begin
+    code = ""
+    notice = ""
+    send started = beginModelSignIn(form.providerKey, form.credentialId)
+  action afterStart
+    if start.error == "" and start.loginId != ""
+      loginId = start.loginId
+      send browser = openBrowser(url=start.url)
+      if start.mode == "device-code"
+        send finished = finishModelSignIn(start.loginId, "", start.expires)
+  action openSignInPage
+    send browser = openBrowser(url=start.url)
+  action editCode(v: string)
+    code = v
+  action submitCode
+    if signingIn and code.trim() != "" and not pending(finished)
+      send finished = finishModelSignIn(loginId, code.trim(), start.expires)
+  action afterFinish
+    if signingIn and (match finished { case some(r) => r.loginId, case none => "" }) == loginId
+      let saved = match finished { case some(r) => r.credentialId, case none => "" }
+      if saved != ""
+        loginId = ""
+        changed()
+        if form.credentialId == ""
+          done()
+        else
+          notice = "Subscription connected."
+      else if start.mode == "device-code" or (match finished { case some(r) => r.ended, case none => false })
+        loginId = ""
+  action stopSignIn
+    if loginId != ""
+      send cancelled = cancelModelSignIn(loginId)
+    loginId = ""
+    code = ""
+  action restartSignIn
+    stopSignIn()
+    begin()
+
+  view
+    if routed
+      header display="flex" align-items="center" padding="8px 16px"
+        text title role="heading" aria-level=2 testId="connection-title"
+    else
+      row align-items="center" gap=8 padding=`0 ${inset - 8}px` flex-shrink=0
+        button press=done appearance="none" width="control.sm" height="control.sm" display="flex"
+          align-items="center" justify-content="center" background-color="transparent" color="foreground"
+          aria-label="Models" testId="connection-back"
+          image "symbol:back"
+        text title font="-exact-headline" role="heading" aria-level=3 line-clamp=1 testId="connection-title"
+    SettingsPage(inset=inset, testId="connection-form")
+      if failed
+        text "Can’t load this provider." color="muted-foreground" text-align="center" padding="48px 0"
+          testId="connection-load-error"
+      else if loading
+        row justify-content="center" padding="48px 0"
+          progress aria-label="Loading"
+      else if form.error != ""
+        text form.error color="muted-foreground" text-align="center" padding="48px 0" testId="connection-gone"
+      else
+        if form.serverNote != ""
+          text form.serverNote color="muted-foreground" font="-exact-subheadline" margin="0 16px"
+            testId="connection-server-note"
+        if form.compatible
+          SettingsSection(title="")
+            SettingsRow(label="Server URL", first=true)
+              FormInput(value=baseUrl, label="Server URL", kind="url", placeholder="https://", disabled=busy,
+                edit=editBaseUrl, submit=save, testId="connection-url")
+            SettingsRow(label="API key", first=false)
+              FormInput(value=apiKey, label="API key", kind="password",
+                placeholder=(form.hasKey ? "Paste a replacement key" : form.preset ? "" : "Optional"), disabled=busy,
+                edit=editKey, submit=save, testId="connection-key")
+            SettingsRow(label="Model", first=false)
+              if found.length > 0 and not typingModel
+                button popovertarget="compatible-models" disabled=busy appearance="none" min-width=0 display="flex"
+                  align-items="center" gap=6 background-color="transparent" color="muted-foreground"
+                  aria-label=`Model, ${modelId}` testId="connection-model"
+                  text (modelId == "" ? "Choose a model" : modelId) line-clamp=1 min-width=0
+                  image "symbol:chooser" font="-exact-caption1" aria-hidden="true"
+              else
+                FormInput(value=modelId, label="Model", kind="text", placeholder="", disabled=busy, edit=editModel,
+                  submit=save, testId="connection-model")
+          ChoiceMenu(menuId="compatible-models", label="Model",
+            choices=found.map(m => Choice(key=m, title=m)).concat([Choice(key="\n", title="Other model…")]),
+            selected=modelId, pick=pickModel, testId="compatible-model")
+          if probe.error != "" and probe.asked == probeKey
+            SettingsError(message=probe.error, testId="connection-probe-error")
+          else if pending(probed) and probeAsked == probeKey
+            text "Looking for models…" color="muted-foreground" font="-exact-footnote" margin="-12px 16px 0"
+              role="status" testId="connection-probing"
+        else
+          if form.signIn
+            column gap=12
+              if form.setupLabel != "" and not signingIn
+                SettingsSection(title="")
+                  LinkRow(title=`1. ${form.setupLabel}`, detail=form.setupNote, first=true, press=openSetup,
+                    testId="connection-setup")
+              if signingIn
+                SettingsSection(title="")
+                  column padding=16 gap=12
+                    if start.mode == "auth-url"
+                      text "Sign in on the page that opened, then paste the code it shows you here."
+                        color="muted-foreground"
+                      FormInput(value=code, label="Code", kind="text", placeholder="Paste code",
+                        disabled=pending(finished), edit=editCode, submit=submitCode, testId="sign-in-code")
+                      row gap=8 justify-content="flex-end"
+                        SettingsButton(label="Open page", kind="secondary", enabled=true, press=openSignInPage,
+                          testId="sign-in-open")
+                        SettingsButton(label=(pending(finished) ? "Checking…" : "Submit"), kind="primary",
+                          enabled=(code.trim() != "" and not pending(finished)), press=submitCode,
+                          testId="sign-in-submit")
+                    else
+                      text "Sign in on the page that opened and enter this code when asked." color="muted-foreground"
+                      text start.userCode font="-exact-title2" font-weight=600 font-variant-numeric="tabular-nums"
+                        user-select="text" testId="sign-in-user-code"
+                      row gap=8 align-items="center"
+                        progress aria-label="Waiting for sign-in"
+                        text "Waiting for you to sign in." color="muted-foreground" font="-exact-subheadline" flex=1
+                        SettingsButton(label="Open page", kind="secondary", enabled=true, press=openSignInPage,
+                          testId="sign-in-open")
+                    row gap=8 justify-content="flex-end"
+                      SettingsButton(label="Cancel", kind="secondary", enabled=true, press=stopSignIn,
+                        testId="sign-in-cancel")
+                      SettingsButton(label=(start.mode == "device-code" ? "Get a new code" : "Start over"),
+                        kind="secondary", enabled=(not pending(started)), press=restartSignIn, testId="sign-in-restart")
+              else
+                row
+                  SettingsButton(label=(pending(started) ? "Starting…" : form.signInLabel), kind="primary",
+                    enabled=(not busy), press=signIn, testId="sign-in")
+          if signInError != "" and not pending(started) and not pending(finished)
+            SettingsError(message=signInError, testId="sign-in-error")
+          if form.acceptsKey or form.routing.length > 0
+            SettingsSection(title=(form.signIn and form.credentialId == "" ? "Or connect an API key" : ""))
+              for f, i in form.routing key=f.key
+                SettingsRow(label=f.label, first=(i == 0))
+                  FormInput(value=routingValue(f.key, accountShown, gatewayShown, projectShown, regionShown), label=f.label, kind="text", placeholder="",
+                    disabled=busy, edit=editRouting(f.key), submit=save, testId=`connection-${f.key}`)
+              if form.acceptsKey
+                SettingsRow(label="API key", first=(form.routing.length == 0))
+                  FormInput(value=apiKey, label="API key", kind="password",
+                    placeholder=(form.hasKey ? "Paste a replacement key" : "sk-…"), disabled=busy, edit=editKey,
+                    submit=save, testId="connection-key")
+              if form.models.length > 0
+                SettingsRow(label="Model", first=false)
+                  button popovertarget="catalog-models" disabled=busy appearance="none" min-width=0 display="flex"
+                    align-items="center" gap=6 background-color="transparent" color="muted-foreground"
+                    aria-label=`Model, ${modelTitle(form.models, modelId)}` testId="connection-model"
+                    text modelTitle(form.models, modelId) line-clamp=1 min-width=0
+                    image "symbol:chooser" font="-exact-caption1" aria-hidden="true"
+              if form.retention
+                SettingsRow(label="Zero data retention", first=false)
+                  Switch(checked=retention, label="Zero data retention", enabled=(not busy), native=native,
+                    toggle=toggleRetention, testId="connection-retention")
+            ChoiceMenu(menuId="catalog-models", label="Model", choices=form.models, selected=modelId, pick=pickModel,
+              testId="catalog-model")
+          if form.signInMissing
+            text "This subscription sign-in is not available in Rakazo yet. Use a deployment credential or choose another provider."
+              color="muted-foreground" font="-exact-subheadline" margin="0 16px" testId="sign-in-missing"
+        if form.compatible or form.acceptsKey or form.routing.length > 0
+          row justify-content="flex-end"
+            SettingsButton(label=saveLabel, kind=(form.credentialId == "" or form.compatible ? "primary" : "secondary"),
+              enabled=canSave, press=save, testId="connection-save")
+        if connectError != "" and not pending(connected)
+          SettingsError(message=connectError, testId="connection-error")
+        if notice != ""
+          text notice color="muted-foreground" font="-exact-footnote" margin="-12px 16px 0" role="status"
+            testId="connection-notice"
+        if form.ownModels.length > 0
+          SettingsSection(title="Models")
+            for m, i in form.ownModels key=m.key
+              LinkRow(title=m.title, detail="", first=(i == 0), press=go(path("modelOptions", form.credentialId, m.key)),
+                testId=`connection-model-${i}`)
+
+fn routingValue(key: string, account: string, gateway: string, project: string, region: string): string = key == "accountId" ? account : key == "gatewayId" ? gateway : key == "projectId" ? project : region
+
+fn modelTitle(models: Choice[], key: string): string = match first(models.filter(m => m.key == key)) { case some(m) => m.title, case none => key }
+
+// A one-line field inside a settings row.
+component FormInput
+  props
+    value: string
+    label: string
+    kind: string
+    placeholder: string
+    disabled: bool
+    edit: action
+    submit: action
+    testId: string
+  view
+    input type=kind value=value input=edit submit=submit aria-label=label placeholder=placeholder disabled=disabled
+      autocapitalize="none" autocorrect="off" spellcheck=false autocomplete="off" flex=1 min-width=0 max-width="20rem"
+      height="control.default" padding="0 10px" box-sizing="border-box" border="1px solid input"
+      border-radius="radius.control" background-color="background" color="foreground" testId=testId

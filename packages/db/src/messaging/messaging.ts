@@ -5,6 +5,7 @@ import { createRepos } from "../bots/bot-repository.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
+import { spacePaused } from "../spaces/space-pause.js";
 import { DEFAULT_MESSAGING_BOT_INSTRUCTIONS } from "./messaging-bot.prompt.js";
 
 export interface MessagingIdentityRequest {
@@ -251,7 +252,8 @@ export async function redeemMessagingLinkCode(
   if (
     !row ||
     row.expiresAt.getTime() < Date.now() ||
-    (request.spaceId && row.spaceId !== request.spaceId)
+    (request.spaceId && row.spaceId !== request.spaceId) ||
+    (await spacePaused(prisma, row.spaceId))
   )
     return null;
   try {

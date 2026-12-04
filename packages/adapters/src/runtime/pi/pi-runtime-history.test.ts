@@ -196,7 +196,14 @@ describe("Pi history replay", () => {
     const image = { name: "a.png", mimeType: "image/png" as const, data: new Uint8Array([1, 2]) };
     const messages = await replay({
       history: [
-        { id: "m1", role: "user", speaker: "User", content: "[image: a.png]", images: [image] },
+        {
+          id: "m1",
+          role: "user",
+          speaker: "User",
+          content: "[image: a.png]",
+          createdAt: "2026-11-19T02:31:45.000Z",
+          images: [image],
+        },
         {
           id: "m2",
           role: "assistant",
@@ -209,6 +216,7 @@ describe("Pi history replay", () => {
     });
     expect(messages[0]!.content).toEqual([
       { type: "text", text: "[User]: [image: a.png]" },
+      { type: "text", text: "[image from this earlier message, sent 2026-11-19 02:31 UTC:]" },
       { type: "image", data: Buffer.from([1, 2]).toString("base64"), mimeType: "image/png" },
     ]);
     expect(messages[1]!.content).toBe("[Anya]: [image: b.png]");

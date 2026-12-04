@@ -46,9 +46,19 @@ it("returns to a page open on its own, in its Space", () => {
     expect(signInNext(next)).toBeNull();
 });
 
+it("returns to a team-chat conversation's waiting requests, in its Space", () => {
+  expect(signInNext("/app/c/conv-1?space=space_1")).toBe("/app/c/conv-1?space=space_1");
+  for (const next of ["/app/c/conv-1?next=//evil.test", "/app/c/../admin"])
+    expect(signInNext(next)).toBeNull();
+});
+
 it("returns to a bot's chat", () => {
   expect(signInNext("/app/bot_1-A")).toBe("/app/bot_1-A");
   expect(signInNext("/app/bot/../../admin")).toBeNull();
+});
+
+it("returns to the admin page after sign-in", () => {
+  expect(signInNext("/admin")).toBe("/admin");
 });
 
 it("carries a pricing plan through sign-in or new-account onboarding", () => {

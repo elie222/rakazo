@@ -24,6 +24,7 @@ import {
   MODEL_OUTPUT_LIMIT_ERROR,
   MODEL_REQUEST_LIMIT_ERROR,
   MODEL_REQUIRED_SEND_ERROR,
+  MODEL_SIGN_IN_EXPIRED_ERROR,
   MODEL_UNPRICED_FOR_CREDITS_ERROR,
   modelFallbackFailure,
   modelImageLimitError,
@@ -72,6 +73,14 @@ describe("normalizeRunError", () => {
   beforeEach(() => {
     vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-01T00:00:00Z"));
   });
+  it("summarizes a run that lost authorization from its originating conversation", () => {
+    const message = "The originating conversation no longer authorizes this task.";
+    expect(normalizeRunError(userRunError(new Error(message)))).toEqual({
+      summary: message,
+      details: message,
+    });
+  });
+
   it("summarizes the weekly OpenRouter key limit without exposing diagnostics", () => {
     const details =
       '403: {"message":"Key limit exceeded (weekly limit). Manage it using https://openrouter.ai/workspaces/default/keys/<long hash> $20.05 of $20.00 used; resets 2026-10-12T00:00:00.000Z.","code":403,"metadata":{"limit_source":"openrouter_key_limit"}}';
@@ -147,6 +156,11 @@ describe("normalizeRunError", () => {
     ["Request timed out", "Your model provider took too long to respond. Try again."],
     [
       '504: {"message":"Gateway error"}',
+      "Your model provider took too long to respond. Try again.",
+    ],
+    [
+      // The gateway answered; only its own upstream never took the connection.
+      '504: {"error":{"message":"Upstream connection failed (UND_ERR_CONNECT_TIMEOUT)"}}',
       "Your model provider took too long to respond. Try again.",
     ],
     [
@@ -298,6 +312,8 @@ describe("normalizeRunError", () => {
       "connect ENETUNREACH 10.0.0.5:8000",
       "getaddrinfo EAI_AGAIN vllm",
       "Connection refused",
+      // The server never accepted the connection, so it was not slow to answer.
+      "Request timed out.: Connect Timeout Error (attempted address: 192.168.1.20:8000, timeout: 30000ms) (UND_ERR_CONNECT_TIMEOUT)",
     ])("says an unreachable provider %s should be checked", (details) => {
       expect(classify(details)).toEqual({
         summary: "Your model provider couldn't be reached. Check that it's running.",
@@ -493,6 +509,11 @@ describe("normalizeRunError", () => {
       'unexpected tokens remaining in message header: Some("credit limit, timeout, model not found")',
       "Failed to parse tool call arguments as JSON",
       '400: {"message":"Failed to parse tool call arguments as JSON","code":"tool_use_failed"}',
+      "Model returned invalid JSON arguments for function: shell",
+      "Model returned invalid JSON arguments for tool shell",
+      "Invalid JSON arguments for function call",
+      "invalid function arguments json string",
+      "Failed to parse function arguments",
       "Tool call validation failed: attempted to call tool 'commentary' which was not in request.tools",
       "tool call validation failed: attempted to call tool 'commentary' which was not in request.tools",
       "Parsing failed. The model generated output that could not be parsed. Please adjust your prompt. See 'failed_generation' for more details.",
@@ -1023,6 +1044,14 @@ describe("the one action that fixes a failed run", () => {
       });
     },
   );
+
+  it("says a model sign-in expired and opens the connections", () => {
+    expect(normalizeRunError(MODEL_SIGN_IN_EXPIRED_ERROR)).toEqual({
+      summary: MODEL_SIGN_IN_EXPIRED_ERROR,
+      details: MODEL_SIGN_IN_EXPIRED_ERROR,
+      recovery: "connection",
+    });
+  });
 });
 
 it("reads a reset date after spacing and a separator, and stays fast on long spacing", () => {

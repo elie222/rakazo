@@ -37,6 +37,10 @@ export const MODEL_REQUEST_LIMIT_ERROR =
 
 export const MISSING_MODEL_RUN_ERROR = "Connect a model in Settings before running bots.";
 
+/** A sign-in that cannot be renewed. Worded so `isModelCredentialRejected` moves a run to its backup model. */
+export const MODEL_SIGN_IN_EXPIRED_ERROR =
+  "The sign-in token expired or was revoked. Connect that model provider again.";
+
 /** A deployment model run while the organization has not chosen Rakazo credits. */
 export const HOSTED_MODEL_CREDITS_REQUIRED_ERROR =
   "Connect your own API key in Models or choose Rakazo credits in Billing.";
@@ -54,6 +58,9 @@ export const MODEL_CREDIT_CAP_REACHED_ERROR = "Usage limit reached. Contact supp
 
 /** A run in a billing organization without a paid plan, credits, or free period. */
 export const MODEL_ACCESS_REQUIRED_RUN_ERROR = "Subscribe in Billing to keep running bots.";
+
+export const RUN_ORIGIN_UNAUTHORIZED_ERROR =
+  "The originating conversation no longer authorizes this task.";
 
 /** The API rejects a send with this message until the user can reach a model. */
 export const MODEL_REQUIRED_SEND_ERROR = "Connect a model to start a run.";
@@ -135,6 +142,7 @@ const MODEL_OUTPUT_RUN_ERRORS = new Set([
 /** App advice whose fix is connecting a model. */
 const MODEL_CONNECTION_RUN_ERRORS = new Set([
   MISSING_MODEL_RUN_ERROR,
+  MODEL_SIGN_IN_EXPIRED_ERROR,
   HOSTED_MODEL_CREDITS_REQUIRED_ERROR,
   MODEL_CREDITS_EXHAUSTED_ERROR,
   MODEL_UNPRICED_FOR_CREDITS_ERROR,
@@ -150,6 +158,7 @@ const APP_RUN_ERRORS = new Set([
   COMPUTER_START_FAILED_ERROR,
   COMPUTER_DAMAGED_ERROR,
   COMPUTER_RECOVERY_REQUIRED_ERROR,
+  RUN_ORIGIN_UNAUTHORIZED_ERROR,
   ...stuckWorkStatusMessages(),
 ]);
 
@@ -240,7 +249,28 @@ export function parseModelFallbackFailure(
  * that reject a model's malformed tool call or empty reply. Never matched against model prose.
  */
 const MODEL_OUTPUT_FAILURE =
-  /^(?:Provider (?:finish_reason|stopped with): |Unhandled stop reason: |Provider returned an empty response\b|Failed to parse tool call arguments as JSON\b|[Tt]ool call validation failed\b|Parsing failed\. The model generated output that could not be parsed\b|Upstream request failed: \[api_error\] Upstream response was not valid JSON\b|The model refused to complete the request\b|(?:Codex error: )?This content was flagged for possible cybersecurity risk\b|Cyber safeguards flagged this message\b|This request triggered cyber-related safeguards\b|(?:SAFETY|BLOCKLIST|PROHIBITED_CONTENT|SPII|RECITATION|IMAGE_(?:SAFETY|PROHIBITED_CONTENT|RECITATION))$|This request (?:triggered restrictions on [^\n.]{1,80} and )?was blocked (?:under|as it seems to violate) Anthropic's |(?:[\w.]+Error: )?unexpected tokens remaining in message header:|(?:Input|Output)(?: text| image)? data may contain inappropriate content\b)/;
+  /^(?:Provider (?:finish_reason|stopped with): |Unhandled stop reason: |Provider returned an empty response\b|[Tt]ool call validation failed\b|Parsing failed\. The model generated output that could not be parsed\b|Upstream request failed: \[api_error\] Upstream response was not valid JSON\b|The model refused to complete the request\b|(?:Codex error: )?This content was flagged for possible cybersecurity risk\b|Cyber safeguards flagged this message\b|This request triggered cyber-related safeguards\b|(?:SAFETY|BLOCKLIST|PROHIBITED_CONTENT|SPII|RECITATION|IMAGE_(?:SAFETY|PROHIBITED_CONTENT|RECITATION))$|This request (?:triggered restrictions on [^\n.]{1,80} and )?was blocked (?:under|as it seems to violate) Anthropic's |(?:[\w.]+Error: )?unexpected tokens remaining in message header:|(?:Input|Output)(?: text| image)? data may contain inappropriate content\b)/;
+
+/**
+ * Provider and gateway wordings for a tool call whose arguments were not valid JSON. The
+ * provider rejected the model's own output, so the runtime never received a call it could
+ * validate or repair. The runtime also retries a model step that fails this way.
+ */
+const MALFORMED_TOOL_CALL_ARGUMENTS =
+  /^(?:Model returned invalid JSON arguments for (?:function|tool)\b|Invalid JSON arguments for function call\b|invalid function arguments json string\b|Failed to parse (?:tool|function) call arguments\b|Failed to parse function arguments\b)/i;
+
+/** An HTTP status or provider label wrapped around a provider error's own message. */
+const PROVIDER_ERROR_PREFIX =
+  /^(?:[^\n():]{1,60} (?:API )?error \(\d{3}\):\s*|\d{3}(?:\s*:\s*|\s+))/i;
+
+/** Whether provider details say the model's tool-call arguments were not valid JSON. */
+export function isMalformedToolCallArguments(details: string): boolean {
+  const text = details.trim().replace(PROVIDER_ERROR_PREFIX, "");
+  if (MALFORMED_TOOL_CALL_ARGUMENTS.test(text)) return true;
+  const record = asRecord(parseJson(text));
+  const message = asRecord(record.error).message ?? record.message;
+  return typeof message === "string" && MALFORMED_TOOL_CALL_ARGUMENTS.test(message);
+}
 
 /** The provider cut off the model's reply, such as a half-written tool call, at its output limit. */
 const MODEL_OUTPUT_LIMIT_REACHED = /\bcut ?off by max_(?:completion_|output_)?tokens\b/i;
@@ -394,6 +424,8 @@ export function normalizeRunError(
     trimmed === MODEL_OUTPUT_LIMIT_ERROR ||
     MODEL_OUTPUT_FAILURE.test(trimmed) ||
     MODEL_OUTPUT_FAILURE.test(message) ||
+    isMalformedToolCallArguments(trimmed) ||
+    isMalformedToolCallArguments(message) ||
     // The provider's content filter refused the conversation.
     payload.code === "data_inspection_failed"
   ) {
@@ -583,9 +615,9 @@ export function normalizeRunError(
   } else if (
     // The provider SDKs report a refused or unresolvable host as a bare "Connection error.".
     /^connection error\.?$/i.test(message.trim()) ||
-    /ECONNREFUSED|connection refused|ENOTFOUND|getaddrinfo|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN/i.test(
-      signals,
-    )
+    UNREACHABLE_MODEL_SERVER.test(signals) ||
+    // A gateway's own answer can quote its upstream's connect timeout; that gateway was reached.
+    (status === undefined && CONNECT_TIMEOUT.test(signals))
   ) {
     summary = translate("{provider} couldn't be reached. Check that it's running.", { provider });
   } else if (
@@ -626,6 +658,16 @@ export function normalizeRunError(
     ...(status !== undefined ? { status } : {}),
     providerMessage: message,
   };
+}
+
+const UNREACHABLE_MODEL_SERVER =
+  /ECONNREFUSED|connection refused|ENOTFOUND|getaddrinfo|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN/i;
+// undici's code when the server never accepted the connection, so it was not slow to answer.
+const CONNECT_TIMEOUT = /\bUND_ERR_CONNECT_TIMEOUT\b/;
+
+/** The error names a transport code for a connection the model server never accepted. */
+export function isUnreachableModelServerError(message: string): boolean {
+  return UNREACHABLE_MODEL_SERVER.test(message) || CONNECT_TIMEOUT.test(message);
 }
 
 function parseJson(text: string): unknown {

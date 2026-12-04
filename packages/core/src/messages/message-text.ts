@@ -1,5 +1,6 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { messagingProviderLabel } from "../messaging/messaging-providers.js";
+import { productTextLines } from "./product-text.js";
 
 /** A relayed chat-app message with who sent it and over what. */
 export function channelMessageLine(
@@ -14,8 +15,12 @@ export function feedbackReceiptText(
   return `${block.description}\nReceipt ${block.reportId}`;
 }
 
-export function isFeedbackReceiptMessage(blocks: readonly MessageBlock[]): boolean {
-  return blocks.length > 0 && blocks.every((block) => block.kind === "feedback_receipt");
+/** Cards a tool posts while the reply is still streaming. */
+export function isMidTurnCardMessage(blocks: readonly MessageBlock[]): boolean {
+  return (
+    blocks.length > 0 &&
+    blocks.every((block) => block.kind === "feedback_receipt" || block.kind === "products")
+  );
 }
 
 /** The message text available for selection, including receipt references. */
@@ -24,6 +29,7 @@ export function selectableMessageText(message: { blocks: readonly MessageBlock[]
     .map((block) => {
       if (block.kind === "channel_message") return channelMessageLine(block);
       if (block.kind === "feedback_receipt") return feedbackReceiptText(block);
+      if (block.kind === "products") return productTextLines(block).join("\n");
       if (block.kind === "text" || block.kind === "progress" || block.kind === "ask")
         return block.text;
       return "";

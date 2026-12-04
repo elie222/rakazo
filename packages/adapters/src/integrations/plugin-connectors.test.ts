@@ -367,13 +367,11 @@ describe("portable plugin parser", () => {
     ]).flat();
     expect(classifyPluginFiles(manySkills)).toEqual({ hasConnector: false, skillCount: 5 });
     expect(
-      classifyPluginFiles([
-        "plugin.json",
-        "skills/a/SKILL.md",
-        "skills/a/run.sh",
-        "hooks/hooks.json",
-      ]),
-    ).toBe("incomplete");
+      classifyPluginFiles(["plugin.json", "skills/a/SKILL.md", "rules/a.mdc", "hooks/hooks.json"]),
+    ).toEqual({ hasConnector: false, skillCount: 1 });
+    expect(classifyPluginFiles(["plugin.json", "skills/a/SKILL.md", "skills/a/run.sh"])).toBe(
+      "incomplete",
+    );
     const agentSkillCatalog = [
       ".agents/skills/one/SKILL.md",
       ".agents/skills/one/scripts/helper.py",
@@ -402,17 +400,17 @@ describe("portable plugin parser", () => {
       expect.objectContaining({ kind: "unsupported_field", name: "custom" }),
     );
   });
-  it("disables only MCP on schema mismatch or unknown top-level fields", () => {
+  it("installs servers from a loosely shaped MCP config", () => {
+    const remote = { url: "https://example.test/mcp", extra: true };
     for (const config of [
-      { $schema: "unknown", mcpServers: {} },
-      { $schema: schema.replace("plugin.schema", "mcp.schema"), mcpServers: {}, extra: true },
+      { $schema: "unknown", mcpServers: { remote }, extra: true },
+      { remote },
     ]) {
       const preview = parse(
         files().map((f) => (f.path === "mcp.json" ? { ...f, content: JSON.stringify(config) } : f)),
       );
-      expect(preview.skills).toHaveLength(1);
-      expect(preview.mcpServers).toEqual([]);
-      expect(preview.skipped[0]?.kind).toBe("mcp_invalid");
+      expect(preview.mcpServers.map((server) => server.endpoint)).toEqual([remote.url]);
+      expect(preview.skipped.filter((part) => part.kind.startsWith("mcp"))).toEqual([]);
     }
   });
   it("keeps text reference files with their skill", () => {
@@ -456,7 +454,7 @@ describe("portable plugin parser", () => {
       expect(() => parse([{ path, content: "{}" }])).toThrow(/paths/);
     },
   );
-  it("bounds file count and file size, rejects duplicate paths/names", () => {
+  it("bounds file count and file size, rejects duplicate paths", () => {
     expect(() =>
       parse(Array.from({ length: 5001 }, (_, i) => ({ path: `${i}`, content: "" }))),
     ).toThrow(/too many/);
@@ -464,9 +462,11 @@ describe("portable plugin parser", () => {
       /too large/,
     );
     expect(() => parse([...files(), files()[0]!])).toThrow(/duplicate file/);
-    expect(() => parse([...files(), { path: "skills/second/SKILL.md", content: skill }])).toThrow(
-      /duplicate skill/,
-    );
+  });
+  it("installs one skill of a duplicated name and skips the other", () => {
+    const preview = parse([...files(), { path: "skills/second/SKILL.md", content: skill }]);
+    expect(preview.skills).toHaveLength(1);
+    expect(preview.skipped.map((part) => part.kind)).toContain("skill_invalid");
   });
   it("digests all manifest and component content independent of listing order", () => {
     const original = parse();
@@ -542,8 +542,8 @@ describe("GitHub acquisition", () => {
     ],
   ) {
     return vi.fn(async (url: string) => {
-      if (url.includes("/commits/"))
-        return JSON.stringify({ sha: SHA, commit: { tree: { sha: TREE } } });
+      if (url.includes("/commits?"))
+        return JSON.stringify([{ sha: SHA, commit: { tree: { sha: TREE } } }]);
       if (url.includes("/git/trees/")) return JSON.stringify({ tree: entries, truncated: false });
       return JSON.stringify(manifest);
     });
@@ -557,7 +557,7 @@ describe("GitHub acquisition", () => {
     );
     expect(repo.resolvedSha).toBe(SHA);
     expect(read.mock.calls.map((c) => c[0])).toEqual([
-      "https://api.github.com/repos/example/plugin/commits/main",
+      "https://api.github.com/repos/example/plugin/commits?per_page=1&sha=main",
       `https://api.github.com/repos/example/plugin/git/trees/${TREE}?recursive=1`,
       `https://raw.githubusercontent.com/example/plugin/${SHA}/plugin.json`,
     ]);
@@ -621,8 +621,8 @@ describe("GitHub acquisition", () => {
         "---\nname: two\ndescription: Second skill\n---\n\nDo another thing.\n",
     };
     const read = vi.fn(async (url: string) => {
-      if (url.includes("/commits/"))
-        return JSON.stringify({ sha: SHA, commit: { tree: { sha: TREE } } });
+      if (url.includes("/commits?"))
+        return JSON.stringify([{ sha: SHA, commit: { tree: { sha: TREE } } }]);
       if (url.includes("/git/trees/")) return JSON.stringify({ tree, truncated: false });
       const path = url.split(`/${SHA}/`)[1];
       return documents[path ?? ""] ?? "";
@@ -657,8 +657,8 @@ describe("GitHub acquisition", () => {
       },
     ];
     const read = vi.fn(async (url: string) => {
-      if (url.includes("/commits/"))
-        return JSON.stringify({ sha: SHA, commit: { tree: { sha: TREE } } });
+      if (url.includes("/commits?"))
+        return JSON.stringify([{ sha: SHA, commit: { tree: { sha: TREE } } }]);
       if (url.includes("/git/trees/")) return JSON.stringify({ tree, truncated: false });
       if (url.endsWith("/catalog/one/SKILL.md"))
         return "---\nname: one\ndescription: First skill\n---\n\nRead references/guide.md.\n";
@@ -700,8 +700,8 @@ describe("GitHub acquisition", () => {
       "catalog/one/nested/references/guide.md": "Nested skill reference.\n",
     };
     const read = vi.fn(async (url: string) => {
-      if (url.includes("/commits/"))
-        return JSON.stringify({ sha: SHA, commit: { tree: { sha: TREE } } });
+      if (url.includes("/commits?"))
+        return JSON.stringify([{ sha: SHA, commit: { tree: { sha: TREE } } }]);
       if (url.includes("/git/trees/")) return JSON.stringify({ tree, truncated: false });
       const path = url.split(`/${SHA}/`)[1];
       return documents[path ?? ""] ?? "";
@@ -739,8 +739,8 @@ describe("GitHub acquisition", () => {
       "skills/one/references/unused.txt": "Unreferenced resource.\n",
     };
     const read = vi.fn(async (url: string) => {
-      if (url.includes("/commits/"))
-        return JSON.stringify({ sha: SHA, commit: { tree: { sha: TREE } } });
+      if (url.includes("/commits?"))
+        return JSON.stringify([{ sha: SHA, commit: { tree: { sha: TREE } } }]);
       if (url.includes("/git/trees/")) return JSON.stringify({ tree, truncated: false });
       const path = url.split(`/${SHA}/`)[1];
       return documents[path ?? ""] ?? "";
@@ -770,8 +770,8 @@ describe("GitHub acquisition", () => {
       },
     ];
     const read = vi.fn(async (url: string) => {
-      if (url.includes("/commits/"))
-        return JSON.stringify({ sha: SHA, commit: { tree: { sha: TREE } } });
+      if (url.includes("/commits?"))
+        return JSON.stringify([{ sha: SHA, commit: { tree: { sha: TREE } } }]);
       if (url.includes("/git/trees/")) return JSON.stringify({ tree, truncated: false });
       return "---\nname: one\ndescription: First skill\n---\n\nRead references/guide.md.\n";
     });
@@ -799,8 +799,8 @@ describe("GitHub acquisition", () => {
       { path: "docs", mode: "160000", type: "commit" },
     ];
     const read = vi.fn(async (url: string) => {
-      if (url.includes("/commits/"))
-        return JSON.stringify({ sha: SHA, commit: { tree: { sha: TREE } } });
+      if (url.includes("/commits?"))
+        return JSON.stringify([{ sha: SHA, commit: { tree: { sha: TREE } } }]);
       if (url.includes("/git/trees/")) return JSON.stringify({ tree, truncated: false });
       const name = /skills\/([^/]+)\/SKILL\.md$/.exec(url)?.[1];
       return name
@@ -877,7 +877,7 @@ describe("GitHub acquisition", () => {
     await expect(
       fetchGitHubRepo(parsePluginSource("https://github.com/a/b"), undefined, async (url) =>
         url.includes("commits")
-          ? JSON.stringify({ sha: SHA, commit: { tree: { sha: TREE } } })
+          ? JSON.stringify([{ sha: SHA, commit: { tree: { sha: TREE } } }])
           : JSON.stringify({ tree: [], truncated: true }),
       ),
     ).rejects.toThrow(/incomplete/);

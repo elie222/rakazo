@@ -1,5 +1,10 @@
 import { ORPCError } from "@orpc/server";
-import type { McpOAuthBroker, McpOAuthSummary, McpStdioPolicy } from "@rakazo/adapters";
+import type {
+  McpOAuthBroker,
+  McpOAuthSummary,
+  McpServerHealthUpdate,
+  McpStdioPolicy,
+} from "@rakazo/adapters";
 import {
   assertNoMcpEndpointCredential,
   assertSafeRemoteUrl,
@@ -262,19 +267,30 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
         Object.keys(material.headers ?? {}).length === 0)
     );
   };
-  const probeMcpServer = async (server: McpServerRow, actor: Actor): Promise<void> => {
-    if (!deps.mcp) return;
+  const probeMcpServer = async (
+    server: McpServerRow,
+    actor: Actor,
+    options?: { recordHealth?: boolean },
+  ): Promise<McpServerHealthUpdate> => {
+    if (!deps.mcp) {
+      return { status: "error", message: "This server cannot be checked from here." };
+    }
     try {
-      // The connector records the outcome itself.
-      await deps.mcp.probe(server, { spaceId: actor.spaceId, userId: actor.userId });
+      return await deps.mcp.probe(server, {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        recordHealth: options?.recordHealth,
+      });
     } catch {
       getLogger().error("mcp server probe failed", { "mcp.server.id": server.id });
-      await recordMcpServerHealth(
-        deps.prisma,
-        server.id,
-        { status: "error", message: "Could not check this MCP server" },
-        server.revision,
-      );
+      const failed: McpServerHealthUpdate = {
+        status: "error",
+        message: "Could not check this MCP server",
+      };
+      if (options?.recordHealth !== false) {
+        await recordMcpServerHealth(deps.prisma, server.id, failed, server.revision);
+      }
+      return failed;
     }
   };
   /**

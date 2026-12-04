@@ -9,6 +9,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vitest";
 import { connectMcpOauth } from "../../lib/integrations/mcp-connect";
+import { SpaceRpcProvider } from "../../lib/query/space-rpc";
 import { McpServersOverlay } from "./McpServersOverlay";
 
 const mocks = vi.hoisted(() => ({
@@ -24,6 +25,7 @@ const access = vi.hoisted(() => ({ all: vi.fn(), bots: vi.fn() }));
 const api = vi.hoisted(() => ({
   mcp: { servers: mocks, assignments: { all: access.all }, oauth: { disconnect: vi.fn() } },
   bots: { list: access.bots },
+  me: vi.fn(),
 }));
 // One space, so no "Available in" choice appears.
 vi.mock("../../components/integrations/space-availability", () => ({
@@ -35,7 +37,13 @@ vi.mock("../../components/integrations/space-availability", () => ({
 
 const organizations = vi.hoisted(() => ({
   current: {
-    organizations: [] as Array<{ id: string; name: string; role: string; memberCount: number }>,
+    organizations: [] as Array<{
+      id: string;
+      name: string;
+      role: string;
+      memberCount: number;
+      spaceIds?: string[];
+    }>,
     activeOrganizationId: null as string | null,
   },
 }));
@@ -986,10 +994,18 @@ it("shows an organization server the member cannot manage without its actions", 
   }
 });
 
-it("lets an organization admin add a server for the whole organization", async () => {
+it.each([
+  ["its shell's Space", "space_1"],
+  ["the Space a shell without a saved one acts in", null],
+])("lets an organization admin add a server for the organization of %s", async (_, bound) => {
+  // Another tab selected a Space in Globex; this overlay saves to space_1, in Acme.
+  api.me.mockReset().mockResolvedValue({ spaceId: "space_1" });
   organizations.current = {
-    organizations: [{ id: "org_1", name: "Acme", role: "admin", memberCount: 3 }],
-    activeOrganizationId: "org_1",
+    organizations: [
+      { id: "org_1", name: "Acme", role: "admin", memberCount: 3, spaceIds: ["space_1"] },
+      { id: "org_2", name: "Globex", role: "admin", memberCount: 3, spaceIds: ["space_2"] },
+    ],
+    activeOrganizationId: "org_2",
   };
   const created = { ...server("docs"), organization: true } as McpServer;
   mocks.list.mockReset().mockResolvedValueOnce([]).mockResolvedValue([created]);
@@ -1010,8 +1026,12 @@ it("lets an organization admin add a server for the whole organization", async (
   const button = (label: string) =>
     Array.from(host.querySelectorAll("button")).find((item) => item.textContent === label);
   try {
-    await act(async () => root.render(overlay()));
+    await act(async () =>
+      root.render(<SpaceRpcProvider spaceId={bound}>{overlay()}</SpaceRpcProvider>),
+    );
     await vi.waitFor(() => expect(button("Ada")).toBeDefined());
+    await vi.waitFor(() => expect(button("Acme")).toBeDefined());
+    expect(button("Globex")).toBeUndefined();
     await act(async () => {
       type("#mcp-name", "docs");
       type("#mcp-endpoint", "https://mcp.example.test/mcp");

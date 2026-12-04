@@ -41,9 +41,11 @@ describe("MCP server health", () => {
   function harness(options: { row?: Row | null; oauth?: McpOAuthSummary; probe?: unknown } = {}) {
     let server: Row | null = options.row === undefined ? baseRow() : options.row;
     const probe = vi.fn<(...args: unknown[]) => Promise<unknown>>(
-      (options.probe as (() => Promise<unknown>) | undefined) ??
-        (async () => {
-          await recordHealth({ healthStatus: "ok", healthToolCount: 4 });
+      (options.probe as ((...args: unknown[]) => Promise<unknown>) | undefined) ??
+        (async (_server, ctx) => {
+          if ((ctx as { recordHealth?: boolean } | undefined)?.recordHealth !== false) {
+            await recordHealth({ healthStatus: "ok", healthToolCount: 4 });
+          }
           return { status: "ok", toolCount: 4 };
         }),
     );
@@ -57,11 +59,15 @@ describe("MCP server health", () => {
     });
     const matches = (where: Row): boolean =>
       Boolean(server) &&
-      Object.entries(where).every(([key, value]) =>
-        key === "OR"
-          ? (value as Row[]).some((branch) => matches(branch))
-          : (server as Row)[key] === value,
-      );
+      Object.entries(where).every(([key, value]) => {
+        if (key === "OR") return (value as Row[]).some(matches);
+        if (key === "AND") return (value as Row[]).every(matches);
+        const current = (server as Row)[key];
+        if (key === "healthCheckedAt" && value && typeof value === "object" && "lte" in value) {
+          return current instanceof Date && value.lte instanceof Date && current <= value.lte;
+        }
+        return current === value;
+      });
     const prisma = {
       space: { findUnique: async () => null },
       mcpServer: {
@@ -295,6 +301,15 @@ describe("MCP server health", () => {
       ).rejects.toThrow();
       await expect(clientFor().mcp.servers.test({ id: "does-not-exist" })).rejects.toThrow();
       expect(probe).not.toHaveBeenCalled();
+    });
+
+    it("still returns the accessible server when persisting health fails", async () => {
+      const h = harness();
+      h.updateMany.mockRejectedValueOnce(new Error("connection reset"));
+
+      const tested = await h.client.mcp.servers.test({ id: "server-1" });
+
+      expect(tested).toMatchObject({ id: "server-1", manageable: true });
     });
 
     it("returns an error health instead of a 500 when the probe throws", async () => {

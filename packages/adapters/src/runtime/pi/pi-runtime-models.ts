@@ -249,8 +249,9 @@ export function withOutputBudget(
 const UNSUPPORTED_REASONING_EFFORT =
   /\b(?:unsupported|invalid) reasoning[ _]effort\b|\breasoning[ _]effort\b[^.;:\n]{0,30}?\b(?:not supported|unsupported|invalid)\b/i;
 
+/** "must be" lists choices only when an effort name follows it, unlike "must be omitted". */
 const REASONING_EFFORT_CHOICES =
-  /\breasoning_effort\b[\s\S]{0,120}?\b(?:one of|supported values)\b\s*(?:are|:)?\s*([^.}"]*)/i;
+  /\breasoning_effort\b[\s\S]{0,120}?\b(?:one of|supported values|must be(?=\s*:?\s*['"[]?(?:none|minimal|low|medium|high|xhigh|max)\b))\b\s*(?:are|:)?\s*([^.}"]*)/i;
 
 /** Responses-style errors name the parameter in a `param` field after the message instead. */
 const REASONING_EFFORT_PARAM = /"param"\s*:\s*"reasoning[._]effort"/;

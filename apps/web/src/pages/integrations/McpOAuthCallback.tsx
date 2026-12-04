@@ -4,7 +4,7 @@ import { Button } from "@rakazo/ui-web";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { MCP_OAUTH_CHANNEL } from "../../lib/integrations/mcp-connect";
-import { rpc } from "../../lib/query/rpc";
+import { createSpaceRpc, rpc } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
 
 // The window.open name set by the OAuth popup flow. Providers whose login
@@ -39,9 +39,26 @@ export function McpOAuthCallbackPage() {
     }
     if (handledState.current === state) return;
     handledState.current = state;
-    void rpc.mcp.oauth
+    // The sign-in finishes in the Space that began it, which another tab may since have left.
+    const spaceKey = `${POPUP_NAME}:${state}`;
+    let spaceId: string | null = null;
+    try {
+      spaceId = localStorage.getItem(spaceKey);
+    } catch {
+      // Without storage it finishes in the selected Space.
+    }
+    const client = spaceId === null ? rpc : createSpaceRpc(spaceId || null);
+    const forget = () => {
+      try {
+        localStorage.removeItem(spaceKey);
+      } catch {
+        // A key left behind only names a finished sign-in's Space.
+      }
+    };
+    void client.mcp.oauth
       .complete({ sessionId: state, code, state })
       .then(() => {
+        forget();
         const channel = new BroadcastChannel(POPUP_NAME);
         channel.postMessage({ type: "mcp-oauth-complete", sessionId: state });
         channel.close();
@@ -52,7 +69,10 @@ export function McpOAuthCallbackPage() {
         }
         navigate("/app?mcp_oauth=connected", { replace: true });
       })
-      .catch((err: unknown) => fail(errorText(err, t`Could not complete OAuth`)));
+      .catch((err: unknown) => {
+        forget();
+        fail(errorText(err, t`Could not complete OAuth`));
+      });
   }, [navigate, params, t]);
   const showReturn = Boolean(error) && !window.name.startsWith(`${POPUP_NAME}:`);
   return (

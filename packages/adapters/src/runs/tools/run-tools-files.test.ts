@@ -1,8 +1,11 @@
 import { SandboxFileTooLargeError, SandboxProviderAccountError } from "@rakazo/adapter-kit";
-import { describe, expect, it, vi } from "vitest";
+import { productTextLines } from "@rakazo/core";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunContext } from "../assembly/run-context.js";
+import type * as RunMessagesModule from "../assembly/run-messages.js";
+import { publishMessage } from "../assembly/run-messages.js";
 import type { ToolCall } from "./run-tool-gate.js";
-import { fileTools } from "./run-tools-files.js";
+import { connectorFileReader, fileTools, readWorkspaceFile } from "./run-tools-files.js";
 
 function setup() {
   const stored = {
@@ -102,5 +105,334 @@ describe("read_file with a suspended computer", () => {
     });
     expect(findFirst).not.toHaveBeenCalled();
     expect(get).toHaveBeenCalledOnce();
+  });
+});
+
+vi.mock("../assembly/run-messages.js", async (original) => ({
+  ...(await original<typeof RunMessagesModule>()),
+  publishMessage: vi.fn(),
+}));
+
+const run = { trigger: "user" };
+const deps = {};
+const images = ["https://images.example.test/photo.png"];
+const show = (items: unknown[], secrets: string[] = []) =>
+  fileTools.show_products!(
+    { run, deps, secrets } as RunContext,
+    {
+      args: { items },
+      finish: async (result: unknown) => result,
+    } as unknown as ToolCall,
+  );
+
+describe("show_products", () => {
+  beforeEach(() => vi.mocked(publishMessage).mockReset());
+  it("drops unsafe URLs before publishing", async () => {
+    expect(
+      await show([
+        {
+          title: " Kettle ",
+          href: "javascript:void(0)",
+          images: ["http://shop.example.test/image", ...images],
+        },
+        {
+          title: "Mug",
+          href: " HTTPS://SHOP.example.test/mug ",
+          images: ["https://user@shop.example.test/image", "https://images.example.test/mug.png"],
+        },
+      ]),
+    ).toEqual({ shown: 2 });
+    expect(publishMessage).toHaveBeenCalledExactlyOnceWith(deps, run, "bot", [
+      {
+        kind: "products",
+        items: [
+          { title: "Kettle", images },
+          {
+            title: "Mug",
+            href: "https://shop.example.test/mug",
+            images: ["https://images.example.test/mug.png"],
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("leaves out a product left with no safe photo and keeps the rest as given", async () => {
+    const mug = {
+      title: "Mug",
+      price: "$5",
+      badge: "Top rated",
+      store: "Shop",
+      href: "https://shop.example.test/mug",
+      images: ["https://images.example.test/mug.png", "https://images.example.test/mug-2.png"],
+      rating: 4.5,
+      reviews: 12,
+    };
+    expect(
+      await show([{ title: "Kettle", images: ["http://shop.example.test/kettle.png"] }, mug]),
+    ).toEqual({ shown: 1 });
+    expect(vi.mocked(publishMessage).mock.calls[0]?.[3][0]).toEqual({
+      kind: "products",
+      items: [mug],
+    });
+  });
+
+  it("keeps the good products when another is left unusable by cleaning", async () => {
+    const mug = { title: "Mug", images };
+    const longPath = `https://images.example.test/${"é".repeat(700)}`;
+    expect(
+      await show(
+        [
+          { title: "\u200b\u200b", images },
+          { title: "Kettle", images: [longPath] },
+          { title: "Priced", images, price: "x".repeat(80) },
+          mug,
+        ],
+        [],
+      ),
+    ).toEqual({ shown: 2 });
+    expect(vi.mocked(publishMessage).mock.calls[0]?.[3][0]).toEqual({
+      kind: "products",
+      items: [{ title: "Priced", images, price: "x".repeat(80) }, mug],
+    });
+  });
+
+  it("refuses products when none is left with a safe photo", async () => {
+    const result = await show([
+      { title: "Kettle", images: ["http://shop.example.test/kettle.png"] },
+      { title: "Mug", images: ["https://user@shop.example.test/mug.png"] },
+    ]);
+    expect(result).toEqual({ error: expect.stringContaining("No product can be shown") });
+    expect(publishMessage).not.toHaveBeenCalled();
+  });
+
+  it("shows each photo once, however the bot wrote its address", async () => {
+    const photo = "https://images.example.test/mug.png";
+    await show([{ title: "Mug", images: [photo, "HTTPS://IMAGES.example.test/mug.png", photo] }]);
+    expect(vi.mocked(publishMessage).mock.calls[0]?.[3][0]).toEqual({
+      kind: "products",
+      items: [{ title: "Mug", images: [photo] }],
+    });
+  });
+
+  it("redacts registered secrets in text and removes secret-bearing URLs", async () => {
+    const secret = "synthetic-secret-value";
+    await show(
+      [
+        {
+          title: `Kettle ${secret}`,
+          price: secret,
+          badge: secret,
+          store: secret,
+          href: `https://shop.example.test/${secret}`,
+          images: [`https://images.example.test/${secret}`, ...images],
+        },
+      ],
+      [secret],
+    );
+    expect(publishMessage).toHaveBeenCalledOnce();
+    expect(JSON.stringify(vi.mocked(publishMessage).mock.calls)).not.toContain(secret);
+    expect(vi.mocked(publishMessage).mock.calls[0]?.[3][0]).toEqual({
+      kind: "products",
+      items: [
+        {
+          title: "Kettle [redacted]",
+          price: "[redacted]",
+          badge: "[redacted]",
+          store: "[redacted]",
+          images,
+        },
+      ],
+    });
+  });
+
+  it.each([
+    ["path", "https://shop.example.test/%73ynthetic-secret-value"],
+    ["query", "https://shop.example.test/p?q=synthetic%2Dsecret%2Dvalue"],
+    ["hash", "https://shop.example.test/p#synthetic-%73ecret-value"],
+    ["host", "https://synthetic-%73ecret-value.example.test/p"],
+    ["double encoding", "https://shop.example.test/%2573ynthetic-secret-value"],
+    ["a malformed escape beside it", "https://shop.example.test/%ZZ/%73ynthetic-secret-value"],
+    ["a truncated escape beside it", "https://shop.example.test/%7/p?q=%73ynthetic-secret-value"],
+  ])(
+    "leaves out a photo and a link that hold the secret percent-encoded in the %s",
+    async (_, url) => {
+      await show(
+        [{ title: "Mug", href: url, images: [url, ...images] }],
+        ["synthetic-secret-value"],
+      );
+      expect(vi.mocked(publishMessage).mock.calls[0]?.[3][0]).toEqual({
+        kind: "products",
+        items: [{ title: "Mug", images }],
+      });
+    },
+  );
+
+  it("keeps a URL with a malformed escape that holds no secret", async () => {
+    const href = "https://shop.example.test/100%/mug";
+    await show([{ title: "Mug", href, images }], ["synthetic-secret-value"]);
+    expect(vi.mocked(publishMessage).mock.calls[0]?.[3][0]).toEqual({
+      kind: "products",
+      items: [{ title: "Mug", href, images }],
+    });
+  });
+
+  it("redacts a secret even when directional controls split it", async () => {
+    // Readers drop directional controls, which would rejoin the secret.
+    const secret = "synthetic-secret-value";
+    const split = "synthetic-\u202Esecret-value";
+    await show([{ title: `Kettle ${split}`, price: split, store: split, images }], [secret]);
+    expect(vi.mocked(publishMessage).mock.calls[0]?.[3][0]).toEqual({
+      kind: "products",
+      items: [{ title: "Kettle [redacted]", price: "[redacted]", store: "[redacted]", images }],
+    });
+  });
+
+  it("redacts a secret that readers would rejoin by collapsing whitespace", async () => {
+    const secret = "synthetic secret value";
+    const spaced = "synthetic  secret\tvalue";
+    await show([{ title: `Kettle ${spaced}`, price: spaced, store: spaced, images }], [secret]);
+    expect(productTextLines(vi.mocked(publishMessage).mock.calls[0]?.[3][0])).toEqual([
+      "Kettle [redacted]: [redacted] ([redacted])",
+    ]);
+  });
+
+  it("redacts a secret written verbatim that collapsing whitespace would change", async () => {
+    const secret = "synthetic  secret";
+    await show([{ title: `Kettle ${secret}`, price: secret, store: secret, images }], [secret]);
+    const block = vi.mocked(publishMessage).mock.calls[0]?.[3][0];
+    expect(block).toEqual({
+      kind: "products",
+      items: [
+        {
+          title: "Kettle [redacted]",
+          price: "[redacted]",
+          store: "[redacted]",
+          images,
+        },
+      ],
+    });
+    expect(productTextLines(block)).toEqual(["Kettle [redacted]: [redacted] ([redacted])"]);
+  });
+
+  it("drops a URL whose normalized form exposes a secret", async () => {
+    await show(
+      [
+        {
+          title: "Kettle",
+          href: "https://shop.example.test/x/../private-path",
+          images: ["https://shop.example.test/x/../private-path/photo", ...images],
+        },
+        { title: "Mug", href: "https://SHOP.example.test/mug", images },
+      ],
+      ["shop.example.test/private-path"],
+    );
+    expect(vi.mocked(publishMessage).mock.calls[0]?.[3][0]).toEqual({
+      kind: "products",
+      items: [
+        { title: "Kettle", images },
+        { title: "Mug", href: "https://shop.example.test/mug", images },
+      ],
+    });
+  });
+
+  it("omits a rating or review count that matches a secret", async () => {
+    await show(
+      [
+        { title: "Kettle", rating: 0, reviews: 4815162342, images },
+        { title: "Mug", rating: 4.5, reviews: 12, images },
+      ],
+      ["4815162342"],
+    );
+    expect(vi.mocked(publishMessage).mock.calls[0]?.[3][0]).toEqual({
+      kind: "products",
+      items: [
+        { title: "Kettle", rating: 0, images },
+        { title: "Mug", rating: 4.5, reviews: 12, images },
+      ],
+    });
+  });
+
+  it("drops an item whose fields join into a secret in its text line", async () => {
+    const secret = "Kettle: $4815.16";
+    await show(
+      [
+        { title: "Kettle", price: "$4815.16", images },
+        { title: "Mug", price: "$5", images },
+      ],
+      [secret],
+    );
+    const block = vi.mocked(publishMessage).mock.calls[0]?.[3][0];
+    expect(block).toEqual({ kind: "products", items: [{ title: "Mug", price: "$5", images }] });
+    expect(productTextLines(block)).toEqual(["Mug: $5"]);
+  });
+
+  it("refuses products whose joined text forms a secret", async () => {
+    const items = [
+      { title: "Desk chair", images },
+      { title: "Travel mug", images },
+    ];
+    for (const secret of ["Desk chair\nTravel mug", "Desk chair, Travel mug"])
+      expect(await show(items, [secret])).toEqual({ error: expect.any(String) });
+    expect(publishMessage).not.toHaveBeenCalled();
+  });
+
+  it("refuses more than ten supplied products and never publishes invalid items", async () => {
+    expect(await show(Array(11).fill({ title: "Kettle", images }))).toEqual({
+      error: expect.any(String),
+    });
+    expect(await show([{ title: "Kettle", rating: 8, images }])).toEqual({
+      error: expect.stringContaining("items[0].rating"),
+    });
+    // Valid as supplied, but nothing is left of the title once readers drop directional controls.
+    expect(await show([{ title: "\u202E", images }])).toEqual({
+      error: expect.stringContaining("No product can be shown"),
+    });
+    // Nothing visible would render either.
+    expect(await show([{ title: "\u200B\u200D\uFE0F", images }])).toEqual({
+      error: expect.stringContaining("No product can be shown"),
+    });
+    expect(publishMessage).not.toHaveBeenCalled();
+    // Joiners and variation selectors inside a visible title stay.
+    const emoji = "\u{1F469}\u200D\u{1F4BB}\uFE0F";
+    expect(await show([{ title: emoji, images }])).toEqual({ shown: 1 });
+    expect(vi.mocked(publishMessage).mock.calls[0]?.[3][0]).toEqual({
+      kind: "products",
+      items: [{ title: emoji, images }],
+    });
+  });
+
+  it("reports nothing shown when the run posts no message", async () => {
+    vi.mocked(publishMessage).mockResolvedValueOnce(null);
+    expect(await show([{ title: "Kettle", images }])).toEqual({ shown: 0 });
+  });
+});
+
+describe("computer file helpers without a computer", () => {
+  it("connectorFileReader fails without starting a computer when none is configured", async () => {
+    const get = vi.fn();
+    const ctx = {
+      bot: { id: "bot-1" },
+      computer: { available: false, mode: "team", get },
+      context: { signal: new AbortController().signal },
+      deps: { sandbox: { readFile: vi.fn() } },
+    } as unknown as RunContext;
+    const read = connectorFileReader(ctx, { name: "upload_file" } as unknown as ToolCall);
+    await expect(read("report.pdf")).rejects.toThrow("no computer is configured for this bot");
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it("readWorkspaceFile returns an error without starting a computer when none is configured", async () => {
+    const get = vi.fn();
+    const ctx = {
+      bot: { id: "bot-1" },
+      computer: { available: false, mode: "team", get },
+      context: { signal: new AbortController().signal },
+      deps: { artifacts: { get: vi.fn() }, sandbox: { readFile: vi.fn() } },
+    } as unknown as RunContext;
+    await expect(
+      readWorkspaceFile(ctx, { name: "message_bot" } as unknown as ToolCall, "report.pdf"),
+    ).resolves.toEqual({ error: "no computer is configured for this bot" });
+    expect(get).not.toHaveBeenCalled();
   });
 });

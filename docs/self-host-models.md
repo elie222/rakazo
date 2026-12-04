@@ -252,21 +252,29 @@ What it needs:
 
 - The API and worker running from a source checkout on your own computer, as the same OS user as
   the CLI. As with OpenCode, this is only for your own machine.
-- `agy` on that user's `PATH`, signed in once in a terminal as that user with `agy acp --login`.
-  Rakazo finds that sign-in in the default `~/.gemini`, so leave `GEMINI_HOME` unset when you sign
-  in.
+- A current `agy` on that user's `PATH`. Its `agy acp --help` must list `--gemini-dir` and
+  `--process-per-session`.
 - One account on the server, as with the other CLI routes.
+
+Sign in as the user that runs Rakazo. If you previously signed in to the default Antigravity
+profile for Rakazo, run this once for the new profile. If `.rakazo-antigravity` already exists,
+check that it is a private directory owned by that user before signing in. Use mode `700` on
+macOS and Linux and replace any symlink with a directory. On macOS or Linux, run:
+
+```sh
+mkdir -p -m 700 "$HOME/.rakazo-antigravity"
+agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login
+```
+
+On Windows, run the same `agy` command in PowerShell. Rakazo starts the CLI with this profile
+and lets the CLI manage its own sign-in, settings and sessions. The profile keeps your everyday
+Antigravity hooks, MCP servers and skills separate from the bots.
 
 ```env
 PI_DEFAULT_PROVIDER=antigravity-cli
 PI_DEFAULT_CREDENTIALS=host
 PI_DEFAULT_MODEL=<a model the CLI offers>
 ```
-
-The CLI runs with a home folder of Rakazo's own in place of `~/.gemini`, linked only to the files
-it keeps its sign-in in, so your Antigravity hooks, MCP servers, skills and other settings stay out
-of the bot's turns. A sign-in the CLI saves there when it refreshes is replaced by the link again
-before the next turn, so signing out or switching accounts with `agy` reaches your bots.
 
 If the model id is not one the CLI offers, the run's error lists the ones it does. Bots on
 Antigravity can use their computer's screen and see the images people send, as on OpenCode. Usage
@@ -376,7 +384,7 @@ only). `PAID_SERVICES_BASE_URL` points at a self-hosted Treg instead of `https:/
 org-scoped token, and keep the account topped up or on automatic top-up: an empty balance makes
 every call fail.
 
-Bots get `service_search` and `service_call` in every run; `service_call` follows the bot's
+Bots find paid services with `find_tool` and run them with `service_call`. Calls follow the bot's
 approval mode like other actions. Only read-only lookups are offered: actions on accounts, generation tasks, and services that need the account's own connections are left out.
 Each call has a cost ceiling the bot sets and the approval card shows (at most $2) that the
 provider enforces before it charges. When model credits are on, a call first holds that ceiling

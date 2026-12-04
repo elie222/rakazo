@@ -358,9 +358,9 @@ describe("bounded context selection", () => {
       content,
     });
     for (const readSource of [
-      JSON.stringify({ body: "r".repeat(900) }),
+      JSON.stringify({ body: "read ".repeat(180) }),
       shortenToolResultText(
-        JSON.stringify({ body: "r".repeat(5000) }),
+        JSON.stringify({ body: "read ".repeat(1000) }),
         1024,
         {},
         { afterUse: true },
@@ -399,6 +399,73 @@ describe("bounded context selection", () => {
     expect(parsed.data.messages).toHaveLength(1000);
     expect(parsed.data.messages[999].messageId).toBe("m999");
     expect(parsed.data.messages[0].messageText).toContain("omitted evidence is unavailable");
+  });
+  it("keeps a long email body whole by dropping encoded parts and raw headers first", () => {
+    const body = Array.from(
+      { length: 100 },
+      (_, line) => `Line ${line} of the quarterly update for the example team.`,
+    ).join("\n");
+    const encoded = (text: string) => Buffer.from(text).toString("base64url");
+    const html = `<html><body>${body.replaceAll("\n", "<br>")}</body></html>`;
+    const header = (name: string, value: string) => ({ name, value });
+    const email = {
+      data: {
+        messageId: "msg-1",
+        threadId: "thread-1",
+        labelIds: ["INBOX", "UNREAD"],
+        sender: "Ada Example <ada@example.com>",
+        to: "team@example.com",
+        subject: "Quarterly update",
+        messageTimestamp: "2026-12-01T09:00:00Z",
+        messageText: body,
+        preview: { subject: "Quarterly update", body: body.slice(0, 200) },
+        attachmentList: [
+          { attachmentId: "att-1", filename: "report.pdf", mimeType: "application/pdf" },
+        ],
+        payload: {
+          mimeType: "multipart/mixed",
+          headers: [
+            ...Array.from({ length: 4 }, (_, hop) =>
+              header(
+                "Received",
+                `from relay${hop}.example.net (relay${hop}.example.net. [192.0.2.${hop}]) by mx.example.com with ESMTPS id ${"x".repeat(40)} for <team@example.com>; Mon, 1 Dec 2026 09:00:0${hop} +0000`,
+              ),
+            ),
+            header(
+              "DKIM-Signature",
+              `v=1; a=rsa-sha256; c=relaxed/relaxed; d=example.com; s=key; h=from:to:subject:date; bh=${"A".repeat(44)}; b=${"B".repeat(344)}`,
+            ),
+            header("ARC-Seal", `i=1; a=rsa-sha256; t=1764579600; cv=none; b=${"C".repeat(344)}`),
+            header("Subject", "Quarterly update"),
+          ],
+          parts: [
+            {
+              mimeType: "multipart/alternative",
+              parts: [
+                { mimeType: "text/plain", body: { size: body.length, data: encoded(body) } },
+                { mimeType: "text/html", body: { size: html.length, data: encoded(html) } },
+              ],
+            },
+            {
+              mimeType: "application/pdf",
+              filename: "report.pdf",
+              body: { attachmentId: "att-1", size: 48_213 },
+            },
+          ],
+        },
+      },
+      logId: "log-1",
+    };
+    const source = JSON.stringify(email);
+    expect(body.length).toBeGreaterThan(4000);
+    expect(source.length).toBeGreaterThan(12_000);
+
+    const out = JSON.parse(shortenToolResultText(source, 12_000));
+
+    expect(out.data.messageText).toBe(body);
+    expect(out.data.attachmentList).toEqual(email.data.attachmentList);
+    expect(out.data.payload.parts[0].parts[0].body.data).not.toBe(encoded(body));
+    expect(out.contextTruncated).toBe(true);
   });
   it("marks a protected result as read when an assistant reply follows it", () => {
     const selected = selectContext(
@@ -936,6 +1003,374 @@ describe("cache request metadata", () => {
     expect(tracker.record(request)).toEqual({ observedReuse: null });
     expect(tracker.record(request, 0)).toEqual({ observedReuse: false });
     expect(tracker.record(request, 1)).toEqual({ observedReuse: true });
+  });
+  it("skips prefix serialization when the tracker has no live entry for the request scope", () => {
+    let serialized = 0;
+    const trackedMessages = Array.from({ length: 220 }, (_, index) => ({
+      role: "user",
+      content: {
+        toJSON() {
+          serialized += 1;
+          return `message-${index}`;
+        },
+      },
+    }));
+    const trackedRequest = {
+      ...request,
+      capabilities: { ...request.capabilities, retentionMode: "short" as const },
+      prefix: providerContextPrefix("stable", [], trackedMessages),
+    };
+    const tracker = new ContextCacheTracker(() => 0, 2);
+    expect(tracker.predict(trackedRequest)).toBe("likely-cold");
+    expect(serialized).toBe(0);
+
+    // Entries in other scopes (account, connection, model, or retentionMode) must not trigger prefix hashing.
+    tracker.record({ ...trackedRequest, accountScope: "other-account", prefix: "other" });
+    expect(tracker.predict(trackedRequest)).toBe("likely-cold");
+    expect(serialized).toBe(0);
+
+    for (const otherScope of [
+      { connectionId: "other-connection" },
+      { modelId: "other-model" },
+      { capabilities: { ...trackedRequest.capabilities, retentionMode: "long" as const } },
+    ]) {
+      const scopedTracker = new ContextCacheTracker(() => 0, 2);
+      scopedTracker.record({ ...trackedRequest, ...otherScope, prefix: "other" });
+      expect(scopedTracker.predict(trackedRequest)).toBe("likely-cold");
+      expect(serialized).toBe(0);
+    }
+
+    // Evicting the scope's only entry (even after duplicate re-records) must clean up the scope index.
+    const evicting = new ContextCacheTracker(() => 0, 1);
+    const sameScopeEntry = {
+      ...trackedRequest,
+      prefix: providerContextPrefix("stable", [], [user("a")]),
+    };
+    evicting.record(sameScopeEntry);
+    evicting.record(sameScopeEntry);
+    evicting.record({ ...trackedRequest, modelId: "other-model", prefix: "evicts-prior-scope" });
+    expect(evicting.predict(trackedRequest)).toBe("likely-cold");
+    expect(serialized).toBe(0);
+  });
+  it("serializes each message once and predicts in linear time across long transcripts", () => {
+    let serialized = 0;
+    const makeTracked = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        role: "user",
+        content: {
+          toJSON() {
+            serialized += 1;
+            return `msg-${index}`;
+          },
+        },
+      }));
+    const tracker = new ContextCacheTracker(() => 0);
+    tracker.record({
+      ...request,
+      prefix: providerContextPrefix("different-system", [], [user("seed")]),
+    });
+
+    // Worst-case same-scope miss across >256 messages hashes once for exact lookup
+    // and once during the streamed lookback (linear 2N vs quadratic lookback).
+    const longMessages = makeTracked(260);
+    expect(
+      tracker.predict({
+        ...request,
+        prefix: providerContextPrefix("stable", [], longMessages),
+      }),
+    ).toBe("likely-cold");
+    expect(serialized).toBeLessThanOrEqual(260 * 2);
+
+    // Warm appended match also stays linear during predict.
+    tracker.record({
+      ...request,
+      prefix: providerContextPrefix("stable", [], longMessages),
+    });
+    serialized = 0;
+    expect(
+      tracker.predict({
+        ...request,
+        prefix: providerContextPrefix("stable", [], [...longMessages, ...makeTracked(2)]),
+      }),
+    ).toBe("likely-warm");
+    expect(serialized).toBeLessThanOrEqual(262 * 2);
+
+    // Repeated misses on a realistic large transcript stay well inside linear time.
+    const heavyMessages = Array.from({ length: 256 }, (_, index) =>
+      user(`${index}:${"x".repeat(8_000)}`),
+    );
+    const heavyMiss = {
+      ...request,
+      prefix: providerContextPrefix("stable", [], heavyMessages),
+    };
+    expectLinearTime(() => {
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        expect(tracker.predict(heavyMiss)).toBe("likely-cold");
+      }
+    });
+  });
+  it("matches appended prefixes up to the 256-message lookback window and prefers the longest match", () => {
+    let time = 0;
+    const tracker = new ContextCacheTracker(() => time, 64);
+    const messages = Array.from({ length: 265 }, (_, index) => user(`turn-${index}`));
+
+    tracker.record({
+      ...request,
+      prefix: providerContextPrefix("stable", [], messages.slice(0, 5)),
+    });
+    expect(
+      tracker.predict({
+        ...request,
+        prefix: providerContextPrefix("stable", [], messages.slice(0, 5 + 256)),
+      }),
+    ).toBe("likely-warm");
+    expect(
+      tracker.predict({
+        ...request,
+        prefix: providerContextPrefix("stable", [], messages.slice(0, 5 + 257)),
+      }),
+    ).toBe("likely-cold");
+
+    const emptyTracker = new ContextCacheTracker(() => 0);
+    emptyTracker.record({
+      ...request,
+      prefix: providerContextPrefix("stable", [], []),
+    });
+    expect(
+      emptyTracker.predict({
+        ...request,
+        prefix: providerContextPrefix("stable", [], messages.slice(0, 256)),
+      }),
+    ).toBe("likely-warm");
+    expect(
+      emptyTracker.predict({
+        ...request,
+        prefix: providerContextPrefix("stable", [], messages.slice(0, 257)),
+      }),
+    ).toBe("likely-cold");
+
+    // When both an expired shorter prefix and a warm longer prefix exist, the longest match wins.
+    time = 0;
+    const recencyTracker = new ContextCacheTracker(() => time);
+    recencyTracker.record({
+      ...request,
+      prefix: providerContextPrefix("stable", [], messages.slice(0, 1)),
+    });
+    time = 200_000;
+    recencyTracker.record({
+      ...request,
+      prefix: providerContextPrefix("stable", [], messages.slice(0, 2)),
+    });
+    time = 350_000;
+    expect(
+      recencyTracker.predict({
+        ...request,
+        prefix: providerContextPrefix("stable", [], messages.slice(0, 3)),
+      }),
+    ).toBe("likely-warm");
+  });
+  it("isolates top-level prefix fields, message edits, retention modes and non-message prefixes", () => {
+    const tracker = new ContextCacheTracker(() => 0);
+    const shortScoped = {
+      ...request,
+      capabilities: { ...request.capabilities, retentionMode: "short" as const },
+    };
+    tracker.record({
+      ...shortScoped,
+      prefix: { ...providerContextPrefix("stable", [{ name: "a" }], [user("first")]), extra: 1 },
+    });
+    for (const candidate of [
+      {
+        prefix: { ...providerContextPrefix("other", [{ name: "a" }], [user("first")]), extra: 1 },
+      },
+      {
+        prefix: { ...providerContextPrefix("stable", [{ name: "b" }], [user("first")]), extra: 1 },
+      },
+      {
+        prefix: { ...providerContextPrefix("stable", [{ name: "a" }], [user("first")]), extra: 2 },
+      },
+      {
+        prefix: {
+          ...providerContextPrefix("stable", [{ name: "a" }], [user("edited"), user("next")]),
+          extra: 1,
+        },
+      },
+      {
+        capabilities: { ...request.capabilities, retentionMode: "long" as const },
+        prefix: { ...providerContextPrefix("stable", [{ name: "a" }], [user("first")]), extra: 1 },
+      },
+    ]) {
+      expect(tracker.predict({ ...shortScoped, ...candidate })).toBe("likely-cold");
+    }
+
+    const rawTracker = new ContextCacheTracker(() => 0);
+    rawTracker.record({ ...request, prefix: null });
+    expect(rawTracker.predict({ ...request, prefix: null })).toBe("likely-warm");
+    expect(rawTracker.predict({ ...request, prefix: undefined })).toBe("likely-warm");
+
+    const rawPrefixes: unknown[] = [
+      "plain-string",
+      42,
+      ["array-prefix"],
+      { systemPrompt: "stable" },
+      { systemPrompt: "stable", messages: "not-an-array" },
+    ];
+    for (const rawPrefix of rawPrefixes) {
+      rawTracker.record({ ...request, prefix: rawPrefix });
+    }
+    for (const rawPrefix of rawPrefixes) {
+      expect(rawTracker.predict({ ...request, prefix: rawPrefix })).toBe("likely-warm");
+    }
+    expect(rawTracker.predict({ ...request, prefix: "different-string" })).toBe("likely-cold");
+    expect(
+      rawTracker.predict({ ...request, prefix: { systemPrompt: "stable", messages: [] } }),
+    ).toBe("likely-cold");
+
+    // Preserve exact JSON serialization equivalence: key order, inherited/non-enumerable
+    // messages lookback, sparse/undefined elements, and index keys passed to toJSON.
+    const keyOrderTracker = new ContextCacheTracker(() => 0);
+    keyOrderTracker.record({
+      ...request,
+      prefix: { messages: [user("first")], systemPrompt: "s" },
+    });
+    expect(
+      keyOrderTracker.predict({
+        ...request,
+        prefix: { messages: [user("first"), user("second")], systemPrompt: "s" },
+      }),
+    ).toBe("likely-warm");
+    expect(
+      keyOrderTracker.predict({
+        ...request,
+        prefix: { systemPrompt: "s", messages: [user("first"), user("second")] },
+      }),
+    ).toBe("likely-cold");
+
+    const inheritedTracker = new ContextCacheTracker(() => 0);
+    inheritedTracker.record({
+      ...request,
+      prefix: { systemPrompt: "s", messages: [user("first")] },
+    });
+    const inheritedPrefix = Object.create(
+      { messages: [user("first"), user("second")] },
+      { systemPrompt: { value: "s", enumerable: true } },
+    );
+    expect(inheritedTracker.predict({ ...request, prefix: inheritedPrefix })).toBe("likely-warm");
+    const nonEnumPrefix = { systemPrompt: "s" };
+    Object.defineProperty(nonEnumPrefix, "messages", {
+      value: [user("first"), user("second")],
+      enumerable: false,
+    });
+    expect(inheritedTracker.predict({ ...request, prefix: nonEnumPrefix })).toBe("likely-warm");
+    const emptyInheritedTracker = new ContextCacheTracker(() => 0);
+    emptyInheritedTracker.record({
+      ...request,
+      prefix: { systemPrompt: "s", messages: [] },
+    });
+    const emptyInherited = Object.create(
+      { messages: [] },
+      { systemPrompt: { value: "s", enumerable: true } },
+    );
+    expect(emptyInheritedTracker.predict({ ...request, prefix: emptyInherited })).toBe(
+      "likely-cold",
+    );
+
+    const elementTracker = new ContextCacheTracker(() => 0);
+    // biome-ignore lint/suspicious/noSparseArray: intentional sparse array parity check
+    const sparseBase = [undefined, , { toJSON: (key: string) => `idx:${key}` }];
+    elementTracker.record({
+      ...request,
+      prefix: { systemPrompt: "s", messages: sparseBase },
+    });
+    expect(
+      elementTracker.predict({
+        ...request,
+        prefix: { systemPrompt: "s", messages: [null, null, "idx:2", user("next")] },
+      }),
+    ).toBe("likely-warm");
+    expect(
+      elementTracker.predict({
+        ...request,
+        prefix: { systemPrompt: "s", messages: [null, null, "idx:", user("next")] },
+      }),
+    ).toBe("likely-cold");
+
+    // Boxed primitives, exact array hits with getters, and non-standard Array.slice/species
+    // keep exact JSON/slice parity with the original lookup.
+    const boxedTracker = new ContextCacheTracker(() => 0);
+    boxedTracker.record({ ...request, prefix: 7 });
+    expect(
+      boxedTracker.predict({
+        ...request,
+        prefix: Object.assign(new Number(7), { messages: [user("a")] }),
+      }),
+    ).toBe("likely-warm");
+    const exactArray = [1, 2] as unknown[] & { messages?: unknown[] };
+    exactArray.messages = [user("a")];
+    Object.defineProperty(exactArray, "boom", {
+      enumerable: true,
+      get() {
+        throw new Error("should not spread before exact hit");
+      },
+    });
+    boxedTracker.record({ ...request, prefix: [1, 2] });
+    expect(boxedTracker.predict({ ...request, prefix: exactArray })).toBe("likely-warm");
+    const nullProtoArray = Object.assign(Object.setPrototypeOf([1, 2], null), {
+      messages: [user("a")],
+    });
+    expect(boxedTracker.predict({ ...request, prefix: nullProtoArray })).toBe("likely-warm");
+
+    const throwingGetterMessages = ["a"];
+    Object.defineProperty(throwingGetterMessages, "slice", {
+      get() {
+        throw new Error("should not read slice before exact hit");
+      },
+    });
+    const exactHitTracker = new ContextCacheTracker(() => 0);
+    exactHitTracker.record({ ...request, prefix: { messages: ["a"] } });
+    expect(
+      exactHitTracker.predict({ ...request, prefix: { messages: throwingGetterMessages } }),
+    ).toBe("likely-warm");
+
+    const customSliceTracker = new ContextCacheTracker(() => 0);
+    customSliceTracker.record({ ...request, prefix: { messages: ["visible"] } });
+    const customSliceMessages = Object.assign(["visible", "tail"], {
+      slice: () => ["stored"],
+    });
+    expect(
+      customSliceTracker.predict({
+        ...request,
+        prefix: { messages: customSliceMessages },
+      }),
+    ).toBe("likely-cold");
+    const speciesMessages = Object.assign(["visible", "tail"], {
+      constructor: {
+        [Symbol.species]: class extends Array<unknown> {
+          toJSON() {
+            return ["species"];
+          }
+        },
+      },
+    });
+    expect(
+      customSliceTracker.predict({
+        ...request,
+        prefix: { messages: speciesMessages },
+      }),
+    ).toBe("likely-cold");
+  });
+  it("evicts the least-recently recorded prefix when maxEntries is exceeded", () => {
+    const bounded = new ContextCacheTracker(() => 0, 2);
+    const first = { ...request, prefix: providerContextPrefix("a", [], [user("1")]) };
+    const second = { ...request, prefix: providerContextPrefix("b", [], [user("1")]) };
+    const third = { ...request, prefix: providerContextPrefix("c", [], [user("1")]) };
+    bounded.record(first);
+    bounded.record(second);
+    bounded.record(first);
+    bounded.record(third);
+    expect(bounded.predict(first)).toBe("likely-warm");
+    expect(bounded.predict(second)).toBe("likely-cold");
+    expect(bounded.predict(third)).toBe("likely-warm");
   });
 });
 

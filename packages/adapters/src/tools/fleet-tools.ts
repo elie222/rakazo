@@ -520,8 +520,15 @@ export type FleetListing = {
   groups: FleetGroup[];
   sections: string[];
   truncated: boolean;
-  /** With `bot_id`: what an instruction edit must start from. */
-  bot?: { id: string; name: string; instructions: string; instructionsVersion: string };
+  /** With `bot_id`: its settings, and what an instruction edit must start from. */
+  bot?: Omit<FleetBot, "section" | "pinned" | "createdByMe"> & {
+    notifyOnFinish: boolean;
+    dailyCheckIns: boolean;
+    readAloud: boolean;
+    replyMode: string;
+    instructions: string;
+    instructionsVersion: string;
+  };
 };
 
 /** The version an instruction edit must echo back: the newest history entry, or "initial". */
@@ -543,11 +550,33 @@ export async function listFleet(
     if ("error" in child) return { error: child.error };
     const row = await prisma.bot.findUniqueOrThrow({
       where: { id: child.id },
-      select: { instructions: true, instructionHistory: true },
+      select: {
+        description: true,
+        modelProvider: true,
+        modelId: true,
+        thinkingLevel: true,
+        notifyOnFinish: true,
+        dailyCheckIns: true,
+        autoSpeak: true,
+        replyMode: true,
+        instructions: true,
+        instructionHistory: true,
+      },
     });
+    const model =
+      row.modelProvider && row.modelId
+        ? modelLabel(row.modelProvider, row.modelId)
+        : botModelLabel(row, await deps.modelChange.defaultModel());
     detail = {
       id: child.id,
       name: singleLine(child.name),
+      description: row.description,
+      model,
+      thinkingLevel: row.thinkingLevel ?? "default",
+      notifyOnFinish: row.notifyOnFinish,
+      dailyCheckIns: row.dailyCheckIns,
+      readAloud: row.autoSpeak,
+      replyMode: row.replyMode,
       instructionsVersion: instructionsVersionOf(row),
       instructions: row.instructions,
     };
@@ -1311,6 +1340,27 @@ function formatTime(date: Date, timezone: string): string {
   return `${local} ${timezone}`;
 }
 
+/** Reads an image artifact of the space as bytes, or null when it is missing or not an image. */
+export function spaceImageLoader(
+  deps: Pick<ExecutorDeps, "prisma" | "artifacts">,
+  spaceId: string,
+  context: AdapterContext,
+) {
+  return async (id: string) => {
+    if (!deps.artifacts) return null;
+    const row = await deps.prisma.artifact.findFirst({
+      where: { id, spaceId },
+      select: { mimeType: true, storageKey: true },
+    });
+    if (!row || !isAttachmentImageMimeType(row.mimeType)) return null;
+    try {
+      return await deps.artifacts.get(row.storageKey, context);
+    } catch {
+      return null;
+    }
+  };
+}
+
 /** update_bot on the calling bot's own profile. */
 export async function updateOwnBotFromTool(
   deps: ExecutorDeps,
@@ -1339,19 +1389,7 @@ export async function updateOwnBotFromTool(
     artifactId: args.artifact_id,
     useAttachedImage: args.use_attached_image,
     sourceImageArtifactIds,
-    loadArtifact: async (id) => {
-      if (!deps.artifacts) return null;
-      const row = await deps.prisma.artifact.findFirst({
-        where: { id, spaceId: run.spaceId },
-        select: { mimeType: true, storageKey: true },
-      });
-      if (!row || !isAttachmentImageMimeType(row.mimeType)) return null;
-      try {
-        return await deps.artifacts.get(row.storageKey, context);
-      } catch {
-        return null;
-      }
-    },
+    loadArtifact: spaceImageLoader(deps, run.spaceId, context),
   });
   if ("error" in avatar && avatar.error !== "missing") {
     return { error: avatar.error };

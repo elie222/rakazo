@@ -5,7 +5,7 @@ import {
   isAttachmentImageMimeType,
   storedImageMimeType,
 } from "@rakazo/contracts";
-import { blocksToAgentHistoryText } from "@rakazo/core";
+import { blocksToAgentHistoryText, textWithoutQuoteComments } from "@rakazo/core";
 import { MODEL_IMAGE_MAX_RAW_BYTES, prepareImageForModel } from "../../media/tool-result-image.js";
 import { listCurrentTurnFiles } from "../../storage/thread-artifacts.js";
 import { currentTurnFilesInstruction } from "../../storage/thread-artifacts.prompt.js";
@@ -375,6 +375,7 @@ export async function claimRunSteering(
   currentTurn: {
     messageId?: string;
     hasImages: boolean;
+    computerAvailable?: boolean;
     resumeAnswerReplyContexts?: ReadonlyMap<string, string>;
   },
 ): Promise<AgentSteeringMessage[]> {
@@ -383,22 +384,29 @@ export async function claimRunSteering(
     steering.map(async (item) => {
       const { images, files, unavailableInstruction } = await settleSteeringAttachmentLoads(
         loadCurrentTurnImages(deps, item.blocks, context),
-        deps.artifacts ? listCurrentTurnFiles(deps, item.blocks, context) : Promise.resolve([]),
+        deps.artifacts && currentTurn.computerAvailable !== false
+          ? listCurrentTurnFiles(deps, item.blocks, context)
+          : Promise.resolve([]),
         item.blocks,
         context.signal,
       );
       if (files.length) pendingTurnFiles.push(item.blocks);
       const filesInstruction = currentTurnFilesInstruction(files);
       const answerReplyContext = currentTurn.resumeAnswerReplyContexts?.get(item.messageId);
+      const reply =
+        answerReplyContext === undefined
+          ? await loadReplyContext(deps.prisma, lease.threadId, item.messageId)
+          : undefined;
       return {
         id: item.id,
         messageId: item.messageId,
         origin: item.origin,
         historyText: item.text,
         text: [
-          answerReplyContext ??
-            (await loadReplyContext(deps.prisma, lease.threadId, item.messageId)),
-          answerReplyContext === undefined ? item.text : undefined,
+          answerReplyContext ?? reply?.note,
+          answerReplyContext === undefined
+            ? textWithoutQuoteComments(item.text, reply?.quotes)
+            : undefined,
           filesInstruction,
           unavailableInstruction,
         ]

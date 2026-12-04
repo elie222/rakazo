@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-import type { AgentContextStrategy, CacheCapabilities } from "@rakazo/adapter-kit";
+import type { AgentContextStrategy } from "@rakazo/adapter-kit";
 import {
   MODEL_CONTEXT_TOO_SMALL_ERROR,
   shortenedTextLength,
@@ -9,6 +8,7 @@ import {
 } from "@rakazo/core";
 import type { VerbatimMcpServers } from "../../mcp/verbatim-mcp-result.js";
 import { isVerbatimMcpResult, toolCallIdentity } from "../../mcp/verbatim-mcp-result.js";
+import { providerContextPrefix } from "./context-cache-tracker.js";
 import {
   OMITTED_AFTER_USE,
   OMITTED_BEFORE_USE,
@@ -267,7 +267,24 @@ function shortenHistoryResult(
   return encoded;
 }
 
-/** Keep control fields and JSON shape while marking omitted long evidence strings. */
+/** Base64, base64url or hex with no whitespace: encoded bytes, not text a model can read. */
+const ENCODED_DATA = /^[A-Za-z0-9+/_-]{129,}={0,2}$/;
+/** Strings this short are never cut, and a cut string keeps at least this many characters. */
+const SHORT_LEAF = 128;
+const KEPT_WHEN_CUT = 64;
+
+interface Leaf {
+  parent: Record<string, unknown> | unknown[];
+  key: string | number;
+  depth: number;
+  original: string;
+}
+
+/**
+ * Keep control fields and JSON shape while marking omitted long evidence strings. Encoded data
+ * goes first, then the most deeply nested strings (raw structure such as headers and parts), so
+ * the readable fields a result leads with are cut last, and only by as much as the size needs.
+ */
 function shortenStructuredResult(
   source: string,
   size: number,
@@ -280,98 +297,93 @@ function shortenStructuredResult(
     return;
   }
   const holder: Record<string, unknown> = { payload };
-  const leaves: Array<{ parent: Record<string, unknown> | unknown[]; key: string | number }> = [];
-  const visit = (value: unknown) => {
+  const leaves: Leaf[] = [];
+  const visit = (value: unknown, depth: number) => {
     if (!value || typeof value !== "object") return;
     for (const [key, child] of Object.entries(value)) {
       // IDs, cursors and routing/action metadata must remain usable exactly as returned.
       if (
         typeof child === "string" &&
         !/(?:id|cursor|token|url|path|name|status|type|query)$/i.test(key)
-      )
-        leaves.push({ parent: value as Record<string, unknown>, key });
-      else if (child && typeof child === "object") visit(child);
+      ) {
+        if (child.length > SHORT_LEAF)
+          leaves.push({ parent: value as Record<string, unknown>, key, depth, original: child });
+      } else if (child && typeof child === "object") visit(child, depth + 1);
     }
   };
-  if (typeof payload === "string") leaves.push({ parent: holder, key: "payload" });
-  else visit(payload);
+  if (typeof payload === "string") {
+    if (payload.length > SHORT_LEAF)
+      leaves.push({ parent: holder, key: "payload", depth: 0, original: payload });
+  } else visit(payload, 1);
   if (payload && typeof payload === "object" && !Array.isArray(payload))
     (payload as Record<string, unknown>).contextTruncated = true;
-  // Re-encoding the whole payload and rescanning every leaf per cut blocked the event loop for
-  // tens of seconds on large connector results, so track the length and the longest leaf instead.
+  // Track the encoded length by difference: re-encoding the whole payload per cut blocked the
+  // event loop for tens of seconds on large connector results.
   let encodedLength = JSON.stringify(holder.payload).length;
-  const leafText = (index: number) =>
-    (leaves[index]!.parent as Record<string, unknown>)[leaves[index]!.key] as string;
-  const longest = new LongestFirst(
-    leaves.flatMap((_, index) =>
-      leafText(index).length > 128 ? [[index, leafText(index).length] as const] : [],
-    ),
-  );
-  while (encodedLength > size) {
-    const index = longest.peek();
-    if (index === undefined) break; // Required metadata alone may still need explicit budget failure.
-    const value = leafText(index);
-    // Keep a quarter at each end when that still shrinks the field. Otherwise size the ends net
-    // of the marker, so each pass on a medium-length field halves what is left to cut.
-    const preferredKeep = Math.max(8, Math.floor(value.length / 4));
-    const keep =
-      2 * preferredKeep + marker.length + 2 < value.length
-        ? preferredKeep
-        : Math.floor((value.length - marker.length) / 4);
-    if (keep < 1) break;
-    const shortened = `${value.slice(0, keep)}\n${marker}\n${value.slice(-keep)}`;
-    if (shortened.length >= value.length) break;
-    (leaves[index]!.parent as Record<string, unknown>)[leaves[index]!.key] = shortened;
-    encodedLength += JSON.stringify(shortened).length - JSON.stringify(value).length;
-    longest.pop();
-    if (shortened.length > 128) longest.push(index, shortened.length);
+  const write = (leaf: Leaf, text: string) => {
+    const parent = leaf.parent as Record<string, unknown>;
+    const current = parent[leaf.key] as string;
+    if (text === current) return;
+    encodedLength += JSON.stringify(text).length - JSON.stringify(current).length;
+    parent[leaf.key] = text;
+  };
+  const encoded = new Set(leaves.filter((leaf) => ENCODED_DATA.test(leaf.original)));
+  for (const leaf of [...encoded].sort((a, b) => b.original.length - a.original.length)) {
+    if (encodedLength <= size) break;
+    write(leaf, marker);
+  }
+  const readable = leaves.filter((leaf) => !encoded.has(leaf));
+  const depths = [...new Set(readable.map((leaf) => leaf.depth))].sort((a, b) => b - a);
+  for (const depth of depths) {
+    if (encodedLength <= size) break;
+    const tier = readable
+      .filter((leaf) => leaf.depth === depth)
+      .sort((a, b) => b.original.length - a.original.length);
+    let previousKeep: number | undefined;
+    // Escaping makes the encoded saving differ a little from the character count, so re-measure.
+    for (let attempt = 0; attempt < 8 && encodedLength > size; attempt++) {
+      const saved = tier.reduce(
+        (total, leaf) =>
+          total +
+          leaf.original.length -
+          ((leaf.parent as Record<string, unknown>)[leaf.key] as string).length,
+        0,
+      );
+      const keep = evenKeep(
+        tier.map((leaf) => leaf.original.length),
+        saved + encodedLength - size,
+        marker.length + 2,
+      );
+      if (keep === previousKeep) break;
+      previousKeep = keep;
+      for (const leaf of tier) write(leaf, cutMiddle(leaf.original, keep, marker) ?? leaf.original);
+    }
   }
   return JSON.stringify(holder.payload);
 }
 
-/** Max-heap of leaf indexes by string length; ties go to the earlier leaf. */
-class LongestFirst {
-  private readonly heap: Array<readonly [index: number, length: number]> = [];
-
-  constructor(entries: ReadonlyArray<readonly [index: number, length: number]>) {
-    for (const [index, length] of entries) this.push(index, length);
+/**
+ * The most characters each string can keep when the longest ones are cut to the same length and
+ * together save `needed`. `lengths` is sorted longest first; a cut costs `markerCost` characters.
+ */
+function evenKeep(lengths: readonly number[], needed: number, markerCost: number): number {
+  let total = 0;
+  for (let count = 1; count <= lengths.length; count++) {
+    total += lengths[count - 1]!;
+    const keep = Math.floor((total - needed) / count) - markerCost;
+    const next = lengths[count];
+    if (next === undefined || keep >= next - markerCost)
+      return Math.max(KEPT_WHEN_CUT, Math.min(keep, lengths[0]!));
   }
+  return KEPT_WHEN_CUT;
+}
 
-  peek(): number | undefined {
-    return this.heap[0]?.[0];
-  }
-
-  push(index: number, length: number) {
-    const heap = this.heap;
-    heap.push([index, length]);
-    for (let child = heap.length - 1; child > 0; ) {
-      const parent = (child - 1) >> 1;
-      if (!this.before(child, parent)) break;
-      [heap[child], heap[parent]] = [heap[parent]!, heap[child]!];
-      child = parent;
-    }
-  }
-
-  pop() {
-    const heap = this.heap;
-    const last = heap.pop();
-    if (!last || heap.length === 0) return;
-    heap[0] = last;
-    for (let parent = 0; ; ) {
-      let first = parent;
-      for (const child of [2 * parent + 1, 2 * parent + 2])
-        if (child < heap.length && this.before(child, first)) first = child;
-      if (first === parent) return;
-      [heap[first], heap[parent]] = [heap[parent]!, heap[first]!];
-      parent = first;
-    }
-  }
-
-  private before(a: number, b: number) {
-    const [indexA, lengthA] = this.heap[a]!;
-    const [indexB, lengthB] = this.heap[b]!;
-    return lengthA > lengthB || (lengthA === lengthB && indexA < indexB);
-  }
+/** The start and end of `text` around the marker, or undefined when that would not shrink it. */
+function cutMiddle(text: string, keep: number, marker: string): string | undefined {
+  if (text.length <= keep + marker.length + 2) return;
+  const head = textBoundary(text, Math.ceil(keep / 2));
+  const tail = textBoundary(text, text.length - Math.floor(keep / 2));
+  return `${text.slice(0, head)}\n${marker}\n${text.slice(tail)}`;
 }
 
 /**
@@ -805,110 +817,5 @@ export function selectContext<T extends ContextMessage>(
   };
 }
 
-export interface CacheRequest {
-  /** Opaque server-side scope including provider account/routing identity. Never sent in prompts. */
-  accountScope: string;
-  connectionId: string;
-  modelId: string;
-  prefix: unknown;
-  prefixTokens: number;
-  capabilities?: CacheCapabilities;
-  /** Tracker-clock request start, kept outside the provider payload and prefix identity. */
-  startedAt?: number;
-}
-export function providerContextPrefix<T extends ContextMessage>(
-  systemPrompt: string,
-  tools: unknown,
-  messages: readonly T[],
-) {
-  return {
-    systemPrompt,
-    tools,
-    messages: messages.map((message) => ({
-      role: message.role,
-      content: message.content,
-      ...(message.toolCallId ? { toolCallId: message.toolCallId } : {}),
-      ...(message.toolName ? { toolName: message.toolName } : {}),
-      ...(message.sections ? { sections: message.sections } : {}),
-      ...(message.toolsAdded ? { toolsAdded: message.toolsAdded } : {}),
-      ...(message.toolsRemoved ? { toolsRemoved: message.toolsRemoved } : {}),
-    })),
-  };
-}
-interface CacheEntry {
-  at: number;
-}
-/** Bounded in-memory metadata only. Store hashes, never instruction text or credentials. */
-export class ContextCacheTracker {
-  private readonly entries = new Map<string, CacheEntry>();
-  constructor(
-    private readonly now: () => number = Date.now,
-    private readonly maxEntries = 256,
-  ) {
-    if (!Number.isInteger(maxEntries) || maxEntries < 1)
-      throw new Error("Invalid cache metadata limit");
-  }
-  private key(request: CacheRequest, prefix = request.prefix): string {
-    return createHash("sha256")
-      .update(
-        JSON.stringify([
-          request.accountScope,
-          request.connectionId,
-          request.modelId,
-          request.capabilities?.retentionMode,
-          prefix,
-        ]),
-      )
-      .digest("hex");
-  }
-  private matchingEntry(request: CacheRequest): CacheEntry | undefined {
-    const direct = this.entries.get(this.key(request));
-    if (direct) return direct;
-    const prefix = request.prefix;
-    if (
-      !prefix ||
-      typeof prefix !== "object" ||
-      !("messages" in prefix) ||
-      !Array.isArray(prefix.messages)
-    )
-      return;
-    // Exact previously requested prefix may be followed by new exchanges. Hash only;
-    // ignore transient Pi timestamps through providerContextPrefix at the caller.
-    for (
-      let count = prefix.messages.length - 1;
-      count >= Math.max(0, prefix.messages.length - 256);
-      count--
-    ) {
-      const candidate = { ...prefix, messages: prefix.messages.slice(0, count) };
-      const entry = this.entries.get(this.key(request, candidate));
-      if (entry) return entry;
-    }
-    return;
-  }
-  predict(request: CacheRequest): "likely-warm" | "likely-cold" | "unknown" {
-    if (request.capabilities?.retentionMode === "none") return "likely-cold";
-    const retention = request.capabilities?.retentionMs;
-    if (!retention || retention <= 0 || !Number.isFinite(retention)) return "unknown";
-    if (request.prefixTokens < (request.capabilities?.minimumTokens ?? 0)) return "likely-cold";
-    const entry = this.matchingEntry(request);
-    if (!entry) return "likely-cold";
-    return this.now() - entry.at < retention ? "likely-warm" : "likely-cold";
-  }
-  stamp(request: CacheRequest): CacheRequest {
-    return { ...request, startedAt: this.now() };
-  }
-  /** Record actual matching requests, including background calls. Cache reads confirm, zero disproves reuse. */
-  record(request: CacheRequest, observedCacheReadTokens?: number | null) {
-    const key = this.key(request);
-    const startedAt = request.startedAt;
-    const at = typeof startedAt === "number" && Number.isFinite(startedAt) ? startedAt : this.now();
-    const previousAt = this.entries.get(key)?.at;
-    this.entries.delete(key);
-    this.entries.set(key, {
-      at: previousAt === undefined ? at : Math.max(previousAt, at),
-    });
-    while (this.entries.size > this.maxEntries)
-      this.entries.delete(this.entries.keys().next().value!);
-    return { observedReuse: observedCacheReadTokens == null ? null : observedCacheReadTokens > 0 };
-  }
-}
+export type { CacheRequest, ContextPrefixMessage } from "./context-cache-tracker.js";
+export { ContextCacheTracker, providerContextPrefix } from "./context-cache-tracker.js";

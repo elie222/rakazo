@@ -2,7 +2,12 @@ import { t } from "@lingui/core/macro";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { BotMcpServer, McpServer } from "@rakazo/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
-import { connectionSharingOrganization, isRetryableError, sameMcpServerAccess } from "@rakazo/core";
+import {
+  connectionSharingOrganization,
+  isRetryableError,
+  organizationOfSpace,
+  sameMcpServerAccess,
+} from "@rakazo/core";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
 import {
   Button,
@@ -34,7 +39,7 @@ import {
 import { connectMcpOauth, MCP_OAUTH_CHANNEL } from "../../lib/integrations/mcp-connect";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
-import { rpc } from "../../lib/query/rpc";
+import { useBoundSpaceId, useSpaceRpc } from "../../lib/query/space-rpc";
 import type { ErrorDetails } from "../../lib/query/user-error";
 import { errorCode, errorDetails } from "../../lib/query/user-error";
 import { useOrganizations } from "../../lib/spaces/organizations";
@@ -86,6 +91,8 @@ export function McpServersOverlay({
   const [saving, setSaving] = useState(false);
   const [oauthPending, setOauthPending] = useState<string | null>(null);
   const [testingIds, setTestingIds] = useState<Set<string>>(() => new Set());
+  const rpc = useSpaceRpc();
+  const boundSpaceId = useBoundSpaceId();
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
   const serversOptions = queries.mcp.servers.list.queryOptions();
@@ -110,7 +117,13 @@ export function McpServersOverlay({
   const servers = serversQuery.data ?? [];
   const spaceCount = useOwnSpaces().length;
   const { organizations, activeOrganizationId } = useOrganizations();
-  const organization = organizations.find((candidate) => candidate.id === activeOrganizationId);
+  // The organization of the Space this overlay saves to, not the one another tab selected. A
+  // shell bound to no Space acts in the one the server pins, which `me` names.
+  const me = useQuery({ ...queries.me.queryOptions(), enabled: boundSpaceId === null }).data;
+  const organization =
+    boundSpaceId === undefined
+      ? organizations.find((candidate) => candidate.id === activeOrganizationId)
+      : organizationOfSpace(organizations, boundSpaceId ?? me?.spaceId);
   const organizationName = connectionSharingOrganization(organization);
   const bots = useMemo(
     () => (botsQuery.data ?? []).filter((bot) => !bot.archivedAt),
@@ -263,7 +276,7 @@ export function McpServersOverlay({
     clearError();
     setOauthPending(server.id);
     try {
-      const result = await connectMcpOauth(server.id);
+      const result = await connectMcpOauth(server.id, boundSpaceId);
       if (result !== "cancelled") setOauthPending(null);
       await refresh();
       if (result === "connected") return;

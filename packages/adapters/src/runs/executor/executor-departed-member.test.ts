@@ -42,6 +42,7 @@ describe("a run whose sender has left the space", () => {
         findUnique: vi.fn(async () => run),
         updateMany: vi.fn(async () => ({ count: 1 })),
       },
+      space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
       spaceMember: { findUnique: vi.fn(async () => null) },
       user: { findUnique: vi.fn(async () => null) },
       $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
