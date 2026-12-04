@@ -85,7 +85,7 @@ component SettingsScreen
   derive shown = pane == "" or (pane == "billing" and not session.billingEnabled) ? "account" : pane == "appearance" ? "general" : pane
   derive spaceTitle = spaceNamed(spaces, subject)
   derive spaceDetail = shown == "space" and sub != ""
-  derive title = shown == "space" ? (sub == "approvals" ? `${spaceTitle} approvals` : sub == "voice" ? `${spaceTitle} voice` : sub == "models" ? `${spaceTitle} models` : spaceTitle) : paneTitle(shown)
+  derive title = shown == "space" ? (sub == "approvals" ? `${spaceTitle} approvals` : sub == "voice" ? `${spaceTitle} voice` : sub == "models" ? `${spaceTitle} models` : sub == "vault" ? `${spaceTitle} Vault` : spaceTitle) : paneTitle(shown)
   derive sheetWidth = sheetSide(page.platform, viewport.width, 480)
   derive sheetHeight = sheetSide(page.platform, viewport.width, 560)
   view
@@ -159,10 +159,10 @@ component SettingsScreen
         native=(page.platform == "ios"), go=go, changed=modelsChanged, done=done)
     else if sub == "model"
       ModelOptionsRoute(entry=entry, width=sheetWidth, height=sheetHeight, credentialId=subId, modelRef=subKey, native=(page.platform == "ios"), changed=modelsChanged, done=done)
-    else if pane == "vault"
+    else if pane == "vault" or (pane == "space" and sub == "vault")
       column navigationKey=`${entry.id}` position="absolute" inset=0 width=sheetWidth height=sheetHeight display="flex"
         flex-direction="column" background-color="background" testId="settings-pane"
-        VaultPane(inset=16, routed=true, leave=done)
+        VaultPane(inset=16, spaceId=(pane == "space" ? subject : ""), title=title, revision=revision, routed=true, leave=done)
     else
       column navigationKey=`${entry.id}` position="absolute" inset=0 width=sheetWidth height=sheetHeight display="flex" flex-direction="column" background-color="background"
         testId="settings-pane"
@@ -272,8 +272,8 @@ component PaneBody
       MemoryPane(inset=inset, spaceId=spaceId)
     else if pane == "spaces"
       SpacesPane(inset=inset, spaces=spaces, go=go)
-    else if pane == "vault"
-      VaultPane(inset=inset, routed=false, leave=done)
+    else if pane == "vault" or (pane == "space" and sub == "vault")
+      VaultPane(inset=inset, spaceId=(pane == "space" ? subject : ""), title="Vault", revision=revision, routed=false, leave=done)
     else if pane == "space"
       SpacePane(inset=inset, spaceId=(subject == "" ? spaceId : subject), shownSpaceId=spaceId, lone=(spaces.length == 1), nameChanged=renamed,
         moved=moved, revision=revision, billing=session.billingEnabled, go=go)
