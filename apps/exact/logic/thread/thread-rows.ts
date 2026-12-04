@@ -115,6 +115,7 @@ type Reading = {
   chatKind: string;
   /** The bot whose chat this is, "" in a group. */
   chatId: string;
+  spaceId: string | undefined;
   memberName: (botId: string) => string;
   /** The chip each bot-to-bot exchange opens with, by its first message; later ones draw none. */
   peerLines: ReadonlyMap<
@@ -260,7 +261,7 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
           parsed.data.kind === "import_setup" &&
           !isRetiredImportSetup(parsed.data)
         )
-          card(index, setupRow(parsed.data, message.botId ?? reading.chatId));
+          card(index, setupRow(parsed.data, message.botId ?? reading.chatId, reading.spaceId));
         break;
       }
       case "app_connect":
@@ -441,6 +442,7 @@ export function threadView(
     revealedToolMessage,
     chatKind: thread.kind,
     chatId: thread.kind === "bot" ? thread.id : "",
+    spaceId: snapshot.spaceId,
     memberName: (botId) => members.get(botId)?.name ?? "Bot",
     peerLines: exchanges.lines,
   };
