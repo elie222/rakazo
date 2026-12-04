@@ -9,7 +9,6 @@ import type {
   ConnectorTool,
   ModelCallObserver,
 } from "@rakazo/adapter-kit";
-import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
 import { batchActions, humanizeToolName, redactSecrets } from "@rakazo/core";
 import { MAX_APPROVAL_DETAIL_LENGTH } from "../../../approvals/approval-ask.js";
@@ -35,18 +34,20 @@ import { findTools, partitionTools } from "../../../tools/builtin-tool-bridge.js
 import { CATALOG_EXECUTE } from "../../../tools/lazy-tool-catalog.js";
 import { SCHEDULE_TOOL_NAMES } from "../../../tools/schedule-tools.js";
 import { positiveIntegerArg } from "../../../tools/workspace-file-tools.js";
-import { shortenToolResultText } from "../../context/context-selection.js";
 import { VERBATIM_TOOL_RESULTS } from "../../context/runtime-context.js";
 import type { PiAgentRuntimeOptions } from "../pi-runtime.js";
 import { sanitizeSensitiveText } from "../pi-runtime-errors.js";
-import {
-  clipToolResultContent,
-  clipToolResultText,
-  TOOL_RESULT_TEXT_LIMIT,
-} from "../pi-runtime-limits.js";
+import { clipToolResultContent, clipToolResultText } from "../pi-runtime-limits.js";
 import type { RuntimeModelTarget } from "../pi-runtime-models.js";
 import { recordPiTelemetryContent, withPiTelemetrySpan } from "../usage/pi-telemetry.js";
 import { COMPUTER_MODE_TOOLS } from "./pi-runtime-computer-mode.js";
+import type { SavedToolResultStore } from "./pi-runtime-saved-results.js";
+import {
+  createSavedToolResultStore,
+  nonNegativeIntegerArg,
+  readSavedToolResult,
+  serializeToolResult,
+} from "./pi-runtime-saved-results.js";
 import { parametersFor, prepareFleetArguments } from "./pi-runtime-tool-parameters.js";
 import { useToolAgentTool } from "./pi-runtime-use-tool.js";
 
@@ -223,6 +224,7 @@ export function describeToolActivity(
   if (toolName === "user_computer_observe") return `Looking at ${detail(record.app)}`;
   if (toolName === "user_computer_act") return `Using ${detail(record.app)}`;
   if (toolName === "read_file") return `Reading ${detail(record.path)}`;
+  if (toolName === "read_tool_result") return "Reading saved tool output";
   if (toolName === "write_file") return `Writing ${detail(record.path)}`;
   if (toolName === "list_files") return `Listing ${detail(record.path ?? ".")}`;
   if (toolName === "attach_file")
@@ -436,6 +438,15 @@ function toAgentTool(
           ...(limit !== undefined ? { limit } : {}),
         };
       }
+      if (tool.name === "read_tool_result") {
+        const offset = nonNegativeIntegerArg(raw.offset);
+        const limit = positiveIntegerArg(raw.limit);
+        return {
+          id: String(raw.id ?? "").trim(),
+          ...(offset !== undefined ? { offset } : {}),
+          ...(limit !== undefined ? { limit } : {}),
+        };
+      }
       if (tool.name === "open_path") {
         return { path: String(raw.path ?? "") };
       }
@@ -605,6 +616,7 @@ function toAgentTool(
                     if (isToolPauseResult(result)) host.pausePending = true;
                     return result;
                   }
+                  host.savedToolResults ??= createSavedToolResultStore();
                   return {
                     content: [
                       {
@@ -614,6 +626,8 @@ function toAgentTool(
                           host.request.contextStrategy,
                           tool.name,
                           args,
+                          undefined,
+                          host.savedToolResults,
                         ),
                       },
                     ],
@@ -648,6 +662,13 @@ function toAgentTool(
                   details: result,
                 };
               }
+              if (tool.name === "read_tool_result") {
+                const readResult = readSavedToolResult(host.savedToolResults, args);
+                return {
+                  content: [{ type: "text", text: JSON.stringify(readResult) }],
+                  details: readResult,
+                };
+              }
               if (host.request.executeTool) {
                 const result = await host.request.executeTool(
                   tool.name,
@@ -667,6 +688,7 @@ function toAgentTool(
                     : boundAgentToolResult(result);
                 }
                 const lifted = liftMcpResultImages(result);
+                host.savedToolResults ??= createSavedToolResultStore();
                 return {
                   content: [
                     {
@@ -677,6 +699,7 @@ function toAgentTool(
                         tool.name,
                         args,
                         host.request.verbatimMcpServers,
+                        host.savedToolResults,
                       ),
                     },
                     ...lifted.images,
@@ -758,30 +781,7 @@ function isAgentToolExecutionResult(result: unknown): result is AgentToolExecuti
   );
 }
 
-export function serializeToolResult(
-  result: unknown,
-  strategy: AgentRunRequest["contextStrategy"],
-  name: string,
-  args: Record<string, unknown>,
-  verbatimMcpServers?: AgentRunRequest["verbatimMcpServers"],
-) {
-  try {
-    const text = JSON.stringify(result);
-    if (!text) return "ok";
-    // skill-tools.ts already bounds skill content; the context budget selector may still shorten it.
-    if (
-      text.length <= TOOL_RESULT_TEXT_LIMIT ||
-      VERBATIM_TOOL_RESULTS.has(name) ||
-      isVerbatimMcpResult(name, args, verbatimMcpServers)
-    )
-      return text;
-    return (strategy ?? DEFAULT_CONTEXT_STRATEGY) === "current"
-      ? clipToolResultText(text)
-      : shortenToolResultText(text, TOOL_RESULT_TEXT_LIMIT, { name, arguments: args });
-  } catch {
-    return "ok";
-  }
-}
+export { serializeToolResult };
 
 function boundAgentToolResult<T>(result: AgentToolResult<T>): AgentToolResult<T> {
   if (!result || !Array.isArray(result.content)) return result;
@@ -843,6 +843,8 @@ export interface ToolHost {
   modelResponses?: number;
   /** Connector tools find_tool found this turn, by id, for use_tool to run. */
   foundConnectorTools?: Map<string, string>;
+  /** Full text of oversized tool outputs shortened to fit the model context window. */
+  savedToolResults?: SavedToolResultStore;
 }
 
 export function toolCallBudgetExceededMessage(limit: number) {
