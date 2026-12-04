@@ -5,6 +5,7 @@ import {
   controlLabel,
   embeddableScreenUrl,
   fromScreenPage,
+  isControlScreenUrl,
   isProxiedScreenPage,
   nextLoadedScreenUrl,
   readScreenUrl,
@@ -432,5 +433,28 @@ describe("proxied screen pages", () => {
     );
     expect(isProxiedScreenPage("https://screen.example.test/embed")).toBe(false);
     expect(isProxiedScreenPage("not a url")).toBe(false);
+  });
+});
+
+describe("isControlScreenUrl", () => {
+  it("recognizes a control link on the proxy and on a direct provider", () => {
+    expect(
+      isControlScreenUrl("https://app.example.test/novnc/session/control/1.t/embed.html"),
+    ).toBe(true);
+    expect(isControlScreenUrl("https://sandbox.example.test/stream?view_only=false")).toBe(true);
+  });
+
+  it("leaves view links and links with no policy loadable", () => {
+    expect(
+      isControlScreenUrl(
+        "https://app.example.test/novnc/session/view/1.t/embed.html?view_only=true",
+      ),
+    ).toBe(false);
+    expect(isControlScreenUrl("https://sandbox.example.test/stream?view_only=true")).toBe(false);
+    expect(isControlScreenUrl("https://screen.example.test/embed")).toBe(false);
+  });
+
+  it("treats a link it cannot read as control", () => {
+    expect(isControlScreenUrl("not a url")).toBe(true);
   });
 });

@@ -155,6 +155,26 @@ describe("noVNC storage shim gate", () => {
   });
 });
 
+describe("noVNC viewport", () => {
+  const viewportTags = (page: string) => page.match(/<meta\b[^>]*name="?viewport/gi) ?? [];
+
+  it("adds a viewport meta only to pages without one", () => {
+    const bare = injectNovncStorageShim("<html><head><title>x</title></head></html>");
+    expect(viewportTags(bare)).toHaveLength(1);
+    expect(bare).toContain("width=device-width");
+    expect(bare.indexOf('name="viewport"')).toBeLessThan(bare.indexOf("<title>"));
+
+    const own = '<html><head><meta content="width=500" name=viewport></head></html>';
+    const kept = injectNovncStorageShim(own);
+    expect(kept).toContain('content="width=500"');
+    expect(kept).not.toContain("width=device-width");
+  });
+
+  it("adds it to a page with no head tag too", () => {
+    expect(viewportTags(injectNovncStorageShim("<script>1</script>"))).toHaveLength(1);
+  });
+});
+
 describe("noVNC key bridge", () => {
   type KeyEvent = { type: string; key: string; code: string };
   type Bridge = { run(command: unknown): void };

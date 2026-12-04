@@ -158,6 +158,34 @@ if [[ ! -f "$NOVNC_ROOT/mobile-keyboard.js" ]]; then
   echo "noVNC mobile-keyboard.js is missing from the computer image" >&2
   exit 1
 fi
+if [[ ! -f "$NOVNC_ROOT/remote-view.js" ]]; then
+  echo "noVNC remote-view.js is missing from the computer image" >&2
+  exit 1
+fi
+if [[ ! -f "$NOVNC_ROOT/remote-connection.js" ]]; then
+  echo "noVNC remote-connection.js is missing from the computer image" >&2
+  exit 1
+fi
+if [[ ! -f "$NOVNC_ROOT/remote-gestures.js" ]]; then
+  echo "noVNC remote-gestures.js is missing from the computer image" >&2
+  exit 1
+fi
+if [[ ! -f "$NOVNC_ROOT/remote-gesture-settings.js" ]]; then
+  echo "noVNC remote-gesture-settings.js is missing from the computer image" >&2
+  exit 1
+fi
+if [[ ! -f "$NOVNC_ROOT/remote-trackpad.js" ]]; then
+  echo "noVNC remote-trackpad.js is missing from the computer image" >&2
+  exit 1
+fi
+if [[ ! -f "$NOVNC_ROOT/remote-keys.js" ]]; then
+  echo "noVNC remote-keys.js is missing from the computer image" >&2
+  exit 1
+fi
+if [[ ! -f "$NOVNC_ROOT/remote-dock.js" ]]; then
+  echo "noVNC remote-dock.js is missing from the computer image" >&2
+  exit 1
+fi
 # The screen proxy reaches this isolated container through its bridge interface. Started by its
 # full path and without the user's site-packages, so nothing in the home runs inside it.
 PYTHONNOUSERSITE=1 /usr/bin/websockify --heartbeat=30 --web="$NOVNC_ROOT" --token-plugin=TokenFile --token-source=/tmp/rakazo/view-target-1 0.0.0.0:6080 >/tmp/rakazo/novnc.log 2>&1 &

@@ -264,9 +264,190 @@ def launch_spawn_poll_sec(argv):
     return LAUNCH_SPAWN_POLL_SEC
 
 
+# xdotool 3.20160805 (Debian bookworm) types a character with a key that already carries it.
+# For any other character it asks for keysym = code point below 0x100 and 0x01000000 | code
+# point above, puts that keysym on a scratch key, presses it and empties the key again, once per
+# character. Chromium reads the keymap through a second copy that catches up a moment later, so
+# it often reads such a key with what it held before and drops or swaps letters. The control
+# service therefore puts those keysyms on empty keys before xdotool runs, waits once for that copy
+# to catch up, and leaves them there, like a keyboard layout, so the next text needs nothing.
+# Only empty keys are taken, never one with a keysym. x11vnc puts what the person types on empty
+# keys or on keys it added itself, so a key placed here is never one it takes. When something
+# empties a placed key (the reclaim at the start of a control session, or x11vnc clearing a key
+# it once added there), the next text finds the letter missing and places it again.
+UNICODE_KEYSYM = 0x01000000
+# Empty keys left alone: x11vnc puts a character the person types and the keymap lacks on an
+# empty key, and xdotool needs one for anything that could not be placed.
+KEYMAP_RESERVE = 2
+# One wait per keymap change, not per character. x11vnc waits 20 ms (X11VNC_KEYMAP_SETTLE_MS)
+# for a single key; this covers a whole batch and a busy browser reading its events late.
+KEYMAP_SETTLE_SEC = 0.05
+# The keys this service put keysyms on, per display: keycode -> keysym.
+PLACED_KEYS = {}
+
+
+def xdotool_keysym(char):
+    """The keysym xdotool binds for a character, or None for one it never binds (controls)."""
+    code = ord(char)
+    if 0x20 <= code <= 0x7E or 0xA0 <= code <= 0xFF:
+        return code
+    if code < 0x100 or 0xD800 <= code <= 0xDFFF:
+        return None
+    return UNICODE_KEYSYM | code
+
+
+def parse_keymap(text):
+    """`xmodmap -pk` output as (lowest keycode, {keycode: [keysym, ...]}), NoSymbol as 0."""
+    keymap = {}
+    lowest = None
+    for line in text.splitlines():
+        found = re.match(r"There are \d+ KeySyms per KeyCode; KeyCodes range from (\d+) to \d+", line)
+        if found:
+            lowest = int(found.group(1))
+            continue
+        found = re.match(r"\s*(\d+)(?:\s|$)(.*)", line)
+        if found:
+            # The value before each "(name)"; a keysym without a name is printed as hex in both.
+            values = re.findall(r"(0x[0-9a-fA-F]+)\s*\(", found.group(2))
+            keymap[int(found.group(1))] = [int(value, 16) for value in values]
+    if lowest is None and keymap:
+        lowest = min(keymap)
+    return lowest, keymap
+
+
+def plan_typing(text, lowest, keymap, placed, reserve=KEYMAP_RESERVE):
+    """Split text into pieces and the keys to place before each one.
+
+    Returns [(piece, {keycode: keysym}), ...] whose pieces join back into text, or None when a
+    character needs a key and there is none to take, so xdotool types the text as before.
+    Only empty keys (every keysym NoSymbol) above the lowest keycode are taken, minus `reserve`,
+    and keys this service placed that still carry what it put there. Placed keys hold one
+    keysym; the X server may add its other case or repeat it in later columns.
+    """
+    ours = {
+        keycode: keysym
+        for keycode, keysym in placed.items()
+        if keysym in keymap.get(keycode, ())
+    }
+    fixed = {
+        keysym
+        for keycode, keysyms in keymap.items()
+        if keycode not in ours
+        for keysym in keysyms
+        if keysym
+    }
+    # Highest first: x11vnc puts a person's missing characters on the lowest empty keys, so the
+    # two never reach for the same key while a person and the bot type at once, and the reserve
+    # leaves the lowest empty keys to x11vnc.
+    empty = sorted(
+        (
+            keycode
+            for keycode, keysyms in keymap.items()
+            if keycode > lowest and keycode not in ours and not any(keysyms)
+        ),
+        reverse=True,
+    )
+    free = empty[: max(0, len(empty) - reserve)]
+    capacity = len(free) + len(ours)
+    pieces = []
+    start = 0
+    wanted = []
+    for index, char in enumerate(text):
+        keysym = xdotool_keysym(char)
+        if keysym is None or keysym in fixed or keysym in wanted:
+            continue
+        if not capacity:
+            return None
+        if len(wanted) == capacity:
+            pieces.append((text[start:index], wanted))
+            start, wanted = index, []
+        wanted.append(keysym)
+    pieces.append((text[start:], wanted))
+    keys = dict(ours)
+    plan = []
+    for piece, needed in pieces:
+        missing = [keysym for keysym in needed if keysym not in keys.values()]
+        # Empty keys first, so earlier letters stay; then placed keys this piece does not use.
+        spare = [keycode for keycode in free if keycode not in keys] + [
+            keycode for keycode, keysym in keys.items() if keysym not in needed
+        ]
+        changes = dict(zip(spare, missing))
+        keys.update(changes)
+        plan.append((piece, changes))
+    return plan
+
+
+def read_keymap(env):
+    result = subprocess.run(
+        ["xmodmap", "-pk"], env=env, capture_output=True, text=True, timeout=CONTROL_TIMEOUT_SEC
+    )
+    if result.returncode:
+        raise RuntimeError("keymap unavailable")
+    return parse_keymap(result.stdout)
+
+
+def place_keys(changes, env):
+    """Put each keysym on its key in one xmodmap run."""
+    argv = ["xmodmap"]
+    for keycode, keysym in sorted(changes.items()):
+        argv += ["-e", f"keycode {keycode} = 0x{keysym:x}"]
+    result = subprocess.run(argv, env=env, capture_output=True, timeout=CONTROL_TIMEOUT_SEC)
+    if result.returncode:
+        raise RuntimeError("keymap change failed")
+
+
+def typing_plan(text, display, env):
+    """The pieces to type, or None to type text as before."""
+    if all(ord(char) < 0x80 for char in text):
+        return None
+    try:
+        lowest, keymap = read_keymap(env)
+        if not keymap:
+            return None
+        return plan_typing(text, lowest, keymap, PLACED_KEYS.get(display, {}))
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def run_type_argv(argv, display, env):
+    """Type with every character's key already on the keymap, so xdotool remaps nothing."""
+    deadline = time.monotonic() + CONTROL_TIMEOUT_SEC
+    text = argv[6]
+
+    def type_piece(piece):
+        command = argv if piece == text else [*argv[:6], piece]
+        try:
+            result = subprocess.run(command, env=env, timeout=max(0.1, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired as error:
+            raise RuntimeError("computer action timed out") from error
+        if result.returncode:
+            raise RuntimeError("computer action failed")
+
+    typed = 0
+    for piece, changes in typing_plan(text, display, env) or [(text, {})]:
+        if changes:
+            try:
+                place_keys(changes, env)
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                # Type the rest as before, in one go; never lose a character.
+                type_piece(text[typed:])
+                return
+            PLACED_KEYS.setdefault(display, {}).update(changes)
+            time.sleep(KEYMAP_SETTLE_SEC)
+        type_piece(piece)
+        typed += len(piece)
+
+
+def is_type_argv(argv):
+    return len(argv) == 7 and argv[2] == "xdotool" and argv[3] == "type"
+
+
 def run_control_argv(argv, display):
     """Run a fallback control command without holding the lock forever."""
     env = child_env(display)
+    if is_type_argv(argv):
+        run_type_argv(argv, display, env)
+        return
     if argv[control_command_index(argv)] == FOCUS_OR_LAUNCH:
         try:
             result = subprocess.run(argv, env=env, timeout=FOCUS_COMPLETION_SEC)

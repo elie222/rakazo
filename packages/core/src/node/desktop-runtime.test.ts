@@ -40,6 +40,7 @@ import {
   shellQuote,
   stopBrowserProfileCommand,
   stopExtraScreenCommand,
+  stopScreenTransportsCommand,
   TERMINAL_MENU_COMMAND,
   terminalCommand,
 } from "./desktop-runtime.js";
@@ -232,6 +233,142 @@ describe("shared Linux desktop lifecycle", () => {
       /x11vnc -display [^\n]* -wait 5 -defer 5 /,
     );
     expect(ensureScreenCommand(0, "bot", "view")).not.toMatch(/-wait 5|-defer 5/);
+  });
+
+  it("C03: gives every paste a fresh clipboard owner while a person has control", () => {
+    const control = interactiveScreenCommand(true, "control");
+    const start = control.indexOf("nohup python3 /tmp/rakazo/rakazo-clipboard.py :1 ");
+    expect(start).toBeGreaterThan(control.indexOf("nohup x11vnc"));
+    // An image without the tools skips the watcher and keeps the plain VNC clipboard.
+    const guard = control.lastIndexOf("if command -v xclip >/dev/null 2>&1", start);
+    expect(guard).toBeGreaterThan(-1);
+    expect(control.slice(guard, start)).toContain("command -v python3 >/dev/null 2>&1");
+    expect(ensureScreenCommand(0, "bot", "view")).not.toContain("rakazo-clipboard");
+  });
+
+  it("C03: starts the watcher only on an image whose embed marks its text", () => {
+    const control = interactiveScreenCommand(true, "control");
+    const start = control.indexOf("nohup python3 /tmp/rakazo/rakazo-clipboard.py :1 ");
+    const guard = control.lastIndexOf("if command -v xclip >/dev/null 2>&1", start);
+    const check = control.slice(guard, start);
+    expect(check).toContain("grep -qs REMOTE_PASTE_MARK /usr/share/novnc/clipboard-bridge.js");
+    // It presses the paste key for a phone keyboard's text itself.
+    expect(check).toContain("command -v xdotool >/dev/null 2>&1");
+    expect(control).not.toMatch(/PASTE_CHORD|REMOTE_CLIPBOARD_UTF8/);
+  });
+
+  it("keeps x11vnc off the selections wherever the watcher runs, and stock without it", () => {
+    const control = interactiveScreenCommand(true, "control");
+    const line = control.split("\n").find((entry) => entry.startsWith("clipboard_flags="));
+    expect(line).toBeDefined();
+    // The same image check decides both, so x11vnc never stops setting the clipboard while no
+    // watcher is there to set it instead.
+    const check =
+      "command -v xclip >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 && command -v xdotool >/dev/null 2>&1 && grep -qs REMOTE_PASTE_MARK /usr/share/novnc/clipboard-bridge.js";
+    expect(line).toContain(`clipboard_flags=; if ${check}; then clipboard_flags='-nosetclipboard`);
+    expect(control).toContain(`if ${check} && ! pgrep -f`);
+    expect(control.indexOf("clipboard_flags=")).toBeLessThan(control.indexOf("nohup x11vnc"));
+    expect(control).toMatch(/nohup x11vnc [^\n]* -defer 5 \$clipboard_flags -gone /);
+    expect(ensureScreenCommand(0, "bot", "view")).not.toMatch(/-nosetclipboard|-nosetprimary/);
+    expect(ensureScreenCommand(0, "bot", "view")).not.toMatch(/-noclipboard|-desktop/);
+  });
+
+  it("passes the clipboard flags to the control x11vnc as separate words", () => {
+    const control = interactiveScreenCommand(true, "control");
+    const flags = control.split("\n").find((entry) => entry.startsWith("clipboard_flags="));
+    const script = `${flags}\nprintf '%s\\n' $clipboard_flags`;
+    const words = (env: string) =>
+      spawnSync("sh", ["-c", `${env}\n${script}`], { encoding: "utf8" })
+        .stdout.trim()
+        .split("\n");
+    const fake = (runs: boolean) =>
+      [
+        "command() { return 0; }",
+        `grep() { case "$2" in REMOTE_PASTE_MARK) ${runs ? "return 0" : "return 1"};; esac; return 1; }`,
+      ].join("\n");
+    // x11vnc neither sets nor watches the selections, and its name tells the embed to mark text.
+    expect(words(fake(true))).toEqual([
+      "-nosetclipboard",
+      "-nosetprimary",
+      "-noprimary",
+      "-noclipboard",
+      "-desktop",
+      "rakazo-marked-clipboard",
+    ]);
+    expect(words(fake(false))).toEqual([""]);
+  });
+
+  it("starts the watcher with the display and x11vnc's log only", () => {
+    const control = interactiveScreenCommand(true, "control");
+    expect(control).toMatch(
+      /rakazo-clipboard\.py :1 \/tmp\/rakazo\/x11vnc-control-1\.log 8>&- 9>&- <\/dev\/null /,
+    );
+  });
+
+  it("frees the media keys and earlier additions before a person types", () => {
+    const control = interactiveScreenCommand(true, "control");
+    const reclaim = control.indexOf("xmodmap -display :1 /tmp/rakazo/keymap-spare-1");
+    expect(reclaim).toBeGreaterThan(-1);
+    expect(reclaim).toBeLessThan(control.indexOf("nohup x11vnc"));
+    expect(control).toContain(
+      "[ -s /tmp/rakazo/keymap-original-1 ] || xmodmap -display :1 -pke >/tmp/rakazo/keymap-original-1",
+    );
+    expect(ensureScreenCommand(0, "bot", "view")).not.toContain("keymap-spare");
+  });
+
+  it.skipIf(process.platform !== "linux")(
+    "gives Chromium's browser-command keys their own symbols back instead of freeing them",
+    () => {
+      const control = interactiveScreenCommand(true, "control");
+      const program = control.match(/awk '([^']+)' \/tmp\/rakazo\/keymap-original-1 /)?.[1];
+      expect(program).toBeDefined();
+      const original = [
+        "keycode  38 = a A a A",
+        "keycode  93 =",
+        "keycode 121 = XF86AudioMute NoSymbol XF86AudioMute",
+        "keycode 166 = XF86Back NoSymbol XF86Back",
+        "keycode 174 = XF86AudioStop XF86Eject XF86AudioStop XF86Eject",
+        "keycode 180 = XF86HomePage NoSymbol XF86HomePage",
+        "keycode 225 = XF86Search NoSymbol XF86Search",
+        "keycode 226 = XF86Go NoSymbol XF86Go",
+        "",
+      ].join("\n");
+      const result = spawnSync("awk", [program ?? ""], { input: original, encoding: "utf8" });
+      expect(result.status).toBe(0);
+      expect(result.stdout.split("\n").filter(Boolean)).toEqual([
+        "keycode 93 =",
+        "keycode 121 =",
+        "keycode 166 = XF86Back NoSymbol XF86Back",
+        "keycode 174 = XF86AudioStop XF86Eject XF86AudioStop XF86Eject",
+        "keycode 180 = XF86HomePage NoSymbol XF86HomePage",
+        "keycode 225 = XF86Search NoSymbol XF86Search",
+        "keycode 226 =",
+      ]);
+    },
+  );
+
+  it("lets keymap changes settle before x11vnc presses a key it just mapped", () => {
+    expect(interactiveScreenCommand(true, "control")).toMatch(
+      /\nX11VNC_KEYMAP_SETTLE_MS=20 nohup x11vnc -display :1 /,
+    );
+    expect(ensureScreenCommand(0, "bot", "view")).not.toContain("X11VNC_KEYMAP_SETTLE_MS");
+  });
+
+  it("marks a real copy for the embed and never leaves the mark in the cut buffer", () => {
+    const control = interactiveScreenCommand(true, "control");
+    expect(control).toContain('COPY_MARK = bytes([2]) + b"rakazo-copy" + bytes([3])');
+    const publish = control.slice(control.indexOf("def publish_copy"), control.indexOf("def take"));
+    expect(publish.indexOf("XStoreBytes")).toBeLessThan(publish.indexOf("XDeleteProperty"));
+    // A watcher stopped mid-copy, or one that starts after that, clears a mark left behind.
+    expect(control).toContain("signal.signal(signal.SIGTERM, stop_publishing)");
+    expect(control).toMatch(/clear_mark\(\)\nevent = C\.create_string_buffer/);
+    expect(control).toContain("result.stdout[:MAX_PUBLISHED_BYTES - len(COPY_MARK)]");
+  });
+
+  it("C03: ends the clipboard watcher with the control lease", () => {
+    expect(interactiveScreenCommand(false)).toMatch(/pkill -f .*rakazo-clipboard\\?\.py/);
+    expect(interactiveScreenCommand(false, "control")).toMatch(/pkill -f .*rakazo-clipboard/);
+    expect(stopScreenTransportsCommand(0)).toMatch(/pkill -f .*rakazo-clipboard/);
   });
 
   it("leaves key autorepeat to the process a person types into", () => {

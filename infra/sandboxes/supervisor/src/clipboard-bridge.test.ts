@@ -1,331 +1,232 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { interactiveScreenCommand } from "@rakazo/core/node/desktop-runtime";
 import { deferred } from "@rakazo/core/test-async";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  attachHostClipboardPaste,
-  attachMobilePaste,
+  attachHostClipboardSync,
+  attachParentClipboard,
   attachRemoteClipboardCopy,
-  clipboardTextFromPaste,
-  isPasteChord,
-  pasteHostText,
-  readHostClipboardText,
-  releaseModifierKeys,
-  sendRemotePaste,
+  createPasteFlow,
+  PASTE_REFUSED,
+  REMOTE_CLIPBOARD_DESKTOP,
+  REMOTE_COPY_MARK,
+  REMOTE_PASTE_MARK,
+  REMOTE_PASTE_NOW_MARK,
 } from "../../computer/clipboard-bridge.js";
-import { COMPUTER_IMAGE_CONTEXT_FILES } from "./computer-spec.js";
+import { COMPUTER_IMAGE_CONTEXT_FILES } from "./computer-image-files.js";
 
-describe("host clipboard paste bridge", () => {
-  it("detects Ctrl/Cmd+V and ignores other chords", () => {
-    expect(isPasteChord({ ctrlKey: true, code: "KeyV", key: "v" })).toBe(true);
-    expect(isPasteChord({ metaKey: true, code: "KeyV", key: "v" })).toBe(true);
-    expect(isPasteChord({ ctrlKey: true, metaKey: true, code: "KeyV", key: "V" })).toBe(true);
-    expect(isPasteChord({ ctrlKey: true, code: "KeyC", key: "c" })).toBe(false);
-    expect(isPasteChord({ altKey: true, ctrlKey: true, code: "KeyV", key: "v" })).toBe(false);
-    expect(isPasteChord({ code: "KeyV", key: "v" })).toBe(false);
+const utf8Wire = (text: string) => String.fromCharCode(...new TextEncoder().encode(text));
+const marked = (text: string) => `${REMOTE_PASTE_MARK}${utf8Wire(text)}`;
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("keys on the screen page", () => {
+  const root = path.resolve(import.meta.dirname, "../../computer");
+  const embed = readFileSync(path.join(root, "embed.html"), "utf8");
+  const source = readFileSync(path.join(root, "clipboard-bridge.js"), "utf8");
+
+  it("are never caught, held or replaced by the clipboard bridge", () => {
+    for (const keyHandling of [
+      '"keydown"',
+      '"keyup"',
+      '"keypress"',
+      '"paste"',
+      "sendKey",
+      "stopPropagation",
+      "preventDefault",
+    ]) {
+      expect(source).not.toContain(keyHandling);
+    }
+    for (const gone of [
+      "attachHostClipboardPaste",
+      "pasteHostText",
+      "sendRemotePaste",
+      "releaseModifierKeys",
+      "PASTE_CHORD",
+      "PASTE_WAIT_MS",
+      "isPasteChord",
+    ]) {
+      expect(source).not.toContain(gone);
+    }
   });
 
-  it("blocks repeated Ctrl/Cmd+V keydowns so noVNC cannot see an unmatched KeyV", () => {
-    const listeners = new Map<string, (event: object) => void>();
-    const target = {
-      addEventListener: (type: string, listener: (event: object) => void) => {
-        listeners.set(type, listener);
-      },
-      removeEventListener: (type: string) => {
-        listeners.delete(type);
-      },
-    };
-    attachHostClipboardPaste(
-      { viewOnly: false, clipboardPasteFrom: vi.fn(), sendKey: vi.fn() },
-      { target },
-    );
-    const stopPropagation = vi.fn();
-    listeners.get("keydown")?.({
-      ctrlKey: true,
-      metaKey: false,
-      altKey: false,
-      repeat: true,
-      code: "KeyV",
-      key: "v",
-      stopPropagation,
-    });
-    expect(stopPropagation).toHaveBeenCalledOnce();
+  it("reach noVNC as pressed on every path, a phone's included", () => {
+    expect(embed).not.toMatch(/attachHostClipboardPaste|pasteHostText|sendRemotePaste/);
+    const touch = embed.indexOf("if (isTouchBrowser() || window.__rakazoNativeKeys) {");
+    const desktop = embed.indexOf("} else {", touch);
+    expect(touch).toBeGreaterThan(-1);
+    expect(desktop).toBeGreaterThan(touch);
+    const phonePath = embed.slice(touch, desktop);
+    expect(phonePath).toContain("createPasteFlow(rfb, { notice: pasteNotice });");
+    expect(phonePath).toContain("attachHostClipboardSync(rfb);");
   });
 
-  it("reads plain text from a paste event", () => {
-    expect(
-      clipboardTextFromPaste({
-        clipboardData: {
-          getData: (type: string) => (type === "text/plain" ? "secret" : ""),
-        },
-      }),
-    ).toBe("secret");
-    expect(
-      clipboardTextFromPaste({
-        clipboardData: {
-          getData: (type: string) => (type === "text" ? "fallback" : ""),
-        },
-      }),
-    ).toBe("fallback");
-    expect(clipboardTextFromPaste({})).toBe("");
-  });
-
-  it("releases host modifiers including noVNC macOS remaps, then pastes with Linux Ctrl+V", () => {
-    const keys: Array<[number, string, boolean | undefined]> = [];
-    const sendKey = (keysym: number, code: string, down?: boolean) => {
-      keys.push([keysym, code, down]);
-    };
-    releaseModifierKeys(sendKey);
-    expect(keys).toEqual([
-      [0xffe3, "ControlLeft", false],
-      [0xffe4, "ControlRight", false],
-      [0xffe9, "AltLeft", false],
-      [0xffea, "AltRight", false],
-      [0xffeb, "MetaLeft", false],
-      [0xffec, "MetaRight", false],
-      [0xff7e, "AltLeft", false],
-      [0xfe03, "AltRight", false],
-    ]);
-    keys.length = 0;
-    sendRemotePaste(sendKey);
-    expect(keys).toEqual([
-      [0xffe3, "ControlLeft", true],
-      [0x76, "KeyV", true],
-      [0x76, "KeyV", false],
-      [0xffe3, "ControlLeft", false],
-    ]);
-  });
-
-  it("syncs host text into RFB then sends a remote paste", () => {
-    const keys: Array<[number, string, boolean | undefined]> = [];
-    const rfb = {
-      viewOnly: false,
-      _rfbConnectionState: "connected",
-      clipboardPasteFrom: vi.fn(),
-      sendKey: (keysym: number, code: string, down?: boolean) => {
-        keys.push([keysym, code, down]);
-      },
-    };
-    expect(pasteHostText(rfb, "agent-password")).toBe(true);
-    expect(rfb.clipboardPasteFrom).toHaveBeenCalledWith("agent-password");
-    expect(keys[0]).toEqual([0xffe3, "ControlLeft", false]);
-    expect(keys).toContainEqual([0xffe9, "AltLeft", false]);
-    expect(keys.at(-4)).toEqual([0xffe3, "ControlLeft", true]);
-    expect(keys.at(-3)).toEqual([0x76, "KeyV", true]);
-    expect(pasteHostText({ ...rfb, viewOnly: true }, "x")).toBe(false);
-    expect(pasteHostText(rfb, "")).toBe(false);
-    expect(pasteHostText({ ...rfb, _rfbConnectionState: "connecting" }, "x")).toBe(false);
-    expect(pasteHostText({ ...rfb, _rfbConnectionState: "disconnected" }, "x")).toBe(false);
-  });
-
-  it("does not swallow paste while the RFB session is still connecting", () => {
-    const listeners = new Map<string, (event: object) => void>();
-    const target = {
-      addEventListener: (type: string, listener: (event: object) => void) => {
-        listeners.set(type, listener);
-      },
-      removeEventListener: (type: string) => {
-        listeners.delete(type);
-      },
-    };
-    const rfb = {
-      viewOnly: false,
-      _rfbConnectionState: "connecting",
-      clipboardPasteFrom: vi.fn(),
-      sendKey: vi.fn(),
-    };
-    attachHostClipboardPaste(rfb, { target });
-    const preventDefault = vi.fn();
-    const pasteStop = vi.fn();
-    listeners.get("paste")?.({
-      clipboardData: {
-        getData: (type: string) => (type === "text/plain" ? "from-host" : ""),
-      },
-      preventDefault,
-      stopPropagation: pasteStop,
-    });
-    expect(preventDefault).not.toHaveBeenCalled();
-    expect(pasteStop).not.toHaveBeenCalled();
-    expect(rfb.clipboardPasteFrom).not.toHaveBeenCalled();
-  });
-
-  it("intercepts paste chords and applies host clipboard text", () => {
-    const listeners = new Map<string, (event: object) => void>();
-    const target = {
-      addEventListener: (type: string, listener: (event: object) => void) => {
-        listeners.set(type, listener);
-      },
-      removeEventListener: (type: string) => {
-        listeners.delete(type);
-      },
-    };
-    const rfb = {
-      viewOnly: false,
-      _rfbConnectionState: "connected",
-      clipboardPasteFrom: vi.fn(),
-      sendKey: vi.fn(),
-    };
-    const detach = attachHostClipboardPaste(rfb, { target });
-
-    const keydown = listeners.get("keydown");
-    const paste = listeners.get("paste");
-    expect(keydown).toBeTypeOf("function");
-    expect(paste).toBeTypeOf("function");
-
-    const stopPropagation = vi.fn();
-    keydown?.({
-      ctrlKey: true,
-      metaKey: false,
-      altKey: false,
-      repeat: false,
-      code: "KeyV",
-      key: "v",
-      stopPropagation,
-    });
-    expect(stopPropagation).toHaveBeenCalledOnce();
-
-    const preventDefault = vi.fn();
-    const pasteStop = vi.fn();
-    paste?.({
-      clipboardData: {
-        getData: (type: string) => (type === "text/plain" ? "from-host" : ""),
-      },
-      preventDefault,
-      stopPropagation: pasteStop,
-    });
-    expect(preventDefault).toHaveBeenCalledOnce();
-    expect(pasteStop).toHaveBeenCalledOnce();
-    expect(rfb.clipboardPasteFrom).toHaveBeenCalledWith("from-host");
-    expect(rfb.sendKey).toHaveBeenCalled();
-
-    detach();
-    expect(listeners.size).toBe(0);
+  it("leave the app's clipboard heard on both paths, as a touchscreen laptop takes either", () => {
+    const control = embed.indexOf("if (!rfb.viewOnly) {");
+    const touch = embed.indexOf("if (isTouchBrowser() || window.__rakazoNativeKeys) {");
+    const parent = embed.indexOf("attachParentClipboard(rfb, { notice: pasteNotice });");
+    expect(parent).toBeGreaterThan(control);
+    expect(parent).toBeLessThan(touch);
+    expect(embed.split("attachParentClipboard(rfb").length).toBe(2);
   });
 
   it("ships the bridge next to embed.html in the computer image", () => {
-    const root = path.resolve(import.meta.dirname, "../../computer");
     const dockerfile = readFileSync(path.join(root, "Dockerfile"), "utf8");
-    const embed = readFileSync(path.join(root, "embed.html"), "utf8");
     const start = readFileSync(path.join(root, "start.sh"), "utf8");
     expect(dockerfile).toMatch(/clipboard-bridge\.js/);
-    expect(embed).toMatch(/attachHostClipboardPaste/);
     expect(embed).toMatch(/attachRemoteClipboardCopy/);
-    expect(embed).toMatch(/attachMobilePaste/);
-    expect(embed).toMatch(/id="mobile-paste"/);
+    // Text goes straight in: no dialog asks about its lines, and the dock has no Paste of its own.
+    expect(embed).not.toMatch(/paste-choice|mobile-paste|data-dock="paste"/);
     expect(embed).toMatch(/clipboard-bridge\.js/);
     expect(start).toMatch(/clipboard-bridge\.js/);
     expect(COMPUTER_IMAGE_CONTEXT_FILES).toContain("clipboard-bridge.js");
   });
 });
 
-describe("mobile paste control", () => {
-  const connectedRfb = () => ({
+describe("the marks the computer reads", () => {
+  const bytes = (mark: string) => `bytes([2]) + b"${mark.slice(1, -1)}" + bytes([3])`;
+
+  it("are the ones the computer's clipboard watcher looks for", () => {
+    expect(REMOTE_COPY_MARK).toBe("\u0002rakazo-copy\u0003");
+    expect(REMOTE_PASTE_MARK).toBe("\u0002rakazo-paste\u0003");
+    expect(REMOTE_PASTE_NOW_MARK).toBe("\u0002rakazo-paste-now\u0003");
+    // The watcher's program goes to the computer inside the control command.
+    const control = interactiveScreenCommand(true, "control");
+    for (const mark of [REMOTE_COPY_MARK, REMOTE_PASTE_MARK, REMOTE_PASTE_NOW_MARK]) {
+      expect(control).toContain(bytes(mark));
+    }
+    // Neither starts like another, so the watcher cannot read one as the other.
+    expect(REMOTE_PASTE_NOW_MARK.startsWith(REMOTE_PASTE_MARK)).toBe(false);
+  });
+
+  it("are only sent where the computer names its desktop for them", () => {
+    const control = interactiveScreenCommand(true, "control");
+    expect(control).toContain(`-desktop ${REMOTE_CLIPBOARD_DESKTOP}`);
+    expect(control).toContain("grep -qs REMOTE_PASTE_MARK /usr/share/novnc/clipboard-bridge.js");
+  });
+});
+
+/** An RFB connection whose computer names its desktop as given, or not at all, as it connects. */
+function markedRfb(desktop: string | null) {
+  const listeners = new Map<string, Set<(event?: object) => void>>();
+  const emit = (type: string, event?: object) => {
+    for (const listener of listeners.get(type) ?? []) listener(event);
+  };
+  const rfb = {
     viewOnly: false,
-    _rfbConnectionState: "connected",
+    _rfbConnectionState: "connecting",
     clipboardPasteFrom: vi.fn(),
     sendKey: vi.fn(),
-  });
-
-  const pasteButton = () => {
-    const listeners = new Map<string, (event: object) => void>();
-    const button = {
-      hidden: true,
-      addEventListener: (type: string, listener: (event: object) => void) => {
-        listeners.set(type, listener);
-      },
-      removeEventListener: (type: string, _listener: (event: object) => void) => {
-        listeners.delete(type);
-      },
-    };
-    return { button, listeners };
+    addEventListener: (type: string, listener: (event?: object) => void) => {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type)?.add(listener);
+    },
+    removeEventListener: (type: string, listener: (event?: object) => void) => {
+      listeners.get(type)?.delete(listener);
+    },
+    /** A new connection: the computer names its desktop, then the connection is up. */
+    connect(name: string | null = desktop): void {
+      if (name !== null) emit("desktopname", { detail: { name } });
+      rfb._rfbConnectionState = "connected";
+      emit("connect");
+    },
   };
+  return rfb;
+}
 
-  const pasteTarget = (value = "_________") => ({
-    value,
-    focus: vi.fn(),
-    blur: vi.fn(),
-    setSelectionRange: vi.fn(),
+describe("paste flow", () => {
+  const flowFixture = (desktop: string | null = REMOTE_CLIPBOARD_DESKTOP) => {
+    vi.useFakeTimers();
+    const rfb = markedRfb(desktop);
+    const notice = { hidden: true, textContent: "" as string | null };
+    const paste = createPasteFlow(rfb, { notice });
+    rfb.connect();
+    return { rfb, notice, paste };
+  };
+  const pastedNow = (text: string) => `${REMOTE_PASTE_NOW_MARK}${utf8Wire(text)}`;
+
+  it.each([
+    ["one line", "just one line"],
+    ["several lines", "echo one\necho two\r\necho three\n"],
+    ["only a line break", "\n"],
+  ])("has the computer paste %s itself, line breaks intact", (_name, text) => {
+    const { rfb, notice, paste } = flowFixture();
+    expect(paste(text)).toBe(true);
+    expect(rfb.clipboardPasteFrom).toHaveBeenCalledExactlyOnceWith(pastedNow(text));
+    expect(notice.hidden).toBe(true);
   });
 
-  it("reads host clipboard text and treats denial as unavailable", async () => {
-    expect(await readHostClipboardText({ readText: async () => "from-phone" })).toBe("from-phone");
-    expect(await readHostClipboardText({ readText: async () => "" })).toBe("");
-    expect(
-      await readHostClipboardText({
-        readText: async () => {
-          throw new Error("denied");
-        },
-      }),
-    ).toBe(null);
-    expect(await readHostClipboardText({})).toBe(null);
-    expect(await readHostClipboardText(null)).toBe(null);
+  it("sends no key, now or after any wait, so a stalled network cannot paste older text", () => {
+    const { rfb, paste } = flowFixture();
+    paste("one");
+    paste("two");
+    vi.runAllTimers();
+    expect(rfb.sendKey).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(rfb.clipboardPasteFrom.mock.calls).toEqual([[pastedNow("one")], [pastedNow("two")]]);
   });
 
-  it("pastes clipboard text from a Paste tap", async () => {
-    const { button, listeners } = pasteButton();
-    const rfb = connectedRfb();
-    const fallbackFocus = pasteTarget();
-    const detach = attachMobilePaste(rfb, {
-      button,
-      clipboard: { readText: async () => "from-phone" },
-      fallbackFocus,
-    });
-    expect(button.hidden).toBe(false);
-    await listeners.get("click")?.({});
-    expect(rfb.clipboardPasteFrom).toHaveBeenCalledWith("from-phone");
-    expect(fallbackFocus.blur).toHaveBeenCalledOnce();
-    detach();
-    expect(listeners.size).toBe(0);
+  it("removes what the text replaces right before it goes in", () => {
+    const { rfb, paste } = flowFixture();
+    const order: string[] = [];
+    rfb.clipboardPasteFrom.mockImplementation(() => order.push("paste"));
+    paste("the\nend", { before: () => order.push("backspaces") });
+    expect(order).toEqual(["backspaces", "paste"]);
   });
 
-  it("focuses the paste target before the clipboard read settles", async () => {
-    const { button, listeners } = pasteButton();
-    const rfb = connectedRfb();
-    const fallbackFocus = pasteTarget("___");
-    const clipboardText = deferred<string>();
-    const readText = vi.fn(() => clipboardText.promise);
-    attachMobilePaste(rfb, {
-      button,
-      clipboard: { readText },
-      fallbackFocus,
-    });
-    const pending = listeners.get("click")?.({});
-    expect(fallbackFocus.focus).toHaveBeenCalledOnce();
-    expect(fallbackFocus.setSelectionRange).toHaveBeenCalledWith(3, 3);
+  it.each([
+    ["a closed connection", { _rfbConnectionState: "disconnected" }],
+    ["a viewer", { viewOnly: true }],
+  ])("sends nothing over %s", (_name, change) => {
+    const { rfb, paste } = flowFixture();
+    Object.assign(rfb, change);
+    const before = vi.fn();
+    expect(paste("one\ntwo", { before })).toBe(false);
+    expect(before).not.toHaveBeenCalled();
     expect(rfb.clipboardPasteFrom).not.toHaveBeenCalled();
-    expect(readText).toHaveBeenCalledOnce();
-    clipboardText.resolve("from-phone");
-    await pending;
-    expect(rfb.clipboardPasteFrom).toHaveBeenCalledWith("from-phone");
-    expect(fallbackFocus.blur).toHaveBeenCalledOnce();
   });
 
-  it("keeps the prepared paste target focused when the clipboard API is unavailable", async () => {
-    const { button, listeners } = pasteButton();
-    const rfb = connectedRfb();
-    const fallbackFocus = pasteTarget("___");
-    attachMobilePaste(rfb, {
-      button,
-      clipboard: {
-        readText: async () => {
-          throw new Error("denied");
-        },
-      },
-      fallbackFocus,
-    });
-    await listeners.get("click")?.({});
+  it.each([
+    ["names its desktop otherwise", "x11vnc"],
+    ["names no desktop", null],
+  ])("leaves the text to the keyboard on a computer that %s", (_name, desktop) => {
+    const { rfb, paste } = flowFixture(desktop);
+    const before = vi.fn();
+    expect(paste("one\ntwo", { before })).toBe(false);
+    expect(before).not.toHaveBeenCalled();
     expect(rfb.clipboardPasteFrom).not.toHaveBeenCalled();
-    expect(fallbackFocus.focus).toHaveBeenCalledOnce();
-    expect(fallbackFocus.setSelectionRange).toHaveBeenCalledWith(3, 3);
-    expect(fallbackFocus.blur).not.toHaveBeenCalled();
   });
 
-  it("does not show Paste in view-only sessions", () => {
-    const button = { hidden: true, addEventListener: vi.fn(), removeEventListener: vi.fn() };
-    attachMobilePaste({ viewOnly: true }, { button });
-    expect(button.hidden).toBe(true);
-    expect(button.addEventListener).not.toHaveBeenCalled();
+  it("asks again on every connection whether the computer pastes marked text", () => {
+    const { rfb, paste } = flowFixture();
+    rfb.connect("x11vnc");
+    expect(paste("one\ntwo")).toBe(false);
+    rfb.connect(REMOTE_CLIPBOARD_DESKTOP);
+    expect(paste("one\ntwo")).toBe(true);
   });
+
+  it("refuses text too large for the clipboard, with a notice and nothing sent", () => {
+    const { rfb, notice, paste } = flowFixture();
+    const before = vi.fn();
+    expect(paste("א".repeat(500_000), { before })).toBe(true);
+    expect(notice.hidden).toBe(false);
+    expect(notice.textContent).toBe(PASTE_REFUSED);
+    expect(before).not.toHaveBeenCalled();
+    expect(rfb.clipboardPasteFrom).not.toHaveBeenCalled();
+  });
+
+  it.each(["café ñ", "שלום", "中文", "😀", "שמעון, 😘", "שורה\nשתיים"])(
+    "pastes %s as UTF-8 bytes",
+    (text) => {
+      const { rfb, notice, paste } = flowFixture();
+      expect(paste(text)).toBe(true);
+      expect(notice.hidden).toBe(true);
+      expect(rfb.clipboardPasteFrom).toHaveBeenCalledWith(pastedNow(text));
+    },
+  );
 });
 
 describe("remote clipboard copy", () => {
@@ -346,18 +247,48 @@ describe("remote clipboard copy", () => {
     const { rfb, listeners } = rfbTarget();
     const writeText = vi.fn(async (_text: string) => {});
     const detach = attachRemoteClipboardCopy(rfb, { clipboard: { writeText } });
-    listeners.get("clipboard")?.({ detail: { text: "otp-482991" } });
+    listeners.get("clipboard")?.({ detail: { text: asCopied("otp-482991") } });
     expect(writeText).toHaveBeenCalledWith("otp-482991");
     detach();
     expect(listeners.size).toBe(0);
   });
+
+  // The computer's watcher marks a real copy and sends its UTF-8 one character per byte.
+  const asCopied = (text: string) => `${REMOTE_COPY_MARK}${utf8Wire(text)}`;
+
+  it.each([
+    "שמעון",
+    "שמעון, 😘",
+    "😀🎉",
+    "中文テキスト",
+    "café",
+    "\ufeffשלום",
+    "mixed English עברית 123\nsecond line",
+  ])("copies %s to the host clipboard readable", (text) => {
+    const { rfb, listeners } = rfbTarget();
+    const writeText = vi.fn(async (_text: string) => {});
+    attachRemoteClipboardCopy(rfb, { clipboard: { writeText } });
+    listeners.get("clipboard")?.({ detail: { text: asCopied(text) } });
+    expect(writeText).toHaveBeenCalledWith(text);
+  });
+
+  it.each(["old clipboard", "caf\u00e9", "", utf8Wire("שלום"), REMOTE_COPY_MARK])(
+    "never writes %j, which the computer did not mark as a real copy",
+    (text) => {
+      const { rfb, listeners } = rfbTarget();
+      const writeText = vi.fn(async (_text: string) => {});
+      attachRemoteClipboardCopy(rfb, { clipboard: { writeText } });
+      listeners.get("clipboard")?.({ detail: { text } });
+      expect(writeText).not.toHaveBeenCalled();
+    },
+  );
 
   it("resumes clipboard writes when the same viewer leaves view-only mode", () => {
     const { rfb, listeners } = rfbTarget();
     const writeText = vi.fn(async (_text: string) => {});
     let viewOnly = true;
     attachRemoteClipboardCopy(rfb, { clipboard: { writeText }, accepts: () => !viewOnly });
-    const event = { detail: { text: "sample" } };
+    const event = { detail: { text: asCopied("sample") } };
     listeners.get("clipboard")?.(event);
     expect(writeText).not.toHaveBeenCalled();
     viewOnly = false;
@@ -390,8 +321,457 @@ describe("remote clipboard copy", () => {
       throw new Error("denied");
     });
     attachRemoteClipboardCopy(rfb, { clipboard: { writeText } });
-    listeners.get("clipboard")?.({ detail: { text: "secret" } });
+    listeners.get("clipboard")?.({ detail: { text: asCopied("secret") } });
     // Let the rejection settle; it must not surface as unhandled.
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("secret"));
+  });
+
+  it("tells the app around the screen once the host clipboard holds the copy", async () => {
+    const { rfb, listeners } = rfbTarget();
+    const parent = { postMessage: vi.fn() };
+    const written = deferred<void>();
+    const writeText = vi.fn(() => written.promise);
+    attachRemoteClipboardCopy(rfb, { clipboard: { writeText }, windowTarget: { parent } });
+    listeners.get("clipboard")?.({ detail: { text: "not marked" } });
+    listeners.get("clipboard")?.({ detail: { text: asCopied("שלום") } });
+    expect(parent.postMessage).not.toHaveBeenCalled();
+    written.resolve();
+    await vi.waitFor(() =>
+      expect(parent.postMessage).toHaveBeenCalledExactlyOnceWith(
+        { rakazoClipboardCopied: true },
+        "*",
+      ),
+    );
+  });
+
+  it("does not tell the app of a copy the host clipboard refused", async () => {
+    const { rfb, listeners } = rfbTarget();
+    const parent = { postMessage: vi.fn() };
+    const writeText = vi.fn(async (_text: string) => {
+      throw new Error("denied");
+    });
+    attachRemoteClipboardCopy(rfb, { clipboard: { writeText }, windowTarget: { parent } });
+    listeners.get("clipboard")?.({ detail: { text: asCopied("secret") } });
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(parent.postMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe("phone clipboard sync", () => {
+  type Listener = (event?: object) => void;
+  const target = () => {
+    const listeners = new Map<string, Listener>();
+    return {
+      listeners,
+      addEventListener: (type: string, listener: Listener) => listeners.set(type, listener),
+      removeEventListener: (type: string) => listeners.delete(type),
+    };
+  };
+  const settle = async () => {
+    for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
+  };
+
+  function syncFixture(initial: string) {
+    const page = { ...target(), visibilityState: "visible", hasFocus: vi.fn(() => true) };
+    const win = { ...target(), focus: vi.fn() };
+    const rfbEvents = target();
+    const state = { text: initial };
+    const readText = vi.fn(async () => state.text);
+    const writeText = vi.fn(async (text: string) => {
+      state.text = text;
+    });
+    const rfb = {
+      ...rfbEvents,
+      viewOnly: false,
+      _rfbConnectionState: "connected",
+      clipboardPasteFrom: vi.fn(),
+    };
+    const clipboard = { readText, writeText };
+    attachRemoteClipboardCopy(rfb as never, { clipboard });
+    const detach = attachHostClipboardSync(rfb, {
+      clipboard,
+      documentTarget: page,
+      windowTarget: win,
+    });
+    const tap = async () => {
+      page.listeners.get("pointerup")?.();
+      await settle();
+    };
+    const leave = () => {
+      page.visibilityState = "hidden";
+      page.listeners.get("visibilitychange")?.();
+    };
+    const back = async () => {
+      page.visibilityState = "visible";
+      page.listeners.get("visibilitychange")?.();
+      await settle();
+    };
+    const leaveAndReturn = async (text: string) => {
+      leave();
+      state.text = text;
+      await back();
+    };
+    const copyOnComputer = async (text: string) => {
+      rfbEvents.listeners.get("clipboard")?.({
+        detail: { text: `${REMOTE_COPY_MARK}${utf8Wire(text)}` },
+      });
+      await settle();
+    };
+    return {
+      back,
+      copyOnComputer,
+      detach,
+      leave,
+      leaveAndReturn,
+      page,
+      rfb,
+      rfbEvents,
+      readText,
+      state,
+      tap,
+      win,
+      writeText,
+    };
+  }
+
+  it("uses the same mark as the computer's clipboard watcher", () => {
+    expect(REMOTE_COPY_MARK).toBe("\u0002rakazo-copy\u0003");
+  });
+
+  it("never sends what was already on the phone when control started", async () => {
+    const { rfb, tap } = syncFixture("an old password");
+    await tap();
+    expect(rfb.clipboardPasteFrom).not.toHaveBeenCalled();
+  });
+
+  it("records the phone clipboard as soon as the screen connects", async () => {
+    const { leaveAndReturn, readText, rfb, rfbEvents } = syncFixture("old");
+    rfbEvents.listeners.get("connect")?.();
+    await settle();
+    expect(readText).toHaveBeenCalledOnce();
+    await leaveAndReturn("copied elsewhere");
+    expect(rfb.clipboardPasteFrom).toHaveBeenCalledWith("copied elsewhere");
+  });
+
+  it("sends what the person copied while away when no read had worked yet", async () => {
+    const { leaveAndReturn, readText, rfb, tap } = syncFixture("old");
+    readText.mockRejectedValueOnce(new Error("not focused"));
+    await tap();
+    await leaveAndReturn("copied elsewhere");
+    expect(rfb.clipboardPasteFrom).toHaveBeenCalledWith("copied elsewhere");
+  });
+
+  it("sends a change made in another app, without pasting", async () => {
+    const { leaveAndReturn, rfb, tap } = syncFixture("old");
+    await tap();
+    await leaveAndReturn("שלום 😀");
+    expect(rfb.clipboardPasteFrom).toHaveBeenCalledOnce();
+    expect(rfb.clipboardPasteFrom).toHaveBeenCalledWith(utf8Wire("שלום 😀"));
+  });
+
+  it("marks the change for a computer that reads marks", async () => {
+    const { leaveAndReturn, rfb, rfbEvents, tap } = syncFixture("old");
+    rfbEvents.listeners.get("desktopname")?.({ detail: { name: REMOTE_CLIPBOARD_DESKTOP } });
+    await tap();
+    await leaveAndReturn("שלום");
+    expect(rfb.clipboardPasteFrom).toHaveBeenCalledExactlyOnceWith(marked("שלום"));
+  });
+
+  it("does not send the same text again", async () => {
+    const { leaveAndReturn, rfb, tap } = syncFixture("old");
+    await tap();
+    await leaveAndReturn("old");
+    await leaveAndReturn("new");
+    await leaveAndReturn("new");
+    expect(rfb.clipboardPasteFrom).toHaveBeenCalledOnce();
+  });
+
+  it("does not send a computer copy back to the computer", async () => {
+    const { copyOnComputer, leaveAndReturn, rfb, state, tap } = syncFixture("old");
+    await tap();
+    await copyOnComputer("from the computer");
+    await leaveAndReturn(state.text);
+    expect(rfb.clipboardPasteFrom).not.toHaveBeenCalled();
+  });
+
+  it("does not read again on every tap", async () => {
+    const { readText, tap } = syncFixture("old");
+    await tap();
+    await tap();
+    await tap();
+    expect(readText).toHaveBeenCalledOnce();
+  });
+
+  it("asks for focus first, because a frame cannot read without it", async () => {
+    const { page, tap, win } = syncFixture("old");
+    page.hasFocus.mockReturnValue(false);
+    await tap();
+    expect(win.focus).toHaveBeenCalled();
+  });
+
+  it("stops asking after a refused tap until the person returns", async () => {
+    const { readText, tap } = syncFixture("old");
+    readText.mockRejectedValue(new Error("denied"));
+    await tap();
+    await tap();
+    expect(readText).toHaveBeenCalledOnce();
+  });
+
+  it("tries again on the next tap in a browser that reads only during one", async () => {
+    const { back, leave, readText, rfb, state, tap } = syncFixture("old");
+    await tap();
+    leave();
+    state.text = "copied elsewhere";
+    readText.mockRejectedValueOnce(new Error("needs a tap"));
+    await back();
+    expect(rfb.clipboardPasteFrom).not.toHaveBeenCalled();
+    await tap();
+    expect(rfb.clipboardPasteFrom).toHaveBeenCalledWith("copied elsewhere");
+  });
+
+  it("does not trust a read that was still out when the person left", async () => {
+    const { back, leave, readText, rfb, state, tap } = syncFixture("old");
+    await tap();
+    leave();
+    await back();
+    const stale = deferred<string>();
+    readText.mockImplementationOnce(() => stale.promise);
+    leave();
+    await back();
+    leave();
+    state.text = "new";
+    stale.resolve("old");
+    await settle();
+    await back();
+    expect(rfb.clipboardPasteFrom).toHaveBeenCalledWith("new");
+  });
+
+  it("delivers a computer copy that arrived while the phone was away", async () => {
+    const { back, copyOnComputer, leave, state, tap, writeText } = syncFixture("old");
+    await tap();
+    leave();
+    writeText.mockRejectedValueOnce(new Error("not focused"));
+    await copyOnComputer("copied just before leaving");
+    expect(state.text).toBe("old");
+    await back();
+    expect(state.text).toBe("copied just before leaving");
+  });
+
+  it("keeps what the phone copied since, over a waiting computer copy", async () => {
+    const { back, copyOnComputer, leave, rfb, state, tap, writeText } = syncFixture("old");
+    await tap();
+    leave();
+    writeText.mockRejectedValueOnce(new Error("not focused"));
+    await copyOnComputer("from the computer");
+    state.text = "newer on the phone";
+    await back();
+    expect(state.text).toBe("newer on the phone");
+    expect(rfb.clipboardPasteFrom).toHaveBeenCalledWith("newer on the phone");
+  });
+
+  it("does not send a clipboard too large for the VNC server", async () => {
+    const { leaveAndReturn, rfb, tap } = syncFixture("old");
+    await tap();
+    await leaveAndReturn("א".repeat(500_000));
+    expect(rfb.clipboardPasteFrom).not.toHaveBeenCalled();
+  });
+
+  it("does nothing for someone only watching", () => {
+    const readText = vi.fn(async () => "x");
+    const page = { ...target(), visibilityState: "visible" };
+    attachHostClipboardSync(
+      { viewOnly: true, clipboardPasteFrom: vi.fn() },
+      { clipboard: { readText }, documentTarget: page, windowTarget: target() },
+    );
+    expect(page.listeners.size).toBe(0);
+  });
+
+  it("stops listening when detached", () => {
+    const { detach, page, rfbEvents, win } = syncFixture("old");
+    const before = rfbEvents.listeners.size;
+    detach();
+    expect(page.listeners.size).toBe(0);
+    expect(win.listeners.size).toBe(0);
+    expect(rfbEvents.listeners.size).toBe(before - 1);
+  });
+});
+
+describe("desktop clipboard from the app", () => {
+  type Listener = (event?: object) => void;
+  const events = () => {
+    const listeners = new Map<string, Set<Listener>>();
+    return {
+      listeners,
+      emit: (type: string, event?: object) => {
+        for (const listener of listeners.get(type) ?? []) listener(event);
+      },
+      addEventListener: (type: string, listener: Listener) => {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type)?.add(listener);
+      },
+      removeEventListener: (type: string, listener: Listener) => {
+        listeners.get(type)?.delete(listener);
+      },
+    };
+  };
+
+  function parentFixture({ connected = true } = {}) {
+    const rfbEvents = events();
+    const rfb = {
+      ...rfbEvents,
+      viewOnly: false,
+      _rfbConnectionState: connected ? "connected" : "connecting",
+      clipboardPasteFrom: vi.fn(),
+      sendKey: vi.fn(),
+    };
+    const parent = { postMessage: vi.fn() };
+    const frameWindow = { ...events(), parent };
+    const notice = { hidden: true, textContent: "" as string | null };
+    const writeText = vi.fn(async (_text: string) => {});
+    attachRemoteClipboardCopy(rfb as never, {
+      clipboard: { writeText },
+      windowTarget: frameWindow,
+    });
+    const detach = attachParentClipboard(rfb, { windowTarget: frameWindow, notice });
+    const fromApp = (data: unknown, source: unknown = parent) =>
+      frameWindow.emit("message", { data, source });
+    const copyOnComputer = (text: string) =>
+      rfbEvents.emit("clipboard", { detail: { text: `${REMOTE_COPY_MARK}${utf8Wire(text)}` } });
+    const connect = (desktop?: string) => {
+      if (desktop !== undefined) rfbEvents.emit("desktopname", { detail: { name: desktop } });
+      rfb._rfbConnectionState = "connected";
+      rfbEvents.emit("connect");
+    };
+    return { connect, copyOnComputer, detach, frameWindow, fromApp, notice, parent, rfb };
+  }
+
+  it("gives the computer the app's text as UTF-8, and presses nothing", () => {
+    const { fromApp, rfb } = parentFixture();
+    fromApp({ rakazoClipboard: "שלום 😀" });
+    expect(rfb.clipboardPasteFrom).toHaveBeenCalledExactlyOnceWith(utf8Wire("שלום 😀"));
+    expect(rfb.sendKey).not.toHaveBeenCalled();
+  });
+
+  it("marks the app's text only for a computer that reads marks", () => {
+    const { connect, fromApp, rfb } = parentFixture({ connected: false });
+    connect(REMOTE_CLIPBOARD_DESKTOP);
+    // Text the length of a computer copy in Hebrew is still the PC's, since it is marked.
+    fromApp({ rakazoClipboard: "test" });
+    connect("x11vnc");
+    fromApp({ rakazoClipboard: "שלום" });
+    expect(rfb.clipboardPasteFrom.mock.calls).toEqual([[marked("test")], [utf8Wire("שלום")]]);
+    expect(rfb.sendKey).not.toHaveBeenCalled();
+  });
+
+  it("tells the app once a computer copy is on the PC clipboard", async () => {
+    const { copyOnComputer, parent } = parentFixture();
+    copyOnComputer("שלום");
+    await vi.waitFor(() =>
+      expect(parent.postMessage).toHaveBeenCalledWith({ rakazoClipboardCopied: true }, "*"),
+    );
+  });
+
+  it("listens for the app and its own focus only, never for a key", () => {
+    const { frameWindow } = parentFixture();
+    expect([...frameWindow.listeners.keys()].sort()).toEqual(["focus", "message"]);
+  });
+
+  it("hears only its parent page", () => {
+    const { fromApp, rfb } = parentFixture();
+    fromApp({ rakazoClipboard: "from elsewhere" }, {});
+    fromApp({ rakazoClipboard: "from nowhere" }, null);
+    expect(rfb.clipboardPasteFrom).not.toHaveBeenCalled();
+  });
+
+  it.each([[{ rakazoClipboard: "" }], [{ rakazoClipboard: 42 }], [{ other: "x" }], [null], ["x"]])(
+    "ignores %j",
+    (data) => {
+      const { fromApp, rfb } = parentFixture();
+      fromApp(data);
+      expect(rfb.clipboardPasteFrom).not.toHaveBeenCalled();
+    },
+  );
+
+  it("sends text the computer already holds only once", () => {
+    const { fromApp, rfb } = parentFixture();
+    fromApp({ rakazoClipboard: "one" });
+    fromApp({ rakazoClipboard: "one" });
+    fromApp({ rakazoClipboard: "two" });
+    fromApp({ rakazoClipboard: "one" });
+    expect(rfb.clipboardPasteFrom.mock.calls).toEqual([["one"], ["two"], ["one"]]);
+  });
+
+  it("does not send the computer's own copy back to it", () => {
+    const { copyOnComputer, fromApp, rfb } = parentFixture();
+    copyOnComputer("copied on the computer");
+    fromApp({ rakazoClipboard: "copied on the computer" });
+    expect(rfb.clipboardPasteFrom).not.toHaveBeenCalled();
+    fromApp({ rakazoClipboard: "copied on the PC" });
+    expect(rfb.clipboardPasteFrom).toHaveBeenCalledWith("copied on the PC");
+  });
+
+  it("forgets what the computer held when a new connection starts", () => {
+    const { connect, fromApp, rfb } = parentFixture();
+    fromApp({ rakazoClipboard: "one" });
+    connect();
+    fromApp({ rakazoClipboard: "one" });
+    expect(rfb.clipboardPasteFrom).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends text offered before the screen connected once it does", () => {
+    const { connect, fromApp, rfb } = parentFixture({ connected: false });
+    fromApp({ rakazoClipboard: "early" });
+    expect(rfb.clipboardPasteFrom).not.toHaveBeenCalled();
+    connect();
+    expect(rfb.clipboardPasteFrom).toHaveBeenCalledExactlyOnceWith("early");
+  });
+
+  it("drops an early offer once the computer copied something newer", () => {
+    const { connect, copyOnComputer, fromApp, rfb } = parentFixture({ connected: false });
+    fromApp({ rakazoClipboard: "early" });
+    copyOnComputer("newer on the computer");
+    connect();
+    expect(rfb.clipboardPasteFrom).not.toHaveBeenCalled();
+  });
+
+  it("refuses text too large for the VNC server, saying so once", () => {
+    const { fromApp, notice, rfb } = parentFixture();
+    const large = "א".repeat(500_000);
+    fromApp({ rakazoClipboard: large });
+    expect(notice.hidden).toBe(false);
+    expect(notice.textContent).toBe(PASTE_REFUSED);
+    notice.hidden = true;
+    fromApp({ rakazoClipboard: large });
+    expect(notice.hidden).toBe(true);
+    expect(rfb.clipboardPasteFrom).not.toHaveBeenCalled();
+  });
+
+  it("asks the app to read its clipboard when this screen gets focus", () => {
+    const { frameWindow, parent } = parentFixture();
+    frameWindow.emit("focus");
+    expect(parent.postMessage).toHaveBeenCalledExactlyOnceWith({ rakazoClipboardCheck: true }, "*");
+  });
+
+  it("does nothing for someone only watching, or outside a frame", () => {
+    const watcher = { ...events(), parent: { postMessage: vi.fn() } };
+    attachParentClipboard(
+      { viewOnly: true, clipboardPasteFrom: vi.fn() },
+      { windowTarget: watcher },
+    );
+    expect(watcher.listeners.size).toBe(0);
+    const top = { ...events(), parent: undefined as unknown };
+    top.parent = top;
+    attachParentClipboard({ viewOnly: false, clipboardPasteFrom: vi.fn() }, { windowTarget: top });
+    expect(top.listeners.size).toBe(0);
+  });
+
+  it("stops listening when detached", () => {
+    const { detach, frameWindow, fromApp, rfb } = parentFixture();
+    detach();
+    fromApp({ rakazoClipboard: "late" });
+    frameWindow.emit("focus");
+    expect(rfb.clipboardPasteFrom).not.toHaveBeenCalled();
+    for (const listeners of frameWindow.listeners.values()) expect(listeners.size).toBe(0);
   });
 });

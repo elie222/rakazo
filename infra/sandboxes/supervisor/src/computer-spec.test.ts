@@ -20,9 +20,9 @@ import {
 } from "@rakazo/core/node/desktop-runtime";
 import type Docker from "dockerode";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { COMPUTER_IMAGE_CONTEXT_FILES } from "./computer-image-files.js";
 import {
   COMPUTER_IMAGE,
-  COMPUTER_IMAGE_CONTEXT_FILES,
   computerBridgeNameFor,
   computerBrowserProxyPacMatches,
   computerComputeGpusMatch,
@@ -632,6 +632,29 @@ describe("graphical computer spec", () => {
     const listed = new Set<string>(COMPUTER_IMAGE_CONTEXT_FILES);
     expect(sources.length).toBeGreaterThan(10);
     expect(sources.filter((source) => !listed.has(source))).toEqual([]);
+  });
+
+  it("replaces Debian's x11vnc with the rebuilt one after the packages are installed", () => {
+    const computer = path.resolve(import.meta.dirname, "../../computer");
+    const dockerfile = readFileSync(path.join(computer, "Dockerfile"), "utf8");
+    const install = dockerfile.indexOf("COPY --from=x11vnc-builder /debs/ /tmp/x11vnc-debs/");
+    expect(install).toBeGreaterThan(dockerfile.indexOf("    x11vnc \\\n"));
+    const step = dockerfile.slice(install, dockerfile.indexOf("\n\n", install));
+    // Built from the Debian version just installed, so a cached build never replaces a newer one.
+    expect(step).toMatch(/^RUN stock="\$\(dpkg-query -W -f '\$\{Version\}' x11vnc\)" \\$/m);
+    expect(step).toMatch(
+      /&& \[ "\$\(dpkg-query -W -f '\$\{Version\}' x11vnc\)" = "\$\{stock\}\+rakazo1" \] \\$/m,
+    );
+    expect(step.indexOf("dpkg -i /tmp/x11vnc-debs/x11vnc_*.deb")).toBeLessThan(
+      step.indexOf("apt-mark hold x11vnc"),
+    );
+    expect(dockerfile).toContain("RUN bash /tmp/build-x11vnc.sh /tmp/x11vnc-reuse-keycodes.patch");
+    const patch = readFileSync(path.join(computer, "x11vnc-reuse-keycodes.patch"), "utf8");
+    expect(patch).not.toContain("\r");
+    expect(patch).toMatch(
+      /^Description: [^\n]+\n[\s\S]*\n--- a\/src\/keyboard\.c\n\+\+\+ b\/src\/keyboard\.c\n/,
+    );
+    expect(patch).toContain("X11VNC_KEYMAP_SETTLE_MS");
   });
 
   it("pulls a missing computer image only from a registry the name spells out", () => {

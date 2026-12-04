@@ -348,6 +348,27 @@ describe("screen URL reuse", () => {
     fixture.controller.dispose();
   });
 
+  it("re-reads the screen when control passes straight to a teammate on the same bot", async () => {
+    vi.useFakeTimers();
+    const held = { ...controlled, controlBotId: "bot-1" } as ComputerStatus;
+    const fixture = setup();
+    fixture.readStatus.mockResolvedValue(held);
+    fixture.readScreen.mockResolvedValue("https://control.example.test");
+    fixture.controller.start();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(fixture.readScreen).toHaveBeenCalledTimes(1);
+
+    fixture.readStatus.mockResolvedValue({ ...held, controlledByOther: true });
+    fixture.readScreen.mockResolvedValue("https://view.example.test");
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(fixture.readScreen).toHaveBeenCalledTimes(2);
+    expect(fixture.onScreen).toHaveBeenLastCalledWith("https://view.example.test");
+
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(fixture.readScreen).toHaveBeenCalledTimes(2);
+    fixture.controller.dispose();
+  });
+
   it("re-reads on the next poll after the viewer invalidates the screen", async () => {
     vi.useFakeTimers();
     const fixture = setup();

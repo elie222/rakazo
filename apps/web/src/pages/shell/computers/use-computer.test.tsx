@@ -9,6 +9,10 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SCREEN_FRAME_LOAD_TIMEOUT_MS, screenFrames } from "../../../lib/computers/computer-screen";
+import {
+  SCREEN_GESTURES_STORAGE_KEY,
+  screenGesturesPreference,
+} from "../../../lib/computers/screen-gestures";
 
 vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: ReactNode }) => children,
@@ -23,8 +27,6 @@ vi.mock("@rakazo/ui-web", () => ({
 vi.mock("../../../components/computers/ComputerMaintenanceActions", () => ({
   ComputerMaintenanceActions: () => <button type="button">Recover computer</button>,
 }));
-
-import { ComposerReplyPreview } from "../chat/chat-context";
 
 import type { ComputerState } from "./use-computer";
 import { useComputerControls, useComputerState } from "./use-computer";
@@ -88,6 +90,7 @@ async function report(rakazoScreen: string) {
 
 beforeEach(async () => {
   vi.useFakeTimers();
+  window.sessionStorage.clear();
   codes = 0;
   activeId = "bot-1";
   activeBotId.current = activeId;
@@ -309,6 +312,56 @@ it("shows a proxied screen's error only after its reloads stop connecting", asyn
 
 /** The frame a viewer sees: the held predecessor is drawn aria-hidden beneath the live one. */
 const liveFrame = () => container.querySelector<HTMLIFrameElement>("iframe:not([aria-hidden])");
+
+/** A message from the live frame's page, or from `source` when given. */
+async function post(
+  data: unknown,
+  source: MessageEventSource | null = liveFrame()?.contentWindow ?? null,
+) {
+  await act(async () => {
+    window.dispatchEvent(new MessageEvent("message", { data, source }));
+  });
+}
+
+it("keeps the Scroll settings a screen reports, and gives each new frame that asks them", async () => {
+  screenGesturesPreference.set(null);
+  screenAnswer = () => ({ url: "/novnc/session/view/1.gestures/vnc.html" });
+  await read();
+  const first = liveFrame()?.contentWindow;
+  if (!first) throw new Error("no frame");
+  const toFirst = vi.spyOn(first, "postMessage");
+  // Nothing kept yet, so the frame keeps its own.
+  await post({ rakazoScreenGesturesSupported: true });
+  expect(toFirst).not.toHaveBeenCalled();
+  await post({ rakazoScreenGestures: { mode: "three", gapPx: 120 } });
+  expect(JSON.parse(localStorage.getItem(SCREEN_GESTURES_STORAGE_KEY) ?? "null")).toEqual({
+    mode: "three",
+    gapPx: 120,
+  });
+  // A bad report, or one from a page that is not the screen, changes nothing.
+  await post({ rakazoScreenGestures: { mode: "four", gapPx: 80 } });
+  await post({ rakazoScreenGestures: { mode: "gap", gapPx: 80 } }, window);
+  expect(screenGesturesPreference.get()).toEqual({ mode: "three", gapPx: 120 });
+  // A reconnect draws a new frame, which gets them back as it says it can take them.
+  await report("connected");
+  await report("disconnected");
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1_000);
+  });
+  const next = liveFrame()?.contentWindow;
+  if (!next) throw new Error("no frame");
+  const toNext = vi.spyOn(next, "postMessage");
+  await post({ rakazoScreenGesturesSupported: true });
+  expect(toNext).toHaveBeenCalledWith(
+    { rakazoScreenGesturesRestore: { mode: "three", gapPx: 120 } },
+    "*",
+  );
+  // Restores reach only the frame that asked.
+  toNext.mockClear();
+  await post({ rakazoScreenGesturesSupported: true }, window);
+  expect(toNext).not.toHaveBeenCalled();
+  screenGesturesPreference.set(null);
+});
 
 it("reads a fresh screen URL when a reconnect probe refuses the stale one", async () => {
   screenAnswer = () => ({ url: "/novnc/session/view/1.stale/vnc.html" });
@@ -744,61 +797,6 @@ it("reads no screen for a failed control call of a bot that is no longer shown",
   await act(async () => state.forgetOwnControlEvent("bot-2"));
   expect(state.isOwnControlEvent("bot-2", "computer.takeover.granted")).toBe(false);
   expect(screenUrl).not.toHaveBeenCalled();
-});
-
-it("closes the computer view on Escape, but not on the Escape that ends an IME composition", async () => {
-  const dismissReply = vi.fn();
-  function Controls() {
-    state = useComputerState({
-      rpc: {} as never,
-      panel: null,
-      activeId: undefined,
-      activeBotId: { current: undefined },
-    });
-    useComputerControls({
-      rpc: {} as never,
-      state,
-      panel: null,
-      active: undefined,
-      bots: [],
-      botsRef: { current: [] },
-      activeBotId: { current: undefined },
-      activeGroupId: { current: undefined },
-      runStatus: undefined,
-      sandboxProvider: undefined,
-      refreshThread: vi.fn(),
-      refreshGroupThread: vi.fn(),
-      onUpgrade: vi.fn(),
-      onSendError: vi.fn(),
-    });
-    // Stands in for the view's "Teach a task" goal box, whose popover lets a composing Escape bubble.
-    return (
-      <>
-        <textarea aria-label="Goal" />
-        <ComposerReplyPreview author="Helper" text="Quote" onDismiss={dismissReply} />
-      </>
-    );
-  }
-  await act(async () => root.render(<Controls />));
-  await act(async () => state.setComputerOpen(true));
-  const goal = container.querySelector("textarea")!;
-  const press = (init: KeyboardEventInit = {}) =>
-    act(async () => {
-      goal.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, ...init }));
-    });
-  const consume = (event: Event) => event.preventDefault();
-  goal.addEventListener("keydown", consume);
-  await press({ cancelable: true });
-  goal.removeEventListener("keydown", consume);
-  expect(state.computerOpen).toBe(true);
-  await press({ isComposing: true });
-  await press({ keyCode: 229 });
-  expect(state.computerOpen).toBe(true);
-  await press({ cancelable: true });
-  expect(state.computerOpen).toBe(false);
-  expect(dismissReply).not.toHaveBeenCalled();
-  await press({ cancelable: true });
-  expect(dismissReply).toHaveBeenCalledOnce();
 });
 
 it("reads a running computer's screen for the bot panel without keeping it awake or waking it", async () => {

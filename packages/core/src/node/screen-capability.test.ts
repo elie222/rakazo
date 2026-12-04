@@ -161,9 +161,13 @@ describe("sealed screen capabilities", () => {
             },
             setAttribute: (name: string, value: string) => rootAttributes.set(name, value),
             hasAttribute: (name: string) => rootAttributes.has(name),
+            toggleAttribute: (name: string, on: boolean) => {
+              if (on) rootAttributes.set(name, "");
+              else rootAttributes.delete(name);
+            },
           },
         },
-        window: { location: url },
+        window: { location: url, addEventListener: () => {} },
         RFB: class {
           constructor(_element: unknown, value: string) {
             socketUrl = value;
@@ -175,22 +179,43 @@ describe("sealed screen capabilities", () => {
             rfbListeners.set(type, listener);
           }
         },
-        attachHostClipboardPaste: () => {},
-        attachMobilePaste: () => {},
+        // Without its reconnects: the page hears of a lost connection the way the wrapper reports it.
+        createResilientRfb: ({
+          RFB: Rfb,
+          target,
+          url: socket,
+        }: {
+          RFB: new (target: unknown, url: string) => unknown;
+          target: unknown;
+          url: string;
+        }) => new Rfb(target, socket),
+        attachHostBar: () => ({ setZoomable: () => {}, setPressed: () => {} }),
+        attachViewMemory: () => ({ changed: () => {} }),
+        attachHostClipboardSync: () => {},
+        attachParentClipboard: () => {},
         attachRemoteClipboardCopy: () => {},
-        pasteHostText: () => false,
+        createPasteFlow: () => () => false,
         // Embed imports are stripped for this smoke; stub the touch-keyboard
         // and trackpad bridges the same way as clipboard. Returning false
         // skips Keyboard / KeyTable / keysyms, which this harness does not provide.
         isTouchBrowser: () => false,
         attachMobileKeyboard: () => {},
-        attachMobileTrackpad: () => {},
+        // A mouse has the Keys panel too, wired without the phone keyboard.
+        createRemoteKeys: () => ({ releaseAll: () => {} }),
+        keysyms: { lookup: () => 0 },
+        attachRemoteKeyBar: () => () => {},
+        attachRemoteTrackpad: () => ({}),
+        attachPageLock: () => {},
+        attachPreviewGestures: () => {},
+        attachMouseEdgePan: () => {},
+        createRemoteView: () => ({ setKeyboardOpen: () => {} }),
+        attachRemoteDock: () => {},
       });
       // The page shim reports these classes to the app, as it does for stock noVNC.
       expect([...rootClasses]).toEqual(["noVNC_connecting"]);
       rfbListeners.get("connect")?.({});
       expect([...rootClasses]).toEqual(["noVNC_connected"]);
-      rfbListeners.get("disconnect")?.({ detail: { clean: false } });
+      rfbListeners.get("connectionlost")?.({ detail: { clean: false } });
       expect([...rootClasses]).toEqual([]);
       expect(rootAttributes.get("data-rakazo-screen-error")).toBe("");
       const socket = new URL(socketUrl);

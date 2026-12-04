@@ -25,7 +25,7 @@ test("opening and releasing the computer keep a view-only stream; a failed relea
   const chrome = page.getByTestId("computer-chrome");
   const screen = page.getByTitle("Bot screen").last();
   const take = chrome.getByRole("button", { name: "Take control", exact: true });
-  const release = chrome.getByRole("button", { name: "Hand back control", exact: true });
+  const release = page.getByRole("button", { name: "Exit control", exact: true });
   // The overlay covers the conversation header, which drags the desktop window.
   await expect(chrome).toHaveCSS("-webkit-app-region", "no-drag");
   const checkViewOnly = async () => {
@@ -63,7 +63,7 @@ test("opening and releasing the computer keep a view-only stream; a failed relea
   );
   await release.click();
   await expect(page.getByText("Could not continue", { exact: true }).last()).toBeVisible();
-  await expect(page.getByRole("button", { name: "Close computer" })).toBeVisible();
+  await expect(release).toBeVisible();
   await captureScreenshot(page, testInfo, "48-team-computer-release-retry");
   await page.unroute("**/rpc/computer/release");
   await release.click();
@@ -112,12 +112,12 @@ test("a person can take control while a Team bot works", async ({ page }, testIn
   await sidePanel.getByTestId("computer-preview-open").click();
   const chrome = page.getByTestId("computer-chrome");
   await chrome.getByRole("button", { name: "Take control", exact: true }).click();
-  await expect(
-    chrome.getByRole("button", { name: "Hand back control", exact: true }),
-  ).toBeVisible();
+  const bar = page.getByTestId("computer-control-bar");
+  await expect(bar.getByRole("button", { name: "Exit control", exact: true })).toBeVisible();
   await captureScreenshot(page, testInfo, "48b-take-control-while-busy");
 
   // Closing the computer hands control back.
+  await bar.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("button", { name: "Close computer" }).click();
   await expect
     .poll(

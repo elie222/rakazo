@@ -6,6 +6,10 @@ export const MAX_NOVNC_HTML_BYTES = 1024 * 1024;
 
 const NOVNC_PAGES = new Set(["vnc.html", "vnc_lite.html", "embed.html"]);
 
+const VIEWPORT_META = /<meta\b[^>]*\bname\s*=\s*["']?viewport\b/i;
+const MOBILE_VIEWPORT =
+  '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">';
+
 /** Browser-extension script URLs. Their errors must not replace the screen. */
 export const NOVNC_EXTENSION_ERROR = /^[a-z-]+-extension:/;
 
@@ -78,6 +82,14 @@ function stockClipboard() {
   return `<script type="module">
 import UI from "./app/ui.js";
 ${bridge}
+const CONTROL_L = 0xffe3;
+const MODIFIERS = [
+  [0xffe3, "ControlLeft"], [0xffe4, "ControlRight"], [0xffe9, "AltLeft"], [0xffea, "AltRight"],
+  [0xffeb, "MetaLeft"], [0xffec, "MetaRight"], [0xff7e, "AltLeft"], [0xfe03, "AltRight"],
+];
+const releaseModifierKeys = (send) => {
+  for (const [keysym, code] of MODIFIERS) send(keysym, code, false);
+};
 let active;
 let detach;
 const syncClipboard = () => {
@@ -86,9 +98,9 @@ const syncClipboard = () => {
   detach?.();
   active = rfb;
   if (!rfb) return;
-  const paste = attachHostClipboardPaste(rfb, {
-    accepts: (event) => event.target instanceof HTMLCanvasElement,
-  });
+  // The app hands over the host clipboard when the person comes back to the screen, so paste keys
+  // reach the computer as pressed and paste it there.
+  const paste = attachParentClipboard(rfb);
   const copy = attachRemoteClipboardCopy(rfb, { accepts: () => !rfb.viewOnly });
   // noVNC maps the Mac Command key to a Linux modifier that editors do not use for Copy.
   const copyChord = (event) => {
@@ -99,10 +111,10 @@ const syncClipboard = () => {
     if (event.type === "keyup" || event.repeat) return;
     const send = rfb.sendKey.bind(rfb);
     releaseModifierKeys(send);
-    send(KEYSYM.Control_L, "ControlLeft", true);
+    send(CONTROL_L, "ControlLeft", true);
     send(0x63, "KeyC", true);
     send(0x63, "KeyC", false);
-    send(KEYSYM.Control_L, "ControlLeft", false);
+    send(CONTROL_L, "ControlLeft", false);
   };
   window.addEventListener("keydown", copyChord, true);
   window.addEventListener("keyup", copyChord, true);
@@ -137,6 +149,8 @@ export function injectNovncStorageShim(
   const chrome = `<style>#noVNC_status{display:none!important}${
     viewOnly ? "#noVNC_control_bar_anchor{display:none!important}" : ""
   }</style>`;
+  // A page without a viewport lays out at desktop width on a phone.
+  const viewport = VIEWPORT_META.test(html) ? "" : MOBILE_VIEWPORT;
   const shim = `${chrome}<script>
 (() => {
   const memoryStorage = () => {
@@ -279,8 +293,8 @@ export function injectNovncStorageShim(
     html = html.replace("</head>", () => stockClipboardModule + "</head>");
   }
   return html.includes("<head>")
-    ? html.replace("<head>", `<head>${shim}`)
-    : html.replace(/<script\b/i, `${shim}<script`);
+    ? html.replace("<head>", `<head>${shim}${viewport}`)
+    : html.replace(/<script\b/i, `${shim}${viewport}<script`);
 }
 
 /** Read a noVNC document with a hard cap, and fail if the upstream ends without `end`. */

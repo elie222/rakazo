@@ -2,6 +2,11 @@ import { createHash } from "node:crypto";
 import { isIPv4 } from "node:net";
 import path from "node:path";
 import { browserReadyCommand } from "./browser-ready.js";
+import { CLIPBOARD_WATCHER_PROGRAM } from "./control-clipboard.js";
+import {
+  releaseHeldInputCommand,
+  releaseHeldInputOnOverlapCommand,
+} from "./control-input-release.js";
 import { TERMINAL_SERVER_PROGRAM } from "./terminal-server.js";
 // Each live Chrome needs a private debugger port. This is the TCP address-space
 // boundary, not a product limit on bots or saved browser profiles.
@@ -647,6 +652,61 @@ function revokeTargetCommand(kind: "view" | "control" | "terminal", display: num
   return `mkdir -p ${TARGETS}; : >/tmp/rakazo/${kind}-target-next-${display}; mv /tmp/rakazo/${kind}-target-next-${display} ${TARGETS}/${kind}-${display}`;
 }
 
+const CLIPBOARD_WATCHER = "/tmp/rakazo/rakazo-clipboard.py";
+
+function clipboardWatcherPattern(layout: DesktopLayout) {
+  return quoteLayout(`^([^ ]*/)?python[0-9.]* ${CLIPBOARD_WATCHER} ${layout.display}( |$)`);
+}
+
+// x11vnc types a character the keyboard lacks by putting it on an empty key, and keeps it there.
+// The display starts with only 19 empty keys, so one session could type 18 new letters, emoji or
+// signs, and later ones were dropped. Keys for media and power buttons mean nothing on a remote
+// desktop, so each control session empties them and whatever earlier sessions added: about 100.
+// Chromium reads some keys by their place on the keyboard whatever they hold: on the computer image
+// Copy, Paste, Cut, Favorites, Back, Forward, Home, Reload and Search act as browser commands, and
+// Screen Saver, Stop and Rewind never reach the page. Those keys get their own symbols back, so
+// x11vnc never puts a letter on them, even one an earlier session left there.
+const KEYMAP_KEPT_KEYS = "141 143 145 160 164 166 167 174 176 180 181 225";
+const KEYMAP_SPARE_KEYS = `BEGIN { n = split("${KEYMAP_KEPT_KEYS}", k, " "); for (i = 1; i <= n; i++) kept[k[i]] = 1 } /^keycode/ { if ($2 in kept) { print; next } spare = 1; for (i = 4; i <= NF; i++) if ($i !~ /^XF86/ && $i != "NoSymbol") spare = 0; if (spare) print "keycode " $2 " =" }`;
+
+function reclaimKeySlotsCommand(layout: DesktopLayout) {
+  const original = `/tmp/rakazo/keymap-original-${layout.displayNumber}`;
+  const spare = `/tmp/rakazo/keymap-spare-${layout.displayNumber}`;
+  return [
+    "if command -v xmodmap >/dev/null 2>&1; then",
+    // Kept from before the first session typed anything, so added keys are told from real ones.
+    `  [ -s ${original} ] || xmodmap -display ${layout.display} -pke >${original} 2>/dev/null || true`,
+    `  awk ${shellQuote(KEYMAP_SPARE_KEYS)} ${original} >${spare} 2>/dev/null && xmodmap -display ${layout.display} ${spare} 2>/dev/null || true`,
+    "fi",
+  ].join("\n");
+}
+
+// The watcher takes only marked text, so it runs only where the embed marks its text. Images
+// without the tools, or whose embed is older, keep the plain VNC clipboard.
+const WATCHER_RUNS =
+  "command -v xclip >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 && command -v xdotool >/dev/null 2>&1 && grep -qs REMOTE_PASTE_MARK /usr/share/novnc/clipboard-bridge.js";
+
+// The desktop name that tells the embed this computer reads its marks. clipboard-bridge.js looks
+// for the same name.
+const MARKED_CLIPBOARD_DESKTOP = "rakazo-marked-clipboard";
+
+// Where the watcher runs, a client's text only lands in CUT_BUFFER0 and the watcher alone makes it
+// the clipboard, so x11vnc never claims a selection it would race, and x11vnc stops watching the
+// selections, whose real copies the watcher carries instead. Its desktop name tells the embed to
+// mark what it sends. Without the watcher x11vnc keeps its stock clipboard and its own name.
+const CONTROL_CLIPBOARD_FLAGS = `clipboard_flags=; if ${WATCHER_RUNS}; then clipboard_flags='-nosetclipboard -nosetprimary -noprimary -noclipboard -desktop ${MARKED_CLIPBOARD_DESKTOP}'; fi`;
+
+function startClipboardWatcherCommand(layout: DesktopLayout) {
+  const next = `${CLIPBOARD_WATCHER}.$$`;
+  return [
+    `if ${WATCHER_RUNS} && ! pgrep -f ${clipboardWatcherPattern(layout)} >/dev/null; then`,
+    `  if printf %s ${shellQuote(CLIPBOARD_WATCHER_PROGRAM)} >${next} && mv ${next} ${CLIPBOARD_WATCHER}; then`,
+    `    nohup python3 ${CLIPBOARD_WATCHER} ${layout.display} /tmp/rakazo/x11vnc-control-${layout.displayNumber}.log 8>&- 9>&- </dev/null >/tmp/rakazo/clipboard-${layout.displayNumber}.log 2>&1 &`,
+    "  fi",
+    "fi",
+  ].join("\n");
+}
+
 function stopVncCommand(kind: "view" | "control", layout: DesktopLayout) {
   const socketPrefix = `/tmp/rakazo/sockets/${kind}-${layout.displayNumber}-`;
   const pattern = quoteLayout(`^([^ ]*/)?x11vnc .* -unixsock ${socketPrefix}[^ ]+( |$)`);
@@ -657,6 +717,14 @@ function stopVncCommand(kind: "view" | "control", layout: DesktopLayout) {
     `for i in $(seq 1 10); do pgrep -f ${pattern} >/dev/null || break; sleep 0.1; done`,
     `if pgrep -f ${pattern} >/dev/null; then echo 'computer screen transport failed to stop' >&2; exit 1; fi`,
     `rm -f ${socketPrefix}*`,
+    // Its clipboard owners exit with it, so pasted text ends with the control lease. Whatever its
+    // client still held is released here, once nothing can press it again.
+    ...(kind === "control"
+      ? [
+          `pkill -f ${clipboardWatcherPattern(layout)} || true`,
+          releaseHeldInputCommand(layout.display),
+        ]
+      : []),
   ].join("\n");
 }
 
@@ -901,17 +969,24 @@ export function interactiveScreenCommand(
   if (!controlToken) throw new Error("interactive screen requires a control token");
   const socket = `/tmp/rakazo/sockets/control-${layout.displayNumber}-${browserKeyForScreen(controlToken)}`;
   const process = quoteLayout(`^([^ ]*/)?x11vnc .* -unixsock ${socket}( |$)`);
+  const leaveHook = quoteLayout(releaseHeldInputCommand(layout.display));
+  const joinHook = quoteLayout(releaseHeldInputOnOverlapCommand(layout.display));
   return [
     "set -eu",
     `if ! { [ -f ${tokenFile} ] && [ "$(cat ${tokenFile})" = ${shellQuote(controlToken)} ] && [ -S ${socket} ] && pgrep -f ${process} >/dev/null; }; then`,
     stopProcesses,
     `mkdir -p ${TARGETS} /tmp/rakazo/sockets`,
-    // A person is typing here: shorter polling and batching show input sooner.
-    `nohup x11vnc -display ${layout.display} -forever -shared -nopw -rfbport 0 -unixsock ${socket} -xkb -ncache 0 -wait 5 -defer 5 8>&- 9>&- </dev/null >/tmp/rakazo/x11vnc-control-${layout.displayNumber}.log 2>&1 &`,
+    reclaimKeySlotsCommand(layout),
+    CONTROL_CLIPBOARD_FLAGS,
+    // A person is typing here: shorter polling and batching show input sooner. The image's x11vnc
+    // waits 20 ms after putting a new letter on a key: Chromium reads keys through a second copy of
+    // the keymap that updates a moment later, and typed the key's earlier letter without the wait.
+    `X11VNC_KEYMAP_SETTLE_MS=20 nohup x11vnc -display ${layout.display} -forever -shared -nopw -rfbport 0 -unixsock ${socket} -xkb -ncache 0 -wait 5 -defer 5 $clipboard_flags -gone ${leaveHook} -afteraccept ${joinHook} 8>&- 9>&- </dev/null >/tmp/rakazo/x11vnc-control-${layout.displayNumber}.log 2>&1 &`,
     `for i in $(seq 1 50); do [ -S ${socket} ] && pgrep -f ${process} >/dev/null && break; sleep 0.1; done`,
     `[ -S ${socket} ] && pgrep -f ${process} >/dev/null || exit 1`,
     `printf %s ${shellQuote(controlToken)} >${tokenFile}`,
     "fi",
+    startClipboardWatcherCommand(layout),
     // Repair missing/empty routes even when the input-capable process is already alive.
     `desired=$(printf '%s: unix_socket:%s\\n' ${shellQuote(controlToken)} ${socket})`,
     `if [ ! -f ${targetFile} ] || [ "$(cat ${targetFile})" != "$desired" ]; then`,

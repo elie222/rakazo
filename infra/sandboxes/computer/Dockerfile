@@ -18,6 +18,14 @@ COPY xcapture.c .
 RUN cc -O3 -fPIC -shared -Wall -Wextra -Werror -o librakazo-xcapture.so xcapture.c \
     -lX11 -lXext -lXdamage -lXfixes -lXtst -lpng
 
+# Debian's x11vnc, rebuilt with one patch so it reuses the keys it adds for
+# letters the keyboard lacks instead of dropping keystrokes once none is empty.
+FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS x11vnc-builder
+COPY apt-security.sh /tmp/apt-security.sh
+RUN /tmp/apt-security.sh && rm -f /tmp/apt-security.sh
+COPY build-x11vnc.sh x11vnc-reuse-keycodes.patch /tmp/
+RUN bash /tmp/build-x11vnc.sh /tmp/x11vnc-reuse-keycodes.patch
+
 # Google's Linux package signing key, checked by fingerprint, for BROWSER=chrome.
 # Only that key goes into the keyring apt trusts for the Google Chrome
 # repository. Other builds never contact Google; the empty file they get is
@@ -114,6 +122,15 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get inst
   && printf '%s\n' '#!/bin/sh' 'exec xsetroot -solid "#111113" "$@"' > /usr/bin/fbsetbg \
   && chmod +x /usr/bin/fbsetbg \
   && ln -sfn /bin/true /usr/bin/xmessage
+# The patched x11vnc replaces Debian's, which stays held so an upgrade cannot
+# bring the key-dropping one back. It must be built from the version just
+# installed, so a cached build never replaces a newer Debian fix.
+COPY --from=x11vnc-builder /debs/ /tmp/x11vnc-debs/
+RUN stock="$(dpkg-query -W -f '${Version}' x11vnc)" \
+  && dpkg -i /tmp/x11vnc-debs/x11vnc_*.deb \
+  && [ "$(dpkg-query -W -f '${Version}' x11vnc)" = "${stock}+rakazo1" ] \
+  && apt-mark hold x11vnc \
+  && rm -rf /tmp/x11vnc-debs
 # Google Chrome or Brave replaces Chromium only when built with BROWSER=chrome
 # or BROWSER=brave. For the default Chromium build, remove Debian's conflicting
 # or duplicate /etc/chromium.d defaults (--enable-gpu-rasterization, --disable-pings,
@@ -231,6 +248,13 @@ COPY --chmod=644 fluxbox.menu /etc/rakazo/fluxbox/menu
 COPY --chmod=644 embed.html /usr/share/novnc/embed.html
 COPY --chmod=644 clipboard-bridge.js /usr/share/novnc/clipboard-bridge.js
 COPY --chmod=644 mobile-keyboard.js /usr/share/novnc/mobile-keyboard.js
+COPY --chmod=644 remote-view.js /usr/share/novnc/remote-view.js
+COPY --chmod=644 remote-connection.js /usr/share/novnc/remote-connection.js
+COPY --chmod=644 remote-gestures.js /usr/share/novnc/remote-gestures.js
+COPY --chmod=644 remote-gesture-settings.js /usr/share/novnc/remote-gesture-settings.js
+COPY --chmod=644 remote-trackpad.js /usr/share/novnc/remote-trackpad.js
+COPY --chmod=644 remote-keys.js /usr/share/novnc/remote-keys.js
+COPY --chmod=644 remote-dock.js /usr/share/novnc/remote-dock.js
 # Login shells source this after Debian's /etc/profile resets PATH. The home
 # volume hides /etc/skel, so ~/.local/bin has to be restored from the image.
 COPY --chmod=644 rakazo-local-bin.sh /etc/profile.d/rakazo-local-bin.sh

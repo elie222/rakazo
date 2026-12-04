@@ -17,6 +17,12 @@ import { ComputerMaintenanceActions } from "../../../components/computers/Comput
 import { computersAreUnavailable } from "../../../components/computers/ComputersUnavailableHint";
 import { runsOnUserMachine } from "../../../lib/computers/computer-sandbox";
 import { bootComputerOnce, embeddableScreenUrl } from "../../../lib/computers/computer-screen";
+import {
+  forgetOpenComputer,
+  forgetScreenView,
+  recallOpenComputer,
+  rememberOpenComputer,
+} from "../../../lib/computers/computer-session";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import {
   computerBusyWithRun,
@@ -249,7 +255,12 @@ export function useComputerControls({
       .finally(() => setCleaningUpDisk(false));
   }
 
+  // The bot whose computer a reloaded page reopened, kept open while its chat finishes loading.
+  const reopenedFor = useRef<string | null>(null);
   useEffect(() => {
+    const reopened = reopenedFor.current;
+    reopenedFor.current = null;
+    if (reopened && reopened === active?.id) return;
     setComputerOpen(false);
     setComputerError(null);
     setComputerErrorFromScreen(false);
@@ -291,19 +302,8 @@ export function useComputerControls({
     }).catch(() => undefined);
   }, [computerBlockedByRun]);
 
-  useEventListener(computerOpen ? document : null, "keydown", (event) => {
-    if (
-      event.key === "Escape" &&
-      !event.defaultPrevented &&
-      !event.isComposing &&
-      event.keyCode !== 229
-    ) {
-      event.preventDefault();
-      setComputerOpen(false);
-    }
-  });
-
   const hasControl = userHoldsComputerControl(computer, computerBot?.id);
+
   useEffect(() => {
     const heartbeatBotId = computerBot?.id ?? active?.id;
     if (!computerOpen || !heartbeatBotId || computer?.state !== "running") return;
@@ -337,7 +337,11 @@ export function useComputerControls({
     void rpc.computer
       .release({ botId, leaseId }, { context: { keepalive: true } })
       .catch(() => undefined);
-  useEventListener(heldBotId && heldLeaseId ? window : null, "pagehide", () => {
+  // Android can throw away a page already in the background. That is not the person leaving: the
+  // lease lapses by itself if they stay away, and the computer reopens if they come back.
+  useEventListener(computerOpen ? window : null, "pagehide", () => {
+    if (document.visibilityState === "hidden") return;
+    forgetOpenComputer();
     if (heldBotId && heldLeaseId) handBack(heldBotId, heldLeaseId);
   });
   useEffect(() => {
@@ -397,6 +401,32 @@ export function useComputerControls({
   }
   const openComputerRef = useRef(openComputer);
   openComputerRef.current = openComputer;
+  // A page Android reloaded comes back to the computer it was showing.
+  const reopenChecked = useRef(false);
+  const botsLoaded = bots.length > 0;
+  useEffect(() => {
+    if (!botsLoaded || reopenChecked.current) return;
+    reopenChecked.current = true;
+    const botId = recallOpenComputer();
+    if (!botId) return;
+    // A bot that is gone, or a stale entry, must never open a computer later.
+    if (!botsRef.current?.some((bot) => bot.id === botId)) {
+      forgetOpenComputer();
+      return;
+    }
+    reopenedFor.current = botId;
+    void openComputerRef.current(botId, false);
+  }, [botsLoaded]);
+  const shownComputerId = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const id = computerOpen ? computerBot?.id : undefined;
+    if (id) rememberOpenComputer(id);
+    else if (shownComputerId.current) {
+      forgetOpenComputer();
+      forgetScreenView(shownComputerId.current);
+    }
+    shownComputerId.current = id;
+  }, [computerOpen, computerBot?.id]);
   const onOpenComputer = useCallback((botId?: string, takeControl?: boolean) => {
     void openComputerRef.current(botId, takeControl);
   }, []);

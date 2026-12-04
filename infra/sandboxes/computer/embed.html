@@ -2,63 +2,499 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
     <title>Rakazo computer</title>
     <style>
       html,
-      body,
-      #screen {
+      body {
         margin: 0;
         height: 100%;
         width: 100%;
         background: #0e0e10;
         overflow: hidden;
       }
-      #mobile-controls {
+      /* Only a controlling session owns the touch. A view-only preview still scrolls its host. */
+      html[data-remote-control],
+      html[data-remote-control] body,
+      html[data-remote-control] #stage {
+        touch-action: none;
+        overscroll-behavior: none;
+      }
+      /* A phone watching without control zooms and pans the view with its fingers. */
+      html[data-remote-preview],
+      html[data-remote-preview] body,
+      html[data-remote-preview] #stage {
+        touch-action: none;
+        overscroll-behavior: none;
+      }
+      /* Watching keeps noVNC's own gray around the desktop, as before the view could move. */
+      html[data-remote-preview] #stage {
+        background: rgb(40, 40, 40);
+      }
+      /* The visible page. The remote view sizes and moves #screen inside it. Clipped, because a
+         hidden overflow still scrolls when noVNC focuses its canvas, and the desktop would then
+         slide out from under the pointer. A browser without clip keeps hidden. */
+      #stage {
         position: fixed;
-        right: max(12px, env(safe-area-inset-right));
-        top: calc(
-          var(--mobile-visual-top, 0px) + var(--mobile-visual-height, 100dvh) - 60px -
-            env(safe-area-inset-bottom)
-        );
-        z-index: 2;
-        display: flex;
-        gap: 8px;
+        left: 0;
+        top: var(--mobile-visual-top, 0px);
+        width: 100%;
+        height: var(--mobile-visual-height, 100%);
+        overflow: hidden;
+        background: #0e0e10;
       }
-      #mobile-paste,
-      #mobile-keyboard,
-      #mobile-trackpad,
-      #mobile-view-controls button {
-        touch-action: manipulation;
-        box-sizing: border-box;
-        width: 48px;
-        height: 48px;
-        padding: 11px;
-        border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
-        border-radius: 12px;
-        background: Canvas;
-        color: CanvasText;
-        box-shadow: 0 2px 10px color-mix(in srgb, CanvasText 25%, transparent);
+      @supports (overflow: clip) {
+        #stage {
+          overflow: clip;
+        }
       }
-      #mobile-keyboard.active,
-      #mobile-trackpad.active {
-        outline: 3px solid Highlight;
-        outline-offset: 1px;
-      }
-      #mobile-paste svg,
-      #mobile-keyboard svg,
-      #mobile-trackpad svg,
-      #mobile-view-controls svg {
+      #screen {
         width: 100%;
         height: 100%;
       }
-      #screen.trackpad-active {
-        touch-action: none;
+      /* noVNC's touch cursor does not follow the view. The trackpad draws its own pointer. */
+      .remote-trackpad-on body > canvas {
+        visibility: hidden !important;
       }
-      /* The trackpad's pointer: a large arrow whose tip is the click point. */
-      #mobile-pointer {
+      /* The dock fills the visible area but only its controls take touches. */
+      #remote-dock {
         position: fixed;
         left: 0;
+        top: var(--mobile-visual-top, 0px);
+        width: 100%;
+        height: var(--mobile-visual-height, 100%);
+        z-index: 2;
+        container: dock / size;
+        pointer-events: none;
+      }
+      #remote-dock,
+      #remote-dock * {
+        touch-action: none;
+        overscroll-behavior: none;
+        -webkit-touch-callout: none;
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      #remote-dock[hidden],
+      #remote-dock [hidden] {
+        display: none !important;
+      }
+      /* Portrait: a bar at the bottom, in the letterbox below the desktop when it fits. */
+      #dock-layout {
+        box-sizing: border-box;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 6px;
+        padding: 8px max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom))
+          max(8px, env(safe-area-inset-left));
+      }
+      #dock-layout > * {
+        box-sizing: border-box;
+        pointer-events: auto;
+      }
+      #mobile-controls,
+      #mobile-key-bar,
+      #dock-help {
+        border-radius: 14px;
+        background: color-mix(in srgb, Canvas 86%, transparent);
+        box-shadow: 0 2px 10px color-mix(in srgb, CanvasText 25%, transparent);
+      }
+      /* Above the trackpad's pointer (#mobile-pointer), so it never covers a panel. */
+      #mobile-key-bar,
+      #dock-help,
+      #dock-scroll,
+      #paste-notice {
+        z-index: 2;
+      }
+      #mobile-controls {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 4px;
+        max-width: 244px;
+        padding: 4px;
+      }
+      #remote-dock button {
+        position: relative;
+        box-sizing: border-box;
+        width: 44px;
+        height: 44px;
+        padding: 10px;
+        border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+        border-radius: 10px;
+        background: Canvas;
+        color: CanvasText;
+      }
+      /* A press falls through to the bar, whose handler keeps the phone keyboard open. */
+      #remote-dock button:disabled {
+        opacity: 0.4;
+        pointer-events: none;
+      }
+      #remote-dock button.active,
+      #remote-dock button[aria-expanded="true"] {
+        outline: 3px solid Highlight;
+        outline-offset: -1px;
+      }
+      #mobile-key-bar button[aria-pressed="true"] {
+        background: Highlight;
+        color: HighlightText;
+      }
+      #remote-dock button svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+      }
+      /* A held modifier applies to every tap, so it shows even with Keys closed. */
+      #remote-dock button[data-modifiers-held]::after {
+        content: attr(data-modifiers-held);
+        position: absolute;
+        right: -2px;
+        top: -6px;
+        padding: 1px 3px;
+        border-radius: 4px;
+        background: Highlight;
+        color: HighlightText;
+        font: 700 9px/1.2 system-ui, sans-serif;
+        white-space: nowrap;
+        pointer-events: none;
+      }
+      #dock-handle {
+        align-self: flex-end;
+      }
+      /* Its top stays below this line, the share of the visible height the view leaves clear
+         (MAX_COVERED_SHARE in remote-view.js), so a row panned above it is really in view. At
+         least one row of keys always shows. It scrolls inside itself, and the page stays locked. */
+      #mobile-key-bar {
+        --keys-clear-top: max(8px, min(40cqh, 100cqh - 56px));
+        flex: 0 1 auto;
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+        grid-auto-rows: 40px;
+        gap: 2px;
+        width: 100%;
+        max-width: 480px;
+        min-height: 48px;
+        max-height: calc(100% - var(--keys-clear-top) + 8px);
+        margin-top: calc(var(--keys-clear-top) - 8px);
+        padding: 4px;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+      }
+      #remote-dock #mobile-key-bar,
+      #remote-dock #mobile-key-bar * {
+        touch-action: pan-y;
+      }
+      /* The modifiers stay in reach while the other keys scroll under them. */
+      #remote-dock #mobile-key-bar button:is([data-key="Control"], [data-key="Alt"], [data-key="Shift"], [data-key="Super"]) {
+        position: sticky;
         top: 0;
+        z-index: 1;
+      }
+      /* Too short for a second row: a pinned row would sit over every key scrolled under it. */
+      @container dock (max-height: 199px) {
+        #remote-dock #mobile-key-bar button:is([data-key="Control"], [data-key="Alt"], [data-key="Shift"], [data-key="Super"]) {
+          position: relative;
+        }
+      }
+      #remote-dock #mobile-key-bar button {
+        width: 100%;
+        height: 40px;
+        min-width: 0;
+        padding: 0 2px;
+        font: 600 12px/1 system-ui, sans-serif;
+      }
+      #dock-help {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 2px 10px;
+        width: 100%;
+        max-width: 380px;
+        margin: 0;
+        padding: 8px 10px;
+        list-style: none;
+        color: CanvasText;
+        font: 500 12px/1.2 system-ui, sans-serif;
+      }
+      #dock-help li {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 28px;
+      }
+      #dock-help svg {
+        flex: none;
+        width: 22px;
+        height: 22px;
+      }
+      /* Two fingers never scroll when three do, so Help leaves that line out. */
+      html[data-scroll-with="three"] #dock-help [data-help="close-scroll"] {
+        display: none;
+      }
+      /* With close fingers not pinching, only far ones zoom and close ones scroll however they move.
+         With three-finger scrolling the box does nothing, so Help stays as it is. */
+      #dock-help :is([data-help="far-zoom"], [data-help="close-scroll-only"]),
+      html[data-close-pinch="off"]:not([data-scroll-with="three"])
+        #dock-help
+        :is([data-help="zoom"], [data-help="close-scroll"]) {
+        display: none;
+      }
+      html[data-close-pinch="off"]:not([data-scroll-with="three"])
+        #dock-help
+        :is([data-help="far-zoom"], [data-help="close-scroll-only"]) {
+        display: flex;
+      }
+      /* Scroll settings take the screen's whole area, opaque, so neither the screen nor the pointer
+         shows through it and no touch reaches it. Here, without the app's bar, the panel takes the
+         column's free height above the dock's bar, whose buttons stay in reach, and reaches over
+         its padding to the page's edges. Its rows keep to a width that reads well, in the middle,
+         and it scrolls itself when they do not fit. */
+      #dock-scroll {
+        flex: 1 1 0;
+        align-self: stretch;
+        display: grid;
+        grid-template-columns: minmax(0, 480px);
+        justify-content: center;
+        align-content: start;
+        gap: 4px;
+        min-height: 0;
+        margin: -8px calc(-1 * max(8px, env(safe-area-inset-right))) 0
+          calc(-1 * max(8px, env(safe-area-inset-left)));
+        padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 10px
+          max(12px, env(safe-area-inset-left));
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        background: Canvas;
+        color: CanvasText;
+        font: 500 13px/1.3 system-ui, sans-serif;
+      }
+      /* Beside and below the bar, where the panel does not reach, its backdrop covers the rest of
+         the dock, which is the visible screen. It is drawn under the panel's rows. */
+      html:not([data-host-bar]) #dock-scroll::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        background: Canvas;
+      }
+      /* While Scroll settings are open, the bar sits above them, so it stays in reach in every
+         layout. The pointer, under the panel, is then under the bar too. */
+      #dock-scroll:not([hidden]) ~ #mobile-controls {
+        z-index: 3;
+      }
+      /* A finger scrolls it, except on the strip, which measures fingers instead. */
+      #remote-dock #dock-scroll,
+      #remote-dock #dock-scroll * {
+        touch-action: pan-y;
+      }
+      #remote-dock #dock-scroll [data-scroll="gap-strip"],
+      #remote-dock #dock-scroll [data-scroll="gap-strip"] * {
+        touch-action: none;
+      }
+      /* "Scroll with", and Close at its right. */
+      #dock-scroll [data-scroll="header"] {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-weight: 700;
+      }
+      #dock-scroll [data-scroll="header"] button {
+        flex: none;
+      }
+      #dock-scroll fieldset {
+        display: grid;
+        gap: 4px;
+        min-width: 0;
+        margin: 0;
+        padding: 0;
+        border: 0;
+      }
+      #dock-scroll label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 32px;
+      }
+      #dock-scroll input {
+        margin: 0;
+        accent-color: Highlight;
+      }
+      #dock-scroll input:is([type="radio"], [type="checkbox"]) {
+        flex: none;
+        width: 20px;
+        height: 20px;
+      }
+      #dock-scroll [data-scroll="gap-settings"] {
+        display: grid;
+        gap: 4px;
+        padding: 0 0 4px 28px;
+      }
+      /* Gap, its slider and its readout on one line. */
+      #dock-scroll [data-scroll="gap-row"] {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      #dock-scroll input[type="range"] {
+        flex: 1 1 auto;
+        min-width: 0;
+        height: 32px;
+      }
+      #dock-scroll [data-scroll="gap-value"] {
+        flex: none;
+        min-width: 3.6em;
+        text-align: end;
+        font-variant-numeric: tabular-nums;
+      }
+      /* The measuring strip, and Reset at its right. */
+      #dock-scroll [data-scroll="measure-row"] {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      /* Tall enough for two fingertips side by side, and taller where the screen has the room. */
+      #dock-scroll [data-scroll="gap-strip"] {
+        flex: 1 1 auto;
+        min-width: 0;
+        box-sizing: border-box;
+        display: grid;
+        align-content: center;
+        gap: 4px;
+        min-height: clamp(60px, 25cqh, 160px);
+        padding: 6px 0;
+        overflow: hidden;
+        border: 1px dashed color-mix(in srgb, CanvasText 35%, transparent);
+        border-radius: 10px;
+      }
+      #dock-scroll [data-scroll="gap-strip"] > span {
+        padding: 0 10px;
+        font-size: 11px;
+        opacity: 0.75;
+      }
+      /* Two dots whose centers are the gap apart, in the same px a finger's touch is measured in,
+         so a person can hold two fingers against them. */
+      #dock-scroll [data-scroll="gap-preview"] {
+        position: relative;
+        box-sizing: content-box;
+        height: 24px;
+        margin: 0 22px;
+      }
+      #dock-scroll [data-scroll="gap-preview"]::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 11px;
+        border-top: 2px dashed Highlight;
+      }
+      #dock-scroll [data-scroll="gap-preview"] span {
+        position: absolute;
+        top: 0;
+        width: 24px;
+        height: 24px;
+        margin-left: -12px;
+        border-radius: 50%;
+        background: Highlight;
+      }
+      #dock-scroll [data-scroll="gap-preview"] span:last-child {
+        left: 100%;
+      }
+      #remote-dock #dock-scroll [data-scroll="reset"] {
+        flex: none;
+        width: auto;
+        height: 36px;
+        padding: 0 14px;
+        font: 600 13px/1 system-ui, sans-serif;
+      }
+      /* Landscape: a slim rail on the right edge, wider when the keyboard leaves less height. */
+      @container dock (orientation: landscape) {
+        #dock-layout {
+          flex-direction: row;
+          align-items: center;
+          justify-content: flex-end;
+        }
+        #mobile-controls {
+          flex: none;
+          display: grid;
+          grid-template-columns: repeat(2, 44px);
+          max-width: none;
+        }
+        #mobile-key-bar,
+        #dock-help {
+          flex: 1 1 auto;
+          align-self: flex-end;
+          min-width: 0;
+          max-width: 640px;
+        }
+        /* Scroll settings take the page's full height, left of the bar. */
+        #dock-scroll {
+          min-width: 0;
+          margin: -8px 0 calc(-1 * max(8px, env(safe-area-inset-bottom)))
+            calc(-1 * max(8px, env(safe-area-inset-left)));
+          padding-right: 12px;
+          padding-bottom: max(10px, env(safe-area-inset-bottom));
+        }
+        #dock-handle {
+          align-self: center;
+        }
+        #remote-dock [data-dock="hide"] svg,
+        #remote-dock [data-dock="show"] svg {
+          transform: rotate(-90deg);
+        }
+      }
+      @container dock (orientation: landscape) and (max-height: 259px) {
+        #mobile-controls {
+          grid-template-columns: repeat(3, 44px);
+        }
+      }
+      @container dock (orientation: landscape) and (max-height: 163px) {
+        #mobile-controls {
+          grid-template-columns: repeat(5, 44px);
+        }
+      }
+      /* Keys open with too little height: the keys page, and the bar keeps only its way out. */
+      #remote-dock[data-keys-compact] #dock-layout {
+        flex-direction: row;
+        align-items: flex-end;
+        justify-content: flex-end;
+      }
+      #remote-dock[data-keys-compact] #mobile-controls {
+        flex: none;
+        display: flex;
+        flex-direction: column;
+        flex-wrap: nowrap;
+        max-width: none;
+      }
+      /* The app's top bar has room for every button, whatever the Keys panel needs. */
+      html:not([data-host-bar]) #remote-dock[data-keys-compact] #mobile-controls > :not([data-dock="keyboard"], [data-dock="keys"]) {
+        display: none;
+      }
+      #remote-dock[data-keys-compact] #mobile-key-bar {
+        flex: 1 1 0;
+        width: auto;
+        min-width: 0;
+        max-width: 640px;
+      }
+      /* A column this short would reach above the panel into the desktop strip it leaves clear. */
+      @container dock (max-height: 179px) {
+        #remote-dock[data-keys-compact] #mobile-controls {
+          flex-direction: row;
+        }
+      }
+      /* The trackpad's pointer: a large arrow whose tip is the click point. It lives in the dock,
+         which is one stacking context, so that it is drawn above the bar and under every panel.
+         Its origin is the page's, like the client points it is placed at. */
+      #mobile-pointer {
+        position: absolute;
+        left: 0;
+        top: calc(-1 * var(--mobile-visual-top, 0px));
         z-index: 1;
         width: 42px;
         height: 42px;
@@ -69,61 +505,297 @@
       #mobile-pointer[hidden] {
         display: none;
       }
-      /* Zoom and scroll buttons, on the right edge, centered in the visible area. */
-      #mobile-view-controls {
-        position: fixed;
-        right: calc(48px + env(safe-area-inset-right));
-        top: calc(var(--mobile-visual-top, 0px) + var(--mobile-visual-height, 100dvh) / 2);
-        transform: translateY(-50%);
-        display: grid;
-        grid-template-columns: repeat(2, 60px);
-        gap: 10px;
-      }
-      .mobile-keyboard-open #mobile-view-controls,
-      #mobile-view-controls[hidden] {
-        display: none;
-      }
-      #mobile-view-controls svg {
-        pointer-events: none;
-      }
-      /* Bigger than the corner buttons: they are pressed often, mid-gesture. */
-      #mobile-view-controls button {
-        touch-action: manipulation;
-        width: 60px;
-        height: 60px;
-        padding: 14px;
-        border-radius: 16px;
-      }
-      #mobile-key-bar {
-        position: fixed;
-        left: max(8px, env(safe-area-inset-left));
-        right: max(8px, env(safe-area-inset-right));
-        top: calc(
-          var(--mobile-visual-top, 0px) + var(--mobile-visual-height, 100dvh) - 108px -
-            env(safe-area-inset-bottom)
-        );
-        z-index: 2;
-        display: flex;
-        gap: 6px;
-      }
-      #mobile-key-bar[hidden] {
-        display: none;
-      }
-      #mobile-key-bar button {
-        flex: 1;
-        min-width: 0;
-        height: 40px;
-        padding: 0 4px;
-        border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
-        border-radius: 10px;
+      /* Over the desktop, inside the dock, so a tap on it keeps the phone keyboard open. */
+      #paste-notice {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        box-sizing: border-box;
+        max-width: calc(100% - 16px);
+        pointer-events: auto;
+        border-radius: 14px;
         background: Canvas;
         color: CanvasText;
-        font: 600 13px/1 system-ui, sans-serif;
         box-shadow: 0 2px 10px color-mix(in srgb, CanvasText 25%, transparent);
+        font: 600 14px/1.25 system-ui, sans-serif;
+        width: max-content;
+        padding: 12px 16px;
+        text-align: center;
       }
-      #mobile-key-bar button.active {
-        outline: 3px solid Highlight;
-        outline-offset: 1px;
+      /* The app's top bar: the app draws Exit control on the left and More on the right, and
+         tells this page how much of the row they take. The screen's own buttons fill the rest of
+         the row, and the screen starts right below the bar's line, so nothing covers it. In
+         landscape it is a rail on the right (data-host-bar="right"): the app's controls at its
+         top, the screen's buttons under them, and the screen beside it at the full height. Only
+         when the visible height leaves no room even for the keyboard and Keys under the app's
+         controls does the rail grow a column to its left (--host-bar-columns), and everything
+         beside the rail goes by its whole width. attachHostBar sets every --host-bar size, 0 for
+         the other side, so the shared rules hold for both. */
+      html[data-host-bar] {
+        --host-bar-gap: 0px;
+        --host-rail-width: calc(var(--host-bar-width) * var(--host-bar-columns, 1));
+        background: Canvas;
+      }
+      html[data-host-bar] body {
+        background: Canvas;
+      }
+      html[data-host-bar] #stage {
+        top: calc(var(--mobile-visual-top, 0px) + var(--host-bar-height) + var(--host-bar-gap));
+        width: calc(100% - var(--host-rail-width));
+        height: calc(var(--mobile-visual-height, 100%) - var(--host-bar-height) - var(--host-bar-gap));
+      }
+      /* The Keys panel stays beside the rail. */
+      html[data-host-bar="right"] #remote-dock #dock-layout {
+        padding-right: calc(var(--host-rail-width) + 8px);
+      }
+      /* The bar's background and its line, the full width, under the app's buttons too. */
+      html[data-host-bar] #remote-dock::before {
+        content: "";
+        position: fixed;
+        left: 0;
+        right: 0;
+        top: var(--mobile-visual-top, 0px);
+        height: var(--host-bar-height);
+        box-sizing: border-box;
+        background: Canvas;
+        border-bottom: 1px solid color-mix(in srgb, CanvasText 18%, transparent);
+      }
+      /* The screen's buttons sit only between Exit control and More. Those that do not fit are in
+         the app's More instead, and anything left over is cut off there, so nothing goes under
+         the app's buttons. */
+      html[data-host-bar] #remote-dock #mobile-controls,
+      html[data-host-bar] #remote-dock[data-keys-compact] #mobile-controls {
+        position: fixed;
+        left: calc(var(--host-bar-left) + 2px);
+        right: calc(var(--host-bar-right) + 2px);
+        top: var(--mobile-visual-top, 0px);
+        height: var(--host-bar-height);
+        max-width: none;
+        display: flex;
+        flex-direction: row;
+        flex-wrap: nowrap;
+        align-items: center;
+        justify-content: space-evenly;
+        gap: 2px;
+        overflow: hidden;
+        /* 1px top and bottom: the bar's line takes its last px, so these center on the app's
+           buttons' line. */
+        padding: 1px 0;
+        border-radius: 0;
+        background: none;
+        box-shadow: none;
+      }
+      /* As tall as the app's Exit control and More (28 px), so the row is even and airy. */
+      html[data-host-bar] #remote-dock #mobile-controls button {
+        flex: 0 1 34px;
+        min-width: 28px;
+        height: 28px;
+        padding: 5px 4px;
+        border-radius: 8px;
+      }
+      /* The rail's background and its line, the full height, under the app's buttons too, and as
+         wide as all its columns. */
+      html[data-host-bar="right"] #remote-dock::before {
+        left: auto;
+        width: var(--host-rail-width);
+        height: var(--mobile-visual-height, 100%);
+        border-bottom: 0;
+        border-left: 1px solid color-mix(in srgb, CanvasText 18%, transparent);
+      }
+      /* The screen's buttons go in a column under the app's, upright, never over the screen.
+         attachHostBar moves what does not fit into the app's More, and gives the rail a next
+         column, from the top, only for the keyboard and Keys: columns go on to the left. The
+         badge of held modifiers reaches past the rail's left edge, so nothing is clipped. As
+         specific as the bar's rule with Keys compact. */
+      html[data-host-bar="right"] #remote-dock #mobile-controls[data-dock] {
+        left: auto;
+        right: 0;
+        width: var(--host-rail-width);
+        top: var(--mobile-visual-top, 0px);
+        height: var(--mobile-visual-height, 100%);
+        flex-direction: column;
+        flex-wrap: wrap-reverse;
+        align-content: flex-start;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 8px 0;
+        overflow: visible;
+        /* 6px on top, as the app's buttons, so a next column lines up with them. */
+        padding: 6px 0 0;
+      }
+      /* The app's controls' place in the first column: with the 6px above it and the 8px gap after
+         it, the first button starts 2px below them, keeping the app's 8px between buttons. */
+      html[data-host-bar="right"] #remote-dock #mobile-controls[data-dock]::before {
+        content: "";
+        flex: none;
+        width: var(--host-bar-width);
+        height: max(0px, var(--host-bar-top) - 12px);
+      }
+      /* As large as the app's buttons on the rail (36 px). The side margins make each column
+         exactly the app's column's width, so its buttons center like the app's. */
+      html[data-host-bar="right"] #remote-dock #mobile-controls button {
+        flex: none;
+        width: 36px;
+        min-width: 0;
+        height: 36px;
+        margin: 0 calc((var(--host-bar-width) - 36px) / 2);
+        padding: 7px;
+        border-radius: 10px;
+      }
+      html[data-host-bar] #remote-dock [data-dock="hide"],
+      html[data-host-bar] #remote-dock #dock-handle {
+        display: none;
+      }
+      /* Zoom in and out are rows in the app's More on a phone, so the bar keeps only Fit. */
+      html[data-host-bar]:not([data-host-bar-desktop]) #remote-dock :is([data-dock="zoom-out"], [data-dock="zoom-in"]) {
+        display: none;
+      }
+      /* What the row or the rail has no room for is a row in the app's More instead: Scroll
+         settings first, then Help, Fit and Touch mode. The column with a mouse moves Keys and
+         zoom too. attachHostBar in remote-connection.js lists them from the room left. */
+      html[data-host-bar-moved~="scroll"] #remote-dock [data-dock="scroll"],
+      html[data-host-bar-moved~="help"] #remote-dock [data-dock="help"],
+      html[data-host-bar-moved~="fit"] #remote-dock [data-dock="fit"],
+      html[data-host-bar-moved~="touch"] #remote-dock [data-dock="touch"],
+      html[data-host-bar-moved~="keys"] #remote-dock [data-dock="keys"],
+      html[data-host-bar-moved~="zoom-in"] #remote-dock [data-dock="zoom-in"],
+      html[data-host-bar-moved~="zoom-out"] #remote-dock [data-dock="zoom-out"] {
+        display: none;
+      }
+      /* The Keys panel's limit is measured from the screen, which starts below the bar, so the
+         view's covered share (MAX_COVERED_SHARE in remote-view.js) still matches what it covers. */
+      html[data-host-bar] #remote-dock #mobile-key-bar {
+        --keys-clear-top: calc(
+          var(--host-bar-height) +
+            max(
+              8px,
+              min(0.4 * (100cqh - var(--host-bar-height)), 100cqh - var(--host-bar-height) - 56px)
+            )
+        );
+      }
+      html[data-host-bar] #remote-dock [data-dock="keyboard"] { order: 1; }
+      html[data-host-bar] #remote-dock [data-dock="keys"] { order: 2; }
+      html[data-host-bar] #remote-dock [data-dock="scroll"] { order: 3; }
+      html[data-host-bar] #remote-dock [data-dock="touch"] { order: 4; }
+      html[data-host-bar] #remote-dock [data-dock="fit"] { order: 5; }
+      html[data-host-bar] #remote-dock [data-dock="help"] { order: 6; }
+      /* With a mouse the app's controls are a dark column on the right (data-host-bar-desktop):
+         the rail's layout, dark in either theme as the app's own buttons are, with the app's Hide
+         controls at its foot (--host-bar-bottom). Its More has no zoom rows, so Zoom in, Fit,
+         Zoom out and Keys come first in the column. The colors are the app's dark background,
+         line, input border and hover. */
+      html[data-host-bar-desktop] {
+        color-scheme: dark;
+      }
+      html[data-host-bar-desktop] #remote-dock::before {
+        background: #0a0a0a;
+        border-left-color: #f5f5f51a;
+      }
+      html[data-host-bar-desktop] #remote-dock #mobile-controls[data-dock] {
+        height: calc(var(--mobile-visual-height, 100%) - var(--host-bar-bottom, 0px));
+      }
+      html[data-host-bar-desktop] #remote-dock #mobile-controls button {
+        border-color: #f5f5f538;
+        background: #0a0a0a;
+        color: #f5f5f5;
+      }
+      html[data-host-bar-desktop] #remote-dock #mobile-controls button:hover {
+        background: #232323;
+      }
+      html[data-host-bar-desktop] #remote-dock [data-dock="zoom-in"] { order: 1; }
+      html[data-host-bar-desktop] #remote-dock [data-dock="fit"] { order: 2; }
+      html[data-host-bar-desktop] #remote-dock [data-dock="zoom-out"] { order: 3; }
+      html[data-host-bar-desktop] #remote-dock [data-dock="keys"] { order: 4; }
+      html[data-host-bar-desktop] #remote-dock [data-dock="keyboard"] { order: 5; }
+      html[data-host-bar-desktop] #remote-dock [data-dock="scroll"] { order: 6; }
+      html[data-host-bar-desktop] #remote-dock [data-dock="touch"] { order: 7; }
+      html[data-host-bar-desktop] #remote-dock [data-dock="help"] { order: 8; }
+      /* Hidden, the column takes no room (attachHostBar sets its width to 0) and the page shows
+         neither its background nor any of the screen's buttons. Their panels close with them. */
+      html[data-host-bar-hidden] #remote-dock::before,
+      html[data-host-bar-hidden] #remote-dock #mobile-controls[data-dock] {
+        display: none;
+      }
+      /* Help opens under the bar, or beside the rail. The Keys panel stays at the bottom, above the
+         phone keyboard. */
+      html[data-host-bar] #remote-dock #dock-help {
+        position: fixed;
+        top: calc(var(--mobile-visual-top, 0px) + var(--host-bar-height) + 8px);
+        left: 8px;
+        right: calc(var(--host-rail-width) + 8px);
+        width: auto;
+        margin: 0 auto;
+      }
+      /* Scroll settings take the whole screen: from the bar's line down to the phone keyboard, or
+         everything left of the rail at the visible height, so the bar stays in reach. */
+      html[data-host-bar] #remote-dock #dock-scroll {
+        position: fixed;
+        top: calc(var(--mobile-visual-top, 0px) + var(--host-bar-height));
+        left: 0;
+        right: var(--host-rail-width);
+        height: calc(var(--mobile-visual-height, 100vh) - var(--host-bar-height));
+        margin: 0;
+        padding-top: 10px;
+        padding-right: 12px;
+      }
+      /* Notices center on the screen, not under the rail. */
+      html[data-host-bar] :is(#screen-reconnecting, #remote-dock #paste-notice) {
+        left: calc((100% - var(--host-rail-width)) / 2);
+      }
+      /* While reconnecting the screen is an old picture, so it is dimmed and says so. Both go
+         the moment the new connection is up. Touches pass through to the screen. */
+      html[data-screen-reconnecting] #screen {
+        filter: brightness(0.6);
+      }
+      /* At the top, just under the bar, so it does not cover what the person is looking at. */
+      #screen-reconnecting {
+        position: fixed;
+        left: 50%;
+        top: calc(var(--mobile-visual-top, 0px) + var(--host-bar-height, 0px) + 12px);
+        transform: translateX(-50%);
+        z-index: 3;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 16px;
+        border-radius: 999px;
+        background: color-mix(in srgb, Canvas 90%, transparent);
+        color: CanvasText;
+        box-shadow: 0 2px 10px color-mix(in srgb, CanvasText 25%, transparent);
+        font: 600 14px/1.25 system-ui, sans-serif;
+        pointer-events: none;
+      }
+      #screen-reconnecting[hidden] {
+        display: none;
+      }
+      #screen-reconnecting::before {
+        content: "";
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        border: 2px solid currentColor;
+        border-right-color: transparent;
+        animation: screen-reconnecting-spin 0.8s linear infinite;
+      }
+      @keyframes screen-reconnecting-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #screen-reconnecting::before {
+          animation: none;
+        }
+      }
+      /* Read out, not shown. It stays in place so a change of its text is announced. */
+      #screen-status {
+        position: fixed;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
       }
       #mobile-keyboard-input {
         position: fixed;
@@ -143,25 +815,34 @@
         caret-color: transparent;
         z-index: 1;
       }
-      .mobile-keyboard-open #screen {
-        position: fixed;
-        top: var(--mobile-visual-top, 0px);
-        left: 0;
-        height: var(--mobile-visual-height, 100dvh);
-      }
     </style>
     <script type="module">
       import {
-        attachHostClipboardPaste,
-        attachMobilePaste,
+        attachHostClipboardSync,
+        attachParentClipboard,
         attachRemoteClipboardCopy,
-        pasteHostText,
+        createPasteFlow,
       } from "./clipboard-bridge.js";
       import Keyboard from "./core/input/keyboard.js";
       import KeyTable from "./core/input/keysym.js";
       import keysyms from "./core/input/keysymdef.js";
       import RFB from "./core/rfb.js";
-      import { attachMobileKeyboard, attachMobileTrackpad, isTouchBrowser } from "./mobile-keyboard.js";
+      import { attachMobileKeyboard, attachRemoteKeyBar, isTouchBrowser } from "./mobile-keyboard.js";
+      import { attachHostBar, attachViewMemory, createResilientRfb } from "./remote-connection.js";
+      import { attachRemoteDock } from "./remote-dock.js";
+      import {
+        attachGestureSettingsMemory,
+        attachGestureSettingsPanel,
+        createGestureSettings,
+      } from "./remote-gesture-settings.js";
+      import { createRemoteKeys } from "./remote-keys.js";
+      import {
+        attachMouseEdgePan,
+        attachPageLock,
+        attachPreviewGestures,
+        attachRemoteTrackpad,
+      } from "./remote-trackpad.js";
+      import { createRemoteView } from "./remote-view.js";
 
       function query(name, fallback) {
         const match = `${document.location.href}${window.location.hash}`.match(
@@ -179,18 +860,29 @@
       const prefix = window.location.pathname.replace(/[^/]+$/, "");
       const protocol = window.location.protocol === "https:" ? "wss" : "ws";
       const url = `${protocol}://${window.location.host}${prefix}${path}`;
-      const rfb = new RFB(document.getElementById("screen"), url);
+      // Reconnects by itself when a phone switches apps, so the app hears only of real failures.
+      const rfb = createResilientRfb({ RFB, target: document.getElementById("screen"), url });
       // The web proxy's page shim reports these to the app, as it does for stock noVNC.
       const root = document.documentElement;
       root.classList.add("noVNC_connecting");
+      const reconnectingNotice = document.getElementById("screen-reconnecting");
+      const screenStatus = document.getElementById("screen-status");
+      const showReconnecting = (on) => {
+        reconnectingNotice.hidden = !on;
+        screenStatus.textContent = on ? reconnectingNotice.textContent : "";
+        root.toggleAttribute("data-screen-reconnecting", on);
+      };
+      rfb.addEventListener("reconnecting", () => showReconnecting(true));
       rfb.addEventListener("connect", () => {
+        showReconnecting(false);
         root.classList.remove("noVNC_connecting");
         root.classList.add("noVNC_connected");
       });
       rfb.addEventListener("securityfailure", (event) => {
         root.setAttribute("data-rakazo-screen-error", event.detail?.reason ?? "");
       });
-      rfb.addEventListener("disconnect", (event) => {
+      rfb.addEventListener("connectionlost", (event) => {
+        showReconnecting(false);
         root.classList.remove("noVNC_connecting", "noVNC_connected");
         if (!event.detail?.clean && !root.hasAttribute("data-rakazo-screen-error")) {
           root.setAttribute("data-rakazo-screen-error", "");
@@ -199,94 +891,267 @@
       rfb.viewOnly = flag("view_only");
       rfb.scaleViewport = true;
       rfb.clipViewport = false;
-      attachRemoteClipboardCopy(rfb);
-      if (!rfb.viewOnly) attachHostClipboardPaste(rfb);
-      if (!rfb.viewOnly && (isTouchBrowser() || window.__rakazoNativeKeys)) {
-        const keyboardInput = document.getElementById("mobile-keyboard-input");
-        attachMobilePaste(rfb, {
-          button: document.getElementById("mobile-paste"),
-          fallbackFocus: keyboardInput,
+      if (rfb.viewOnly && isTouchBrowser()) {
+        root.setAttribute("data-remote-preview", "");
+        const stage = document.getElementById("stage");
+        let viewMemory = null;
+        const view = createRemoteView({
+          stage,
+          screen: document.getElementById("screen"),
+          rfb,
+          onChange: () => viewMemory?.changed(),
         });
-        attachMobileKeyboard(rfb, {
-          button: document.getElementById("mobile-keyboard"),
-          input: keyboardInput,
-          keyBar: document.getElementById("mobile-key-bar"),
-          Keyboard,
-          backspaceKeysym: KeyTable.XK_BackSpace,
-          lookupKeysym: keysyms.lookup,
-          pasteText: (text) => pasteHostText(rfb, text),
+        viewMemory = attachViewMemory(view);
+        // Nothing here opens a keyboard, so a shorter frame is never one.
+        view.setKeyboardOpen(false);
+        attachPageLock();
+        attachPreviewGestures({ stage, view });
+        // Says so already while watching, so the app's top bar is ready the moment control starts.
+        attachHostBar(root);
+      } else if (rfb.viewOnly) {
+        // As for a phone, so the app's column is ready the moment control starts.
+        attachHostBar(root);
+      }
+      if (!rfb.viewOnly) {
+        root.setAttribute("data-remote-control", "");
+        // Someone only watching must not have their clipboard replaced by the computer's copies.
+        attachRemoteClipboardCopy(rfb);
+        const stage = document.getElementById("stage");
+        const surface = document.getElementById("screen");
+        const dock = document.getElementById("remote-dock");
+        const pasteNotice = document.getElementById("paste-notice");
+        // Every key goes to noVNC as pressed, paste keys included, on a phone as with a keyboard
+        // and mouse. The app posts what was copied here when the person comes back, and the
+        // computer's own paste keys paste it. A touchscreen laptop the app treats as a desktop
+        // takes this path too, so it hears the app whichever path follows.
+        attachParentClipboard(rfb, { notice: pasteNotice });
+        let trackpad = null;
+        let keys = null;
+        let viewMemory = null;
+        const view = createRemoteView({
+          stage,
+          screen: surface,
+          rfb,
+          onChange: (_placement, change) => {
+            trackpad?.viewChanged(change);
+            viewMemory?.changed();
+          },
+          // Android's Back can close the keyboard and leave the field focused.
+          onKeyboardClosed: () => keys?.keyboardClosed(),
         });
-        attachMobileTrackpad(rfb, {
-          button: document.getElementById("mobile-trackpad"),
-          surface: document.getElementById("screen"),
-          pointer: document.getElementById("mobile-pointer"),
-          viewControls: document.getElementById("mobile-view-controls"),
-        });
+        viewMemory = attachViewMemory(view);
+        attachMouseEdgePan({ view, stage });
+        if (isTouchBrowser() || window.__rakazoNativeKeys) {
+          const keyboardInput = document.getElementById("mobile-keyboard-input");
+          keys = createRemoteKeys(rfb, { lookupKeysym: keysyms.lookup });
+          // Text the phone's keyboard produced has no paste key behind it: the computer pastes it.
+          const paste = createPasteFlow(rfb, { notice: pasteNotice });
+          // A hardware keyboard's paste keys paste the phone's clipboard, kept on the computer.
+          if (!window.__rakazoNativeKeys) attachHostClipboardSync(rfb);
+          attachMobileKeyboard(rfb, {
+            button: document.getElementById("mobile-keyboard"),
+            input: keyboardInput,
+            keyBar: document.getElementById("mobile-key-bar"),
+            chromeRoot: dock,
+            keys,
+            Keyboard,
+            backspaceKeysym: KeyTable.XK_BackSpace,
+            lookupKeysym: keysyms.lookup,
+            pasteText: paste,
+            onKeyboardChange: view.setKeyboardOpen,
+            onKeyboardToggle: () => trackpad?.suppressTaps(),
+          });
+          // Kept on this device, and read as each gesture lands, so a change applies at once. A
+          // framed page has no storage of its own, so the app keeps them for every computer.
+          const gestureSettings = createGestureSettings();
+          attachGestureSettingsMemory(gestureSettings);
+          trackpad = attachRemoteTrackpad(rfb, {
+            toggle: document.getElementById("mobile-trackpad"),
+            stage,
+            surface,
+            pointer: document.getElementById("mobile-pointer"),
+            view,
+            modifiers: keys.withPointerModifiers,
+            holdModifiers: keys.holdPointerModifiers,
+            scrollModifiers: keys.startPointerGesture,
+            gestureSettings: gestureSettings.get,
+          });
+          attachGestureSettingsPanel({
+            panel: document.getElementById("dock-scroll"),
+            settings: gestureSettings,
+            root,
+          });
+          // The app's top bar holds Exit control and More, with zoom and the screen's buttons it
+          // has no room for in its More; an app without it keeps the bottom dock.
+          let remoteDock = null;
+          const hostBar = attachHostBar(root, {
+            onZoom: (direction) => remoteDock?.zoom(direction),
+            onAction: (name) => remoteDock?.press(name),
+          });
+          remoteDock = attachRemoteDock({
+            root: dock,
+            view,
+            trackpad,
+            keys,
+            touch: true,
+            nativeKeys: window.__rakazoNativeKeys === true,
+            onZoomableChange: hostBar.setZoomable,
+            onPressedChange: hostBar.setPressed,
+          });
+        } else {
+          attachPageLock();
+          // No on-screen keyboard here, so a shorter window is never one.
+          view.setKeyboardOpen(false);
+          // Keys sends what a computer's own keyboard may not, such as Super or Print Screen. Its
+          // held modifiers apply to its own keys; the computer's keyboard goes to the screen as is.
+          keys = createRemoteKeys(rfb, { lookupKeysym: keysyms.lookup });
+          attachRemoteKeyBar(document.getElementById("mobile-key-bar"), { keys });
+          // A key held in the panel stops repeating when the window or the connection goes.
+          window.addEventListener("blur", () => keys.releaseAll({ keepHeld: true }));
+          rfb.addEventListener("disconnect", () => keys.releaseAll());
+          // The app's column holds Exit control, More and Hide controls, and this page puts Zoom
+          // in, Fit, Zoom out and Keys under them; an app without it keeps the box on the right.
+          let remoteDock = null;
+          const hostBar = attachHostBar(root, {
+            buttons: ["keys", "fit"],
+            onZoom: (direction) => remoteDock?.zoom(direction),
+            onAction: (name) => remoteDock?.press(name),
+          });
+          remoteDock = attachRemoteDock({
+            root: dock,
+            view,
+            keys,
+            onZoomableChange: hostBar.setZoomable,
+            onPressedChange: hostBar.setPressed,
+          });
+        }
       }
     </script>
   </head>
   <body>
-    <div id="screen"></div>
-    <svg id="mobile-pointer" aria-hidden="true" viewBox="0 0 28 28" hidden>
-      <path d="M1 1v22l6-6 4 9 4-2-4-9h8z" fill="Canvas" stroke="CanvasText" stroke-width="1.5" stroke-linejoin="round" />
-    </svg>
-    <div id="mobile-key-bar" hidden>
-      <button type="button" data-key="Escape" aria-label="Escape">Esc</button>
-      <button type="button" data-key="Tab" aria-label="Tab">Tab</button>
-      <button type="button" data-key="Control" aria-label="Ctrl" aria-pressed="false">Ctrl</button>
-      <button type="button" data-key="ArrowLeft" aria-label="Left">←</button>
-      <button type="button" data-key="ArrowDown" aria-label="Down">↓</button>
-      <button type="button" data-key="ArrowUp" aria-label="Up">↑</button>
-      <button type="button" data-key="ArrowRight" aria-label="Right">→</button>
+    <div id="stage">
+      <div id="screen"></div>
     </div>
-    <div id="mobile-controls">
-      <div id="mobile-view-controls" hidden>
-        <button type="button" data-view="zoom-in" aria-label="Zoom in" title="Zoom in">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14" /></svg>
-        </button>
-        <button type="button" data-view="zoom-out" aria-label="Zoom out" title="Zoom out">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14" /></svg>
-        </button>
-        <button type="button" data-view="scroll-up" aria-label="Scroll up" title="Scroll up">
+    <div id="screen-reconnecting" aria-hidden="true" hidden>Reconnecting…</div>
+    <div id="screen-status" role="status"></div>
+    <div id="remote-dock" hidden>
+      <svg id="mobile-pointer" aria-hidden="true" viewBox="0 0 28 28" hidden>
+        <path d="M1 1v22l6-6 4 9 4-2-4-9h8z" fill="Canvas" stroke="CanvasText" stroke-width="1.5" stroke-linejoin="round" />
+      </svg>
+      <div id="dock-layout">
+        <!-- biome-ignore lint/a11y/useSemanticElements: a fieldset's default border, padding and min-width would change the dock's layout -->
+        <div id="mobile-key-bar" data-dock="keys-panel" data-scrolls-itself role="group" aria-label="Remote keys" hidden>
+          <button type="button" data-key="Control" aria-pressed="false">Ctrl</button>
+          <button type="button" data-key="Alt" aria-pressed="false">Alt</button>
+          <button type="button" data-key="Shift" aria-pressed="false">Shift</button>
+          <button type="button" data-key="Super" aria-pressed="false">Super</button>
+          <button type="button" data-key="Escape" aria-label="Escape">Esc</button>
+          <button type="button" data-key="Tab">Tab</button>
+          <button type="button" data-key="Return">Enter</button>
+          <button type="button" data-key="Backspace" aria-label="Backspace">Bksp</button>
+          <button type="button" data-key="Delete" aria-label="Delete">Del</button>
+          <button type="button" data-key="Insert" aria-label="Insert">Ins</button>
+          <button type="button" data-key="Home">Home</button>
+          <button type="button" data-key="End">End</button>
+          <button type="button" data-key="PageUp" aria-label="Page up">PgUp</button>
+          <button type="button" data-key="PageDown" aria-label="Page down">PgDn</button>
+          <button type="button" data-key="PrintScreen" aria-label="Print Screen">PrtSc</button>
+          <button type="button" data-key="ContextMenu">Menu</button>
+          <button type="button" data-key="ArrowLeft" aria-label="Left">←</button>
+          <button type="button" data-key="ArrowDown" aria-label="Down">↓</button>
+          <button type="button" data-key="ArrowUp" aria-label="Up">↑</button>
+          <button type="button" data-key="ArrowRight" aria-label="Right">→</button>
+          <button type="button" data-key="F1">F1</button>
+          <button type="button" data-key="F2">F2</button>
+          <button type="button" data-key="F3">F3</button>
+          <button type="button" data-key="F4">F4</button>
+          <button type="button" data-key="F5">F5</button>
+          <button type="button" data-key="F6">F6</button>
+          <button type="button" data-key="F7">F7</button>
+          <button type="button" data-key="F8">F8</button>
+          <button type="button" data-key="F9">F9</button>
+          <button type="button" data-key="F10">F10</button>
+          <button type="button" data-key="F11">F11</button>
+          <button type="button" data-key="F12">F12</button>
+        </div>
+        <ul id="dock-help" data-dock="help-panel" aria-label="Touch gestures" hidden>
+          <li><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="12" r="3" fill="currentColor" stroke="none" /><path d="M14 12h7M18 9l3 3-3 3" /></svg><span>Move</span></li>
+          <li><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="7" /></svg><span>Tap: click</span></li>
+          <li><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="10" /></svg><span>Double tap: double-click</span></li>
+          <li><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" /><path d="M12 3a9 9 0 1 1-9 9" /></svg><span>Hold: right-click</span></li>
+          <li><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="12" r="3" fill="currentColor" stroke="none" /><circle cx="17" cy="12" r="3" fill="currentColor" stroke="none" /></svg><span>Two-finger tap: right-click</span></li>
+          <li><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="4" cy="12" r="2.5" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="2.5" fill="currentColor" stroke="none" /><circle cx="20" cy="12" r="2.5" fill="currentColor" stroke="none" /></svg><span>Three-finger tap: middle click</span></li>
+          <li><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="17" r="3" fill="currentColor" stroke="none" /><path d="M10 13l9-9M13 4h6v6" /></svg><span>Double tap, hold, move: drag</span></li>
+          <li data-help="zoom"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="15" r="3" fill="currentColor" stroke="none" /><circle cx="15" cy="9" r="3" fill="currentColor" stroke="none" /><path d="M3 21l3-3M21 3l-3 3" /></svg><span>Two fingers apart or together: zoom</span></li>
+          <li data-help="far-zoom"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="15" r="3" fill="currentColor" stroke="none" /><circle cx="15" cy="9" r="3" fill="currentColor" stroke="none" /><path d="M3 21l3-3M21 3l-3 3" /></svg><span>Two fingers far, apart or together: zoom</span></li>
+          <li><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="9" r="3" fill="currentColor" stroke="none" /><circle cx="5" cy="17" r="3" fill="currentColor" stroke="none" /><path d="M12 13h9M18 10l3 3-3 3" /></svg><span>Two fingers, same way: move the screen</span></li>
+          <li data-help="close-scroll"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="12" r="3" fill="currentColor" stroke="none" /><circle cx="15" cy="12" r="3" fill="currentColor" stroke="none" /><path d="M12 2v4M12 18v4" /></svg><span>Two fingers close, same way: scroll</span></li>
+          <li data-help="close-scroll-only"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="12" r="3" fill="currentColor" stroke="none" /><circle cx="15" cy="12" r="3" fill="currentColor" stroke="none" /><path d="M12 2v4M12 18v4" /></svg><span>Two fingers close: scroll</span></li>
+          <li><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="2.5" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="2.5" fill="currentColor" stroke="none" /><circle cx="19" cy="12" r="2.5" fill="currentColor" stroke="none" /><path d="M12 2v4M12 18v4" /></svg><span>Three fingers: scroll</span></li>
+        </ul>
+        <section id="dock-scroll" data-dock="scroll-panel" data-scrolls-itself aria-label="Scroll settings" hidden>
+          <div data-scroll="header">
+            <span id="scroll-with">Scroll with</span>
+            <button type="button" data-dock="close" aria-label="Close" title="Close">
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+            </button>
+          </div>
+          <fieldset aria-labelledby="scroll-with">
+            <label><input type="radio" name="scroll-with" value="gap" data-scroll="mode" checked />Two fingers close together</label>
+            <div data-scroll="gap-settings">
+              <label><input type="checkbox" data-scroll="close-pinch" checked />Pinch close fingers to zoom</label>
+              <div data-scroll="gap-row">
+                <label for="scroll-gap">Gap</label>
+                <input id="scroll-gap" type="range" min="40" max="200" step="4" value="120" data-scroll="gap" />
+                <output data-scroll="gap-value" for="scroll-gap">120 px</output>
+              </div>
+              <div data-scroll="measure-row">
+                <!-- biome-ignore lint/a11y/useSemanticElements: a fieldset's default border, padding and min-width would change the strip's layout -->
+                <div data-scroll="gap-strip" role="group" aria-label="Measure the gap" aria-describedby="scroll-gap-hint">
+                  <span id="scroll-gap-hint">Put two fingers here the way you scroll</span>
+                  <div data-scroll="gap-preview" aria-hidden="true"><span></span><span></span></div>
+                </div>
+                <button type="button" data-scroll="reset">Reset</button>
+              </div>
+            </div>
+            <label><input type="radio" name="scroll-with" value="three" data-scroll="mode" />Three fingers</label>
+          </fieldset>
+        </section>
+        <!-- biome-ignore lint/a11y/useSemanticElements: a fieldset's default border, padding and min-width would change the dock's layout -->
+        <div id="mobile-controls" data-dock="bar" role="group" aria-label="Computer controls">
+          <button id="mobile-keyboard" type="button" data-dock="keyboard" aria-label="Show keyboard" aria-pressed="false" title="Show keyboard" hidden>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2" /><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M6 12h.01M10 12h.01M14 12h.01M18 12h.01M6 16h12" /></svg>
+          </button>
+          <button type="button" data-dock="keys" aria-label="Keys" title="Keys" aria-expanded="false" hidden>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3" /><path d="M8 14l4-5 4 5" /></svg>
+          </button>
+          <button type="button" data-dock="scroll" aria-label="Scroll settings" title="Scroll settings" aria-expanded="false" hidden>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m2.75 6 3-3 3 3M5.75 3v5.5m-3 9.5 3 3 3-3m-3 3v-5.5" /><circle cx="5.75" cy="12" r="1.4" /></g><g transform="translate(17 12)"><path fill="currentColor" fill-rule="evenodd" d="M-4 0a4 4 0 1 0 8 0 4 4 0 1 0-8 0Z M-2.85 0a2.85 2.85 0 1 0 5.7 0 2.85 2.85 0 1 0-5.7 0Z" /><path fill="none" stroke="currentColor" stroke-width="1.6" d="M0-5.35v2.2m0 6.3v2.2M-5.35 0h2.2m6.3 0h2.2 M-3.78-3.78l1.55 1.55m4.46 4.46 1.55 1.55 m0-7.56L2.23-2.23m-4.46 4.46-1.55 1.55" /></g></svg>
+          </button>
+          <button type="button" data-dock="zoom-out" aria-label="Zoom out" title="Zoom out">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7" /><path d="M21 21l-4.5-4.5M8 11h6" /></svg>
+          </button>
+          <button type="button" data-dock="fit" aria-label="Fit to screen" title="Fit to screen">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
+          </button>
+          <button type="button" data-dock="zoom-in" aria-label="Zoom in" title="Zoom in">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7" /><path d="M21 21l-4.5-4.5M8 11h6M11 8v6" /></svg>
+          </button>
+          <button id="mobile-trackpad" type="button" data-dock="touch" aria-label="Use trackpad" aria-pressed="false" title="Use trackpad" hidden>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M11.99 21.72C10.88 21.32 10.33 20.81 9.02 18.97C8.4 18.1 7.82 17.36 7.74 17.33C7.66 17.29 6.69 17.27 5.6 17.27H4.93A3 3 0 0 1 1.93 14.27V4.1A3 3 0 0 1 4.93 1.1H19.07A3 3 0 0 1 22.07 4.1V14.27A3 3 0 0 1 20.61 16.8446C20.28 17.0416 20.32 17.31 20.21 17.9C19.89 19.64 18.65 21.08 16.97 21.68C16.12 21.98 12.79 22.01 11.99 21.72ZM16.82 20.39C17.5 20.06 18.24 19.28 18.6 18.52L18.9 17.88 18.93 16.04C18.96 14.27 18.96 14.18 18.76 13.93C18.4 13.47 17.99 13.61 17.87 14.23C17.79 14.68 17.66 14.81 17.29 14.81C16.88 14.81 16.77 14.61 16.77 13.86C16.77 13.15 16.66 12.92 16.32 12.92C15.97 12.92 15.83 13.08 15.83 13.48C15.83 13.93 15.6 14.24 15.29 14.24C14.82 14.24 14.69 14.01 14.69 13.19C14.69 12.57 14.66 12.41 14.51 12.26C14.02 11.77 13.65 12.18 13.65 13.2C13.65 14.2 13.28 14.54 12.75 14.01L12.52 13.78 12.52 10.75L12.52 7.73 12.27 7.54C11.94 7.28 11.71 7.29 11.43 7.57L11.2 7.8 11.2 11.87C11.2 15.43 11.18 15.95 11.05 16.08C10.76 16.37 10.51 16.25 9.74 15.48C8.85 14.59 8.56 14.43 8.22 14.66C7.8 14.93 7.91 15.15 9.49 17.33C11.84 20.58 12 20.68 14.65 20.64C16.23 20.62 16.38 20.61 16.82 20.39ZM6.82 16.06C6.55 15.25 6.53 15.1 6.65 14.72C6.98 13.59 8.41 12.95 9.42 13.47C9.61 13.57 9.79 13.63 9.82 13.6C9.85 13.57 9.87 12.26 9.87 10.68C9.87 8.31 9.9 7.75 10.02 7.46C10.71 5.79 12.76 5.55 13.63 7.04C13.88 7.47 13.89 7.54 13.94 9.13L13.99 10.77 14.36 10.81C14.78 10.85 15.49 11.22 15.62 11.47C15.69 11.58 15.79 11.61 16.01 11.56C16.49 11.47 17.12 11.67 17.51 12.05C17.83 12.35 17.92 12.38 18.44 12.39C19.65 12.41 20.2 13.13 20.27 14.79C20.29 15.23 20.32 15.6887 20.45 15.5467A1.88 1.88 0 0 0 20.95 14.27V4.1A1.88 1.88 0 0 0 19.07 2.22H4.93A1.88 1.88 0 0 0 3.05 4.1V14.27A1.88 1.88 0 0 0 4.93 16.15H5.51C6.76 16.15 6.87 16.21 6.82 16.06Z" /></svg>
+          </button>
+          <button type="button" data-dock="help" aria-label="Gesture help" title="Gesture help" aria-expanded="false" hidden>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17h.01" /></svg>
+          </button>
+          <button type="button" data-dock="hide" aria-label="Hide controls" title="Hide controls">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6" /></svg>
+          </button>
+        </div>
+        <button id="dock-handle" type="button" data-dock="show" aria-label="Show controls" title="Show controls" hidden>
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6" /></svg>
         </button>
-        <button type="button" data-view="scroll-down" aria-label="Scroll down" title="Scroll down">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6" /></svg>
-        </button>
       </div>
-      <button id="mobile-paste" type="button" aria-label="Paste" title="Paste" hidden>
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <rect x="8" y="2" width="8" height="4" rx="1" />
-          <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
-        </svg>
-      </button>
-      <button
-        id="mobile-keyboard"
-        type="button"
-        aria-label="Show keyboard"
-        aria-pressed="false"
-        title="Show keyboard"
-        hidden
-      >
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <rect x="2" y="4" width="20" height="16" rx="2" />
-          <path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M6 12h.01M10 12h.01M14 12h.01M18 12h.01M6 16h12" />
-        </svg>
-      </button>
-      <button
-        id="mobile-trackpad"
-        type="button"
-        aria-label="Use trackpad"
-        aria-pressed="false"
-        title="Use trackpad"
-        hidden
-      >
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M9 11V5a2 2 0 0 1 4 0v5" />
-          <path d="M13 10V4a2 2 0 0 1 4 0v7" />
-          <path d="M17 10V6a2 2 0 0 1 4 0v7c0 5-3 8-8 8h-1c-3 0-5-1-7-4l-2-3a2 2 0 0 1 3-2l3 2" />
-        </svg>
-      </button>
+      <div id="paste-notice" role="status" hidden></div>
     </div>
     <textarea
       id="mobile-keyboard-input"

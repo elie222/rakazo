@@ -432,6 +432,7 @@ export function computerRoutes(ctx: RouterContext) {
           input.botId,
           input.reason ?? "done",
           input.runId,
+          input.leaseId,
         );
         if (answered) return { ok: true as const };
         // The card waits for its answer to land, so one that changed nothing must say so.

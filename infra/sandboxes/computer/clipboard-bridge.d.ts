@@ -1,38 +1,18 @@
-/** Host → sandbox paste helpers for the chrome-less noVNC embed. */
+/** Clipboard helpers for the chrome-less noVNC embed. No key is caught, held or replaced. */
 
-export const KEYSYM: {
-  Control_L: number;
-  Control_R: number;
-  Alt_L: number;
-  Alt_R: number;
-  Super_L: number;
-  Super_R: number;
-  Mode_switch: number;
-  ISO_Level3_Shift: number;
-  v: number;
-};
+export const PASTE_REFUSED: string;
+/** Starts every real copy the computer sends. */
+export const REMOTE_COPY_MARK: string;
+/** Starts the host's text for the computer's clipboard. */
+export const REMOTE_PASTE_MARK: string;
+/** Starts text the computer pastes itself once it holds it. */
+export const REMOTE_PASTE_NOW_MARK: string;
+/** The desktop name of a computer that reads the marks. */
+export const REMOTE_CLIPBOARD_DESKTOP: string;
 
-export function isPasteChord(event: {
-  ctrlKey?: boolean;
-  metaKey?: boolean;
-  altKey?: boolean;
-  code?: string;
-  key?: string;
-}): boolean;
-
-export function clipboardTextFromPaste(event: {
-  clipboardData?: { getData: (type: string) => string } | null;
-}): string;
+export function isMultiLineText(text: string): boolean;
 
 export function isRfbConnected(rfb: { _rfbConnectionState?: string } | null | undefined): boolean;
-
-export function releaseModifierKeys(
-  sendKey: (keysym: number, code: string, down?: boolean) => void,
-): void;
-
-export function sendRemotePaste(
-  sendKey: (keysym: number, code: string, down?: boolean) => void,
-): void;
 
 type EventTargetLike = {
   addEventListener: (
@@ -47,57 +27,56 @@ type EventTargetLike = {
   ) => void;
 };
 
-export function pasteHostText(
-  rfb: {
-    viewOnly?: boolean;
-    clipboardPasteFrom?: (text: string) => void;
-    sendKey?: (keysym: number, code: string, down?: boolean) => void;
-    _rfbConnectionState?: string;
-  },
-  text: string,
-): boolean;
-
-export function readHostClipboardText(
-  clipboard?: {
-    readText?: () => Promise<string>;
-  } | null,
-): Promise<string | null>;
-
-type PasteTargetLike = {
-  focus?: () => void;
-  blur?: () => void;
-  value?: string;
-  setSelectionRange?: (start: number, end: number) => void;
+type ClipboardRfb = {
+  viewOnly?: boolean;
+  clipboardPasteFrom?: (text: string) => void;
+  _rfbConnectionState?: string;
+  addEventListener?: (type: string, listener: (event?: object) => void) => void;
+  removeEventListener?: (type: string, listener: (event?: object) => void) => void;
 };
 
-export function attachMobilePaste(
-  rfb: {
-    viewOnly?: boolean;
-    clipboardPasteFrom?: (text: string) => void;
-    sendKey?: (keysym: number, code: string, down?: boolean) => void;
-    _rfbConnectionState?: string;
-  },
+/**
+ * Pastes text a phone's keyboard produced, line breaks and all, by having the computer paste it
+ * once it holds it. `before` runs only when the text is really going in, right before it. Text
+ * too large for the clipboard is refused with a notice. False when nothing went: the keyboard
+ * types the text instead.
+ */
+export type PasteFlow = (text: string, options?: { before?: () => void }) => boolean;
+
+export function createPasteFlow(
+  rfb: ClipboardRfb,
   options?: {
-    button?: (EventTargetLike & { hidden?: boolean }) | null;
-    clipboard?: { readText?: () => Promise<string> };
-    fallbackFocus?: PasteTargetLike | null;
+    notice?: { hidden: boolean; textContent: string | null } | null;
   },
-): () => void;
+): PasteFlow;
 
 export function attachRemoteClipboardCopy(
   rfb: EventTargetLike | null | undefined,
   options?: {
     accepts?: () => boolean;
     clipboard?: { writeText?: (text: string) => Promise<void> } | null;
+    windowTarget?: unknown;
   },
 ): () => void;
 
-export function attachHostClipboardPaste(
-  rfb: {
-    viewOnly?: boolean;
-    clipboardPasteFrom?: (text: string) => void;
-    sendKey?: (keysym: number, code: string, down?: boolean) => void;
-    _rfbConnectionState?: string;
+/** Sends a phone clipboard change to the computer when the person returns, without pasting. */
+export function attachHostClipboardSync(
+  rfb: ClipboardRfb,
+  options?: {
+    clipboard?: {
+      readText?: () => Promise<string>;
+      writeText?: (text: string) => Promise<void>;
+    } | null;
+    documentTarget?: unknown;
+    windowTarget?: unknown;
   },
-  options?: { target?: EventTargetLike; accepts?: (event: Event) => boolean },
+): () => void;
+
+/** Gives the computer the host text the app posts, without pressing anything. */
+export function attachParentClipboard(
+  rfb: ClipboardRfb,
+  options?: {
+    windowTarget?: unknown;
+    notice?: { hidden: boolean; textContent: string | null } | null;
+  },
 ): () => void;

@@ -1191,6 +1191,269 @@ class IsolatedHelperTest(unittest.TestCase):
                     self.assertFalse(marker.exists(), f"a planted python3 ran {name}")
 
 
+class FakeKeymap:
+    """An X keymap behind `xmodmap -pk` / `xmodmap -e`, and xdotool typing into it."""
+
+    def __init__(self, empty, lowest=8, highest=255):
+        self.lowest = lowest
+        # Every key carries a symbol of its own, except the empty ones (and the lowest).
+        self.keys = {
+            keycode: [] if keycode in empty or keycode == lowest else [0xFF00 + keycode]
+            for keycode in range(lowest, highest + 1)
+        }
+        for offset, char in enumerate("abcdefghijklmnopqrstuvwxyz"):
+            self.keys[38 + offset] = [ord(char), ord(char.upper())]
+        self.keys[65] = [0x20]
+        self.keys[70] = [ord(","), ord("<")]
+        self.keys[71] = [ord("."), ord(">")]
+        self.keys[10] = [ord("3"), ord("#")]
+        self.keys[11] = [ord("1"), ord("!")]
+        self.keys[12] = [ord("6"), ord("^")]
+        self.typed = []
+        self.changes = []
+        self.fail_change = False
+
+    def pk(self):
+        lines = [
+            f"There are 7 KeySyms per KeyCode; KeyCodes range from {self.lowest} to {max(self.keys)}.",
+            "",
+            "    KeyCode\tKeysym (Keysym)\t...",
+            "    Value  \tValue   (Name) \t...",
+            "",
+        ]
+        for keycode, keysyms in sorted(self.keys.items()):
+            values = "".join(f"0x{keysym:04x} (name)\t" for keysym in keysyms)
+            lines.append(f"{keycode:>7}    \t{values}")
+        return "\n".join(lines) + "\n"
+
+    def present(self):
+        return {keysym for keysyms in self.keys.values() for keysym in keysyms}
+
+    def run(self, argv, **_kwargs):
+        if argv == ["xmodmap", "-pk"]:
+            return subprocess.CompletedProcess(argv, 0, self.pk(), "")
+        if argv[0] == "xmodmap":
+            if self.fail_change:
+                return subprocess.CompletedProcess(argv, 1, b"", b"X error")
+            change = {}
+            for expression in argv[2::2]:
+                found = re.fullmatch(r"keycode (\d+) = 0x([0-9a-f]+)", expression)
+                change[int(found.group(1))] = int(found.group(2), 16)
+            for keycode, keysym in change.items():
+                # The server repeats a lone keysym in its third column, as Xvfb does.
+                self.keys[keycode] = [keysym, 0, keysym]
+            self.changes.append(change)
+            return subprocess.CompletedProcess(argv, 0, b"", b"")
+        if argv[2:6] == ["xdotool", "type", "--clearmodifiers", "--"]:
+            present = self.present()
+            # What xdotool would bind to a scratch key because no key carries it.
+            scratch = [char for char in argv[6] if (control.xdotool_keysym(char) or 0x20) not in present]
+            self.typed.append((argv, scratch))
+            return subprocess.CompletedProcess(argv, 0)
+        raise AssertionError(f"unexpected command {argv}")
+
+
+SENTENCE = "התקנת רשת נגד יונים בגג טכני ליד הים, נירוסטה 316 ורשת שקופה עם הגנת UV."
+
+
+class TypePlacedKeysTest(unittest.TestCase):
+    def setUp(self):
+        control.PLACED_KEYS.clear()
+        self.addCleanup(control.PLACED_KEYS.clear)
+
+    def type(self, fake, text, display=":1"):
+        argv = ["env", f"DISPLAY={display}", "xdotool", "type", "--clearmodifiers", "--", text]
+        with (
+            patch.object(control.subprocess, "run", side_effect=fake.run) as run,
+            patch.object(control.time, "sleep") as sleep,
+        ):
+            control.run_control_argv(argv, display)
+        return argv, run, sleep
+
+    def test_xdotool_keysyms_follow_its_unicode_rule(self):
+        self.assertEqual(control.xdotool_keysym("a"), 0x61)
+        self.assertEqual(control.xdotool_keysym("é"), 0xE9)
+        self.assertEqual(control.xdotool_keysym(" "), 0xA0)
+        self.assertEqual(control.xdotool_keysym("ש"), 0x010005E9)
+        self.assertEqual(control.xdotool_keysym("€"), 0x010020AC)
+        self.assertEqual(control.xdotool_keysym("😀"), 0x0101F600)
+        for char in ("\n", "\t", "\x7f", "\x85", "\ud800"):
+            with self.subTest(char=repr(char)):
+                self.assertIsNone(control.xdotool_keysym(char))
+
+    def test_parses_xmodmap_pk(self):
+        text = (
+            "There are 7 KeySyms per KeyCode; KeyCodes range from 8 to 255.\n\n"
+            "    KeyCode\tKeysym (Keysym)\t...\n"
+            "    Value  \tValue   (Name) \t...\n\n"
+            "      8    \t\n"
+            "      9    \t0xff1b (Escape)\t0x0000 (NoSymbol)\t0xff1b (Escape)\t\n"
+            "     93    \t0x10005e9 (U05E9)\t0x0000 (NoSymbol)\t0x10005e9 (U05E9)\t\n"
+            "     97    \t0x00e9 (eacute)\t0x00c9 (Eacute)\t0x00e9 (eacute)\t0x00c9 (Eacute)\t\n"
+            "    103    \t0x12345678 (0x12345678)\t\n"
+        )
+        lowest, keymap = control.parse_keymap(text)
+        self.assertEqual(lowest, 8)
+        self.assertEqual(
+            keymap,
+            {8: [], 9: [0xFF1B, 0, 0xFF1B], 93: [0x10005E9, 0, 0x10005E9], 97: [0xE9, 0xC9, 0xE9, 0xC9],
+             103: [0x12345678]},
+        )
+
+    def test_keys_already_on_the_keymap_need_nothing(self):
+        fake = FakeKeymap(empty={93, 97})
+        _lowest, keymap = control.parse_keymap(fake.pk())
+        self.assertEqual(control.plan_typing("Hello, world 316.", 8, keymap, {}), [("Hello, world 316.", {})])
+
+    def test_places_missing_letters_on_empty_keys_only(self):
+        empty = {93, 97, 103, 120, 132, 149, 154, 168, 178, 183, 184, 197, 202, 217, 219, 222, 230, 248}
+        fake = FakeKeymap(empty=empty)
+        _lowest, keymap = control.parse_keymap(fake.pk())
+        plan = control.plan_typing("שלום", 8, keymap, {})
+        # The highest empty keys, since x11vnc takes the lowest ones for a person's letters.
+        self.assertEqual(plan, [("שלום", {248: 0x10005E9, 230: 0x10005DC, 222: 0x10005D5, 219: 0x10005DD})])
+        # The lowest keycode is empty too, but never taken; keys with any keysym never are.
+        self.assertNotIn(8, plan[0][1])
+
+    def test_leaves_the_lowest_empty_keys_to_x11vnc(self):
+        fake = FakeKeymap(empty={93, 97, 103, 120})
+        _lowest, keymap = control.parse_keymap(fake.pk())
+        plan = control.plan_typing("אב", 8, keymap, {}, reserve=2)
+        self.assertEqual(plan, [("אב", {120: 0x10005D0, 103: 0x10005D1})])
+
+    def test_leaves_the_reserve_of_empty_keys(self):
+        fake = FakeKeymap(empty={93, 97, 103})
+        _lowest, keymap = control.parse_keymap(fake.pk())
+        plan = control.plan_typing("אב", 8, keymap, {}, reserve=2)
+        self.assertEqual([piece for piece, _ in plan], ["א", "ב"])
+        self.assertEqual(plan[0][1], {103: 0x10005D0})
+        self.assertEqual(plan[1][1], {103: 0x10005D1})
+        self.assertIsNone(control.plan_typing("אב", 8, keymap, {}, reserve=3))
+
+    def test_splits_text_whose_letters_do_not_fit_and_reuses_its_own_keys(self):
+        fake = FakeKeymap(empty={93, 97, 103, 120, 132, 149, 154})
+        _lowest, keymap = control.parse_keymap(fake.pk())
+        plan = control.plan_typing(SENTENCE, 8, keymap, {})
+        self.assertEqual("".join(piece for piece, _ in plan), SENTENCE)
+        self.assertGreater(len(plan), 1)
+        keys = {}
+        for piece, changes in plan:
+            # The reserve is the two lowest empty keys.
+            self.assertTrue(set(changes) <= {93, 97, 103, 120, 132, 149, 154} - {93, 97})
+            keys.update(changes)
+            on_keys = set(keys.values()) | fake.present()
+            for char in piece:
+                keysym = control.xdotool_keysym(char)
+                self.assertIn(keysym, on_keys, f"{char!r} is not on a key while {piece!r} is typed")
+
+    def test_keeps_its_letters_and_trusts_only_keys_that_still_hold_them(self):
+        fake = FakeKeymap(empty={93, 97, 103, 120})
+        fake.keys[93] = [0x10005E9, 0, 0x10005E9]
+        fake.keys[97] = [0x10005D0, 0x10005D0]  # since taken by x11vnc for another letter
+        _lowest, keymap = control.parse_keymap(fake.pk())
+        placed = {93: 0x10005E9, 97: 0x10005DC, 103: 0x10005D5}  # 103 was emptied by a reclaim
+        plan = control.plan_typing("שלא", 8, keymap, placed, reserve=0)
+        # ש is still there, א is on x11vnc's key, ל goes to the highest empty key.
+        self.assertEqual(plan, [("שלא", {120: 0x10005DC})])
+
+    def test_types_the_original_argv_after_placing_once(self):
+        fake = FakeKeymap(empty=set(range(150, 200)))
+        argv, _run, sleep = self.type(fake, SENTENCE)
+        self.assertEqual(len(fake.changes), 1)
+        self.assertEqual(len(fake.changes[0]), len({c for c in SENTENCE if ord(c) >= 0x5D0}))
+        sleep.assert_called_once_with(control.KEYMAP_SETTLE_SEC)
+        self.assertEqual(fake.typed, [(argv, [])])
+        # The letters stay, so the next text needs no change.
+        _argv, _run, sleep = self.type(fake, "רשת שקופה")
+        self.assertEqual(len(fake.changes), 1)
+        sleep.assert_not_called()
+        self.assertEqual(fake.typed[-1][1], [])
+
+    def test_ascii_text_skips_the_keymap(self):
+        fake = FakeKeymap(empty={93})
+        argv, run, sleep = self.type(fake, "plain text 316")
+        self.assertEqual([call.args[0] for call in run.call_args_list], [argv])
+        sleep.assert_not_called()
+
+    def test_types_piece_by_piece_when_letters_do_not_fit(self):
+        fake = FakeKeymap(empty={93, 97, 103, 120, 132, 149, 154})
+        self.type(fake, SENTENCE)
+        self.assertGreater(len(fake.typed), 1)
+        self.assertEqual("".join(argv[6] for argv, _ in fake.typed), SENTENCE)
+        for argv, scratch in fake.typed:
+            self.assertEqual(argv[:6], ["env", "DISPLAY=:1", "xdotool", "type", "--clearmodifiers", "--"])
+            self.assertEqual(scratch, [], argv[6])
+        self.assertTrue(all(set(change) <= {103, 120, 132, 149, 154} for change in fake.changes))
+
+    def test_types_as_before_when_the_keymap_cannot_be_read_or_changed(self):
+        argv = ["env", "DISPLAY=:1", "xdotool", "type", "--clearmodifiers", "--", SENTENCE]
+
+        def no_xmodmap(command, **_kwargs):
+            if command[0] == "xmodmap":
+                raise FileNotFoundError("xmodmap")
+            return subprocess.CompletedProcess(command, 0)
+
+        with (
+            patch.object(control.subprocess, "run", side_effect=no_xmodmap) as run,
+            patch.object(control.time, "sleep"),
+        ):
+            control.run_control_argv(argv, ":1")
+        self.assertEqual(run.call_args.args[0], argv)
+
+        fake = FakeKeymap(empty=set(range(150, 200)))
+        fake.fail_change = True
+        typed_argv, _run, _sleep = self.type(fake, SENTENCE)
+        self.assertEqual([argv for argv, _ in fake.typed], [typed_argv])
+        self.assertEqual(control.PLACED_KEYS, {})
+
+    def test_a_failed_change_types_the_rest_in_one_go(self):
+        fake = FakeKeymap(empty={93, 97, 103, 120, 132, 149, 154})
+        original = fake.run
+
+        def second_change_fails(argv, **kwargs):
+            fake.fail_change = len(fake.changes) == 1
+            return original(argv, **kwargs)
+
+        argv = ["env", "DISPLAY=:1", "xdotool", "type", "--clearmodifiers", "--", SENTENCE]
+        with (
+            patch.object(control.subprocess, "run", side_effect=second_change_fails),
+            patch.object(control.time, "sleep"),
+        ):
+            control.run_control_argv(argv, ":1")
+        self.assertEqual(len(fake.typed), 2)
+        self.assertEqual(fake.typed[0][1], [])
+        self.assertEqual("".join(argv[6] for argv, _ in fake.typed), SENTENCE)
+
+    def test_a_failed_piece_stops_the_text(self):
+        fake = FakeKeymap(empty=set(range(150, 200)))
+        argv = ["env", "DISPLAY=:1", "xdotool", "type", "--clearmodifiers", "--", SENTENCE]
+
+        def xdotool_fails(command, **kwargs):
+            if command[2:3] == ["xdotool"]:
+                return subprocess.CompletedProcess(command, 1)
+            return fake.run(command, **kwargs)
+
+        with (
+            patch.object(control.subprocess, "run", side_effect=xdotool_fails),
+            patch.object(control.time, "sleep"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "computer action failed"):
+                control.run_control_argv(argv, ":1")
+
+    def test_type_argv_allowlist_is_unchanged(self):
+        self.assertTrue(
+            control.allowed_control_argv(["env", "DISPLAY=:1", "xdotool", "type", "--clearmodifiers", "--", "שלום"], ":1")
+        )
+        for argv in (
+            ["env", "DISPLAY=:1", "xdotool", "type", "--", "שלום"],
+            ["env", "DISPLAY=:1", "xdotool", "type", "--clearmodifiers", "שלום"],
+            ["env", "DISPLAY=:1", "xmodmap", "-e", "keycode 93 = a"],
+            ["env", "DISPLAY=:1", "xmodmap", "-pk"],
+        ):
+            with self.subTest(argv=argv):
+                self.assertFalse(control.allowed_control_argv(argv, ":1"))
+
+
 class XcaptureKeyTest(unittest.TestCase):
     """Level-0 keysyms go through XTest; shifted names are left for xdotool."""
 

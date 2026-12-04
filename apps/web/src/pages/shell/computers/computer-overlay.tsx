@@ -6,6 +6,14 @@ import { computerLabel } from "@rakazo/i18n/computer-usage";
 import { BotAvatar, Button } from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { SaveScreenshotButton } from "../../../components/computers/SaveScreenshotButton";
 import { TeachCaptureOverlay } from "../../../components/teach/TeachCaptureOverlay";
 import { TeachComputerOverlayControl } from "../../../components/teach/TeachComputerOverlay";
@@ -15,13 +23,48 @@ import {
 } from "../../../components/teach/TeachRecordingChrome";
 import { runsOnUserMachine } from "../../../lib/computers/computer-sandbox";
 import { screenFrames, screenIframeSandbox } from "../../../lib/computers/computer-screen";
+import type { HostClipboard } from "../../../lib/computers/host-clipboard";
+import { attachHostClipboard } from "../../../lib/computers/host-clipboard";
+import { readLandscape, subscribeLandscape } from "../../../lib/computers/screen-orientation";
+import { useMedia } from "../../../lib/pages/pages";
 import {
+  DARWIN_TITLE_BAR_HEIGHT_PX,
   DARWIN_WINDOW_CONTROLS_WIDTH_PX,
   desktopBridge,
   windowChromeKind,
 } from "../../../lib/platform/desktop";
-import { ComputerReleaseActions } from "./computer-release-actions";
+import { useEventListener } from "../../../lib/use-event-listener";
+import type {
+  ComputerMorePanel,
+  ControlStripSpace,
+  MovedScreenButtons,
+  ScreenButton,
+} from "./computer-control-bar";
+import {
+  ComputerControlBar,
+  ComputerControlStrip,
+  ComputerMoreMenu,
+  ComputerStopRow,
+  ControlBackPrompt,
+  SCREEN_BUTTONS,
+} from "./computer-control-bar";
 import { DesktopKindEmptyState } from "./computer-view";
+import {
+  ignoreFailure,
+  useControlBackGuard,
+  useControlPageLock,
+  useScreenWakeLock,
+} from "./use-control-page-lock";
+
+function useLandscape() {
+  return useSyncExternalStore(subscribeLandscape, readLandscape, () => false);
+}
+
+const NOTHING_MOVED: MovedScreenButtons = { buttons: [], pressed: [], columns: 1 };
+
+/** The screen page's buttons named in `value`, known ones only, in the order they move. */
+const screenButtons = (value: unknown): ScreenButton[] =>
+  Array.isArray(value) ? SCREEN_BUTTONS.filter((name) => value.includes(name)) : [];
 
 type ComputerOverlayProps = {
   bot: Bot;
@@ -75,115 +118,305 @@ export function ComputerOverlay({
   onRefreshTeaching,
   onClose,
 }: ComputerOverlayProps) {
+  // Teaching keeps the windowed layout; any other control fills the page. Teaching holds the same
+  // control, so the page stays locked and Back still asks.
+  const inControl = hasControl && !recordingSkill;
   // The picture is taken on the server from the running computer, so it does not wait for the frame
   // to connect; a user's own machine has no screen here to take.
   const canSaveScreenshot = !runsOnUserMachine(computer) && computer?.state === "running";
+  useControlPageLock(hasControl);
+  useScreenWakeLock(hasControl);
+  const backGuard = useControlBackGuard(hasControl);
+  useEventListener(document, "keydown", (event) => {
+    if (
+      event.key !== "Escape" ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.keyCode === 229
+    ) {
+      return;
+    }
+    // Consumed either way, so the chat under the view keeps its draft and reply. While in control,
+    // Esc belongs to the remote computer; a recording keeps its windowed Esc-to-close.
+    event.preventDefault();
+    if (!backGuard.asking && (!hasControl || recordingSkill)) onClose();
+  });
+  const touch = useMedia("(pointer: coarse)");
+  const [moreOpen, setMoreOpen] = useState(false);
+  const previewTakesTouch = (url: string) => touch && !moreOpen && /[?&#]view_only=true/.test(url);
+  // Rows of small controls would clip Take control and Close on a phone.
+  const compactHeader = useMedia("(max-width: 639px), (pointer: coarse)") && !recordingSkill;
+  const headerTouch = touch && !recordingSkill;
+  const darwinChrome = windowChromeKind(desktopBridge()) === "darwin";
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const setFrame = useCallback(
+    (frame: HTMLIFrameElement | null) => {
+      frameRef.current = frame;
+      screenFrameRef(frame);
+    },
+    [screenFrameRef],
+  );
+  const focusScreen = useCallback(() => {
+    const frame = frameRef.current;
+    if (!frame) return;
+    frame.focus();
+    frame.contentWindow?.postMessage({ rakazoScreenFocus: true }, "*");
+  }, []);
+  // With a keyboard and mouse, a screen in control takes the keyboard as it loads and as control
+  // starts. Taking control loads a new screen and removes the button that took it, or leaves the
+  // chat card's button focused under this view, so typing would otherwise go nowhere until a click
+  // on the screen. Focus the person put on this view's own controls, or in a menu or dialog, stays.
+  const overlayRef = useRef<HTMLDivElement | null>(null);
+  const takesKeyboard = (url: string | undefined) => {
+    if (!url || touch || recordingSkill || /[?&#]view_only=true/.test(url)) return false;
+    const active = document.activeElement;
+    if (!active || active === document.body || active instanceof HTMLIFrameElement) return true;
+    if (active.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'))
+      return false;
+    return !overlayRef.current?.contains(active);
+  };
+  const takeKeyboard = useEffectEvent(() => {
+    if (takesKeyboard(frameRef.current?.getAttribute("src") ?? undefined)) focusScreen();
+  });
+  useEffect(() => {
+    if (inControl) takeKeyboard();
+  }, [inControl]);
+  // With a keyboard and mouse, what the person copied here goes to the computer whenever they come
+  // back to the screen, so their own paste keys paste it there; no key is changed on the way. A
+  // phone's screen page reads its clipboard itself.
+  const hostClipboard = useRef<HostClipboard | null>(null);
+  useEffect(() => {
+    if (!hasControl || touch) return;
+    const carrier = attachHostClipboard({ frame: () => frameRef.current });
+    hostClipboard.current = carrier;
+    return () => {
+      carrier.stop();
+      hostClipboard.current = null;
+    };
+  }, [hasControl, touch]);
+  // On a phone in control, a thin bar holds Exit control and More, and the screen page fills the
+  // rest of its row with the screen's own buttons. It needs to know how much room they leave. Only
+  // a screen page that said it can do this gets the bar, or with a mouse the column; an older one
+  // keeps the floating bar. The answer holds while a new frame loads, as on a reconnect, so the bar
+  // does not flicker; a page that finished loading without saying so (its modules run before load)
+  // turns it off.
+  const [barSupported, setBarSupported] = useState(false);
+  // A page from before the column says only that it supports the phone's bar, from its touch path,
+  // as on a touchscreen laptop used with a mouse. The column waits for a page that says it can lay
+  // itself out for it too; until then a mouse keeps the floating bar.
+  const [columnSupported, setColumnSupported] = useState(false);
+  const supportHeard = useRef<{ column: boolean } | null>(null);
+  // Zoom in and out sit in the bar's More. The page says when it cannot zoom, as in direct touch.
+  const [zoomable, setZoomable] = useState(true);
+  // So do the page's own buttons its bar has no room for, as the page says. A page says which
+  // right after it says it supports the bar, so a new page starts with none until it does.
+  const [moved, setMoved] = useState(NOTHING_MOVED);
+  useEventListener(window, "message", (event) => {
+    const frameWindow = frameRef.current?.contentWindow;
+    if (!frameWindow || event.source !== frameWindow) return;
+    const data = event.data as {
+      rakazoHostBarSupported?: unknown;
+      rakazoHostBarDesktop?: unknown;
+      rakazoHostBarZoomable?: unknown;
+      rakazoHostBarMoved?: { buttons?: unknown; pressed?: unknown; columns?: unknown } | null;
+    } | null;
+    if (data?.rakazoHostBarSupported) {
+      const column = data.rakazoHostBarDesktop === true;
+      supportHeard.current = { column };
+      setBarSupported(true);
+      setColumnSupported(column);
+      setMoved(NOTHING_MOVED);
+    }
+    if (typeof data?.rakazoHostBarZoomable === "boolean") setZoomable(data.rakazoHostBarZoomable);
+    if (data?.rakazoHostBarMoved && typeof data.rakazoHostBarMoved === "object") {
+      const { buttons, pressed, columns } = data.rakazoHostBarMoved;
+      setMoved({
+        buttons: screenButtons(buttons),
+        pressed: screenButtons(pressed),
+        columns: Number.isInteger(columns) && (columns as number) > 0 ? (columns as number) : 1,
+      });
+    }
+  });
+  const zoomScreen = useCallback((direction: "in" | "out") => {
+    frameRef.current?.contentWindow?.postMessage({ rakazoHostBarZoom: direction }, "*");
+  }, []);
+  const pressScreenButton = useCallback((button: ScreenButton) => {
+    frameRef.current?.contentWindow?.postMessage({ rakazoHostBarAction: button }, "*");
+  }, []);
+  const onScreenLoaded = useCallback(() => {
+    setBarSupported(supportHeard.current !== null);
+    setColumnSupported(supportHeard.current?.column ?? false);
+    supportHeard.current = null;
+  }, []);
+  // With a mouse the same controls are a dark column on the right, beside the screen, which a
+  // desktop window has room for without making the screen any smaller.
+  const strip = inControl && barSupported && (touch || columnSupported);
+  const landscape = useLandscape();
+  const stripSide = !touch || landscape ? "right" : "top";
+  const stripSpace = useRef<ControlStripSpace | null>(null);
+  // More's rows hold still while it is open: opening it takes the phone keyboard down, which gives
+  // the page's buttons room again.
+  const stripMoreOpen = useRef(false);
+  const onStripMoreOpen = useCallback((open: boolean) => {
+    stripMoreOpen.current = open;
+    frameRef.current?.contentWindow?.postMessage({ rakazoHostBarMoreOpen: open }, "*");
+  }, []);
+  // The page that laid itself out for the bar, which is the one to give its room back.
+  const barWindow = useRef<Window | null>(null);
+  const tellScreenAboutStrip = useCallback(() => {
+    const space = stripSpace.current;
+    const frameWindow = frameRef.current?.contentWindow;
+    if (!space || !frameWindow) return;
+    frameWindow.postMessage({ rakazoHostBar: space }, "*");
+    // A page loaded while More is open keeps its rows too.
+    if (stripMoreOpen.current) frameWindow.postMessage({ rakazoHostBarMoreOpen: true }, "*");
+    barWindow.current = frameWindow;
+  }, []);
+  // A bar that goes away while the same screen stays, as when teaching starts, gives its room back.
+  useEffect(() => {
+    if (strip || !barWindow.current) return;
+    stripSpace.current = null;
+    barWindow.current.postMessage({ rakazoHostBar: { left: 0, right: 0, height: 0 } }, "*");
+    barWindow.current = null;
+  }, [strip]);
+  const onStripSpace = useCallback(
+    (space: ControlStripSpace) => {
+      stripSpace.current = space;
+      tellScreenAboutStrip();
+    },
+    [tellScreenAboutStrip],
+  );
+  const teachControl = (row?: ComputerMorePanel["rowSize"]) => (
+    <TeachComputerOverlayControl
+      key={bot.id}
+      botId={bot.id}
+      computer={computer}
+      busy={teachBusy}
+      row={row}
+      onRefresh={onRefreshTeaching}
+    />
+  );
+  const saveScreenshot = (row?: ComputerMorePanel["rowSize"]) =>
+    canSaveScreenshot ? (
+      <SaveScreenshotButton key={`screenshot-${bot.id}`} botId={bot.id} row={row} />
+    ) : null;
+  const moreRows = (panel: ComputerMorePanel) => (
+    <>
+      {teachControl(panel.rowSize)}
+      {saveScreenshot(panel.rowSize)}
+    </>
+  );
   return (
-    <div className="fixed inset-0 z-30 bg-background">
+    <div ref={overlayRef} className="fixed inset-0 z-30 bg-background">
       <div
         data-testid="computer-viewport"
-        className="fixed inset-x-0 top-0 flex flex-col bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]"
+        className={`fixed inset-x-0 top-0 flex flex-col bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]${hasControl ? " touch-none" : ""}`}
         style={{
           height: computerViewport ? `${computerViewport.height}px` : "100dvh",
           top: computerViewport ? `${computerViewport.offsetTop}px` : undefined,
         }}
       >
-        <div
-          data-testid="computer-chrome"
-          className="app-no-drag flex items-center justify-between gap-4 border-b border-sidebar-border px-[18px] py-3.5"
-          style={
-            windowChromeKind(desktopBridge()) === "darwin"
-              ? { paddingLeft: DARWIN_WINDOW_CONTROLS_WIDTH_PX + 18 }
-              : undefined
-          }
-        >
-          <div className="flex min-w-0 flex-1 items-center gap-3">
-            <BotAvatar
-              avatarSet={bot.avatarSet}
-              color={bot.color}
-              identity={bot.id}
-              size={28}
-              status={bot.status}
+        {inControl ? (
+          darwinChrome ? (
+            <div
+              data-testid="computer-title-bar-strip"
+              aria-hidden
+              className="app-drag shrink-0"
+              style={{ height: DARWIN_TITLE_BAR_HEIGHT_PX }}
             />
-            {recordingSkill ? (
-              <TeachRecordingChrome
-                recording={recordingSkill}
-                botId={bot.id}
-                busy={teachBusy}
-                onStop={onStopTeaching}
-                variant="overlay"
+          ) : null
+        ) : (
+          <div
+            data-testid="computer-chrome"
+            className="app-no-drag flex items-center justify-between gap-4 border-b border-sidebar-border px-[18px] py-3.5"
+            style={darwinChrome ? { paddingLeft: DARWIN_WINDOW_CONTROLS_WIDTH_PX + 18 } : undefined}
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              <BotAvatar
+                avatarSet={bot.avatarSet}
+                color={bot.color}
+                identity={bot.id}
+                size={28}
+                status={bot.status}
               />
-            ) : (
-              <span className="truncate text-body-lg font-medium text-foreground" dir="auto">
-                {computerLabel(computer?.mode, bot.name)}
-              </span>
-            )}
-            {!recordingSkill && hasControl && computer?.shared ? (
-              <span
-                data-testid="computer-shared-browser"
-                className="min-w-0 truncate text-body-sm text-muted-foreground"
-              >
-                <Trans>Sites you sign in to stay signed in for everyone in this space</Trans>
-              </span>
-            ) : null}
-          </div>
-          <div className="flex items-center gap-3">
-            {composerRunning ? (
+              {recordingSkill ? (
+                <TeachRecordingChrome
+                  recording={recordingSkill}
+                  botId={bot.id}
+                  busy={teachBusy}
+                  onStop={onStopTeaching}
+                  variant="overlay"
+                />
+              ) : (
+                <span className="truncate text-body-lg font-medium text-foreground" dir="auto">
+                  {computerLabel(computer?.mode, bot.name)}
+                </span>
+              )}
+            </div>
+            <div className={`flex items-center ${compactHeader ? "gap-1" : "gap-3"}`}>
+              {composerRunning && !compactHeader ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label={t`Stop`}
+                  data-testid="computer-overlay-stop"
+                  onClick={() => void onStopRun()}
+                  disabled={sending}
+                >
+                  <Trans>Stop</Trans>
+                </Button>
+              ) : null}
+              {recordingSkill ? (
+                <TeachStopButton busy={teachBusy} onStop={onStopTeaching} />
+              ) : computer?.state === "running" ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size={headerTouch ? "xl" : "sm"}
+                  disabled={booting}
+                  onClick={() => void onTakeControl()}
+                >
+                  <Trans>Take control</Trans>
+                </Button>
+              ) : null}
+              {compactHeader ? (
+                composerRunning || !runsOnUserMachine(computer) ? (
+                  <ComputerMoreMenu touch={touch} onOpenChange={setMoreOpen}>
+                    {(panel) => (
+                      <>
+                        {composerRunning ? (
+                          <ComputerStopRow
+                            panel={panel}
+                            disabled={sending}
+                            onStop={() => void onStopRun()}
+                          />
+                        ) : null}
+                        {moreRows(panel)}
+                      </>
+                    )}
+                  </ComputerMoreMenu>
+                ) : null
+              ) : (
+                <>
+                  {!recordingSkill ? teachControl() : null}
+                  {saveScreenshot()}
+                </>
+              )}
               <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                aria-label={t`Stop`}
-                data-testid="computer-overlay-stop"
-                onClick={() => void onStopRun()}
-                disabled={sending}
+                variant="ghost"
+                size={headerTouch ? "icon-xl" : "icon-sm"}
+                className="text-muted-foreground"
+                data-computer-close=""
+                aria-label={t`Close computer`}
+                onClick={() => onClose()}
               >
-                <Trans>Stop</Trans>
+                <X size={16} strokeWidth={1.8} />
               </Button>
-            ) : null}
-            {recordingSkill ? (
-              <TeachStopButton busy={teachBusy} onStop={onStopTeaching} />
-            ) : hasControl ? (
-              <ComputerReleaseActions
-                takeoverRequested={Boolean(computer?.takeoverRequested)}
-                onRelease={onRelease}
-              />
-            ) : computer?.state === "running" ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={booting}
-                onClick={() => void onTakeControl()}
-              >
-                <Trans>Take control</Trans>
-              </Button>
-            ) : null}
-            {!recordingSkill ? (
-              <TeachComputerOverlayControl
-                key={bot.id}
-                botId={bot.id}
-                computer={computer}
-                busy={teachBusy}
-                onRefresh={onRefreshTeaching}
-              />
-            ) : null}
-            {canSaveScreenshot ? (
-              <SaveScreenshotButton key={`screenshot-${bot.id}`} botId={bot.id} />
-            ) : null}
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="text-muted-foreground"
-              data-computer-close=""
-              aria-label={t`Close computer`}
-              onClick={() => onClose()}
-            >
-              <X size={16} strokeWidth={1.8} />
-            </Button>
+            </div>
           </div>
-        </div>
-        {sendError ? (
+        )}
+        {sendError && !inControl ? (
           <div
             role="alert"
             className="border-b border-destructive/40 bg-destructive/10 px-[18px] py-2 text-body-sm text-destructive"
@@ -202,13 +435,28 @@ export function ComputerOverlay({
                   title={frame.held ? undefined : t`Bot screen`}
                   aria-hidden={frame.held || undefined}
                   tabIndex={frame.held ? -1 : undefined}
-                  ref={frame.held ? undefined : screenFrameRef}
+                  ref={frame.held ? undefined : setFrame}
                   src={frame.url}
                   sandbox={screenIframeSandbox(frame.url)}
                   className={`h-full w-full border-0 bg-black${frame.held ? " absolute inset-0" : ""}`}
                   allow="clipboard-read; clipboard-write; fullscreen"
+                  onLoad={
+                    frame.held
+                      ? undefined
+                      : () => {
+                          onScreenLoaded();
+                          if (strip) tellScreenAboutStrip();
+                          if (takesKeyboard(frame.url)) focusScreen();
+                          hostClipboard.current?.pageLoaded();
+                        }
+                  }
                   style={{
-                    pointerEvents: frame.held || recordingSkill || !hasControl ? "none" : "auto",
+                    // On a phone, a view-only frame takes touches so it can zoom and pan. An open
+                    // menu keeps them, so a tap on the screen closes it.
+                    pointerEvents:
+                      frame.held || recordingSkill || (!hasControl && !previewTakesTouch(frame.url))
+                        ? "none"
+                        : "auto",
                   }}
                 />
               ))}
@@ -242,8 +490,63 @@ export function ComputerOverlay({
                 ))}
             </div>
           )}
+          {strip ? (
+            <ComputerControlStrip
+              side={stripSide}
+              desktop={!touch}
+              takeoverRequested={Boolean(computer?.takeoverRequested)}
+              shared={Boolean(computer?.shared)}
+              error={sendError}
+              runActive={composerRunning}
+              stopDisabled={sending}
+              zoomable={zoomable}
+              moved={moved}
+              onRelease={onRelease}
+              onStopRun={() => void onStopRun()}
+              onClose={onClose}
+              onFocusScreen={focusScreen}
+              onZoom={zoomScreen}
+              onScreenButton={pressScreenButton}
+              onMoreOpenChange={onStripMoreOpen}
+              moreRows={moreRows}
+              onSpace={onStripSpace}
+            />
+          ) : inControl ? (
+            <ComputerControlBar
+              touch={touch}
+              takeoverRequested={Boolean(computer?.takeoverRequested)}
+              shared={Boolean(computer?.shared)}
+              error={sendError}
+              runActive={composerRunning}
+              stopDisabled={sending}
+              onRelease={onRelease}
+              onStopRun={() => void onStopRun()}
+              onClose={onClose}
+              onFocusScreen={focusScreen}
+              moreRows={moreRows}
+            />
+          ) : null}
         </div>
       </div>
+      <ControlBackPrompt
+        open={backGuard.asking}
+        touch={touch}
+        takeoverRequested={Boolean(computer?.takeoverRequested)}
+        onCancel={backGuard.stay}
+        onRelease={(reason) => void backGuard.answer(() => onRelease(reason))}
+        onStopTeaching={
+          recordingSkill
+            ? () =>
+                void backGuard.answer(async () => {
+                  await ignoreFailure(Promise.resolve(onStopTeaching()));
+                })
+            : undefined
+        }
+        onClosed={() => {
+          // A recording reads keys from the page; inside the frame they would go unrecorded.
+          if (!recordingSkill) focusScreen();
+        }}
+      />
     </div>
   );
 }
