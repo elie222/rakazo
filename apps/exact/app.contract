@@ -47,6 +47,7 @@ use showNotification, setAppBadge, clearAppBadge from "@exact/notifications"
 routes nav
   inbox "/"
     signInReturn "/sign-in"
+    vaultSignInReturn "/vault-confirm"
     billingReturn "/billing-checkout"
     chat "/chat/:kind/:id"
     newBot "/new"
@@ -124,6 +125,7 @@ component App
   members "./src/meetings/meetings.contract"
   members "./src/meetings/calendar.contract"
   members "./src/routines/routine.contract"
+  members "./src/vault/vault-identity.contract"
   members "./src/board/board.contract"
   members "./src/inbox/open-space-chat.contract"
   members "./src/thread/composer-preferences.contract"
@@ -137,6 +139,8 @@ component App
   members "./src/bots/bot-creation.contract"
   provide
     accountSessionRevision = sessionEpoch
+    vaultIdentity
+    consumeVaultIdentity
     runRevision = signals.runs
     memoryNotesRevision = signals.memory
     activeThreadKey
@@ -885,6 +889,10 @@ component App
           column navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0 align-items="center"
             justify-content="center" background-color="background" testId="billing-return"
             progress aria-label="Returning to Rakazo"
+        if e.name == "vaultSignInReturn"
+          column navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0 align-items="center"
+            justify-content="center" background-color="background"
+            progress aria-label="Confirming identity"
         if e.name == "chat" and session.signedIn
           ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=routedChat(inbox, e.params.id), time=time,
             modelPicker=session.modelPicker, revision=botsChanged, pinsRevision=signals.messagePins, openBot=openBotSettings(e.params.id),

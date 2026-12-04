@@ -1,7 +1,9 @@
 // One vault item: what it holds, with protected values as dots until the person confirms it's them,
 // its recent uses, Edit and Remove. A shown value lives only in this view's reveal, which goes when
 // the item closes or after a while.
-use Reply from "../shapes.contract"
+use Page, Reply from "../shapes.contract"
+use ProviderStart from "../auth/shapes.contract"
+use openBrowser, BrowserResult from "@exact/in-app-browser"
 use VaultItem, VaultField, VaultReveal, VaultUseRow from "./shapes.contract"
 use SettingsPage, SettingsSection, SettingsButton, SettingsError from "../ui/settings.contract"
 use FieldLabel, TextField from "../ui/fields.contract"
@@ -27,6 +29,11 @@ component VaultDetail
     back: action
     edit: action
     removed: action
+    resumed: string
+    resumeProof: string
+    identityError: string
+    clearIdentity: action
+  resource page = exactPage() as shape Page
   state shown = false
   // Edit waits for the reveal it asked for.
   state editing = false
@@ -35,21 +42,46 @@ component VaultDetail
   state epoch = 0
   mutation revealed as shape VaultReveal then afterReveal
   mutation removal as shape Reply then afterRemove
+  mutation signIn as shape ProviderStart then openSignIn
+  mutation browser as shape BrowserResult
   resource uses = vaultActivity(spaceId, item.name) as shape VaultUseRow[] else empty()
   derive answer = match revealed { case some(r) => r, case none => VaultReveal(fields=[], draft=item.draft, confirm=false, method="", error="") }
   derive code = answer.method == "code"
+  derive native = page.platform == "ios" or page.platform == "macos"
+  derive sso = answer.method == "sso" or answer.method == "choice"
+  derive signInError = match signIn { case some(r) => r.error, case none => "" }
+  derive detailError = answer.error != "" ? answer.error : confirming and sso and signInError != "" ? signInError : identityError
   derive showing = shown and answer.fields.length > 0
   derive rows = showing ? answer.fields : item.fields
   derive busy = pending(revealed) or pending(removal)
+  derive confirmingInBrowser = pending(signIn) or pending(browser)
   derive removeError = match removal { case some(r) => r.error, case none => "" }
   derive latest = match first(uses) { case some(u) => u, case none => VaultUseRow(id="", bot="", detail="", when="") }
+  task identityResumed when resumed != "" key=resumed
+    after(1, resumeReveal)
+  action resumeReveal
+    editing = resumed == "edit"
+    showItem(resumeProof)
   action reveal
+    showItem("")
+  action showItem(proof: string)
+    clearIdentity()
     password = ""
     confirming = true
-    send revealed = revealVaultItem(spaceId, item.name)
+    send revealed = revealVaultItem(spaceId, item.name, native, proof)
+  action signInAgain
+    if not busy and not confirmingInBrowser
+      send signIn = startVaultSignIn(spaceId, item.name, editing, page.platform)
+  action openSignIn
+    let url = match signIn { case some(r) => r.url, case none => "" }
+    if url != ""
+      send browser = openBrowser(url=url)
+  action emailCode
+    if not busy and not confirmingInBrowser
+      send revealed = requestVaultIdentityCode(spaceId)
   action confirm
     if password != "" and not pending(revealed)
-      send revealed = confirmVaultItem(spaceId, item.name, password, answer.method)
+      send revealed = confirmVaultItem(spaceId, item.name, password, answer.method, native)
   action editPassword(value: string)
     password = value
   action cancelConfirm
@@ -131,22 +163,32 @@ component VaultDetail
         if confirming and answer.confirm and not showing
           column gap=8 testId="vault-confirm"
             FieldLabel(label="Confirm it's you")
-            row gap=8 align-items="center"
-              column flex=1 min-width=0
-                if code
-                  TextField(value=password, label="Code", placeholder="Code from your email", kind="text", align="start",
-                    limit=20, focus=true, disabled=pending(revealed), edit=editPassword, submit=confirm,
-                    testId="vault-confirm-code")
-                else
-                  TextField(value=password, label="Password", placeholder="Password", kind="password", align="start",
-                    limit=200, focus=true, disabled=pending(revealed), edit=editPassword, submit=confirm,
-                    testId="vault-confirm-password")
-              SmallButton(label="Confirm", height=36, inset=12, font="-exact-subheadline", fill="transparent",
-                busy=(pending(revealed) or password == ""), press=confirm, testId="vault-confirm-submit")
-              SmallButton(label="Cancel", height=36, inset=12, font="-exact-subheadline", fill="transparent",
-                busy=pending(revealed), press=cancelConfirm, testId="vault-confirm-cancel")
-        if answer.error != "" and not pending(revealed)
-          text answer.error color="destructive" role="alert" font="-exact-footnote" margin="0 16px"
+            if sso
+              row gap=8 align-items="center" flex-wrap="wrap"
+                SettingsButton(label="Sign in again", kind="secondary", enabled=(not busy and not confirmingInBrowser),
+                  press=signInAgain, testId="vault-confirm-sso")
+                if answer.method == "choice"
+                  SettingsButton(label="Email a code", kind="secondary", enabled=(not busy and not confirmingInBrowser),
+                    press=emailCode, testId="vault-confirm-email")
+                SettingsButton(label="Cancel", kind="secondary", enabled=(not busy and not confirmingInBrowser),
+                  press=cancelConfirm, testId="vault-confirm-cancel")
+            else
+              row gap=8 align-items="center"
+                column flex=1 min-width=0
+                  if code
+                    TextField(value=password, label="Code", placeholder="Code from your email", kind="text", align="start",
+                      limit=20, focus=true, disabled=pending(revealed), edit=editPassword, submit=confirm,
+                      testId="vault-confirm-code")
+                  else
+                    TextField(value=password, label="Password", placeholder="Password", kind="password", align="start",
+                      limit=200, focus=true, disabled=pending(revealed), edit=editPassword, submit=confirm,
+                      testId="vault-confirm-password")
+                SmallButton(label="Confirm", height=36, inset=12, font="-exact-subheadline", fill="transparent",
+                  busy=(pending(revealed) or password == ""), press=confirm, testId="vault-confirm-submit")
+                SmallButton(label="Cancel", height=36, inset=12, font="-exact-subheadline", fill="transparent",
+                  busy=pending(revealed), press=cancelConfirm, testId="vault-confirm-cancel")
+        if detailError != "" and not pending(revealed)
+          text detailError color="destructive" role="alert" font="-exact-footnote" margin="0 16px"
             testId="vault-item-error"
         if failed(uses)
           text "Could not load activity" color="muted-foreground" font="-exact-footnote" margin="0 16px"

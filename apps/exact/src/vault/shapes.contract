@@ -106,7 +106,7 @@ shape VaultReveal
   fields: VaultField[]
   draft: VaultDraft
   confirm: bool
-  // How to confirm: "password", or "code" for one just emailed.
+  // The confirmation offered: password, emailed code, SSO or a choice of code and SSO.
   method: string
   error: string
 

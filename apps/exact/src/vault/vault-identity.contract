@@ -1,0 +1,30 @@
+shape VaultIdentityReturn
+  spaceId: string
+  item: string
+  edit: bool
+  proof: string
+  error: string
+
+fn noVaultIdentity(): VaultIdentityReturn = VaultIdentityReturn(spaceId="", item="", edit=false, proof="", error="")
+
+members App
+  mutation verifiedVault as shape VaultIdentityReturn then afterVaultSignIn
+  state vaultIdentity: VaultIdentityReturn = noVaultIdentity()
+  task vaultSignInReturned when top(nav).name == "vaultSignInReturn" key=top(nav).id
+    after(1, finishVaultReturn)
+  action finishVaultReturn
+    if not pending(verifiedVault)
+      send verifiedVault = finishVaultSignIn(top(nav).url)
+  action afterVaultSignIn
+    let result = match verifiedVault { case some(r) => r, case none => noVaultIdentity() }
+    if result.proof != ""
+      sessionEpoch = sessionEpoch + 1
+      attempt = attempt + 1
+    if top(nav).name == "vaultSignInReturn"
+      if result.item == ""
+        nav = go(nav, "/")
+      else
+        vaultIdentity = result
+        nav = go(nav, result.spaceId == "" ? path("settingsPane", "vault") : path("spaceVault", result.spaceId))
+  action consumeVaultIdentity
+    vaultIdentity = noVaultIdentity()

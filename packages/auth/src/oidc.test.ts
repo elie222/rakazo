@@ -832,6 +832,30 @@ describe("OIDC callbacks", () => {
       expect(await session.json()).toMatchObject({ user: { email: "sso@example.test" } });
       expect((await exchange(code)).status).toBe(400);
     });
+    it("keeps fresh identity proof when Exact exchanges a Vault confirmation code", async () => {
+      setup();
+      await signIn();
+      const original = String(rows("session")[0]!.token);
+      cookies = "";
+      const callback = await start(
+        undefined,
+        false,
+        `rakazo-exact://vault-confirm?${new URLSearchParams({ attempt: "a1", challenge })}`,
+        true,
+        {},
+        { authorization: `Bearer ${signedBearer(original)}`, "x-skip-oauth-proxy": "true" },
+      );
+      const destination = new URL((await request(callback)).headers.get("location")!);
+      expect(destination.host).toBe("vault-confirm");
+      cookies = "";
+      const exchanged = await exchange(destination.searchParams.get("code"));
+      expect(exchanged.status).toBe(200);
+      const { token } = (await exchanged.json()) as { token: string };
+      expect(await (await request("/account-security", undefined, token)).json()).toMatchObject({
+        freshOidcAuth: true,
+      });
+    });
+
     it("refuses a wrong verifier and spends the code", async () => {
       const code = (await exactReturn()).searchParams.get("code");
       expect((await exchange(code, "someone-elses-verifier")).status).toBe(400);
