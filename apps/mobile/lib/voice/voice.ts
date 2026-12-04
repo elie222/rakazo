@@ -488,7 +488,9 @@ function openQueuedSpeech(opts: SpeechOptions): QueuedSpeech {
   let engine: Promise<{ Speech: typeof ExpoSpeech; voice?: string }> | undefined;
   const deviceEngine = () => {
     engine ??= loadExpoSpeech().then(async (Speech) => {
-      await loadSpeechRate();
+      // Speech never waits on storage: an utterance reads the speed it knows, and a saved
+      // speed that loads late reaches the next one.
+      void loadSpeechRate();
       return {
         Speech,
         voice: opts.botId ? await voiceForBot(opts.botId).catch(() => undefined) : undefined,
@@ -568,7 +570,7 @@ async function speakOnDevice(
   const Speech = await loadExpoSpeech();
   // Each bot keeps its own offline voice; without one the engine's default speaks.
   const voice = botId ? await voiceForBot(botId).catch(() => undefined) : undefined;
-  await loadSpeechRate();
+  void loadSpeechRate();
   if (!isCurrentDeviceSpeechSession(session) || !isCurrentSpeech(mine)) return true;
   await Speech.stop();
   if (!isCurrentDeviceSpeechSession(session) || !isCurrentSpeech(mine)) return true;
