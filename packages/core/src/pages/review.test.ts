@@ -107,4 +107,5 @@ it("hands the owner only the latest revision's open comments, oldest first", () 
   expect(pageOpenComments(page, comments).map(({ id }) => id)).toEqual(["older", "newer"]);
   expect(pageOpenComments({ ...page, owner: false }, comments)).toEqual([]);
   expect(pageOpenComments({ ...page, version: 1 }, comments)).toEqual([]);
+  expect(pageOpenComments({ ...page, canRequestRevision: false }, comments)).toEqual([]);
 });

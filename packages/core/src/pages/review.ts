@@ -64,9 +64,9 @@ export function pageCommentActions(page: PageReview, comment: PageComment) {
   };
 }
 
-/** The comments the owner can hand to the page's chat: open ones on the latest revision, oldest first. */
+/** The comments the owner can hand to the page's chat while its bot can work: open ones on the latest revision, oldest first. */
 export function pageOpenComments(page: PageReview, comments: readonly PageComment[]) {
-  if (!page.owner || page.version !== page.currentVersion) return [];
+  if (!page.owner || !page.canRequestRevision || page.version !== page.currentVersion) return [];
   return comments
     .filter((comment) => comment.version === page.currentVersion && !comment.resolvedAt)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
