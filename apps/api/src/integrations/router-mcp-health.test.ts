@@ -5,6 +5,7 @@ import type { Actor } from "@rakazo/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED, mcpServerConnection } from "@rakazo/contracts";
 import { flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
+import { IsolationError } from "@rakazo/db";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
@@ -38,7 +39,14 @@ describe("MCP server health", () => {
     ...overrides,
   });
 
-  function harness(options: { row?: Row | null; oauth?: McpOAuthSummary; probe?: unknown } = {}) {
+  function harness(
+    options: {
+      row?: Row | null;
+      oauth?: McpOAuthSummary;
+      probe?: unknown;
+      organizationRole?: () => string;
+    } = {},
+  ) {
     let server: Row | null = options.row === undefined ? baseRow() : options.row;
     const probe = vi.fn<(...args: unknown[]) => Promise<unknown>>(
       (options.probe as ((...args: unknown[]) => Promise<unknown>) | undefined) ??
@@ -69,7 +77,13 @@ describe("MCP server health", () => {
         return current === value;
       });
     const prisma = {
-      space: { findUnique: async () => null },
+      space: {
+        findUnique: async () => (options.organizationRole ? { organizationId: "org-1" } : null),
+      },
+      member: {
+        findFirst: async () =>
+          options.organizationRole ? { role: options.organizationRole() } : null,
+      },
       mcpServer: {
         findMany: vi.fn(async () => []),
         findFirst: vi.fn(async ({ where }: { where: Row }) =>
@@ -394,6 +408,21 @@ describe("MCP server health", () => {
       expect(await h.client.mcp.servers.tools({ id: "server-1" })).toEqual([sendTool]);
       expect(h.probe.mock.calls[0]?.[1]).toMatchObject({ recordHealth: false });
       expect(h.updateMany).not.toHaveBeenCalled();
+    });
+
+    it("withholds an organization's tools if management access is revoked during the probe", async () => {
+      let role = "admin";
+      const h = harness({
+        row: baseRow({ organizationId: "org-1", spaceId: null, userId: null }),
+        organizationRole: () => role,
+        probe: async () => {
+          role = "member";
+          return { status: "ok", toolCount: 1, tools: [sendTool] };
+        },
+      });
+
+      await expect(h.client.mcp.servers.tools({ id: "server-1" })).rejects.toThrow(IsolationError);
+      expect(h.probe).toHaveBeenCalledOnce();
     });
 
     it("says why a server could not list its tools", async () => {

@@ -672,6 +672,12 @@ export function mcpRoutes(ctx: RouterContext) {
           if (await mcpAwaitsOAuth(server, actor, await mcpOAuth.summaryFor(server, actor)))
             return [];
           const probe = await probeMcpServer(server, actor, { recordHealth: false });
+          if (
+            server.organizationId &&
+            (await managedOrganizationId(deps.prisma, actor)) !== server.organizationId
+          ) {
+            throw new IsolationError();
+          }
           if (!probe.tools) {
             // The server failing to start or list is its own state, already in the message.
             markExpectedFailure();
