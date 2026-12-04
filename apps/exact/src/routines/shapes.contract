@@ -134,6 +134,9 @@ shape RoutineKey
 
 shape RoutineRun
   id: string
+  messageId: string
+  chatKind: string
+  chatId: string
   at: string
   late: string
   status: string
