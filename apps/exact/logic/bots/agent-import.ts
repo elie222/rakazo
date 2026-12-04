@@ -54,7 +54,7 @@ type Candidate = {
   name: string;
   file: AgentImportFile | null;
   refusal: string;
-  filename?: string;
+  fingerprint?: string;
 };
 
 type ExportReceipt = { key: string; botId: string; error: string };
@@ -131,7 +131,7 @@ function createError(message: string, reason: string, path: string | undefined):
     reason === "import_reused" &&
     (path === RAKAZO_BOT_EXPORT_PATH || path === GROK_BOT_EXPORT_PATH)
   )
-    return "This export already created a bot. Open it from the chat list to edit it.";
+    return "This export already created a bot that can't be opened here.";
   return CREATE_ERRORS[reason] ?? message;
 }
 
@@ -151,17 +151,22 @@ function keyFor(source: Read, id: string): string {
   return key;
 }
 
+async function exportFingerprint(bytes: Uint8Array<ArrayBuffer>, filename = ""): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return JSON.stringify([filename, ...digest]);
+}
+
 /** Reselecting an export in the same sheet keeps its key and any confirmed creation. */
 async function rememberExports(source: Read, receipts: Map<string, ExportReceipt>) {
   const occurrences = new Map<string, number>();
-  for (const { id, file, filename } of source.candidates) {
+  for (const { id, file, fingerprint } of source.candidates) {
     if (file?.path !== RAKAZO_BOT_EXPORT_PATH && file?.path !== GROK_BOT_EXPORT_PATH) continue;
-    const bytes = new TextEncoder().encode(file.content);
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-    const fingerprint = JSON.stringify([file.path, filename, ...digest]);
-    const occurrence = occurrences.get(fingerprint) ?? 0;
-    occurrences.set(fingerprint, occurrence + 1);
-    const identity = `${fingerprint}:${occurrence}`;
+    const exportId =
+      fingerprint ?? (await exportFingerprint(new TextEncoder().encode(file.content)));
+    const group = `${file.path}:${exportId}`;
+    const occurrence = occurrences.get(group) ?? 0;
+    occurrences.set(group, occurrence + 1);
+    const identity = `${group}:${occurrence}`;
     const receipt = receipts.get(identity) ?? { key: crypto.randomUUID(), botId: "", error: "" };
     receipts.set(identity, receipt);
     source.receipts.set(id, receipt);
@@ -176,7 +181,11 @@ function readError(error: unknown): string {
   return UNREADABLE;
 }
 
-async function readBytes(storage: Storage, path: string, maxBytes: number): Promise<Uint8Array> {
+async function readBytes(
+  storage: Storage,
+  path: string,
+  maxBytes: number,
+): Promise<Uint8Array<ArrayBuffer>> {
   if ((await storage.fs.stat(path)).size > maxBytes) throw new Refusal(TOO_LARGE);
   return new Uint8Array(await storage.fs.readFile(path));
 }
@@ -279,7 +288,7 @@ async function rakazoCandidate(
     return {
       id,
       name: exported.bot.name.trim() || name,
-      filename: name,
+      fingerprint: await exportFingerprint(bytes, name),
       file: { path: RAKAZO_BOT_EXPORT_PATH, content },
       refusal: "",
     };
