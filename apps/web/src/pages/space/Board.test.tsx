@@ -999,9 +999,9 @@ it("stacks the board into lanes and moves a dropped card into its lane", async (
   try {
     const lanes = () => Array.from(page.container.querySelectorAll("h2"));
     expect(lanes().map((node) => node.textContent)).toEqual([
-      "Apollo, Acme2",
-      "Zephyr, No Customer1",
-      "No Project, No Customer1",
+      "Apollo / Acme2",
+      "Zephyr / No Customer1",
+      "No Project / No Customer1",
     ]);
 
     const data = new Map<string, string>();
