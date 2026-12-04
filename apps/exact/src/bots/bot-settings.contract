@@ -82,7 +82,7 @@ component BotSettings
   derive exportError = match exported { case some(r) => r.error, case none => "" }
   derive clearError = match cleared { case some(r) => r.error, case none => "" }
   derive goneError = match archived { case some(r) => r.error, case none => "" } + match deleted { case some(r) => r.error, case none => "" }
-  derive canUseDeviceVoice = deviceVoiceSettings.enabled and deviceVoiceSettings.voices.length > 0
+  derive autoReadAvailable = deviceVoiceSettings.enabled ? deviceVoiceSettings.voices.length > 0 : botVoiceChoices.ready
   derive shares = page.platform == "ios"
   derive showEmail = email.domain != "" and (email.address != "" or claiming)
   derive shownEmailName = emailEdited ? emailName : email.suggested
@@ -239,7 +239,7 @@ component BotSettings
               SwitchRow(label="Only brief updates while working", first=false,
                 checked=(switching == "briefUpdates" ? switchingTo : bot.briefUpdates),
                 enabled=(not switchBusy), native=shares, toggle=flip("briefUpdates"), testId="bot-brief-updates")
-            if bot.readAloud or canUseDeviceVoice or botVoiceChoices.ready or botVoiceChoices.voices.filter(v => v.id == bot.voice).length > 0
+            if bot.offers.includes("readAloud") or autoReadAvailable
               SwitchRow(label="Read replies aloud", first=false,
                 checked=(switching == "readAloud" ? switchingTo : bot.readAloud),
                 enabled=(not switchBusy), native=shares, toggle=flip("readAloud"), testId="bot-read-aloud")
