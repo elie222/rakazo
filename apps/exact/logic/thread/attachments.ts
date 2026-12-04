@@ -1,8 +1,9 @@
-import { artifactPreviewKind } from "@rakazo/contracts";
+import type { RpcInput } from "@rakazo/contracts";
+import { artifactPreviewKind, attachmentMaxBytes, attachmentSizeLabel } from "@rakazo/contracts";
 import { inferAttachmentMimeType } from "@rakazo/core/attachment-mime";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
-import { Refusal, reply, rethrowBake, rpc } from "../api/client.ts";
+import { KEPT, Refusal, reply, rethrowBake, rpc, rpcFromFile, serverBase } from "../api/client.ts";
 import { threadTarget } from "./thread-store.ts";
 
 /** Where downloaded pictures are kept so an `image` can show them; emptied at sign-out. */
@@ -13,12 +14,17 @@ const PICTURES = "app:/cache/artifacts";
  */
 const FILES = "app:/cache/files";
 const COMPOSER_FILE = /^app:\/cache\/files\/(composer-[a-f0-9-]+)\/[^/]+$/;
+const UPLOAD_BODY = /^upload-[a-f0-9-]{36}\.json$/;
 /**
- * A native request holds 4 MiB, and a file travels as base64 inside the call's JSON, which is a
- * third larger than the file.
+ * A native inline request holds 4 MiB. Larger bodies travel from a local file.
  */
-export const UPLOAD_MAX_BYTES = 2_900_000;
+export const INLINE_UPLOAD_MAX_BYTES = 2_900_000;
+// The SDK bounds the base64 JSON reply from readFile to 16 MiB including its 13-byte envelope.
+const READ_MAX_BYTES = Math.floor((16 * 1024 * 1024 - 13) / 4) * 3;
+// Every chunk except the last must end on a three-byte boundary.
+const FILE_BODY_CHUNK_BYTES = 3 * 128 * 1024;
 const TRANSFER_TIMEOUT_MS = 60_000;
+const ABANDONED_UPLOAD_AGE_MS = 10 * TRANSFER_TIMEOUT_MS;
 const EXTENSION: Record<string, string> = {
   "image/png": "png",
   "image/jpeg": "jpg",
@@ -32,6 +38,7 @@ const EXTENSION: Record<string, string> = {
 const kept = new Map<string, string>();
 const writes = new Set<Promise<void>>();
 let cacheGeneration = 0;
+let uploadCacheReady: Promise<void> | undefined;
 
 /** Where an artifact's picture is, or "" until it has been downloaded. */
 export function pictureAt(artifactId: string): string {
@@ -51,6 +58,23 @@ export function toBase64(bytes: Uint8Array): string {
   for (let at = 0; at < bytes.length; at += 0x8000)
     binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
   return btoa(binary);
+}
+
+export function attachmentUploadLimit(store: Store): number {
+  try {
+    const size: unknown = JSON.parse(store.get(KEPT.profile) ?? "{}")?.maxUploadSizeBytes;
+    if (typeof size === "number" && Number.isSafeInteger(size) && size > 0)
+      return Math.min(attachmentMaxBytes({ maxUploadSizeBytes: size }), READ_MAX_BYTES);
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+  return attachmentMaxBytes();
+}
+
+function checkUploadSize(name: string, size: number, maxBytes: number): void {
+  if (size <= maxBytes) return;
+  const limit = maxBytes === READ_MAX_BYTES ? "just under 12 MiB" : attachmentSizeLabel(maxBytes);
+  throw new Refusal(`${name} exceeds the attachment limit of ${limit}.`);
 }
 
 async function keepPicture(
@@ -148,6 +172,7 @@ export async function forgetPictures(storage: Storage): Promise<void> {
   cacheGeneration += 1;
   kept.clear();
   await Promise.allSettled(writes);
+  uploadCacheReady = undefined;
   const failures = (
     await Promise.allSettled([emptyFolder(storage, PICTURES), emptyFolder(storage, FILES)])
   ).flatMap((result) => (result.status === "rejected" ? [result.reason] : []));
@@ -251,8 +276,9 @@ export const attachmentSources: Pick<
   },
   releaseComposerFiles: ([paths], _store, storage) =>
     reply(() => releaseComposerFiles(storage, paths)),
-  stageComposerFiles: async ([documents, slots, visit], _store, storage) => {
+  stageComposerFiles: async ([documents, slots, visit], store, storage) => {
     const result: Result<"stageComposerFiles"> = { visit, files: [], error: "" };
+    const maxBytes = attachmentUploadLimit(store);
     for (const document of documents.slice(0, slots)) {
       const { error } = await reply(async () => {
         const name = document.match(/^doc:\/\d+\/([^/]+)$/)?.[1];
@@ -267,11 +293,9 @@ export const attachmentSources: Pick<
           `composer-${crypto.randomUUID()}`,
           name,
           async () => {
-            if (info.size > UPLOAD_MAX_BYTES)
-              throw new Refusal(`${name} is too large to send from this app.`);
+            checkUploadSize(name, info.size, maxBytes);
             const bytes = new Uint8Array(await storage.fs.readFile(document));
-            if (bytes.length > UPLOAD_MAX_BYTES)
-              throw new Refusal(`${name} is too large to send from this app.`);
+            checkUploadSize(name, bytes.length, maxBytes);
             size = bytes.length;
             return bytes;
           },
@@ -285,6 +309,77 @@ export const attachmentSources: Pick<
 };
 
 type PickedFile = { path: string; name: string; type: string };
+type UploadMetadata = Omit<RpcInput<"artifacts/create">, "contentBase64">;
+
+export function chatSendScope(store: Store) {
+  const base = serverBase(store);
+  const token = store.get(KEPT.token) ?? null;
+  const space = store.get(KEPT.space) ?? null;
+  return {
+    base,
+    token,
+    space,
+    signedIn: () => token === (store.get(KEPT.token) ?? null) && base === serverBase(store),
+  };
+}
+
+type SendScope = ReturnType<typeof chatSendScope>;
+
+async function removeAbandonedUploads(storage: Storage): Promise<void> {
+  const expiresBefore = Date.now() - ABANDONED_UPLOAD_AGE_MS;
+  for (const file of await storage.fs.readdir(FILES)) {
+    if (!UPLOAD_BODY.test(file)) continue;
+    const path = `${FILES}/${file}`;
+    const info = await storage.fs.stat(path);
+    if (info.isFile && info.modifiedMs < expiresBefore) await storage.fs.rm(path);
+  }
+}
+
+async function writeUploadBody(
+  storage: Storage,
+  path: string,
+  input: UploadMetadata,
+  bytes: Uint8Array,
+): Promise<void> {
+  const encoder = new TextEncoder();
+  await storage.fs.mkdir(FILES);
+  uploadCacheReady ??= bestEffort("clean Exact upload cache", removeAbandonedUploads(storage));
+  await uploadCacheReady;
+  await storage.fs.writeFile(
+    path,
+    encoder.encode(`{"json":${JSON.stringify(input).slice(0, -1)},"contentBase64":"`),
+  );
+  for (let start = 0; start < bytes.length; start += FILE_BODY_CHUNK_BYTES) {
+    const chunk = bytes.subarray(start, start + FILE_BODY_CHUNK_BYTES);
+    await storage.fs.appendFile(path, encoder.encode(toBase64(chunk)));
+  }
+  await storage.fs.appendFile(path, encoder.encode('"}}'));
+}
+
+async function uploadFromStorage(
+  store: Store,
+  storage: Storage,
+  input: UploadMetadata,
+  bytes: Uint8Array,
+  scope: SendScope,
+): Promise<string> {
+  const path = `${FILES}/upload-${crypto.randomUUID()}.json`;
+  try {
+    const write = writeUploadBody(storage, path, input, bytes);
+    writes.add(write);
+    try {
+      await write;
+    } finally {
+      writes.delete(write);
+    }
+    if (!scope.signedIn()) throw new Refusal("The session changed. Try again.");
+    return (
+      await rpcFromFile(store, "artifacts/create", path, { ...scope, timeout: TRANSFER_TIMEOUT_MS })
+    ).id;
+  } finally {
+    await bestEffort("remove Exact upload request", storage.fs.rm(path));
+  }
+}
 
 /** Saves a picked file as an artifact of the chat and answers its id, to send with a message. */
 export async function upload(
@@ -294,21 +389,27 @@ export async function upload(
   id: string,
   file: PickedFile,
   clientNonce: string,
+  scope: SendScope,
 ): Promise<string> {
+  const maxBytes = attachmentUploadLimit(store);
+  const { size } = await storage.fs.stat(file.path);
+  checkUploadSize(file.name, size, maxBytes);
   const bytes = new Uint8Array(await storage.fs.readFile(file.path));
-  if (bytes.length > UPLOAD_MAX_BYTES)
-    throw new Refusal(`${file.name} is too large to send from this app.`);
+  checkUploadSize(file.name, bytes.length, maxBytes);
+  if (!scope.signedIn()) throw new Refusal("The session changed. Try again.");
+  const input: UploadMetadata = {
+    ...threadTarget(kind, id),
+    name: file.name,
+    mimeType: file.type || "application/octet-stream",
+    clientNonce,
+  };
+  if (exactHost() === "native" && bytes.length > INLINE_UPLOAD_MAX_BYTES)
+    return uploadFromStorage(store, storage, input, bytes, scope);
   const artifact = await rpc(
     store,
     "artifacts/create",
-    {
-      ...threadTarget(kind, id),
-      name: file.name,
-      mimeType: file.type || "application/octet-stream",
-      contentBase64: toBase64(bytes),
-      clientNonce,
-    },
-    { timeout: TRANSFER_TIMEOUT_MS },
+    { ...input, contentBase64: toBase64(bytes) },
+    { ...scope, timeout: TRANSFER_TIMEOUT_MS },
   );
   return artifact.id;
 }

@@ -3,7 +3,7 @@ import { retry } from "@rakazo/core/retry";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Sources } from "../../app.contract.d.ts";
 import { KEPT, Refusal, reply } from "../api/client.ts";
-import { UPLOAD_MAX_BYTES } from "./attachments.ts";
+import { attachmentUploadLimit } from "./attachments.ts";
 import {
   addShareToDraft,
   beginShareCapture,
@@ -39,7 +39,7 @@ export const incomingShareSources: Pick<
     return { id, text, files: files.map(({ path, name }) => ({ id: path, name })), incomplete };
   },
 
-  captureShare: ([title, sharedText, rawUrl, nativeId, attachments, dropped], _store, storage) =>
+  captureShare: ([title, sharedText, rawUrl, nativeId, attachments, dropped], store, storage) =>
     reply(async () => {
       const id = isNativeShareId(nativeId) ? nativeId : "";
       const { alreadyCaptured, stillCurrent } = await beginShareCapture(storage, id);
@@ -51,7 +51,12 @@ export const incomingShareSources: Pick<
           body || url ? [...new Set([body || title.trim(), url].filter(Boolean))].join("\n\n") : "";
         const text = messageTextFits(combined) ? combined : "";
         const queuedId = id || crypto.randomUUID();
-        const files = await keepSharedAttachments(storage, queuedId, attachments, UPLOAD_MAX_BYTES);
+        const files = await keepSharedAttachments(
+          storage,
+          queuedId,
+          attachments,
+          attachmentUploadLimit(store),
+        );
         const incomplete = dropped > 0 || files.length < attachments.length || text !== combined;
         const share = text || files.length ? { id: queuedId, text, files, incomplete } : null;
         let keepFiles = false;

@@ -42,6 +42,7 @@ type Me = {
   email: string;
   billingEnabled?: boolean;
   phoneCallsEnabled?: boolean;
+  maxUploadSizeBytes?: number;
   chatPreferences?: { composerModelPicker: boolean | null; notificationSounds?: boolean | null };
 };
 
@@ -80,7 +81,7 @@ function keptProfile(store: Store): Profile {
 }
 
 /** Who is signed in, and whether they show the model picker in chat, as kept for the next launch. */
-export function profileOf(me: Me): Profile {
+export function profileOf(me: Me): Profile & { maxUploadSizeBytes?: number } {
   return {
     name: me.name,
     email: me.email,
@@ -88,6 +89,7 @@ export function profileOf(me: Me): Profile {
     sounds: me.chatPreferences?.notificationSounds === true,
     billingEnabled: me.billingEnabled === true,
     phoneCallsEnabled: me.phoneCallsEnabled === true,
+    maxUploadSizeBytes: me.maxUploadSizeBytes,
   };
 }
 
