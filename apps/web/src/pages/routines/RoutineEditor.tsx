@@ -2,6 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
 import { ROUTINE_NAME_MAX_LENGTH } from "@rakazo/contracts";
 import { cronFromPreset, isOneShotRoutineCrons, routineCanEnd, wallClock } from "@rakazo/core";
+import { eventContainsText } from "@rakazo/core/routine-presets";
 import {
   Button,
   Field,
@@ -23,7 +24,6 @@ import { useSpaceQueries } from "../../lib/query/query";
 import type { RoutineDraftState } from "../../lib/routines/routine-draft";
 import {
   draftEventTriggers,
-  eventContainsText,
   routineDraftDirty,
   routineDraftEventTriggered,
   routineNeedsOneShotArm,

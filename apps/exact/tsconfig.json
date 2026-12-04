@@ -33,6 +33,7 @@
       "@rakazo/core/meeting-display": ["./shared/meeting-display"],
       "@rakazo/i18n/meeting-status": ["./shared/meeting-status"],
       "@rakazo/i18n/import-need": ["./shared/import-need"],
+      "@rakazo/i18n/routine-event-messages": ["./shared/routine-event-messages"],
       "@rakazo/i18n/run-status": ["./shared/run-status"],
       "@rakazo/core/activity-sections": ["./shared/activity-sections"],
       "@rakazo/core/messaging-requests": ["./shared/messaging-requests"],

@@ -11,9 +11,7 @@ import {
   McpRoutineEventSchema,
   ROUTINE_EVENT_CONTAINS_MAX,
   ROUTINE_EVENT_PHRASE_MAX_LENGTH,
-  ROUTINE_EVENT_TRIGGERS,
   ROUTINE_WATCH_DEFAULT_MINUTES,
-  RoutineEventContainsSchema,
   RoutineWatchSchema,
   routineEventTriggers,
 } from "@rakazo/contracts";
@@ -24,6 +22,7 @@ import {
   routineEventTriggered,
   routineNeedsOneShotArm,
 } from "@rakazo/core";
+import { buildRoutineEventFilters } from "@rakazo/core/routine-presets";
 import { modelOptionKey } from "../models/model-catalog";
 
 /** Core's `ROUTINE_DEFAULT_NAME` and `ROUTINE_DEFAULT_PROMPT`, translated. */
@@ -85,16 +84,6 @@ export function draftEventTriggers(
   });
 }
 
-/** A trigger's words as its field shows them. */
-export function eventContainsText(filters: RoutineEventFilters, trigger: RoutineEventTrigger) {
-  return filters[trigger]?.contains?.join(", ") ?? "";
-}
-
-/**
- * Each trigger's condition as the api takes it, or the reason one cannot be saved, and whether any
- * was edited. Untouched words are the saved ones, which a phrase set in chat with a comma in it
- * would not survive splitting into. Only triggers the draft still has keep theirs.
- */
 export function eventFiltersFromDraft(
   draft: Pick<
     RoutineDraftState,
@@ -108,43 +97,17 @@ export function eventFiltersFromDraft(
     | "watch"
   >,
 ): { filters: RoutineEventFilters; edited: boolean } | { error: string } {
-  const has = draftEventTriggers(draft);
-  const filters: RoutineEventFilters = {};
-  let edited = false;
-  for (const trigger of ROUTINE_EVENT_TRIGGERS) {
-    if (!has[trigger]) continue;
-    const saved = draft.savedEventFilters[trigger];
-    const savedText = eventContainsText(draft.savedEventFilters, trigger);
-    const text = draft.eventContains[trigger] ?? savedText;
-    let contains = saved?.contains;
-    if (text !== savedText) {
-      edited = true;
-      const phrases = [
-        ...new Set(
-          text
-            .split(",")
-            .map((phrase) => phrase.trim())
-            .filter(Boolean),
-        ),
-      ];
-      if (!RoutineEventContainsSchema.safeParse(phrases).success) {
-        return {
-          error: t`Use up to ${ROUTINE_EVENT_CONTAINS_MAX} words or phrases of at most ${ROUTINE_EVENT_PHRASE_MAX_LENGTH} characters each.`,
-        };
+  const result = buildRoutineEventFilters({
+    active: draftEventTriggers(draft),
+    saved: draft.savedEventFilters,
+    text: draft.eventContains,
+    fields: draft.eventWhere,
+  });
+  return "invalidPhrases" in result
+    ? {
+        error: t`Use up to ${ROUTINE_EVENT_CONTAINS_MAX} words or phrases of at most ${ROUTINE_EVENT_PHRASE_MAX_LENGTH} characters each.`,
       }
-      contains = phrases.length ? phrases : undefined;
-    }
-    const where = draft.eventWhere[trigger] ?? saved?.where;
-    const fields = where && Object.keys(where).length ? where : undefined;
-    if (Object.keys(fields ?? {}).length !== Object.keys(saved?.where ?? {}).length) edited = true;
-    if (contains || fields) {
-      filters[trigger] = {
-        ...(contains ? { contains } : {}),
-        ...(fields ? { where: fields } : {}),
-      };
-    }
-  }
-  return { filters, edited };
+    : result;
 }
 
 /** The change trigger as the editor holds it: free text until saved. */
