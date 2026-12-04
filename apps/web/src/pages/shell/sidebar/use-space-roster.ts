@@ -10,6 +10,7 @@ import type {
   ThreadSnapshot,
 } from "@rakazo/contracts";
 import { reorderBotTo } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { replaceEqualDeep } from "@tanstack/react-query";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -46,6 +47,46 @@ import { createRosterSignals } from "./roster-signals";
 
 type Navigation = ReturnType<typeof useShellNavigation>;
 type ChatRoute = NonNullable<ReturnType<typeof initialBootstrapTarget>>;
+
+type OrderQueueHooks = {
+  /** After a refused save with nothing newer queued; the saving flag is still set. */
+  rollback?: () => Promise<unknown> | void;
+  /** Once the queue is empty and the flag is clear, with whether any save was refused. */
+  onDrained?: (refused: boolean) => Promise<unknown>;
+};
+
+/**
+ * Saves the newest queued order, one request at a time, so a slow answer cannot land after a
+ * later one. A refused save runs `rollback` only once nothing newer is queued.
+ */
+async function saveOrderQueue(
+  pending: { current: string[] | null },
+  saving: { current: boolean },
+  save: (ids: string[]) => Promise<unknown>,
+  hooks: OrderQueueHooks,
+  refusedBefore = false,
+): Promise<void> {
+  if (saving.current) return;
+  saving.current = true;
+  let refused = refusedBefore;
+  try {
+    while (pending.current) {
+      const ids = pending.current;
+      pending.current = null;
+      try {
+        await save(ids);
+      } catch {
+        refused = true;
+        if (pending.current === null) await hooks.rollback?.();
+      }
+    }
+  } finally {
+    saving.current = false;
+  }
+  // A reorder may have arrived while saving and returned early; its own drain reports.
+  if (pending.current) return saveOrderQueue(pending, saving, save, hooks, refused);
+  await hooks.onDrained?.(refused);
+}
 
 function routeChatListed(route: ChatRoute, bots: readonly Bot[], groups: readonly Group[]) {
   return route.groupId
@@ -92,6 +133,14 @@ export function useSpaceRoster({
   const pendingBotOrderRef = useRef<string[] | null>(null);
   const savingBotOrderRef = useRef(false);
   const [botSections, setBotSections] = useState<BotSection[]>(seed?.botSections ?? []);
+  const botSectionsRef = useRef(botSections);
+  botSectionsRef.current = botSections;
+  const sectionOrderEpochRef = useRef(0);
+  const pendingSectionOrderRef = useRef<string[] | null>(null);
+  const savingSectionOrderRef = useRef(false);
+  const confirmedSectionsRef = useRef<BotSection[]>(botSections);
+  /** Set when a re-read left the sections alone because a save was on its way. */
+  const sectionsSkippedRef = useRef(false);
   const [spaces, setSpaces] = useState<Space[]>(seed?.spaces ?? []);
   // Until the server says otherwise, an account with nothing in sight is treated as new.
   const [firstBotDue, setFirstBotDue] = useState(true);
@@ -145,6 +194,9 @@ export function useSpaceRoster({
       markOnce("rk:renderer:bots-request-start");
       const request = ++botsRefreshEpoch.current;
       const botOrderEpoch = botOrderEpochRef.current;
+      const sectionOrderEpoch = sectionOrderEpochRef.current;
+      const preserveSectionOrder =
+        savingSectionOrderRef.current || pendingSectionOrderRef.current !== null;
       const preserveBotOrder = savingBotOrderRef.current || pendingBotOrderRef.current !== null;
       const archivedRequest = includeArchived ? ++archivedBotsRefreshEpoch.current : null;
       if (meMissingRef.current) {
@@ -187,7 +239,14 @@ export function useSpaceRoster({
       ) {
         setBots((previous) => replaceEqualDeep(previous, list));
       }
-      setBotSections((previous) => replaceEqualDeep(previous, sections));
+      if (sectionOrderEpoch === sectionOrderEpochRef.current && !preserveSectionOrder) {
+        sectionsSkippedRef.current = false;
+        setBotSections((previous) => replaceEqualDeep(previous, sections));
+      } else {
+        // The drain of the section saves reads again, or this answer's names and membership
+        // would not show until some other refresh.
+        sectionsSkippedRef.current = true;
+      }
       setGroups((previous) => replaceEqualDeep(previous, groupList));
       setSpaces((previous) => replaceEqualDeep(previous, navigation.spaces));
       setFirstBotDue(navigation.firstBotDue !== false);
@@ -238,31 +297,16 @@ export function useSpaceRoster({
     [refreshBots],
   );
 
-  const flushBotOrder = useCallback(async () => {
-    if (savingBotOrderRef.current) return;
-    savingBotOrderRef.current = true;
-    try {
-      while (pendingBotOrderRef.current) {
-        const botIds = pendingBotOrderRef.current;
-        pendingBotOrderRef.current = null;
-        try {
-          await rpc.bots.reorder({ botIds });
-        } catch {
-          // Keep a newer order queued during this failed save; only roll back
-          // when nothing else is pending.
-          if (pendingBotOrderRef.current === null) {
-            await refreshBots(false, true).catch(() => undefined);
-          }
-        }
-      }
-    } finally {
-      savingBotOrderRef.current = false;
-      // A reorder may have arrived while saving=true and returned early.
-      if (pendingBotOrderRef.current) {
-        void flushBotOrder();
-      }
-    }
-  }, [refreshBots]);
+  const flushBotOrder = useCallback(
+    () =>
+      saveOrderQueue(
+        pendingBotOrderRef,
+        savingBotOrderRef,
+        (botIds) => rpc.bots.reorder({ botIds }),
+        { rollback: () => refreshBots(false, true).catch(() => undefined) },
+      ),
+    [refreshBots],
+  );
   const reorderRosterBot = useCallback(
     (sourceId: string, targetId: string, groupBotIds: string[]) => {
       if (!groupBotIds.includes(sourceId) || !groupBotIds.includes(targetId)) return;
@@ -277,6 +321,54 @@ export function useSpaceRoster({
       void flushBotOrder();
     },
     [flushBotOrder],
+  );
+
+  const flushSectionOrder = useCallback(
+    () =>
+      saveOrderQueue(
+        pendingSectionOrderRef,
+        savingSectionOrderRef,
+        async (sectionIds) => {
+          await rpc.botSections.reorder({ sectionIds });
+          const byId = new Map(
+            confirmedSectionsRef.current.map((section) => [section.id, section]),
+          );
+          confirmedSectionsRef.current = sectionIds.flatMap((id) => byId.get(id) ?? []);
+        },
+        {
+          // At once, so a read that fails cannot leave the refused order on screen.
+          rollback: () => {
+            botSectionsRef.current = confirmedSectionsRef.current;
+            setBotSections(confirmedSectionsRef.current);
+          },
+          // After the flag is clear, so this read, or any refresh that supersedes it, applies
+          // the sections itself unless the user has moved again (the epoch check).
+          onDrained: async (refused) => {
+            if (!refused && !sectionsSkippedRef.current) return;
+            await bestEffort("re-read the roster after a section order save", refreshBots());
+          },
+        },
+      ),
+    [refreshBots],
+  );
+  /** Puts a section where the target section is, like a bot dropped on a sibling row. */
+  const reorderRosterSection = useCallback(
+    (sourceId: string, targetId: string) => {
+      const current = botSectionsRef.current;
+      const reordered = reorderBotTo(current, sourceId, targetId);
+      if (reordered === current) return;
+      const next = [...reordered];
+      // Shown with nothing queued is what the server has: the order a refused save returns to.
+      if (!savingSectionOrderRef.current && pendingSectionOrderRef.current === null) {
+        confirmedSectionsRef.current = current;
+      }
+      sectionOrderEpochRef.current += 1;
+      botSectionsRef.current = next;
+      setBotSections(next);
+      pendingSectionOrderRef.current = next.map((section) => section.id);
+      void flushSectionOrder();
+    },
+    [flushSectionOrder],
   );
 
   /** Shows a bot created here at once: a roster requested before creation may omit it. */
@@ -318,6 +410,7 @@ export function useSpaceRoster({
     beginSpaceSwitch,
     refreshBots,
     reorderRosterBot,
+    reorderRosterSection,
     addCreatedBot,
   };
 }
@@ -530,11 +623,15 @@ export function useSpaceBootstrap({
   return rosterSignals;
 }
 
-/** Dragging a bot in the roster: reorder it, move it to a section, or add it to a group. */
+/**
+ * Dragging in the roster: a bot is reordered, moved to a section or added to a group; a
+ * section header is dropped on another section to put it there.
+ */
 export function useRosterDrop({
   rpc,
   bots,
   reorderRosterBot,
+  reorderRosterSection,
   refreshBots,
   refreshGroupThread,
   activeGroupId,
@@ -543,6 +640,7 @@ export function useRosterDrop({
   rpc: ReturnType<typeof createSpaceRpc>;
   bots: Bot[];
   reorderRosterBot: SpaceRoster["reorderRosterBot"];
+  reorderRosterSection: SpaceRoster["reorderRosterSection"];
   refreshBots: () => Promise<void>;
   refreshGroupThread: (groupId: string) => Promise<ThreadSnapshot>;
   activeGroupId: RefObject<string | undefined>;
@@ -551,6 +649,7 @@ export function useRosterDrop({
   const { t } = useLingui();
   const [draggedBotId, setDraggedBotId] = useState<string | null>(null);
   const [rosterDropKey, setRosterDropKey] = useState<string | null>(null);
+  const [draggedSectionId, setDraggedSectionId] = useState<string | null>(null);
   // Drags only act on bots of the active space; other spaces are read-only here.
   const draggedBot = draggedBotId ? bots.find((bot) => bot.id === draggedBotId) : undefined;
   const rosterDropAction = useCallback(
@@ -591,9 +690,21 @@ export function useRosterDrop({
     },
     [draggedBot, refreshBots, reorderRosterBot, rosterDropAction, t],
   );
+  const applySectionDrop = useCallback(
+    (targetSectionId: string) => {
+      const sourceId = draggedSectionId;
+      setDraggedSectionId(null);
+      setRosterDropKey(null);
+      if (sourceId && sourceId !== targetSectionId) reorderRosterSection(sourceId, targetSectionId);
+    },
+    [draggedSectionId, reorderRosterSection],
+  );
   return {
     draggedBotId,
     setDraggedBotId,
+    draggedSectionId,
+    setDraggedSectionId,
+    applySectionDrop,
     rosterDropKey,
     setRosterDropKey,
     rosterDropAction,

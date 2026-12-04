@@ -541,6 +541,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     rpc,
     bots,
     reorderRosterBot: roster.reorderRosterBot,
+    reorderRosterSection: roster.reorderRosterSection,
     refreshBots,
     refreshGroupThread: (id) => refreshGroupThreadRef.current(id),
     activeGroupId,
@@ -696,6 +697,10 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             setDraggedBotId={rosterDrop.setDraggedBotId}
             chatMenu={chatMenu}
             reorderRosterBot={roster.reorderRosterBot}
+            draggedSectionId={rosterDrop.draggedSectionId}
+            setDraggedSectionId={rosterDrop.setDraggedSectionId}
+            applySectionDrop={rosterDrop.applySectionDrop}
+            reorderRosterSection={roster.reorderRosterSection}
             activeSnapshot={activeSnapshot}
           />
         }

@@ -26,6 +26,7 @@ import {
   BotSectionSchema,
   CreateBotInput,
   ListedBotSchema,
+  ReorderBotSectionsInput,
   ReorderBotsInput,
   UpdateBotInput,
 } from "./bot.js";
@@ -136,6 +137,7 @@ export const botsRpc = {
     list: oc.output(z.array(BotSectionSchema)),
     create: oc.input(threadTarget.safeExtend({ name: BotSectionName })).output(BotSectionSchema),
     update: oc.input(z.object({ sectionId: Id, name: BotSectionName })).output(BotSectionSchema),
+    reorder: oc.input(ReorderBotSectionsInput).output(z.object({ ok: z.literal(true) })),
     remove: oc.input(z.object({ sectionId: Id })).output(
       z.object({
         id: Id,

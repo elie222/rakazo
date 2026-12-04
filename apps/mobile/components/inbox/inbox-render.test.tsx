@@ -253,6 +253,7 @@ const callbacks = {
   confirmDeleteSpace: action,
   createBotInSpace: action,
   deleteSection: action,
+  moveSection: action,
   editSectionFromMenu: action,
   promptRenameSection: action,
   groupAction: action,
@@ -1243,6 +1244,50 @@ it("lets screen readers reach a heading's long-press menu through the heading", 
   expect(deleteSection).toHaveBeenCalledWith({ id: "s1", name: "Ideas" });
   act(() => ui.a11yActions.get("Work")!({ nativeEvent: { actionName: "delete" } }));
   expect(confirmDeleteSpace).toHaveBeenCalledWith(expect.objectContaining({ id: "space-work" }));
+});
+
+it("offers Move up and Move down on a section, off at its end of the list", () => {
+  const moveSection = vi.fn();
+  const sections = ["s0", "s1", "s2"].map((id) => ({ id, name: id }));
+  const heading = (id: string) =>
+    ({ type: "heading", key: `section:${id}`, title: id, sectionId: id }) as InboxItem;
+  render(
+    <List
+      items={sections.map((section) => heading(section.id))}
+      spaceId="space-home"
+      options={{
+        moveSection,
+        spaces: [{ id: "space-home", botSections: sections }] as unknown as InboxSpace[],
+      }}
+    />,
+  );
+  expect(
+    ui.rowMenus.map((menu) => menu.actions.filter((entry) => entry.disabled).map((e) => e.id)),
+  ).toEqual([["up"], [], ["down"]]);
+  expect(ui.rowMenus[0]!.actions.map((entry) => entry.title)).toEqual([
+    "Rename section",
+    "Move up",
+    "Move down",
+    "Delete section",
+  ]);
+  act(() => ui.rowMenus[1]!.onAction("up"));
+  expect(moveSection).toHaveBeenLastCalledWith("s1", -1, "space-home");
+  act(() => ui.rowMenus[1]!.onAction("down"));
+  expect(moveSection).toHaveBeenLastCalledWith("s1", 1, "space-home");
+  // Nothing happens for the end that is off.
+  act(() => ui.rowMenus[0]!.onAction("up"));
+  expect(moveSection).toHaveBeenCalledTimes(2);
+});
+
+it("offers no move on sections of a space that is not the selected one", () => {
+  const sections = [{ id: "s0", name: "s0" }];
+  const items = [{ type: "heading", key: "section:s0", title: "s0", sectionId: "s0" } as InboxItem];
+  const other = [{ id: "space-other", botSections: sections }] as unknown as InboxSpace[];
+  render(<List items={items} spaceId="space-home" options={{ spaces: other }} />);
+  expect(ui.rowMenus.flatMap((menu) => menu.actions.map((entry) => entry.id))).toEqual([
+    "rename",
+    "delete",
+  ]);
 });
 
 it("reads a Space with guests as shared with guests", () => {

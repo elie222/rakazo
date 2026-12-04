@@ -199,6 +199,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     inboxRequestId,
     inboxLoaded,
     creatingFirstBot,
+    sectionSaves,
     loadBots,
     refreshBots,
   } = useInbox(spaceActionRef);
@@ -309,6 +310,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     organizeFromMenu,
     editSectionFromMenu,
     deleteSection,
+    moveSection,
     promptRenameSection,
     snoozeChat,
   } = useInboxChatActions({
@@ -317,6 +319,9 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     setBots,
     setGroups,
     setSpaces,
+    botSections,
+    setBotSections,
+    sectionSaves,
   });
 
   const { activity, activityStatus, clearActivity, activityRequestId, loadActivity } =
@@ -555,7 +560,8 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
           const saved = await loadSavedInbox().catch(() => null);
           if (saved?.me.spaceId === spaceId) {
             setBots(saved.bots);
-            setBotSections(saved.botSections);
+            // A cached list predates a section move still being saved there.
+            setBotSections(sectionSaves.current.get(spaceId)?.next ?? saved.botSections);
             setGroups(saved.groups);
             setMe(saved.me);
           }
@@ -764,6 +770,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     day,
     now: snoozeNow,
     deleteSection,
+    moveSection,
     promptRenameSection,
     editSectionFromMenu,
     groupAction,

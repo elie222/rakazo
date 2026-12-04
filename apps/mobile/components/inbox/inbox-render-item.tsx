@@ -215,6 +215,7 @@ function SectionHeading({
   onPress,
   onRename,
   onDelete,
+  onMove,
   appearance,
 }: {
   title: string;
@@ -224,6 +225,8 @@ function SectionHeading({
   /** The name prompt is iOS-only, so other platforms leave this out. */
   onRename?: () => void;
   onDelete?: () => void;
+  /** Only the selected space's sections can move; each direction is off at its end. */
+  onMove?: { up: (() => void) | null; down: (() => void) | null };
   appearance: ResolvedAppearance;
 }) {
   const { t } = useLingui();
@@ -236,10 +239,33 @@ function SectionHeading({
                 ...(onRename
                   ? [{ id: "rename", title: t`Rename section`, image: "pencil" as const }]
                   : []),
+                ...(onMove
+                  ? [
+                      {
+                        id: "up",
+                        title: t`Move up`,
+                        image: "arrow.up" as const,
+                        disabled: !onMove.up,
+                      },
+                      {
+                        id: "down",
+                        title: t`Move down`,
+                        image: "arrow.down" as const,
+                        disabled: !onMove.down,
+                      },
+                    ]
+                  : []),
                 { id: "delete", title: t`Delete section`, image: "trash", destructive: true },
               ],
               label: t`Section actions for ${ph({ name: title })}`,
-              onAction: (id) => (id === "rename" ? onRename?.() : onDelete()),
+              onAction: (id) =>
+                id === "rename"
+                  ? onRename?.()
+                  : id === "up"
+                    ? onMove?.up?.()
+                    : id === "down"
+                      ? onMove?.down?.()
+                      : onDelete(),
             }
           : undefined
       }
@@ -270,6 +296,7 @@ export function useInboxRenderItem({
   deleteSection,
   editSectionFromMenu,
   groupAction,
+  moveSection,
   promptRenameSection,
   spaceId,
   openBot,
@@ -290,6 +317,7 @@ export function useInboxRenderItem({
   | "organizeFromMenu"
   | "editSectionFromMenu"
   | "deleteSection"
+  | "moveSection"
   | "promptRenameSection"
   | "snoozeChat"
 > & {
@@ -302,6 +330,7 @@ export function useInboxRenderItem({
   now: number;
   /** The selected space: only its section headings can be deleted. */
   spaceId: string | undefined;
+  /** Spaces with a section order save on its way: their sections cannot be moved meanwhile. */
   openBot: (bot: MobileBot | SpaceBot) => void;
   openGroup: (group: MobileGroup | SpaceGroup) => void;
   organizeBot: (bot: MobileBot | SpaceBot) => void;
@@ -321,6 +350,19 @@ export function useInboxRenderItem({
     ({ item }: { item: InboxItem }) => {
       const sectionsOf = (chatSpaceId: string | undefined) =>
         spaces.find((space) => space.id === (chatSpaceId ?? spaceId))?.botSections ?? NO_SECTIONS;
+      // Only the selected space's sections can be put in another order.
+      const sectionMove = (sectionId: string | undefined) => {
+        const sections = sectionsOf(spaceId);
+        const index = sections.findIndex((section) => section.id === sectionId);
+        if (sharing || index < 0) return undefined;
+        return {
+          up: index > 0 ? () => void moveSection(sections[index]!.id, -1, spaceId) : null,
+          down:
+            index < sections.length - 1
+              ? () => void moveSection(sections[index]!.id, 1, spaceId)
+              : null,
+        };
+      };
       return item.type === "pinned" ? (
         // The pinned tiles' avatars freeze with their row when it scrolls away.
         <AvatarRow id={inboxItemKey(item)}>
@@ -409,6 +451,7 @@ export function useInboxRenderItem({
                     if (item.sectionId) deleteSection({ id: item.sectionId, name: item.title });
                   }
             }
+            onMove={sectionMove(item.sectionId)}
             appearance={appearance}
           />
         )
@@ -447,6 +490,7 @@ export function useInboxRenderItem({
       confirmDeleteSpace,
       createBotInSpace,
       deleteSection,
+      moveSection,
       promptRenameSection,
       day,
       now,

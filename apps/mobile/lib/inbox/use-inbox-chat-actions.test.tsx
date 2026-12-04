@@ -7,7 +7,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { captureApiRequestContext, rpc } from "../api/api";
-import type { MobileBot, MobileGroup, MobileSpace } from "../api/mobile-types";
+import type { MobileBot, MobileBotSection, MobileGroup, MobileSpace } from "../api/mobile-types";
 import { alertGroupNotDeleted, confirmDeleteBot, confirmDeleteGroup } from "../bots/bot-lifecycle";
 import {
   afterChatNotifyChange,
@@ -18,6 +18,7 @@ import { notifyArchivedChatsChanged } from "./archived/archived-chats";
 import type { InboxRowAction } from "./inbox-swipe";
 import { applyUnreadOverrides, withoutArchiving } from "./inbox-swipe";
 import { promptSectionName } from "./sections/section-name-prompt";
+import type { SectionSave } from "./use-inbox";
 import { useInboxChatActions } from "./use-inbox-chat-actions";
 
 const session = vi.hoisted(() => ({
@@ -95,6 +96,7 @@ async function handlers(
 ) {
   vi.mocked(rpc).mockImplementation(respond as typeof rpc);
   const lists = {
+    sections: [{ id: "s1" }, { id: "s2" }, { id: "s3" }] as MobileBotSection[],
     bots: [{ id: "b1", unread: false }] as MobileBot[],
     groups: [{ id: "g1", unread: true }] as MobileGroup[],
     spaces: [
@@ -107,6 +109,7 @@ async function handlers(
     (next: (typeof lists)[K] | ((current: (typeof lists)[K]) => (typeof lists)[K])) => {
       lists[key] = typeof next === "function" ? next(lists[key]) : next;
     };
+  const sectionSaves = { current: new Map<string, SectionSave>() };
   const loadBots = vi.fn<() => Promise<unknown>>(async () => {});
   let actions: Actions | undefined;
   function Harness() {
@@ -116,6 +119,9 @@ async function handlers(
       setBots: update("bots"),
       setGroups: update("groups"),
       setSpaces: update("spaces"),
+      botSections: lists.sections,
+      setBotSections: update("sections"),
+      sectionSaves,
     });
     return null;
   }
@@ -126,6 +132,7 @@ async function handlers(
   const current = () => actions!;
   return {
     loadBots,
+    sectionSaves,
     state: Object.defineProperties(lists, {
       // The hook's own state, as last rendered.
       overrides: { get: () => current().unreadOverrides },
@@ -136,6 +143,7 @@ async function handlers(
     },
     runRowAction: (kind: "bot" | "group", chat: Chat, action: InboxRowAction) =>
       current().runRowAction(kind, chat as MobileBot, action),
+    moveSection: (...args: Parameters<Actions["moveSection"]>) => current().moveSection(...args),
     editSectionFromMenu: (...args: Parameters<Actions["editSectionFromMenu"]>) =>
       current().editSectionFromMenu(...args),
     promptRenameSection: (...args: Parameters<Actions["promptRenameSection"]>) =>
@@ -655,4 +663,83 @@ it("preserves an archived group after concurrent deletion", async () => {
   await Promise.resolve();
   await Promise.resolve();
   expect(session.replace).not.toHaveBeenCalled();
+});
+
+it("moves a section at once and saves the whole new order", async () => {
+  const h = await handlers(async () => ({ ok: true }));
+  const moving = h.moveSection("s2", -1);
+  expect(h.state.sections.map((section) => section.id)).toEqual(["s2", "s1", "s3"]);
+  await moving;
+  expect(vi.mocked(rpc).mock.calls.map(sent)).toEqual([
+    ["botSections/reorder", { sectionIds: ["s2", "s1", "s3"] }],
+  ]);
+  expect(h.loadBots).toHaveBeenCalledTimes(1);
+});
+
+const ids = (sections: MobileBotSection[]) => sections.map((section) => section.id);
+
+it("refuses to start a second save while one is on its way, and sends it to its own space", async () => {
+  const first = deferred<unknown>();
+  const h = await handlers(async () => first.promise);
+  const moving = h.moveSection("s1", 1, "space-a");
+  expect(h.sectionSaves.current.get("space-a")?.next.map((s) => s.id)).toEqual(["s2", "s1", "s3"]);
+  await h.moveSection("s1", 1, "space-a");
+  expect(ids(h.state.sections)).toEqual(["s2", "s1", "s3"]);
+  session.space = "space-b";
+  first.resolve({});
+  await moving;
+  expect(vi.mocked(rpc).mock.calls.map(sent)).toEqual([
+    ["botSections/reorder", { sectionIds: ["s2", "s1", "s3"] }],
+  ]);
+  const options = vi.mocked(rpc).mock.calls[0]![2] as {
+    requestContext: { headers: Record<string, string> };
+  };
+  expect(options.requestContext.headers["x-rakazo-space-id"]).toBe("space-a");
+  expect(h.sectionSaves.current.size).toBe(0);
+  expect(h.loadBots).toHaveBeenCalledTimes(1);
+});
+
+it("accepts the next move once the save is done", async () => {
+  const h = await handlers(async () => ({ ok: true }));
+  await h.moveSection("s1", 1);
+  await h.moveSection("s1", 1);
+  expect(vi.mocked(rpc).mock.calls.map(sent)).toEqual([
+    ["botSections/reorder", { sectionIds: ["s2", "s1", "s3"] }],
+    ["botSections/reorder", { sectionIds: ["s2", "s3", "s1"] }],
+  ]);
+});
+
+it("puts the order back and says so when the move is refused", async () => {
+  const h = await handlers(async () => {
+    throw new Error("offline");
+  });
+  await h.moveSection("s1", 1);
+  expect(session.alert).toHaveBeenCalledWith("Could not move section", "Try again.");
+  expect(ids(h.state.sections)).toEqual(["s1", "s2", "s3"]);
+  expect(h.sectionSaves.current.size).toBe(0);
+  expect(h.loadBots).toHaveBeenCalledTimes(1);
+});
+
+it("puts the order back when a move is refused and the reload fails too", async () => {
+  const h = await handlers(async () => {
+    throw new Error("offline");
+  });
+  h.loadBots.mockRejectedValue(new Error("offline"));
+  await h.moveSection("s1", 1, "space-a");
+  expect(ids(h.state.sections)).toEqual(["s1", "s2", "s3"]);
+  // The next move builds on the restored order.
+  await h.moveSection("s3", -1, "space-a");
+  expect(vi.mocked(rpc).mock.calls.map(sent)[1]).toEqual([
+    "botSections/reorder",
+    { sectionIds: ["s1", "s3", "s2"] },
+  ]);
+});
+
+it("does not move a section past either end", async () => {
+  const h = await handlers(async () => ({ ok: true }));
+  await h.moveSection("s1", -1);
+  await h.moveSection("s3", 1);
+  await h.moveSection("missing", 1);
+  expect(rpc).not.toHaveBeenCalled();
+  expect(ids(h.state.sections)).toEqual(["s1", "s2", "s3"]);
 });

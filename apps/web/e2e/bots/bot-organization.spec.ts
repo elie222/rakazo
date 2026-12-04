@@ -221,6 +221,111 @@ test("bots can be reordered by drag or keyboard and keep that order", async ({ p
   await expect.poll(order).toEqual([beta.id, alpha.id, chiefId]);
 });
 
+test("sections can be reordered by drag, menu or keyboard and keep that order", async ({
+  page,
+}, testInfo) => {
+  await signup(page, `section-order-${Date.now()}@rakazo.test`, "password12", "Section Order");
+  await completeOnboarding(page);
+  const chiefId = activeBotId(page);
+  const alpha = await rpc<{ id: string }>(page, "bots/create", {
+    name: "Alpha",
+    computerMode: "team",
+  });
+  const beta = await rpc<{ id: string }>(page, "bots/create", {
+    name: "Beta",
+    computerMode: "team",
+  });
+  const sectionIds: string[] = [];
+  for (const [botId, name] of [
+    [chiefId, "Sales"],
+    [alpha.id, "Support"],
+    [beta.id, "Research"],
+  ] as const) {
+    const section = await rpc<{ id: string }>(page, "botSections/create", { botId, name });
+    await rpc(page, "bots/update", { botId, sectionId: section.id });
+    sectionIds.push(section.id);
+  }
+  const [sales, support, research] = sectionIds as [string, string, string];
+  await page.reload();
+
+  const sidebar = page.locator("aside").first();
+  const headers = sidebar.locator("[data-roster-section-id]");
+  const order = () =>
+    headers.evaluateAll((items) =>
+      items.map((item) => item.getAttribute("data-roster-section-id")),
+    );
+  const header = (id: string) => sidebar.locator(`[data-roster-section-id="${id}"]`);
+  const groupKeys = () =>
+    sidebar
+      .locator("[data-sidebar-group]")
+      .evaluateAll((items) => items.map((item) => item.getAttribute("data-sidebar-group")));
+  await expect.poll(order).toEqual([sales, support, research]);
+  await captureScreenshot(page, testInfo, "sections-before-reorder");
+
+  const dragSaved = page.waitForResponse(
+    (response) => response.url().includes("/rpc/botSections/reorder") && response.ok(),
+  );
+  await header(research).dragTo(header(sales));
+  await dragSaved;
+  await expect.poll(order).toEqual([research, sales, support]);
+  await page.reload();
+  await expect.poll(order).toEqual([research, sales, support]);
+
+  // Unassigned is no drop target and stays last.
+  await header(research).dragTo(sidebar.locator('[data-sidebar-group="unassigned"]'));
+  await expect.poll(order).toEqual([research, sales, support]);
+  expect((await groupKeys()).at(-1)).toBe("unassigned");
+  await expect(
+    sidebar.locator('[data-sidebar-group="unassigned"] [data-roster-section-id]'),
+  ).toHaveCount(0);
+
+  await header(sales).click({ button: "right" });
+  const menu = page.getByRole("menu", { name: "Actions for Sales" });
+  await expect(menu.getByRole("menuitem", { name: "Move up", exact: true })).toBeEnabled();
+  await captureScreenshot(page, testInfo, "section-menu-move");
+  await menu.getByRole("menuitem", { name: "Move down", exact: true }).click();
+  await expect.poll(order).toEqual([research, support, sales]);
+  await expect(header(sales)).toBeFocused();
+
+  await header(sales).click({ button: "right" });
+  await expect(
+    page
+      .getByRole("menu", { name: "Actions for Sales" })
+      .getByRole("menuitem", { name: "Move down", exact: true }),
+  ).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await header(research).click({ button: "right" });
+  await expect(
+    page
+      .getByRole("menu", { name: "Actions for Research" })
+      .getByRole("menuitem", { name: "Move up", exact: true }),
+  ).toBeDisabled();
+  await page.keyboard.press("Escape");
+
+  // A collapsed section stays collapsed through a keyboard move.
+  await header(support).click();
+  await expect(header(support)).toHaveAttribute("aria-label", "Expand Support");
+  await header(support).focus();
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect.poll(order).toEqual([support, research, sales]);
+  await expect(header(support)).toBeFocused();
+  await expect(header(support)).toHaveAttribute("aria-label", "Expand Support");
+  await page.reload();
+  await expect.poll(order).toEqual([support, research, sales]);
+
+  // A refused save puts the old order back.
+  await page.route("**/rpc/botSections/reorder", (route) =>
+    route.fulfill({ status: 500, contentType: "application/json", body: "{}" }),
+  );
+  const refused = page.waitForResponse(
+    (response) => response.url().includes("/rpc/botSections/reorder") && response.status() === 500,
+  );
+  await header(sales).focus();
+  await page.keyboard.press("Alt+ArrowUp");
+  await refused;
+  await expect.poll(order).toEqual([support, research, sales]);
+});
+
 test("chat composer controls are vertically centered", async ({ page }, testInfo) => {
   const stamp = Date.now();
   await signup(page, `composer-layout-${stamp}@rakazo.test`, "password12", "Composer Layout");

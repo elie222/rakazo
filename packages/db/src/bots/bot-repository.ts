@@ -405,6 +405,36 @@ export function createRepos(
       } satisfies BotSection;
     },
 
+    /** Sets the order of all the space's sections; a partial or foreign list is rejected. */
+    async reorderBotSections(actor: Actor, sectionIds: string[]): Promise<void> {
+      await prisma.$transaction(async (tx) => {
+        // Serializes with section creation, so a section made meanwhile cannot be left unlisted.
+        await lockSpaceForContentCreation(tx, actor);
+        // The row locks make a concurrent delete (which locks its own row first) wait for this
+        // commit, or already be committed here, so no listed section can vanish before its update.
+        const sections = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id
+          FROM bot_sections
+          WHERE "spaceId" = ${actor.spaceId}
+          ORDER BY id
+          FOR UPDATE
+        `;
+        const existing = new Set(sections.map((section) => section.id));
+        if (
+          new Set(sectionIds).size !== sectionIds.length ||
+          existing.size !== sectionIds.length ||
+          sectionIds.some((id) => !existing.has(id))
+        ) {
+          throw new IsolationError();
+        }
+        await Promise.all(
+          sectionIds.map((id, position) =>
+            tx.botSection.update({ where: { id }, data: { position } }),
+          ),
+        );
+      });
+    },
+
     /** Delete one of the space's sections; its bots and groups stay, unsectioned (FK SetNull). */
     async deleteBotSection(actor: Actor, input: { sectionId: string }) {
       return prisma.$transaction(async (tx) => {

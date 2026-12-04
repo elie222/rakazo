@@ -870,6 +870,10 @@ export function botsRoutes(ctx: RouterContext) {
       update: authed.botSections.update.handler(async ({ context, input }) =>
         repos.updateBotSection(context.actor, input),
       ),
+      reorder: authed.botSections.reorder.handler(async ({ context, input }) => {
+        await repos.reorderBotSections(context.actor, input.sectionIds);
+        return { ok: true as const };
+      }),
       remove: authed.botSections.remove.handler(async ({ context, input }) =>
         repos.deleteBotSection(context.actor, input),
       ),

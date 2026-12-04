@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { deferred } from "@rakazo/core/test-async";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem, runAsSystem, runAsTenant } from "../database/row-security.js";
@@ -170,5 +171,102 @@ describePostgres("deleteBotSection (PostgreSQL)", () => {
     expect(
       (await asSystem(prisma).bot.findUniqueOrThrow({ where: { id: strangerBot.id } })).sectionId,
     ).toBe(strangerSection.id);
+  });
+
+  it("persists a reorder, lists in that order and appends new sections last", async () => {
+    const repos = createRepos(prisma);
+    const actor = actorFor(owner);
+    const { ids } = await runAsTenant(owner, async () => {
+      const bots = await Promise.all(
+        ["R1", "R2", "R3"].map((n) => repos.createBot(actor, botInput(n))),
+      );
+      const made = [];
+      for (const [i, bot] of bots.entries()) {
+        made.push(await repos.createBotSection(actor, { botId: bot.id, name: `Order ${i + 1}` }));
+      }
+      return { ids: made.map((section) => section.id) };
+    });
+    const mine = (all: Array<{ id: string }>) =>
+      all.map((s) => s.id).filter((id) => ids.includes(id));
+    const wanted = [ids[2]!, ids[0]!, ids[1]!];
+    const everything = (await runAsTenant(owner, () => repos.listBotSections(actor))).map(
+      (s) => s.id,
+    );
+    // A reorder names every section of the space, including ones made by earlier tests.
+    const reordered = [...wanted, ...everything.filter((id) => !ids.includes(id))];
+    await runAsTenant(owner, () => repos.reorderBotSections(actor, reordered));
+    expect(mine(await runAsTenant(owner, () => repos.listBotSections(actor)))).toEqual(wanted);
+
+    const added = await runAsTenant(owner, async () => {
+      const bot = await repos.createBot(actor, botInput("Late"));
+      return repos.createBotSection(actor, { botId: bot.id, name: "Order 4" });
+    });
+    const listed = await runAsTenant(owner, () => repos.listBotSections(actor));
+    expect(listed.at(-1)?.id).toBe(added.id);
+  });
+
+  it("rejects a reorder with a partial, unknown or other-space section list", async () => {
+    const repos = createRepos(prisma);
+    const actor = actorFor(owner);
+    const strangerSection = await runAsTenant(stranger, async () => {
+      const bot = await repos.createBot(actorFor(stranger), botInput("Away"));
+      return repos.createBotSection(actorFor(stranger), { botId: bot.id, name: "Away" });
+    });
+    const own = (await runAsTenant(owner, () => repos.listBotSections(actor))).map((s) => s.id);
+    const before = own.slice();
+    for (const attempt of [
+      own.slice(1),
+      [...own, strangerSection.id],
+      [...own.slice(1), "missing"],
+    ]) {
+      await expect(
+        runAsTenant(owner, () => repos.reorderBotSections(actor, attempt)),
+      ).rejects.toBeInstanceOf(IsolationError);
+    }
+    expect((await runAsTenant(owner, () => repos.listBotSections(actor))).map((s) => s.id)).toEqual(
+      before,
+    );
+  });
+
+  it("rejects a reorder whose section a concurrent delete removes, instead of failing raw", async () => {
+    const repos = createRepos(prisma);
+    const actor = actorFor(owner);
+    const doomed = await runAsTenant(owner, async () => {
+      const bot = await repos.createBot(actor, botInput("Doomed"));
+      return repos.createBotSection(actor, { botId: bot.id, name: "Doomed" });
+    });
+    const everything = (await runAsTenant(owner, () => repos.listBotSections(actor))).map(
+      (s) => s.id,
+    );
+    const lockTaken = deferred<void>();
+    const gate = deferred<void>();
+    // A delete that holds its section's row lock, as deleteBotSection does, until released.
+    const deleting = runAsTenant(owner, () =>
+      prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM bot_sections WHERE id = ${doomed.id} FOR UPDATE`;
+        lockTaken.resolve();
+        await gate.promise;
+        await tx.botSection.delete({ where: { id: doomed.id } });
+      }),
+    );
+    await lockTaken.promise;
+    let settled = false;
+    const reordering = runAsTenant(owner, () =>
+      repos.reorderBotSections(actor, [...everything].reverse()),
+    ).finally(() => {
+      settled = true;
+    });
+    const outcome = expect(reordering).rejects.toBeInstanceOf(IsolationError);
+    // The reorder is waiting on the delete's row lock: Postgres says so, not a guess at timing.
+    await vi.waitFor(async () => {
+      const rows = await prisma.$queryRaw<Array<{ waiting: number }>>`
+        SELECT count(*)::int AS waiting FROM pg_stat_activity
+        WHERE wait_event_type = 'Lock' AND query LIKE '%FROM bot_sections%FOR UPDATE%'`;
+      expect(rows[0]?.waiting).toBe(1);
+    });
+    expect(settled).toBe(false);
+    gate.resolve();
+    await deleting;
+    await outcome;
   });
 });

@@ -16,6 +16,7 @@ import {
   parseModelContextWindow,
   parseModelMaxImagesPerPrompt,
   parseModelMaxTokens,
+  ReorderBotSectionsInput,
   ReorderBotsInput,
   RunActivityRowSchema,
   RunSchema,
@@ -434,6 +435,12 @@ describe("contracts", () => {
     expect(ReorderBotsInput.safeParse({ botIds: ["bot-2", "bot-1"] }).success).toBe(true);
     expect(ReorderBotsInput.safeParse({ botIds: [] }).success).toBe(false);
     expect(ReorderBotsInput.safeParse({ botIds: ["bot-1", "bot-1"] }).success).toBe(false);
+  });
+
+  it("requires a distinct, non-empty section order", () => {
+    expect(ReorderBotSectionsInput.safeParse({ sectionIds: ["s-2", "s-1"] }).success).toBe(true);
+    expect(ReorderBotSectionsInput.safeParse({ sectionIds: [] }).success).toBe(false);
+    expect(ReorderBotSectionsInput.safeParse({ sectionIds: ["s-1", "s-1"] }).success).toBe(false);
   });
 
   it("accepts a GitHub-only routine trigger", () => {

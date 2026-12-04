@@ -1,8 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 import type { SpaceBot, SpaceGroup } from "@rakazo/contracts";
-import { createSnoozeQueue } from "@rakazo/core";
-import type { Dispatch, SetStateAction } from "react";
-import { useCallback, useState } from "react";
+import { createSnoozeQueue, reorderBotTo } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
+import type { Dispatch, RefObject, SetStateAction } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Alert } from "react-native";
 import type { BotOrganizationUpdate } from "../../components/inbox/bot-organize-modal";
 import type { ApiRequestContext } from "../api/api";
@@ -30,6 +31,7 @@ import type { InboxChatKind, InboxRowAction } from "./inbox-swipe";
 import { chatTarget, createLatestQueue, unreadOverrideKey } from "./inbox-swipe";
 import { confirmDeleteSection } from "./sections/confirm-delete-section";
 import { promptSectionName } from "./sections/section-name-prompt";
+import type { SectionSave } from "./use-inbox";
 
 type ListUpdate<T> = Dispatch<SetStateAction<T[]>>;
 
@@ -40,12 +42,19 @@ export function useInboxChatActions({
   setBots,
   setGroups,
   setSpaces,
+  botSections,
+  setBotSections,
+  sectionSaves,
 }: {
   confirmationActive?: boolean;
   loadBots: () => Promise<unknown>;
   setBots: ListUpdate<MobileBot>;
   setGroups: ListUpdate<MobileGroup>;
   setSpaces: ListUpdate<MobileSpace>;
+  botSections: MobileBotSection[];
+  setBotSections: ListUpdate<MobileBotSection>;
+  /** The section order save on its way per space, shared with the inbox load. */
+  sectionSaves: RefObject<Map<string, SectionSave>>;
 }) {
   const { t } = useLingui();
   const leaveDeletedChat = useLeaveDeletedChat();
@@ -346,9 +355,50 @@ export function useInboxChatActions({
     },
     [loadBots, t],
   );
+  // The order the list shows now, which the next move builds on.
+  const sectionOrder = useRef(botSections);
+  sectionOrder.current = botSections;
+  /**
+   * Moves a section of a space one place up or down; the list changes at once. One save is on
+   * its way per space and its moves stay off until it ends, so there is never a second order to
+   * queue. The save goes to the space the move was made in, whatever is selected by then.
+   */
+  const moveSection = useCallback(
+    async (sectionId: string, offset: -1 | 1, spaceId?: string) => {
+      const spaceKey = spaceId ?? selectedSpaceId() ?? "";
+      const before = sectionOrder.current;
+      const index = before.findIndex((section) => section.id === sectionId);
+      const target = before[index + offset];
+      if (index < 0 || !target || sectionSaves.current.has(spaceKey)) return;
+      const next = [...reorderBotTo(before, sectionId, target.id)];
+      sectionOrder.current = next;
+      setBotSections(next);
+      sectionSaves.current.set(spaceKey, { before, next });
+      try {
+        const requestContext = await captureApiRequestContext(spaceKey || null);
+        await rpc(
+          "botSections/reorder",
+          { sectionIds: next.map((section) => section.id) },
+          { requestContext, skipSpaceAuthRecovery: spaceKey !== (selectedSpaceId() ?? "") },
+        );
+      } catch (err) {
+        // Back to what was shown before, so a read that fails cannot leave the refused order.
+        if (spaceKey === (selectedSpaceId() ?? "")) {
+          sectionOrder.current = before;
+          setBotSections(before);
+        }
+        Alert.alert(t`Could not move section`, errorText(err, t`Try again.`));
+      } finally {
+        sectionSaves.current.delete(spaceKey);
+      }
+      await bestEffort("re-read the roster after a section move", loadBots());
+    },
+    [loadBots, sectionSaves, setBotSections, t],
+  );
   return {
     unreadOverrides,
     archiving,
+    moveSection,
     updateChat,
     runRowAction,
     botAction,

@@ -125,6 +125,15 @@ export const BotSectionSchema = z.object({
 });
 export type BotSection = z.infer<typeof BotSectionSchema>;
 
+/** Every section of the Space, in the order to show them. */
+export const ReorderBotSectionsInput = z.object({
+  sectionIds: z
+    .array(Id)
+    .min(1)
+    .refine((ids) => new Set(ids).size === ids.length, { error: "sectionIds must be distinct" }),
+});
+export type ReorderBotSectionsInput = z.infer<typeof ReorderBotSectionsInput>;
+
 export const BOT_NAME_MAX_LENGTH = 80;
 export const BOT_DESCRIPTION_MAX_LENGTH = 4000;
 export const BOT_INSTRUCTIONS_MAX_LENGTH = 20000;

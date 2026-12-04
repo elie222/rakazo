@@ -26,6 +26,9 @@ import { askFirstBot } from "./first-bot";
 import { retainInboxValue } from "./inbox-retention";
 import { saveInbox } from "./saved-chats";
 
+/** A section order save on its way: what was shown before the move, and the order it made. */
+export type SectionSave = { before: MobileBotSection[]; next: MobileBotSection[] };
+
 /** The account this launch has saved its language to (see the inbox load). */
 let localeReportedFor: string | null = null;
 
@@ -53,6 +56,9 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
   const [badgeLoad, setBadgeLoad] = useState<{ generation: number } | null>(null);
   const inboxRequestId = useRef(0);
   const inboxLoaded = useRef(false);
+  // The section order save on its way per space; a read or a cached list meanwhile shows the
+  // moved order, and a second move for that space waits for the save to end.
+  const sectionSaves = useRef(new Map<string, SectionSave>());
 
   const loadBots = useCallback(async () => {
     const badgeGeneration = appBadgeGeneration();
@@ -98,7 +104,10 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
           .catch(() => undefined);
       }
       setBots((current) => retainInboxValue(current, navigation.current.bots));
-      setBotSections((current) => retainInboxValue(current, navigation.current.botSections));
+      const saving = sectionSaves.current.get(selectedSpaceId() ?? "");
+      setBotSections((current) =>
+        retainInboxValue(current, saving ? saving.next : navigation.current.botSections),
+      );
       setGroups((current) => retainInboxValue(current, navigation.current.groups));
       setSpaces((current) => retainInboxValue(current, navigation.spaces));
       setMe((current) => retainInboxValue(current, nextMe));
@@ -192,6 +201,7 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
     badgeLoad,
     inboxRequestId,
     inboxLoaded,
+    sectionSaves,
     loadBots,
     refreshBots,
   };
