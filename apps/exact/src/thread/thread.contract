@@ -152,10 +152,10 @@ component ThreadPane
   action readCallEnd
     if ownCall and voiceCall.id != "" and callProgress.ended
       endVoiceCall()
-  task pauseCallRecording when ownCall and voiceCall.recording and not callProgress.canSpeak key=voiceCall.id
+  task pauseCallRecording when ownCall and voiceCall.recording and callProgress.blocked key=voiceCall.id
     after(1, stopCallRecording)
   action stopCallRecording
-    if ownCall and voiceCall.recording and not callProgress.canSpeak
+    if ownCall and voiceCall.recording and callProgress.blocked
       cancelCallRecording()
   derive showingThread = current(thread) and thread.loaded
   // Reopening a chat read before, the stream outlives a failed read: only the transcript reports it.

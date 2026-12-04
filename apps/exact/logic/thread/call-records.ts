@@ -61,10 +61,11 @@ export async function keptCalls(storage: Storage): Promise<CallRecord[]> {
   return records.filter((record) => record !== undefined);
 }
 
-export async function recordCallPresence(storage: Storage, id: string): Promise<void> {
-  const name = presenceFile(id);
+export async function recordCallPresence(storage: Storage, call: CallRecord): Promise<void> {
+  if (await abandonedCall(storage, call)) return;
+  const name = presenceFile(call.id);
   await storage.fs.atomicWriteFile(name, new TextEncoder().encode(String(Date.now())));
-  if (!(await keptCall(storage, id))) await removeCallFile(storage, name);
+  if (!(await keptCall(storage, call.id))) await removeCallFile(storage, name);
 }
 
 export async function abandonedCall(storage: Storage, call: CallRecord): Promise<boolean> {

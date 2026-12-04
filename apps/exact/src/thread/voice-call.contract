@@ -9,6 +9,7 @@ shape CallStarted
 
 shape CallProgress
   canSpeak: bool
+  blocked: bool
   replyId: string
   speech: string
   ended: bool
@@ -147,7 +148,7 @@ component VoiceCallControls
         progress aria-label=(call.starting ? "Starting call" : call.ending ? "Ending call" : "Sending voice turn")
       else if not call.closing
         if call.recording and dictation.recording
-          SettingsButton(label="Send voice turn", kind="secondary", enabled=true, press=dictate("stop"), testId="send-voice-turn")
+          SettingsButton(label="Send voice turn", kind="secondary", enabled=canSpeak, press=dictate("stop"), testId="send-voice-turn")
         else
           SettingsButton(label="Speak", kind="secondary", enabled=(canSpeak and not call.playing and not dictation.busy),
             press=recordVoiceTurn, testId="record-voice-turn")

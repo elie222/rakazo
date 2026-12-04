@@ -33,6 +33,7 @@ async function checkedCall(callId: string, store: Store, storage: Storage): Prom
   const call = active;
   if (call?.id !== callId || call.closing || !(await keptCall(storage, callId)))
     throw new Refusal("The call has ended.");
+  if (await abandonedCall(storage, call)) throw new Refusal("The call has ended.");
   await tokenForCall(call, store);
   if (active !== call || call.closing || !belongsTo(call, store))
     throw new Refusal("The call has ended.");
@@ -113,13 +114,12 @@ export async function forgetVoiceCall(store: Store, storage: Storage): Promise<v
   const calls = new Map<string, Call>(pending.map((saved) => [saved.id, { ...saved, token: "" }]));
   if (current) calls.set(current.id, current);
   await Promise.all(
-    [...calls.values()].map(async (call) => {
-      await bestEffort(
+    [...calls.values()].map((call) =>
+      bestEffort(
         "close Exact voice call before clearing session",
         finishCall(call, store, storage),
-      );
-      await bestEffort("remove signed-out Exact call record", clearKeptCall(storage, call.id));
-    }),
+      ),
+    ),
   );
   if (active === current) active = undefined;
 }
@@ -178,10 +178,11 @@ export const voiceCallSources: Pick<
   },
 
   readVoiceCall: async ([callId], store, storage) => {
-    const empty = { canSpeak: false, replyId: "", speech: "", ended: false };
+    const empty = { canSpeak: false, blocked: false, replyId: "", speech: "", ended: false };
     const call = active;
     if (!call || call.id !== callId || call.closing) return empty;
-    if (!(await keptCall(storage, callId))) return { ...empty, ended: true };
+    if (!(await keptCall(storage, callId)) || (await abandonedCall(storage, call)))
+      return { ...empty, ended: true };
     try {
       await tokenForCall(call, store);
     } catch (error) {
@@ -199,8 +200,10 @@ export const voiceCallSources: Pick<
     const ended = snapshot.messages.some((message) =>
       message.blocks.some((block) => block.kind === "voice_call" && block.callId === callId),
     );
+    const blocked = callPromptRefusal(callTurn(snapshot, "").kind) !== "";
     return {
-      canSpeak: !thread.stale && !callPromptRefusal(callTurn(snapshot, "").kind),
+      canSpeak: !thread.stale && !blocked,
+      blocked,
       replyId: lastReply?.id ?? "",
       speech: lastReply ? speechFromBlocks(lastReply.blocks) : "",
       ended,
@@ -242,7 +245,7 @@ export const voiceCallSources: Pick<
     reply(async () => {
       const call = active;
       if (call?.id !== callId || call.closing || !(await keptCall(storage, callId))) return;
-      if (active === call && !call.closing) await recordCallPresence(storage, callId);
+      if (active === call && !call.closing) await recordCallPresence(storage, call);
     }),
 
   recoverVoiceCalls: (_args, store, storage) =>
@@ -257,8 +260,11 @@ export const voiceCallSources: Pick<
             bestEffort(
               "recover an abandoned Exact voice call",
               (async () => {
-                if (await abandonedCall(storage, call))
-                  await finishCall({ ...call, token: "" }, store, storage);
+                if (!(await abandonedCall(storage, call))) return;
+                const recovered = { ...call, token: "" };
+                await tokenForCall(recovered, store);
+                if (active?.id !== call.id && (await abandonedCall(storage, call)))
+                  await finishCall(recovered, store, storage);
               })(),
             ),
           ),
