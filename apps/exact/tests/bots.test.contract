@@ -396,6 +396,8 @@ test "Brief updates appears in bot settings after enabling its Lab"
   tap "open-bot-settings"
   clock data
   expect tree missing "bot-brief-updates"
+  tap "bot-done"
+  clock settle
   type "home" "/settings/labs"
   clock settle
   clock data

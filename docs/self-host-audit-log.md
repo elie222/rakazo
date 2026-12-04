@@ -75,5 +75,20 @@ are not sent.
 
 `GET /api/audit-events/export` returns the organization's events as JSON Lines, newest first, for
 a signed-in owner or admin; any other full member gets only the events they took themselves. It
-accepts `from` and `to` (ISO 8601), `spaceId`, `actorId` and `action` filters. The `audit.events`
-RPC returns the same events in pages with a `nextCursor`.
+accepts `from` and `to` (ISO 8601), `spaceId`, `actorId` and `action` filters. Cookie-authenticated
+requests must also include the `x-rakazo-space-id` header; bearer-authenticated API requests do not.
+The `audit.events` RPC returns the same events in pages with a `nextCursor`.
+
+If your export script already sends a session cookie, add the header with the ID of a Space in the
+organization you intend to export. Use the same Space on each run so the export stays with that
+organization. This command uses an existing cookie jar.
+
+```sh
+curl --fail --cookie ./rakazo-cookies.txt \
+  --header 'x-rakazo-space-id: YOUR_SPACE_ID' \
+  'https://your-rakazo-server.example/api/audit-events/export' \
+  --output rakazo-audit-log.jsonl
+```
+
+For a saved browser bookmark to the endpoint, open **Organization settings → Activity log** and
+choose **Export**.

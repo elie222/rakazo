@@ -35,6 +35,11 @@
       "development": "./src/messaging/messaging-requests.ts",
       "default": "./src/messaging/messaging-requests.ts"
     },
+    "./meeting-display": {
+      "types": "./src/meetings/meeting-display.ts",
+      "development": "./src/meetings/meeting-display.ts",
+      "default": "./src/meetings/meeting-display.ts"
+    },
     "./avatar-art": {
       "types": "./src/avatars/avatar-art.ts",
       "development": "./src/avatars/avatar-art.ts",

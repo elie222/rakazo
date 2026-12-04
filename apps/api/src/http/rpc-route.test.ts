@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { crossSiteCookieRequest } from "./rpc-route.js";
+import { crossSiteCookieGet, crossSiteCookieRequest } from "./rpc-route.js";
 
 const env = {
   webOrigin: "https://app.example.test",
@@ -36,5 +36,35 @@ describe("crossSiteCookieRequest", () => {
       ),
     ).toBe(false);
     expect(crossSiteCookieRequest(rpcRequest({ origin }), env)).toBe(false);
+  });
+});
+
+describe("crossSiteCookieGet", () => {
+  const get = (headers: Record<string, string>) =>
+    new Request("https://api.example.test/api/export", { headers });
+
+  it("refuses a cookie request that another site started, which carries no Origin", () => {
+    for (const site of ["cross-site", "Cross-Site", " same-site "]) {
+      expect(
+        crossSiteCookieGet(get({ cookie: "session=1", "sec-fetch-site": site }), env),
+        site,
+      ).toBe(true);
+    }
+  });
+
+  it("lets the app's own request and one a person started through", () => {
+    const app = "https://app.example.test";
+    const session = { cookie: "session=1" };
+    for (const headers of [
+      session,
+      { ...session, "sec-fetch-site": "same-origin" },
+      { ...session, "sec-fetch-site": "none" },
+      { ...session, "sec-fetch-site": "same-site", origin: app },
+      { ...session, "sec-fetch-site": "cross-site", origin: app },
+      { ...session, authorization: "Bearer token", "sec-fetch-site": "cross-site" },
+      { "sec-fetch-site": "cross-site" },
+    ]) {
+      expect(crossSiteCookieGet(get(headers), env), JSON.stringify(headers)).toBe(false);
+    }
   });
 });

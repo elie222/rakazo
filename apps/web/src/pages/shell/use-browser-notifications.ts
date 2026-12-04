@@ -158,10 +158,12 @@ export function useBrowserNotifications(
       (frame) => {
         if (frame.type === "roster") {
           rosterRef.current?.changed();
-          void spaceChanged("capabilities");
           void organizationUnreadMayHaveChanged();
-        } else if (frame.type === "organizations") void organizationsChanged();
-        else if (frame.type === "computerUpdates") computerUpdates.signalled();
+        } else if (frame.type === "organizations") {
+          void organizationsChanged();
+          // A new role can change which shared skills and plugins the person manages.
+          void spaceChanged("capabilities");
+        } else if (frame.type === "computerUpdates") computerUpdates.signalled();
         else if (isReadChangeKind(frame.type)) void spaceChanged(frame.type);
         else if (frame.alert) show(frame.alert);
       },
