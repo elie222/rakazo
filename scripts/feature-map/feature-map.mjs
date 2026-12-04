@@ -268,8 +268,7 @@ export const areas = [
         web: ["pages/shell/chat/message-hover-actions.tsx"],
         mobile: ["thread"],
         exact: ["src/thread/message.contract"],
-        status: "partial",
-        gap: "Messages can be read on request using a configured or local device voice. Automatic reading of new replies is still missing.",
+        status: "done",
       },
       {
         id: "message-pins",

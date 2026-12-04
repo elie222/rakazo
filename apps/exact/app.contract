@@ -129,6 +129,8 @@ component App
   members "./src/thread/hands-free.contract"
   members "./src/bots/bot-creation.contract"
   provide
+    activeThreadKey
+    speechRosterRevision = signals.roster
     sendWithEnter
     setSendWithEnter
     openGroupMember

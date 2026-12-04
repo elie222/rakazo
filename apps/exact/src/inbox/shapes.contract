@@ -71,6 +71,7 @@ shape Alert
 // `recent` holds alerts from the last minute so bursts can be delivered in order.
 shape Signals
   seq: number
+  roster: number
   alerts: number
   recent: Alert[]
   ended: bool
