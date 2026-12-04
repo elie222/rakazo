@@ -557,4 +557,25 @@ describe("integration page claims", () => {
     // A claim never becomes an installable plugin.
     expect(await approvedPluginEntries(prisma)).toEqual([]);
   });
+
+  it("rejects public-suffix emails and cross-tenant shared hosts while keeping same-site subdomains", async () => {
+    const { prisma } = fakePrisma();
+    const { submit } = routes(prisma);
+    for (const [email, website] of [
+      ["attacker@co.uk", "https://acme.co.uk"],
+      ["attacker@github.io", "https://acme.github.io"],
+      ["attacker@evil.github.io", "https://github.io"],
+      ["attacker@bob.github.io", "https://alice.github.io"],
+    ]) {
+      const response = await submit({ ...claim, email, website });
+      expect(response.status, `${email} -> ${website}`).toBe(400);
+    }
+    for (const [email, website] of [
+      ["owner@acme.test", "https://docs.acme.test"],
+      ["owner@team.acme.test", "https://acme.test"],
+    ]) {
+      const response = await submit({ ...claim, email, website });
+      expect(response.status, `${email} -> ${website}`).toBe(201);
+    }
+  });
 });

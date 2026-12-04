@@ -25,6 +25,7 @@ import {
   PluginSubmissionInputSchema,
 } from "@rakazo/contracts";
 import { ClientError, pluginCategory } from "@rakazo/core";
+import { hostSite, isPublicSuffix } from "@rakazo/core/egress";
 import type { PluginSubmission as PluginSubmissionRow, PrismaClient } from "@rakazo/db";
 import type { Context } from "hono";
 import { Hono } from "hono";
@@ -69,6 +70,10 @@ function browseUrl(source: string): string {
 function emailMatchesWebsite(email: string, website: string): boolean {
   const domain = email.slice(email.lastIndexOf("@") + 1).toLowerCase();
   const host = new URL(website).hostname.toLowerCase().replace(/^www\./, "");
+  if (!domain || !host || isPublicSuffix(domain) || isPublicSuffix(host)) return false;
+  const emailSite = hostSite(domain);
+  const site = hostSite(host);
+  if (!emailSite || emailSite !== site) return false;
   return domain === host || domain.endsWith(`.${host}`) || host.endsWith(`.${domain}`);
 }
 
