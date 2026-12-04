@@ -125,6 +125,7 @@ component App
   members "./src/thread/read-aloud.contract"
   members "./src/thread/voice-call.contract"
   members "./src/thread/incoming-call.contract"
+  members "./src/thread/hands-free.contract"
   members "./src/bots/bot-creation.contract"
   provide
     sendWithEnter
@@ -134,6 +135,8 @@ component App
     voiceCall
     dialVoiceCall
     recordVoiceTurn
+    toggleHandsFreeCall
+    resumeHandsFreeCall
     speakVoiceReply
     sendHeldVoiceTurn
     cancelCallRecording

@@ -97,6 +97,8 @@ members App
         loadingSpeech = true
         send readClip = renderReadAloud(readingSpace, readingBot, text, readingVersion, (sampleRoute == "" ? "" : readingSpace == "" ? "account" : "space"))
       case none
+        if callHandsFree and liveCall and not callClosing and readingVersion == callSpeechVersion
+          callListenReady = true
         readingMessage = ""
         readingParts = []
         loadingSpeech = false
