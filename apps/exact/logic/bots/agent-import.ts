@@ -341,7 +341,11 @@ async function read(
     prepared: new Map(),
   });
   if (assistant?.home) {
-    if (folder) return fresh([], await readAgentImportDirectory(storage, folder));
+    if (folder) {
+      // Browser document handles cannot tell the app whether a name points through a symlink.
+      if (exactHost() !== "native") throw new Refusal("Choose a backup of the folder.");
+      return fresh([], await readAgentImportDirectory(storage, folder));
+    }
     const [path] = paths;
     if (!path) throw new Refusal(UNREADABLE);
     return fresh([], await readArchive(storage, path));

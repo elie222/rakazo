@@ -594,7 +594,7 @@ export const areas = [
         mobileGap: "No import screen.",
         exact: ["route:agentImport"],
         status: "partial",
-        gap: "Folder import is available on hosts with a supported picker. Backups, exports (including batches of bots) and Markdown replies work across hosts.",
+        gap: "Direct folder import is available on iOS and macOS. On other hosts, choose a backup, an export or a Markdown reply.",
       },
       {
         id: "oauth-returns",

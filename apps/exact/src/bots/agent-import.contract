@@ -148,7 +148,7 @@ component AgentImport
   derive keyed = keysOf(review).filter(i => chosen(i, flipped)).map(i => i.provider)
   derive shownName = named ? name : review.name
   derive reading = pending(read)
-  derive canChooseFolder = page.canOpenFiles and page.platform != "android"
+  derive canChooseFolder = page.canOpenFiles and (page.platform == "ios" or page.platform == "macos")
   action pick(id: string)
     origin = id
     reply = ""
