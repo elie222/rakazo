@@ -3,7 +3,7 @@ import { retry } from "@rakazo/core/retry";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Sources } from "../../app.contract.d.ts";
 import { KEPT, Refusal, reply } from "../api/client.ts";
-import { attachmentUploadLimit } from "./attachments.ts";
+import { ATTACHMENT_READ_MAX_BYTES, attachmentUploadLimit } from "./attachments.ts";
 import {
   addShareToDraft,
   beginShareCapture,
@@ -55,7 +55,8 @@ export const incomingShareSources: Pick<
           storage,
           queuedId,
           attachments,
-          attachmentUploadLimit(store),
+          // A share can arrive before the server profile. The send checks its limit again.
+          attachmentUploadLimit(store, ATTACHMENT_READ_MAX_BYTES),
         );
         const incomplete = dropped > 0 || files.length < attachments.length || text !== combined;
         const share = text || files.length ? { id: queuedId, text, files, incomplete } : null;

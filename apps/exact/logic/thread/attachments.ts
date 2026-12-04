@@ -20,7 +20,7 @@ const UPLOAD_BODY = /^upload-[a-f0-9-]{36}\.json$/;
  */
 export const INLINE_UPLOAD_MAX_BYTES = 2_900_000;
 // The SDK bounds the base64 JSON reply from readFile to 16 MiB including its 13-byte envelope.
-const READ_MAX_BYTES = Math.floor((16 * 1024 * 1024 - 13) / 4) * 3;
+export const ATTACHMENT_READ_MAX_BYTES = Math.floor((16 * 1024 * 1024 - 13) / 4) * 3;
 // Every chunk except the last must end on a three-byte boundary.
 const FILE_BODY_CHUNK_BYTES = 3 * 128 * 1024;
 const TRANSFER_TIMEOUT_MS = 60_000;
@@ -60,20 +60,21 @@ export function toBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-export function attachmentUploadLimit(store: Store): number {
+export function attachmentUploadLimit(store: Store, fallback = attachmentMaxBytes()): number {
   try {
     const size: unknown = JSON.parse(store.get(KEPT.profile) ?? "{}")?.maxUploadSizeBytes;
     if (typeof size === "number" && Number.isSafeInteger(size) && size > 0)
-      return Math.min(attachmentMaxBytes({ maxUploadSizeBytes: size }), READ_MAX_BYTES);
+      return Math.min(size, ATTACHMENT_READ_MAX_BYTES);
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error;
   }
-  return attachmentMaxBytes();
+  return fallback;
 }
 
 function checkUploadSize(name: string, size: number, maxBytes: number): void {
   if (size <= maxBytes) return;
-  const limit = maxBytes === READ_MAX_BYTES ? "just under 12 MiB" : attachmentSizeLabel(maxBytes);
+  const limit =
+    maxBytes === ATTACHMENT_READ_MAX_BYTES ? "just under 12 MiB" : attachmentSizeLabel(maxBytes);
   throw new Refusal(`${name} exceeds the attachment limit of ${limit}.`);
 }
 
