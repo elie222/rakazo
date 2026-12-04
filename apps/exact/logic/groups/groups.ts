@@ -7,7 +7,7 @@ import { botAvatar } from "../bots/avatar.ts";
 type GroupBot = Result<"groupChoices">["bots"][number];
 
 function groupBot(bot: { id: string; name: string; color: string }): GroupBot {
-  return { id: bot.id, name: bot.name, avatar: botAvatar(bot.id, bot.color), canOpenChat: true };
+  return { id: bot.id, name: bot.name, avatar: botAvatar(bot.id, bot.color) };
 }
 
 const pickable = (bots: readonly ListedBot[]) => bots.filter((bot) => !bot.archivedAt);
@@ -45,10 +45,7 @@ export const groupSources: Pick<
       members: group.members.map((member) => member.botId),
       bots: [
         ...listed.map(groupBot),
-        ...absent.map((member) => ({
-          ...groupBot({ ...member, id: member.botId }),
-          canOpenChat: false,
-        })),
+        ...absent.map((member) => groupBot({ ...member, id: member.botId })),
       ],
       min: GROUP_MEMBER_MIN,
       max: GROUP_MEMBER_MAX,

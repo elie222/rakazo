@@ -39,7 +39,7 @@ component MemberRows
           if i > 0
             box height=1 background-color="border" margin-left=60
           row min-height="row.default" padding="6px 8px 6px 16px" gap=12 align-items="center" box-sizing="border-box"
-            if b.canOpenChat and memberChats.includes(b.id)
+            if memberChats.includes(b.id)
               link href=path("linkBot", b.id) display="flex" align-items="center" gap=12 flex=1 min-width=0
                 color="foreground" text-decoration="none" aria-label=`Open chat with ${b.name}` testId=`group-member-chat-${b.id}`
                 GroupBotIdentity(bot=b)
@@ -119,6 +119,7 @@ component GroupSettings
   props
     entry: Entry
     groupId: string
+    openChatIds: string[]
     done: action
     // The group changed, so the chat list reads again.
     changed: action
@@ -205,7 +206,7 @@ component GroupSettings
               SearchBox(query=query, placeholder="Filter bots", label="Filter bots", focus=false, search=search,
                 testId="group-filter")
             column border="1px solid border" border-radius="radius.card" background-color="dialog" overflow="hidden"
-              MemberRows(bots=shown, members=members, memberChats=(dirty or busy ? [] : form.members), max=form.max, enabled=(not busy),
+              MemberRows(bots=shown, members=members, memberChats=(dirty or busy ? [] : form.members.filter(id => openChatIds.includes(id))), max=form.max, enabled=(not busy),
                 native=(page.platform == "ios"), toggle=toggle)
           if saveError != "" and not pending(saved)
             SettingsError(message=saveError, testId="group-error")

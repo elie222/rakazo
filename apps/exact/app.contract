@@ -958,7 +958,8 @@ component App
         if e.name == "botNote" and session.signedIn
           NoteScreen(entry=e, botId=e.params.id, noteId=e.params.note, back=goBack, done=noteDone)
         if e.name == "groupSettings" and session.signedIn
-          GroupSettings(entry=e, groupId=e.params.id, done=goBack, changed=groupDidChange, removed=chatRemoved)
+          GroupSettings(entry=e, groupId=e.params.id, openChatIds=inbox.chats.filter(c => c.kind == "bot").map(c => c.id),
+            done=goBack, changed=groupDidChange, removed=chatRemoved)
         if e.name == "botComputer" and session.signedIn
           ComputerScreen(entry=e, chat=chatOf(inbox.chats, e.params.id), spaceId=inbox.spaceId,
             active=(top(nav).id == e.id), revision=signals.seq + signals.computerUpdates, back=goBack,

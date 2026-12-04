@@ -5,7 +5,6 @@ shape GroupBot
   id: string
   name: string
   avatar: BotAvatar
-  canOpenChat: bool
 
 // A group as its form reads it: "" and no members for a new one. `members` are bot ids in the
 // group's order, and `min` and `max` how many it holds.
