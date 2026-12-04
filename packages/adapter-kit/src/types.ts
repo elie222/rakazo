@@ -1124,8 +1124,8 @@ export interface BackgroundJobPayloads {
   "approval.expire": { runId: string; effectId: string };
   /** A paired device did not answer an invocation by its deadline. */
   "device.invocation-expire": { invocationId: string };
-  /** The bot's call rang out: mark it missed if nobody answered. */
-  "call.expire": { threadId: string; callId: string };
+  /** Expire a call which rang out or a pickup which was never confirmed. */
+  "call.expire": { threadId: string; callId: string; releaseAnswerKey?: string };
   "history.compact": { threadId: string; userId?: string };
   /** Retry a failed post-clear purge without relying on deleted thread/run rows. */
   "memory.purge-history": {

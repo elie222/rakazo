@@ -1,9 +1,11 @@
 import {
   callClientNonce,
+  callIsRinging,
   callTurn,
   createCallSendTracker,
   latestSpokenCallReply,
   newClientId,
+  respondToIncomingCall,
 } from "@rakazo/core/call-client";
 import { speechFromBlocks } from "@rakazo/core/speech-text";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -20,7 +22,12 @@ import {
 } from "./call-records.ts";
 import { openThread } from "./thread-store.ts";
 
-type Call = CallRecord & { token: string; closedAt?: number; closing?: Promise<void> };
+type Call = CallRecord & {
+  token: string;
+  opening?: string;
+  closedAt?: number;
+  closing?: Promise<void>;
+};
 
 const sends = createCallSendTracker();
 let active: Call | undefined;
@@ -191,15 +198,17 @@ export async function forgetVoiceCall(
 export const voiceCallSources: Pick<
   Sources,
   | "startVoiceCall"
+  | "declineVoiceCall"
   | "sendVoiceTurn"
   | "readVoiceCall"
   | "hangUpVoiceCall"
   | "touchVoiceCall"
   | "recoverVoiceCalls"
 > = {
-  startVoiceCall: async ([space, botId], store, storage) => {
+  startVoiceCall: async ([space, botId, incomingId, expiresAt], store, storage) => {
     let id = "";
     let settings = "";
+    let settled = false;
     const { error } = await callReply(store, async () => {
       const token = store.get(KEPT.token);
       if (!token || !space || !botId) return;
@@ -227,25 +236,116 @@ export const voiceCallSources: Pick<
         // Leave the saved call for recovery under its own account.
         active = undefined;
       }
+      if (store.get(KEPT.token) !== token || serverBase(store) !== base) return;
       const record = {
         base,
         space,
         botId,
         userId: profile.userId,
-        id: newClientId(),
+        id: incomingId || newClientId(),
         startedAt: Date.now(),
       };
-      const call = { ...record, token };
-      if (!belongsTo(call, store)) return;
-      await writeCallRecord(storage, record);
+      let receivedAnswerKey: string | undefined;
+      let opening: string | undefined;
+      if (incomingId) {
+        if (!callIsRinging({ expiresAt })) {
+          settled = true;
+          return;
+        }
+        const answerKey = newClientId();
+        try {
+          const answered = await respondToIncomingCall({ expiresAt }, () =>
+            rpc(store, "threads/answerCall", { botId, callId: incomingId, answerKey }, options),
+          );
+          settled = true;
+          opening = answered.opening;
+          if (answered.answerKey === answerKey) receivedAnswerKey = answerKey;
+          record.startedAt = Date.now();
+        } catch (error) {
+          if (!(error instanceof ApiError && error.status === 409)) throw error;
+          settled = true;
+          return;
+        }
+      }
+      const call = { ...record, token, opening };
+      const pickup = receivedAnswerKey && {
+        botId,
+        callId: incomingId,
+        answerKey: receivedAnswerKey,
+      };
       if (!belongsTo(call, store)) {
-        await removeCallRecord(storage, call.id);
+        if (pickup)
+          await bestEffort(
+            "release an Exact pickup after a session change",
+            rpc(store, "threads/releaseCallAnswer", pickup, options),
+          );
+        return;
+      }
+      try {
+        await writeCallRecord(storage, record);
+      } catch (error) {
+        if (pickup)
+          await bestEffort(
+            "close an incoming Exact call that could not be saved",
+            rpc(store, "threads/releaseCallAnswer", pickup, options),
+          );
+        else if (incomingId)
+          await bestEffort(
+            "close an incoming Exact call that could not be saved",
+            finishCall(call, store, storage),
+          );
+        throw error;
+      }
+      if (pickup && belongsTo(call, store)) {
+        try {
+          await rpc(store, "threads/confirmCallAnswer", pickup, options);
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 409) {
+            await bestEffort("remove an expired Exact pickup", removeCallRecord(storage, call.id));
+          } else {
+            await bestEffort(
+              "close an Exact pickup whose confirmation did not arrive",
+              rpc(
+                store,
+                "threads/endCall",
+                { botId, callId: incomingId, durationSeconds: 0 },
+                options,
+              ).then(() => removeCallRecord(storage, call.id)),
+            );
+          }
+          throw error;
+        }
+      }
+      if (!belongsTo(call, store)) {
+        if (incomingId)
+          await bestEffort(
+            "close an incoming Exact call after a session change",
+            finishCall(call, store, storage),
+          );
+        else await removeCallRecord(storage, call.id);
         return;
       }
       active = call;
       id = call.id;
     });
-    return { id, settings, error };
+    return { id, settings, error, settled };
+  },
+
+  declineVoiceCall: async ([callId, expiresAt], store) => {
+    let settled = false;
+    const { error } = await reply(async () => {
+      if (callIsRinging({ expiresAt })) {
+        try {
+          await respondToIncomingCall({ expiresAt }, () =>
+            rpc(store, "notifications/declineIncomingCall", { callId }, { space: null }),
+          );
+        } catch (error) {
+          if (!(error instanceof ApiError && [404, 409].includes(error.status))) throw error;
+        }
+      }
+      settled = true;
+    });
+    return { error, settled };
   },
 
   readVoiceCall: async ([callId], store, storage) => {
@@ -269,7 +369,10 @@ export const voiceCallSources: Pick<
     const snapshot = thread.snapshot;
     if (!snapshot) return empty;
     const lastReply = latestSpokenCallReply(
-      snapshot.messages.filter((message) => !message.id.startsWith("progress:")),
+      snapshot.messages.filter(
+        (message) =>
+          !message.id.startsWith("progress:") && message.blocks[0]?.kind !== "call_request",
+      ),
       callId,
     );
     const ended = snapshot.messages.some((message) =>
@@ -279,8 +382,8 @@ export const voiceCallSources: Pick<
     return {
       canSpeak: thread.connected && !thread.stale && !blocked,
       blocked,
-      replyId: lastReply?.id ?? "",
-      speech: lastReply ? speechFromBlocks(lastReply.blocks) : "",
+      replyId: lastReply?.id ?? (call.opening ? `opening:${call.id}` : ""),
+      speech: lastReply ? speechFromBlocks(lastReply.blocks) : (call.opening ?? ""),
       ended,
     };
   },

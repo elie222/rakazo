@@ -103,6 +103,7 @@ export async function abandonedCall(storage: Storage, call: CallRecord): Promise
 }
 
 export async function writeCallRecord(storage: Storage, record: CallRecord): Promise<void> {
+  if (!CALL_ID.test(record.id)) throw new Refusal("Could not save the call.");
   await storage.fs.mkdir(CALLS);
   await storage.fs.atomicWriteFile(
     callFile(record.id),

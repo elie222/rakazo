@@ -7,6 +7,7 @@ use TemplateCreated from "./src/templates/shapes.contract"
 use SignIn from "./src/auth/sign-in.contract"
 use ChatList, Sidebar from "./src/inbox/chat-list.contract"
 use ThreadScreen, ThreadPane from "./src/thread/thread.contract"
+use IncomingCallOffer from "./src/thread/incoming-call.contract"
 use RightPanel from "./src/panel/right-panel.contract"
 use ComputerScreen from "./src/panel/computer.contract"
 use LiveComputerControl, LiveComputerPulse, LiveComputerRelease, PendingHandback from "./src/panel/shapes.contract"
@@ -122,6 +123,7 @@ component App
   members "./src/thread/device-dictation.contract"
   members "./src/thread/read-aloud.contract"
   members "./src/thread/voice-call.contract"
+  members "./src/thread/incoming-call.contract"
   members "./src/bots/bot-creation.contract"
   provide
     sendWithEnter
@@ -986,6 +988,9 @@ component App
         if e.name == "apps" and session.signedIn
           AppsScreen(entry=e, signedIn=session.signedIn, spaceId=inbox.spaceId, revision=signals.integrations,
             sized=(not nativeBar), changed=appsDidChange, back=goBack)
+      if showIncomingCall
+        IncomingCallOffer(call=incoming, busy=respondingToCall, canAnswer=(not dictation.busy and not pending(callEnded)),
+          error=(incomingErrorCurrent ? incomingError : ""), settings=(incomingErrorCurrent ? incomingSettings : ""), answer=answerIncomingCall, decline=declineIncomingCall)
       if notice != ""
         text notice role="alert" position="absolute" bottom=96 left="50%" translate="-50% 0" padding="10px 16px"
           border-radius="radius.card" background-color="foreground" color="background" font="-exact-subheadline"
