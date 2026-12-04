@@ -9,6 +9,17 @@ import { forgetThread } from "../thread/thread-store.ts";
 /** Starting or stopping a bot's own computer waits on the machine. */
 const COMPUTER_TIMEOUT_MS = 120_000;
 
+export function botEmailDetails(
+  email: { domain: string; address: string | null } | null,
+  botName: string,
+): Result<"botEmail"> {
+  return {
+    domain: email?.domain ?? "",
+    address: email?.address ?? "",
+    suggested: suggestedEmailName(botName),
+  };
+}
+
 /** The switches a bot's settings save at once, by the key the screen sends. */
 const SWITCHES = {
   notify: "notifyOnFinish",
@@ -163,11 +174,7 @@ export const botSettingsSources: Pick<
   // `domain` is "" when this server receives no email.
   botEmail: async ([botId, botName], store) => {
     const email = await rpc(store, "bots/emailAddress", { botId });
-    return {
-      domain: email?.domain ?? "",
-      address: email?.address ?? "",
-      suggested: suggestedEmailName(botName),
-    };
+    return botEmailDetails(email, botName);
   },
 
   claimBotEmail: ([botId, name], store) =>

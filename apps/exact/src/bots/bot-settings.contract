@@ -2,6 +2,7 @@
 // other bots see it, and the ways to export, clear or put it away.
 use Page, Viewport, Reply, BotModel, Time from "../shapes.contract"
 use BotDetails, BotEmail, Exported, Voice from "./shapes.contract"
+use BotEmailClaim from "./bot-email-claim.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsInput, SettingsButton, SettingsError, SwitchRow, ActionRow from "../ui/settings.contract"
 use IconButton from "../ui/buttons.contract"
 use sheetSide from "../ui/sheet.contract"
@@ -45,8 +46,6 @@ component BotSettings
   state switchingTo = false
   // The address field shows once "Get an email address" is picked.
   state claiming = false
-  state emailName = ""
-  state emailEdited = false
   resource page = exactPage() as shape Page
   resource viewport = exactViewport() as shape Viewport
   resource bot = botSettings(botId) as shape BotDetails else empty()
@@ -85,7 +84,6 @@ component BotSettings
   derive autoReadAvailable = deviceVoiceSettings.enabled ? deviceVoiceSettings.voices.length > 0 : botVoiceChoices.ready
   derive shares = page.platform == "ios"
   derive showEmail = email.domain != "" and (email.address != "" or claiming)
-  derive shownEmailName = emailEdited ? emailName : email.suggested
   derive switchBusy = pending(switched) or busy
   // History is offered while the instructions are as saved, so a restore never drops an edit.
   derive canRestore = bot.history.length > 0 and not instructionsEdited
@@ -135,12 +133,9 @@ component BotSettings
       changed()
   action startClaim
     claiming = true
-  action editEmail(v: string)
-    emailName = v
-    emailEdited = true
-  action claim
-    if not pending(claimed) and shownEmailName.trim() != ""
-      send claimed = claimBotEmail(botId, shownEmailName)
+  action claim(name: string)
+    if not pending(claimed) and not pending(email)
+      send claimed = claimBotEmail(botId, name)
   action copyAddress
     copyText(email.address)
   action exportIt
@@ -208,15 +203,8 @@ component BotSettings
                     testId="bot-email-copy")
               else
                 SettingsRow(label="Email", first=false)
-                  input value=shownEmailName input=editEmail submit=claim aria-label="Email address" autocapitalize="none"
-                    autocorrect="off" flex=1 min-width=0 max-width="12rem" height="control.default" padding="0 10px"
-                    box-sizing="border-box" border="1px solid input" border-radius="radius.control" background-color="background"
-                    color="foreground" testId="bot-email-name"
-                  text `@${email.domain}` color="muted-foreground" flex-shrink=0 testId="bot-email-domain"
-                  SettingsButton(label=(pending(claimed) ? "Claiming…" : "Claim"), kind="secondary",
-                    enabled=(not pending(claimed) and shownEmailName.trim() != ""), press=claim, testId="bot-email-claim")
-          if emailError != "" and not pending(claimed)
-            SettingsError(message=emailError, testId="bot-email-error")
+                  BotEmailClaim(email=email, disabled=pending(email), claiming=pending(claimed), error=emailError,
+                    claim=claim, place="bot")
           SettingsSection(title="")
             if model.groups.length > 0 or model.nothingConnected
               SettingsRow(label="Model", first=true)

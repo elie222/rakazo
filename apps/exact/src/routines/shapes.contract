@@ -1,3 +1,5 @@
+use BotEmail from "../bots/shapes.contract"
+
 // A row of a bot's routines. `summary` is the web's line under its name: when it runs, or Paused.
 // `owner` names another member who runs it, "" for the viewer's own. `canToggle` is false for a
 // one-time routine that already ran.
@@ -166,7 +168,7 @@ shape RoutineEdit
 // What starts a bot's routines from outside: its email address, whether Slack is connected, its
 // webhook key and the addresses senders post to.
 shape RoutineInbound
-  emailAddress: string
+  email: BotEmail
   ownerDomain: string
   slack: bool
   keyConfigured: bool
