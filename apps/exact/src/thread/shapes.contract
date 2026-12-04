@@ -66,10 +66,14 @@ shape Row
   table: RowLine[]
   messageId: string
   reactable: bool
+  pinnable: bool
+  spoken: string
+  voiceBotId: string
   copy: string
   reply: string
   reactions: string[]
   artifactId: string
+  video: bool
   body: string
   link: string
 
@@ -85,7 +89,9 @@ shape Thread
   error: string
   retryRunId: string
   hasOlder: bool
+  viewingHistory: bool
   lastId: string
+  latestMessageSeq: number
 
 // A bot the composer can name: the `@` word being typed spans `start` to `end` of the draft.
 shape MentionOption
@@ -109,6 +115,11 @@ shape Draft
   paths: string[]
   names: string[]
   types: string[]
+
+shape StagedAttachments
+  visit: number
+  files: Picked[]
+  error: string
 
 // Who and what a reply in the composer answers: "" when it names no message here.
 shape ReplyTarget
@@ -144,3 +155,9 @@ shape CardCheck
 shape Found
   error: string
   rowId: string
+  revealedToolMessage: string
+
+shape SetupMarks
+  rowId: string
+  complete: bool
+  done: number[]

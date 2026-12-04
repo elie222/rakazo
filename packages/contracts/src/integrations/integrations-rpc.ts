@@ -8,6 +8,7 @@ import {
   ActionAutoReviewSettingsSchema,
   ApprovalModeSchema,
   EffectiveApprovalTargetSchema,
+  parseConnectionToolRuleValue,
 } from "./approvals.js";
 import {
   CATALOG_SEARCH_QUERY_MAX_LENGTH,
@@ -68,7 +69,7 @@ const McpServerAccessInput = z.object({
   botIds: z.array(Id).max(500).default([]),
 });
 
-const approvalRuleWriteInput = settingsScopeInput.extend({
+const approvalWriteInput = settingsScopeInput.extend({
   /** When supplied, edit only if this copy still applies in the same Space. */
   expectedTarget: EffectiveApprovalTargetSchema.optional(),
 });
@@ -275,7 +276,9 @@ export const integrationsRpc = {
         .output(z.object({ ok: z.literal(true) })),
       remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
     },
-    status: oc.output(MessagingStatusSchema),
+    status: oc
+      .input(z.object({ includeLinkableBots: z.boolean().optional() }).optional())
+      .output(MessagingStatusSchema),
     link: {
       /** Issue a short-lived code the user sends to the line from a chat app. */
       start: oc.input(z.object({ botId: Id })).output(
@@ -321,15 +324,21 @@ export const integrationsRpc = {
     ),
     set: oc
       .input(
-        approvalRuleWriteInput.extend({
-          effect: z.enum(["always_allow", "require_approval", "deny"]),
-          matchKind: z.enum(["tool", "connector", "site"]),
-          matchValue: z.string().trim().min(1),
-        }),
+        approvalWriteInput
+          .extend({
+            effect: z.enum(["always_allow", "require_approval", "deny"]),
+            matchKind: z.enum(["tool", "connector", "site", "connection_tool"]),
+            matchValue: z.string().trim().min(1),
+          })
+          .refine(
+            ({ matchKind, matchValue }) =>
+              matchKind !== "connection_tool" || Boolean(parseConnectionToolRuleValue(matchValue)),
+            { path: ["matchValue"], error: "Invalid connection tool" },
+          ),
       )
       .output(ActionApprovalRuleSchema),
     remove: oc
-      .input(approvalRuleWriteInput.extend({ id: Id }))
+      .input(approvalWriteInput.extend({ id: Id }))
       .output(z.object({ ok: z.literal(true) })),
   },
   /**
@@ -349,7 +358,7 @@ export const integrationsRpc = {
     get: oc.input(settingsScopeInput.optional()).output(ActionAutoReviewSettingsSchema),
     set: oc
       .input(
-        settingsScopeInput.extend({
+        approvalWriteInput.extend({
           mode: ApprovalModeSchema.optional(),
           enabled: z.boolean().optional(),
           skipApprovals: z.boolean().optional(),

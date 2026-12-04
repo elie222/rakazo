@@ -18,6 +18,9 @@ shape Skill
 shape SkillSharing
   canShare: bool
 
+shape BotMemoryBudget
+  omittedKilobytes: number
+
 shape NoteRow
   id: string
   path: string

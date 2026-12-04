@@ -11,6 +11,11 @@
       "default": "./src/index.ts"
     },
     "./local-settings": "./src/clients/local-settings.js",
+    "./agent-import": {
+      "types": "./src/integrations/agent-import.ts",
+      "development": "./src/integrations/agent-import.ts",
+      "default": "./src/integrations/agent-import.ts"
+    },
     "./mcp-paths": {
       "types": "./src/bot-access/mcp-paths.ts",
       "development": "./src/bot-access/mcp-paths.ts",
@@ -20,6 +25,11 @@
       "types": "./src/clients/client-build.ts",
       "development": "./src/clients/client-build.ts",
       "default": "./src/clients/client-build.ts"
+    },
+    "./bot": {
+      "types": "./src/bots/bot.ts",
+      "development": "./src/bots/bot.ts",
+      "default": "./src/bots/bot.ts"
     },
     "./bot-email": {
       "types": "./src/bots/bot-email.ts",
@@ -55,6 +65,16 @@
       "types": "./src/models/model-connections.ts",
       "development": "./src/models/model-connections.ts",
       "default": "./src/models/model-connections.ts"
+    },
+    "./computer": {
+      "types": "./src/computers/computer.ts",
+      "development": "./src/computers/computer.ts",
+      "default": "./src/computers/computer.ts"
+    },
+    "./billing": {
+      "types": "./src/billing/billing.ts",
+      "development": "./src/billing/billing.ts",
+      "default": "./src/billing/billing.ts"
     },
     "./model-provider": {
       "types": "./src/models/model-provider.ts",

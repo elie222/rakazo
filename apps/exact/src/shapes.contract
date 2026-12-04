@@ -11,11 +11,14 @@ shape Page
   platform: string
   name: string
   presented: bool
+  hasFocus: bool
+  visibilityState: string
 
 // `prefersColorScheme` is "light" or "dark", the system's appearance.
 shape Viewport
   width: number
   height: number
+  pointer: string
   prefersColorScheme: string
 
 shape Session
@@ -23,8 +26,11 @@ shape Session
   server: string
   name: string
   email: string
-  // Whether they turned on the model picker in chat.
+  // Whether they turned on the model picker in chat, and sounds for alerts that need them.
   modelPicker: bool
+  sounds: bool
+  billingEnabled: bool
+  phoneCallsEnabled: bool
 
 // A choice a control offers: what it saves and what it reads as.
 shape LabeledChoice

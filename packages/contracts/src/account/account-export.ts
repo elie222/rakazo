@@ -121,6 +121,7 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     botId: Id.nullable(),
     replyToMessageId: Id.nullable(),
     replyQuote: z.string().nullable(),
+    pinnedAt: IsoDate.optional(),
     /** Absent from archives made before a reply could quote several passages. */
     replyQuotes: ReplyQuotesSchema.optional(),
     createdAt: IsoDate,
@@ -248,6 +249,7 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     createdAt: IsoDate,
     updatedAt: IsoDate,
     completedAt: IsoDate.nullable(),
+    archivedAt: IsoDate.nullable().optional(),
   }),
   z.object({
     type: z.literal("ticket_comment"),

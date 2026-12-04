@@ -6,3 +6,35 @@ shape Computer
   label: string
   running: bool
   screen: string
+  screenAvailable: bool
+
+shape LiveComputerScreen
+  loaded: bool
+  url: string
+  externalUrl: string
+  leaseId: string
+
+shape ScreenConnection
+  url: string
+  ended: bool
+
+shape LiveComputerControl
+  botId: string
+  spaceId: string
+  leaseId: string
+  moveOffered: bool
+  error: string
+
+shape LiveComputerPulse
+  leaseId: string
+  ended: bool
+
+shape LiveComputerRelease
+  leaseId: string
+  error: string
+
+shape PendingHandback
+  botId: string
+  spaceId: string
+  leaseId: string
+  error: string

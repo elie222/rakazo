@@ -210,8 +210,11 @@ function secretGuidance(disabled?: ReadonlySet<string>): string[] {
     const fill = builtinOffered(disabled, "browser_act")
       ? "; fill it with browser_act fill_secret, which only works on its site and its alsoOn sites"
       : "";
+    const shellSecret = builtinOffered(disabled, "shell")
+      ? " When your shell commands need a secret value, use request_secret with auth type command; it is exported as the environment variable that request_secret and list_secrets report."
+      : "";
     clauses.push(
-      `Use request_secret with a credential destination to save reusable API credentials, or with auth type login when the user wants a website login saved${fill}. When your shell commands need a secret value, use request_secret with auth type command; it is exported as the environment variable that request_secret and list_secrets report.`,
+      `Use request_secret with a credential destination to save reusable API credentials, or with auth type login when the user wants a website login saved${fill}.${shellSecret}`,
     );
   }
   if (builtinOffered(disabled, "request_secret") && builtinOffered(disabled, "browser_act")) {
@@ -239,7 +242,11 @@ function secretGuidance(disabled?: ReadonlySet<string>): string[] {
   }
   // Shell can still take a pasted credential after every secret tool is off.
   if (clauses.length > 0 || builtinOffered(disabled, "shell")) {
-    clauses.push("Never ask for a raw credential in chat or inject it into shell commands.");
+    clauses.push(
+      builtinOffered(disabled, "shell")
+        ? "Never ask for a raw credential in chat or inject it into shell commands."
+        : "Never ask for a raw credential in chat.",
+    );
   }
   return clauses;
 }
@@ -346,11 +353,11 @@ function toolUsageLine(parts: {
     scratchpadClause(disabled),
     parts.followUpsOffered ? FOLLOW_UP_INSTRUCTION : undefined,
     builtinOffered(disabled, "request_takeover")
-      ? "When the user only needs to see something on the computer screen, such as a QR code, take a screenshot and use attach_file to send it into the chat. Use request_takeover when the user must provide protected input or human judgment, or operate the screen."
+      ? "Use request_takeover when the user must provide protected input or human judgment, or operate the screen."
       : undefined,
     "Use destination_write only for connected destination records.",
   ].filter((clause): clause is string => Boolean(clause));
-  return `${parts.computerInstruction} ${clauses.join(" ")}`;
+  return [parts.computerInstruction, ...clauses].filter(Boolean).join(" ");
 }
 
 /** Names connected plugins and points the run at each plugin's own tools, rather than a connector catalog or the browser. */

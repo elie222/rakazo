@@ -93,21 +93,11 @@ export function mcpRoutes(ctx: RouterContext) {
         ]);
         if (!bot || !server) throw new IsolationError();
         const owner = { botId: bot.id, serverId: server.id, userId: actor.userId };
-        const assignment = await tx.botMcpServer
-          .upsert({
-            where: { botId_serverId_userId: owner },
-            create: { ...owner, spaceId: actor.spaceId },
-            update: {},
-          })
-          .catch((error: unknown) => {
-            // compat-shim(after v0.18.0): an install upgraded straight from v0.16.0 keeps the
-            // bot-wide unique index until its deferred drop applies on the next deploy.
-            if (!isUniqueViolation(error)) throw error;
-            throw new ClientError(
-              "CONFLICT",
-              "This assignment could not be saved. Try again later.",
-            );
-          });
+        const assignment = await tx.botMcpServer.upsert({
+          where: { botId_serverId_userId: owner },
+          create: { ...owner, spaceId: actor.spaceId },
+          update: {},
+        });
         const runId =
           input.threadId && decision.resolved
             ? await queueMcpConnectedRun(tx, actor, {

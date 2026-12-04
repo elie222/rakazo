@@ -296,6 +296,26 @@ test "the Spaces section opens a Space, where its owner sees its members and ren
   expect text "server-address" == "https://rakazo.test"
   expect text "server-version" == "1.2.3"
 
+test "a saved connection action shows its exact path and can be blocked" on web, macos
+  answer fetch "https://rakazo.test/rpc/autoReview/get" with 200 {"json": {"mode": "ask", "enabled": false, "checkerAvailable": false, "skipApprovals": false}}
+  answer fetch "https://rakazo.test/rpc/approvalRules/list" with 200 {"json": [{"id": "scoped", "effect": "always_allow", "matchKind": "connection_tool", "matchValue": "connection-tool:{\"connectionId\":\"fixture\",\"path\":\"tools.notes.renameNote\",\"connectionName\":\"Notes Personal\"}", "createdAt": "2026-01-01T09:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/spendingLimit/get" with 200 {"json": {"limit": null, "spent": 0, "shown": false}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/approvals"
+  clock data
+  clock settle
+  expect text "approval-rule-path-scoped" == "tools.notes.renameNote"
+  answer fetch "https://rakazo.test/rpc/approvalRules/set" with 200 {"json": {"id": "scoped", "effect": "deny", "matchKind": "connection_tool", "matchValue": "connection-tool:{\"connectionId\":\"fixture\",\"path\":\"tools.notes.renameNote\",\"connectionName\":\"Notes Personal\"}", "createdAt": "2026-01-01T09:00:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/approvalRules/list" with 200 {"json": [{"id": "scoped", "effect": "deny", "matchKind": "connection_tool", "matchValue": "connection-tool:{\"connectionId\":\"fixture\",\"path\":\"tools.notes.renameNote\",\"connectionName\":\"Notes Personal\"}", "createdAt": "2026-01-01T09:00:00.000Z"}]}
+  type "approval-rule-effect-scoped" "deny"
+  clock data
+  expect tree missing "approval-rules-always_allow"
+  expect tree has "approval-rules-deny"
+
 test "the Approvals section switches the mode and edits, removes and adds rules" on web, macos
   answer fetch "https://rakazo.test/rpc/autoReview/get" with 200 {"json": {"mode": "ask", "enabled": false, "checkerAvailable": false, "skipApprovals": false}}
   answer fetch "https://rakazo.test/rpc/approvalRules/list" with 200 {"json": [{"id": "r1", "effect": "always_allow", "matchKind": "tool", "matchValue": "web_search", "createdAt": "2026-01-01T08:00:00.000Z"}, {"id": "r2", "effect": "deny", "matchKind": "category", "matchValue": "payments", "createdAt": "2026-01-01T08:00:00.000Z"}]}

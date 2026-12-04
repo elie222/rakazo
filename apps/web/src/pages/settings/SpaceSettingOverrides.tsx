@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { ComputerSizeRow, useCloudComputers } from "../../components/computers/CloudComputerSizes";
+import { Notice } from "../../components/Notice";
 import { ApprovalRulesSettings } from "../../components/settings/ApprovalRulesSettings";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
 import { VaultSettings } from "../../components/vault/VaultSettings";
@@ -61,6 +62,7 @@ export function SpaceSettingOverrides({
     // Reads that omit a scope get whichever copy applies, so they change with the override.
     stale: ({ setting }) => affectedReads[setting],
     onSaved: () => setConfirmingReset(null),
+    failed: t`Something went wrong. Try again.`,
     onFailed: () => setConfirmingReset(null),
   });
   // Settings stay open while the Voice or Memory panel is saving, so its outcome is shown.
@@ -113,12 +115,12 @@ export function SpaceSettingOverrides({
 
   if (overrides.data === undefined) {
     return overrides.isError ? (
-      <div role="alert" className="text-body-sm text-destructive">
+      <Notice tone="error">
         {errorText(overrides.error)}
         <Button variant="ghost" size="sm" onClick={() => void overrides.refetch()}>
           {t`Retry`}
         </Button>
-      </div>
+      </Notice>
     ) : null;
   }
   const customized = overrides.data;
@@ -178,11 +180,13 @@ export function SpaceSettingOverrides({
         {ownsSpace && memory.data !== undefined ? (
           <MemoryProviderOverride customized={memory.data !== null} onBusyChange={setMemoryBusy} />
         ) : ownsSpace && memory.isError ? (
-          <div role="alert" className="text-body-sm text-destructive">
-            {errorText(memory.error)}
-            <Button variant="ghost" size="sm" onClick={() => void memory.refetch()}>
-              {t`Retry`}
-            </Button>
+          <div className="px-4 py-3">
+            <Notice tone="error">
+              {errorText(memory.error)}
+              <Button variant="ghost" size="sm" onClick={() => void memory.refetch()}>
+                {t`Retry`}
+              </Button>
+            </Notice>
           </div>
         ) : null}
         {computerSize.data ? (
@@ -190,11 +194,6 @@ export function SpaceSettingOverrides({
         ) : computerSize.isError ? (
           <SettingsRow
             label={<p>{t`Computer size`}</p>}
-            description={
-              <span role="alert" className="text-destructive">
-                {errorText(computerSize.error)}
-              </span>
-            }
             control={
               <Button
                 variant="secondary"
@@ -205,14 +204,13 @@ export function SpaceSettingOverrides({
                 {t`Retry`}
               </Button>
             }
-          />
+          >
+            <Notice tone="error" className="mt-2">
+              {errorText(computerSize.error)}
+            </Notice>
+          </SettingsRow>
         ) : null}
       </SettingsGroup>
-      {override.error ? (
-        <p role="alert" className="text-body-sm text-destructive">
-          {errorText(override.error)}
-        </p>
-      ) : null}
       {confirmingReset && confirmTitle ? (
         <ConfirmDialog
           onCancel={() => setConfirmingReset(null)}
@@ -254,6 +252,7 @@ function MemoryProviderOverride({
       setConfirming(false);
       setCustomizing(false);
     },
+    failed: t`Something went wrong. Try again.`,
     onFailed: () => setConfirming(false),
   });
   // A disconnect still going holds settings open too, so its outcome is shown.
@@ -291,11 +290,6 @@ function MemoryProviderOverride({
           </div>
         ) : null}
       </SettingsRow>
-      {reset.error ? (
-        <p role="alert" className="text-body-sm text-destructive">
-          {errorText(reset.error)}
-        </p>
-      ) : null}
       {confirming ? (
         <ConfirmDialog
           onCancel={() => setConfirming(false)}

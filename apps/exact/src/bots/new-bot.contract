@@ -16,6 +16,7 @@ component NewBot
     opening: number
     create: action
     openTemplates: action
+    openImport: action
     back: action
   state name = ""
   action edit(v: string)
@@ -44,6 +45,7 @@ component NewBot
             box height=4 flex-shrink=0
             PrimaryButton(label=(busy ? "Creating…" : "Create"), enabled=(name.trim() != "" and look.id != "" and not busy),
               press=submit, testId="new-bot-create")
-            row justify-content="center"
+            row justify-content="center" gap=16 flex-wrap="wrap"
               TextButton(label="Start from a template", enabled=(not busy), press=openTemplates,
                 testId="new-bot-templates")
+              TextButton(label="Import an agent", enabled=(not busy), press=openImport, testId="new-bot-import")

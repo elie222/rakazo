@@ -1,0 +1,74 @@
+use Time from "../shapes.contract"
+use Chat from "./shapes.contract"
+use SettingsPage, SettingsSection, SettingsError, SettingsButton from "../ui/settings.contract"
+
+shape ActivityRun
+  id: string
+  kind: string
+  chatId: string
+  title: string
+  preview: string
+  status: string
+  at: number
+
+shape RunActivity
+  attention: ActivityRun[]
+  working: ActivityRun[]
+  recent: ActivityRun[]
+
+component ActivityScreen
+  props
+    entry: Entry
+    spaceId: string
+    chats: Chat[]
+    time: Time
+    revision: number
+    open: action
+    back: action
+  resource activity = runActivity(spaceId, chats) with revision as shape RunActivity else empty()
+  action reload
+    refresh activity
+  view
+    column navigationKey=`${entry.id}` position="absolute" inset=0 background-color="background" testId="activity-screen"
+      header display="flex" align-items="center" gap=8 padding="8px 16px"
+        button id="back" press=back aria-label="Back" testId="activity-back"
+          image "symbol:back"
+        text "Activity" role="heading" font="-exact-title3" font-weight=600
+      column flex=1 min-height=0 max-width="48rem" width="100%" align-self="center"
+        SettingsPage(inset=16, testId="activity-runs")
+          if pending(activity) and not current(activity)
+            progress aria-label="Loading activity"
+          else if failed(activity)
+            SettingsError(message="Could not load activity.", testId="activity-error")
+            SettingsButton(label="Retry", kind="secondary", enabled=true, press=reload, testId="activity-retry")
+          else if activity.attention.length + activity.working.length + activity.recent.length == 0
+            text "No activity yet" color="muted-foreground"
+          else
+            ActivitySection(title="Needs attention", runs=activity.attention, time=time, open=open)
+            ActivitySection(title="Working", runs=activity.working, time=time, open=open)
+            ActivitySection(title="Recent", runs=activity.recent, time=time, open=open)
+
+component ActivitySection
+  props
+    title: string
+    runs: ActivityRun[]
+    time: Time
+    open: action
+  view
+    if runs.length > 0
+      SettingsSection(title=title)
+        for run, i in runs key=run.id
+          if i > 0
+            box height=1 background-color="border"
+          button press=open(run.kind, run.chatId) appearance="none" display="flex" flex-direction="column"
+            gap=4 text-align="start" padding="10px 16px" width="100%" box-sizing="border-box" background-color="transparent"
+            color="foreground" testId=`activity-run-${run.id}`
+            :hover
+              background-color = "accent"
+            row align-items="baseline" gap=8
+              text run.title flex=1 min-width=0 line-clamp=1 font-weight=500
+              text run.status flex-shrink=0 font="-exact-footnote" color="muted-foreground"
+            if run.preview != ""
+              text run.preview line-clamp=2 color="muted-foreground" font="-exact-footnote"
+            if title == "Recent" and run.at > 0
+              text formatDate(run.at, time.utcOffset, "medium") font="-exact-footnote" color="muted-foreground"
