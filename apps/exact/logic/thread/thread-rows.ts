@@ -4,6 +4,7 @@ import { activeThreadRuns, isActive } from "@rakazo/core/live-thread";
 import { newestPageCards, pageCardSuperseded } from "@rakazo/core/page-links";
 import {
   answerableAskMessageIds,
+  canPinMessage,
   canReactToThreadMessage,
   canRetryRun,
   copyableMessageText,
@@ -70,6 +71,7 @@ export function blankRow(id: string, kind: string, at: number): Row {
     table: [],
     messageId: "",
     reactable: false,
+    pinnable: false,
     copy: "",
     reply: "",
     reactions: [],
@@ -418,6 +420,7 @@ export function threadView(
     if (actionable && !message.id.startsWith("progress:") && !message.id.startsWith("subagent:")) {
       actionable.messageId = message.id;
       actionable.reactable = canReactToThreadMessage(message);
+      actionable.pinnable = canPinMessage(message);
       actionable.copy = copyableMessageText({ blocks: message.blocks as MessageBlock[] });
     }
     const counts = reactions.get(message.id);

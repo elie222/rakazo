@@ -6,6 +6,7 @@ use openBrowser, BrowserResult from "@exact/in-app-browser"
 use Avatar, ChatAvatar from "../ui/avatar.contract"
 use RoundAction, SmallButton, IconButton from "../ui/buttons.contract"
 use Message from "./message.contract"
+use MessagePins, PinnedMessages from "./message-pins.contract"
 use ModelMenu from "../ui/model-menu.contract"
 use NextIcon, PreviousIcon from "../ui/icons.contract"
 
@@ -21,6 +22,7 @@ component ThreadScreen
     modelPicker: bool
     // Moves when a bot's settings changed here, so its model reads again.
     revision: number
+    pinsRevision: number
     openBot: action
     openGroup: action
     openPage: action
@@ -47,7 +49,7 @@ component ThreadScreen
           button press=openGroup aria-label="Group settings" testId="open-group-settings"
             ChatAvatar(chat=chat, size=30)
       ThreadPane(kind=kind, id=id, chat=chat, floatingTitle=false, time=time, modelPicker=modelPicker, revision=revision, holdRead=false,
-        jump=jump, jumpKey=jumpKey, jumped=jumped, openPage=openPage, invite=false, openInvite=openInvite,
+        pinsRevision=pinsRevision, jump=jump, jumpKey=jumpKey, jumped=jumped, openPage=openPage, invite=false, openInvite=openInvite,
         openImport=openImport)
 
 // The chat itself, wherever it is placed: a route on a phone, the middle pane of a window.
@@ -63,6 +65,7 @@ component ThreadPane
     modelPicker: bool
     // Moves when a bot's settings changed here, so its model reads again, and a cleared transcript.
     revision: number
+    pinsRevision: number
     // Marked unread by hand while open: it stays unread until the chat is opened again.
     holdRead: bool
     // A message to open the chat at, once per `jumpKey`; `jumped` says it was found or is gone.
@@ -137,6 +140,12 @@ component ThreadPane
   // A reply goes out only while its chip shows what it answers.
   derive replyShown = replyingId != "" and replying.label != ""
   mutation reacted as shape Reply refreshes thread
+  resource pins = messagePins(kind, id) with pinsRevision as shape MessagePins else empty()
+  mutation pinChanged as shape Reply refreshes pins
+  state pinChat = ""
+  derive pinIds = pins.items.map(pin => pin.messageId)
+  derive canPinAimed = current(pins) and pins.loaded and (pinIds.includes(aimedId) or shownRows.map(r => r.messageId == aimedId and r.pinnable).includes(true))
+  derive pinError = pinChat != chatKey ? "" : match pinChanged { case some(r) => r.error, case none => "" }
   // Whether the transcript sits at its very top, and its first message when an earlier page was asked for.
   state atTop = false
   state anchorId = ""
@@ -303,6 +312,11 @@ component ThreadPane
     aimedId = messageId
     aimedCopy = copy
     aimedReactable = reactable
+  action toggleMessagePin
+    if canPinAimed and not pending(pinChanged)
+      hidePopover("message-menu")
+      pinChat = chatKey
+      send pinChanged = setMessagePin(kind, id, aimedId, not pinIds.includes(aimedId))
   action replyTo(messageId: string)
     replyId = messageId
     replyChat = chatKey
@@ -401,9 +415,11 @@ component ThreadPane
   task jumping when jump != "" and showingThread key=jumpKey
     after(1, findJump)
   action findJump
-    jumpChat = chatKey
-    send found = findMessage(kind, id, jump)
+    jumpToMessage(jump)
     jumped()
+  action jumpToMessage(messageId: string)
+    jumpChat = chatKey
+    send found = findMessage(kind, id, messageId)
   derive jumpError = jumpChat != chatKey ? "" : match found { case some(r) => r.error, case none => "" }
   action afterFound
     let rowId = match found { case some(r) => r.rowId, case none => "" }
@@ -520,6 +536,9 @@ component ThreadPane
 
   view
     column flex=1 min-width=0 min-height=0 position="relative" background-color="background" testId="thread-pane"
+      if not floatingTitle and current(pins) and pins.items.length > 0
+        row justify-content="end" padding="0 12px"
+          PinnedMessages(items=pins.items, jump=jumpToMessage)
       // Under a floating title the first message starts below the window's title row.
       list id="transcript" appearance="none" virtualized=true scroll-start="end" scrollFollowEnd=true flex=1 inert=holdingPrevious
         min-height=0 reachstart=reachedTop scroll=moved testId="transcript"
@@ -551,6 +570,10 @@ component ThreadPane
         if aimedCopy != ""
           button press=copyAimed popovertarget="message-menu" popovertargetaction="hide" testId="menu-copy"
             text "Copy"
+        if canPinAimed
+          button press=toggleMessagePin popovertarget="message-menu" popovertargetaction="hide"
+            disabled=pending(pinChanged) testId="menu-pin-message"
+            text (pinIds.includes(aimedId) ? "Unpin message" : "Pin message")
       column id="reaction-menu" popover="auto" role="menu"
         for e, i in ["👍", "👎", "❤️", "😂", "🎉", "😮"] key=e
           button press=react(e) popovertarget="reaction-menu" popovertargetaction="hide" aria-label=e
@@ -631,6 +654,8 @@ component ThreadPane
                 text shownChat.name font-weight=500 testId="thread-title"
       if floatingTitle
         row position="absolute" top=0 right=12 height="env(titlebar-area-height, 52px)" align-items="center" z-index=1
+          if current(pins) and not holdingPrevious and pins.items.length > 0
+            PinnedMessages(items=pins.items, jump=jumpToMessage)
           if invite and shownChat.kind == "bot"
             button press=openInvite appearance="none" width="control.sm" height="control.sm" border-radius="radius.full"
               display="flex" align-items="center" justify-content="center" background-color="transparent"
@@ -681,6 +706,8 @@ component ThreadPane
         Refusal(message=fileError, testId="file-error")
       if jumpError != "" and not pending(found)
         Refusal(message=jumpError, testId="jump-error")
+      if pinError != "" and not pending(pinChanged)
+        Refusal(message=pinError, testId="message-pin-error")
       column align-items="center" padding=(floatingTitle ? "4px 20px 16px" : "6px 12px 8px") inert=holdingPrevious
         // One rounded field of glass over the chat, which a window outlines with a hairline.
         column width="100%" box-sizing="border-box" max-width="60rem" border-radius="radius.composer"

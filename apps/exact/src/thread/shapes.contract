@@ -66,6 +66,7 @@ shape Row
   table: RowLine[]
   messageId: string
   reactable: bool
+  pinnable: bool
   copy: string
   reply: string
   reactions: string[]

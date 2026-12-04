@@ -272,6 +272,14 @@ export const areas = [
         gap: "No read aloud.",
       },
       {
+        id: "message-pins",
+        name: "Pin messages and jump to them in a chat",
+        web: ["pages/shell/chat/message-pins.tsx"],
+        mobile: ["thread"],
+        exact: ["src/thread/message-pins.contract"],
+        status: "done",
+      },
+      {
         id: "chat-model",
         name: "Pick the model for a chat",
         web: ["pages/shell/composer/composer-model-picker.tsx"],
