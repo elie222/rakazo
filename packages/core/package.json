@@ -60,6 +60,11 @@
       "development": "./src/agent-import/document.ts",
       "default": "./src/agent-import/document.ts"
     },
+    "./agent-import-rakazo-export": {
+      "types": "./src/agent-import/rakazo-export.ts",
+      "development": "./src/agent-import/rakazo-export.ts",
+      "default": "./src/agent-import/rakazo-export.ts"
+    },
     "./agent-import-selection": {
       "types": "./src/agent-import/selection.ts",
       "development": "./src/agent-import/selection.ts",
@@ -109,6 +114,11 @@
       "types": "./src/models/model-settings-form.ts",
       "development": "./src/models/model-settings-form.ts",
       "default": "./src/models/model-settings-form.ts"
+    },
+    "./provider-settings-form": {
+      "types": "./src/models/provider-settings-form.ts",
+      "development": "./src/models/provider-settings-form.ts",
+      "default": "./src/models/provider-settings-form.ts"
     },
     "./model-role-settings": {
       "types": "./src/models/model-role-settings.ts",
@@ -184,6 +194,11 @@
       "types": "./src/account/signup-policy.ts",
       "development": "./src/account/signup-policy.ts",
       "default": "./src/account/signup-policy.ts"
+    },
+    "./call-client": {
+      "types": "./src/calls/call-client.ts",
+      "development": "./src/calls/call-client.ts",
+      "default": "./src/calls/call-client.ts"
     },
     "./speech-text": {
       "types": "./src/calls/speech-text.ts",

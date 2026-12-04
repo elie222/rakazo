@@ -7,6 +7,7 @@ use TemplateCreated from "./src/templates/shapes.contract"
 use SignIn from "./src/auth/sign-in.contract"
 use ChatList, Sidebar from "./src/inbox/chat-list.contract"
 use ThreadScreen, ThreadPane from "./src/thread/thread.contract"
+use IncomingCallOffer from "./src/thread/incoming-call.contract"
 use RightPanel from "./src/panel/right-panel.contract"
 use ComputerScreen from "./src/panel/computer.contract"
 use LiveComputerControl, LiveComputerPulse, LiveComputerRelease, PendingHandback from "./src/panel/shapes.contract"
@@ -54,6 +55,9 @@ routes nav
     spaceSettings "/settings/space/:id"
     spaceApprovals "/settings/space/:id/approvals"
     spaceVoice "/settings/space/:id/voice"
+    spaceModels "/settings/space/:id/models"
+    spaceVault "/settings/space/:id/vault"
+    spaceMemory "/settings/space/:id/memory"
     newSpace "/new-space"
     newOrganization "/new-organization"
     modelConnection "/settings/models/connection/:id"
@@ -109,17 +113,40 @@ fn settingsLink(section: string, space: string, billing: bool): string = section
 // The root holds the routes: who is signed in decides between the sign-in screen and the app,
 // and the app is the chat list and what it pushes. A wide window shows the list beside the chat.
 component App
+  members "./src/auth/session-actions.contract"
   members "./src/onboarding/window-onboarding.contract"
   members "./src/meetings/meetings.contract"
   members "./src/meetings/calendar.contract"
   members "./src/routines/routine.contract"
   members "./src/board/board.contract"
+  members "./src/inbox/open-space-chat.contract"
+  members "./src/thread/composer-preferences.contract"
   members "./src/thread/dictation.contract"
   members "./src/thread/device-dictation.contract"
   members "./src/thread/read-aloud.contract"
+  members "./src/thread/device-voice.contract"
+  members "./src/thread/voice-call.contract"
+  members "./src/thread/incoming-call.contract"
+  members "./src/thread/hands-free.contract"
   members "./src/bots/bot-creation.contract"
   provide
+    activeThreadKey
+    speechRosterRevision = signals.roster
+    sendWithEnter
+    setSendWithEnter
+    showToolActivity
+    setShowToolActivity
     openGroupMember
+    callsAvailable
+    voiceCall
+    dialVoiceCall
+    recordVoiceTurn
+    toggleHandsFreeCall
+    resumeHandsFreeCall
+    speakVoiceReply
+    sendHeldVoiceTurn
+    cancelCallRecording
+    endVoiceCall
     dictation
     dictate
     readAloud
@@ -133,6 +160,9 @@ component App
     deviceDictationEnabled
     deviceDictationAvailable
     setDeviceDictation
+    deviceVoiceSettings
+    setDeviceVoice
+    setDeviceVoiceChoice
   state server = ""
   state name = ""
   state email = ""
@@ -149,10 +179,7 @@ component App
   state code = ""
   resource time = exactTime() as shape Time
   resource page = exactPage() as shape Page
-  // A phone gets the platform's navigation bars. A window draws its own pane headers.
   resource viewport = exactViewport() as shape Viewport
-  // A window wide enough shows its panes side by side. A phone, or a narrow window, shows one
-  // screen at a time under the platform's navigation bar.
   derive phone = page.platform == "ios" or page.platform == "android"
   derive nativeBar = phone or viewport.width < 720
   derive roomForPanel = viewport.width >= 1100
@@ -160,7 +187,6 @@ component App
   derive settingsWindow = page.name == "settings"
   derive settingsWide = settingsWindow or viewport.width >= 640
   state scheme = "system" persist
-  // The palette a page draws in, as the app's own.
   derive pageTheme = scheme == "system" ? (viewport.prefersColorScheme == "dark" ? "dark" : "light") : scheme
   state searching = false
   // The window's focused element, so the web's chat-switch chords can leave the composer alone.
@@ -174,7 +200,6 @@ component App
   mutation signedIn as shape SignInReply refreshes session then afterSignIn
   mutation resetRequested as shape Reply then afterReset
   mutation codeRequested as shape Reply then afterCode
-  mutation signedOut as shape Reply refreshes session then afterSignOut
   derive serverText = server == "" ? session.server : server
   derive authBusy = pending(signedIn) or pending(resetRequested) or pending(codeRequested)
   // A provider's sign-in returns to the app's own scheme, which a web page cannot receive.
@@ -269,11 +294,6 @@ component App
       authError = failure
       if failure == ""
         emailSent = true
-  action signOut
-    picked = ""
-    send signedOut = signOut()
-  action afterSignOut
-    sessionEpoch = sessionEpoch + 1
   action profileChanged
     sessionEpoch = sessionEpoch + 1
   // The server's word on a kept session, asked once it has opened: a revoked one signs out.
@@ -288,6 +308,7 @@ component App
   task routeSignedOut when not session.signedIn and not pending(session) key=session.signedIn
     change(returnedToSignIn)
   action returnedToSignIn
+    resetVoiceCall()
     picked = ""
     shownAlert = 0
     if settingsWindow
@@ -338,10 +359,6 @@ component App
   // A link in the web's shape (`/app/<bot>`, `/app/g/<group>`, `/app?settings=<section>`, each
   // with an optional `space`) opens what it names here, in its Space. Signed out, it waits for the
   // sign-in.
-  // A chat a link names in another Space, opened once the app has moved there.
-  state linkedKind = ""
-  state linkedChat = ""
-  state linkedSpace = ""
   derive linkOpen = top(nav).name == "linkHome" or top(nav).name == "linkBot" or top(nav).name == "linkGroup" or top(nav).name == "linkExternal"
   task openLink when linkOpen and not pending(session) and not pending(inbox) key=top(nav).id
     after(1, followLink)
@@ -362,10 +379,9 @@ component App
       if at.name == "linkHome"
         nav = go(nav, settingsLink(searchParam(at, "settings"), target, session.billingEnabled))
       else if target != inbox.spaceId
-        nav = go(nav, "/")
-        linkedKind = kind
-        linkedChat = at.params.id
-        linkedSpace = target
+        let home = go(nav, "/")
+        nav = home
+        waitForLinkedChat(kind, at.params.id, target, top(home).id)
       else
         openLinked(kind, at.params.id)
       if target != inbox.spaceId
@@ -425,7 +441,7 @@ component App
   task restoreChat when page.presented and session.signedIn and inbox.lastChat != "" key=inbox.spaceId
     change(restoreKept)
   action restoreKept
-    if pickedChat.name == "" and inbox.lastChat != ""
+    if linkedChat == "" and pickedChat.name == "" and inbox.lastChat != ""
       picked = inbox.lastChat
   // A search result opens its chat at the message it found, or its routine, and puts the search away.
   state jumpChat = ""
@@ -439,7 +455,7 @@ component App
         nav = push(nav, path("routine", id, routineId))
       else
         pick(id)
-        openSavedRoutinePanel(id, routineId)
+        openSavedRoutinePanel(id, routineId, false)
     else
       if not nativeBar
         pick(id)
@@ -557,12 +573,11 @@ component App
   action checkWake
     if time.epochAtZero + performanceNow() >= inbox.nextWake
       refresh inbox
-  // A window swaps the settings section shown; a phone pushes it over the list of sections.
-  derive inSettings = ["settings", "settingsPane", "spaceSettings", "spaceApprovals", "spaceVoice", "modelConnection", "modelConnect", "modelOptions"].includes(top(nav).name)
+  derive inSettings = ["settings", "settingsPane", "spaceSettings", "spaceApprovals", "spaceVoice", "spaceModels", "spaceVault", "spaceMemory", "modelConnection", "modelConnect", "modelOptions"].includes(top(nav).name)
   action follow(url: string)
     if inviteLink(url) and not session.signedIn
       heldLink = url
-    else if url.startsWith("/settings/space/") and (url.endsWith("/approvals") or url.endsWith("/voice"))
+    else if url.startsWith("/settings/space/") and (url.endsWith("/approvals") or url.endsWith("/voice") or url.endsWith("/models") or url.endsWith("/vault") or url.endsWith("/memory"))
       nav = push(nav, url)
     else
       nav = url == "/new-space" or url == "/new-organization" or url == "/shared-pages" or url == "/artifacts" or url == "/board" or url == "/new-ticket" or url.startsWith("/ticket/") or url.startsWith("/pages/") or (url.startsWith("/bot/") and (url.endsWith("/artifacts") or url.endsWith("/computer"))) ? push(nav, url) : (top(nav).name == "chat" and url.startsWith("/chat/")) or (settingsWide and inSettings and url.startsWith("/settings")) ? replace(nav, url) : go(nav, url)
@@ -731,6 +746,9 @@ component App
       send kept = keepChat(inbox.spaceId, createdGroupId)
       nav = nativeBar ? replace(nav, path("chat", "group", createdGroupId)) : back(nav)
   action chooseSpace(id: string)
+    query = ""
+    searching = false
+    linkedChat = ""
     send spaceChosen = chooseSpace(id)
   action openNewSpace
     nav = push(nav, "/new-space")
@@ -751,10 +769,6 @@ component App
   action afterChooseSpace
     routineBot = ""
     again()
-    // A Space the account can no longer enter, or a screen opened meanwhile, keeps the chat closed.
-    if linkedChat != "" and inbox.spaceId == linkedSpace and top(nav).name == "inbox" and picked == ""
-      openLinked(linkedKind, linkedChat)
-    linkedChat = ""
 
   view
     main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow interactive-widget="resizes-content"
@@ -785,7 +799,7 @@ component App
                 archive=archiveChosen, archived=archivedList.chats, collapsed=collapsedSections,
                 toggleSection=toggleSection, createSection=sectionCreated, renameSection=sectionRenamed,
                 deleteSection=sectionDeleted, duplicate=duplicateChosen, clear=clearChosen, remove=deleteChosen,
-                restore=restoreChosen, openHit=openHit)
+                restore=restoreChosen, openHit=openInboxHit)
             else if not page.presented
               // The window's first picture is only its panes' ground, so a launch from kept answers
               // shows the window as soon as one without them, and draws the panes just after.
@@ -805,7 +819,7 @@ component App
                   markUnread=unreadChosen, snooze=snoozeChosen, move=moveChosen, archive=archiveChosen, archived=archivedList.chats, collapsed=collapsedSections,
                   toggleSection=toggleSection, createSection=sectionCreated, renameSection=sectionRenamed,
                   deleteSection=sectionDeleted, duplicate=duplicateChosen, clear=clearChosen, remove=deleteChosen,
-                  restore=restoreChosen, openHit=openHit)
+                  restore=restoreChosen, openHit=openInboxHit)
                 if pickedChat.name == ""
                   column flex=1 min-width=0 align-items="center" justify-content="center"
                     text "Choose a chat" color="faint-foreground" testId="no-chat"
@@ -820,16 +834,12 @@ component App
                       column display=(roomForPanel ? "flex" : "none") width="24rem" flex-shrink=0 min-height=0
                         padding-top="env(titlebar-area-height, 52px)"
                         background-color="sidebar" border-left="1px solid sidebar-border"
-                        row align-items="center" gap=12 padding="8px 16px"
-                          button press=backFromRoutinePanel aria-label="Back" testId="routine-cancel"
-                            image "symbol:back"
-                          text "Routine" role="heading" aria-level=2 testId="routine-title"
                         // A new routine and a saved one are separate forms, so neither keeps the other's draft.
                         if routinePicked == ""
-                          RoutineForm(place="panel", botId=pickedChat.id, routineId="", deviceZone=time.timeZone,
+                          RoutineForm(place="panel", botId=pickedChat.id, routineId="", scheduling=false, deviceZone=time.timeZone,
                             revision=routineRevision, changed=routineDidChange, chatIds=routineChatIds, openMessage=openRoutineMessage, back=backFromRoutinePanel)
                         else
-                          RoutineForm(place="panel", botId=pickedChat.id, routineId=routinePicked, deviceZone=time.timeZone,
+                          RoutineForm(place="panel", botId=pickedChat.id, routineId=routinePicked, scheduling=routineScheduling, deviceZone=time.timeZone,
                             revision=routineRevision, changed=routineDidChange, chatIds=routineChatIds, openMessage=openRoutineMessage, back=backFromRoutinePanel)
                     else
                       RightPanel(botId=pickedChat.id, chat=pickedChat, openComputer=openBotComputer(pickedChat.id), revision=signals.seq + signals.computerUpdates, time=time,
@@ -865,13 +875,13 @@ component App
         if e.name == "newGroup" and session.signedIn
           NewGroup(entry=e, busy=pending(groupCreated), error=groupCreateError, sized=(not nativeBar),
             opening=newGroupOpenings, create=createGroup, back=goBack)
-        if ["settings", "settingsPane", "spaceSettings", "spaceApprovals", "spaceVoice"].includes(e.name) and session.signedIn
-          SettingsScreen(entry=e, voiceRevision=signals.preferences, usageRevision=(routineRevision + signals.organizations), sub=(e.name == "spaceApprovals" ? "approvals" : e.name == "spaceVoice" ? "voice" : ""), subId="", subKey="", modelsRevision=modelsChanged, modelsChanged=modelsDidChange, go=follow,
-            pane=(e.name == "settingsPane" ? e.params.pane : ["spaceSettings", "spaceApprovals", "spaceVoice"].includes(e.name) ? "space" : ""),
+        if ["settings", "settingsPane", "spaceSettings", "spaceApprovals", "spaceVoice", "spaceModels", "spaceVault", "spaceMemory"].includes(e.name) and session.signedIn
+          SettingsScreen(entry=e, voiceRevision=signals.preferences, usageRevision=(routineRevision + signals.organizations), sub=(e.name == "spaceApprovals" ? "approvals" : e.name == "spaceVoice" ? "voice" : e.name == "spaceModels" ? "models" : e.name == "spaceVault" ? "vault" : e.name == "spaceMemory" ? "memory" : ""), subId="", subKey="", modelsRevision=modelsChanged, modelsChanged=modelsDidChange, go=follow,
+            pane=(e.name == "settingsPane" ? e.params.pane : ["spaceSettings", "spaceApprovals", "spaceVoice", "spaceModels", "spaceVault", "spaceMemory"].includes(e.name) ? "space" : ""),
             wide=settingsWide, windowed=settingsWindow, session=session, spaceId=inbox.spaceId, spaces=inbox.spaces,
-            subject=(["spaceSettings", "spaceApprovals", "spaceVoice"].includes(e.name) ? e.params.id : ""), scheme=scheme, chooseScheme=chooseScheme,
+            subject=(["spaceSettings", "spaceApprovals", "spaceVoice", "spaceModels", "spaceVault", "spaceMemory"].includes(e.name) ? e.params.id : ""), scheme=scheme, chooseScheme=chooseScheme,
             done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload,
-            revision=signals.seq + signals.organizations + ((e.name == "spaceApprovals" or e.name == "spaceSettings" or (e.name == "settingsPane" and ["approvals", "messaging"].includes(e.params.pane))) ? signals.preferences : 0),
+            revision=signals.seq + signals.organizations + ((["spaceModels", "spaceVault", "spaceApprovals", "spaceSettings"].includes(e.name) or (e.name == "settingsPane" and ["approvals", "messaging"].includes(e.params.pane))) ? signals.preferences : 0) + ((e.name == "spaceMemory" or (e.name == "settingsPane" and e.params.pane == "memory")) ? signals.memory : 0),
             profileChanged=profileChanged, deleted=afterSignOut)
         if e.name == "newSpace" and session.signedIn
           NewSpace(entry=e, sized=(not nativeBar), done=spaceMade, back=goBack)
@@ -930,10 +940,10 @@ component App
           RoutinesScreen(entry=e, botId=e.params.id, revision=(routineRevision + signals.runs), openNew=openRoutine(e.params.id),
             open=openSavedRoutine(e.params.id), back=goBack)
         if e.name == "newRoutine" and session.signedIn
-          RoutineScreen(entry=e, botId=e.params.id, routineId="", deviceZone=time.timeZone, revision=routineRevision,
+          RoutineScreen(entry=e, botId=e.params.id, routineId="", scheduling=false, deviceZone=time.timeZone, revision=routineRevision,
             changed=routineDidChange, chatIds=routineChatIds, openMessage=openRoutineMessage, back=goBack)
         if e.name == "routine" and session.signedIn
-          RoutineScreen(entry=e, botId=e.params.id, routineId=e.params.routine, deviceZone=time.timeZone,
+          RoutineScreen(entry=e, botId=e.params.id, routineId=e.params.routine, scheduling=(searchParam(e, "schedule") == "1"), deviceZone=time.timeZone,
             revision=routineRevision, changed=routineDidChange, chatIds=routineChatIds, openMessage=openRoutineMessage, back=goBack)
         if e.name == "pages" and session.signedIn
           PagesScreen(entry=e, kind=e.params.kind, ownerId=e.params.id, revision=signals.pages, time=time, open=openPage,
@@ -976,6 +986,9 @@ component App
         if e.name == "apps" and session.signedIn
           AppsScreen(entry=e, signedIn=session.signedIn, spaceId=inbox.spaceId, revision=signals.integrations,
             sized=(not nativeBar), changed=appsDidChange, back=goBack)
+      if showIncomingCall
+        IncomingCallOffer(call=incoming, busy=respondingToCall, canAnswer=(not dictation.busy and not pending(callEnded)),
+          error=(incomingErrorCurrent ? incomingError : ""), settings=(incomingErrorCurrent ? incomingSettings : ""), answer=answerIncomingCall, decline=declineIncomingCall)
       if notice != ""
         text notice role="alert" position="absolute" bottom=96 left="50%" translate="-50% 0" padding="10px 16px"
           border-radius="radius.card" background-color="foreground" color="background" font="-exact-subheadline"

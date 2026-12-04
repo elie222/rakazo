@@ -178,9 +178,20 @@ export const threadsRpc = {
             .min(1)
             .max(200)
             .regex(/^[^:]+$/),
+          answerKey: z.uuid().optional(),
         }),
       )
-      .output(z.object({ opening: z.string(), reason: z.string() })),
+      .output(
+        z.object({ opening: z.string(), reason: z.string(), answerKey: z.uuid().optional() }),
+      ),
+    /** Acknowledge that the answering client received and saved its pickup. */
+    confirmCallAnswer: oc
+      .input(botId.safeExtend({ callId: z.uuid(), answerKey: z.uuid() }))
+      .output(z.object({ ok: z.literal(true) })),
+    /** Release an unanswered pickup whose response could not reach its client. */
+    releaseCallAnswer: oc
+      .input(botId.safeExtend({ callId: z.uuid(), answerKey: z.uuid() }))
+      .output(z.object({ ok: z.literal(true) })),
     /** The user turned the bot's call down, asked for it later, or it rang out. */
     declineCall: oc
       .input(

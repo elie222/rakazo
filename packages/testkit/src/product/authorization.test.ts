@@ -536,6 +536,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/react"],
       ["threads/endCall"],
       ["threads/answerCall"],
+      ["threads/confirmCallAnswer"],
+      ["threads/releaseCallAnswer"],
       ["threads/declineCall"],
       ["threads/answer"],
       ["computer/status", { botId: "missing-bot" }],

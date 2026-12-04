@@ -12,6 +12,7 @@ use ApprovalsPane from "./approvals.contract"
 use VoicePane from "./voice.contract"
 use SkillsPane from "../knowledge/skills.contract"
 use MemoryPane from "../knowledge/memory.contract"
+use MemoryProviderCard from "../knowledge/memory-provider.contract"
 use ModelsPane from "../models/models.contract"
 use ConnectionRoute, ConnectionBody from "../models/connection.contract"
 use ModelOptionsRoute, OptionsBody from "../models/model-options.contract"
@@ -85,7 +86,7 @@ component SettingsScreen
   derive shown = pane == "" or (pane == "billing" and not session.billingEnabled) ? "account" : pane == "appearance" ? "general" : pane
   derive spaceTitle = spaceNamed(spaces, subject)
   derive spaceDetail = shown == "space" and sub != ""
-  derive title = shown == "space" ? (sub == "approvals" ? `${spaceTitle} approvals` : sub == "voice" ? `${spaceTitle} voice` : spaceTitle) : paneTitle(shown)
+  derive title = shown == "space" ? (sub == "approvals" ? `${spaceTitle} approvals` : sub == "voice" ? `${spaceTitle} voice` : sub == "models" ? `${spaceTitle} models` : sub == "vault" ? `${spaceTitle} Vault` : sub == "memory" ? `${spaceTitle} memory` : spaceTitle) : paneTitle(shown)
   derive sheetWidth = sheetSide(page.platform, viewport.width, 480)
   derive sheetHeight = sheetSide(page.platform, viewport.width, 560)
   view
@@ -159,10 +160,10 @@ component SettingsScreen
         native=(page.platform == "ios"), go=go, changed=modelsChanged, done=done)
     else if sub == "model"
       ModelOptionsRoute(entry=entry, width=sheetWidth, height=sheetHeight, credentialId=subId, modelRef=subKey, native=(page.platform == "ios"), changed=modelsChanged, done=done)
-    else if pane == "vault"
+    else if pane == "vault" or (pane == "space" and sub == "vault")
       column navigationKey=`${entry.id}` position="absolute" inset=0 width=sheetWidth height=sheetHeight display="flex"
         flex-direction="column" background-color="background" testId="settings-pane"
-        VaultPane(inset=16, routed=true, leave=done)
+        VaultPane(inset=16, spaceId=(pane == "space" ? subject : ""), title=title, revision=revision, routed=true, leave=done)
     else
       column navigationKey=`${entry.id}` position="absolute" inset=0 width=sheetWidth height=sheetHeight display="flex" flex-direction="column" background-color="background"
         testId="settings-pane"
@@ -241,6 +242,9 @@ component PaneBody
     native: bool
     profileChanged: action
     deleted: action
+  state memoryRevision = 0
+  action memoryChanged
+    memoryRevision = memoryRevision + 1
   action toModels
     go(path("settingsPane", "models"))
   view
@@ -251,13 +255,15 @@ component PaneBody
       OptionsBody(routed=false, inset=inset, credentialId=subId, modelRef=subKey, native=native, changed=modelsChanged,
         done=toModels)
     else if pane == "models"
-      ModelsPane(inset=inset, revision=modelsRevision, go=go)
+      ModelsPane(inset=inset, spaceId="", revision=modelsRevision, go=go)
     else if pane == "voice"
       VoicePane(inset=inset, revision=(voiceRevision + modelsRevision), spaceId="", go=go)
     else if pane == "general"
       GeneralPane(inset=inset, scheme=scheme, chooseScheme=chooseScheme, profileChanged=profileChanged)
     else if pane == "approvals"
       ApprovalsPane(inset=inset, spaceId="", revision=revision)
+    else if pane == "space" and sub == "models"
+      ModelsPane(inset=inset, spaceId=subject, revision=(revision + modelsRevision), go=go)
     else if pane == "space" and sub == "voice"
       VoicePane(inset=inset, revision=(voiceRevision + modelsRevision), spaceId=subject, go=go)
     else if pane == "space" and sub == "approvals"
@@ -267,11 +273,14 @@ component PaneBody
     else if pane == "skills"
       SkillsPane(inset=inset, spaceId=spaceId)
     else if pane == "memory"
-      MemoryPane(inset=inset, spaceId=spaceId)
+      MemoryPane(inset=inset, spaceId=spaceId, settingsRevision=revision)
+    else if pane == "space" and sub == "memory"
+      SettingsPage(inset=inset, testId="space-memory-pane")
+        MemoryProviderCard(spaceId=subject, revision=(revision + memoryRevision), changed=memoryChanged)
     else if pane == "spaces"
       SpacesPane(inset=inset, spaces=spaces, go=go)
-    else if pane == "vault"
-      VaultPane(inset=inset, routed=false, leave=done)
+    else if pane == "vault" or (pane == "space" and sub == "vault")
+      VaultPane(inset=inset, spaceId=(pane == "space" ? subject : ""), title="Vault", revision=revision, routed=false, leave=done)
     else if pane == "space"
       SpacePane(inset=inset, spaceId=(subject == "" ? spaceId : subject), shownSpaceId=spaceId, lone=(spaces.length == 1), nameChanged=renamed,
         moved=moved, revision=revision, billing=session.billingEnabled, go=go)

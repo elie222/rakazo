@@ -366,6 +366,31 @@ test "a bot's settings add and complete open work" on web, macos
   clock data
   expect tree missing "open-work-w1"
 
+test "Removing one open-work item leaves the other item in place"
+  answer fetch "https://rakazo.test/rpc/scratchpad/list" with 200 {"json":[{"id":"w1","botId":"b1","title":"Draft the report","status":"open","notes":"","createdAt":"2026-01-01T08:00:00.000Z","updatedAt":"2026-01-01T08:00:00.000Z"},{"id":"w2","botId":"b1","title":"Waiting on data","status":"open","notes":"","createdAt":"2026-01-01T08:00:00.000Z","updatedAt":"2026-01-01T08:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/scratchpad/remove" with 200 {"json":{"ok":true}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1"
+  clock data
+  clock settle
+  tap "open-work-remove-w1"
+  clock settle
+  tap "open-work-remove-cancel"
+  clock data
+  expect tree has "open-work-w1"
+  tap "open-work-remove-w1"
+  clock settle
+  answer fetch "https://rakazo.test/rpc/scratchpad/list" with 200 {"json":[{"id":"w2","botId":"b1","title":"Waiting on data","status":"open","notes":"","createdAt":"2026-01-01T08:00:00.000Z","updatedAt":"2026-01-01T08:00:00.000Z"}]}
+  tap "open-work-remove-confirm"
+  clock data
+  clock settle
+  expect tree missing "open-work-w1"
+  expect tree has "open-work-w2"
+
 test "a bot's settings list its memory notes once it has learned something, and open one" on web, macos
   answer fetch "https://rakazo.test/rpc/memory/list" with 200 {"json": [{"id": "d1", "scope": "isolated", "botId": "b1", "path": "MEMORY.md", "content": "# Research\n\n", "revision": 1, "updatedAt": "2026-01-01T08:00:00.000Z"}, {"id": "d3", "scope": "isolated", "botId": "b1", "path": "sources.md", "content": "Prefer journals", "revision": 1, "updatedAt": "2026-01-01T08:00:00.000Z"}]}
   type "server" "rakazo.test"

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextAutoSpeakAction } from "./auto-speak";
+import { nextAutoSpeakAction } from "./auto-speak.js";
 
 function textMessage(id: string, text: string) {
   return {
@@ -21,6 +21,33 @@ describe("nextAutoSpeakAction", () => {
     runStatus: "completed" as string | null,
     messages: [textMessage("msg-1", "Earlier."), textMessage("msg-2", "Hello from the bot.")],
   };
+
+  it("reads the saved reply ahead of transient updates", () => {
+    expect(
+      nextAutoSpeakAction({
+        ...base,
+        messages: [
+          ...base.messages,
+          { id: "progress:run-1", role: "bot", blocks: [{ kind: "text", text: "Working." }] },
+          {
+            id: "subagent:bot-2",
+            role: "bot",
+            blocks: [{ kind: "text", text: "Helper finished." }],
+          },
+        ],
+      }),
+    ).toMatchObject({ action: "speak", messageId: "msg-2" });
+  });
+
+  it("waits for a working run behind a paused primary run", () => {
+    expect(
+      nextAutoSpeakAction({
+        ...base,
+        runStatus: "waiting_takeover",
+        activeRuns: [{ status: "waiting_takeover" }, { status: "running" }],
+      }),
+    ).toEqual({ action: "wait" });
+  });
 
   it("seeds the latest reply when opening a bot so history is not spoken", () => {
     expect(
