@@ -181,7 +181,7 @@ component MessagingPane
     change(removeKind, removeId, false)
   view
     if room != "" and roomOpenedIn == spaceId
-      MessagingRoomView(inset=inset, spaceId=spaceId, id=room, back=closeRoom, saved=roomSaved)
+      MessagingRoomView(inset=inset, spaceId=spaceId, id=room, revision=(revision + roomsRevision), back=closeRoom, saved=roomSaved)
     else
       SettingsPage(inset=inset, testId="messaging-pane")
         if failed(overview)

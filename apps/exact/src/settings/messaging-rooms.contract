@@ -17,6 +17,7 @@ shape MessagingSender
   name: string
   mode: string
   hours: string
+  savedHours: string
 
 // `mode` is "inherit", "listen" or "mentions"; `rules` is "" while the room follows its bot's.
 shape MessagingRoom
@@ -30,6 +31,7 @@ shape MessagingRoom
   rules: string
   botRules: string
   senders: MessagingSender[]
+  version: string
 
 component MessagingRooms
   props
@@ -56,35 +58,50 @@ component MessagingRoomView
     inset: number
     spaceId: string
     id: string
+    revision: number
     back: action
     saved: action
-  resource room = messagingRoom(spaceId, id) as shape MessagingRoom else empty()
+  resource room = messagingRoom(spaceId, id) with revision as shape MessagingRoom else empty()
   mutation wrote as shape Reply then afterSave
   state mode = ""
   state rules = ""
   state senders: MessagingSender[] = []
+  state formVersion = ""
+  state edited = false
   derive busy = pending(wrote)
   derive saveError = match wrote { case some(r) => r.error, case none => "" }
-  task fill when room.loaded key=room.id
-    change(load)
-  action load
+  derive changedWhileEditing = edited and room.loaded and room.version != formVersion
+  derive canSave = room.loaded and not pending(room) and not busy and room.version == formVersion
+  task fill when room.loaded and not edited key=room.version
+    after(1, loadIfClean)
+  action loadIfClean
+    if not edited
+      loadRoomForm()
+  action loadRoomForm
+    formVersion = room.version
+    edited = false
     mode = room.mode
     rules = room.rules
     senders = room.senders
   action pickMode(v: string)
+    edited = true
     mode = v
   action editRules(v: string)
+    edited = true
     rules = v
   action resetRules
+    edited = true
     rules = ""
   action pickSender(senderId: string, v: string)
+    edited = true
     senders = senders.map(s => s.id == senderId ? MessagingSender(s, mode=v) : s)
   action editHours(senderId: string, v: string)
+    edited = true
     senders = senders.map(s => s.id == senderId ? MessagingSender(s, hours=v) : s)
   action save
-    if room.loaded and not busy
+    if canSave
       send wrote = saveMessagingRoom(room.spaceId, id, mode, rules, senders.map(s => s.id),
-        senders.map(s => s.name), senders.map(s => s.mode), senders.map(s => s.hours))
+        senders.map(s => s.name), senders.map(s => s.mode), senders.map(s => s.hours.trim() == "" ? s.savedHours : s.hours))
   action afterSave
     if saveError == ""
       saved()
@@ -139,9 +156,13 @@ component MessagingRoomView
                       min=1 max=720 width="3.5rem" min-height="control.default" padding="0 8px" border="1px solid input"
                       border-radius="radius.control" testId=`messaging-sender-hours-${s.id}`
                     text "hours" color="muted-foreground"
+        if changedWhileEditing
+          row align-items="center" gap=12
+            text "This conversation changed." role="alert" flex=1 testId="messaging-room-conflict"
+            SettingsButton(label="Reload", kind="secondary", enabled=(not busy), press=loadRoomForm, testId="messaging-room-reload")
         if saveError != "" and not busy
           SettingsError(message=saveError, testId="messaging-room-save-error")
         row
           box flex=1
-          SettingsButton(label=(busy ? "Saving…" : "Save"), kind="primary", enabled=(not busy), press=save,
+          SettingsButton(label=(busy ? "Saving…" : "Save"), kind="primary", enabled=canSave, press=save,
             testId="messaging-room-save")

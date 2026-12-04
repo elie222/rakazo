@@ -37,25 +37,25 @@ export const messagingRoomSources: Pick<
     const bots = await rpc(store, "bots/list", {}, { space: room.spaceId });
     const bot = bots.find((candidate) => candidate.id === room.botId);
     const policies = room.automatedSenderPolicies;
+    const mode = listenMode(room.teamChatAmbientEnabled);
+    const rules = room.teamChatRules ?? "";
+    const senders = roomAutomatedSenders(policies, room.automatedSenders).map((sender) => {
+      const policy = senderPolicy(policies, sender);
+      const hours = String(policy.rollupHours ?? DEFAULT_ROLLUP_HOURS);
+      return { id: sender.id, name: sender.name, mode: policy.mode, hours, savedHours: hours };
+    });
     return {
       loaded: true,
       id: room.id,
       spaceId: room.spaceId,
       title: room.displayName || "External conversation",
       people: room.participantNames.join(", "),
-      mode: listenMode(room.teamChatAmbientEnabled),
+      mode,
       sameAs: `Same as ${bot?.name ?? "the bot"}`,
-      rules: room.teamChatRules ?? "",
+      rules,
       botRules: bot?.teamChatRules ?? "",
-      senders: roomAutomatedSenders(policies, room.automatedSenders).map((sender) => {
-        const policy = senderPolicy(policies, sender);
-        return {
-          id: sender.id,
-          name: sender.name,
-          mode: policy.mode,
-          hours: String(policy.rollupHours ?? DEFAULT_ROLLUP_HOURS),
-        };
-      }),
+      senders,
+      version: JSON.stringify([mode, rules, senders]),
     };
   },
 
