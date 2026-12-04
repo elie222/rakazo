@@ -19,6 +19,8 @@ shape DictationView
   busy: bool
   waiting: bool
   recording: bool
+  keyboard: bool
+  sendOnFinish: bool
   error: string
   settings: string
   text: string
@@ -40,6 +42,8 @@ members App
   state dictationRecorder = ""
   state dictationCanceled = false
   state dictationOnDevice = false
+  state dictationKeyboard = false
+  state dictationSend = false
   state dictationRequiresFocus = false
   state dictationError = ""
   state dictationSettings = ""
@@ -49,9 +53,10 @@ members App
   derive currentDictation = session.signedIn and dictationChat != "" and activeThreadKey == dictationChat and inbox.spaceId == dictationSpace and page.visibilityState != "hidden"
   derive acceptingDictationMic = currentDictation and not dictationCanceled and (not dictationRequiresFocus or page.hasFocus)
   derive dictationWaiting = deviceDictationWaiting or pending(dictationAccess) or pending(dictationMic) or pending(dictationStarted) or pending(dictationFinished) or pending(dictationReleased) or pending(dictationCleaned) or pending(dictationTranscript) or callClipPath != ""
+  derive canDictateWithKeyboard = deviceDictationEnabled ? deviceDictationAvailable : callsAvailable
   derive recordingDictation = dictationRecorder != "" or recognitionId != ""
   derive dictation = DictationView(chat=dictationChat, busy=(dictationWaiting or recordingDictation),
-    waiting=dictationWaiting, recording=recordingDictation, error=dictationError, settings=dictationSettings, text=dictationText, revision=dictationRevision)
+    waiting=dictationWaiting, recording=recordingDictation, keyboard=dictationKeyboard, sendOnFinish=dictationSend, error=dictationError, settings=dictationSettings, text=dictationText, revision=dictationRevision)
   task leaveDictation when not currentDictation key=currentDictation
     after(1, leaveDictationIfNeeded)
   action leaveDictationIfNeeded
@@ -74,11 +79,13 @@ members App
   action dictate(command: string)
     if command == "discard"
       cancelDictation()
-    else if command == "stop"
+    else if command == "stop" or (command == "keyboard" and dictationKeyboard and recordingDictation and not dictationWaiting)
+      if dictationKeyboard and recordingDictation and currentDictation
+        dictationSend = true
       stopDictation()
-    else if command == "start"
-      startDictation(deviceDictationEnabled, "", false)
-  action startDictation(onDevice: bool, recordingCall: string, requiresFocus: bool)
+    else if command == "start" or (command == "keyboard" and canDictateWithKeyboard and dictationText == "")
+      startDictation(deviceDictationEnabled, "", false, command == "keyboard")
+  action startDictation(onDevice: bool, recordingCall: string, requiresFocus: bool, keyboard: bool)
     if not dictation.busy and activeThreadKey != "" and readAloud.message == "" and inbox.spaceId != "" and page.visibilityState != "hidden"
       dictationChat = activeThreadKey
       dictationSpace = inbox.spaceId
@@ -88,6 +95,8 @@ members App
       dictationSettings = ""
       dictationText = ""
       dictationOnDevice = onDevice
+      dictationKeyboard = keyboard
+      dictationSend = false
       dictationRequiresFocus = requiresFocus
       if not onDevice
         send dictationAccess = prepareDictation(inbox.spaceId, recordingCall)
@@ -153,6 +162,7 @@ members App
       send dictationFinished = stopMediaRecorder(recorder=recorder)
   action cancelDictation
     dictationCanceled = true
+    dictationSend = false
     dictationText = ""
     dictationError = ""
     dictationSettings = ""

@@ -80,3 +80,68 @@ test "Discarding on-device dictation preserves the draft"
   clock data
   clock settle
   expect text "composer" == "Draft."
+
+test "The dictation chord sends from an empty composer" on web, macos
+  prefer permission.microphone granted
+  prefer permission.speech-recognition granted
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock data
+  clock settle
+  tap "device-dictation"
+  type "home" "/"
+  clock data
+  clock settle
+  tap "chat-b1"
+  clock data
+  clock settle
+  tap "composer"
+  type "composer" key "Meta+D"
+  clock data
+  clock settle
+  expect tree has "dictation-stop"
+  prefer extension speech-recognition.heard="Send these words."
+  clock +2500
+  answer fetch "https://rakazo.test/rpc/threads/send" with 200 {"json": {"taskId": "k1", "runId": "r1", "seq": 3}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": null, "messages": [{"id": "m3", "threadId": "t1", "seq": 3, "role": "user", "createdAt": "2026-01-01T09:01:00.000Z", "blocks": [{"kind": "text", "text": "Send these words."}]}]}}
+  type "composer" key "Meta+D"
+  clock data
+  clock settle
+  expect text "message-m3" == "Send these words."
+  expect text "composer" == ""
+
+test "Typing during keyboard dictation leaves the combined draft for review" on web, macos
+  prefer permission.microphone granted
+  prefer permission.speech-recognition granted
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock data
+  clock settle
+  tap "device-dictation"
+  type "home" "/"
+  clock data
+  clock settle
+  tap "chat-b1"
+  clock data
+  clock settle
+  tap "composer"
+  type "composer" key "Meta+D"
+  clock data
+  clock settle
+  expect tree has "dictation-stop"
+  type "composer" "Keep this."
+  prefer extension speech-recognition.heard="Add these words."
+  clock +2500
+  type "composer" key "Meta+D"
+  clock data
+  clock settle
+  expect text "composer" == "Keep this. Add these words."
+  expect tree missing "send-error"

@@ -1,0 +1,25 @@
+members ThreadPane
+  state dictationFieldFocused = false
+  state dictatedSendRevision = -1
+  state dictatedSendVisit = -1
+  derive finishingKeyboardDictation = ownDictation and dictation.keyboard and dictation.recording and not dictation.waiting
+  derive freeToDictate = not dictation.busy and dictation.text == "" and readAloud.message == "" and voiceCall.id == "" and not voiceCall.starting and not voiceCall.closing
+  derive startingKeyboardDictation = canDictateWithKeyboard and freeToDictate and draft.trim() == "" and draftRestored and composer.id != "" and not pending(sent)
+  derive dictationShortcut = (page.platform == "web" or page.platform == "macos") and dictationFieldFocused and activeThreadKey == chatKey and (finishingKeyboardDictation or startingKeyboardDictation)
+  task receiveWords when ownDictation and dictation.text != "" and draftRestored key=dictation.revision
+    after(1, addDictation)
+  action dictationFieldFocus(on: bool)
+    dictationFieldFocused = on
+  action addDictation
+    if ownDictation and activeThreadKey == chatKey and dictation.text != "" and draftRestored
+      if dictation.sendOnFinish and draft.trim() == "" and attachedPaths.length == 0 and not attaching
+        dictatedSendRevision = draftRevision + 1
+        dictatedSendVisit = visit
+      edit(draft.trim() == "" ? dictation.text : `${draft} ${dictation.text}`)
+      consumeDictation(dictation.revision)
+  task sendDictatedDraft when dictatedSendRevision >= 0 key=dictatedSendRevision
+    after(1, postDictatedDraft)
+  action postDictatedDraft
+    if visit == dictatedSendVisit and draftRevision == dictatedSendRevision and activeThreadKey == chatKey and draftRestored
+      post()
+    dictatedSendRevision = -1
