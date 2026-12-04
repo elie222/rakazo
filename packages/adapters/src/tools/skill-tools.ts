@@ -341,10 +341,8 @@ async function findPersonalSkillName(
     where: { ...availableInSpace(owner), organizationId: null },
     select: { id: true, name: true },
   });
-  const loose = findSkillByName(rows, name);
-  if (loose) return loose;
   const builtin = builtinSkillByName(name);
-  return builtin ? { id: builtin.id, name: builtin.name } : null;
+  return findSkillByName(rows, name) ?? (builtin ? { id: builtin.id, name: builtin.name } : null);
 }
 
 export async function skillReadFromTool(
