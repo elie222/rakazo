@@ -665,7 +665,7 @@ export const areas = [
         mobile: ["(settings)/memory", "(settings)/memory-note"],
         exact: ["pane:memory"],
         status: "partial",
-        gap: "Account memory provider settings and shared notes for the selected Space. No shared notes of other Spaces.",
+        gap: "Account and Space memory provider settings and shared notes in any Space. Downloading a note remains.",
       },
       {
         id: "approvals",
