@@ -28,7 +28,6 @@ describe.skipIf(!enabled)("run activity (PostgreSQL)", () => {
         const saveRun = async (sequence: number) => {
           const bot = await repos.createBot(actor, {
             name: `Sample bot ${sequence}`,
-            title: "",
             description: "",
             instructions: "",
             notifyOnFinish: false,
