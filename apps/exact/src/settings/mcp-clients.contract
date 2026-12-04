@@ -10,14 +10,21 @@ component McpClientList
   state name = ""
   state problem = ""
   mutation disconnected as shape Reply then afterDisconnect
+  derive listed = clients.items.map(client => client.key).includes(aimed)
+  task dismissMissing when aimed != "" and not listed and not failed(clients) and not pending(clients) key=aimed
+    change(closeMissing)
   action ask(id: string, label: string)
     if not pending(disconnected)
       aimed = id
       name = label
       problem = ""
       showModal("mcp-client-disconnect")
+  action cleared
+    aimed = ""
+  action closeMissing
+    close("mcp-client-disconnect")
   action disconnect
-    if aimed != "" and not pending(disconnected)
+    if listed and not pending(disconnected)
       send disconnected = disconnectMcpClient(aimed)
   action afterDisconnect
     problem = match disconnected { case some(r) => r.error, case none => "" }
@@ -46,8 +53,8 @@ component McpClientList
                 testId=`mcp-client-disconnect-${client.key}`)
     if problem != "" and not pending(disconnected)
       SettingsError(message=problem, testId="mcp-client-error")
-    dialog id="mcp-client-disconnect" role="alertdialog" aria-label=`Disconnect ${name}?`
-      button press=disconnect destructive=true commandfor="mcp-client-disconnect" command="close"
+    dialog id="mcp-client-disconnect" role="alertdialog" aria-label=`Disconnect ${name}?` close=cleared
+      button press=disconnect disabled=(not listed) destructive=true commandfor="mcp-client-disconnect" command="close"
         testId="mcp-client-confirm"
         text "Disconnect"
       button commandfor="mcp-client-disconnect" command="close" testId="mcp-client-cancel"
