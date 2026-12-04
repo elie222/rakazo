@@ -1,17 +1,20 @@
-use Chat, Reply from "../shapes.contract"
-use SettingsError, SettingsPage, SettingsSection, NavRow from "../ui/settings.contract"
+use Reply from "../shapes.contract"
+use Inbox from "../inbox/shapes.contract"
+use SettingsError, SettingsPage, SettingsRow, SettingsSection, NavRow from "../ui/settings.contract"
 
 shape IncomingShare
+  id: string
   text: string
 
 component SharePicker
   props
     entry: Entry
     share: string
-    chats: Chat[]
+    inbox: Inbox
     loading: bool
     sending: bool
     error: string
+    selectSpace: action
     choose: action
     cancel: action
   view
@@ -26,23 +29,31 @@ component SharePicker
           text share line-clamp=3 overflow-wrap="anywhere" color="muted-foreground" testId="share-preview"
           if error != ""
             SettingsError(message=error, testId="share-error")
-          if loading and chats.length == 0
+          if inbox.spaces.length > 1
+            SettingsSection(title="")
+              SettingsRow(first=true, label="Space")
+                select value=inbox.spaceId change=selectSpace aria-label="Space" disabled=(loading or sending) testId="share-space"
+                  for space in inbox.spaces key=space.id
+                    option value=space.id
+                      text space.name
+          if loading
             progress aria-label="Loading chats"
-          else if chats.length == 0
+          else if inbox.chats.length == 0
             text "No chats in this Space." color="muted-foreground"
           else if sending
             progress aria-label="Opening draft"
           else
             SettingsSection(title="")
-              for chat, i in chats key=chat.id
+              for chat, i in inbox.chats key=chat.id
                 NavRow(title=chat.name, detail="", first=(i == 0), press=choose(chat.kind, chat.id), testId=`share-chat-${chat.id}`)
 
 members App
   state shareRevision = 0
-  state shareOffered = -1
+  state shareOffered = ""
   state shareTarget = ""
   state shareKind = ""
   state sharePickerEntry = -1
+  state discardedEntry = -1
   resource shareDraft = incomingShare() with shareRevision as shape IncomingShare else empty()
   mutation shareCaptured as shape Reply then afterShareCapture
   mutation sharePlaced as shape Reply then afterSharePlacement
@@ -61,31 +72,34 @@ members App
       shareRevision = shareRevision + 1
     else
       notice = error
-  task openingSharePicker when session.signedIn and current(shareDraft) and shareDraft.text != "" and shareOffered != shareRevision and page.presented and not settingsWindow key=shareRevision
+  task openingSharePicker when session.signedIn and current(shareDraft) and shareDraft.text != "" and shareOffered != shareDraft.id and page.presented and not settingsWindow key=shareDraft.id
     after(1, showSharePicker)
   action showSharePicker
-    if session.signedIn and current(shareDraft) and shareDraft.text != "" and shareOffered != shareRevision
-      shareOffered = shareRevision
+    if session.signedIn and current(shareDraft) and shareDraft.text != "" and shareOffered != shareDraft.id
+      shareOffered = shareDraft.id
       nav = push(nav, path("sharePicker"))
   action chooseShareChat(kind: string, id: string)
-    if not pending(sharePlaced) and session.signedIn and inbox.chats.filter(c => c.kind == kind and c.id == id).length > 0
+    if not pending(sharePlaced) and not pending(shareDiscarded) and not pending(spaceChosen) and session.signedIn and inbox.chats.filter(c => c.kind == kind and c.id == id).length > 0
       sharePickerEntry = top(nav).id
       shareKind = kind
       shareTarget = id
-      send sharePlaced = placeShare(kind, id, shareDraft.text)
+      send sharePlaced = placeShare(kind, id, shareDraft.id)
   action afterSharePlacement
     if sharePlacementError == ""
       shareRevision = shareRevision + 1
       if top(nav).id == sharePickerEntry and session.signedIn
+        if not nativeBar
+          pick(shareTarget)
         nav = replace(nav, path("chat", shareKind, shareTarget))
   action cancelIncomingShare
-    if not pending(sharePlaced)
-      send shareDiscarded = discardShare()
+    if not pending(sharePlaced) and not pending(shareDiscarded)
+      discardedEntry = top(nav).id
+      send shareDiscarded = discardShare(shareDraft.id)
   action afterShareDiscard
     let error = match shareDiscarded { case some(r) => r.error, case none => "" }
     if error == ""
       shareRevision = shareRevision + 1
-      if top(nav).name == "sharePicker"
+      if top(nav).name == "sharePicker" and top(nav).id == discardedEntry
         nav = back(nav)
     else
       notice = error

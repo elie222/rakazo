@@ -268,6 +268,7 @@ component App
   task routeSignedOut when not session.signedIn and not pending(session) key=session.signedIn
     change(returnedToSignIn)
   action returnedToSignIn
+    shareOffered = ""
     picked = ""
     shownAlert = 0
     if settingsWindow
@@ -816,8 +817,8 @@ component App
             justify-content="center" background-color="background" testId="billing-return"
             progress aria-label="Returning to Rakazo"
         if e.name == "sharePicker" and session.signedIn
-          SharePicker(entry=e, share=shareDraft.text, chats=inbox.chats, loading=pending(inbox), sending=pending(sharePlaced),
-            error=sharePlacementError, choose=chooseShareChat, cancel=cancelIncomingShare)
+          SharePicker(entry=e, share=shareDraft.text, inbox=inbox, loading=(pending(inbox) or pending(spaceChosen)),
+            sending=pending(sharePlaced), error=sharePlacementError, selectSpace=chooseSpace, choose=chooseShareChat, cancel=cancelIncomingShare)
         if e.name == "chat" and session.signedIn
           ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=routedChat(inbox, e.params.id), time=time,
             modelPicker=session.modelPicker, revision=botsChanged, pinsRevision=signals.messagePins, openBot=openBotSettings(e.params.id),

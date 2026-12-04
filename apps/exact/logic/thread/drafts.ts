@@ -20,12 +20,15 @@ const EMPTY: Saved = {
   types: [],
 };
 
+type Incoming = { id: string; text: string };
+const NO_INCOMING: Incoming = { id: "", text: "" };
+
 type DraftStore = {
   drafts: Map<string, Saved>;
-  incoming: string;
+  incoming: Incoming;
 };
 
-const emptyStore = (): DraftStore => ({ drafts: new Map(), incoming: "" });
+const emptyStore = (): DraftStore => ({ drafts: new Map(), incoming: NO_INCOMING });
 let drafts: Promise<DraftStore> | null = null;
 let writing: Promise<void> | null = null;
 let unwritten = false;
@@ -44,7 +47,14 @@ async function readDrafts(storage: Storage): Promise<DraftStore> {
           : [],
       ),
     );
-    return { drafts, incoming: typeof record.incoming === "string" ? record.incoming : "" };
+    const incoming = record.incoming;
+    return {
+      drafts,
+      incoming:
+        typeof incoming?.id === "string" && typeof incoming.text === "string"
+          ? { id: incoming.id, text: incoming.text }
+          : NO_INCOMING,
+    };
   } catch (error) {
     rethrowBake(error);
     if ((error as { code?: string } | null)?.code !== "ENOENT")
@@ -122,7 +132,7 @@ export async function sentDraft(storage: Storage, kind: string, id: string, text
 export async function forgetDrafts(storage: Storage, keepIncoming = false): Promise<void> {
   const local = await loaded(storage);
   local.drafts.clear();
-  if (!keepIncoming) local.incoming = "";
+  if (!keepIncoming) local.incoming = NO_INCOMING;
   try {
     await writeDrafts(storage, local);
   } catch (error) {
@@ -131,36 +141,50 @@ export async function forgetDrafts(storage: Storage, keepIncoming = false): Prom
   }
 }
 
-export async function incomingText(storage: Storage): Promise<string> {
+export async function incomingShare(storage: Storage): Promise<Incoming> {
   return (await loaded(storage)).incoming;
 }
 
-export async function saveIncomingText(storage: Storage, text: string): Promise<void> {
+export async function saveIncomingShare(storage: Storage, share: Incoming): Promise<void> {
   const local = await loaded(storage);
-  local.incoming = text;
+  local.incoming = share;
   await writeDrafts(storage, local);
+}
+
+export async function discardIncomingShare(storage: Storage, id: string): Promise<void> {
+  const local = await loaded(storage);
+  if (local.incoming.id !== id) return;
+  const incoming = local.incoming;
+  local.incoming = NO_INCOMING;
+  try {
+    await writeDrafts(storage, local);
+  } catch (error) {
+    if (local.incoming === NO_INCOMING) local.incoming = incoming;
+    throw error;
+  }
 }
 
 export async function addSharedText(
   storage: Storage,
   kind: string,
   id: string,
-  expected: string,
+  shareId: string,
   stillSignedIn: () => boolean,
 ): Promise<void> {
   const local = await loaded(storage);
   if (!stillSignedIn()) throw new Refusal("Sign in again before sharing.");
-  if (!local.incoming || local.incoming !== expected)
+  const incoming = local.incoming;
+  if (!incoming.id || incoming.id !== shareId)
     throw new Refusal("The shared item changed. Choose a chat again.");
   const key = chatKey(kind, id);
   const previous = local.drafts.get(key);
   const saved = previous ?? EMPTY;
-  const combined = [saved.text.trimEnd(), expected].filter(Boolean).join("\n\n");
+  const combined = [saved.text.trimEnd(), incoming.text].filter(Boolean).join("\n\n");
   if (!messageTextFits(combined))
     throw new Refusal("The share and the existing draft exceed the message limit.");
   const appended = { ...saved, text: combined };
   local.drafts.set(key, appended);
-  local.incoming = "";
+  local.incoming = NO_INCOMING;
   try {
     await writeDrafts(storage, local);
   } catch (error) {
@@ -168,7 +192,7 @@ export async function addSharedText(
       if (previous) local.drafts.set(key, previous);
       else local.drafts.delete(key);
     }
-    if (!local.incoming && stillSignedIn()) local.incoming = expected;
+    if (local.incoming === NO_INCOMING && stillSignedIn()) local.incoming = incoming;
     throw error;
   }
 }

@@ -1,7 +1,7 @@
 import { messageTextFits } from "@rakazo/contracts";
 import type { Sources } from "../../app.contract.d.ts";
 import { KEPT, Refusal, reply } from "../api/client.ts";
-import { addSharedText, incomingText, saveIncomingText } from "./drafts.ts";
+import { addSharedText, discardIncomingShare, incomingShare, saveIncomingShare } from "./drafts.ts";
 
 function webLink(value: string): string {
   if (!value) return "";
@@ -20,7 +20,7 @@ export const incomingShareSources: Pick<
   Sources,
   "incomingShare" | "captureShare" | "placeShare" | "discardShare"
 > = {
-  incomingShare: async (_args, _store, storage) => ({ text: await incomingText(storage) }),
+  incomingShare: (_args, _store, storage) => incomingShare(storage),
 
   captureShare: ([title, sharedText, rawUrl], _store, storage) =>
     reply(async () => {
@@ -31,15 +31,15 @@ export const incomingShareSources: Pick<
       const combined = [...new Set(parts)].join("\n\n");
       if (!combined || (!text && !url)) throw new Refusal("No text or link was shared.");
       if (!messageTextFits(combined)) throw new Refusal("This share exceeds the message limit.");
-      await saveIncomingText(storage, combined);
+      await saveIncomingShare(storage, { id: crypto.randomUUID(), text: combined });
     }),
 
-  placeShare: ([kind, id, text], store, storage) =>
+  placeShare: ([kind, id, shareId], store, storage) =>
     reply(async () => {
       const token = store.get(KEPT.token);
       if (!token) throw new Refusal("Sign in again before sharing.");
-      await addSharedText(storage, kind, id, text, () => store.get(KEPT.token) === token);
+      await addSharedText(storage, kind, id, shareId, () => store.get(KEPT.token) === token);
     }),
 
-  discardShare: (_args, _store, storage) => reply(() => saveIncomingText(storage, "")),
+  discardShare: ([id], _store, storage) => reply(() => discardIncomingShare(storage, id)),
 };

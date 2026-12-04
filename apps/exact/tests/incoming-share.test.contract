@@ -56,3 +56,50 @@ test "Sharing into a chat preserves its existing draft"
   clock data
   clock settle
   expect text "composer" == "Keep this draft.\n\nShared notes."
+
+test "A share survives an expired saved session" on web
+  size 390x844
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/share?text=Keep%20the%20share."
+  clock data
+  clock settle
+  expect tree has "share-picker"
+  answer fetch "https://rakazo.test/rpc/me" with 401 {"code":"UNAUTHORIZED","message":"Expired session"}
+  reload
+  clock data
+  clock settle
+  expect tree has "sign-in-submit"
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  clock settle
+  tap "share-chat-b1"
+  clock data
+  expect text "composer" == "Keep the share."
+
+test "A shared item can go into another Space"
+  size 390x844
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{"id":"s1","name":"Personal"},"spaces":[{"id":"s1","name":"Personal","groups":[],"bots":[{"id":"b1","name":"Research","preview":"The report is ready.","unread":true,"status":"idle","color":"#3EC5A8","pinned":false,"parentBotId":null,"runErrorId":null,"updatedAt":"2026-01-01T09:00:00.000Z"},{"id":"b2","name":"Standup","preview":"","unread":false,"status":"idle","color":"#F5A03C","pinned":false,"parentBotId":null,"runErrorId":null,"updatedAt":"2026-01-01T08:00:00.000Z"}]},{"id":"s2","name":"Work","groups":[],"bots":[{"id":"b3","name":"Review","preview":"","unread":true,"status":"idle","color":"#3EC5A8","pinned":false,"parentBotId":null,"runErrorId":null,"updatedAt":"2026-01-01T09:00:00.000Z"}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/share?text=Shared%20with%20Work."
+  clock data
+  clock settle
+  expect tree has "share-chat-b1"
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{"id":"s2","name":"Work"},"spaces":[{"id":"s1","name":"Personal","groups":[],"bots":[{"id":"b1","name":"Research","preview":"The report is ready.","unread":true,"status":"idle","color":"#3EC5A8","pinned":false,"parentBotId":null,"runErrorId":null,"updatedAt":"2026-01-01T09:00:00.000Z"},{"id":"b2","name":"Standup","preview":"","unread":false,"status":"idle","color":"#F5A03C","pinned":false,"parentBotId":null,"runErrorId":null,"updatedAt":"2026-01-01T08:00:00.000Z"}]},{"id":"s2","name":"Work","groups":[],"bots":[{"id":"b3","name":"Review","preview":"","unread":true,"status":"idle","color":"#3EC5A8","pinned":false,"parentBotId":null,"runErrorId":null,"updatedAt":"2026-01-01T09:00:00.000Z"}]}]}}
+  type "share-space" "s2"
+  clock data
+  expect tree missing "share-chat-b1"
+  tap "share-chat-b3"
+  clock data
+  expect text "composer" == "Shared with Work."

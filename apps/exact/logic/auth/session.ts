@@ -85,8 +85,11 @@ export async function readProfile(store: Store): Promise<Profile & { userId: str
   return { ...profile, userId: me.userId };
 }
 
-export async function forgetSession(store: Store, storage: Storage): Promise<void> {
-  const hadSession = Boolean(store.get(KEPT.token));
+export async function forgetSession(
+  store: Store,
+  storage: Storage,
+  keepIncoming = false,
+): Promise<void> {
   store.forget(KEPT.token);
   store.forget(KEPT.profile);
   store.forget(KEPT.space);
@@ -96,7 +99,7 @@ export async function forgetSession(store: Store, storage: Storage): Promise<voi
   forgetThreads();
   forgetArtifacts();
   await forgetPictures(storage);
-  await forgetDrafts(storage, !hadSession);
+  await forgetDrafts(storage, keepIncoming);
 }
 
 function reportAuthFailure(message: string, error: unknown): void {
@@ -142,7 +145,7 @@ async function keepSession(
   token: string | null | undefined,
 ): Promise<void> {
   if (!token) throw new Refusal("The server did not start a session.");
-  await forgetSession(store, storage);
+  await forgetSession(store, storage, !store.get(KEPT.token));
   store.set(KEPT.server, base);
   store.set(KEPT.token, token);
 }
@@ -272,7 +275,7 @@ export const sessionSources: Pick<
       }
       // A refusal of a session that has since been replaced says nothing about the new one.
       if (store.get(KEPT.token) !== token) return { changed: false };
-      await forgetSession(store, storage);
+      await forgetSession(store, storage, true);
       return { changed: true };
     }
   },
