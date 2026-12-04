@@ -119,3 +119,24 @@ test "Usage shows each model subscription allowance and any reset time"
   expect text "allowance-week-percent" == "15% used"
   expect tree missing "allowance-week-reset"
   expect text "usage-runs" == "4"
+
+test "A failed subscription allowance read can be retried independently"
+  answer fetch "https://rakazo.test/rpc/usage/limits" with 503 {"json":{"message":"Could not reach the sample provider."}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock settle
+  tap "settings-usage"
+  clock data
+  clock settle
+  expect text "usage-runs" == "4"
+  expect tree has "allowance-error"
+  answer fetch "https://rakazo.test/rpc/usage/limits" with 200 {"json":[{"credentialId":"sample-plan","name":"Studio Plan","label":"Studio Plan","windows":[{"period":"week","usedPercent":15,"resetsAt":null}]}]}
+  tap "allowance-retry"
+  clock data
+  clock settle
+  expect tree missing "allowance-error"
+  expect text "allowance-week-percent" == "15% used"

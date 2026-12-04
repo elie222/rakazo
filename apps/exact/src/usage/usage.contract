@@ -1,3 +1,4 @@
+use Page from "../shapes.contract"
 use SpaceRow from "../inbox/shapes.contract"
 use ModelAllowance, NamedUsage, UsageLine, UsageModelLine, UsageModelRef, UsageReport from "./shapes.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsError, SettingsButton, ActionRow from "../ui/settings.contract"
@@ -16,13 +17,15 @@ component UsagePane
   state model = ""
   state filtersOpen = false
   state historyOpen = false
+  state awayFromUsage = false
+  resource page = exactPage() as shape Page
   derive spaceId = spaces.length > 1 and spaces.map(s => s.id).includes(space) ? space : ""
   derive spaceAvailable = space == spaceId
   derive selectedBot = spaceAvailable ? bot : ""
   derive selectedModel = spaceAvailable ? modelKey : ""
   derive selection = `${range}:${spaceId}:${selectedBot}:${selectedModel}`
   resource usage = usageReport(selection, range, spaceId, selectedBot, (spaceAvailable ? provider : ""), (spaceAvailable ? model : "")) with revision + modelRevision as shape UsageReport else empty()
-  resource allowances = usageAllowances() with modelRevision as shape ModelAllowance[] else empty()
+  resource allowances = usageAllowances() with revision + modelRevision as shape ModelAllowance[] else empty()
   derive ready = usage.loaded and usage.selection == selection and not pending(usage)
   state namesRequest = ""
   state namesOptions: UsageModelRef[] = []
@@ -71,8 +74,21 @@ component UsagePane
     filtersOpen = not filtersOpen
   action toggleHistory
     historyOpen = not historyOpen
+  task rememberUsageBlur when not page.hasFocus key=page.hasFocus
+    change(markUsageBlur)
+  task refreshUsageFocus when awayFromUsage and page.hasFocus key=page.hasFocus
+    after(1, returnedToUsage)
+  action markUsageBlur
+    awayFromUsage = true
+  action returnedToUsage
+    awayFromUsage = false
+    refresh allowances
+  action retryAllowances
+    refresh allowances
   action retry
     refresh usage
+    if failed(allowances)
+      retryAllowances()
   view
     SettingsPage(inset=inset, testId="usage-pane")
       for plan in allowances key=plan.key
@@ -88,6 +104,10 @@ component UsagePane
                 progress value=limit.percent max=100 aria-label=limit.label accent-color="foreground"
                 if limit.resets != ""
                   text `Resets ${limit.resets}` color="muted-foreground" font="-exact-footnote" testId=`allowance-${limit.period}-reset`
+      if failed(allowances) and not pending(allowances) and ready and usage.error == ""
+        column gap=8
+          SettingsError(message="Could not load subscription allowances.", testId="allowance-error")
+          SettingsButton(label="Retry", kind="secondary", enabled=true, press=retryAllowances, testId="allowance-retry")
       SettingsSection(title="")
         SettingsRow(label="Date range", first=true)
           select value=range change=selectRange aria-label="Date range" testId="usage-range" min-width=0
