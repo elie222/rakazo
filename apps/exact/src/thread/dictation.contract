@@ -40,12 +40,14 @@ members App
   state dictationRecorder = ""
   state dictationCanceled = false
   state dictationOnDevice = false
+  state dictationRequiresFocus = false
   state dictationError = ""
   state dictationSettings = ""
   state dictationText = ""
   state dictationRevision = 0
   derive activeThreadKey = top(nav).name == "chat" ? `${top(nav).params.kind}:${top(nav).params.id}` : (top(nav).name == "inbox" and not nativeBar and pickedChat.id != "" ? `${pickedChat.kind}:${pickedChat.id}` : "")
   derive currentDictation = session.signedIn and dictationChat != "" and activeThreadKey == dictationChat and inbox.spaceId == dictationSpace and page.visibilityState != "hidden"
+  derive acceptingDictationMic = currentDictation and not dictationCanceled and (not dictationRequiresFocus or page.hasFocus)
   derive dictationWaiting = deviceDictationWaiting or pending(dictationAccess) or pending(dictationMic) or pending(dictationStarted) or pending(dictationFinished) or pending(dictationReleased) or pending(dictationCleaned) or pending(dictationTranscript) or callClipPath != ""
   derive recordingDictation = dictationRecorder != "" or recognitionId != ""
   derive dictation = DictationView(chat=dictationChat, busy=(dictationWaiting or recordingDictation),
@@ -62,15 +64,21 @@ members App
   task dictationFinishFailure when failed(dictationFinished) key=true
     after(1, couldNotRecordDictation)
   task dictationLimit when recordingDictation and not pending(dictationFinished) and not pending(deviceFinished) key=`${dictationRecorder}:${recognitionId}`
-    after(60000, stopDictation)
+    after(60000, reachedRecordingLimit)
+  action reachedRecordingLimit
+    if callHandsFree and callRecording == callId and callId != ""
+      callHandsFree = false
+      callListenReady = false
+      callClipConfirm = true
+    stopDictation()
   action dictate(command: string)
     if command == "discard"
       cancelDictation()
     else if command == "stop"
       stopDictation()
     else if command == "start"
-      startDictation(deviceDictationEnabled, "")
-  action startDictation(onDevice: bool, recordingCall: string)
+      startDictation(deviceDictationEnabled, "", false)
+  action startDictation(onDevice: bool, recordingCall: string, requiresFocus: bool)
     if not dictation.busy and activeThreadKey != "" and readAloud.message == "" and inbox.spaceId != "" and page.visibilityState != "hidden"
       dictationChat = activeThreadKey
       dictationSpace = inbox.spaceId
@@ -80,6 +88,7 @@ members App
       dictationSettings = ""
       dictationText = ""
       dictationOnDevice = onDevice
+      dictationRequiresFocus = requiresFocus
       if not onDevice
         send dictationAccess = prepareDictation(inbox.spaceId, recordingCall)
       else if deviceDictationAvailable
@@ -90,7 +99,7 @@ members App
   action openDictationMic
     match dictationAccess
       case some(result)
-        if currentDictation and not dictationCanceled
+        if acceptingDictationMic
           if result.path == ""
             dictationError = result.error
             dictationSettings = result.settings
@@ -109,7 +118,7 @@ members App
     match dictationMic
       case some(stream)
         let track = match first(stream.tracks) { case some(item) => item.id, case none => "" }
-        if dictationCanceled or not currentDictation
+        if not acceptingDictationMic
           if dictationOnDevice
             completeDeviceDictation("", track)
           else
@@ -128,7 +137,9 @@ members App
     match dictationStarted
       case some(result)
         dictationRecorder = result.id
-        if dictationCanceled or not currentDictation
+        if callRecording != "" and callHandsFree
+          startCallInputMeter()
+        if not acceptingDictationMic
           stopDictationRecorder(result.id)
       case none
         couldNotRecordDictation()
@@ -188,16 +199,19 @@ members App
     if currentDictation and not dictationCanceled
       match dictationTranscript
         case some(result)
+          let quietHandsFree = callHandsFree and callRecording == callId and callId != "" and result.error == "" and result.text == ""
           if callRecording != ""
             if result.retryable and callClipPath != ""
               callClipFailed = true
             else
               clearHeldVoiceTurn()
               useVoiceTurn(callRecording, result.text)
+              if quietHandsFree
+                callListenReady = true
           else
             dictationText = result.text
           dictationSettings = result.settings
-          dictationError = result.error == "" and result.text == "" ? "No speech detected." : result.error
+          dictationError = result.error == "" and result.text == "" and not quietHandsFree ? "No speech detected." : result.error
           dictationRevision = dictationRevision + 1
         case none
           if callClipPath != ""
