@@ -69,6 +69,12 @@ export const ComputerStatusSchema = z.object({
   controlLeaseId: Id.optional(),
 });
 export type ComputerStatus = z.infer<typeof ComputerStatusSchema>;
+export function computerRepairAction(
+  status: Pick<ComputerStatus, "canUpdate">,
+): "recover" | "reset" {
+  return status.canUpdate ? "recover" : "reset";
+}
+
 /** Older servers send only the viewer and bot activity fields. */
 export function computerRepairBlocked(
   status: Pick<ComputerStatus, "repairBlocked" | "busyBotName" | "controlledByOther">,

@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ComputerStatus } from "@rakazo/contracts";
-import { computerRepairBlocked } from "@rakazo/contracts";
+import { computerRepairAction, computerRepairBlocked } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
 import { useState } from "react";
 import { computerUpdates } from "../../lib/computers/computer-updates";
@@ -47,7 +47,7 @@ export function ComputerMaintenanceActions({
     return null;
 
   const busy = computerRepairBlocked(computer);
-  const action: Action = computer.canUpdate ? "recover" : "reset";
+  const action: Action = computerRepairAction(computer);
 
   return (
     <>

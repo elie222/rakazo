@@ -1,5 +1,9 @@
 import type { ComputerStatus, ComputerUpdate } from "@rakazo/contracts/computer";
-import { COMPUTER_CONTROL_ALREADY_HELD, computerRepairBlocked } from "@rakazo/contracts/computer";
+import {
+  COMPUTER_CONTROL_ALREADY_HELD,
+  computerRepairAction,
+  computerRepairBlocked,
+} from "@rakazo/contracts/computer";
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { ApiError, KEPT, Refusal, reply, rpc, serverBase } from "../api/client.ts";
 
@@ -23,8 +27,11 @@ const RECOVERY_STAGE_LABEL: Record<ComputerUpdate["stage"], string> = {
 
 function repairAction(status: ComputerStatus, botId: string): "recover" | "reset" | "" {
   if (status.botId !== botId || status.runsOnUserMachine) return "";
-  if (status.state === "error") return status.canUpdate ? "recover" : "reset";
-  return status.state === "running" && status.canUpdate ? "recover" : "";
+  // The live screen can also fail while its machine is still running.
+  const action = computerRepairAction(status);
+  return status.state === "error" || (status.state === "running" && action === "recover")
+    ? action
+    : "";
 }
 
 function screenWebUrl(value: string | null | undefined): string {

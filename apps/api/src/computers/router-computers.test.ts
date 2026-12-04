@@ -397,7 +397,10 @@ describe("computer terminal and file transfer", () => {
         findUniqueOrThrow: vi.fn(),
         findUnique: vi.fn().mockResolvedValue(null),
       },
-      computerExecutionLease: { findUnique: vi.fn().mockResolvedValue(null) },
+      computerExecutionLease: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        findFirst: vi.fn().mockResolvedValue(null),
+      },
       run: { findFirst: vi.fn().mockResolvedValue(null) },
       taughtSkill: { findFirst: vi.fn().mockResolvedValue(null) },
     } as unknown as PrismaClient;
@@ -611,6 +614,17 @@ describe("computer terminal and file transfer", () => {
         data: { controlLeaseExpiresAt: expect.any(Date) },
       }),
     );
+  });
+
+  it("offers reset for a broken Team Computer with queued work and no foreign lease", async () => {
+    const { prisma, call } = setup({ kind: "wuying", state: "error" });
+    vi.mocked(prisma.computer.findFirst).mockResolvedValue({ id: "computer-1" } as never);
+    const response = await call("status", {});
+    expect(response).toMatchObject({
+      status: 200,
+      body: { json: { canUpdate: false, state: "error" } },
+    });
+    expect((response.body as { json: Record<string, unknown> }).json.repairBlocked).toBeUndefined();
   });
 
   it("prepares the bot's folders when boot reuses an already running Team Computer", async () => {
