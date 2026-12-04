@@ -189,6 +189,8 @@ export const UpdateBotInput = z
     replyMode: ReplyModeSchema.optional(),
     conversationMode: ConversationModeSchema.optional(),
     disabledBuiltinTools: DisabledBuiltinToolsSchema.optional(),
+    /** Replace the disabled tools only while this set still holds. */
+    expectedDisabledBuiltinTools: DisabledBuiltinToolsSchema.optional(),
     /** Write only while these settings still hold, as an undo does. */
     expectedSettings: BotSettingsValuesSchema.optional(),
   })

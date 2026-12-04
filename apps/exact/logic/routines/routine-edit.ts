@@ -1,4 +1,4 @@
-import type { Routine } from "@rakazo/contracts";
+import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
 import { modelOptionKey } from "@rakazo/core/model-providers";
 import type { CronUnit } from "@rakazo/core/routine-presets";
 import {
@@ -17,6 +17,7 @@ import {
 } from "@rakazo/core/routine-presets";
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { rpc } from "../api/client.ts";
+import { eventFilterLabel, routineConditionDraft } from "./routine-event-filters.ts";
 
 type Edit = Result<"routineEdit">;
 type Draft = Edit["draft"];
@@ -28,15 +29,19 @@ export const openedRoutines = new Map<string, Routine>();
 function summary(routine: Routine): string {
   if (!routine.active) return "Paused";
   const parts = routine.crons.map((cron) => formatCron(cron));
-  if (routine.watch) parts.push("When something changes");
+  const event = (label: string, trigger: RoutineEventTrigger) => {
+    const condition = eventFilterLabel(trigger, routine.eventFilters?.[trigger]);
+    return condition ? `${label} (${condition})` : label;
+  };
+  if (routine.watch) parts.push(event("When something changes", "watch"));
   if (routine.endsAt)
     parts.push(`until ${formatRoutineEnd(routine.endsAt, routine.timezone, "en")}`);
-  if (routine.messageProvider === "slack") parts.push("Slack message");
-  else if (routine.messageProvider === "teams") parts.push("Teams message");
-  else if (routine.messageProvider) parts.push("Message event");
-  if (routine.emailSenders) parts.push("Email");
-  if (routine.webhookEnabled) parts.push("When a webhook fires");
-  if (routine.githubEnabled) parts.push("Git event");
+  if (routine.messageProvider === "slack") parts.push(event("Slack message", "chat"));
+  else if (routine.messageProvider === "teams") parts.push(event("Teams message", "chat"));
+  else if (routine.messageProvider) parts.push(event("Message event", "chat"));
+  if (routine.emailSenders) parts.push(event("Email", "email"));
+  if (routine.webhookEnabled) parts.push(event("When a webhook fires", "webhook"));
+  if (routine.githubEnabled) parts.push(event("Git event", "git"));
   return parts.length ? parts.join(", ") : "No trigger";
 }
 
@@ -111,6 +116,7 @@ export function blankDraft(): Draft {
     inChat: false,
     useComputer: false,
     watch: watchDraft(null),
+    conditions: [],
     timezone: "",
   };
 }
@@ -150,6 +156,7 @@ function draftOf(routine: Routine): Draft {
     inChat: routine.inChat,
     useComputer: routine.useComputer ?? false,
     watch: watchDraft(routine),
+    conditions: routineConditionDraft(routine.eventFilters ?? {}),
     timezone: routine.timezone,
   };
 }

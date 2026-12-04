@@ -22,12 +22,14 @@ import {
   routineEventTriggered,
   routineNeedsOneShotArm,
   routineScheduleUsesTime,
+  routineWatchNarrowable,
   wallClock,
   zonedDateTime,
 } from "@rakazo/core/routine-presets";
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { Refusal, reply, rpc } from "../api/client.ts";
 import { openedRoutines, routineEdit, routineRow } from "./routine-edit.ts";
+import { routineEventFiltersFromDraft } from "./routine-event-filters.ts";
 import { mcpWatchInput } from "./routine-mcp-events.ts";
 
 type Draft = Result<"routineEdit">["draft"];
@@ -294,6 +296,12 @@ export const routineSources: Pick<
   routineTiming: ([draft, needsRunTime]) => {
     const crons = draftCrons(draft.schedules);
     return {
+      canNarrowWatch:
+        draft.watch.on &&
+        routineWatchNarrowable({
+          kind: draft.watch.kind,
+          track: lines(draft.watch.track, ","),
+        }),
       canEnd: routineCanEnd(crons, draft.watch.on, eventTriggered(draft)),
       needsRunTime: needsRunTime && isOneShotRoutineCrons(crons),
     };
@@ -313,12 +321,16 @@ export const routineSources: Pick<
       if (!crons.length && !watch && !eventTriggered(draft)) {
         throw new Refusal("Add a trigger to run this routine.");
       }
+      const conditions = routineEventFiltersFromDraft(draft, watch);
       const update = opened ? updateInput(opened, draft, crons, watch, scheduling) : null;
       if ((draft.webhook || draft.github) && !(opened?.webhookEnabled || opened?.githubEnabled)) {
         await rpc(store, "bots/ensureWebhookSecret", { botId });
       }
       if (update) {
-        await rpc(store, "routines/update", update);
+        await rpc(store, "routines/update", {
+          ...update,
+          ...(conditions.edited ? { eventFilters: conditions.filters } : {}),
+        });
         return;
       }
       const zone = draft.timezone || timezone;
@@ -335,6 +347,7 @@ export const routineSources: Pick<
         messageProvider: draft.message || null,
         emailSenders: draft.email === "owner" || draft.email === "domain" ? draft.email : null,
         watch,
+        ...(Object.keys(conditions.filters).length ? { eventFilters: conditions.filters } : {}),
         inChat: draft.inChat,
         endsAt: routineDraftEndsAt(
           draft.endsOn,

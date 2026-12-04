@@ -1,5 +1,7 @@
 import type { Bot } from "@rakazo/contracts";
+import { BUILTIN_TOOL_NAMES, disabledBuiltinToolSet, isBuiltinToolName } from "@rakazo/contracts";
 import { parseBotEmailName, suggestedEmailName } from "@rakazo/contracts/bot-email";
+import { humanizeToolName } from "@rakazo/core/app-catalog";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { Refusal, reply, rpc } from "../api/client.ts";
@@ -8,6 +10,22 @@ import { forgetThread } from "../thread/thread-store.ts";
 
 /** Starting or stopping a bot's own computer waits on the machine. */
 const COMPUTER_TIMEOUT_MS = 120_000;
+
+const builtinTools = BUILTIN_TOOL_NAMES.map((name) => ({
+  name,
+  label: humanizeToolName(name),
+})).sort((a, b) => a.label.localeCompare(b.label));
+
+export function botEmailDetails(
+  email: { domain: string; address: string | null } | null,
+  botName: string,
+): Result<"botEmail"> {
+  return {
+    domain: email?.domain ?? "",
+    address: email?.address ?? "",
+    suggested: suggestedEmailName(botName),
+  };
+}
 
 /** The switches a bot's settings save at once, by the key the screen sends. */
 const SWITCHES = {
@@ -53,6 +71,7 @@ export const botSettingsSources: Pick<
   | "archiveBot"
   | "deleteBot"
   | "switchBot"
+  | "setBotBuiltinTool"
   | "botVoices"
   | "pickBotVoice"
   | "restoreInstructions"
@@ -63,6 +82,7 @@ export const botSettingsSources: Pick<
 > = {
   botSettings: async ([botId], store) => {
     const bot = await rpc(store, "bots/get", { botId });
+    const disabled = disabledBuiltinToolSet(bot.disabledBuiltinTools);
     const details: Result<"botSettings"> = {
       id: bot.id,
       name: bot.name,
@@ -77,6 +97,7 @@ export const botSettingsSources: Pick<
       fleet: bot.fleetManagement ?? true,
       voice: bot.voiceId ?? "",
       offers: offers(bot),
+      tools: builtinTools.map((tool) => ({ ...tool, disabled: disabled.has(tool.name) })),
       history: (bot.instructionHistory ?? []).map((version) => ({
         id: version.id,
         at: Date.parse(version.createdAt),
@@ -135,6 +156,20 @@ export const botSettingsSources: Pick<
       await rpc(store, "bots/update", { botId, [field]: on });
     }),
 
+  setBotBuiltinTool: ([botId, name, enabled, previous], store) =>
+    reply(async () => {
+      if (!isBuiltinToolName(name)) throw new Refusal("That tool can't be changed here.");
+      const disabled = disabledBuiltinToolSet(previous);
+      if (enabled === !disabled.has(name)) return;
+      if (enabled) disabled.delete(name);
+      else disabled.add(name);
+      await rpc(store, "bots/update", {
+        botId,
+        disabledBuiltinTools: [...disabled],
+        expectedDisabledBuiltinTools: previous,
+      });
+    }),
+
   botVoices: async (_args, store) => {
     const [voices, status] = await Promise.all([
       rpc(store, "voice/voices", {}),
@@ -163,19 +198,18 @@ export const botSettingsSources: Pick<
   // `domain` is "" when this server receives no email.
   botEmail: async ([botId, botName], store) => {
     const email = await rpc(store, "bots/emailAddress", { botId });
-    return {
-      domain: email?.domain ?? "",
-      address: email?.address ?? "",
-      suggested: suggestedEmailName(botName),
-    };
+    return botEmailDetails(email, botName);
   },
 
-  claimBotEmail: ([botId, name], store) =>
-    reply(async () => {
+  claimBotEmail: async ([botId, name], store) => {
+    let address = "";
+    const result = await reply(async () => {
       const parsed = parseBotEmailName(name);
       if (parsed.problem) throw new Refusal(EMAIL_PROBLEMS[parsed.problem]);
-      await rpc(store, "bots/claimEmailAddress", { botId, name: parsed.name });
-    }),
+      ({ address } = await rpc(store, "bots/claimEmailAddress", { botId, name: parsed.name }));
+    });
+    return { address, ...result };
+  },
 
   exportBot: async ([botId, botName], store, storage) => {
     let path = "";

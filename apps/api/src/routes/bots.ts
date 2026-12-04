@@ -44,6 +44,7 @@ import {
   BotSecretAuth,
   botInboundPath,
   botInboundUrl,
+  disabledBuiltinToolSet,
   noneSkipped,
   resolveBotAvatarSet,
   VaultPolicy,
@@ -439,6 +440,16 @@ export function botsRoutes(ctx: RouterContext) {
           input.conversationMode !== undefined &&
           input.conversationMode !== conversationModeOf(existing);
         if (modeChange) await assertCanChangeConversationMode(deps.prisma, context.actor, existing);
+        const expectedTools = input.expectedDisabledBuiltinTools;
+        if (expectedTools) {
+          const current = disabledBuiltinToolSet(existing.disabledBuiltinTools);
+          if (
+            expectedTools.length !== current.size ||
+            expectedTools.some((tool) => !current.has(tool))
+          ) {
+            throw new ClientError("CONFLICT", "Tool settings changed. Try again.");
+          }
+        }
         if (input.sectionId) {
           const section = await deps.prisma.botSection.findFirst({
             where: {
@@ -496,6 +507,7 @@ export function botsRoutes(ctx: RouterContext) {
             modeChange,
           expectedInstructions: input.expectedInstructions,
           expectedSettings: input.expectedSettings,
+          expectedDisabledBuiltinTools: expectedTools ? existing.disabledBuiltinTools : undefined,
           data: {
             name: input.name,
             description: input.description,
@@ -537,6 +549,8 @@ export function botsRoutes(ctx: RouterContext) {
               : {}),
           },
         }).catch((error) => {
+          if (expectedTools && isRecordNotFound(error))
+            throw new ClientError("CONFLICT", "Tool settings changed. Try again.");
           if (input.expectedSettings && isRecordNotFound(error))
             throw new ClientError(
               "CONFLICT",

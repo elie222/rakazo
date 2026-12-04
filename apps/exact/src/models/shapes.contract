@@ -11,6 +11,7 @@ shape RoleRow
   detail: string
   connectionId: string
   modelRef: string
+  replacements: Choice[]
 
 // One purpose's list: the first row runs, the rest take over in order. `primaryKey` is the model
 // chosen to run first, "" while none is and `empty` names what runs instead, before the fallbacks. `options` replace a row, `fallbacks` are the ones not listed yet.

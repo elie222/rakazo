@@ -19,6 +19,15 @@ component CardIcon
     svg width=size height=size viewBox="0 0 24 24" flex-shrink=0 aria-hidden="true"
       path d="M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2z M2 10L22 10 M6 14h2" fill="none" stroke=ink stroke-width=2 stroke-linecap="round" stroke-linejoin="round"
 
+// Lucide's "panel-right" (ISC).
+component ChatDetailsIcon
+  props
+    size: number
+    ink: string
+  view
+    svg width=size height=size viewBox="0 0 24 24" flex-shrink=0 aria-hidden="true"
+      path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2z M15 3v18" fill="none" stroke=ink stroke-width=2 stroke-linecap="round" stroke-linejoin="round"
+
 // Lucide's "mic" (ISC).
 component DictateIcon
   props
@@ -117,6 +126,24 @@ component ShowIcon
   view
     svg width=size height=size viewBox="0 0 24 24" flex-shrink=0 aria-hidden="true"
       path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0 M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0" fill="none" stroke=ink stroke-width=2 stroke-linecap="round" stroke-linejoin="round"
+
+// Lucide's "panel-left-close" (ISC).
+component SidebarCollapseIcon
+  props
+    size: number
+    ink: string
+  view
+    svg width=size height=size viewBox="0 0 24 24" flex-shrink=0 aria-hidden="true"
+      path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2z M9 3v18 M16 15m0 0-3-3 3-3" fill="none" stroke=ink stroke-width=2 stroke-linecap="round" stroke-linejoin="round"
+
+// Lucide's "panel-left" (ISC).
+component SidebarExpandIcon
+  props
+    size: number
+    ink: string
+  view
+    svg width=size height=size viewBox="0 0 24 24" flex-shrink=0 aria-hidden="true"
+      path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2z M9 3v18" fill="none" stroke=ink stroke-width=2 stroke-linecap="round" stroke-linejoin="round"
 
 // Lucide's "monitor" (ISC).
 component SystemIcon

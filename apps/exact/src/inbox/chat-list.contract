@@ -4,6 +4,7 @@ use Chat, Time, Page, BotAvatar from "../shapes.contract"
 use Inbox, Removal, SearchHit, SearchHits from "./shapes.contract"
 use ChatAvatar from "../ui/avatar.contract"
 use IconButton from "../ui/buttons.contract"
+use PlugIcon, SidebarCollapseIcon, SidebarExpandIcon from "../ui/icons.contract"
 use SearchBox from "../ui/fields.contract"
 use AppsEntry from "../apps/apps-entry.contract"
 
@@ -66,7 +67,7 @@ component ChatList
             autofocus=true testId="search" width="100%"
       if searching and page.platform != "ios"
         SearchField(query=query, search=search)
-      ChatRows(inbox=inbox, selected="", loading=loading, failed=failed, query=query, time=time, routed=true,
+      ChatRows(inbox=inbox, selected="", loading=loading, failed=failed, query=query, time=time, routed=true, mini=false,
         pick=pick, reload=reload, openNew=openNew, pin=pin, markUnread=markUnread, snooze=snooze, move=move,
         archive=archive, archived=archived, collapsed=collapsed, toggleSection=toggleSection,
           createSection=createSection, renameSection=renameSection, deleteSection=deleteSection,
@@ -80,6 +81,8 @@ component Sidebar
   props
     inbox: Inbox
     selected: string
+    mini: bool
+    toggleLayout: action
     searching: bool
     loading: bool
     failed: bool
@@ -115,34 +118,49 @@ component Sidebar
     openHit: action
   resource page = exactPage() as shape Page
   view
-    column width="20rem" flex-shrink=0 min-height=0 background-color="sidebar" border-right="1px solid sidebar-border"
+    column id="sidebar" width=(mini ? "4.5rem" : "20rem") box-sizing="border-box" flex-shrink=0 min-height=0 background-color="sidebar" border-right="1px solid sidebar-border"
       testId="sidebar"
       // The window's own title row: its controls sit at the start, so the actions keep to its end.
-      row height="env(titlebar-area-height, 52px)" flex-shrink=0 align-items="center" justify-content="flex-end" gap=6
-        box-sizing="border-box" padding="0 12px 0 env(titlebar-area-x, 12px)"
-        IconButton(symbol="symbol:search", label="Search", fill="sidebar-accent", press=toggleSearch, testId="toggle-search")
-        link href="/activity" aria-label="Activity" testId="open-activity" width="control.sm" height="control.sm"
-          border-radius="radius.full" display="flex" align-items="center" justify-content="center" color="foreground"
-          background-color="sidebar-accent" box-shadow="0 0 0 1px border" text-decoration="none"
-          image "symbol:activity" font="-exact-subheadline"
+      row height=(mini ? "auto" : "env(titlebar-area-height, 52px)") flex-shrink=0 align-items="center" gap=6
+        flex-direction=(mini ? "column" : "row") justify-content=(mini ? "center" : "flex-end") box-sizing="border-box"
+        padding=(mini ? (page.platform == "macos" ? "env(titlebar-area-height, 52px) 0 6px" : "8px 0 6px") : "0 12px 0 env(titlebar-area-x, 12px)")
+        button press=toggleLayout appearance="none" width="control.sm" height="control.sm" border-radius="radius.full"
+          flex-shrink=0 display="flex" align-items="center" justify-content="center" background-color="sidebar-accent" box-shadow="0 0 0 1px border"
+          aria-label=(mini ? "Show bots" : "Minimize bots") title=(mini ? "Show bots" : "Minimize bots")
+          aria-expanded=(not mini) aria-controls="sidebar" aria-keyshortcuts="Mod+B" testId="toggle-sidebar"
+          if mini
+            SidebarExpandIcon(size=16, ink="foreground")
+          else
+            SidebarCollapseIcon(size=16, ink="foreground")
+        if not mini
+          IconButton(symbol="symbol:search", label="Search", fill="sidebar-accent", press=toggleSearch, testId="toggle-search")
+          link href="/activity" aria-label="Activity" testId="open-activity" width="control.sm" height="control.sm"
+            border-radius="radius.full" display="flex" align-items="center" justify-content="center" color="foreground"
+            background-color="sidebar-accent" box-shadow="0 0 0 1px border" text-decoration="none"
+            image "symbol:activity" font="-exact-subheadline"
         button popovertarget="create-menu" appearance="none" width="control.sm" height="control.sm" border-radius="radius.full"
           flex-shrink=0 display="flex" align-items="center" justify-content="center" background-color="sidebar-accent"
           color="foreground" box-shadow="0 0 0 1px border" aria-label="New" aria-keyshortcuts="Mod+N" testId="create"
           image "symbol:add" font="-exact-subheadline"
       button popovertarget="space-menu" appearance="none" display="flex" align-items="center" gap=4
-        align-self="flex-start" margin="2px 10px 4px" padding="4px 8px" border-radius="radius.control" background-color="transparent"
+        align-self=(mini ? "center" : "flex-start") margin=(mini ? "2px 0 4px" : "2px 10px 4px") padding="4px 8px"
+        border-radius="radius.control" background-color="transparent"
         color="muted-foreground" aria-label="Spaces" testId="spaces"
-        text (inbox.spaceName == "" ? "Rakazo" : inbox.spaceName) font="-exact-subheadline" testId="space-name"
-      if searching
+        if mini
+          image "symbol:layers" font="-exact-subheadline"
+        else
+          text (inbox.spaceName == "" ? "Rakazo" : inbox.spaceName) font="-exact-subheadline" testId="space-name"
+      if searching and not mini
         SearchField(query=query, search=search)
       column flex=1 min-height=0 position="relative"
-        ChatRows(inbox=inbox, selected=selected, loading=loading, failed=failed, query=query, time=time,
-          routed=false, pick=pick, reload=reload, openNew=openNew, pin=pin, markUnread=markUnread, snooze=snooze,
+        ChatRows(inbox=inbox, selected=selected, loading=loading, failed=failed, query=(mini ? "" : query), time=time,
+          routed=false, mini=mini, pick=pick, reload=reload, openNew=openNew, pin=pin, markUnread=markUnread, snooze=snooze,
           move=move, archive=archive, archived=archived, collapsed=collapsed, toggleSection=toggleSection,
             createSection=createSection, renameSection=renameSection, deleteSection=deleteSection,
             duplicate=duplicate, clear=clear, remove=remove, restore=restore, openHit=openHit)
         // The account and the apps float over the list's end, which fades out beneath them.
-        row position="absolute" left=0 right=0 bottom=0 align-items="center" padding="28px 0 12px 12px"
+        row position="absolute" left=0 right=0 bottom=0 align-items="center" padding=(mini ? "24px 0 12px" : "28px 0 12px 12px")
+          flex-direction=(mini ? "column" : "row") gap=(mini ? 6 : 0)
           pointer-events="none"
           background-image="linear-gradient(to top, sidebar 0%, sidebar 55%, transparent 100%)"
           link href="/settings" target=(page.platform == "macos" ? "settings" : "_self") aria-keyshortcuts="Meta+, Control+,"
@@ -154,8 +172,14 @@ component Sidebar
               image "symbol:person" font="-exact-subheadline"
             else
               text account.trim().slice(0, 1).toUpperCase() font="-exact-subheadline" font-weight=600
-          column flex=1 min-width=0 pointer-events="auto"
-            AppsEntry(signedIn=true, spaceId=inbox.spaceId, revision=appsRevision, compact=false, open=openApps)
+          if mini
+            button press=openApps appearance="none" width="2.75rem" height="2.75rem" border-radius="radius.full" flex-shrink=0
+              display="flex" align-items="center" justify-content="center" background-color="sidebar-accent" box-shadow="0 0 0 1px border"
+              pointer-events="auto" aria-label="Connect apps" title="Connect apps" testId="connect-apps"
+              PlugIcon(size=18, ink="foreground")
+          else
+            column flex=1 min-width=0 pointer-events="auto"
+              AppsEntry(signedIn=true, spaceId=inbox.spaceId, revision=appsRevision, compact=false, open=openApps)
       SpaceMenu(inbox=inbox, chooseSpace=chooseSpace)
       CreateMenu(openNew=openNew, openNewGroup=openNewGroup, openNewSpace=openNewSpace)
 
@@ -207,6 +231,7 @@ component ChatRows
     query: string
     time: Time
     routed: bool
+    mini: bool
     pick: action
     reload: action
     openNew: action
@@ -311,20 +336,27 @@ component ChatRows
   view
     column flex=1 min-height=0
       if failed and inbox.chats.length == 0
-        EmptyState(symbol="symbol:alert", title="Can’t load chats", message="Check your connection.")
-          button press=reload testId="retry"
-            text "Try again"
-      else if needle == "" and inbox.chats.length == 0 and archived.length == 0 and not loading
+        if mini
+          row justify-content="center" padding="8px 0"
+            IconButton(symbol="symbol:refresh", label="Try again", fill="sidebar-accent", press=reload, testId="retry")
+        else
+          EmptyState(symbol="symbol:alert", title="Can’t load chats", message="Check your connection.")
+            button press=reload testId="retry"
+              text "Try again"
+      else if not mini and needle == "" and inbox.chats.length == 0 and archived.length == 0 and not loading
         EmptyState(symbol="symbol:sparkles", title="No bots yet", message="Create a bot to start a chat.")
           button press=openNew testId="empty-new-bot"
             text "New bot"
       else if needle != "" and shown.length == 0 and otherHits.length == 0 and hits.length == 0 and not searchBusy and searchError == "" and not loading
         EmptyState(symbol="symbol:search", title=`No results for “${typed}”`, message="Try other words.")
       else
-        list id="chats" appearance="none" flex=1 min-height=0 padding=(routed ? "4px 8px" : "2px 10px 64px") testId="chats"
+        list id="chats" appearance="none" flex=1 min-height=0 padding=(mini ? "2px 10px 112px" : routed ? "4px 8px" : "2px 10px 64px") testId="chats"
           if needle == ""
-            for g in inbox.groups key=g.key
-              if g.key == "snoozed"
+            for g, i in inbox.groups key=g.key
+              if mini
+                if i > 0 and g.key != "snoozed"
+                  box height=1 margin="4px 0" background-color="sidebar-border"
+              else if g.key == "snoozed"
                 FoldHeading(title=g.title, count=g.chats.length, open=snoozedOpen, press=toggleSnoozed, testId="snoozed")
               else if g.title != "" and g.sectionId != ""
                 button press=toggleSection(foldKey(inbox.spaceId, g.key)) appearance="none" display="flex"
@@ -339,17 +371,17 @@ component ChatRows
                   aria-expanded=(not collapsed.includes(foldKey(inbox.spaceId, g.key))) testId=`fold-${g.key}`
                   SectionHeading(title=g.title, key=g.key, count=g.chats.length,
                     open=(not collapsed.includes(foldKey(inbox.spaceId, g.key))))
-              if g.tiles
+              if g.tiles and not mini
                 row flex-wrap="wrap" padding="4px 0 8px" testId="pinned"
                   for c in g.chats key=c.id
                     ChatTile(chat=c, selected=selected, routed=routed, width=(routed ? "25%" : "33.33%"), pick=pick,
                       aim=aim)
-              else if (g.key != "snoozed" or snoozedOpen) and not collapsed.includes(foldKey(inbox.spaceId, g.key))
+              else if (mini ? g.key != "snoozed" : (g.key != "snoozed" or snoozedOpen) and not collapsed.includes(foldKey(inbox.spaceId, g.key)))
                 for c in g.chats key=c.id
                   ChatEntry(chat=c, time=time, selected=selected, pointed=pointed, routed=routed,
-                    snoozed=(g.key == "snoozed"), swipes=swipes, pick=pick, point=point, aim=aim, pin=pin,
+                    snoozed=(g.key == "snoozed"), swipes=swipes, mini=mini, pick=pick, point=point, aim=aim, pin=pin,
                     markUnread=markUnread, archive=archive)
-            if archived.length > 0
+            if not mini and archived.length > 0
               FoldHeading(title="Archived", count=archived.length, open=archivedOpen, press=toggleArchived,
                 testId="archived")
               if archivedOpen
@@ -358,7 +390,7 @@ component ChatRows
           else
             for c in shown key=c.id
               ChatEntry(chat=c, time=time, selected=selected, pointed=pointed, routed=routed, snoozed=false,
-                swipes=swipes, pick=pick, point=point, aim=aim, pin=pin, markUnread=markUnread, archive=archive)
+                swipes=swipes, mini=false, pick=pick, point=point, aim=aim, pin=pin, markUnread=markUnread, archive=archive)
             for h, i in otherHits key=h.key
               SearchResult(hit=h, index=i, open=openHit)
             for h, i in hits key=h.key
@@ -572,6 +604,7 @@ component ChatEntry
     routed: bool
     snoozed: bool
     swipes: bool
+    mini: bool
     pick: action
     point: action
     aim: action
@@ -604,10 +637,20 @@ component ChatEntry
         ChatRow(chat=chat, time=time, size=48, snoozed=snoozed)
     else
       button press=pick(chat.id) hover=point(chat.id) appearance="none" display="flex" width="100%"
-        box-sizing="border-box" margin="0 0 2px" padding="8px 10px" border-radius="radius.row" text-align="start"
+        box-sizing="border-box" margin="0 0 2px" padding=(mini ? "4px" : "8px 10px") border-radius="radius.row"
+        justify-content=(mini ? "center" : "start") text-align="start"
         color="foreground" contextmenu=aim(chat.id) contextPopover="chat-menu" testId=`chat-${chat.id}`
-        background-color=(chat.id == selected ? "sidebar-accent" : chat.id == pointed ? "accent" : "transparent")
-        ChatRow(chat=chat, time=time, size=40, snoozed=snoozed)
+        background-color=(chat.id == selected ? (mini ? "accent" : "sidebar-accent") : chat.id == pointed ? (mini ? "sidebar-accent" : "accent") : "transparent")
+        title=(mini ? chat.name : "") aria-label=(mini ? (chat.unread ? `${chat.name}, unread` : chat.name) : "")
+        aria-current=(chat.id == selected ? "true" : "false")
+        if mini
+          box position="relative"
+            ChatAvatar(chat=chat, size=40)
+            if chat.unread
+              box position="absolute" top=0 right=0 width=8 height=8 border-radius="radius.full" background-color="unread"
+                box-shadow="0 0 0 2px sidebar" aria-hidden="true"
+        else
+          ChatRow(chat=chat, time=time, size=40, snoozed=snoozed)
 
 // A search result beyond the chats named: what it is, where it is, and the words that matched.
 component SearchResult
@@ -710,3 +753,14 @@ component ChatRow
         else if chat.preview != ""
           text chat.preview white-space="nowrap" overflow="hidden" text-overflow="ellipsis" font="-exact-subheadline"
             color=(chat.unread ? "foreground" : "muted-foreground") testId=`preview-${chat.id}`
+
+members App
+  state sidebarCollapsed = false persist
+  action toggleSidebar
+    sidebarCollapsed = not sidebarCollapsed
+  action openSearch
+    sidebarCollapsed = false
+    if not searching
+      searching = true
+      query = ""
+    focus("search")
