@@ -38,7 +38,8 @@ const StatusBase = z.object({
 const ProviderSaveStatusSchema = z.discriminatedUnion("state", [
   StatusBase.extend({
     state: z.literal("pending"),
-    expiresAt: z.number().int().positive(),
+    // No later than the last time a Date can hold, so it always reads as one.
+    expiresAt: z.number().int().positive().max(8_640_000_000_000_000),
   }).strict(),
   StatusBase.extend({
     state: z.literal("saved"),

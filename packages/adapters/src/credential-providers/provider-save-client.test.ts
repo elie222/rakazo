@@ -255,6 +255,18 @@ describe("save client", () => {
       ).rejects.toMatchObject({ reason: "invalid" });
   });
 
+  it("refuses an expiry past the last time a date can hold", async () => {
+    const plaintext = JSON.stringify({
+      expiresAt: Number.MAX_SAFE_INTEGER,
+      requestId: "req_1",
+      saveId: "ab3k7qzp",
+      state: "pending",
+    });
+    await expect(
+      providerSaveStatus(pairing, "req_1", { fetch: gateway(() => ({ status: 200, plaintext })) }),
+    ).rejects.toMatchObject({ reason: "invalid" });
+  });
+
   it("keeps the status of a refused save", async () => {
     await expect(
       requestProviderSave(pairing, "req_1", request, { fetch: gateway(() => ({ status: 429 })) }),
