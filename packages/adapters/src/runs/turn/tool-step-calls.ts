@@ -5,10 +5,11 @@ import { redactSecrets } from "@rakazo/core";
 import { isForeignKeyViolation } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { redactToolArgsForReview } from "../../approvals/auto-review.js";
-import { sanitizeConnectorError } from "../../integrations/connector-safety.js";
+import { redactKeptToolText, sanitizeConnectorError } from "../../integrations/connector-safety.js";
 import { PICTURE_READING_TOOLS } from "../../media/tool-result-image.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
-import { sanitizeSensitiveText } from "../../runtime/pi/pi-runtime-errors.js";
+import { expireToolResultNotice } from "../../runtime/context/tool-result-recovery.prompt.js";
+import { READ_TOOL_RESULT } from "../../runtime/context/tool-result-recovery.tool-definition.js";
 import {
   mapTurnTranscript,
   turnTranscriptResults,
@@ -32,30 +33,18 @@ const ARGUMENT_DEPTH_MAX = 8;
 /** Stands in for an image a call returned; replay says what the bot wrote after seeing it. */
 export const IMAGE_NOT_KEPT = "[image not kept]";
 
-/**
- * Text bounded to `max` characters, keeping its start and end (where a command's output usually
- * ends with what matters) and saying how much was left out, so it never reads as unfinished.
- * Secrets are redacted in each kept part, with a margin so one cut at the edge is still caught.
- */
-/** A JSON field whose name says it holds a credential, with its string value. */
-const CREDENTIAL_FIELD =
-  /("[\w-]*(?:api[_-]?key|token|password|passwd|secret|authorization|credential)[\w-]*"\s*:\s*)"(?:[^"\\]|\\.)*"/gi;
-
-function cleanToolText(text: string, secrets: string[]): string {
-  return sanitizeSensitiveText(redactSecrets(text, secrets)).replace(
-    CREDENTIAL_FIELD,
-    '$1"[redacted]"',
-  );
-}
-
 const notKept = (chars: number) => `\n… [${chars} characters not kept] …\n`;
 
 /** The largest a saved result gets: its kept text and the note of what was left out. */
 export const TOOL_CALL_SAVED_TEXT_MAX_CHARS =
   TOOL_CALL_TEXT_MAX_CHARS + notKept(Number.MAX_SAFE_INTEGER).length;
 
+/**
+ * Keep the start and end with a note about what was left out. The redaction margin catches
+ * secrets at the edges of the kept parts.
+ */
 export function bounded(text: string, max: number, secrets: string[] = []): string {
-  const clean = (part: string) => cleanToolText(part, secrets);
+  const clean = (part: string) => redactKeptToolText(part, secrets);
   if (text.length <= max) return clean(text);
   const margin = 200;
   const headLength = Math.floor(max * 0.7);
@@ -98,7 +87,8 @@ const SECRET_TOOL = /secret/i;
 const resultNeverKept = (completion: AgentToolCompletion) =>
   Boolean(completion.paused) ||
   SECRET_TOOL.test(completion.name) ||
-  completion.name === READ_MEETING_TRANSCRIPT;
+  completion.name === READ_MEETING_TRANSCRIPT ||
+  completion.name === READ_TOOL_RESULT;
 
 /** Whether a call whose result may be kept returned an image. */
 function returnedImage(completion: AgentToolCompletion): boolean {
@@ -130,7 +120,7 @@ export function keptToolResult(
       .filter(Boolean)
       .join("\n");
   }
-  const whole = text.trim();
+  const whole = expireToolResultNotice(text.trim());
   return whole ? bounded(whole, max, secrets) : undefined;
 }
 
@@ -179,7 +169,7 @@ export function keptTurnTranscript(transcript: string, secrets: string[]): strin
     transcript,
     (text, kind) =>
       kind === "arguments" || kind === "result"
-        ? cleanToolText(text, secrets)
+        ? redactKeptToolText(text, secrets)
         : redactSecrets(text, secrets),
     (name) => !SECRET_TOOL.test(name),
     (args) => redactToolArgsForReview(args, secrets),
