@@ -17,43 +17,46 @@ const EXTENSIONS: Record<string, string> = {
   "audio/mp4": "m4a",
   "audio/ogg": "ogg",
 };
-const PREPARE_LIMIT = 20_000;
 const CONSENT_MESSAGE = "Review AI data sharing in Account settings before continuing.";
 
-let latestVersion = 0;
+let stoppedThrough = 0;
+let active: { version: number; controller: AbortController } | undefined;
 
 export const readAloudSources: Pick<
   Sources,
-  "prepareReadAloud" | "renderReadAloud" | "removeReadAloud"
+  "prepareReadAloud" | "renderReadAloud" | "cancelReadAloud" | "removeReadAloud"
 > = {
   prepareReadAloud: async ([spaceId, botId, text, version], store) => {
-    latestVersion = Math.max(latestVersion, version);
     let utterances: string[] = [];
     let settings = "";
     const { error } = await reply(async () => {
+      if (version <= stoppedThrough || (active && version <= active.version)) return;
+      active?.controller.abort();
+      const controller = new AbortController();
+      active = { version, controller };
+      const { signal } = controller;
       try {
         const consent = await rpc(
           store,
           "aiConsent/status",
           { uses: ["voice"] },
-          { space: spaceId },
+          { space: spaceId, signal },
         );
         if (consent.recipients.some((recipient) => !recipient.allowed)) {
           settings = "ai-data-sharing";
           throw new Refusal(CONSENT_MESSAGE);
         }
-        const fullText = text.length > PREPARE_LIMIT;
         const plan = await rpc(
           store,
           "voice/prepare",
-          { text: fullText ? "" : text, botId: botId || undefined },
-          { space: spaceId, timeout: VOICE_RESPONSE_TIMEOUT_MS },
+          { text: "", botId: botId || undefined },
+          { space: spaceId, timeout: VOICE_RESPONSE_TIMEOUT_MS, signal },
         );
         if (!plan.ready) {
           settings = "voice";
           throw new Refusal("Connect a provider in Voice settings to read messages aloud.");
         }
-        utterances = fullText ? toUtterances(text) : plan.utterances;
+        utterances = toUtterances(text);
       } catch (reason) {
         if (reason instanceof ApiError && reason.code === "AI_CONSENT_REQUIRED") {
           settings = "ai-data-sharing";
@@ -68,14 +71,16 @@ export const readAloudSources: Pick<
     let path = "";
     let settings = "";
     const { error } = await reply(async () => {
+      if (!active || active.version !== version) return;
+      const { signal } = active.controller;
       const token = store.get(KEPT.token);
       const response = await serverRequest(
         store,
         "/api/voice/speak",
         { method: "POST", body: { text, botId: botId || undefined } },
-        { space: spaceId, timeout: VOICE_RESPONSE_TIMEOUT_MS },
+        { space: spaceId, timeout: VOICE_RESPONSE_TIMEOUT_MS, signal },
       );
-      const deadline = AbortSignal.timeout(VOICE_RESPONSE_TIMEOUT_MS);
+      const deadline = AbortSignal.any([signal, AbortSignal.timeout(VOICE_RESPONSE_TIMEOUT_MS)]);
       if (!response.ok) {
         const body = await readVoiceError(response, deadline);
         if (body.code === "AI_CONSENT_REQUIRED") {
@@ -87,18 +92,26 @@ export const readAloudSources: Pick<
       const mimeType = response.headers.get("content-type")?.split(";")[0]?.trim() ?? "";
       const extension = EXTENSIONS[mimeType];
       if (!extension) throw new Refusal("Could not play the voice recording.");
-      if (version !== latestVersion || token !== store.get(KEPT.token)) return;
+      if (signal.aborted || token !== store.get(KEPT.token)) return;
       const name = `${crypto.randomUUID()}.${extension}`;
       const file = await keepMadeBytes(storage, CLIPS, name, () =>
         readVoiceAudio(response, deadline),
       );
-      if (file && version !== latestVersion) {
+      if (file && (signal.aborted || token !== store.get(KEPT.token))) {
         await bestEffort("remove replaced Exact spoken clip", storage.fs.rm(file));
         return;
       }
       path = file;
     });
     return { path, error, settings, version };
+  },
+  cancelReadAloud: async ([version]) => {
+    stoppedThrough = Math.max(stoppedThrough, version);
+    if (active && active.version <= stoppedThrough) {
+      active.controller.abort();
+      active = undefined;
+    }
+    return { error: "" };
   },
   removeReadAloud: async ([path], _store, storage) => {
     if (CLIP_PATH.test(path)) await bestEffort("remove Exact spoken clip", storage.fs.rm(path));

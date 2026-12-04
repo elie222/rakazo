@@ -25,6 +25,7 @@ shape ReadAloudState
 members App
   mutation readPlan as shape ReadAloudPlan then useReadPlan
   mutation readClip as shape SpokenClip then useReadClip
+  mutation canceledRead as shape Reply queue
   mutation removedClip as shape Reply queue
   state readingChat = ""
   state readingSpace = ""
@@ -50,8 +51,6 @@ members App
       readingSpace = inbox.spaceId
       readingBot = botId
       readingMessage = messageId
-      readingError = ""
-      readingSettings = ""
       let version = readingVersion + 1
       readingVersion = version
       loadingSpeech = true
@@ -90,6 +89,10 @@ members App
     else if clip.path != ""
       send removedClip = removeReadAloud(clip.path)
   action stopReading
+    if readingMessage != ""
+      send canceledRead = cancelReadAloud(readingVersion)
+    readingError = ""
+    readingSettings = ""
     readingMessage = ""
     readingParts = []
     loadingSpeech = false
