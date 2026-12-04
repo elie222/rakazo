@@ -2,9 +2,10 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import * as z from "zod";
 import type { Storage } from "../../app.contract.d.ts";
 import { Refusal } from "../api/client.ts";
+import { DICTATION_CACHE } from "./dictation-cache.ts";
 
 const CALLS = "app:/data/voice-calls";
-export const CALL_CLIPS = "app:/cache/voice-calls";
+export const CALL_CLIPS = `${DICTATION_CACHE}/calls`;
 const CALL_ID = /^[a-f0-9-]{36}$/;
 const MISSED_PRESENCE_MS = 120_000;
 
