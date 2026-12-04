@@ -92,6 +92,7 @@ export const pagesSources: Pick<
         visibility: "",
         url: "",
         printUrl: "",
+        appUrl: "",
         people: [],
         peopleError: "",
       };
@@ -112,6 +113,7 @@ export const pagesSources: Pick<
       visibility: page.visibility,
       url: page.shareUrl ?? "",
       printUrl: page.printUrl ?? "",
+      appUrl: page.appUrl ?? "",
       people: people.map(({ id, email }) => ({ id, email })),
       peopleError,
     };

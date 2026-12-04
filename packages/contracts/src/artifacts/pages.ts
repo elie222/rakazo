@@ -92,6 +92,8 @@ export const PageDetailSchema = z.strictObject({
   shareUrl: z.string().nullable(),
   /** Signed-in print view, returned alongside links when requested. */
   printUrl: z.url().optional(),
+  /** Signed-in view that the browser can install as this page’s own app. */
+  appUrl: z.url().optional(),
   readerState: PageStateSchema.optional(),
 });
 export type PageDetail = z.infer<typeof PageDetailSchema>;

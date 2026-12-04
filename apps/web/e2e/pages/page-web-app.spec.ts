@@ -33,13 +33,21 @@ async function makePackingPage(page: Page, use: string) {
 
 test("a page opens on its own window, ready to install as an app", async ({ page }, testInfo) => {
   const card = await makePackingPage(page, "web-app");
+  const { items } = await rpc<{ items: PageSummary[] }>(page, "pages/list", {
+    botId: activeBotId(page),
+  });
+  const { appUrl } = await rpc<PageDetail>(page, "pages/get", {
+    pageId: items[0]!.id,
+    link: true,
+  });
   await card.getByRole("button", { name: `Open ${title}` }).click();
 
   const [app] = await Promise.all([
     page.waitForEvent("popup"),
     page.getByRole("button", { name: "Install app" }).click(),
   ]);
-  await expect(app).toHaveURL(/\/page\/[^/?]+(?:\?space=[^&]+)?$/);
+  expect(appUrl).toMatch(/\/page\/[^/?]+\?space=[^&]+$/);
+  await expect(app).toHaveURL(appUrl!);
   await expect(app).toHaveTitle(title);
   const manifest = await app.locator('link[rel="manifest"]').getAttribute("href");
   expect(manifest).toMatch(/^\/api\/v1\/pages\/[^/]+\/app\.webmanifest/);
