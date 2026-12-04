@@ -124,6 +124,8 @@ component App
     dictate
     readAloud
     readMessage
+    readSample
+    samplePlayback
     readNext
     stopReading
     speechPlaybackError

@@ -28,6 +28,7 @@ members App
   mutation canceledRead as shape Reply queue
   mutation removedClip as shape Reply queue
   state readingChat = ""
+  state sampleRoute = ""
   state readingSpace = ""
   state readingBot = ""
   state readingMessage = ""
@@ -37,16 +38,23 @@ members App
   state loadingSpeech = false
   state readingError = ""
   state readingSettings = ""
-  derive readingCurrent = session.signedIn and readingChat == activeThreadKey and readingSpace == inbox.spaceId
+  derive readingCurrent = session.signedIn and (sampleRoute != "" ? sampleRoute == top(nav).url : readingChat == activeThreadKey and readingSpace == inbox.spaceId)
+  derive samplePlayback = sampleRoute != "" and readingCurrent
   derive readWaiting = readingMessage != "" and loadingSpeech
   derive readAloud = ReadAloudState(chat=readingChat, message=readingMessage, path=readingPath, waiting=readWaiting, error=readingError, settings=readingSettings)
-  task leaveReading when not readingCurrent key=readingCurrent
+  task leaveReading when sampleRoute == "" and not readingCurrent key=readingCurrent
+    after(1, stopInactiveReading)
+  task leaveSample when sampleRoute != "" and not readingCurrent key=top(nav).url
     change(stopReading)
+  action stopInactiveReading
+    if sampleRoute == "" and not readingCurrent
+      stopReading()
   action readMessage(messageId: string, botId: string, text: string)
-    if messageId == readingMessage
+    if sampleRoute == "" and messageId == readingMessage
       stopReading()
     else if not readWaiting and activeThreadKey != "" and inbox.spaceId != "" and not dictation.busy
       stopReading()
+      sampleRoute = ""
       readingChat = activeThreadKey
       readingSpace = inbox.spaceId
       readingBot = botId
@@ -54,7 +62,21 @@ members App
       let version = readingVersion + 1
       readingVersion = version
       loadingSpeech = true
-      send readPlan = prepareReadAloud(inbox.spaceId, botId, text, version)
+      send readPlan = prepareReadAloud(inbox.spaceId, botId, text, version, "")
+  action readSample(spaceId: string)
+    if samplePlayback and readingMessage != ""
+      stopReading()
+    else if not dictation.busy
+      stopReading()
+      sampleRoute = top(nav).url
+      readingChat = ""
+      readingSpace = spaceId
+      readingBot = ""
+      readingMessage = "sample"
+      let version = readingVersion + 1
+      readingVersion = version
+      loadingSpeech = true
+      send readPlan = prepareReadAloud(spaceId, "", "Hi, this is how I'll sound when I read replies out loud.", version, (spaceId == "" ? "account" : "space"))
   action useReadPlan
     let plan = match readPlan { case some(result) => result, case none => ReadAloudPlan(version=-1, utterances=[], error="", settings="") }
     if readingCurrent and readingMessage != "" and plan.version == readingVersion
@@ -73,7 +95,7 @@ members App
       case some(text)
         readingParts = parts.slice(1)
         loadingSpeech = true
-        send readClip = renderReadAloud(readingSpace, readingBot, text, readingVersion)
+        send readClip = renderReadAloud(readingSpace, readingBot, text, readingVersion, (sampleRoute == "" ? "" : readingSpace == "" ? "account" : "space"))
       case none
         readingMessage = ""
         readingParts = []
