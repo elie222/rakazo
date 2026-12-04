@@ -479,11 +479,10 @@ export const sessionSources: Pick<
     const { error } = await reply(async () => {
       const params = parsedUrl(location, "app:/")?.searchParams ?? new URLSearchParams();
       const started = startedSignIn(store);
+      if (!started?.vault || params.get("attempt") !== started.attempt) return;
       const token = store.get(KEPT.token);
       if (
-        !started?.vault ||
         !token ||
-        params.get("attempt") !== started.attempt ||
         started.vault.tokenHash !== (await signInHash(token)) ||
         startedSignIn(store)?.attempt !== started.attempt ||
         !sameSession(store, started.server, token)

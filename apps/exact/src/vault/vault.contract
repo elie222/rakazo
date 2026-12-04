@@ -25,6 +25,7 @@ component VaultPane
   inject
     accountSessionRevision: number
     vaultIdentity: VaultIdentityReturn
+    vaultIdentityCanOpen: bool
     consumeVaultIdentity: action
   state resumed = ""
   state resumeProof = ""
@@ -56,7 +57,8 @@ component VaultPane
   action restoreItem
     let result = vaultIdentity
     consumeVaultIdentity()
-    if not editing and importPath == "" and (opened == "" or opened == result.item) and vault.items.filter(i => i.name == result.item).length > 0
+    let inPlace = opened == result.item or (vaultIdentityCanOpen and opened == "")
+    if inPlace and not editing and not activity and importPath == "" and vault.items.filter(i => i.name == result.item).length > 0
       opened = result.item
       identityError = result.error
       resumed = result.proof != "" ? (result.edit ? "edit" : "reveal") : ""

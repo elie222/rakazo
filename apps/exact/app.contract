@@ -139,7 +139,8 @@ component App
   members "./src/bots/bot-creation.contract"
   provide
     accountSessionRevision = sessionEpoch
-    vaultIdentity
+    vaultIdentity = identityForVaultVisit
+    vaultIdentityCanOpen
     consumeVaultIdentity
     runRevision = signals.runs
     memoryNotesRevision = signals.memory
