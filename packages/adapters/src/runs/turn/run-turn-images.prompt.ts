@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { isModelImageBlock } from "@rakazo/contracts";
 
 export const TURN_ATTACHMENT_UNAVAILABLE =
   "An attachment in this message could not be loaded. Tell the user the attachment was unavailable and do not guess its contents.";
@@ -9,7 +10,7 @@ export function missingTurnImagesInstruction(
   blocks: MessageBlock[] | undefined,
   images: { length: number } | undefined,
 ): string {
-  const expected = blocks?.filter((block) => block.kind === "image").length ?? 0;
+  const expected = blocks?.filter(isModelImageBlock).length ?? 0;
   const loaded = images?.length ?? 0;
   return expected > 0 && loaded < expected ? TURN_ATTACHMENT_UNAVAILABLE : "";
 }

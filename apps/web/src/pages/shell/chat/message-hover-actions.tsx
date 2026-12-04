@@ -1,7 +1,7 @@
 import { i18n } from "@lingui/core";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { MessageReaction, ThreadMessage } from "@rakazo/contracts";
-import { canReactToThreadMessage, MESSAGE_REACTIONS } from "@rakazo/contracts";
+import { canReactToThreadMessage, isModelImageBlock, MESSAGE_REACTIONS } from "@rakazo/contracts";
 import {
   canMarkMessageUnread,
   canPinMessage,
@@ -22,6 +22,7 @@ import {
 import {
   Check,
   Copy,
+  ImageOff,
   MessageSquareDot,
   MoreHorizontal,
   Pin,
@@ -34,19 +35,12 @@ import {
 import { useState } from "react";
 import { MessageHoverMetadata } from "../../../components/messages/MessageHoverMetadata";
 import { isPendingSendMessage } from "../../../lib/composer/pending-send";
+import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
+import { useSave } from "../../../lib/query/query";
 
 import { useMessagePins } from "./message-pins";
 
-export function MessageHoverActions({
-  message,
-  side,
-  speakerName,
-  onReply,
-  onMarkUnread,
-  markedUnread = false,
-  onReact,
-  speech,
-}: {
+type MessageHoverActionsProps = {
   message: ThreadMessage;
   side: "start" | "end";
   /** Names whose message this is, when the chat names speakers. */
@@ -54,8 +48,45 @@ export function MessageHoverActions({
   onReply: (message: ThreadMessage) => void;
   onMarkUnread: (message: ThreadMessage) => void;
   markedUnread?: boolean;
+  skipImageTarget?: ArtifactTarget;
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
   speech?: { speaking: boolean; disabled: boolean; onSpeak: () => void };
+};
+
+export function MessageHoverActions(props: MessageHoverActionsProps) {
+  const { message, skipImageTarget } = props;
+  return skipImageTarget && message.role === "user" && message.blocks.some(isModelImageBlock) ? (
+    <MessageHoverActionsWithSkip {...props} target={skipImageTarget} />
+  ) : (
+    <MessageActions {...props} />
+  );
+}
+
+function MessageHoverActionsWithSkip({
+  target,
+  ...props
+}: MessageHoverActionsProps & { target: ArtifactTarget }) {
+  const { t } = useLingui();
+  const save = useSave({
+    save: (artifactId: string, rpc) =>
+      rpc.threads.skipImage({ ...target, messageId: props.message.id, artifactId }),
+    failed: t`Could not skip image`,
+  });
+  return <MessageActions {...props} skipImage={save} />;
+}
+
+function MessageActions({
+  message,
+  side,
+  speakerName,
+  onReply,
+  onMarkUnread,
+  markedUnread = false,
+  skipImage,
+  onReact,
+  speech,
+}: MessageHoverActionsProps & {
+  skipImage?: { run: (artifactId: string) => void; pending: boolean };
 }) {
   const { t } = useLingui();
   const messagePins = useMessagePins();
@@ -187,6 +218,18 @@ export function MessageHoverActions({
                 {pinned ? <Trans>Unpin message</Trans> : <Trans>Pin message</Trans>}
               </DropdownMenuItem>
             ) : null}
+            {skipImage
+              ? message.blocks.filter(isModelImageBlock).map((image) => (
+                  <DropdownMenuItem
+                    key={image.artifactId}
+                    disabled={skipImage.pending}
+                    onClick={() => skipImage.run(image.artifactId)}
+                  >
+                    <ImageOff size={14} />
+                    <Trans>Skip {image.name} for the model</Trans>
+                  </DropdownMenuItem>
+                ))
+              : null}
             <DropdownMenuItem onClick={copyMessage}>
               <Copy size={14} strokeWidth={1.7} />
               <Trans>Copy</Trans>

@@ -10,6 +10,7 @@ import {
 import { askOptionLetter, isQuestionAskBlock } from "../asks/ask-kind.js";
 import { sliceWellFormed } from "../primitives/utf8.js";
 import { isApprovalAskBlock, isSecretAskBlock } from "../runs/action-approval.js";
+import { skippedImageMarker } from "./attachments.prompt.js";
 import { productTextLines } from "./product-text.js";
 
 export class AttachmentValidationError extends Error {
@@ -268,7 +269,9 @@ function blockHistoryText(block: MessageBlock): string {
   if (block.kind === "chart") return `[chart: ${block.name}]`;
   if (block.kind === "products") return `[products: ${productTextLines(block).join("; ")}]`;
   if (block.kind === "app") return `[app: ${block.server} showed ${block.tool}]`;
-  if (block.kind === "image") return `[image: ${block.name}]`;
+  if (block.kind === "image") {
+    return block.skipModel ? skippedImageMarker(block.name) : `[image: ${block.name}]`;
+  }
   // The id lets a later turn, or another chat, update this page instead of making a new one.
   if (block.kind === "page") {
     return `[page: ${block.title} (pageId ${block.pageId}, version ${block.version})]`;

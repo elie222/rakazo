@@ -14,6 +14,7 @@ import {
   attachmentMaxCount,
   attachmentSizeLabel,
   HISTORY_ATTACHMENTS_PER_RESPONSE,
+  isModelImageBlock,
   MCP_APP_MIME_TYPE,
   stepScreenshotMimeType,
 } from "@rakazo/contracts";
@@ -142,7 +143,7 @@ function attachmentBlocks(blocks: MessageBlock[] | undefined) {
   return (
     blocks?.filter(
       (block): block is Extract<MessageBlock, { kind: "file" | "image" }> =>
-        block.kind === "file" || block.kind === "image",
+        block.kind === "file" || isModelImageBlock(block),
     ) ?? []
   );
 }

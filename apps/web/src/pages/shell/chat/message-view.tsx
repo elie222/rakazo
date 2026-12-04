@@ -239,6 +239,7 @@ export const MessageView = memo(function MessageView({
       onReply={onReply}
       onMarkUnread={onMarkUnread}
       markedUnread={markedUnread}
+      skipImageTarget={meId && message.author?.id === meId ? artifactTarget : undefined}
       onReact={onReact}
       speech={
         voiceReady && !isLive && canReadAloud && message.role !== "user"
@@ -626,7 +627,10 @@ export const MessageView = memo(function MessageView({
             return (
               <div
                 key={i}
-                className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
+                className={cn(
+                  "flex flex-col gap-1",
+                  message.role === "user" ? "items-end" : "items-start",
+                )}
               >
                 {pictures.length === 1 ? (
                   <ArtifactImage
@@ -637,6 +641,16 @@ export const MessageView = memo(function MessageView({
                 ) : (
                   <MessageImageRow images={pictures} />
                 )}
+                {run
+                  .filter((image) => image.skipModel)
+                  .map((image) => (
+                    <span
+                      key={image.artifactId}
+                      className="max-w-full wrap-anywhere text-label text-muted-foreground"
+                    >
+                      <Trans>{image.name} will be skipped in future turns</Trans>
+                    </span>
+                  ))}
               </div>
             );
           }

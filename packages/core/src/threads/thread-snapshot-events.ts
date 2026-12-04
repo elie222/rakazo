@@ -341,6 +341,12 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     const blocks = (payload.blocks as ThreadMessage["blocks"] | undefined) ?? [];
     const id = String(payload.messageId ?? event.id ?? `msg:${cursor ?? 0}`);
     const known = prev.messages.find((message) => message.id === id);
+    // An attachment edit changes a saved user message in place. An unloaded older message
+    // comes back with the edit when the reader pages to it.
+    if (event.type === "thread.message.updated" && payload.role === "user") {
+      if (!known) return advanced();
+      return { ...prev, cursor, messages: upsertMessageById(prev.messages, { ...known, blocks }) };
+    }
     // The message's own seq, which a pending send matches to recognize its echo.
     const seq = typeof payload.seq === "number" ? payload.seq : known?.seq;
     const next: LiveThreadMessage = {
