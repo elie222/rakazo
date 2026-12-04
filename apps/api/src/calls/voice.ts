@@ -19,6 +19,7 @@ import {
 } from "@rakazo/adapters";
 import type { Actor, SettingsScope, VoiceCredential, VoiceStatus } from "@rakazo/contracts";
 import {
+  AI_CONSENT_REQUIRED,
   ConnectionSetupError,
   MIN_VOICE_API_KEY_LENGTH,
   SettingsScopeSchema,
@@ -53,7 +54,7 @@ import type { DeploymentVoice } from "../voice/deployment-config.js";
 import { hasDeploymentVoiceConsent } from "../voice/deployment-consent.js";
 import { voiceHttpError } from "../voice/http-errors.js";
 import { TRANSCRIBE, withSpeechCost } from "../voice/operator-cost.js";
-import { requireCredentialTranscriptionConsent } from "../voice/transcription-consent.js";
+import { hasCredentialTranscriptionConsent } from "../voice/transcription-consent.js";
 import type { SpeechSummarizer } from "./speech-summary.js";
 import { voiceLinkOf } from "./voice-model-connection.js";
 
@@ -808,13 +809,16 @@ export async function transcribeVoice(
     "transcribe",
   );
   if (!loaded) throw new NoVoiceConfigured("key");
-  if (!loaded.deployment) {
-    await requireCredentialTranscriptionConsent(
+  if (
+    !loaded.deployment &&
+    !(await hasCredentialTranscriptionConsent(
       deps.prisma,
       actor,
       loaded.cred.provider,
       loaded.apiKey,
-    );
+    ))
+  ) {
+    throw new ClientError("FORBIDDEN", AI_CONSENT_REQUIRED, "AI_CONSENT_REQUIRED");
   }
   const provider = await voiceProviderFor(deps, loaded.cred.provider);
   if (!provider.transcribe) {
