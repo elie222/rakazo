@@ -50,6 +50,7 @@ import { BotAvatar } from "../bots/bot-avatar";
 import { presentMessageMenu } from "../messages/message-action-menu";
 import { MessageContextMenu } from "../messages/message-context-menu";
 import { NativeSymbol } from "../native/native-symbol";
+import { CodeOfferTargetContext } from "../texted-codes/code-offer";
 import type { MessageActionProps } from "./message-bubble";
 import { MessageBubble } from "./message-bubble";
 import { QuoteLines, ReplyLine } from "./reply-line";
@@ -187,6 +188,13 @@ export const MessageRow = memo(function MessageRow({
   const artifactTarget = useMemo<MobileArtifactTarget | undefined>(
     () => (groupId ? { groupId } : botId ? { botId } : undefined),
     [botId, groupId],
+  );
+  const codeOfferTarget = useMemo(
+    () =>
+      artifactTarget && message.runId
+        ? { target: artifactTarget, messageId: message.id, runId: message.runId }
+        : undefined,
+    [artifactTarget, message.id, message.runId],
   );
   const onChoiceDismissed = useCallback(
     (question: string) => actions.dismissChoice(message.id, question),
@@ -551,34 +559,36 @@ export const MessageRow = memo(function MessageRow({
               />
             ) : (
               <ThreadReadOnlyContext.Provider value={readOnly}>
-                <MessageBubble
-                  mentions={mentions}
-                  botId={bubbleBotId}
-                  groupId={groupId}
-                  message={ownMessage}
-                  authorName={authorName}
-                  botName={botName}
-                  hideSenderLabel={hideSenderLabel}
-                  showBotSenderName={showBotSenderName}
-                  bots={bots}
-                  members={members}
-                  canAnswer={canAnswer}
-                  separateAnswers={separateAnswers}
-                  canDismiss={canDismiss}
-                  onAnswer={actions.answer}
-                  onOpenBot={actions.openBot}
-                  onOpenComputer={actions.openComputer}
-                  onChoiceDismissed={onChoiceDismissed}
-                  onPreviewFile={actions.previewFile}
-                  onPreviewImage={actions.previewImage}
-                  imageStackMaxWidth={layout.menuMaxWidth - selectionInset}
-                  peerExchange={peerExchange}
-                  onOpenPeerChat={actions.openPeerChat}
-                  actionProps={actionProps}
-                  doubleTapSurface={Boolean(likeMessage)}
-                  onHelperToggle={actions.helperToggle}
-                  userBubble={userBubble}
-                />
+                <CodeOfferTargetContext.Provider value={codeOfferTarget}>
+                  <MessageBubble
+                    mentions={mentions}
+                    botId={bubbleBotId}
+                    groupId={groupId}
+                    message={ownMessage}
+                    authorName={authorName}
+                    botName={botName}
+                    hideSenderLabel={hideSenderLabel}
+                    showBotSenderName={showBotSenderName}
+                    bots={bots}
+                    members={members}
+                    canAnswer={canAnswer}
+                    separateAnswers={separateAnswers}
+                    canDismiss={canDismiss}
+                    onAnswer={actions.answer}
+                    onOpenBot={actions.openBot}
+                    onOpenComputer={actions.openComputer}
+                    onChoiceDismissed={onChoiceDismissed}
+                    onPreviewFile={actions.previewFile}
+                    onPreviewImage={actions.previewImage}
+                    imageStackMaxWidth={layout.menuMaxWidth - selectionInset}
+                    peerExchange={peerExchange}
+                    onOpenPeerChat={actions.openPeerChat}
+                    actionProps={actionProps}
+                    doubleTapSurface={Boolean(likeMessage)}
+                    onHelperToggle={actions.helperToggle}
+                    userBubble={userBubble}
+                  />
+                </CodeOfferTargetContext.Provider>
               </ThreadReadOnlyContext.Provider>
             )}
           </MessageContextMenu>

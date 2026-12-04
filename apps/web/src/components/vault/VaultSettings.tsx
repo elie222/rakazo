@@ -42,6 +42,7 @@ import {
   useProviderLoginPages,
 } from "../credential-providers/ProviderLogins";
 import { Notice } from "../Notice";
+import { TextedCodesSection } from "../texted-codes/TextedCodesSection";
 import { BotEmailAddresses } from "./BotEmailAddresses";
 import { useVaultKindLabels, useVaultSubtitle, VaultTile } from "./kinds";
 import { VaultImportPage } from "./VaultImport";
@@ -519,6 +520,7 @@ export function VaultSettings({
         </p>
       ) : null}
       <CredentialProvidersSection scope={scope} />
+      {scope === "account" ? <TextedCodesSection /> : null}
       {scope === "account" ? <BotEmailAddresses /> : null}
       {identityDialog}
     </section>

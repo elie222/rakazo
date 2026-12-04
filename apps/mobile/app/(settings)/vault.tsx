@@ -39,6 +39,7 @@ import { BotEmailAddressesGroup } from "../../components/bots/bot-email";
 import { NativeSegmentedControl } from "../../components/native/native-segmented-control";
 import { NativeSymbol } from "../../components/native/native-symbol";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
+import { TextedCodesGroup } from "../../components/texted-codes/texted-codes-group";
 import { ListSearchInput } from "../../components/ui/list-search-input";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LongPressMenu } from "../../components/ui/long-press-menu";
@@ -586,6 +587,7 @@ function VaultItems({ spaceId }: { spaceId: string | undefined }) {
           </SettingsGroup>
         ) : null}
         {ecp.view}
+        {scope === "account" ? <TextedCodesGroup /> : null}
         {scope === "account" ? <BotEmailAddressesGroup /> : null}
       </ScrollView>
       {openedItem ? (

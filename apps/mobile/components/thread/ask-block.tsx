@@ -17,6 +17,7 @@ import { vaultKindSymbol } from "../../lib/vault/vault";
 import { SecretAskSheet } from "../cards/secret-ask-sheet";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
+import { CodeNote, CodeOffer } from "../texted-codes/code-offer";
 import { VaultItemEditor } from "../vault/vault-item-editor";
 import { VaultTile } from "../vault/vault-tile";
 import type { MessageActionProps } from "./message-bubble";
@@ -115,9 +116,11 @@ export function AskBlock({
   const answeredLabel =
     dismissed || ask.dismissed
       ? t`Dismissed`
-      : sentOnce || ask.remembered === false || ask.oneTimeCode
-        ? t`Sent`
-        : t`Saved`;
+      : ask.filledFrom
+        ? t`Filled from a text`
+        : sentOnce || ask.remembered === false || ask.oneTimeCode
+          ? t`Sent`
+          : t`Saved`;
 
   if (sheetInput && itemType && ask.credential) {
     const symbol = vaultKindSymbol(vaultKind(itemType));
@@ -266,6 +269,12 @@ export function AskBlock({
       ) : null}
       {ask.detail && (!secretInput || ask.oneTimeCode) ? (
         <Text style={{ color: tokens.mutedForeground, ...typeScale.secondary }}>{ask.detail}</Text>
+      ) : null}
+      {secretInput && !answered && canAnswer && !ownerOnly && ask.codeNote ? (
+        <CodeNote note={ask.codeNote} />
+      ) : null}
+      {secretInput && !answered && canAnswer && !ownerOnly && ask.codeOffer ? (
+        <CodeOffer offer={ask.codeOffer} />
       ) : null}
       {answerIsSeparate ? null : answered ? (
         <Text

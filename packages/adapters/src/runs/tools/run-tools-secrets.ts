@@ -1,6 +1,12 @@
 import { BotSecretName, botSecretSubmissionSchema } from "@rakazo/contracts";
 import { createStreamingRedactor, displayName, redactSecrets } from "@rakazo/core";
-import { runCodeKind, runLoginKind, runSecretKind, spaceIsShared } from "@rakazo/db";
+import {
+  holdComputerForCodeCard,
+  runCodeKind,
+  runLoginKind,
+  runSecretKind,
+  spaceIsShared,
+} from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import {
   completeExternalEffect,
@@ -404,7 +410,12 @@ export const secretTools: ToolHandlers = {
       attemptId: ctx.attempt.id,
       leaseOwner: ctx.workerId,
       leaseFence: ctx.fence,
-      onPaused: scheduleRunSecretsExpiry(deps.jobs, runId),
+      onPaused: async (tx) => {
+        await scheduleRunSecretsExpiry(deps.jobs, runId)(tx);
+        // A code a texted-code relay may fill keeps the computer from the bot's other runs.
+        if (codeOrigin)
+          await holdComputerForCodeCard(tx, { id: runId, userId: run.userId }, codeOrigin);
+      },
       blocks: [
         {
           kind: "ask",
@@ -429,6 +440,7 @@ export const secretTools: ToolHandlers = {
     if (!paused) {
       throw new Error("Could not pause this run for protected input; try sending again.");
     }
+    if (codeOrigin) await deps.events.notifyCodeCard?.(run.userId);
     await enqueueSteeringContinuation(deps, paused.continuationRunId);
     await reportBotMessageWait(deps, run, bot, redactSecrets(askText, ctx.secrets), ctx.attempt.id);
     await notifyRun(deps, run, {

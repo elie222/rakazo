@@ -18,6 +18,7 @@ import {
   TimeZoneSchema,
 } from "./preferences.js";
 import { SecurityEventListInputSchema, SecurityEventSchema } from "./security-events.js";
+import { textedCodesContract } from "./texted-codes.js";
 
 export const accountRpc = {
   /** Admins only: how far this server's build is behind the newest stable release, or null. */
@@ -32,6 +33,8 @@ export const accountRpc = {
     disconnect: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
   },
   /** Keys that let scripts and other agents use the account's bots through the public API. */
+  /** The person's relay that sends in codes their logins texted them. */
+  textedCodes: textedCodesContract,
   apiKeys: {
     list: oc.output(z.array(ApiKeySchema)),
     /** Needs a recent identity confirmation on this session (IDENTITY_CONFIRMATION_REQUIRED). */

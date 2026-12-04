@@ -86,6 +86,7 @@ import {
   startModelConnect,
 } from "../models/model-connect-analytics.js";
 import type { RouterDeps } from "../router.js";
+import { switchOffTextedCodes } from "../texted-codes/texted-code-delivery.js";
 import type { RouterContext } from "./context.js";
 import { HEARTBEAT, meDto, mergeStreams, withHeartbeats } from "./shared.js";
 
@@ -283,6 +284,8 @@ export function accountRoutes(ctx: RouterContext) {
           });
         }
         await preferencesChanged(userId);
+        if (labs && !labs.includes("texted_codes") && !deploymentLabs.includes("texted_codes"))
+          await switchOffTextedCodes(deps, context.actor);
         if (botAvatarSet !== undefined) {
           // Every bot of this user not pinned to another set follows the new default, in every
           // space they own bots in, announced like any edit so other devices redraw it.

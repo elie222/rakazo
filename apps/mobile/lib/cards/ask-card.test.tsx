@@ -12,6 +12,10 @@ import type { MobileMessage } from "../api/mobile-types";
 import { messageRowLayout } from "../messages/message-row-layout";
 import { answerThreadMessage } from "../thread/thread-answer";
 
+// The texted-code offer saves through the query layer, which this card's tests don't need.
+vi.mock("../query/query", () => ({
+  useSave: () => ({ run: vi.fn(), pending: false, error: null }),
+}));
 vi.mock("../native/haptics", () => ({
   hapticImpact: vi.fn(),
   hapticSelection: vi.fn(),
@@ -770,4 +774,19 @@ it("only marks question options selected after an answer exists", async () => {
       ),
     ).toEqual(selectedAnswer ? ["true", "false"] : [null, null]);
   }
+});
+
+it("says why no texted code is typed, and where an answered code came from", async () => {
+  const code = {
+    input: "secret",
+    purpose: "otp",
+    oneTimeCode: { origin: "https://login.finch.example.test" },
+  };
+  await render({ ...code, codeNote: "computer_busy" });
+  expect(container.textContent).toContain(
+    "A texted code waits until no other run is using this bot's computer.",
+  );
+  await render({ ...code, status: "answered", filledFrom: { source: "text" } });
+  expect(container.textContent).toContain("Filled from a text");
+  expect(container.textContent).not.toContain("this bot's computer");
 });
