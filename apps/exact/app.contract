@@ -136,6 +136,7 @@ component App
   members "./src/thread/hands-free.contract"
   members "./src/bots/bot-creation.contract"
   provide
+    accountSessionRevision = sessionEpoch
     runRevision = signals.runs
     memoryNotesRevision = signals.memory
     activeThreadKey

@@ -71,6 +71,7 @@ const CODE = {
   "user-device-client": "core/src/devices/user-device-client",
   groups: "contracts/src/spaces/groups",
   bot: "contracts/src/bots/bot",
+  "bot-access": "contracts/src/bot-access/bot-access",
   "bot-email": "contracts/src/bots/bot-email",
   "bot-memory": "contracts/src/bots/bot-memory",
   "bot-secrets": "contracts/src/bots/bot-secrets",

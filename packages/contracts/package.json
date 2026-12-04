@@ -16,6 +16,11 @@
       "development": "./src/integrations/agent-import.ts",
       "default": "./src/integrations/agent-import.ts"
     },
+    "./bot-access": {
+      "types": "./src/bot-access/bot-access.ts",
+      "development": "./src/bot-access/bot-access.ts",
+      "default": "./src/bot-access/bot-access.ts"
+    },
     "./mcp-paths": {
       "types": "./src/bot-access/mcp-paths.ts",
       "development": "./src/bot-access/mcp-paths.ts",
