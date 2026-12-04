@@ -39,6 +39,8 @@ component VoicePane
   state ttsModel = ""
   state sttModel = ""
   state customVoice = ""
+  state disconnectId = ""
+  state disconnectName = ""
   state changing = false
   derive wanted = selected != "" ? selected : settings.defaultProvider
   derive provider = match first(settings.providers.filter(p => p.id == wanted).concat(settings.providers)) { case some(p) => p, case none => noProvider() }
@@ -102,14 +104,19 @@ component VoicePane
   action retryVoices
     refresh choices
   action askDisconnect
-    showModal("voice-disconnect-dialog")
+    if provider.connected and not busy
+      disconnectId = provider.id
+      disconnectName = provider.name
+      showModal("voice-disconnect-dialog")
   action cancelDisconnect
+    disconnectId = ""
+    disconnectName = ""
     close("voice-disconnect-dialog")
   action disconnect
-    close("voice-disconnect-dialog")
-    if not busy
+    if not busy and settings.providers.filter(p => p.id == disconnectId and p.connected).length > 0
       changing = true
-      send saved = disconnectVoice(provider.id)
+      send saved = disconnectVoice(disconnectId)
+    cancelDisconnect()
   action afterSave
     if error == ""
       cancelConnection()
@@ -194,7 +201,7 @@ component VoicePane
     dialog id="voice-disconnect-dialog" aria-label="Disconnect voice provider" padding=0 border="1px solid border"
       border-radius="radius.sheet" background-color="popover" color="popover-foreground" width="min(360px, 90vw)" testId="voice-disconnect-dialog"
       column gap=16 padding=16
-        text `Disconnect ${provider.name}?` role="heading" font-weight=600
+        text `Disconnect ${disconnectName}?` role="heading" font-weight=600
         text "This removes the connection from your account and Spaces." color="muted-foreground"
         row gap=8 justify-content="end"
           SettingsButton(label="Cancel", kind="secondary", enabled=(not busy), press=cancelDisconnect, testId="voice-disconnect-cancel")
