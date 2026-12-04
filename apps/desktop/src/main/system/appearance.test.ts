@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import { readUiAppearances, writeUiAppearances } from "../setup/setup-store.js";
 import { appWindowBackground } from "../windows/window-options.js";
@@ -49,60 +50,156 @@ function createFakeTheme(initialOsDark = false): DesktopThemeTarget & {
   };
 }
 
+async function withTempUserData<T>(work: (userData: string) => Promise<T>): Promise<T> {
+  const userData = await mkdtemp(path.join(tmpdir(), "rakazo-appearance-"));
+  try {
+    return await work(userData);
+  } finally {
+    await rm(userData, { recursive: true, force: true });
+  }
+}
+
 describe("desktop appearance sync", () => {
-  it("persists per-server preferences and never leaks one server's theme into another", async () => {
-    const userData = await mkdtemp(path.join(tmpdir(), "rakazo-appearance-"));
-    try {
+  it("defers persisting a pending window's appearance until commit", async () => {
+    await withTempUserData(async (userData) => {
       const save = (appearances: Readonly<Record<string, DesktopAppearancePreference>>) =>
         writeUiAppearances(userData, appearances);
-      const firstTheme = createFakeTheme(false);
-      startDesktopAppearance(await readUiAppearances(userData), firstTheme, save);
-      expect(firstTheme.themeSource).toBe("system");
+      const theme = createFakeTheme(false);
+      startDesktopAppearance(await readUiAppearances(userData), theme, save);
+      expect(theme.themeSource).toBe("system");
 
       const serverA = {};
-      expect(preparePendingAppearance("https://a.example.com/chat", firstTheme)).toBe("system");
+      expect(preparePendingAppearance("https://a.example.com/chat", theme)).toBe("system");
       bindPendingAppearanceSender(serverA);
-      const handle = createAppearanceHandler(save, firstTheme);
+      const handle = createAppearanceHandler(save, theme);
       await handle({ sender: serverA }, "dark");
-      // Pending window updates the live frame, but disk stays clean until commit.
-      expect(firstTheme.themeSource).toBe("dark");
+      expect(theme.themeSource).toBe("dark");
       await expect(readUiAppearances(userData)).resolves.toEqual({});
 
-      await commitPendingAppearance(firstTheme);
+      await commitPendingAppearance(theme);
+      await expect(readUiAppearances(userData)).resolves.toEqual({
+        "https://a.example.com": "dark",
+      });
+    });
+  });
+
+  it("resets native frame to system when switching to an older server without bridge calls", async () => {
+    const save = vi.fn(async () => undefined);
+    const theme = createFakeTheme(false);
+    startDesktopAppearance({ "https://a.example.com": "dark" }, theme, save);
+
+    const serverA = {};
+    preparePendingAppearance("https://a.example.com/chat", theme);
+    bindPendingAppearanceSender(serverA);
+    await commitPendingAppearance(theme);
+    expect(theme.themeSource).toBe("dark");
+
+    const legacyServerB = {};
+    expect(preparePendingAppearance("https://legacy.example.com", theme)).toBe("system");
+    bindPendingAppearanceSender(legacyServerB);
+    expect(theme.themeSource).toBe("system");
+    await commitPendingAppearance(theme);
+    expect(theme.themeSource).toBe("system");
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("restores saved dark appearance on relaunch before window creation", async () => {
+    await withTempUserData(async (userData) => {
+      await writeUiAppearances(userData, { "https://a.example.com": "dark" });
+      const theme = createFakeTheme(false);
+      startDesktopAppearance(await readUiAppearances(userData), theme);
+      expect(preparePendingAppearance("https://a.example.com/chat", theme)).toBe("dark");
+      expect(theme.themeSource).toBe("dark");
+    });
+  });
+
+  it("ignores invalid appearance values and clears saved overrides when reset to system", async () => {
+    await withTempUserData(async (userData) => {
+      const save = (appearances: Readonly<Record<string, DesktopAppearancePreference>>) =>
+        writeUiAppearances(userData, appearances);
+      await writeUiAppearances(userData, { "https://a.example.com": "dark" });
+      const theme = createFakeTheme(false);
+      startDesktopAppearance(await readUiAppearances(userData), theme, save);
+      const sender = {};
+      preparePendingAppearance("https://a.example.com/chat", theme);
+      bindPendingAppearanceSender(sender);
+      await commitPendingAppearance(theme);
+
+      const handle = createAppearanceHandler(save, theme);
+      await handle({ sender }, "bogus");
+      expect(theme.themeSource).toBe("dark");
       await expect(readUiAppearances(userData)).resolves.toEqual({
         "https://a.example.com": "dark",
       });
 
-      // Switching to an older server that never calls the bridge resets to OS "system".
-      const legacyServerB = {};
-      expect(preparePendingAppearance("https://legacy.example.com", firstTheme)).toBe("system");
-      bindPendingAppearanceSender(legacyServerB);
-      expect(firstTheme.themeSource).toBe("system");
-      await commitPendingAppearance(firstTheme);
-      expect(firstTheme.themeSource).toBe("system");
-      await expect(readUiAppearances(userData)).resolves.toEqual({
-        "https://a.example.com": "dark",
-      });
-
-      // Relaunching back onto server A restores dark before its window is created.
-      const relaunchTheme = createFakeTheme(false);
-      startDesktopAppearance(await readUiAppearances(userData), relaunchTheme, save);
-      expect(preparePendingAppearance("https://a.example.com/chat", relaunchTheme)).toBe("dark");
-      expect(relaunchTheme.themeSource).toBe("dark");
-      const relaunchSender = {};
-      bindPendingAppearanceSender(relaunchSender);
-      await commitPendingAppearance(relaunchTheme);
-
-      const relaunchHandle = createAppearanceHandler(save, relaunchTheme);
-      await relaunchHandle({ sender: relaunchSender }, "bogus");
-      expect(relaunchTheme.themeSource).toBe("dark");
-
-      await relaunchHandle({ sender: relaunchSender }, "system");
-      expect(relaunchTheme.themeSource).toBe("system");
+      await handle({ sender }, "system");
+      expect(theme.themeSource).toBe("system");
       await expect(readUiAppearances(userData)).resolves.toEqual({});
-    } finally {
-      await rm(userData, { recursive: true, force: true });
-    }
+    });
+  });
+
+  it("flushes rapid queued appearance changes so the latest value survives restart", async () => {
+    const firstWrite = deferred<void>();
+    const writes: Array<Readonly<Record<string, DesktopAppearancePreference>>> = [];
+    const save = vi.fn((appearances: Readonly<Record<string, DesktopAppearancePreference>>) => {
+      writes.push(appearances);
+      return writes.length === 1 ? firstWrite.promise : Promise.resolve();
+    });
+    const theme = createFakeTheme(false);
+    startDesktopAppearance({}, theme, save);
+
+    const sender = {};
+    preparePendingAppearance("https://a.example.com", theme);
+    bindPendingAppearanceSender(sender);
+    await commitPendingAppearance(theme);
+
+    const handle = createAppearanceHandler(save, theme);
+    const pendingDark = handle({ sender }, "dark");
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+
+    const pendingLight = handle({ sender }, "light");
+
+    firstWrite.resolve();
+    await pendingDark;
+    await pendingLight;
+
+    expect(writes).toEqual([
+      { "https://a.example.com": "dark" },
+      { "https://a.example.com": "light" },
+    ]);
+  });
+
+  it("retries a previously failed save when switching to another server using system", async () => {
+    let failFirst = true;
+    const writes: Array<Readonly<Record<string, DesktopAppearancePreference>>> = [];
+    const save = vi.fn(
+      async (appearances: Readonly<Record<string, DesktopAppearancePreference>>) => {
+        if (failFirst) {
+          failFirst = false;
+          throw new Error("disk full");
+        }
+        writes.push(appearances);
+      },
+    );
+    const theme = createFakeTheme(false);
+    startDesktopAppearance({}, theme, save);
+
+    const windowA = {};
+    preparePendingAppearance("https://a.example.com", theme);
+    bindPendingAppearanceSender(windowA);
+    await commitPendingAppearance(theme);
+
+    const handle = createAppearanceHandler(save, theme);
+    await handle({ sender: windowA }, "dark");
+    expect(writes).toEqual([]);
+
+    const windowB = {};
+    preparePendingAppearance("https://b.example.com", theme);
+    bindPendingAppearanceSender(windowB);
+    await commitPendingAppearance(theme);
+
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(writes).toEqual([{ "https://a.example.com": "dark" }]);
   });
 
   it("restores the previous window and ignores late pending calls when a switch fails", async () => {

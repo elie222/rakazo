@@ -1,9 +1,15 @@
 import { bestEffort } from "@rakazo/logging";
 import { handleIpc } from "../ipc/ipc.js";
-import { readUiAppearances, writeUiAppearances } from "../setup/setup-store.js";
+import type { DesktopAppearancePreference } from "../setup/setup-store.js";
+import {
+  APPEARANCE_PREFERENCES,
+  isDesktopAppearancePreference,
+  readUiAppearances,
+  writeUiAppearances,
+} from "../setup/setup-store.js";
 
-export const APPEARANCE_PREFERENCES = ["system", "light", "dark"] as const;
-export type DesktopAppearancePreference = (typeof APPEARANCE_PREFERENCES)[number];
+export type { DesktopAppearancePreference };
+export { APPEARANCE_PREFERENCES, isDesktopAppearancePreference };
 
 /** Minimal subset of Electron's `nativeTheme` needed to sync frame appearance and read OS theme. */
 export interface DesktopThemeTarget {
@@ -36,12 +42,6 @@ let setupOpen = false;
 let systemDark = false;
 let unsubscribeUpdated: (() => void) | undefined;
 let saving: Promise<void> = Promise.resolve();
-
-export function isDesktopAppearancePreference(
-  value: unknown,
-): value is DesktopAppearancePreference {
-  return value === "system" || value === "light" || value === "dark";
-}
 
 /** Server origin key shared with session isolation and IPC frame checks. */
 export function appearanceOrigin(targetUrl: string): string | null {
@@ -86,25 +86,34 @@ function recordSavedOrigin(
   }
 }
 
+function appearancesMatch(
+  a: ReadonlyMap<string, DesktopAppearancePreference>,
+  b: ReadonlyMap<string, DesktopAppearancePreference>,
+): boolean {
+  if (a.size !== b.size) return false;
+  for (const [key, value] of a) {
+    if (b.get(key) !== value) return false;
+  }
+  return true;
+}
+
 function scheduleSaveAppearance(
   origin: string,
   preference: DesktopAppearancePreference,
   save: SaveAppearances | undefined = saveAppearancesFn,
 ): Promise<void> {
   if (!save) return Promise.resolve();
-  const currentSaved = savedPreferenceForOrigin(origin);
-  const currentWritten = writtenAppearances.get(origin) ?? "system";
-  if (preference === currentSaved && preference === currentWritten) return saving;
-
   recordSavedOrigin(savedAppearances, origin, preference);
+  if (appearancesMatch(savedAppearances, writtenAppearances)) return saving;
+
   const next = saving.then(async () => {
-    const wanted =
-      activeWindow?.origin === origin ? activeWindow.preference : savedPreferenceForOrigin(origin);
-    recordSavedOrigin(savedAppearances, origin, wanted);
-    const alreadyWritten = writtenAppearances.get(origin) ?? "system";
-    if (wanted === alreadyWritten) return;
-    await save(Object.fromEntries(savedAppearances));
-    writtenAppearances = new Map(savedAppearances);
+    if (activeWindow?.origin === origin) {
+      recordSavedOrigin(savedAppearances, origin, activeWindow.preference);
+    }
+    if (appearancesMatch(savedAppearances, writtenAppearances)) return;
+    const writtenSnapshot = new Map(savedAppearances);
+    await save(Object.fromEntries(writtenSnapshot));
+    writtenAppearances = writtenSnapshot;
   });
   saving = bestEffort("save desktop appearance", next);
   return saving;

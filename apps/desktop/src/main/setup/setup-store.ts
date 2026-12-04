@@ -133,13 +133,26 @@ export async function writeUiLocale(userDataDir: string, locale: string): Promis
   await writePrivateFile(path.join(userDataDir, UI_LOCALE_FILE_NAME), `${locale}\n`);
 }
 
+export const APPEARANCE_PREFERENCES = ["system", "light", "dark"] as const;
+export type DesktopAppearancePreference = (typeof APPEARANCE_PREFERENCES)[number];
+
+export function isDesktopAppearancePreference(
+  value: unknown,
+): value is DesktopAppearancePreference {
+  return (
+    typeof value === "string" &&
+    APPEARANCE_PREFERENCES.includes(value as DesktopAppearancePreference)
+  );
+}
+
 /** Appearance preferences keyed by server origin so instances keep independent native frames. */
 const UI_APPEARANCE_FILE_NAME = "ui-appearances.json";
 const MAX_UI_APPEARANCE_BYTES = 16 * 1024;
-const VALID_UI_APPEARANCES = new Set(["system", "light", "dark"]);
 
 /** Server-origin map of previously reported appearance preferences; empty before first save. */
-export async function readUiAppearances(userDataDir: string): Promise<Record<string, string>> {
+export async function readUiAppearances(
+  userDataDir: string,
+): Promise<Record<string, DesktopAppearancePreference>> {
   const raw = await readPrivateFile(
     path.join(userDataDir, UI_APPEARANCE_FILE_NAME),
     MAX_UI_APPEARANCE_BYTES,
@@ -148,9 +161,9 @@ export async function readUiAppearances(userDataDir: string): Promise<Record<str
   try {
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
-    const out: Record<string, string> = {};
+    const out: Record<string, DesktopAppearancePreference> = {};
     for (const [origin, value] of Object.entries(parsed)) {
-      if (typeof value === "string" && VALID_UI_APPEARANCES.has(value)) {
+      if (isDesktopAppearancePreference(value)) {
         out[origin] = value;
       }
     }
