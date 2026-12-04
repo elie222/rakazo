@@ -771,6 +771,50 @@ describe("createRemoteKeys", () => {
     expect(sent).toEqual([ctrlDown, ctrlUp]);
   });
 
+  it("leaves a hardware Ctrl pressed during a drag down until the person lifts it", () => {
+    const { keys, sent } = keysFixture();
+    keys.toggleModifier("Control");
+    const release = keys.holdPointerModifiers();
+    keys.keyEvent(CTRL, "ControlLeft", true);
+    release();
+    expect(sent).toEqual([ctrlDown]);
+    keys.keyEvent(CTRL, "ControlLeft", false);
+    expect(sent).toEqual([ctrlDown, ctrlUp]);
+  });
+
+  it("leaves a hardware Ctrl pressed during a chord down until the person lifts it", () => {
+    const { keys, sent } = keysFixture();
+    keys.toggleModifier("Control");
+    keys.keyEvent(0x61, "KeyA", true);
+    keys.keyEvent(CTRL, "ControlLeft", true);
+    keys.keyEvent(0x61, "KeyA", false);
+    expect(sent).toEqual([ctrlDown, [0x61, "KeyA", true], [0x61, "KeyA", false]]);
+    keys.keyEvent(CTRL, "ControlLeft", false);
+    expect(sent.at(-1)).toEqual(ctrlUp);
+  });
+
+  it.each([
+    [
+      "the page lets go of every key",
+      (keys: ReturnType<typeof createRemoteKeys>) => keys.releaseAll({ keepHeld: true }),
+    ],
+    [
+      "the phone keyboard closes",
+      (keys: ReturnType<typeof createRemoteKeys>) => keys.keyboardClosed(),
+    ],
+  ])("lifts a hardware Ctrl a drag pressed first when %s", (_name, end) => {
+    const { keys, sent } = keysFixture();
+    keys.toggleModifier("Control");
+    const release = keys.holdPointerModifiers();
+    keys.keyEvent(CTRL, "ControlLeft", true);
+    release();
+    end(keys);
+    expect(sent).toEqual([ctrlDown, ctrlUp]);
+    sent.length = 0;
+    keys.tap("Delete");
+    expect(sent).toEqual([ctrlDown, [DELETE, "Delete", true], [DELETE, "Delete", false], ctrlUp]);
+  });
+
   it("still lifts a hardware modifier the drag does not hold", () => {
     const { keys, sent } = keysFixture();
     keys.toggleModifier("Control");

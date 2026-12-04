@@ -315,6 +315,19 @@ describe("modifiers the person holds on a hardware keyboard", () => {
     fire("touchend", [], [{ ...dragPoint, x: 130 }]);
     expect(order.filter((entry) => entry !== "mousemove")).toEqual(["mouseup"]);
   });
+
+  it("leaves a Ctrl held through the phone keyboard's input down when a drag ends", () => {
+    const { dragPoint, fire, keys, order, startDrag } = pointerFixture();
+    keys.toggleModifier("Control");
+    startDrag();
+    // The hidden input's noVNC keyboard routes a hardware key through the keys.
+    keys.keyEvent(0xffe3, "ControlLeft", true);
+    order.length = 0;
+    fire("touchend", [], [{ ...dragPoint, x: 130 }]);
+    expect(order.filter((entry) => entry !== "mousemove")).toEqual(["mouseup"]);
+    keys.keyEvent(0xffe3, "ControlLeft", false);
+    expect(keysOnly(order)).toEqual(["ControlLeft:up"]);
+  });
 });
 
 describe("modifiers on three fingers", () => {

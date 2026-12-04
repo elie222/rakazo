@@ -130,6 +130,9 @@ export function createRemoteKeys(rfb, { onChange, lookupKeysym } = {}) {
   const listeners = new Set(onChange ? [onChange] : []);
   // Every modifier now down on the remote, from any source, as keysym to code.
   const down = new Map();
+  // Modifiers the person holds on a hardware keyboard through the phone's input, whose noVNC
+  // keyboard sends them to `keyEvent`. Their lift arrives there too.
+  const heldByPerson = new Set();
   // Keys noVNC pressed with held modifiers, each to the keysym it went as, and the modifiers kept
   // down until the last of them lifts.
   const heldKeys = new Map();
@@ -161,10 +164,12 @@ export function createRemoteKeys(rfb, { onChange, lookupKeysym } = {}) {
     return pressed;
   }
 
-  // A modifier the person pressed on the canvas meanwhile is theirs to lift.
+  // A modifier the person pressed meanwhile is theirs to lift. One pressed on the canvas lifts
+  // straight on the computer, and one pressed through the phone's input stays down for `keyEvent`.
   function releaseModifiers(names) {
     for (const name of [...names].reverse()) {
       const { keysym, code } = REMOTE_KEYS[name];
+      if (heldByPerson.has(keysym)) continue;
       if (down.delete(keysym) && !heldOnCanvas(rfb, keysym)) rfb.sendKey(keysym, code, false);
     }
   }
@@ -374,9 +379,11 @@ export function createRemoteKeys(rfb, { onChange, lookupKeysym } = {}) {
     if (rfb.viewOnly) return;
     if (isModifierKeysym(keysym)) {
       if (isDown) {
+        heldByPerson.add(keysym);
         if (down.has(keysym)) return;
         down.set(keysym, code);
       } else {
+        heldByPerson.delete(keysym);
         if (keptDownByDrag(keysym)) return;
         down.delete(keysym);
       }
@@ -445,6 +452,7 @@ export function createRemoteKeys(rfb, { onChange, lookupKeysym } = {}) {
     stopRepeat();
     heldKeys.clear();
     heldModifiers = [];
+    heldByPerson.clear();
     for (const [keysym, code] of [...down].reverse()) {
       if (keptDownByDrag(keysym)) continue;
       down.delete(keysym);
@@ -456,6 +464,7 @@ export function createRemoteKeys(rfb, { onChange, lookupKeysym } = {}) {
     openGestures.clear();
     heldKeys.clear();
     heldModifiers = [];
+    heldByPerson.clear();
     const stillDown = [...down].reverse();
     down.clear();
     for (const [keysym, code] of stillDown) rfb.sendKey(keysym, code, false);
