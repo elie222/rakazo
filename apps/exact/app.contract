@@ -129,6 +129,7 @@ component App
   members "./src/bots/bot-creation.contract"
   provide
     activeThreadKey
+    speechRosterRevision = signals.roster
     sendWithEnter
     setSendWithEnter
     openGroupMember

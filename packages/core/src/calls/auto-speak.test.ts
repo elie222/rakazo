@@ -22,6 +22,16 @@ describe("nextAutoSpeakAction", () => {
     messages: [textMessage("msg-1", "Earlier."), textMessage("msg-2", "Hello from the bot.")],
   };
 
+  it("waits for a working run behind a paused primary run", () => {
+    expect(
+      nextAutoSpeakAction({
+        ...base,
+        runStatus: "waiting_takeover",
+        activeRuns: [{ status: "waiting_takeover" }, { status: "running" }],
+      }),
+    ).toEqual({ action: "wait" });
+  });
+
   it("seeds the latest reply when opening a bot so history is not spoken", () => {
     expect(
       nextAutoSpeakAction({

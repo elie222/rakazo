@@ -14,6 +14,10 @@ fn versionTime(at: number, offset: number): string = `${formatDate(at, offset, "
 shape BriefUpdatesLab
   enabled: bool
 
+shape BotVoices
+  voices: Voice[]
+  ready: bool
+
 component BotSettings
   props
     entry: Entry
@@ -44,7 +48,7 @@ component BotSettings
   resource viewport = exactViewport() as shape Viewport
   resource bot = botSettings(botId) as shape BotDetails else empty()
   resource briefUpdatesLab = briefUpdatesLab() with preferencesRevision as shape BriefUpdatesLab else empty()
-  resource voices = botVoices(botId) as shape Voice[] else empty()
+  resource botVoiceChoices = botVoices(botId) as shape BotVoices else empty()
   resource email = botEmail(botId, bot.name) as shape BotEmail else empty()
   mutation saved as shape Reply refreshes bot then afterSave
   // The model and thinking save as soon as one is picked, as on the other clients.
@@ -231,17 +235,16 @@ component BotSettings
               SwitchRow(label="Only brief updates while working", first=false,
                 checked=(switching == "briefUpdates" ? switchingTo : bot.briefUpdates),
                 enabled=(not switchBusy), native=shares, toggle=flip("briefUpdates"), testId="bot-brief-updates")
-            if bot.offers.includes("readAloud") or voices.length > 0
+            if bot.readAloud or botVoiceChoices.ready or botVoiceChoices.voices.filter(v => v.id == bot.voice).length > 0
               SwitchRow(label="Read replies aloud", first=false,
                 checked=(switching == "readAloud" ? switchingTo : bot.readAloud),
                 enabled=(not switchBusy), native=shares, toggle=flip("readAloud"), testId="bot-read-aloud")
-              if voices.length > 0 and bot.offers.includes("readAloud")
-                SettingsRow(label="Voice", first=false)
-                  select value=bot.voice change=pickVoice disabled=pending(voicePicked) aria-label="Voice"
-                    testId="bot-voice"
-                    option "Account default" value=""
-                    for v in voices key=v.id
-                      option v.label value=v.id
+            if botVoiceChoices.voices.length > 0 and (not botVoiceChoices.ready or bot.offers.includes("readAloud"))
+              SettingsRow(label="Voice", first=false)
+                select value=bot.voice change=pickVoice disabled=pending(voicePicked) aria-label="Voice" testId="bot-voice"
+                  option "Account default" value=""
+                  for v in botVoiceChoices.voices key=v.id
+                    option v.label value=v.id
             if bot.offers.includes("checkIns")
               SwitchRow(label="Daily check-ins on unfinished work", first=false,
                 checked=(switching == "checkIns" ? switchingTo : bot.checkIns),

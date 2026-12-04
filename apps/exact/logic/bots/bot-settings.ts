@@ -135,8 +135,14 @@ export const botSettingsSources: Pick<
     }),
 
   botVoices: async (_args, store) => {
-    const voices = await rpc(store, "voice/voices", {});
-    return voices.map((voice) => ({ id: voice.id, label: voice.label }));
+    const [voices, status] = await Promise.all([
+      rpc(store, "voice/voices", {}),
+      rpc(store, "voice/status", {}),
+    ]);
+    return {
+      voices: voices.map((voice) => ({ id: voice.id, label: voice.label })),
+      ready: status.ready,
+    };
   },
 
   pickBotVoice: ([botId, voiceId], store) =>

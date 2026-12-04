@@ -100,6 +100,7 @@ component ThreadPane
   resource page = exactPage() as shape Page
   inject
     activeThreadKey: string
+    speechRosterRevision: number
     sendWithEnter: bool
     dictation: DictationView
     readAloud: ReadAloudState
@@ -138,7 +139,6 @@ component ThreadPane
   mutation draftKept as shape Reply queue
   state attempt = 0
   resource live = threadLive(kind, id, attempt) as shape Live else empty()
-  // Newly fetched pictures refresh the transcript.
   resource missing = missingPictures(kind, id) with live.seq as shape string[] else empty()
   resource pictures = keptPictures(kind, id, missing) with live.seq as shape Kept else empty()
   resource thread = thread(kind, id, time.utcOffset, chat.name) with live.seq + pictures.count + revision as shape Thread else empty()
@@ -169,7 +169,7 @@ component ThreadPane
   action stopCallRecording
     if ownCall and voiceCall.recording and callProgress.blocked
       cancelCallRecording()
-  resource automaticReading = botAutomaticReading(speechBot) with revision as shape bool else empty()
+  resource automaticReading = botAutomaticReading(speechBot) with revision + speechRosterRevision as shape bool else empty()
   resource automaticChoice = automaticReply(speechBot, speechReady, automaticReading, speechFocused, speakerInCall, speechSeedBot, speechSeedMessage) with live.seq + revision as shape AutomaticReply else empty()
   derive showingThread = current(thread) and thread.loaded
   derive loadFailed = failed(live) and not pending(live) or failed(thread) and not pending(thread)

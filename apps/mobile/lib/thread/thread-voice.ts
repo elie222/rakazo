@@ -75,6 +75,7 @@ export function useAutoSpeakReply({
       lastSpokenBotId: autoSpokenBotId.current,
       lastSpokenMessageId: autoSpoken.current,
       runStatus: snap?.run?.status,
+      activeRuns: snap?.activeRuns,
       messages: snap?.messages ?? [],
     });
     if (decision.action === "seed") {
@@ -101,6 +102,7 @@ export function useAutoSpeakReply({
     snap?.botId,
     snap?.messages,
     snap?.run?.status,
+    snap?.activeRuns,
   ]);
 
   const speakFinishedReplyRef = useRef(speakFinishedReply);
