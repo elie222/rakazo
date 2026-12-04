@@ -4,7 +4,7 @@ use NamedSmallButton, SmallButton from "../ui/buttons.contract"
 use Switch from "../ui/switch.contract"
 use SettingsError from "../ui/settings.contract"
 
-fn routineNamed(routines: Routine[], id: string): Routine = match first(routines.filter(r => r.id == id)) { case some(r) => r, case none => Routine(id=id, name="", active=false, summary="", owner="", model="", canToggle=false, activeRunId="") }
+fn routineNamed(routines: Routine[], id: string): Routine = match first(routines.filter(r => r.id == id)) { case some(r) => r, case none => Routine(id=id, name="", active=false, summary="", owner="", model="", canToggle=false, needsRunTime=false, activeRunId="") }
 
 // A bot's routines: each opens its editor, its switch pauses or resumes it, and its menu
 // (right-click or long-press) pauses, resumes or deletes it.
@@ -29,7 +29,10 @@ component RoutineList
   action aim(id: string)
     aimed = id
   action toggle(id: string, on: bool)
-    send changed = setRoutineActive(id, on)
+    if on and routineNamed(routines, id).needsRunTime
+      open(id)
+    else
+      send changed = setRoutineActive(id, on)
   action stop(id: string, runId: string)
     if not pending(stopped) and runId != ""
       send stopped = stopRoutineRun(botId, id, runId)

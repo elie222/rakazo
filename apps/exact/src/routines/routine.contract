@@ -1,5 +1,5 @@
 use Page, Reply, BotModel from "../shapes.contract"
-use RoutineTimezone, RoutineScheduleOptions, RoutineScheduleDraft, RoutineInterval, RoutineDraft, RoutineWatchDraft, RoutineEdit, RoutineInbound, RoutineKey from "./shapes.contract"
+use RoutineTimezone, RoutineTiming, RoutineScheduleOptions, RoutineScheduleDraft, RoutineInterval, RoutineDraft, RoutineWatchDraft, RoutineEdit, RoutineInbound, RoutineKey from "./shapes.contract"
 use FieldLabel, TextField from "../ui/fields.contract"
 use PrimaryButton, SmallButton from "../ui/buttons.contract"
 use Switch from "../ui/switch.contract"
@@ -35,7 +35,7 @@ fn presetCronOf(options: RoutineScheduleOptions, s: RoutineScheduleDraft): strin
 
 fn emptyWatch(every: string): RoutineWatchDraft = RoutineWatchDraft(on=false, kind="files", paths="", command="", url="", tool="", args="{}", track="", every=every, loud=false, label="")
 
-fn emptyDraft(): RoutineDraft = RoutineDraft(name="", prompt="", active=true, schedules=[], endsOn="", webhook=false, github=false, message="", email="", modelKey="", thinking="", inChat=false, useComputer=false, watch=emptyWatch("15"), timezone="")
+fn emptyDraft(): RoutineDraft = RoutineDraft(name="", prompt="", active=true, schedules=[], endsOn="", runAtLocal="", webhook=false, github=false, message="", email="", modelKey="", thinking="", inChat=false, useComputer=false, watch=emptyWatch("15"), timezone="")
 
 // The web's routine editor: Active, Name, Instruction, its triggers, Save, and for a saved routine
 // Run now, Delete and its run history. Another member's routine is read only, with Make a copy.
@@ -68,7 +68,7 @@ component RoutineForm
   resource options = routineScheduleOptions() as shape RoutineScheduleOptions else empty()
   resource edit = routineEdit(botId, routineId, copying) as shape RoutineEdit else empty()
   derive d = edited ? local : edit.draft
-  resource canEnd = routineCanEnd(d) as shape bool else empty()
+  resource timing = routineTiming(d, edit.needsRunTime) as shape RoutineTiming else empty()
   resource inbound = routineInbound(botId) as shape RoutineInbound else empty()
   resource model = routineModel(d.modelKey, d.thinking) as shape BotModel else empty()
   mutation saved as shape Reply then afterSave
@@ -121,6 +121,8 @@ component RoutineForm
     change(RoutineDraft(d, schedules=d.schedules.map(s => s.id == id ? RoutineScheduleDraft(s, cron=value) : s)))
   action editEnd(value: string)
     change(RoutineDraft(d, endsOn=value))
+  action editRunAt(value: string)
+    change(RoutineDraft(d, runAtLocal=value))
   action clearEnd
     change(RoutineDraft(d, endsOn=""))
   // A bot that outside events start never gets the owner's computer, nor does a watch's run.
@@ -217,9 +219,12 @@ component RoutineForm
             if readOnly and edit.owner != ""
               text `Only ${edit.owner} can change this routine.` color="muted-foreground" testId="routine-owner-note"
             row align-items="center" gap=10
-              Switch(checked=d.active, label="Active", enabled=(not busy and not pending(activeSaved)), native=(page.platform == "ios"),
-                toggle=toggleActive, testId="routine-active")
-              text "Active" flex=1
+              if not timing.needsRunTime
+                Switch(checked=d.active, label="Active", enabled=(not busy and not pending(activeSaved)), native=(page.platform == "ios"),
+                  toggle=toggleActive, testId="routine-active")
+                text "Active" flex=1
+              else
+                box flex=1
               if savedId != ""
                 SmallButton(label="Delete", height=30, inset=12, font="-exact-subheadline", fill="transparent", busy=busy,
                   press=askDelete, testId="routine-delete")
@@ -241,7 +246,7 @@ component RoutineForm
             column gap=8
               row align-items="center" gap=8
                 text "When to run" color="muted-foreground" testId="routine-when"
-                text zone.timezone color="muted-foreground" font="-exact-footnote" min-width=0 flex=1
+                text (timing.needsRunTime ? d.timezone : zone.timezone) color="muted-foreground" font="-exact-footnote" min-width=0 flex=1
                 if not readOnly
                   button press=toggleAdvanced appearance="none" background-color="transparent" color="muted-foreground"
                     aria-label="Advanced" aria-expanded=advanced testId="routine-advanced"
@@ -271,10 +276,17 @@ component RoutineForm
                       Switch(checked=d.useComputer, label="Use my computer", enabled=(not busy), native=(page.platform == "ios"),
                         toggle=toggleComputer, testId="routine-computer")
                       text "Use my computer"
-              for s in d.schedules key=s.id
-                RoutineSchedule(schedule=s, busy=(busy or readOnly), remove=removeSchedule(s.id),
-                  frequency=editFrequency(s.id), time=editTime(s.id), amount=editAmount(s.id), unit=editUnit(s.id),
-                  cron=editCron(s.id))
+              if not timing.needsRunTime or advanced
+                for s in d.schedules key=s.id
+                  RoutineSchedule(schedule=s, busy=(busy or readOnly), remove=removeSchedule(s.id),
+                    frequency=editFrequency(s.id), time=editTime(s.id), amount=editAmount(s.id), unit=editUnit(s.id),
+                    cron=editCron(s.id))
+              if timing.needsRunTime and not readOnly
+                column
+                  FieldLabel(label="Run once at")
+                  input type="datetime-local" value=d.runAtLocal change=editRunAt disabled=busy aria-label="Run once at"
+                    testId="routine-run-at" min-height="control.default" border="1px solid input" border-radius="radius.control"
+                    padding="0 8px" background-color="transparent" color="foreground"
               if d.webhook
                 InboundTrigger(kind="webhook", saved=(savedId != ""), configured=inbound.keyConfigured, url=inbound.webhookUrl,
                   secret=secret, busy=(busy or readOnly or pending(key)), remove=removeWebhook, reveal=revealKey, hide=hideKey,
@@ -302,7 +314,7 @@ component RoutineForm
               if d.email != ""
                 EmailTrigger(address=inbound.emailAddress, ownerDomain=inbound.ownerDomain, senders=d.email,
                   busy=(busy or readOnly), change=editEmail, remove=removeEmail)
-              if canEnd
+              if timing.canEnd
                 column
                   FieldLabel(label="Ends")
                   row align-items="center" gap=8

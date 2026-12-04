@@ -12,7 +12,9 @@ import {
   ROUTINE_SCHEDULE_TIMES,
   ROUTINE_WATCH_DEFAULT_MINUTES,
   routineCopy,
+  routineNeedsOneShotArm,
   routineScheduleUsesTime,
+  wallClock,
 } from "@rakazo/core/routine-presets";
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { rpc } from "../api/client.ts";
@@ -54,6 +56,7 @@ function ownerName(routine: Routine): string {
 }
 
 export function routineRow(routine: Routine): Result<"routines">[number] {
+  const needsRunTime = routineNeedsOneShotArm(routine, routine.crons);
   return {
     id: routine.id,
     name: routine.name,
@@ -61,7 +64,8 @@ export function routineRow(routine: Routine): Result<"routines">[number] {
     summary: summary(routine),
     owner: ownerName(routine),
     model: routine.modelProvider && routine.modelId ? routine.modelId : "",
-    canToggle: !finishedOneShot(routine),
+    canToggle: !finishedOneShot(routine) && (!needsRunTime || routine.editable !== false),
+    needsRunTime,
     activeRunId: routine.activeRunId ?? "",
   };
 }
@@ -96,6 +100,7 @@ export function blankDraft(): Draft {
     active: true,
     schedules: [],
     endsOn: "",
+    runAtLocal: "",
     webhook: false,
     github: false,
     message: "",
@@ -131,6 +136,9 @@ function draftOf(routine: Routine): Draft {
       };
     }),
     endsOn: base.endsOn,
+    runAtLocal: routineNeedsOneShotArm(routine, routine.crons)
+      ? wallClock(new Date(Date.now() + 60 * 60 * 1000), routine.timezone).slice(0, 16)
+      : "",
     webhook: routine.webhookEnabled,
     github: routine.githubEnabled,
     message: routine.messageProvider ?? "",
@@ -166,6 +174,7 @@ const blank = (missing: boolean): Edit => ({
   owner: "",
   copyable: false,
   computer: false,
+  needsRunTime: false,
   delayed: false,
   status: "",
   statusFailed: false,
@@ -193,6 +202,7 @@ export const routineEdit: Sources["routineEdit"] = async ([botId, routineId, cop
     // A one-time routine is set up from chat, so it has no copy.
     copyable: routine.editable === false && !isOneShotRoutineCrons(routine.crons),
     computer: routine.useComputer !== undefined,
+    needsRunTime: routineNeedsOneShotArm(routine, routine.crons),
     delayed: routine.active && routine.scheduleDelayed === true,
     ...watchStatus(routine),
     missing: false,

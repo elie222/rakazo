@@ -8,6 +8,7 @@ import {
   cronFromPreset,
   cronIntervalAmounts,
   defaultCronPreset,
+  isOneShotRoutineCrons,
   ROUTINE_DEFAULT_NAME,
   ROUTINE_DEFAULT_PROMPT,
   ROUTINE_NAME_MAX_LENGTH,
@@ -19,8 +20,10 @@ import {
   routineDraftEndsAt,
   routineEndUpdate,
   routineEventTriggered,
+  routineNeedsOneShotArm,
   routineScheduleUsesTime,
   wallClock,
+  zonedDateTime,
 } from "@rakazo/core/routine-presets";
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { Refusal, reply, rpc } from "../api/client.ts";
@@ -187,6 +190,11 @@ function updateInput(
   const name = draft.name.trim() || ROUTINE_DEFAULT_NAME;
   const prompt = draft.prompt.trim() || ROUTINE_DEFAULT_PROMPT;
   const repeats = routineCanEnd(crons, watch !== null, eventTriggered(draft));
+  const armOneShot = routineNeedsOneShotArm(routine, crons);
+  const runAt = armOneShot ? zonedDateTime(draft.runAtLocal, routine.timezone) : null;
+  if (armOneShot && !draft.runAtLocal) throw new Refusal("Choose a run time.");
+  if (armOneShot && (!runAt || runAt.getTime() <= Date.now()))
+    throw new Refusal("Run time must be in the future.");
   const model = routineModel(draft);
   const email = draft.email === "owner" || draft.email === "domain" ? draft.email : null;
   return {
@@ -195,7 +203,11 @@ function updateInput(
     prompt,
     crons,
     // On or off only when this save changes it, so a stale draft cannot undo a change made elsewhere.
-    ...(draft.active !== routine.active ? { active: draft.active } : {}),
+    ...(runAt
+      ? { runAt: runAt.toISOString(), active: true }
+      : draft.active !== routine.active
+        ? { active: draft.active }
+        : {}),
     webhookEnabled: draft.webhook,
     githubEnabled: draft.github,
     messageProvider: draft.message || null,
@@ -223,7 +235,7 @@ export const routineSources: Pick<
   | "routines"
   | "routineTimezone"
   | "routineScheduleOptions"
-  | "routineCanEnd"
+  | "routineTiming"
   | "routineEdit"
   | "saveRoutine"
   | "setRoutineActive"
@@ -276,8 +288,13 @@ export const routineSources: Pick<
   },
 
   // Whether the draft repeats, so an end date applies: not a sole @once, nor an outside event.
-  routineCanEnd: ([draft]) =>
-    routineCanEnd(draftCrons(draft.schedules), draft.watch.on, eventTriggered(draft)),
+  routineTiming: ([draft, needsRunTime]) => {
+    const crons = draftCrons(draft.schedules);
+    return {
+      canEnd: routineCanEnd(crons, draft.watch.on, eventTriggered(draft)),
+      needsRunTime: needsRunTime && isOneShotRoutineCrons(crons),
+    };
+  },
 
   saveRoutine: ([botId, routineId, draft, timezone], store) =>
     reply(async () => {
@@ -293,11 +310,12 @@ export const routineSources: Pick<
       if (!crons.length && !watch && !eventTriggered(draft)) {
         throw new Refusal("Add a trigger to run this routine.");
       }
+      const update = opened ? updateInput(opened, draft, crons, watch) : null;
       if ((draft.webhook || draft.github) && !(opened?.webhookEnabled || opened?.githubEnabled)) {
         await rpc(store, "bots/ensureWebhookSecret", { botId });
       }
-      if (opened) {
-        await rpc(store, "routines/update", updateInput(opened, draft, crons, watch));
+      if (update) {
+        await rpc(store, "routines/update", update);
         return;
       }
       const zone = draft.timezone || timezone;

@@ -454,7 +454,7 @@ export const areas = [
         mobile: ["routine"],
         exact: ["route:newRoutine", "route:routine", "src/routines/routine.contract"],
         status: "partial",
-        gap: "An MCP event change trigger is kept but not set up, the Email trigger needs the bot's address claimed first, a one-time routine is not re-armed with a run time, leaving with unsaved edits does not ask first, and confirming it's you takes a password only.",
+        gap: "An MCP event change trigger is kept but not set up, the Email trigger needs the bot's address claimed first, leaving with unsaved edits does not ask first, and confirming it's you takes a password only.",
       },
       {
         id: "routine-runs",
