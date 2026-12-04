@@ -99,6 +99,7 @@ test "the Account section removes a trusted site" on web, macos
   expect tree missing "trusted-docs.example"
 
 test "the Account section disconnects only the confirmed MCP client"
+  size 402x874
   answer fetch "https://rakazo.test/rpc/mcpClients/list" with 200 {"json": [{"id": "client-1", "label": "notes.example.test"}, {"id": "client-2", "label": null}]}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
@@ -127,6 +128,7 @@ test "the Account section disconnects only the confirmed MCP client"
   expect tree has "mcp-client-client-2"
 
 test "the Account section can retry loading MCP clients"
+  size 402x874
   answer fetch "https://rakazo.test/rpc/mcpClients/list" with 503 {"json": {"code": "SERVICE_UNAVAILABLE"}}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
