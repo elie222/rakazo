@@ -459,7 +459,7 @@ component App
     query = ""
     searching = false
     if routineId != "" and kind == "bot"
-      if nativeBar or not roomForPanel
+      if nativeBar or not roomForPanel or chatOf(inbox.chats, id).name == ""
         nav = push(nav, path("routine", id, routineId))
       else
         pick(id)
