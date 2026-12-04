@@ -308,6 +308,52 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
     }
   });
 
+  it("answers a channel message when an earlier webhook is waiting behind a queued bot", async () => {
+    await createRun({ trigger: "bot_message", status: "queued" });
+    const webhook = await createThreadMessage(system, {
+      threadId: identity.threadId,
+      role: "user",
+      blocks: [{ kind: "text", text: "A delivery arrived." }],
+      botId: identity.botId,
+    });
+    const channel = await createThreadMessage(system, {
+      threadId: identity.threadId,
+      role: "user",
+      blocks: [
+        {
+          kind: "channel_message",
+          provider: "chat",
+          channelId: "channel-1",
+          fromAddress: "member",
+          fromLabel: "Member",
+          text: "Any update?",
+        },
+      ],
+      botId: identity.botId,
+    });
+    const messageIds = [webhook.id, channel.id];
+    await system.steeringMessage.createMany({
+      data: [
+        { messageId: webhook.id, originTrigger: "webhook" },
+        { messageId: channel.id, originTrigger: "messaging" },
+      ].map((data) => ({ ...data, botId: identity.botId, userId: identity.userId })),
+    });
+    try {
+      const followUpId = await system.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${identity.threadId} FOR UPDATE`;
+        return createPendingSteeringRun(tx, identity);
+      });
+      expect(followUpId).toEqual(expect.any(String));
+      expect(await system.run.findUniqueOrThrow({ where: { id: followUpId! } })).toMatchObject({
+        trigger: "messaging",
+        sourceMessageId: channel.id,
+      });
+    } finally {
+      await system.steeringMessage.deleteMany({ where: { messageId: { in: messageIds } } });
+      await system.message.deleteMany({ where: { id: { in: messageIds } } });
+    }
+  });
+
   it.each(["routine", "bot_message", "follow_up"])(
     "waits for the chat's working run, then starts a %s run when that run lets go",
     async (trigger) => {

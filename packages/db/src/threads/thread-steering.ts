@@ -336,29 +336,38 @@ export async function createPendingSteeringRun(
   // together. The app and the owner's direct line are one private conversation, answered first.
   // One sender too: the run acts with that person's accounts, and the rest get their own
   // continuation next.
-  const origin = pending.some((item) => steeringOrigin(item) === "private")
+  let origin = pending.some((item) => steeringOrigin(item) === "private")
     ? "private"
     : steeringOrigin(pending[0]!);
-  const automatic = origin === "webhook" || origin === "routine";
-  const active = await tx.run.findFirst({
-    where: {
-      threadId: input.threadId,
-      botId: input.botId,
-      status: { in: [...QUEUE_HOLDING_RUN_STATUSES] },
-      ...HOLDS_CHAT,
-      AND: automatic
-        ? undefined
-        : {
-            NOT: {
-              status: "queued",
-              startedAt: null,
-              trigger: { in: [...CHAT_WAITING_RUN_TRIGGERS] },
-            },
-          },
-    },
-    select: { id: true },
-  });
-  if (active) return null;
+  let automatic = origin === "webhook" || origin === "routine";
+  const blockingRun = (ignoreWaitingAutomation: boolean) =>
+    tx.run.findFirst({
+      where: {
+        threadId: input.threadId,
+        botId: input.botId,
+        status: { in: [...QUEUE_HOLDING_RUN_STATUSES] },
+        ...HOLDS_CHAT,
+        AND: ignoreWaitingAutomation
+          ? {
+              NOT: {
+                status: "queued",
+                startedAt: null,
+                trigger: { in: [...CHAT_WAITING_RUN_TRIGGERS] },
+              },
+            }
+          : undefined,
+      },
+      select: { id: true },
+    });
+  if (await blockingRun(!automatic)) {
+    // A blocked webhook or handover must not keep a person in a channel waiting too.
+    const channel = automatic
+      ? pending.map(steeringOrigin).find((candidate) => candidate.startsWith("channel:"))
+      : undefined;
+    if (!channel || (await blockingRun(true))) return null;
+    origin = channel;
+    automatic = false;
+  }
   const userId = pending.find((item) => steeringOrigin(item) === origin)!.userId;
   const batch = pending.filter((item) => steeringOrigin(item) === origin && item.userId === userId);
   const source = batch.at(-1)!;
