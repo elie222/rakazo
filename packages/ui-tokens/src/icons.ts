@@ -23,6 +23,7 @@ export const iconRoles = {
   close: { lucide: "x", sf: "xmark", exact: "close" },
   contact: { lucide: "map-pin", sf: "mappin.and.ellipse", exact: "location" },
   copy: { lucide: "copy", sf: "doc.on.doc", exact: "copy" },
+  dictate: { lucide: "mic", sf: "mic" },
   document: { lucide: "file-text", sf: "doc", exact: "document" },
   download: { lucide: "download", sf: "arrow.down.to.line", exact: "download" },
   edit: { lucide: "pencil", sf: "pencil", exact: "pencil" },

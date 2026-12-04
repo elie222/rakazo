@@ -66,6 +66,7 @@ const CODE = {
   "agent-import-document": "core/src/agent-import/document",
   "agent-import-selection": "core/src/agent-import/selection",
   "live-thread": "core/src/threads/live-thread",
+  "attachment-mime": "core/src/messages/attachments",
   "avatar-art": "core/src/avatars/avatar-art",
   "app-catalog": "core/src/integrations/app-catalog",
   "messaging-providers": "core/src/messaging/messaging-providers",
