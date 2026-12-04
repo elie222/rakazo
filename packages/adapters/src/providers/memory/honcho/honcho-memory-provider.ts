@@ -210,7 +210,7 @@ function recallQuery(query: string, subject = "this Space"): string {
 }
 
 export class HonchoMemoryProvider implements SemanticMemoryProvider {
-  private readonly ensured = new Map<string, Promise<boolean>>();
+  private readonly ensured = new Map<string, SharedOperation<SemanticMemoryResponse>>();
   private readonly localHost?: LocalServiceHost;
 
   constructor(
@@ -255,19 +255,39 @@ export class HonchoMemoryProvider implements SemanticMemoryProvider {
     peerIds: string[],
     signal: AbortSignal,
   ): Promise<SemanticMemoryResponse> {
+    if (signal.aborted) {
+      return {
+        ok: false,
+        error: signal.reason instanceof Error ? signal.reason.message : "Honcho request aborted.",
+      };
+    }
     const key = [workspaceId, ...peerIds].join("\n");
     let pending = this.ensured.get(key);
-    let error = "";
     if (!pending) {
-      pending = ensureHonchoPeers(connection, workspaceId, peerIds, signal).then((result) => {
-        if (!result.ok) error = result.error;
-        return result.ok;
+      const op = startSharedOperation(async (sharedSignal) => {
+        try {
+          const result = await ensureHonchoPeers(connection, workspaceId, peerIds, sharedSignal);
+          if (!result.ok && this.ensured.get(key) === op) this.ensured.delete(key);
+          return result;
+        } catch (error) {
+          if (this.ensured.get(key) === op) this.ensured.delete(key);
+          throw error;
+        }
       });
-      this.ensured.set(key, pending);
+      pending = op;
+      this.ensured.set(key, op);
     }
-    if (await pending) return { ok: true, value: undefined };
-    this.ensured.delete(key);
-    return { ok: false, error: error || "Honcho peers could not be created." };
+    try {
+      return await awaitSharedOperation(pending, signal);
+    } catch (error) {
+      if (signal.aborted) {
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : "Honcho request aborted.",
+        };
+      }
+      throw error;
+    }
   }
 
   async recall(
@@ -500,5 +520,56 @@ export class HonchoMemoryProvider implements SemanticMemoryProvider {
   ): Promise<SemanticMemoryResponse> {
     // History generations are never written to Honcho.
     return { ok: true, value: undefined };
+  }
+}
+
+interface SharedOperation<T> {
+  promise: Promise<T>;
+  controller: AbortController;
+  waiters: number;
+}
+
+function startSharedOperation<T>(work: (signal: AbortSignal) => Promise<T>): SharedOperation<T> {
+  const controller = new AbortController();
+  return {
+    promise: work(controller.signal),
+    controller,
+    waiters: 0,
+  };
+}
+
+async function awaitSharedOperation<T>(op: SharedOperation<T>, signal: AbortSignal): Promise<T> {
+  signal.throwIfAborted();
+  op.waiters += 1;
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    op.waiters -= 1;
+    if (op.waiters === 0) op.controller.abort(signal.reason);
+  };
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const onAbort = () => {
+        release();
+        reject(signal.reason);
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      op.promise.then(
+        (value) => {
+          signal.removeEventListener("abort", onAbort);
+          resolve(value);
+        },
+        (error: unknown) => {
+          signal.removeEventListener("abort", onAbort);
+          reject(error);
+        },
+      );
+    });
+  } finally {
+    if (!released) {
+      released = true;
+      op.waiters -= 1;
+    }
   }
 }
