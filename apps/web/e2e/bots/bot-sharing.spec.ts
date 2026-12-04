@@ -10,35 +10,21 @@ import {
 test("a bot creator restricts a bot to chosen people and hides it from other Space members", async ({
   browser,
 }, testInfo) => {
-  const owner = await browser.newContext();
-  const member = await browser.newContext();
-  const ownerPage = await owner.newPage();
-  const memberPage = await member.newPage();
-  await owner.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const ownerPage = await (await browser.newContext()).newPage();
+  const memberPage = await (await browser.newContext()).newPage();
   const stamp = Date.now();
 
   await signup(ownerPage, `bot-share-owner-${stamp}@rakazo.test`, "password12", "Ada Owner");
   await completeOnboarding(ownerPage);
-  const space = await rpc<{ id: string }>(ownerPage, "spaces/create", { name: "Product" });
-  await ownerPage.reload();
-
-  // Invite a second person into the Space.
-  const ownerSidebar = ownerPage.locator("aside").first();
-  await ownerSidebar.getByRole("button", { name: "Settings for Product" }).press("Enter");
-  const ownerSettings = ownerPage.getByTestId("user-settings");
-  await ownerSettings.getByRole("button", { name: "Invite" }).click();
-  await ownerPage.getByRole("menuitem", { name: "Copy invite link" }).click();
-  await expect(ownerPage.getByText("Invite link copied")).toBeVisible();
-  const readClipboard = () => ownerPage.evaluate(() => navigator.clipboard.readText());
-  await expect.poll(readClipboard).toMatch(/\/invite\//);
-  const inviteUrl = await readClipboard();
-  const invitePath = new URL(inviteUrl).pathname;
-
   await signup(memberPage, `bot-share-member-${stamp}@rakazo.test`, "password12", "Bob Member");
   await completeOnboarding(memberPage);
-  await memberPage.goto(invitePath);
-  await memberPage.getByRole("button", { name: "Join", exact: true }).click();
-  await memberPage.waitForURL(/\/app/);
+  const space = await rpc<{ id: string }>(ownerPage, "spaces/create", { name: "Product" });
+  const invite = await rpc<{ url: string }>(ownerPage, "spaces/invites/create", {
+    spaceId: space.id,
+  });
+  await rpc(memberPage, "spaces/invites/accept", {
+    token: new URL(invite.url).pathname.split("/").pop(),
+  });
 
   const inProduct = { "x-rakazo-space-id": space.id };
   const post = async <T>(path: string, json: unknown) =>

@@ -32,24 +32,23 @@ function actor(userId: string) {
   return { userId, spaceId: "space-1", email: `${userId}@rakazo.test`, isDeploymentOwner: false };
 }
 
+const spaceMembers = [
+  { userId: "user-owner", role: "owner" },
+  { userId: "user-creator", role: "member" },
+  { userId: "user-alice", role: "member" },
+  { userId: "user-bob", role: "member" },
+];
+
 function makeFixture(
   options: {
     bot?: {
-      id?: string;
-      name?: string;
-      spaceId?: string;
-      userId?: string;
       access?: "space" | "selected";
-      computerId?: string | null;
       computerScope?: "dedicated" | "space";
-      controlHolder?: string | null;
-      controlUserId?: string | null;
-      controlLeaseId?: string | null;
+      controlHolder?: string;
+      controlUserId?: string;
+      controlLeaseId?: string;
     };
     memberIds?: string[];
-    owners?: string[];
-    spaceMembers?: Array<{ userId: string; role: string }>;
-    activeRuns?: Array<{ id: string; taskId: string; userId: string; spaceId: string }>;
   } = {},
 ) {
   const bot = {
@@ -57,22 +56,14 @@ function makeFixture(
     name: "Scout",
     spaceId: "space-1",
     userId: "user-creator",
-    access: "space" as const,
+    access: "space" as "space" | "selected",
     computerId: "comp-1",
-    computerScope: "dedicated" as const,
+    computerScope: "dedicated" as "dedicated" | "space",
     controlHolder: null as string | null,
     controlUserId: null as string | null,
     controlLeaseId: null as string | null,
     ...options.bot,
   };
-  const spaceMembers = options.spaceMembers ?? [
-    { userId: "user-owner", role: "owner" },
-    { userId: "user-creator", role: "member" },
-    { userId: "user-alice", role: "member" },
-    { userId: "user-bob", role: "member" },
-  ];
-  const owners =
-    options.owners ?? spaceMembers.filter((m) => m.role.includes("owner")).map((m) => m.userId);
   let storedMembers = [...(options.memberIds ?? [])];
 
   const botUpdate = vi.fn(async () => ({ id: bot.id }));
@@ -93,9 +84,6 @@ function makeFixture(
   });
   const routineUpdateMany = vi.fn(async () => ({ count: 1 }));
   const steeringDeleteMany = vi.fn(async () => ({ count: 1 }));
-  const computerUpdate = vi.fn(async () => ({ id: bot.computerId }));
-  const runUpdateMany = vi.fn(async () => ({ count: options.activeRuns?.length ?? 0 }));
-  const taskUpdateMany = vi.fn(async () => ({ count: options.activeRuns?.length ?? 0 }));
 
   const botRow = () => ({
     id: bot.id,
@@ -105,15 +93,13 @@ function makeFixture(
     access: bot.access,
     archivedAt: null,
     computerId: bot.computerId,
-    computer: bot.computerId
-      ? {
-          id: bot.computerId,
-          scope: bot.computerScope,
-          controlHolder: bot.controlHolder,
-          controlUserId: bot.controlUserId,
-          controlLeaseId: bot.controlLeaseId,
-        }
-      : null,
+    computer: {
+      id: bot.computerId,
+      scope: bot.computerScope,
+      controlHolder: bot.controlHolder,
+      controlUserId: bot.controlUserId,
+      controlLeaseId: bot.controlLeaseId,
+    },
   });
 
   const tx = {
@@ -156,7 +142,7 @@ function makeFixture(
         }: {
           where?: { userId?: { in?: string[] }; role?: { contains?: string } };
         }) => {
-          if (where?.role?.contains) return owners.map((userId) => ({ userId }));
+          if (where?.role?.contains) return [{ userId: "user-owner" }];
           if (where?.userId?.in) {
             const wanted = new Set(where.userId.in);
             return spaceMembers
@@ -171,14 +157,14 @@ function makeFixture(
     routine: { updateMany: routineUpdateMany },
     run: {
       findFirst: vi.fn(async () => null),
-      findMany: vi.fn(async () => options.activeRuns ?? []),
+      findMany: vi.fn(async (): Promise<unknown[]> => []),
       findUnique: vi.fn(async () => ({ status: "cancelled" })),
-      updateMany: runUpdateMany,
-      updateManyAndReturn: vi.fn(async () => (options.activeRuns ?? []).map((r) => ({ id: r.id }))),
+      updateMany: vi.fn(async () => ({ count: 0 })),
+      updateManyAndReturn: vi.fn(async (): Promise<Array<{ id: string }>> => []),
     },
-    task: { updateMany: taskUpdateMany },
+    task: { updateMany: vi.fn(async () => ({ count: 0 })) },
     computerExecutionLease: { findMany: vi.fn(async () => []) },
-    computer: { update: computerUpdate },
+    computer: { update: vi.fn(async () => ({ id: bot.computerId })) },
     steeringMessage: {
       deleteMany: steeringDeleteMany,
       findFirst: vi.fn(async () => null),
@@ -211,7 +197,6 @@ function makeFixture(
     botMemberCreateMany,
     routineUpdateMany,
     steeringDeleteMany,
-    computerUpdate,
   };
 }
 
@@ -395,21 +380,9 @@ describe("bot sharing service", () => {
   });
 
   it("emits run.cancelled and clears thread.progress for cancelled removed-member runs", async () => {
-    const h = makeFixture({
-      bot: { access: "space" },
-      activeRuns: [
-        {
-          id: "run-bob",
-          taskId: "task-bob",
-          userId: "user-bob",
-          spaceId: "space-1",
-          threadId: "thread-1",
-          botId: "bot-1",
-        } as never,
-      ],
-    });
-    h.tx.run.updateMany.mockResolvedValueOnce({ count: 1 });
-    (h.tx.run as { findMany: ReturnType<typeof vi.fn> }).findMany
+    const h = makeFixture();
+    h.tx.run.updateManyAndReturn.mockResolvedValueOnce([{ id: "run-bob" }]);
+    h.tx.run.findMany
       .mockResolvedValueOnce([
         {
           id: "run-bob",
@@ -421,9 +394,7 @@ describe("bot sharing service", () => {
         },
       ])
       .mockResolvedValueOnce([]);
-    (h.tx.thread as { update: ReturnType<typeof vi.fn> }).update.mockResolvedValue({
-      nextEventSeq: 4,
-    });
+    h.tx.thread.update.mockResolvedValue({ nextEventSeq: 4 });
 
     const result = await setBotSharing(h.prisma, actor("user-creator"), {
       botId: "bot-1",

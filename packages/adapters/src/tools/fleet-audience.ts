@@ -1,48 +1,39 @@
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import {
-  botVisibleWhere,
-  groupVisibleWhere,
-  lockSpaceGroup,
-  sameAudience,
-  sameAudienceWhere,
-} from "@rakazo/db";
+import { botVisibleWhere, lockSpaceGroup, sameAudience, sameAudienceWhere } from "@rakazo/db";
 import { chatSpeakers } from "../messaging/chat-speakers.js";
 
 export const FLEET_AUDIENCE_REFUSAL =
   "That bot or group isn't shared with the same people as this chat.";
 
-/** Prisma filter for bots visible to the acting user and matching every speaker in this chat. */
-export async function fleetAudienceBotsWhere(
+/** Bots visible to the acting user and seen by exactly the same people as every speaker in this chat. */
+async function fleetAudienceBotWhere(
   prisma: Pick<PrismaClient, "bot" | "spaceMember" | "thread" | "chatGroupMember">,
-  run: { spaceId: string; userId: string; botId: string; threadId: string },
+  run: { userId: string; botId: string; threadId: string },
 ): Promise<Prisma.BotWhereInput> {
   const speakers = await chatSpeakers(prisma, run.botId, run.threadId);
   const audienceFilters = await Promise.all(
     speakers.map((speaker) => sameAudienceWhere(prisma, speaker)),
   );
-  return {
-    spaceId: run.spaceId,
-    archivedAt: null,
-    ...botVisibleWhere(run.userId),
-    AND: audienceFilters,
-  };
+  return { ...botVisibleWhere(run.userId), AND: audienceFilters };
 }
 
-/** Prisma filter for groups whose every bot matches this chat's audience and is visible to the user. */
+export async function fleetAudienceBotsWhere(
+  prisma: Pick<PrismaClient, "bot" | "spaceMember" | "thread" | "chatGroupMember">,
+  run: { spaceId: string; userId: string; botId: string; threadId: string },
+): Promise<Prisma.BotWhereInput> {
+  return { spaceId: run.spaceId, archivedAt: null, ...(await fleetAudienceBotWhere(prisma, run)) };
+}
+
+/** Groups whose every bot passes the same filter as fleetAudienceBotsWhere. */
 export async function fleetAudienceGroupsWhere(
   prisma: Pick<PrismaClient, "bot" | "spaceMember" | "thread" | "chatGroupMember">,
   run: { spaceId: string; userId: string; botId: string; threadId: string },
 ): Promise<Prisma.ChatGroupWhereInput> {
-  const speakers = await chatSpeakers(prisma, run.botId, run.threadId);
-  const audienceFilters = await Promise.all(
-    speakers.map((speaker) => sameAudienceWhere(prisma, speaker)),
-  );
   return {
     spaceId: run.spaceId,
     archivedAt: null,
-    ...groupVisibleWhere(run.userId),
-    members: { every: { bot: { AND: audienceFilters } } },
+    members: { every: { bot: await fleetAudienceBotWhere(prisma, run) } },
   };
 }
 

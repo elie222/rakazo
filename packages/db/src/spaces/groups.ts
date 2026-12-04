@@ -135,7 +135,7 @@ function mixedAudienceError() {
 }
 
 async function assertSpaceBots(
-  prisma: Pick<PrismaClient, "bot" | "$queryRaw">,
+  prisma: Pick<PrismaClient, "bot">,
   actor: Actor,
   botIds: string[],
 ): Promise<GroupMember[]> {
@@ -145,9 +145,6 @@ async function assertSpaceBots(
       `Groups require ${GROUP_MEMBER_MIN} to ${GROUP_MEMBER_MAX} distinct bots`,
     );
   }
-  await prisma.$queryRaw(
-    Prisma.sql`SELECT id FROM "bots" WHERE id IN (${Prisma.join([...unique].sort())}) ORDER BY id FOR NO KEY UPDATE`,
-  );
   const bots = await prisma.bot.findMany({
     where: {
       id: { in: unique },

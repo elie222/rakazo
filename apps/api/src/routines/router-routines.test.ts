@@ -5,6 +5,15 @@ import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { appHandler, createRouter, handle } from "../router-test-support.js";
 
+/** Runs transactions against the same mocks, so the bot lock and recheck see the same rows. */
+function withTransaction<T extends object>(prisma: T) {
+  const client = { ...prisma, $queryRaw: vi.fn(async () => []) };
+  return {
+    ...client,
+    $transaction: vi.fn(async (fn: (tx: typeof client) => unknown) => fn(client)),
+  };
+}
+
 describe("routine live Codex model validation", () => {
   it.each(["create", "update"] as const)(
     "saves a listed live-only model on %s and rejects an unlisted id",
@@ -46,20 +55,9 @@ describe("routine live Codex model validation", () => {
           supportsFastTier: false,
         },
       ]);
-      const tx = {
-        $queryRaw: vi.fn(async () => [{ id: "bot-1" }]),
-        bot: { findFirst: vi.fn(async () => ({ id: "bot-1", computer: null })) },
-        routine: {
-          findFirst: vi.fn(async () => row),
-          create: save,
-          update: save,
-          count: vi.fn(async () => 0),
-        },
-      };
       const client = createRouterClient(
         createRouter({
-          prisma: {
-            $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
+          prisma: withTransaction({
             spaceMember: {
               findMany: vi.fn(async () => [
                 {
@@ -91,7 +89,7 @@ describe("routine live Codex model validation", () => {
             secret: {
               findFirst: vi.fn(async () => ({ id: "secret-1", ciphertext: "fake-cipher" })),
             },
-          },
+          }),
           secrets: {
             load: vi.fn(async () =>
               JSON.stringify({
@@ -249,25 +247,17 @@ describe("routines.list", () => {
 
   it("answers a new routine with who it runs as", async () => {
     const created = row("new", "user-1");
-    const botFindFirst = vi.fn(async () => ({ id: "bot-1", thread: null, computer: null }));
-    const routineCreate = vi.fn(async () => created);
-    const tx = {
-      $queryRaw: vi.fn(async () => [{ id: "bot-1" }]),
-      bot: { findFirst: botFindFirst },
-      routine: { create: routineCreate },
-    };
     const client = createRouterClient(
       createRouter({
-        prisma: {
-          $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
-          bot: { findFirst: botFindFirst },
-          routine: { create: routineCreate, count: vi.fn(async () => 0) },
+        prisma: withTransaction({
+          bot: { findFirst: vi.fn(async () => ({ id: "bot-1", thread: null, computer: null })) },
+          routine: { create: vi.fn(async () => created), count: vi.fn(async () => 0) },
           spaceMember: {
             findMany: vi.fn(async () => [
               { userId: "user-1", member: { user: { name: "Riley", email: "r@example.test" } } },
             ]),
           },
-        },
+        }),
         jobs: { enqueue: vi.fn(async () => undefined) },
         env: { sandboxProvider: "fake" },
       } as unknown as RouterDeps),
@@ -756,23 +746,19 @@ describe("routines.remove", () => {
     const remove = vi.fn(async () => routine);
     const cancel = vi.fn(async () => undefined);
     const router = createRouter({
-      prisma: (() => {
-        const tx = {
-          $queryRaw: vi.fn(async () => []),
-          bot: { findFirst: vi.fn(async () => ({ id: routine.botId })) },
-          routine: {
-            findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
-              Object.entries(where).every(
-                ([key, value]) => key === "bot" || routine[key as keyof typeof routine] === value,
-              )
-                ? routine
-                : null,
-            ),
-            delete: remove,
-          },
-        };
-        return { ...tx, $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)) };
-      })(),
+      prisma: withTransaction({
+        bot: { findFirst: vi.fn(async () => ({ id: routine.botId })) },
+        routine: {
+          findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
+            Object.entries(where).every(
+              ([key, value]) => key === "bot" || routine[key as keyof typeof routine] === value,
+            )
+              ? routine
+              : null,
+          ),
+          delete: remove,
+        },
+      }),
       env: { sandboxProvider: "fake" },
       jobs: { cancel },
     } as unknown as RouterDeps);
@@ -966,35 +952,28 @@ describe("creator-only inbound event triggers", () => {
     const update = vi.fn(async ({ data }: { data: Record<string, unknown> }) => saved(data));
     const existing = saved({ crons: ["0 9 * * *"] });
     const deps = {
-      prisma: (() => {
-        const botFindFirst = vi.fn(async () => ({
-          id: "bot-1",
-          spaceId: "space-1",
-          userId: botOwner,
-          archivedAt: null,
-          thread: { id: "thread-1" },
-        }));
-        const tx = {
-          $queryRaw: vi.fn(async () => [{ id: "bot-1" }]),
-          bot: { findFirst: botFindFirst },
-          routine: { create },
-        };
-        return {
-          $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
-          spaceMember: { findMany: vi.fn(async () => []) },
-          bot: { findFirst: botFindFirst },
-          botEmailAddress: {
-            findUnique: vi.fn(async () => ({ name: "scout" })),
-          },
-          routine: {
-            findFirst: vi.fn(async () => existing),
-            create,
-            update,
-            count: vi.fn(async () => 0),
-          },
-          run: { updateManyAndReturn: vi.fn(async () => []) },
-        };
-      })(),
+      prisma: withTransaction({
+        spaceMember: { findMany: vi.fn(async () => []) },
+        bot: {
+          findFirst: vi.fn(async () => ({
+            id: "bot-1",
+            spaceId: "space-1",
+            userId: botOwner,
+            archivedAt: null,
+            thread: { id: "thread-1" },
+          })),
+        },
+        botEmailAddress: {
+          findUnique: vi.fn(async () => ({ name: "scout" })),
+        },
+        routine: {
+          findFirst: vi.fn(async () => existing),
+          create,
+          update,
+          count: vi.fn(async () => 0),
+        },
+        run: { updateManyAndReturn: vi.fn(async () => []) },
+      }),
       env: { sandboxProvider: "fake", inboundEmailDomain: "bots.rakazo.test" },
       events: { append: vi.fn(async () => undefined) },
       jobs: { enqueue: vi.fn(), cancel: vi.fn() },

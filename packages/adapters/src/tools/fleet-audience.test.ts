@@ -57,22 +57,22 @@ describe("fleet audience guards", () => {
       spaceMember: { findMany: vi.fn(async () => [{ userId: "user-owner" }]) },
     };
 
-    const botsWhere = await fleetAudienceBotsWhere(prisma as never, run);
-    expect(botsWhere).toMatchObject({
-      spaceId: "space-1",
-      archivedAt: null,
+    const viewer = expect.objectContaining({
+      OR: expect.arrayContaining([{ userId: "user-1" }]),
+    });
+    const audience = expect.objectContaining({
       AND: [expect.objectContaining({ access: "selected" })],
     });
 
+    const botsWhere = await fleetAudienceBotsWhere(prisma as never, run);
+    expect(botsWhere).toMatchObject({ spaceId: "space-1", archivedAt: null });
+    expect(botsWhere).toEqual(viewer);
+    expect(botsWhere).toEqual(audience);
+
     const groupsWhere = await fleetAudienceGroupsWhere(prisma as never, run);
-    expect(groupsWhere).toMatchObject({
-      spaceId: "space-1",
-      archivedAt: null,
-      members: {
-        every: {
-          bot: { AND: [expect.objectContaining({ access: "selected" })] },
-        },
-      },
-    });
+    expect(groupsWhere).toMatchObject({ spaceId: "space-1", archivedAt: null });
+    const memberBot = (groupsWhere.members as { every: { bot: unknown } }).every.bot;
+    expect(memberBot).toEqual(viewer);
+    expect(memberBot).toEqual(audience);
   });
 });
