@@ -621,6 +621,11 @@ export async function deleteArtifactFamily(
       select: { id: true, storageKey: true, botId: true },
     });
     if (members.length === 0) return { ok: true as const };
+    // Sharing can change between passes: stop once any remaining file is hidden from the member.
+    const visible = await deps.prisma.artifact.count({
+      where: { id: { in: members.map((row) => row.id) }, ...visibleArtifactWhere(actor) },
+    });
+    if (visible !== members.length) throw new IsolationError();
     const child = members.find((row) => row.id !== rootId);
     if (child) {
       await removeArtifactBlob(deps.artifacts, actor, child);
@@ -649,6 +654,10 @@ async function deleteArtifactRootIfChildless(
       outcome = "gone";
       return;
     }
+    const visible = await tx.artifact.count({
+      where: { id: root.id, ...visibleArtifactWhere(actor) },
+    });
+    if (!visible) throw new IsolationError();
     const child = await tx.artifact.findFirst({
       where: { rootArtifactId: root.id },
       select: { id: true },
