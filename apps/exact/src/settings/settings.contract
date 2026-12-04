@@ -133,8 +133,8 @@ component SettingsScreen
                 revision=revision, sub=sub, subId=subId, subKey=subKey, modelsRevision=modelsRevision, preferencesRevision=preferencesRevision, usageRevision=usageRevision,
                 modelsChanged=modelsChanged, go=go, native=false, profileChanged=profileChanged, deleted=deleted)
     else if wide
-      // iOS presents a form sheet at its own size, so the content fills that instead.
-      column navigationKey=`${entry.id}` navigationPresentation="modal" position="absolute" inset=0
+      // An iPad's standard form sheet is too small for the panes, so it opens as a page sheet and the content fills it.
+      column navigationKey=`${entry.id}` navigationPresentation="modal" navigationSizing="page" position="absolute" inset=0
         width=(page.platform == "ios" ? "100%" : dialogWidth) height=(page.platform == "ios" ? "auto" : dialogHeight)
         background-color="background"
         testId="settings"
