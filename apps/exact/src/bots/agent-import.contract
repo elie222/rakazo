@@ -112,7 +112,7 @@ component AgentImport
   derive current = readId != "" and readSpace == spaceId
   derive bots = current and result.id == readId ? result.bots : []
   derive reviewing = current and (bots.length == 0 or botId != "")
-  derive shown = review.readId == readId and review.spaceId == readSpace
+  derive shown = not pending(review) and review.readId == readId and review.spaceId == readSpace
   derive keyed = keysOf(review).filter(i => chosen(i, flipped)).map(i => i.provider)
   derive shownName = named ? name : review.name
   derive reading = pending(read)
@@ -201,7 +201,7 @@ component AgentImport
       scroll id="agent-import-body" flex=1 min-height=0
         column padding="16px 20px 32px" gap=20 box-sizing="border-box"
           if reviewing
-            ImportReviewForm(review=review, loading=(pending(review) or not shown), name=shownName, flipped=flipped,
+            ImportReviewForm(review=review, loading=(not shown), name=shownName, flipped=flipped,
               keyed=keyed, spaceMemory=spaceMemory, sectionFlips=sectionFlips, expanded=expanded, skippedOpen=skippedOpen,
               secrets=secrets, busy=busy, native=(page.platform == "ios"), editName=editName, submit=submit, tick=tick,
               toggleItem=toggleItem, toggleSection=toggleSection, toggleSkipped=toggleSkipped,
