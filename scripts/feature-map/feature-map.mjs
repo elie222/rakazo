@@ -804,9 +804,12 @@ export const areas = [
         web: ["pages/shell/keyboard-shortcuts-dialog.tsx"],
         mobile: [],
         mobileGap: "n/a on a phone.",
-        exact: ["src/commands/commands.contract", "src/inbox/chat-list.contract"],
-        status: "partial",
-        gap: "Shortcuts collapse the sidebar, toggle chat details, open the composer model picker, cycle thinking levels, quote selections and dictate. App back and forward chords remain.",
+        exact: [
+          "src/commands/commands.contract",
+          "src/inbox/chat-list.contract",
+          "src/inbox/chat-history.contract",
+        ],
+        status: "done",
       },
       {
         id: "share-in",
