@@ -1,10 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { createRouterClient, onError } from "@orpc/server";
 import { createConnection, EncryptedSecretStore, findProviderLogin } from "@rakazo/adapters";
+import {
+  fakeSaveGateway,
+  providerDatabase,
+} from "@rakazo/adapters/credential-provider-test-support";
 import type { Actor } from "@rakazo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { providerDatabase } from "../../../../packages/adapters/src/credential-providers/external-login-use.test-support.js";
-import { fakeSaveGateway } from "../../../../packages/adapters/src/credential-providers/provider-save.test-support.js";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { handleRpcError } from "../rpc-errors.js";

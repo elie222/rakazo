@@ -10,6 +10,9 @@ import {
 import type { ProviderSaveRequest } from "./provider-save-client.js";
 import { openSaveRequest } from "./provider-save-client.js";
 
+// What apps' tests of provider saves need, exported as @rakazo/adapters/credential-provider-test-support.
+export { providerDatabase } from "./external-login-use.test-support.js";
+
 // An offline provider that takes saves and lists what was saved in its catalog, so the client, the
 // stored rows and the vault mirror run their real code. The test plays the provider's owner: it
 // approves, rejects or expires what was sent.
