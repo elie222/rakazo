@@ -231,7 +231,7 @@ export function BoardColumns({
         if (!field) return "";
         return value === null ? t`No ${field.name}` : formatTicketFieldValue(field, value);
       })
-      .join(", ");
+      .join(" / ");
   }
 
   function columns(columnTickets: Ticket[], lane: TicketLane | null, laneIndex: number) {

@@ -32,7 +32,7 @@ table columns.
 ## Swimlanes
 
 On the Kanban view, choose **Group by** and pick one or more fields to stack the board into lanes,
-one per combination of values, for example **Apollo, Acme**. Lanes follow the order of the fields
+one per combination of values, for example **Apollo / Acme**. Lanes follow the order of the fields
 you picked: choices keep their order, text sorts alphabetically, numbers by size and dates by day,
 and tickets without a value come last. Select a lane's name to collapse it. Dragging a card into a
 lane's column sets that status and the lane's field values. The choice lives in the address as
