@@ -8,7 +8,13 @@ const voiceScope = (spaceId: string): SettingsScope => (spaceId ? "space" : "acc
 
 export const voiceSources: Pick<
   Sources,
-  "voiceSettings" | "voiceChoices" | "connectVoice" | "disconnectVoice" | "saveVoice"
+  | "voiceSettings"
+  | "voiceChoices"
+  | "voiceSpeechModels"
+  | "connectVoice"
+  | "disconnectVoice"
+  | "saveVoice"
+  | "saveVoiceSpeechModel"
 > = {
   voiceSettings: async ([spaceId], store) => {
     const input = { scope: voiceScope(spaceId) };
@@ -67,6 +73,9 @@ export const voiceSources: Pick<
           ttsModel: credential?.ttsModel ?? "",
           sttModel: credential?.sttModel ?? "",
           voiceId: credential?.voiceId ?? "",
+          speechModel: credential?.speechModel ?? "",
+          canSetSpeechModel: entry.speechModel === true,
+          listsSpeechModels: entry.speechModels === true,
           modelSignIn: modelSignIn ?? "",
           modelSignInKey: modelSignIn ? modelRef(entry.id) : "",
           connections: modelConnections.map(({ id, label }) => ({ key: id, label })),
@@ -87,6 +96,18 @@ export const voiceSources: Pick<
           key: voice.id,
           label: voice.label,
         }))
+      : [],
+  }),
+  voiceSpeechModels: async ([spaceId, provider, listAvailable], store) => ({
+    items: listAvailable
+      ? (
+          await rpc(
+            store,
+            "voice/models",
+            { provider, scope: voiceScope(spaceId) },
+            { space: spaceId || undefined },
+          )
+        ).map(({ id, label }) => ({ key: id, label }))
       : [],
   }),
   connectVoice: (
@@ -120,6 +141,15 @@ export const voiceSources: Pick<
         store,
         "voice/setVoice",
         { provider, voiceId, scope: voiceScope(spaceId) },
+        { space: spaceId || undefined },
+      );
+    }),
+  saveVoiceSpeechModel: ([spaceId, provider, speechModel], store) =>
+    reply(async () => {
+      await rpc(
+        store,
+        "voice/setSpeechModel",
+        { provider, speechModel, scope: voiceScope(spaceId) },
         { space: spaceId || undefined },
       );
     }),
