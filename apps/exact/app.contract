@@ -98,6 +98,8 @@ fn settingsLink(section: string, space: string, billing: bool): string = section
 // The root holds the routes: who is signed in decides between the sign-in screen and the app,
 // and the app is the chat list and what it pushes. A wide window shows the list beside the chat.
 component App
+  provide
+    openGroupMember
   state server = ""
   state name = ""
   state email = ""
@@ -664,6 +666,12 @@ component App
     nav = push(nav, "/new-group")
   action openGroupSettings(id: string)
     nav = push(nav, path("groupSettings", id))
+  action openGroupMember(id: string)
+    if nativeBar
+      nav = push(nav, path("chat", "bot", id))
+    else
+      pick(id)
+      nav = go(nav, "/")
   action groupDidChange
     refresh inbox
   action openPage(id: string)

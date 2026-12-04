@@ -32,6 +32,8 @@ component MemberRows
     enabled: bool
     native: bool
     toggle: action
+  inject
+    openGroupMember: action
   view
     column
       for b, i in bots key=b.id
@@ -40,8 +42,8 @@ component MemberRows
             box height=1 background-color="border" margin-left=60
           row min-height="row.default" padding="6px 8px 6px 16px" gap=12 align-items="center" box-sizing="border-box"
             if memberChats.includes(b.id)
-              link href=path("linkBot", b.id) display="flex" align-items="center" gap=12 flex=1 min-width=0
-                color="foreground" text-decoration="none" aria-label=`Open chat with ${b.name}` testId=`group-member-chat-${b.id}`
+              button press=openGroupMember(b.id) appearance="none" background-color="transparent" display="flex"
+                align-items="center" gap=12 flex=1 min-width=0 padding=0 color="foreground" text-align="start" aria-label=`Open chat with ${b.name}` testId=`group-member-chat-${b.id}`
                 GroupBotIdentity(bot=b)
                 image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
             else

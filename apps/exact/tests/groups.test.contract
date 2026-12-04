@@ -157,3 +157,6 @@ test "An available group member opens its own chat"
   clock +20
   expect text "thread-title" == "Research"
   expect tree has "message-solo-message"
+  back
+  clock settle
+  expect tree has "group-settings"
