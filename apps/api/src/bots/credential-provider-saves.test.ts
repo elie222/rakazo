@@ -254,6 +254,23 @@ describe("saving a login to a provider", () => {
     );
   });
 
+  it("ends a save at its first expiry even when the provider moves it later", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { client, connectionId, gateway } = await setup();
+    const sent = await client.credentialProviders.requestSave({
+      connectionId,
+      bot: "*",
+      site: SITE,
+      fields,
+    });
+    const held = gateway.control.saves.get(sent.requestId);
+    if (held) held.expiresAt = Date.now() + 3_600_000;
+    vi.setSystemTime(Date.parse(sent.expiresAt ?? "") + 1);
+    expect((await client.credentialProviders.saveStatus({ requestId: sent.requestId })).state).toBe(
+      "expired",
+    );
+  });
+
   it("does not count a save past its expiry as waiting", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const { client, connectionId } = await setup();

@@ -22,6 +22,7 @@ type Save = {
   saveId: string;
   plaintext: string;
   state: "pending" | "saved" | "rejected" | "expired";
+  expiresAt: number;
   itemId?: string;
 };
 
@@ -70,7 +71,7 @@ export async function fakeSaveGateway(input: {
             fields: sent.fields.map(({ hidden, label }) => ({ hidden, label })),
           }
         : {}),
-      ...(save.state === "pending" ? { expiresAt: Date.now() + 900_000 } : {}),
+      ...(save.state === "pending" ? { expiresAt: save.expiresAt } : {}),
       ...(save.itemId ? { itemId: save.itemId } : {}),
       requestId: save.requestId,
       saveId: save.saveId,
@@ -174,6 +175,7 @@ export async function fakeSaveGateway(input: {
           saveId: base32(8),
           plaintext,
           state: "pending" as const,
+          expiresAt: Date.now() + 900_000,
         };
         saves.set(save.requestId, save);
         if (!known && control.approveOnArrival) control.approve(save.requestId);

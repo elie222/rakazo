@@ -360,8 +360,11 @@ async function withStatus(
   status: ProviderSaveStatus,
 ): Promise<StoredSave> {
   const known = { ...save, code: status.saveId };
-  if (status.state === "pending")
-    return { ...known, expiresAt: new Date(status.expiresAt).toISOString() };
+  if (status.state === "pending") {
+    // A request's expiry is set once: one still said to wait past it ends, so it can't wait forever.
+    if (save.expiresAt && Date.now() > Date.parse(save.expiresAt)) return ended(known, "expired");
+    return { ...known, expiresAt: save.expiresAt ?? new Date(status.expiresAt).toISOString() };
+  }
   if (status.state !== "saved") return ended(known, status.state);
   const login = await loginForSaved(deps, userId, save, connection, status.itemId);
   return ended(known, "saved", login ? { login } : {});
