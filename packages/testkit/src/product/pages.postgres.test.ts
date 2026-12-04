@@ -26,6 +26,7 @@ import {
   SHARED_PAGE_PATH_PREFIX,
 } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
+import type { Prisma } from "@rakazo/db";
 import { deletePageShareSecrets, pageRevisionPendingCutoff } from "@rakazo/db";
 import { pageViewerCode } from "@rakazo/page-kit/compile";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -810,6 +811,71 @@ describePages("pages", () => {
       select: { resolvedAt: true },
     });
     expect(after.every(({ resolvedAt }) => resolvedAt)).toBe(true);
+  });
+
+  it("skips answered comments and lets a comment left out of a retry ask again", async () => {
+    const owner = await signup(app, `revise-chain-${stamp}@example.test`, "Author");
+    const { id: requesterId } = await me(app, owner);
+    const bot = await createBot(app, owner, "Revise chain bot");
+    await sendAndWait(app, owner, bot.id, {
+      text: `call save_page with ${JSON.stringify({ title: "Chain", source: page("Chain") })}`,
+    });
+    const { pageId } = (await lastResult(bot.id)) as { pageId: string };
+    const add = (body: string) =>
+      rpc<{ id: string }>(app, owner, "pageReviews/comment", {
+        pageId,
+        submissionId: randomUUID(),
+        version: 1,
+        section: "Chain",
+        body,
+      });
+    const answered = await add("Answered earlier.");
+    await db().pageRevisionRequest.create({
+      data: { commentId: answered.id, requesterId, status: "published" },
+    });
+    const first = await add("Shorter intro.");
+    const second = await add("Add totals.");
+    const failed = async (where: Prisma.PageRevisionRequestWhereInput) =>
+      vi.waitFor(async () => {
+        const row = await db().pageRevisionRequest.findFirstOrThrow({
+          where,
+          orderBy: { createdAt: "desc" },
+        });
+        expect(row.status).toBe("failed");
+        return row;
+      });
+    revisionCalls.mockResolvedValueOnce("invalid page source");
+    await rpc(app, owner, "pageReviews/askRevision", { pageId, all: true });
+    const shared = await failed({ commentIds: { has: first.id } });
+    expect(shared.commentIds).toEqual([first.id, second.id]);
+
+    const resolve = (resolved: boolean) =>
+      rpc(app, owner, "pageReviews/resolve", { pageId, commentId: first.id, resolved });
+    await resolve(true);
+    revisionCalls.mockResolvedValueOnce("invalid page source");
+    await rpc(app, owner, "pageReviews/askRevision", {
+      pageId,
+      commentId: second.id,
+      retryOf: shared.id,
+    });
+    expect(await failed({ retryOf: shared.id })).toMatchObject({
+      commentId: second.id,
+      commentIds: [],
+    });
+    await resolve(false);
+    revisionCalls.mockResolvedValueOnce(page("Chain revised"));
+    await rpc(app, owner, "pageReviews/askRevision", {
+      pageId,
+      commentId: first.id,
+      retryOf: shared.id,
+    });
+    await vi.waitFor(async () => {
+      const row = await db().pageRevisionRequest.findFirstOrThrow({
+        where: { commentIds: { has: first.id } },
+        orderBy: { createdAt: "desc" },
+      });
+      expect(row).toMatchObject({ status: "ready", commentIds: [first.id, second.id] });
+    });
   });
 
   it("limits reviewer comments and drafts while reserving an allowance for the owner", async () => {

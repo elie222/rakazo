@@ -76,7 +76,18 @@ export async function askPageRevision(
       select: typeof pageRevisionRequestSelect;
     }> | null = null;
     if ("all" in input) {
-      commentIds = await openIds();
+      const open = await openIds();
+      // Like a single ask, leave out comments a published draft already answered.
+      const latest = new Map(
+        (
+          await tx.pageRevisionRequest.findMany({
+            where: { OR: [{ commentId: { in: open } }, { commentIds: { hasSome: open } }] },
+            orderBy: { createdAt: "asc" },
+            select: { commentId: true, commentIds: true, status: true },
+          })
+        ).flatMap((request) => pageRevisionCommentIds(request).map((id) => [id, request.status])),
+      );
+      commentIds = open.filter((id) => latest.get(id) !== "published");
       const newest = commentIds.at(-1);
       if (!newest) throw new ClientError("CONFLICT", "There are no open comments to revise");
       commentId = newest;
@@ -102,6 +113,9 @@ export async function askPageRevision(
         if (replay) return null;
         throw new ClientError("CONFLICT", "The bot request changed");
       }
+      // A retry of this shared draft already left this comment out, so this ask starts anew.
+      if (retryOf && (await tx.pageRevisionRequest.findUnique({ where: { retryOf } })))
+        retryOf = undefined;
       if (page.currentVersion !== comment.version) throw new StalePageReviewError();
       if (comment.resolvedAt) throw new ClientError("CONFLICT", "Reopen this comment first");
       if (previous?.status === "published") return null;
@@ -144,6 +158,11 @@ export async function askPageRevision(
     });
     if (active)
       throw new ClientError("CONFLICT", "This revision already has a bot request in progress");
+    const last = await tx.pageRevisionRequest.findFirst({
+      where: { comment: { pageId } },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true },
+    });
     const recent = { comment: { pageId }, createdAt: { gte: new Date(Date.now() - DAY_MS) } };
     const count = await tx.pageRevisionRequest.count({
       where: { ...recent, requesterId: owner ? page.userId : { not: page.userId } },
@@ -168,8 +187,8 @@ export async function askPageRevision(
         requesterId: actor.userId,
         consentSpaceId: actor.spaceId,
         grantId: grant?.id,
-        // Writes are serialized per page. Distinguish the latest even when two writes share a millisecond.
-        createdAt: new Date(Math.max(Date.now(), (previous?.createdAt.getTime() ?? 0) + 1)),
+        // Writes are serialized per page. Keep its requests in order even when two share a millisecond.
+        createdAt: new Date(Math.max(Date.now(), (last?.createdAt.getTime() ?? 0) + 1)),
       },
       select: pageRevisionRequestSelect,
     });
