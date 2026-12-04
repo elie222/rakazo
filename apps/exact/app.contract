@@ -14,7 +14,8 @@ use RoutinesScreen from "./src/routines/routine-list.contract"
 use MeetingsScreen from "./src/meetings/meetings.contract"
 use MeetingTranscriptScreen from "./src/meetings/transcript.contract"
 use RoutineScreen, RoutineForm from "./src/routines/routine.contract"
-use SettingsScreen, visiblePanes from "./src/settings/settings.contract"
+use SettingsScreen from "./src/settings/settings.contract"
+use SharePicker from "./src/share/share.contract"
 use BotSettings from "./src/bots/bot-settings.contract"
 use NewBot from "./src/bots/new-bot.contract"
 use AgentImport, ImportChoices from "./src/bots/agent-import.contract"
@@ -41,6 +42,8 @@ use showNotification, setAppBadge, clearAppBadge from "@exact/notifications"
 routes nav
   inbox "/"
     signInReturn "/sign-in"
+    shareArrival "/share"
+    sharePicker "/share/pick"
     billingReturn "/billing-checkout"
     chat "/chat/:kind/:id"
     newBot "/new"
@@ -95,15 +98,14 @@ fn chatOf(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id 
 
 // The web's address of an alert's chat. A notification opens it as any link does.
 fn alertLink(a: Alert): string = (a.externalConversationId != "" ? path("linkExternal", a.externalConversationId) : a.groupId != "" ? path("linkGroup", a.groupId) : path("linkBot", a.botId)) + `?space=${encodeURIComponent(a.spaceId)}`
-// The settings pane a web `?settings=` section opens, or the chats for none.
-fn settingsLink(section: string, space: string, billing: bool): string = section == "" ? "/" : section == "space" and space != "" ? path("spaceSettings", space) : section == "confirmations" ? path("settingsPane", "approvals") : visiblePanes(billing).map(p => p.id).includes(section) ? path("settingsPane", section) : "/settings"
-
 // The root holds the routes: who is signed in decides between the sign-in screen and the app,
 // and the app is the chat list and what it pushes. A wide window shows the list beside the chat.
 component App
   members "./src/onboarding/window-onboarding.contract"
   members "./src/meetings/meetings.contract"
   members "./src/board/board.contract"
+  members "./src/links/web-links.contract"
+  members "./src/share/share.contract"
   provide
     openGroupMember
   state server = ""
@@ -265,7 +267,7 @@ component App
     shownAlert = 0
     if settingsWindow
       close()
-    else if top(nav).name != "inbox"
+    else if top(nav).name != "inbox" and top(nav).name != "shareArrival"
       if inviteLink(top(nav).url) or linkOpen
         heldLink = top(nav).url
       nav = go(nav, "/")
@@ -308,52 +310,6 @@ component App
       setAppBadge(contents=unreadChats)
     else
       clearAppBadge()
-  // A link in the web's shape (`/app/<bot>`, `/app/g/<group>`, `/app?settings=<section>`, each
-  // with an optional `space`) opens what it names here, in its Space. Signed out, it waits for the
-  // sign-in.
-  // A chat a link names in another Space, opened once the app has moved there.
-  state linkedKind = ""
-  state linkedChat = ""
-  state linkedSpace = ""
-  derive linkOpen = top(nav).name == "linkHome" or top(nav).name == "linkBot" or top(nav).name == "linkGroup" or top(nav).name == "linkExternal"
-  task openLink when linkOpen and not pending(session) and not pending(inbox) key=top(nav).id
-    after(1, followLink)
-  action followLink
-    let at = top(nav)
-    let space = searchParam(at, "space")
-    let target = space == "" ? inbox.spaceId : space
-    linkedChat = ""
-    if not session.signedIn
-      heldLink = at.url
-      nav = go(nav, "/")
-    else if at.name == "linkExternal"
-      // Team-chat approvals use the server's web page, as on mobile.
-      openURL(session.server + path("linkExternal", at.params.id) + `?space=${encodeURIComponent(target)}`)
-      nav = go(nav, "/")
-    else
-      let kind = at.name == "linkGroup" ? "group" : "bot"
-      if at.name == "linkHome"
-        nav = go(nav, settingsLink(searchParam(at, "settings"), target, session.billingEnabled))
-      else if target != inbox.spaceId
-        nav = go(nav, "/")
-        linkedKind = kind
-        linkedChat = at.params.id
-        linkedSpace = target
-      else
-        openLinked(kind, at.params.id)
-      if target != inbox.spaceId
-        picked = ""
-        routineBot = ""
-        send spaceChosen = chooseSpace(target)
-  // A chat no longer listed (deleted, archived, or not this account's) leaves the chat list showing.
-  action openLinked(kind: string, id: string)
-    if chatOf(inbox.chats, id).name == ""
-      nav = go(nav, "/")
-    else if nativeBar
-      nav = top(nav).name == "inbox" ? push(nav, path("chat", kind, id)) : replace(nav, path("chat", kind, id))
-    else
-      nav = go(nav, "/")
-      pick(id)
   action chooseScheme(s: string)
     scheme = s
     setScheme(s)
@@ -872,6 +828,9 @@ component App
           column navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0 align-items="center"
             justify-content="center" background-color="background" testId="billing-return"
             progress aria-label="Returning to Rakazo"
+        if e.name == "sharePicker" and session.signedIn
+          SharePicker(entry=e, share=shareDraft.text, chats=inbox.chats, loading=pending(inbox), sending=pending(sharePlaced),
+            error=sharePlacementError, choose=chooseShareChat, cancel=cancelIncomingShare)
         if e.name == "chat" and session.signedIn
           ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=chatOf(inbox.chats, e.params.id), time=time,
             modelPicker=session.modelPicker, revision=botsChanged, pinsRevision=signals.messagePins, openBot=openBotSettings(e.params.id),

@@ -1,0 +1,52 @@
+use visiblePanes from "../settings/settings.contract"
+
+// The settings pane a web `?settings=` section opens, or the chats for none.
+fn settingsLink(section: string, space: string, billing: bool): string = section == "" ? "/" : section == "space" and space != "" ? path("spaceSettings", space) : section == "confirmations" ? path("settingsPane", "approvals") : visiblePanes(billing).map(p => p.id).includes(section) ? path("settingsPane", section) : "/settings"
+
+members App
+  // A link in the web's shape (`/app/<bot>`, `/app/g/<group>`, `/app?settings=<section>`, each
+  // with an optional `space`) opens what it names here, in its Space. Signed out, it waits for the
+  // sign-in.
+  // A chat a link names in another Space, opened once the app has moved there.
+  state linkedKind = ""
+  state linkedChat = ""
+  state linkedSpace = ""
+  derive linkOpen = top(nav).name == "linkHome" or top(nav).name == "linkBot" or top(nav).name == "linkGroup" or top(nav).name == "linkExternal"
+  task openLink when linkOpen and not pending(session) and not pending(inbox) key=top(nav).id
+    after(1, followLink)
+  action followLink
+    let at = top(nav)
+    let space = searchParam(at, "space")
+    let target = space == "" ? inbox.spaceId : space
+    linkedChat = ""
+    if not session.signedIn
+      heldLink = at.url
+      nav = go(nav, "/")
+    else if at.name == "linkExternal"
+      // Team-chat approvals use the server's web page, as on mobile.
+      openURL(session.server + path("linkExternal", at.params.id) + `?space=${encodeURIComponent(target)}`)
+      nav = go(nav, "/")
+    else
+      let kind = at.name == "linkGroup" ? "group" : "bot"
+      if at.name == "linkHome"
+        nav = go(nav, settingsLink(searchParam(at, "settings"), target, session.billingEnabled))
+      else if target != inbox.spaceId
+        nav = go(nav, "/")
+        linkedKind = kind
+        linkedChat = at.params.id
+        linkedSpace = target
+      else
+        openLinked(kind, at.params.id)
+      if target != inbox.spaceId
+        picked = ""
+        routineBot = ""
+        send spaceChosen = chooseSpace(target)
+  // A chat no longer listed (deleted, archived, or not this account's) leaves the chat list showing.
+  action openLinked(kind: string, id: string)
+    if inbox.chats.filter(chat => chat.id == id and chat.name != "").length == 0
+      nav = go(nav, "/")
+    else if nativeBar
+      nav = top(nav).name == "inbox" ? push(nav, path("chat", kind, id)) : replace(nav, path("chat", kind, id))
+    else
+      nav = go(nav, "/")
+      pick(id)

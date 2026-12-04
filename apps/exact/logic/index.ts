@@ -45,6 +45,7 @@ import { settingsSources } from "./settings/settings.ts";
 import { spaceSources } from "./spaces/spaces.ts";
 import { templateSources } from "./templates/templates.ts";
 import { draftSources } from "./thread/drafts.ts";
+import { incomingShareSources } from "./thread/incoming-share.ts";
 import { mentionSources } from "./thread/mentions.ts";
 import { messagePinSources } from "./thread/message-pins.ts";
 import { threadOverlay, threadSources } from "./thread/thread.ts";
@@ -96,6 +97,7 @@ const sources: Sources = {
   ...messagePinSources,
   ...mentionSources,
   ...draftSources,
+  ...incomingShareSources,
   ...panelSources,
   ...computersSources,
   ...routineSources,

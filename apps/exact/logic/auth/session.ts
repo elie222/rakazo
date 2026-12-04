@@ -86,6 +86,7 @@ export async function readProfile(store: Store): Promise<Profile & { userId: str
 }
 
 export async function forgetSession(store: Store, storage: Storage): Promise<void> {
+  const hadSession = Boolean(store.get(KEPT.token));
   store.forget(KEPT.token);
   store.forget(KEPT.profile);
   store.forget(KEPT.space);
@@ -95,7 +96,7 @@ export async function forgetSession(store: Store, storage: Storage): Promise<voi
   forgetThreads();
   forgetArtifacts();
   await forgetPictures(storage);
-  await forgetDrafts(storage);
+  await forgetDrafts(storage, !hadSession);
 }
 
 function reportAuthFailure(message: string, error: unknown): void {
