@@ -15,6 +15,7 @@ import {
   needsThreadSnapshotAfterEvent,
   openThreadWindow,
   prependThreadHistoryPage,
+  recordThreadImageSkips,
   reduceThreadSnapshot,
   rememberTerminalRun,
 } from "@rakazo/core/live-thread";
@@ -196,6 +197,7 @@ export const threadSources: Pick<
   | "sendMessage"
   | "replyTarget"
   | "reactToMessage"
+  | "skipThreadImage"
   | "loadOlder"
   | "findMessage"
   | "showLatestMessages"
@@ -430,6 +432,24 @@ export const threadSources: Pick<
       // The reaction arrives as an event; without the stream it has to be read.
       thread.stale = true;
       thread.seq += 1;
+    }),
+
+  skipThreadImage: ([kind, id, messageId, artifactId], store) =>
+    reply(async () => {
+      const thread = openThread(kind, id);
+      const space = thread.snapshot?.spaceId;
+      const cleared = thread.cleared;
+      const threadId = thread.snapshot?.threadId;
+      await rpc(
+        store,
+        "threads/skipImage",
+        { ...threadTarget(kind, id), messageId, artifactId },
+        { space },
+      );
+      if (thread.snapshot && thread.snapshot.threadId === threadId && thread.cleared === cleared) {
+        thread.snapshot = recordThreadImageSkips(thread.snapshot, messageId, [artifactId]);
+        thread.seq += 1;
+      }
     }),
 
   markRead: ([kind, id], store) =>

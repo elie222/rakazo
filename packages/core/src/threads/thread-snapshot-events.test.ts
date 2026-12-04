@@ -7,7 +7,7 @@ import type {
 import { describe, expect, it } from "vitest";
 import { answerableAskMessageIds, dismissableAskMessageIds } from "../asks/answerable-ask.js";
 import { projectMessages, withLiveStreamingProgress } from "../messages/events.js";
-import { prependThreadHistoryPage } from "../messages/message-pages.js";
+import { prependThreadHistoryPage, recordThreadImageSkips } from "../messages/message-pages.js";
 import type { LiveThreadMessage, LiveThreadSnapshot } from "./thread-snapshot-events.js";
 import {
   activeThreadRuns,
@@ -272,6 +272,21 @@ describe("thread event reduction", () => {
       olderCursor: null,
     });
     expect(next).toBe(cleared);
+  });
+
+  it("keeps an acknowledged image skip when a snapshot read before the answer arrives", () => {
+    const image = {
+      kind: "image",
+      artifactId: "image-1",
+      mimeType: "image/png",
+      name: "one.png",
+    } as const;
+    const initial = snapshot([{ ...message("m-1", [image], 1), role: "user" }]);
+    const confirmed = recordThreadImageSkips(initial, "m-1", [image.artifactId]);
+
+    const refreshed = mergeThreadSnapshot(confirmed, initial, true);
+
+    expect(refreshed.messages[0]?.blocks).toEqual([{ ...image, skipModel: true }]);
   });
 
   it("merges a refreshed recent page with loaded history and drops stale live messages", () => {
