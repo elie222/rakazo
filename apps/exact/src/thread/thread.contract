@@ -182,7 +182,7 @@ component ThreadPane
     lastShownChat = chat
 
   // Opening a chat, and each message that lands while it is open, marks it read.
-  task seen when showingThread and not holdRead key=`${id}:${thread.lastId}`
+  task seen when showingThread and not holdRead and not thread.viewingHistory and not pending(visitOpened) key=`${id}:${thread.lastId}`
     change(markSeen)
   action markSeen
     send read = markRead(kind, id)
@@ -344,6 +344,7 @@ component ThreadPane
   task switched when id != "" key=chatKey
     change(resetPaging)
   action resetPaging
+    send visitOpened = showLatestMessages(kind, id)
     visit = visit + 1
     openedRevision = draftRevision
     draft = ""
@@ -409,6 +410,14 @@ component ThreadPane
   // A jump opens the message in context and marks its row for a moment.
   mutation found as shape Found refreshes thread then afterFound
   mutation latest as shape Reply refreshes thread then toEnd
+  mutation visitOpened as shape Reply refreshes thread
+  mutation newer as shape Reply refreshes thread
+  state newerChat = ""
+  derive newerError = newerChat != chatKey ? "" : match newer { case some(r) => r.error, case none => "" }
+  action loadNewer
+    if thread.viewingHistory and not pending(newer) and not pending(found) and not pending(latest)
+      newerChat = chatKey
+      send newer = loadNewerMessages(kind, id)
   action showLatest
     if not pending(found) and not pending(latest)
       clearMark()
@@ -417,7 +426,7 @@ component ThreadPane
   state markings = 0
   // The chat the last jump was asked for in, so one that lands after the pane moved on marks nothing.
   state jumpChat = ""
-  task jumping when jump != "" and showingThread key=jumpKey
+  task jumping when jump != "" and showingThread and not pending(visitOpened) key=jumpKey
     after(1, findJump)
   action findJump
     jumpToMessage(jump)
@@ -712,7 +721,11 @@ component ThreadPane
       if jumpError != "" and not pending(found)
         Refusal(message=jumpError, testId="jump-error")
       if showingThread and thread.viewingHistory
-        row justify-content="center" padding=4
+        if newerError != "" and not pending(newer)
+          Refusal(message=newerError, testId="newer-messages-error")
+        row gap=8 justify-content="center" padding=4
+          SmallButton(label="Load newer messages", height=26, inset=10, font="-exact-footnote", fill="transparent",
+            busy=pending(newer), press=loadNewer, testId="load-newer")
           SmallButton(label="Jump to latest", height=26, inset=10, font="-exact-footnote", fill="transparent",
             busy=pending(latest), press=showLatest, testId="jump-to-latest")
       if pinError != "" and not pending(pinChanged)

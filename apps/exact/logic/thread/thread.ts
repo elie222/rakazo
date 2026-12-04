@@ -1,7 +1,9 @@
 import type { MessageReaction } from "@rakazo/contracts";
 import type { ThreadSnapshotEvent } from "@rakazo/core/live-thread";
 import {
+  appendNewerThreadPage,
   applyThreadSendReceipt,
+  forwardProbeAfterPage,
   leaveThreadWindow,
   mergeThreadSnapshot,
   needsThreadSnapshotAfterEvent,
@@ -40,10 +42,11 @@ let composers = 0;
 const READY_TO_OPEN = -1;
 
 function leaveHistory(thread: OpenThread): void {
+  thread.historyEpoch += 1;
   if (!thread.snapshot || thread.newerCursor === null) return;
   thread.snapshot = leaveThreadWindow(thread.snapshot, thread.newerCursor);
   thread.newerCursor = null;
-  thread.historyEpoch += 1;
+  thread.newerProbe = undefined;
   thread.seq += 1;
 }
 
@@ -133,6 +136,7 @@ export const threadSources: Pick<
   | "loadOlder"
   | "findMessage"
   | "showLatestMessages"
+  | "loadNewerMessages"
   | "markRead"
   | "stopRun"
   | "answerAsk"
@@ -292,10 +296,38 @@ export const threadSources: Pick<
       if (!rowId) throw new Refusal("This message is no longer available.");
       thread.snapshot = opened.snapshot;
       thread.newerCursor = opened.newerCursor;
+      thread.newerProbe = undefined;
       thread.seq += 1;
     });
     return { ...answer, rowId };
   },
+
+  loadNewerMessages: ([kind, id], store) =>
+    reply(async () => {
+      const thread = openThread(kind, id);
+      const cursor = thread.newerCursor;
+      if (cursor === null) return;
+      const epoch = thread.historyEpoch;
+      const probe = thread.newerProbe ?? cursor + 1;
+      const page = await rpc(store, "threads/messages", {
+        ...threadTarget(kind, id),
+        around: { seq: probe },
+      });
+      if (epoch !== thread.historyEpoch || thread.newerCursor !== cursor || !thread.snapshot)
+        return;
+      const next = appendNewerThreadPage(thread.snapshot, cursor, page, page.coveredThroughSeq);
+      const progress = forwardProbeAfterPage({
+        probe,
+        newerCursor: cursor,
+        nextCursor: next.newerCursor,
+        reportedCoverage: page.coveredThroughSeq ?? null,
+      });
+      if (progress.stalled) throw new Refusal("Could not load newer messages.");
+      thread.snapshot = next.snapshot;
+      thread.newerCursor = next.newerCursor;
+      thread.newerProbe = progress.probe;
+      thread.seq += 1;
+    }),
 
   showLatestMessages: ([kind, id]) => {
     leaveHistory(openThread(kind, id));

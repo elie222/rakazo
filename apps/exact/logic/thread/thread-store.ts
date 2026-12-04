@@ -19,6 +19,7 @@ export type OpenThread = {
   cleared: number;
   historyEpoch: number;
   newerCursor: number | null;
+  newerProbe?: number;
   terminalRuns: Set<string>;
   /** What a card's own press settled that its block does not record (an undo, a connection). */
   settled: Map<string, string>;
@@ -72,6 +73,7 @@ export function forgetThread(kind: string, id: string): void {
   thread.cleared += 1;
   thread.historyEpoch += 1;
   thread.newerCursor = null;
+  thread.newerProbe = undefined;
   thread.seq += 1;
 }
 

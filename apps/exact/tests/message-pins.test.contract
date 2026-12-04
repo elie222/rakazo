@@ -74,3 +74,35 @@ test "A pin far back opens its message context and can return to the latest mess
   clock settle
   expect tree has "message-m2"
   expect tree missing "message-m-old"
+
+test "A pin history window loads the next page and reopening starts with the latest"
+  answer fetch "https://rakazo.test/rpc/threads/pins" with 200 {"json":[{"messageId":"m-old","text":"Keep this note."}]}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t1","botId":"b1","cursor":8002,"olderCursor":8002,"run":null,"messages":[{"id":"m2","threadId":"t1","seq":8002,"role":"bot","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"text","text":"The report is ready."}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  clock settle
+  tap "open-message-pins"
+  expect tree missing "message-m-old"
+  answer fetch "https://rakazo.test/rpc/threads/messages" with 200 {"json":{"threadId":"t1","olderCursor":null,"coveredThroughSeq":51,"messages":[{"id":"m-old","threadId":"t1","seq":1,"role":"bot","createdAt":"2025-12-01T09:00:00.000Z","blocks":[{"kind":"text","text":"Keep this note."}]}]}}
+  tap "message-pin-m-old"
+  clock data
+  clock settle
+  expect tree has "message-m-old"
+  expect tree missing "message-m2"
+  answer fetch "https://rakazo.test/rpc/threads/messages" with 200 {"json":{"threadId":"t1","olderCursor":null,"coveredThroughSeq":101,"messages":[{"id":"m-next","threadId":"t1","seq":52,"role":"bot","createdAt":"2025-12-01T09:01:00.000Z","blocks":[{"kind":"text","text":"More old context."}]}]}}
+  tap "load-newer"
+  clock data
+  expect tree has "message-m-next"
+  expect tree missing "message-m2"
+  back
+  clock settle
+  tap "chat-b1"
+  clock data
+  clock settle
+  expect tree has "message-m2"
+  expect tree missing "jump-to-latest"

@@ -4,6 +4,8 @@
  */
 export { needsThreadSnapshotAfterEvent } from "../messages/events.js";
 export {
+  appendNewerThreadPage,
+  forwardProbeAfterPage,
   leaveThreadWindow,
   openThreadWindow,
   prependThreadHistoryPage,
