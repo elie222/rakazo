@@ -21,11 +21,14 @@ export function useProviderSave({
   target,
   withIdentityConfirmation,
   onChanged,
+  onOpenLogin,
 }: {
   target: SettingsTarget;
   withIdentityConfirmation: <T>(action: () => Promise<T>) => Promise<T>;
   /** The vault list changed: a saved login became a provider login. */
   onChanged: () => void;
+  /** Opens a vault login by its name. */
+  onOpenLogin: (name: string) => void;
 }) {
   const scope = target.scope;
   const status = useScreenQuery(accountRpcQuery("credentialProviders/status"));
@@ -121,6 +124,12 @@ export function useProviderSave({
                 setShown(null);
                 void savesRead.refetch();
                 onChanged();
+              }}
+              onOpenLogin={(name) => {
+                setShown(null);
+                void savesRead.refetch();
+                onChanged();
+                onOpenLogin(name);
               }}
             />
           ) : null}

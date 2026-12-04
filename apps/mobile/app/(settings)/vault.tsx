@@ -214,6 +214,7 @@ function VaultItems({ spaceId }: { spaceId: string | undefined }) {
     target,
     withIdentityConfirmation,
     onChanged: () => void refetchList(),
+    onOpenLogin: setOpened,
   });
 
   const startAdding = useCallback((kind: VaultKind) => {

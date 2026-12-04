@@ -17,11 +17,14 @@ export default function ProviderSaveSheet({
   initial,
   label,
   onClose,
+  onOpenLogin,
 }: {
   target: SettingsTarget;
   initial: ProviderSaveView;
   label: string;
   onClose: () => void;
+  /** Opens the vault login a saved login became. */
+  onOpenLogin: (name: string) => void;
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
@@ -73,6 +76,12 @@ export default function ProviderSaveSheet({
           </Text>
           {text.request ? <Text style={styles.subtitle}>{text.request}</Text> : null}
           {text.expires ? <Text style={styles.subtitle}>{text.expires}</Text> : null}
+          {save.state === "saved" && save.login ? (
+            <NativeActionButton
+              label={t`Open login`}
+              onPress={() => onOpenLogin(save.login ?? "")}
+            />
+          ) : null}
         </ScrollView>
       </View>
     </Modal>
