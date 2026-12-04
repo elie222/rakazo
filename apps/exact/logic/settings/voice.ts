@@ -1,5 +1,9 @@
 import type { SettingsScope, VoiceCatalogEntry } from "@rakazo/contracts";
-import { voiceConnectionForm } from "@rakazo/contracts";
+import {
+  MAX_TRANSCRIPTION_VOCABULARY_LENGTH,
+  savedVoiceTranscriptionVocabulary,
+  voiceConnectionForm,
+} from "@rakazo/contracts";
 import type { Sources } from "../../app.contract.d.ts";
 import { reply, rpc } from "../api/client.ts";
 import { modelRef } from "../models/providers.ts";
@@ -11,6 +15,7 @@ export const voiceSources: Pick<
   | "voiceSettings"
   | "voiceChoices"
   | "voiceSpeechModels"
+  | "voiceTranscriptionVocabulary"
   | "connectVoice"
   | "disconnectVoice"
   | "saveVoice"
@@ -70,8 +75,13 @@ export const voiceSources: Pick<
           freeformVoice: entry.freeformVoice ?? false,
           serverEndpoint,
           baseUrl: credential?.endpoint ?? "",
+          sttBaseUrl: credential?.sttEndpoint ?? "",
           ttsModel: credential?.ttsModel ?? "",
           sttModel: credential?.sttModel ?? "",
+          transcriptionVocabularyLimit: entry.transcriptionVocabulary
+            ? MAX_TRANSCRIPTION_VOCABULARY_LENGTH
+            : 0,
+          transcriptionVocabulary: credential?.transcriptionVocabulary ?? "",
           voiceId: credential?.voiceId ?? "",
           speechModel: credential?.speechModel ?? "",
           canSetSpeechModel: entry.speechModel === true,
@@ -110,8 +120,29 @@ export const voiceSources: Pick<
         ).map(({ id, label }) => ({ key: id, label }))
       : [],
   }),
+  voiceTranscriptionVocabulary: ([provider, baseUrl, sttBaseUrl]) => ({
+    value: savedVoiceTranscriptionVocabulary(
+      {
+        endpoint: provider.baseUrl,
+        sttEndpoint: provider.sttBaseUrl,
+        transcriptionVocabulary: provider.transcriptionVocabulary,
+      },
+      baseUrl,
+      sttBaseUrl,
+    ),
+  }),
   connectVoice: (
-    [spaceId, provider, apiKey, modelCredentialId, baseUrl, ttsModel, sttModel, voiceId],
+    [
+      spaceId,
+      provider,
+      apiKey,
+      modelCredentialId,
+      baseUrl,
+      ttsModel,
+      sttModel,
+      voiceId,
+      transcription,
+    ],
     store,
   ) =>
     reply(async () => {
@@ -125,6 +156,10 @@ export const voiceSources: Pick<
           baseUrl: baseUrl || undefined,
           ttsModel: baseUrl ? ttsModel : undefined,
           sttModel: baseUrl ? sttModel : undefined,
+          sttBaseUrl: baseUrl ? transcription.baseUrl : undefined,
+          sttApiKey: baseUrl && transcription.baseUrl ? transcription.apiKey : undefined,
+          transcriptionVocabulary:
+            baseUrl && transcription.editVocabulary ? transcription.vocabulary : undefined,
           voiceId: voiceId || undefined,
           scope: voiceScope(spaceId),
         },
