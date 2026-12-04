@@ -19,6 +19,7 @@
 //   bot-sections.js  how `@rakazo/core` groups a chat list into pinned chats and sections, with bot-sections.d.ts
 //   organizations.js who may manage an organization, and who an address typed into a Space's invite is, from `@rakazo/core`
 //   action-approval.js the approval rule labels, choices and effects of `@rakazo/core`, with action-approval.d.ts
+//   room-settings.js how `@rakazo/core` reads and changes a team-chat room's listening and automated senders
 //   spending.js      how `@rakazo/core` reads and shows a spending limit's amount, with spending.d.ts
 //   search.js        how `@rakazo/core` keys, dedupes and previews Space search results, with search.d.ts
 //   bot-templates.js the apps a bot template works with, from `@rakazo/core`, with bot-templates.d.ts
@@ -73,6 +74,7 @@ const CODE = {
   "meeting-display": "core/src/meetings/meeting-display",
   "meeting-status": "i18n/src/meeting-status",
   "messaging-requests": "core/src/messaging/messaging-requests",
+  "room-settings": "core/src/bots/room-settings",
   "thread-cards": "core/src/threads/thread-cards",
   "call-client": "core/src/calls/call-client",
   "speech-text": "core/src/calls/speech-text",

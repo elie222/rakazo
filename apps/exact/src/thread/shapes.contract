@@ -73,6 +73,7 @@ shape Row
   reply: string
   reactions: string[]
   artifactId: string
+  video: bool
   body: string
   link: string
 
