@@ -90,11 +90,13 @@ export default function BoardScreen() {
           label: t`Group by ${name}`,
           selected: grouped.includes(id),
         })),
+        { id: "fields", label: t`Board fields` },
       ],
       onSelect: (id) => {
         const nextScope = TICKET_LIST_SCOPES.find((value) => id === `scope:${value}`);
         const field = fields.find((candidate) => id === `group:${candidate.id}`);
         if (nextScope) setScope(nextScope);
+        else if (id === "fields") router.push("/board-fields");
         else if (field)
           setGroupBy(
             grouped.includes(field.id)

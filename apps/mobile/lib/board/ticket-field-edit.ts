@@ -10,10 +10,21 @@ export function fieldDraft(ticket: Ticket, field: TicketField): string {
   return value === undefined ? "" : String(value);
 }
 
+/** Checks what was typed for a field and returns the value to store. A decimal comma counts as a point. */
+export function parseFieldText(
+  field: Pick<TicketField, "name" | "type" | "choices">,
+  text: string,
+): ReturnType<typeof parseTicketFieldValue> {
+  const typed = text.trim();
+  return parseTicketFieldValue(
+    field,
+    field.type === "number" ? (typed ? Number(typed.replace(",", ".")) : Number.NaN) : typed,
+  );
+}
+
 /**
  * What to send to give a ticket the edited values, only for the fields that differ from what it
- * has. `drafts` holds text by field id, with fields left out unchanged. A person's decimal comma
- * counts as a point.
+ * has. `drafts` holds text by field id, with fields left out unchanged.
  */
 export function ticketFieldChanges(
   fields: readonly TicketField[],
@@ -32,10 +43,7 @@ export function ticketFieldChanges(
       if (current !== undefined) changes[field.id] = null;
       continue;
     }
-    const parsed = parseTicketFieldValue(
-      field,
-      field.type === "number" ? Number(draft.replace(",", ".")) : draft,
-    );
+    const parsed = parseFieldText(field, draft);
     if ("error" in parsed) return parsed;
     if (parsed.value !== current) changes[field.id] = parsed.value;
   }
