@@ -56,14 +56,16 @@ function requestCard(id: string, block: AskBlock): Request {
       card: { ...blankRow(id, draft.kind, 0), ...draft },
     };
   const display = askRow(block, true, true, false);
+  const instructionActions = block.instructionUpdate ? block.actions : undefined;
   const options = display.options
     .filter(({ id }) => id !== AGENT_IMPORT_ASK_ACTION_ID)
     .map((option) => ({
       ...option,
       label:
-        block.routineUpdate && option.id === "always"
+        instructionActions?.find(({ id }) => id === option.id)?.label ??
+        (block.routineUpdate && option.id === "always"
           ? "Always allow routine updates"
-          : option.label,
+          : option.label),
     }));
   const instructions = block.instructionUpdate?.after ?? "";
   const canEdit = Boolean(block.instructionUpdate && options.some(({ id }) => id === "allow"));
