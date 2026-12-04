@@ -3,7 +3,7 @@ import { useTimeout } from "@rakazo/chat-ui/hooks";
 import { useExternalLinkOpener } from "@rakazo/chat-ui/web";
 import type { MessageBlock } from "@rakazo/contracts";
 import { MCP_APP_VIEWER_PATH } from "@rakazo/contracts/content-security-policy";
-import { createMcpAppHost, mcpAppCsp, mcpAppDocument } from "@rakazo/core";
+import { createMcpAppHost, mcpAppCardHeight, mcpAppCsp, mcpAppDocument } from "@rakazo/core";
 import { cn } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -123,9 +123,9 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: Artifac
       // An app with nothing to show asks for no height: its card folds away but keeps running, in
       // case the app grows again.
       onHeight: (next) => {
-        setEmpty(next === 0);
-        if (next > 0)
-          setHeight(Math.min(Math.max(Math.ceil(next), MIN_HEIGHT), MCP_APP_MAX_HEIGHT));
+        const shown = mcpAppCardHeight(next, MIN_HEIGHT, MCP_APP_MAX_HEIGHT);
+        setEmpty(shown === null);
+        if (shown !== null) setHeight(shown);
       },
     });
     return { ...created, usedGesture };

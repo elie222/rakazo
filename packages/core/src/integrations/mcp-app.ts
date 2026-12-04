@@ -223,6 +223,11 @@ const DENIED = -32000;
 const METHOD_NOT_FOUND = -32601;
 const MAX_VIEW_MESSAGE_LENGTH = 64_000;
 
+/** The height a card gives an app that reported one: null folds the card away, else clamped. */
+export function mcpAppCardHeight(reported: number, min: number, max: number) {
+  return reported === 0 ? null : Math.min(Math.max(Math.ceil(reported), min), max);
+}
+
 /**
  * The host half of one view's session. It answers `ui/initialize`, sends the call's input and
  * result once the view says it is ready, and never before, as the protocol requires.

@@ -2,7 +2,13 @@ import { useTimeout } from "@rakazo/chat-ui/hooks";
 import { useNativeLinkConfirm } from "@rakazo/chat-ui/native";
 import type { MessageBlock } from "@rakazo/contracts";
 import { MCP_APP_MIME_TYPE } from "@rakazo/contracts";
-import { createMcpAppHost, mcpAppCsp, mcpAppDocument, mcpAppShellDocument } from "@rakazo/core";
+import {
+  createMcpAppHost,
+  mcpAppCardHeight,
+  mcpAppCsp,
+  mcpAppDocument,
+  mcpAppShellDocument,
+} from "@rakazo/core";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { currentApiBase } from "../../lib/api/api";
@@ -101,8 +107,9 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: MobileA
         // An app with nothing to show asks for no height: its card folds away but keeps running,
         // in case the app grows again.
         onHeight: (next) => {
-          setEmpty(next === 0);
-          if (next > 0) setHeight(Math.min(Math.max(Math.ceil(next), MIN_HEIGHT), MAX_HEIGHT));
+          const shown = mcpAppCardHeight(next, MIN_HEIGHT, MAX_HEIGHT);
+          setEmpty(shown === null);
+          if (shown !== null) setHeight(shown);
         },
       }),
     // A new session only for a new document; theme changes reach it as context updates.
