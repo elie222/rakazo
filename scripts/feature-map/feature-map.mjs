@@ -487,7 +487,7 @@ export const areas = [
         mobile: ["pages", "page"],
         exact: ["route:pages", "route:pageView"],
         status: "partial",
-        gap: "A page cannot be emailed or installed as an app.",
+        gap: "Page installs through the browser. A desktop launcher and emailing a page remain.",
       },
       {
         id: "page-sharing",

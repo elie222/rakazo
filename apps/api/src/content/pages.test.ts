@@ -199,6 +199,12 @@ describe("page links", () => {
     });
   });
 
+  it("gives a private page an installable app URL in its Space", async () => {
+    const fake = fakeDeps();
+    const detail = await getPage(fake.deps, actor, { pageId: "page-1", link: true });
+    expect(detail.appUrl).toBe("https://rakazo.test/page/page-1?space=space-1");
+  });
+
   it("opens a shared page for its owner when its link token cannot be read", async () => {
     const fake = fakeDeps();
     await share(fake.deps, "link");

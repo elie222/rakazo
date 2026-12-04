@@ -16,6 +16,7 @@ import {
   pageReviewPath,
   pageShareTokenFromSlug,
   pageShareUrl,
+  pageWebAppUrl,
 } from "@rakazo/contracts";
 import { ClientError, escapeSearchWildcards } from "@rakazo/core";
 import type {
@@ -249,7 +250,10 @@ export async function getPage(
         })
       : null,
     ...(input.link
-      ? { printUrl: new URL(pagePrintUrl(row.id, actor.spaceId), deps.webOrigin).href }
+      ? {
+          printUrl: new URL(pagePrintUrl(row.id, actor.spaceId), deps.webOrigin).href,
+          appUrl: new URL(pageWebAppUrl(row.id, actor.spaceId), deps.webOrigin).href,
+        }
       : {}),
     ...(readerState ? { readerState } : {}),
   };
