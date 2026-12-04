@@ -1,9 +1,13 @@
 import { t } from "@lingui/core/macro";
-import type { Ticket, TicketField, TicketFieldValue, TicketStatus } from "@rakazo/contracts";
-import { TICKET_STATUSES } from "@rakazo/contracts";
+import type {
+  Ticket,
+  TicketField,
+  TicketFieldValue,
+  TicketLane,
+  TicketStatus,
+} from "@rakazo/contracts";
+import { groupTicketsIntoLanes, TICKET_STATUSES } from "@rakazo/contracts";
 import { formatCalendarDay } from "../native/calendar-day";
-import type { BoardLane } from "./board-lanes";
-import { boardLanes } from "./board-lanes";
 
 /** The board's columns, in the order the web board shows them. */
 export const BOARD_COLUMN_STATUSES = TICKET_STATUSES;
@@ -51,9 +55,10 @@ export function ticketRefLine(ticket: Ticket, showStatus: boolean): string {
   return showStatus ? `${ticket.ref}, ${ticketStatusLabel(ticket.status)}` : ticket.ref;
 }
 
-function laneTitle(values: BoardLane["values"], locale: string): string {
-  return values
-    .map(({ field, value }) => {
+function laneTitle(laneFields: readonly TicketField[], lane: TicketLane, locale: string): string {
+  return laneFields
+    .map((field, index) => {
+      const value = lane.values[index] ?? null;
       const name = field.name;
       return value === null ? t`No ${name}` : fieldValueText(field, value, locale);
     })
@@ -70,10 +75,11 @@ export function boardSections(
   tickets: readonly Ticket[],
   { fields = [], groupBy = [], locale = "en" }: BoardGrouping = {},
 ): BoardSection[] {
-  if (groupBy.some((id) => fields.some((field) => field.id === id))) {
-    return boardLanes(tickets, fields, groupBy).map((lane) => ({
+  const laneFields = groupBy.flatMap((id) => fields.find((field) => field.id === id) ?? []);
+  if (laneFields.length) {
+    return groupTicketsIntoLanes(tickets, laneFields).map((lane) => ({
       key: lane.key,
-      title: laneTitle(lane.values, locale),
+      title: laneTitle(laneFields, lane, locale),
       showStatus: true,
       tickets: BOARD_COLUMN_STATUSES.flatMap((status) =>
         lane.tickets.filter((ticket) => ticket.status === status),
