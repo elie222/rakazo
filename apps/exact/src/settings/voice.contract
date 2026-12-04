@@ -56,6 +56,7 @@ component VoicePane
       changing = false
   action editConnection
     selected = provider.id
+    changing = false
     if provider.keyless and not provider.serverEndpoint
       changing = true
       send saved = connectVoice(provider.id, "", "", "", "", "", provider.voiceId)
@@ -67,6 +68,7 @@ component VoicePane
   action cancelConnection
     editing = false
     apiKey = ""
+    changing = false
   action editKey(value: string)
     apiKey = value
   action editUrl(value: string)
@@ -110,7 +112,6 @@ component VoicePane
     if error == ""
       cancelConnection()
       customVoice = ""
-      changing = false
   view
     SettingsPage(inset=inset, testId="voice-pane")
       if failed(settings)

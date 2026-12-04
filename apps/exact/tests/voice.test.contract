@@ -48,3 +48,24 @@ test "Another provider's saved voice can become the account default"
   tap "voice-use-saved"
   clock data
   expect tree missing "voice-use-saved"
+
+test "Cancel clears an unsuccessful voice connection edit"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock settle
+  clock data
+  tap "voice-edit-connection"
+  type "voice-key" "fixture-invalid-key"
+  answer fetch "https://rakazo.test/rpc/voice/connect" with 400 {"json":{"message":"Could not use that key."}}
+  tap "voice-connect"
+  clock data
+  expect text "voice-save-error" == "Could not use that key."
+  tap "voice-cancel"
+  expect tree missing "voice-save-error"
+  tap "voice-edit-connection"
+  expect tree missing "voice-save-error"
+  expect text "voice-key" == ""
