@@ -12,6 +12,7 @@ const bot = {
   modelProvider: "anthropic",
   modelId: "claude-sonnet-4-6",
   modelCredentialId: "key-a",
+  thinkingLevel: null as string | null,
 };
 const id = pilotRuntimeForBot("bot", { PRIMARY_RUNTIME_PILOT_BOT_IDS: "bot" })!;
 const run = { ...pilotRunModel(id, bot)!, botId: "bot", trigger: "user", routineId: null };
@@ -28,6 +29,12 @@ afterEach(() => vi.unstubAllEnvs());
 it("keeps an unlisted bot on its unchanged path and refuses an unpinned pilot bot", () => {
   expect(pilotRuntimeForBot("other-bot", { PRIMARY_RUNTIME_PILOT_BOT_IDS: "bot" })).toBeUndefined();
   expect(pilotRunModel(id, { ...bot, modelCredentialId: null })).toBeUndefined();
+});
+
+it("captures the bot's selected thinking level with the pilot connection", () => {
+  expect(pilotRunModel(id, { ...bot, thinkingLevel: "off" })).toMatchObject({
+    thinkingLevel: "off",
+  });
 });
 
 it("rejects changed credentials rather than resolving another account", async () => {
