@@ -287,7 +287,8 @@ describe("example credential provider gateway", () => {
     run.stderr.on("data", (chunk: Buffer) => {
       asked += chunk.toString();
     });
-    await vi.waitFor(() => expect(asked).toContain("[y/N]"));
+    // Starting a process can take seconds on a busy machine.
+    await vi.waitFor(() => expect(asked).toContain("[y/N]"), { timeout: 10_000 });
     const stored: Array<{ requestId: string; expiresAt: number }> = JSON.parse(
       readFileSync(saves, "utf8"),
     );
