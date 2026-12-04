@@ -300,13 +300,31 @@ describe("sending files to another bot", () => {
   });
 
   it("refuses file sharing without touching the computer when no computer is configured", async () => {
-    const { ctx } = context("computer-team");
-    ctx.computer.available = false;
+    const shared = context("computer-team");
+    shared.ctx.computer.available = false;
     await expect(
-      messagingTools.message_bot!(ctx, callWith("message_bot", { files: ["site"] })),
+      messagingTools.message_bot!(shared.ctx, callWith("message_bot", { files: ["site"] })),
     ).resolves.toEqual({ error: "no computer is configured for this bot. Nothing was sent." });
-    expect(ctx.computer.get).not.toHaveBeenCalled();
+    expect(shared.ctx.computer.get).not.toHaveBeenCalled();
+
+    const separate = context("computer-servo");
+    separate.ctx.computer.available = false;
+    for (const tool of ["message_bot", "handoff_to_bot"] as const) {
+      await expect(
+        messagingTools[tool]!(separate.ctx, callWith(tool, { files: ["site.zip"] })),
+      ).resolves.toEqual({ error: "no computer is configured for this bot. Nothing was sent." });
+    }
+    await expect(
+      messagingTools.post_to_group!(
+        separate.ctx,
+        callWith("post_to_group", { group_name: "Launch", files: ["site.zip"] }),
+      ),
+    ).resolves.toEqual({ error: "no computer is configured for this bot. Nothing was sent." });
+    expect(separate.ctx.computer.get).not.toHaveBeenCalled();
+    expect(mocks.readWorkspaceFile).not.toHaveBeenCalled();
     expect(mocks.messageBot).not.toHaveBeenCalled();
+    expect(mocks.handoffToGroupBot).not.toHaveBeenCalled();
+    expect(mocks.postToGroup).not.toHaveBeenCalled();
   });
 
   it("refuses a blank message even when shared paths would fill it", async () => {
