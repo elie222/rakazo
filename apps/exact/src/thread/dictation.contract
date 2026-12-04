@@ -53,7 +53,7 @@ members App
   derive currentDictation = session.signedIn and dictationChat != "" and activeThreadKey == dictationChat and inbox.spaceId == dictationSpace and page.visibilityState != "hidden"
   derive acceptingDictationMic = currentDictation and not dictationCanceled and (not dictationRequiresFocus or page.hasFocus)
   derive dictationWaiting = deviceDictationWaiting or pending(dictationAccess) or pending(dictationMic) or pending(dictationStarted) or pending(dictationFinished) or pending(dictationReleased) or pending(dictationCleaned) or pending(dictationTranscript) or callClipPath != ""
-  derive canDictateWithKeyboard = deviceDictationEnabled ? deviceDictationAvailable : callsAvailable
+  derive canDictateWithKeyboard = not deviceDictationEnabled or deviceDictationAvailable
   derive recordingDictation = dictationRecorder != "" or recognitionId != ""
   derive dictation = DictationView(chat=dictationChat, busy=(dictationWaiting or recordingDictation),
     waiting=dictationWaiting, recording=recordingDictation, keyboard=dictationKeyboard, sendOnFinish=dictationSend, error=dictationError, settings=dictationSettings, text=dictationText, revision=dictationRevision)
