@@ -1,5 +1,4 @@
 import {
-  SandboxDamagedError,
   SandboxDiskTooLargeError,
   SandboxRateLimitError,
   SandboxUnavailableError,
@@ -23,6 +22,7 @@ import {
   retryWhileDatabaseUnavailable,
   spaceTakesWork,
   THREAD_LOCK_TRANSACTION_OPTIONS,
+  withTransactionRetry,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { sanitizedError } from "@rakazo/logging/monitoring";
@@ -435,44 +435,46 @@ export async function claimRun(
   // A Space being deleted starts nothing; its runs wait for the deletion to end or be called
   // off. Lock in Space, thread, run order.
   const waitsForChat = isWaitingForFirstChatTurn(run);
-  const leased = await deps.prisma.$transaction(
-    async (tx) => {
-      if (!(await spaceTakesWork(tx, run.spaceId))) return { count: 0 };
-      // A human follow-up is created under the thread lock. Take it before checking the queue
-      // so the run sees the committed follow-up, or its own claim is seen by follow-up creation.
-      if (waitsForChat) {
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR NO KEY UPDATE`;
-      }
-      const now = new Date();
-      return tx.run.updateMany({
-        where: {
-          id: run.id,
-          ...continueRunClaimFence(run),
-          AND: [
-            { OR: [{ wakeAt: null }, { wakeAt: { lte: now } }] },
-            ...(waitsForChat ? [claimWaitsForChat(run, now)] : []),
-          ],
-          OR: [
-            { status: { in: ["queued", "waiting_input", "waiting_takeover"] } },
-            {
-              status: { in: ["leased", "running"] },
-              leaseExpiresAt: { lte: now },
-            },
-          ],
-        },
-        data: {
-          status: "leased",
-          leaseOwner: workerId,
-          leaseFence: fence,
-          leaseExpiresAt: new Date(Date.now() + 5 * 60_000),
-          error: null,
-          checkpoint: null,
-          wakeAt: null,
-        },
-      });
-    },
-    waitsForChat ? THREAD_LOCK_TRANSACTION_OPTIONS : undefined,
-  );
+  const leaseRun = () =>
+    deps.prisma.$transaction(
+      async (tx) => {
+        if (!(await spaceTakesWork(tx, run.spaceId))) return { count: 0 };
+        // A human follow-up is created under the thread lock. Take it before checking the queue
+        // so the run sees the committed follow-up, or its own claim is seen by follow-up creation.
+        if (waitsForChat) {
+          await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR NO KEY UPDATE`;
+        }
+        const now = new Date();
+        return tx.run.updateMany({
+          where: {
+            id: run.id,
+            ...continueRunClaimFence(run),
+            AND: [
+              { OR: [{ wakeAt: null }, { wakeAt: { lte: now } }] },
+              ...(waitsForChat ? [claimWaitsForChat(run, now)] : []),
+            ],
+            OR: [
+              { status: { in: ["queued", "waiting_input", "waiting_takeover"] } },
+              {
+                status: { in: ["leased", "running"] },
+                leaseExpiresAt: { lte: now },
+              },
+            ],
+          },
+          data: {
+            status: "leased",
+            leaseOwner: workerId,
+            leaseFence: fence,
+            leaseExpiresAt: new Date(Date.now() + 5 * 60_000),
+            error: null,
+            checkpoint: null,
+            wakeAt: null,
+          },
+        });
+      },
+      waitsForChat ? THREAD_LOCK_TRANSACTION_OPTIONS : undefined,
+    );
+  const leased = await withTransactionRetry(leaseRun);
   if (leased.count !== 1) return undefined;
 
   const current = await deps.prisma.run.findUniqueOrThrow({
