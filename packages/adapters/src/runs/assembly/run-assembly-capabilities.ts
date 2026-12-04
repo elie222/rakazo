@@ -12,7 +12,7 @@ import {
   messagingDmSurfaceNote,
   nonOwnerChatPrivacyBlock,
 } from "@rakazo/core";
-import { mayBeChannelMessage, parseComputerMode } from "@rakazo/db";
+import { mayBeChannelMessage, PRIVATE_CHAT_COMPUTER_OFF, parseComputerMode } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { createApprovedEffectReplayQueue } from "../../approvals/approval-effect.js";
 import { appendOutsideText, taskPromptIsOutside } from "../../approvals/review-target-sources.js";
@@ -250,7 +250,7 @@ export async function prepareRunComputer(
   },
 ) {
   const { deps, run, runId, computerUse } = hold;
-  const { bot } = parts.records;
+  const { bot, privateMemberUserId } = parts.records;
   const { context, runAbortController } = parts.connected;
   const { currentTurnMessage, history, historyMessages, turnBlocks } = parts.turnContext;
   const { resolved, runModelId, runModelProvider } = parts.model;
@@ -268,6 +268,8 @@ export async function prepareRunComputer(
   const earlierFiles = createEarlierFileQueue();
   const runComputer = lazyRunComputer(
     async () => {
+      // The computer is the Space's: what one member does there, every other member could see.
+      if (privateMemberUserId) throw new Error(PRIVATE_CHAT_COMPUTER_OFF);
       if (!hold.computerLease) {
         hold.computerLease = await waitForRunComputerLease(
           deps.prisma,
@@ -303,7 +305,8 @@ export async function prepareRunComputer(
   );
   const computerKind =
     (await deps.sandbox.provisionKind?.(storedComputer.homeKey)) ?? storedComputer.kind;
-  const computerAvailable = !sandboxKindCapabilities(computerKind).unavailable;
+  const computerAvailable =
+    !privateMemberUserId && !sandboxKindCapabilities(computerKind).unavailable;
   const workspaceCheckpoint = createRunWorkspaceCheckpoint(
     async () => {
       if (!runComputer.ready) return;

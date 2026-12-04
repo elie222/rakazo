@@ -624,6 +624,8 @@ export async function createScheduleFromTool(
     botId: string;
     userId: string;
     threadId: string;
+    /** Made in a member's private chat: it runs there and stays theirs. */
+    memberUserId?: string | null;
     target?: { botId: string; threadId: string };
     name: string;
     prompt: string;
@@ -719,7 +721,9 @@ export async function createScheduleFromTool(
         spaceId: input.spaceId,
         botId: routineBotId,
         userId: input.userId,
-        threadId: routineThreadId,
+        // A private routine finds its member's chat when it runs, rather than pinning one.
+        threadId: input.memberUserId ? null : routineThreadId,
+        memberUserId: input.memberUserId ?? null,
         name,
         prompt,
         crons: eventsOnly ? [] : [resolved.cron],
@@ -900,6 +904,7 @@ async function createWatchFromTool(
     botId: string;
     userId: string;
     threadId: string;
+    memberUserId?: string | null;
     name: string;
     prompt: string;
     timezone?: string;
@@ -949,7 +954,8 @@ async function createWatchFromTool(
         spaceId: input.spaceId,
         botId: input.botId,
         userId: input.userId,
-        threadId: input.threadId,
+        threadId: input.memberUserId ? null : input.threadId,
+        memberUserId: input.memberUserId ?? null,
         name: input.name,
         prompt: input.prompt,
         crons: [],
@@ -1020,10 +1026,19 @@ async function createWatchFromTool(
  */
 export async function listSchedulesFromTool(
   deps: Pick<ScheduleToolDeps, "prisma">,
-  input: { spaceId: string; botId: string; groupThreadId?: string },
+  input: {
+    spaceId: string;
+    botId: string;
+    groupThreadId?: string;
+    visible?: Prisma.RoutineWhereInput;
+  },
 ) {
   const rows = await deps.prisma.routine.findMany({
-    where: { spaceId: input.spaceId, botId: input.botId },
+    where: {
+      spaceId: input.spaceId,
+      botId: input.botId,
+      ...(input.visible ? { AND: [input.visible] } : {}),
+    },
     orderBy: { createdAt: "desc" },
   });
   const lastRunErrors = await failurePausedRunErrors(deps.prisma, rows);
@@ -1110,6 +1125,8 @@ export async function updateScheduleFromTool(
     threadId: string;
     /** In a group, only that thread's routines. */
     scopeThreadId?: string;
+    /** Only the routines this run's viewer may see. */
+    visible?: Prisma.RoutineWhereInput;
     routineId: string;
     name?: string;
     prompt?: string;
@@ -1150,6 +1167,7 @@ export async function updateScheduleFromTool(
     spaceId: input.spaceId,
     botId: input.botId,
     ...(input.scopeThreadId ? { threadId: input.scopeThreadId } : {}),
+    ...(input.visible ? { AND: [input.visible] } : {}),
   };
   const existing = await deps.prisma.routine.findFirst({
     where: { ...scope, id: routineId, bot: { archivedAt: null } },
@@ -1471,6 +1489,7 @@ export async function cancelScheduleFromTool(
     botId: string;
     /** In a group, only that thread's routines. */
     threadId?: string;
+    visible?: Prisma.RoutineWhereInput;
     routineId?: string;
     name?: string;
   },
@@ -1485,6 +1504,7 @@ export async function cancelScheduleFromTool(
     spaceId: input.spaceId,
     botId: input.botId,
     ...(input.threadId ? { threadId: input.threadId } : {}),
+    ...(input.visible ? { AND: [input.visible] } : {}),
   };
   if (!routineId && (await deps.prisma.routine.count({ where: { ...scope, name: name! } })) > 1) {
     return { error: `More than one schedule is named "${name}". Pass routineId instead.` };

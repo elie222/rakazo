@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { ComputerModeSchema } from "../computers/computer.js";
-import { Id, ReplyModeSchema, ThinkingLevelSchema } from "../ids.js";
+import { ConversationModeSchema, Id, ReplyModeSchema, ThinkingLevelSchema } from "../ids.js";
 import { TEAM_CHAT_RULES_MAX_LENGTH } from "../threads/external-conversations.js";
 import { BotSettingsValuesSchema } from "../threads/message-blocks.js";
 import { AGENT_SECRET_NAME_PATTERN } from "./agent-secret-name.js";
@@ -73,6 +73,9 @@ export const BotSchema = z.object({
   dailyCheckIns: z.boolean().optional(),
   fleetManagement: z.boolean().default(true),
   replyMode: ReplyModeSchema.default("chat"),
+  conversationMode: ConversationModeSchema.default("shared"),
+  /** The viewer may switch conversationMode: the bot's creator or a Space owner. */
+  canChangeConversationMode: z.boolean().optional(),
   disabledBuiltinTools: z.array(z.string()).default([]),
   webhookConfigured: z.boolean(),
   /** Present when created with an idempotency key (e.g. onboarding:first). */
@@ -150,6 +153,7 @@ export const CreateBotInput = z.object({
   computerMode: ComputerModeSchema.optional(),
   /** Idempotency key within a space (unique with spaceId). */
   spawnKey: z.string().trim().min(1).max(120).optional(),
+  conversationMode: ConversationModeSchema.optional(),
 });
 export type CreateBotInput = z.infer<typeof CreateBotInput>;
 
@@ -181,6 +185,7 @@ export const UpdateBotInput = z
     dailyCheckIns: z.boolean().optional(),
     fleetManagement: z.boolean().optional(),
     replyMode: ReplyModeSchema.optional(),
+    conversationMode: ConversationModeSchema.optional(),
     disabledBuiltinTools: DisabledBuiltinToolsSchema.optional(),
     /** Write only while these settings still hold, as an undo does. */
     expectedSettings: BotSettingsValuesSchema.optional(),
