@@ -6,6 +6,7 @@ import {
   providerDatabase,
 } from "@rakazo/adapters/credential-provider-test-support";
 import type { Actor } from "@rakazo/contracts";
+import type { Mock } from "vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
@@ -201,6 +202,30 @@ describe("saving a login to a provider", () => {
       title: "Example site",
     });
     expect(events.publishSpaceChange).toHaveBeenCalled();
+  });
+
+  it("records nothing from a status check that lost its lease", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { client, connectionId, gateway, db, secrets } = await setup();
+    const sent = await client.credentialProviders.requestSave({
+      connectionId,
+      bot: "*",
+      site: SITE,
+      fields,
+    });
+    gateway.control.approve(sent.requestId);
+    later();
+    const raw = (db.prisma as unknown as { $queryRaw: Mock }).$queryRaw;
+    const answer = raw.getMockImplementation()!;
+    // Another process holds the lease by the time this check writes.
+    raw.mockImplementation(async (sql: TemplateStringsArray, ...values: unknown[]) =>
+      sql.join("").includes("FOR SHARE") ? [] : answer(sql, ...values),
+    );
+    await expect(
+      client.credentialProviders.saveStatus({ requestId: sent.requestId }),
+    ).rejects.toThrow();
+    const row = db.secretRows().find((entry) => entry.kind.endsWith(sent.requestId));
+    expect(JSON.parse(await secrets.load(row!.ciphertext, row!.id)).state).toBe("pending");
   });
 
   it("ends on a rejection or an expiry", async () => {

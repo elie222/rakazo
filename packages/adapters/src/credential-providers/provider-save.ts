@@ -6,7 +6,7 @@ import { LeaseHeldError, recordSecurityEvent, vaultChangesScope, withLease } fro
 import { bestEffort } from "@rakazo/logging";
 import * as z from "zod";
 import { vaultFields } from "../secrets/vault/vault-access.js";
-import type { StoredConnection } from "./credential-provider-store.js";
+import type { ProviderLease, StoredConnection } from "./credential-provider-store.js";
 import {
   connectionKey,
   deleteProviderRows,
@@ -184,12 +184,18 @@ async function listSaveRows(deps: ProviderSyncDeps, userId: string): Promise<Sto
   return saves.filter((save) => save !== undefined);
 }
 
-function writeSave(deps: ProviderSyncDeps, userId: string, save: StoredSave) {
+function writeSave(
+  deps: ProviderSyncDeps,
+  userId: string,
+  save: StoredSave,
+  lease?: ProviderLease,
+) {
   return writeProviderRow(
     deps,
     { userId, spaceId: save.spaceId },
     saveKind(save.requestId),
     StoredSave.parse(save),
+    lease ? { lease } : {},
   );
 }
 
@@ -411,11 +417,12 @@ function settle(
     deps.prisma,
     `${SAVE_PREFIX}${userId}:${requestId}`,
     { ttlMs: 30_000 },
-    async () => {
+    async (lease) => {
       const save = await readProviderRow(deps, userId, saveKind(requestId), StoredSave);
       if (save?.state !== "pending") return save;
       const next = await nextState(deps, userId, save, signal);
-      await writeSave(deps, userId, next);
+      // Only while the lease holds, so a check that outlived it can't undo a later one's answer.
+      await writeSave(deps, userId, next, lease);
       if (next.state !== "pending") await announceEnd(deps, userId, next);
       return next;
     },
