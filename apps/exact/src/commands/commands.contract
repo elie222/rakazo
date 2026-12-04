@@ -247,8 +247,7 @@ component Commands
             ShortcutRow(label="Go to chat", keys=formatShortcut("Mod+1").replaceAll("1", "1–9"))
           ShortcutRow(label="Next or previous chat",
             keys=(desktop ? `${formatShortcut("Control+Tab")}  ${formatShortcut("Control+Shift+Tab")}` : `${formatShortcut("Mod+Shift+ArrowDown")}  ${formatShortcut("Mod+Shift+ArrowUp")}`))
-          if mac
-            ShortcutRow(label="Back or forward", keys=`${formatShortcut("Mod+[")}  ${formatShortcut("Mod+]")}`)
+          ShortcutRow(label="Back or forward", keys=(mac ? `${formatShortcut("Meta+[")}  ${formatShortcut("Meta+]")}` : `${formatShortcut("Alt+ArrowLeft")}  ${formatShortcut("Alt+ArrowRight")}`))
           ShortcutRow(label="Settings", keys=formatShortcut("Mod+,"))
           ShortcutRow(label="Keyboard shortcuts", keys=formatShortcut("Mod+/"))
           row justify-content="flex-end" margin="8px 0 0"
