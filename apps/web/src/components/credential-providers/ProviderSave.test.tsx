@@ -224,6 +224,26 @@ afterEach(async () => {
 });
 
 describe("saving a login to a provider", () => {
+  it("lets other sites typed for the vault no longer block a send to the provider", async () => {
+    await render();
+    await click("vault-new");
+    await click("vault-new-login");
+    await type(find("vault-editor-site") as HTMLInputElement, "https://example.test");
+    await type(labelled("Username")!, "alex@example.test");
+    await type(labelled("Password")!, "CANARY-web-0002");
+    const addSites = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent === "Add other sites",
+    );
+    await click(addSites!);
+    const alsoOn = [...document.querySelectorAll("label")].find(
+      (label) => label.textContent === "Also on",
+    );
+    await type(document.getElementById(alsoOn!.htmlFor) as HTMLInputElement, "not a site");
+    expect(find("vault-editor-save")?.hasAttribute("disabled")).toBe(true);
+    await choose(find("vault-save-in-select")!, "Example provider");
+    expect(find("vault-editor-save")?.hasAttribute("disabled")).toBe(false);
+  });
+
   it("sends a new login to the provider and waits for its approval", async () => {
     await render();
     await click("vault-new");

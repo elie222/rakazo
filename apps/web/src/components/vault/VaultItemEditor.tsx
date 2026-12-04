@@ -319,13 +319,13 @@ function EditorForm({
   const commandVariable = exported ? `$${exported}` : null;
   // An edit keeps the saved value of a key or variable when its field is left empty.
   const valueReady = value.length > 0 || editing;
-  // The same rules as the mobile editor's.
+  // The same rules as the mobile editor's. A login sent to a provider takes no other sites.
   const loginSave = vaultLoginSave({
     fields: login,
     otp,
     savedOtp: initial?.otp ?? "",
-    alsoOn,
-    savedAlsoOn,
+    alsoOn: saveTo ? "" : alsoOn,
+    savedAlsoOn: saveTo ? "" : savedAlsoOn,
     asking,
   });
   const { keyUnreadable, sites: otherSites } = loginSave;
@@ -556,7 +556,7 @@ function EditorForm({
                   <Trans>This authenticator key can't be read.</Trans>
                 </FieldError>
               ) : null}
-              {alsoOnShown
+              {alsoOnShown && !saveTo
                 ? text("also-on", t`Also on`, alsoOn, setAlsoOn, {
                     placeholder: "https://login.example.com",
                     "aria-invalid": sitesInvalid ? true : undefined,

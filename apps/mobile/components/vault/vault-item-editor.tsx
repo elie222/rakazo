@@ -172,14 +172,15 @@ export function VaultItemEditor({
   const { close, closing, endEditing } = useSecretSheetClose(inputs, clear, onClose);
   const draftChange = draftSave(kind, draft, item);
   const login = kind === "login" && !ask;
-  // The same rules as the web's editor; a chat card's answer is saved as typed.
+  // The same rules as the web's editor; a chat card's answer is saved as typed, and a login sent
+  // to a provider takes no other sites.
   const loginSave = login
     ? vaultLoginSave({
         fields: draftChange?.value ? decodeLoginSecret(draftChange.value).fields : undefined,
         otp,
         savedOtp,
-        alsoOn,
-        savedAlsoOn,
+        alsoOn: saveTo ? "" : alsoOn,
+        savedAlsoOn: saveTo ? "" : savedAlsoOn,
         asking: false,
       })
     : undefined;
