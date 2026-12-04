@@ -23,6 +23,7 @@ import { archivedOverlay, inboxOverlay, organizeSources } from "./inbox/organize
 import { searchSources } from "./inbox/search.ts";
 import { inviteSources } from "./invites/invites.ts";
 import { memorySources } from "./knowledge/memory.ts";
+import { memoryProviderSources } from "./knowledge/memory-provider.ts";
 import { openWorkSources } from "./knowledge/open-work.ts";
 import { skillSources } from "./knowledge/skills.ts";
 import { calendarSources } from "./meetings/calendar.ts";
@@ -142,6 +143,7 @@ const sources: Sources = {
   ...botModelSources,
   ...skillSources,
   ...memorySources,
+  ...memoryProviderSources,
   ...openWorkSources,
   ...templateSources,
   ...modelsSources,

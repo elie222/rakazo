@@ -759,6 +759,22 @@ describe("updateMemoryProviderConfig", () => {
     expect(deps.secrets.load).not.toHaveBeenCalled();
   });
 
+  it("refuses a stale connection edit before sending the replacement credential", async () => {
+    const { deps, prepareConnection } = updateDeps();
+    await expect(
+      updateMemoryProviderConfig(deps, actor, {
+        scope: "space",
+        settings,
+        credentials: { apiKey: "fixture-replacement-key" },
+        expectedConnection: {
+          provider: connected.provider,
+          updatedAt: "2026-08-18T00:00:00.000Z",
+        },
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(prepareConnection).not.toHaveBeenCalled();
+  });
+
   it("keeps stored credentials when the update leaves them empty", async () => {
     const { deps, prepareConnection, secretDeleteMany, upsert } = updateDeps();
     await updateMemoryProviderConfig(deps, actor, { settings, credentials: { apiKey: "" } });

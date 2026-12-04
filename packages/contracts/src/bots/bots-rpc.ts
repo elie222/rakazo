@@ -182,6 +182,10 @@ export const botsRpc = {
         settingsScopeInput.extend({
           settings: z.record(z.string(), z.string()),
           credentials: z.record(z.string(), z.string()).default({}),
+          expectedConnection: SpaceMemoryConfigSchema.pick({
+            provider: true,
+            updatedAt: true,
+          }).optional(),
         }),
       )
       .output(SpaceMemoryConfigSchema),

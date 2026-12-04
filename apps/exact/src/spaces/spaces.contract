@@ -273,6 +273,14 @@ component SpacePane
                           testId=`space-setting-${o.id}-same`
                   Switch(checked=space.overrides.includes(o.id), label=`Customize ${o.label}`, enabled=(not busy),
                     native=(page.platform == "ios"), toggle=toggleSetting(o.id), testId=`space-setting-${o.id}`)
+            if space.canManage
+              if space.settings.filter(o => showAllOverrides or o.id == "confirmations").length > 0
+                box height=1 background-color="border"
+              link href=path("spaceMemory", spaceId) display="flex" align-items="center" gap=8
+                min-height="row.default" padding="8px 16px" box-sizing="border-box" color="foreground"
+                text-decoration="none" testId="space-open-memory"
+                text "Memory provider" flex=1
+                image "symbol:forward-chevron" color="faint-foreground" aria-hidden="true"
         if loaded and billing
           SpaceComputerSize(spaceId=spaceId, revision=revision, billing=(shownSpaceId == spaceId), go=go)
         if space.canDelete

@@ -47,6 +47,7 @@
       "@rakazo/core/model-probe": ["./shared/model-probe"],
       "@rakazo/core/model-role-settings": ["./shared/model-role-settings"],
       "@rakazo/core/model-settings-form": ["./shared/model-settings-form"],
+      "@rakazo/core/provider-settings-form": ["./shared/provider-settings-form"],
       "@rakazo/core/organizations": ["./shared/organizations"],
       "@rakazo/core/model-providers": ["./shared/model-providers"],
       "@rakazo/core/password-policy": ["./shared/password-policy"],

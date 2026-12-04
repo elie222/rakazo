@@ -156,11 +156,22 @@ export async function updateMemoryProviderConfig(
     scope?: SettingsScope;
     settings: Record<string, string>;
     credentials: Record<string, string>;
+    expectedConnection?: { provider: string; updatedAt: string };
   },
 ) {
   const scope = await memoryConfigCopy(deps, actor, input.scope, true);
   const existing = await findSaved(deps, actor, scope);
   if (!existing) throw new MemoryProviderNotConnectedError();
+  if (
+    input.expectedConnection &&
+    (input.expectedConnection.provider !== existing.provider ||
+      input.expectedConnection.updatedAt !== existing.savedAt.toISOString())
+  ) {
+    throw new ClientError(
+      "CONFLICT",
+      "The memory provider was changed somewhere else. Reopen Memory to see it.",
+    );
+  }
   let movesCredentials: boolean;
   try {
     movesCredentials =
