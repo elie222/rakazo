@@ -110,8 +110,13 @@ component MeetingCalendarScreen
           progress aria-label="Loading calendar"
         else if not upcoming.available
           text "Calendar scheduling is unavailable." color="muted-foreground"
-        else if upcoming.connecting or upcoming.disconnecting
-          text (upcoming.connecting ? "Connecting calendar…" : "Disconnecting calendar…") color="muted-foreground"
+        else if upcoming.disconnecting
+          row align-items="center" gap=12
+            text "Disconnecting calendar…" flex=1 color="muted-foreground"
+            SettingsButton(label="Retry disconnect", kind="secondary", enabled=(not busy),
+              press=disconnect, testId="calendar-retry-disconnect")
+        else if upcoming.connecting
+          text "Connecting calendar…" color="muted-foreground"
         else if not upcoming.connected
           SettingsSection(title="")
             SettingsButton(label=(upcoming.calendarLabel == "" ? "Connect calendar" : `Connect ${upcoming.calendarLabel}`),
