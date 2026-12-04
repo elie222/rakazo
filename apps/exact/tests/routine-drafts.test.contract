@@ -64,3 +64,23 @@ test "A routine returned to its original values can close immediately"
   clock settle
   expect tree missing "routine-screen"
   expect tree missing "routine-discard"
+
+test "Platform Back keeps a changed routine draft until confirmed"
+  size 390x844
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1/routines"
+  clock data
+  clock settle
+  tap "routine-new"
+  clock data
+  clock settle
+  type "routine-name" "Quarterly digest"
+  back
+  clock settle
+  expect tree has "routine-discard"
+  tap "routine-keep-editing"
+  expect text "routine-name" == "Quarterly digest"
