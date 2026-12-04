@@ -205,9 +205,8 @@ component AgentImport
           if r.outcomes.map(o => o.id != "").includes(true)
             changed()
           let first = firstImported(bots, next)
-          let failed = next.map(o => o.error != "").includes(true) or bots.map(b => b.refusal != "").includes(true)
           let left = bots.map(b => outcomeOf(next, b.id).id == "").includes(true)
-          if first != "" and not failed and r.error == "" and (source.kind != "export" or not left)
+          if first != "" and not left and r.error == ""
             openCreated(`${entry.id}`, readSpace, first)
       case none
         batchError = ""
@@ -242,7 +241,7 @@ component AgentImport
           createError = r.error
           if r.id != ""
             changed()
-            if source.kind == "export" and bots.map(b => b.id != botId and outcomeOf(outcomes, b.id).id == "").includes(true)
+            if bots.map(b => b.id != botId and outcomeOf(outcomes, b.id).id == "").includes(true)
               outcomes = outcomes.filter(o => o.candidateId != botId).concat([ImportOutcome(candidateId=botId, id=r.id, error="")])
               botId = ""
             else

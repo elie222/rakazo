@@ -127,7 +127,17 @@ const CREATE_ERRORS: Record<string, string> = {
 function createError(message: string, reason: string, path: string | undefined): string {
   if (reason === "instructions_too_long" && path === RAKAZO_BOT_EXPORT_PATH)
     return "Its instructions are longer than a bot can have.";
+  if (
+    reason === "import_reused" &&
+    (path === RAKAZO_BOT_EXPORT_PATH || path === GROK_BOT_EXPORT_PATH)
+  )
+    return "This export already created a bot. Open it from the chat list to edit it.";
   return CREATE_ERRORS[reason] ?? message;
+}
+
+function previouslyCreatedBot(reason: string, data?: Record<string, unknown>): string {
+  const id = data?.botId;
+  return reason === "import_reused" && typeof id === "string" ? id : "";
 }
 
 function keyFor(source: Read, id: string): string {
@@ -844,14 +854,14 @@ export const agentImportSources: Pick<
           { space: spaceId, timeout: 120_000 },
         );
         id = bot.id;
-        const receipt = source.receipts.get(candidateId);
-        if (receipt) Object.assign(receipt, { botId: id, error: "" });
-        if (source.candidates.length < 2) reads.delete(readId);
       } catch (error) {
-        if (error instanceof ApiError)
-          throw new Refusal(createError(error.message, error.reason, ready.files[0]?.path));
-        throw error;
+        if (!(error instanceof ApiError)) throw error;
+        id = previouslyCreatedBot(error.reason, error.data);
+        if (!id) throw new Refusal(createError(error.message, error.reason, ready.files[0]?.path));
       }
+      const receipt = source.receipts.get(candidateId);
+      if (receipt) Object.assign(receipt, { botId: id, error: "" });
+      if (source.candidates.length < 2) reads.delete(readId);
     });
     return { ...result, id, readId, spaceId, candidateId: botId };
   },
@@ -877,14 +887,19 @@ export const agentImportSources: Pick<
       outcomes = results.map((outcome, index) => {
         const { id, file } = sent[index]!;
         const receipt = source.receipts.get(id);
-        if ("bot" in outcome) {
-          if (receipt) Object.assign(receipt, { botId: outcome.bot.id, error: "" });
-          return { candidateId: id, id: outcome.bot.id, error: "" };
+        const reason = agentImportErrorReason(outcome) ?? "";
+        const botId =
+          "bot" in outcome ? outcome.bot.id : previouslyCreatedBot(reason, outcome.data);
+        if (botId) {
+          if (receipt) Object.assign(receipt, { botId, error: "" });
+          return { candidateId: id, id: botId, error: "" };
         }
         const error =
-          outcome.error === AGENT_IMPORT_NOT_FOUND
-            ? exportError("not_export", source.origin)
-            : createError(outcome.error, agentImportErrorReason(outcome) ?? "", file.path);
+          "error" in outcome
+            ? outcome.error === AGENT_IMPORT_NOT_FOUND
+              ? exportError("not_export", source.origin)
+              : createError(outcome.error, reason, file.path)
+            : AGAIN;
         if (receipt) receipt.error = error;
         return { candidateId: id, id: "", error };
       });
