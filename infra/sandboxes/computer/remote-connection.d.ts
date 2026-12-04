@@ -37,7 +37,10 @@ export function createResilientRfb<T extends object>(options: {
  * page then takes the full width and shows none of its buttons. It says it can do the column
  * (`rakazoHostBarDesktop: true`, in the same message), which a page from before the column never
  * says. `buttons` are the page's own buttons in the bar, without zoom: a phone's keyboard, Keys,
- * Scroll settings, Touch mode, Fit and Help unless it says otherwise.
+ * Scroll settings, Touch mode, Fit and Help unless it says otherwise. The first mouse or touchpad
+ * move or press on the page tells the app once (`rakazoPointerMouse: true`), so a touchscreen
+ * laptop's browser that takes itself for a phone still gets the column; it is only watched, with
+ * passive capture listeners, and never handled.
  */
 export function attachHostBar(
   root: unknown,

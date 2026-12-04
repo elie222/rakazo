@@ -467,6 +467,21 @@ export function attachHostBar(
   // bar, from its touch path, and lays itself out only for a phone's bar and rail. The app reads
   // `rakazoHostBarSupported` as before, so an older app still gets the phone's bar.
   tell({ rakazoHostBarSupported: true, rakazoHostBarDesktop: true });
+  // A touchscreen laptop's browser can take itself for a phone, and the app then lays out for a
+  // finger. The first mouse or touchpad move or press over the screen tells the app, once. It is
+  // only watched, in the capture phase ahead of noVNC's own handlers, and never handled, so every
+  // pointer goes on as it was.
+  function onPointer(event) {
+    if (event?.pointerType !== "mouse") return;
+    stopWatchingPointer();
+    tell({ rakazoPointerMouse: true });
+  }
+  function stopWatchingPointer() {
+    for (const type of POINTER_TYPES) {
+      windowTarget.removeEventListener(type, onPointer, POINTER_WATCH);
+    }
+  }
+  for (const type of POINTER_TYPES) windowTarget.addEventListener(type, onPointer, POINTER_WATCH);
   return {
     setZoomable(next) {
       if (next === zoomable) return;
@@ -482,9 +497,14 @@ export function attachHostBar(
       windowTarget.removeEventListener("message", onMessage);
       windowTarget.removeEventListener("resize", fitBar);
       windowTarget.visualViewport?.removeEventListener?.("resize", fitBar);
+      stopWatchingPointer();
     },
   };
 }
+
+/** The pointers that say a mouse or touchpad is in use, watched without being handled. */
+const POINTER_TYPES = ["pointermove", "pointerdown"];
+const POINTER_WATCH = { capture: true, passive: true };
 
 /** The screen's buttons in a phone's bar: keyboard, Keys, Scroll settings, Touch, Fit and Help. */
 const HOST_BAR_BUTTONS = ["keyboard", "keys", "scroll", "touch", "fit", "help"];

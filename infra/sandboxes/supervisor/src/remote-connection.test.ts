@@ -480,6 +480,7 @@ describe("attachHostBar", () => {
       removeAttribute: (name: string) => attributes.delete(name),
     };
     const listeners = new Map<string, (event?: unknown) => void>();
+    const listenerOptions = new Map<string, unknown>();
     const parent = { postMessage: vi.fn() };
     // The browser's own bars and the phone keyboard leave less in view than the layout's height.
     const visualViewport =
@@ -496,8 +497,10 @@ describe("attachHostBar", () => {
       innerWidth,
       innerHeight,
       visualViewport,
-      addEventListener: (type: string, listener: (event?: unknown) => void) =>
-        listeners.set(type, listener),
+      addEventListener: (type: string, listener: (event?: unknown) => void, options?: unknown) => {
+        listeners.set(type, listener);
+        listenerOptions.set(type, options);
+      },
       removeEventListener: (type: string) => listeners.delete(type),
     };
     const onZoom = vi.fn();
@@ -519,6 +522,7 @@ describe("attachHostBar", () => {
     return {
       attributes,
       bar,
+      listenerOptions,
       listeners,
       moved,
       onAction,
@@ -540,6 +544,53 @@ describe("attachHostBar", () => {
       { rakazoHostBarSupported: true, rakazoHostBarDesktop: true },
       "*",
     );
+  });
+
+  describe("a mouse on a touchscreen laptop", () => {
+    const told = (parent: { postMessage: { mock: { calls: unknown[][] } } }) =>
+      parent.postMessage.mock.calls.filter(
+        ([data]) => (data as { rakazoPointerMouse?: unknown }).rakazoPointerMouse,
+      );
+    const pointer = (pointerType: string) => ({ pointerType, preventDefault: vi.fn() });
+
+    it("tells the app once, at the first mouse or touchpad move or press", () => {
+      const { listeners, parent } = barFixture();
+      listeners.get("pointermove")?.(pointer("mouse"));
+      listeners.get("pointerdown")?.(pointer("mouse"));
+      expect(told(parent)).toEqual([[{ rakazoPointerMouse: true }, "*"]]);
+      // Once told, the page stops watching.
+      expect(listeners.has("pointermove")).toBe(false);
+      expect(listeners.has("pointerdown")).toBe(false);
+    });
+
+    it("tells it at a press too", () => {
+      const { listeners, parent } = barFixture();
+      listeners.get("pointerdown")?.(pointer("mouse"));
+      expect(told(parent)).toHaveLength(1);
+    });
+
+    it("never tells it for a finger or a pen", () => {
+      const { listeners, parent } = barFixture();
+      for (const type of ["pointermove", "pointerdown"]) {
+        listeners.get(type)?.(pointer("touch"));
+        listeners.get(type)?.(pointer("pen"));
+      }
+      expect(told(parent)).toEqual([]);
+      expect(listeners.has("pointermove")).toBe(true);
+    });
+
+    it("only watches, ahead of the screen's own handlers, and changes nothing", () => {
+      const { listenerOptions, listeners } = barFixture();
+      for (const type of ["pointermove", "pointerdown"]) {
+        expect(listenerOptions.get(type)).toEqual({ capture: true, passive: true });
+      }
+      const move = pointer("mouse");
+      const press = pointer("touch");
+      listeners.get("pointerdown")?.(press);
+      listeners.get("pointermove")?.(move);
+      expect(move.preventDefault).not.toHaveBeenCalled();
+      expect(press.preventDefault).not.toHaveBeenCalled();
+    });
   });
 
   it("moves Scroll settings, then Help, Fit and Touch mode into More as the row narrows", () => {
