@@ -10,7 +10,14 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Sources, Storage, Store } from "../../app.contract.d.ts";
 import { ApiError, KEPT, Refusal, reply, rpc, serverBase } from "../api/client.ts";
 import type { CallRecord } from "./call-records.ts";
-import { clearKeptCall, keepCall, keptCall, keptCalls } from "./call-records.ts";
+import {
+  abandonedCall,
+  clearKeptCall,
+  keepCall,
+  keptCall,
+  keptCalls,
+  recordCallPresence,
+} from "./call-records.ts";
 import { openThread } from "./thread-store.ts";
 
 type Call = CallRecord & { token: string; closing?: Promise<void> };
@@ -63,6 +70,10 @@ async function tokenForCall(call: Call, store: Store): Promise<string> {
 
 function finishCall(call: Call, store: Store, storage: Storage): Promise<void> {
   if (call.closing) return call.closing;
+  const elapsed =
+    active === call
+      ? { durationSeconds: Math.max(0, Math.floor((Date.now() - call.startedAt) / 1000)) }
+      : {};
   let failure: unknown;
   call.closing = sends
     .closeAfterSends(call.id, async () => {
@@ -74,7 +85,7 @@ function finishCall(call: Call, store: Store, storage: Storage): Promise<void> {
           {
             botId: call.botId,
             callId: call.id,
-            durationSeconds: Math.max(0, Math.floor((Date.now() - call.startedAt) / 1000)),
+            ...elapsed,
           },
           { base: call.base, space: call.space, token },
         ).catch((error) => {
@@ -97,7 +108,6 @@ function finishCall(call: Call, store: Store, storage: Storage): Promise<void> {
 
 export async function forgetVoiceCall(store: Store, storage: Storage): Promise<void> {
   const current = active;
-  active = undefined;
   const pending = (await bestEffort("read pending Exact voice calls", keptCalls(storage))) ?? [];
   const calls = new Map<string, Call>(pending.map((saved) => [saved.id, { ...saved, token: "" }]));
   if (current) calls.set(current.id, current);
@@ -107,14 +117,20 @@ export async function forgetVoiceCall(store: Store, storage: Storage): Promise<v
         "close Exact voice call before clearing session",
         finishCall(call, store, storage),
       );
-      await clearKeptCall(storage, call.id);
+      await bestEffort("remove signed-out Exact call record", clearKeptCall(storage, call.id));
     }),
   );
+  if (active === current) active = undefined;
 }
 
 export const voiceCallSources: Pick<
   Sources,
-  "startVoiceCall" | "sendVoiceTurn" | "readVoiceCall" | "hangUpVoiceCall"
+  | "startVoiceCall"
+  | "sendVoiceTurn"
+  | "readVoiceCall"
+  | "hangUpVoiceCall"
+  | "touchVoiceCall"
+  | "recoverVoiceCalls"
 > = {
   startVoiceCall: async ([space, botId], store, storage) => {
     let id = "";
@@ -221,11 +237,42 @@ export const voiceCallSources: Pick<
       }
     }),
 
+  touchVoiceCall: ([callId], _store, storage) =>
+    reply(async () => {
+      const call = active;
+      if (call?.id !== callId || call.closing || !(await keptCall(storage, callId))) return;
+      if (active === call && !call.closing) await recordCallPresence(storage, callId);
+    }),
+
+  recoverVoiceCalls: (_args, store, storage) =>
+    reply(async () => {
+      const base = serverBase(store);
+      if (!store.get(KEPT.token) || !base) return;
+      const calls = await keptCalls(storage);
+      await Promise.all(
+        calls
+          .filter((call) => call.base === base && call.id !== active?.id)
+          .map((call) =>
+            bestEffort(
+              "recover an abandoned Exact voice call",
+              (async () => {
+                if (await abandonedCall(storage, call))
+                  await finishCall({ ...call, token: "" }, store, storage);
+              })(),
+            ),
+          ),
+      );
+    }),
+
   hangUpVoiceCall: ([callId], store, storage) =>
     reply(async () => {
       const call = active;
       if (call?.id !== callId) return;
-      if (await keptCall(storage, call.id)) await finishCall(call, store, storage);
+      const recorded = await bestEffort(
+        "check the saved Exact voice call before closing it",
+        keptCall(storage, call.id).then((record) => record ?? null),
+      );
+      if (recorded !== null) await finishCall(call, store, storage);
       else if (active === call) active = undefined;
     }),
 };

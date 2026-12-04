@@ -7,6 +7,7 @@ use Avatar, ChatAvatar from "../ui/avatar.contract"
 use RoundAction, SmallButton, IconButton from "../ui/buttons.contract"
 use Message from "./message.contract"
 use MessagePins, PinnedMessages from "./message-pins.contract"
+use SettingsButton from "../ui/settings.contract"
 use ModelMenu from "../ui/model-menu.contract"
 use NextIcon, PreviousIcon from "../ui/icons.contract"
 use DictationButton, DictationView from "./dictation.contract"
@@ -784,8 +785,7 @@ component ThreadPane
           if meetings and shownChat.kind == "bot" and not holdingPrevious
             IconButton(symbol="symbol:calendar", label="Meetings", fill="transparent", press=openMeetings, testId="open-meetings")
           if shownChat.kind == "bot" and callsAvailable and voiceCall.id == "" and not voiceCall.starting and not holdingPrevious
-            SmallButton(label="Call", height=30, inset=10, font="-exact-footnote", fill="transparent",
-              busy=false, press=dialVoiceCall(id), testId="start-voice-call")
+            SettingsButton(label="Call", kind="secondary", enabled=true, press=dialVoiceCall(id), testId="start-voice-call")
           if invite and shownChat.kind == "bot"
             button press=openInvite appearance="none" width="control.sm" height="control.sm" border-radius="radius.full"
               display="flex" align-items="center" justify-content="center" background-color="transparent"

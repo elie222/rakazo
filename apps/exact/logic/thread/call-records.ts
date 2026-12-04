@@ -1,10 +1,11 @@
 import { bestEffort } from "@rakazo/logging/best-effort";
 import * as z from "zod";
 import type { Storage } from "../../app.contract.d.ts";
-import { rethrowBake } from "../api/client.ts";
+import { Refusal } from "../api/client.ts";
 
 const CALLS = "app:/data/voice-calls";
 const CALL_ID = /^[a-f0-9-]{36}$/;
+const MISSED_PRESENCE_MS = 120_000;
 
 const callRecordSchema = z.object({
   id: z.string().regex(CALL_ID),
@@ -18,27 +19,58 @@ const callRecordSchema = z.object({
 export type CallRecord = z.infer<typeof callRecordSchema>;
 
 const callFile = (id: string) => `${CALLS}/${id}.json`;
+const presenceFile = (id: string) => `${CALLS}/${id}.seen`;
+
+function missingFile(error: unknown): boolean {
+  return (error as { code?: string } | null)?.code === "ENOENT";
+}
+
+async function readCallFile(storage: Storage, name: string): Promise<string | undefined> {
+  try {
+    return new TextDecoder().decode(await storage.fs.readFile(name));
+  } catch (error) {
+    if (missingFile(error)) return undefined;
+    throw error;
+  }
+}
 
 export async function keptCall(storage: Storage, id: string): Promise<CallRecord | undefined> {
   if (!CALL_ID.test(id)) return undefined;
+  const stored = await readCallFile(storage, callFile(id));
+  if (stored === undefined) return undefined;
+  let record: unknown;
   try {
-    const record = JSON.parse(new TextDecoder().decode(await storage.fs.readFile(callFile(id))));
-    const parsed = callRecordSchema.safeParse(record);
-    return parsed.data?.id === id ? parsed.data : undefined;
+    record = JSON.parse(stored);
   } catch (error) {
-    rethrowBake(error);
-    if ((error as { code?: string } | null)?.code !== "ENOENT") {
-      console.warn("Could not read an Exact voice call.");
-    }
-    return undefined;
+    if (!(error instanceof SyntaxError)) throw error;
+    throw new Refusal("Could not read the saved call.");
   }
+  const parsed = callRecordSchema.safeParse(record);
+  if (parsed.data?.id !== id) throw new Refusal("Could not read the saved call.");
+  return parsed.data;
 }
 
 export async function keptCalls(storage: Storage): Promise<CallRecord[]> {
   await storage.fs.mkdir(CALLS);
   const names = (await storage.fs.readdir(CALLS)).filter((name) => name.endsWith(".json"));
-  const records = await Promise.all(names.map((name) => keptCall(storage, name.slice(0, -5))));
+  const records = await Promise.all(
+    names.map((name) =>
+      bestEffort("read an Exact voice call", keptCall(storage, name.slice(0, -5))),
+    ),
+  );
   return records.filter((record) => record !== undefined);
+}
+
+export async function recordCallPresence(storage: Storage, id: string): Promise<void> {
+  const name = presenceFile(id);
+  await storage.fs.atomicWriteFile(name, new TextEncoder().encode(String(Date.now())));
+  if (!(await keptCall(storage, id))) await removeCallFile(storage, name);
+}
+
+export async function abandonedCall(storage: Storage, call: CallRecord): Promise<boolean> {
+  const stored = await readCallFile(storage, presenceFile(call.id));
+  const lastSeen = stored === undefined ? call.startedAt : Number(stored);
+  return Number.isFinite(lastSeen) && Date.now() - lastSeen >= MISSED_PRESENCE_MS;
 }
 
 export async function keepCall(storage: Storage, record: CallRecord): Promise<void> {
@@ -50,7 +82,15 @@ export async function keepCall(storage: Storage, record: CallRecord): Promise<vo
 }
 
 export async function clearKeptCall(storage: Storage, id: string): Promise<void> {
-  if (await keptCall(storage, id)) {
-    await bestEffort("clear an Exact voice call", storage.fs.rm(callFile(id)));
+  if (!CALL_ID.test(id)) return;
+  await removeCallFile(storage, callFile(id));
+  await bestEffort("clear Exact voice call presence", removeCallFile(storage, presenceFile(id)));
+}
+
+async function removeCallFile(storage: Storage, name: string): Promise<void> {
+  try {
+    await storage.fs.rm(name);
+  } catch (error) {
+    if (!missingFile(error)) throw error;
   }
 }

@@ -29,6 +29,9 @@ members App
   mutation calling as shape CallStarted then afterDial
   mutation callSent as shape Reply then afterCallTurn
   mutation callEnded as shape Reply then afterCallEnded
+  mutation presence as shape Reply then afterCallPresence
+  mutation recoveredCalls as shape Reply
+  state presenceRevision = 0
   state callId = ""
   state callClosing = false
   state callBot = ""
@@ -44,6 +47,18 @@ members App
     recording=(callRecording == callId and callId != ""), playing=(readWaiting or readingMessage != ""), error=callError, settings=callSettings)
   task leaveVoiceCall when callId != "" and not liveCall key=callId
     after(1, leaveCallIfNeeded)
+  task callPresence when callId != "" and liveCall and not callClosing key=`${callId}:${presenceRevision}`
+    after(30000, markVoiceCallPresent)
+  task recoverAfterOpening when session.signedIn and page.presented and page.visibilityState != "hidden" key=sessionEpoch
+    after(120000, recoverAbandonedCalls)
+  action markVoiceCallPresent
+    if callId != "" and liveCall and not callClosing
+      send presence = touchVoiceCall(callId)
+  action afterCallPresence
+    presenceRevision = presenceRevision + 1
+  action recoverAbandonedCalls
+    if session.signedIn and not pending(recoveredCalls)
+      send recoveredCalls = recoverVoiceCalls()
   action leaveCallIfNeeded
     if not liveCall
       endVoiceCall()
@@ -56,6 +71,7 @@ members App
       callSettings = ""
       callReply = ""
       send calling = startVoiceCall(inbox.spaceId, botId)
+      recoverAbandonedCalls()
   action afterDial
     match calling
       case some(result)
