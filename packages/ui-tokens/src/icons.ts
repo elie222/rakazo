@@ -67,6 +67,8 @@ export const iconRoles = {
   settings: { lucide: "settings", sf: "gearshape", exact: "settings" },
   share: { lucide: "share", sf: "square.and.arrow.up", exact: "share" },
   show: { lucide: "eye", sf: "eye" },
+  sidebarCollapse: { lucide: "panel-left-close", sf: "sidebar.left" },
+  sidebarExpand: { lucide: "panel-left", sf: "sidebar.left" },
   spaces: { lucide: "layers", sf: "square.3.layers.3d", exact: "layers" },
   skill: { lucide: "scroll-text", sf: "scroll", exact: "book" },
   sparkles: { lucide: "sparkles", sf: "sparkles", exact: "sparkles" },

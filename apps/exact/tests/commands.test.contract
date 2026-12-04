@@ -96,6 +96,38 @@ test "the browser's chat-switch chords leave the composer's text selection alone
   clock data
   expect text "thread-title" == "Research"
 
+test "the compact sidebar keeps chats selectable and the draft focused" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  type "composer" "Keep this draft"
+  type "composer" key "Meta+b"
+  expect layout "sidebar" width == 72
+  expect focused "composer"
+  expect text "composer" == "Keep this draft"
+  expect tree missing "preview-b1"
+  tap "chat-b2"
+  clock data
+  expect text "thread-title" == "Standup"
+  tap "toggle-sidebar"
+  expect layout "sidebar" width == 320
+  expect text "preview-b1" == "The report is ready."
+
+test "search expands the compact sidebar" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "toggle-sidebar"
+  type "home" key "Meta+Shift+f"
+  expect layout "sidebar" width == 320
+  expect focused "search"
+
 test "the shortcuts list opens from its chord and from the command menu" on web, macos
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
