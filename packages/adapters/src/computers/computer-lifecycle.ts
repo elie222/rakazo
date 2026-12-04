@@ -132,7 +132,7 @@ function heldByNobodyElse(lease: { ownerId: string; fence: number } | null) {
  * replaceComputer already holds the lease for its own bot, so "any live lease" would always
  * be true there; a shared Team Computer mid-boot for a different bot must still be refused.
  */
-async function hasForeignExecutionLease(
+export async function hasForeignExecutionLease(
   prisma: PrismaClient,
   computerId: string,
   botId: string,

@@ -66,7 +66,7 @@ component ComputerPreview
   derive repairInterrupted = repairProgress.state == "interrupted"
   derive repairLabel = computer.repair == "recover" ? "Recover computer" : "Reset computer"
   derive offerRepair = expanded and active and computer.repair != "" and (computer.state == "error" or (live and liveFault and computer.running))
-  derive mayRepair = offerRepair and spaceId != "" and current(computer) and leaseId == "" and not computer.repairBlocked and not repairing and not repairInterrupted and not pending(repairProgress)
+  derive mayRepair = offerRepair and spaceId != "" and current(computer) and not computer.repairBlocked and not repairing and not repairInterrupted and not pending(repairProgress)
   derive repairError = match repaired { case some(r) => r.error, case none => "" }
   derive switchError = match switched { case some(r) => r.error, case none => "" }
   action toggleLive
@@ -99,6 +99,8 @@ component ComputerPreview
       case some(receipt)
         repairUpdateId = receipt.updateId
         if receipt.error == ""
+          if leaseId != ""
+            handBack()
           live = false
           liveFault = false
       case none

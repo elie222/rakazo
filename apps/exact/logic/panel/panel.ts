@@ -28,7 +28,12 @@ function repairAction(status: ComputerStatus, botId: string): "recover" | "reset
 }
 
 function repairBlocked(status: ComputerStatus): boolean {
-  return Boolean(status.busyBotName || status.controlledByOther);
+  return Boolean(
+    status.busyBotName ||
+      status.controlledByOther ||
+      status.repairBlocked ||
+      (status.controlHolder === "user" && status.controlBotId !== status.botId),
+  );
 }
 
 function screenWebUrl(value: string | null | undefined): string {

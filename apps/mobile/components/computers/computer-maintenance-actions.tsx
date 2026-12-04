@@ -48,7 +48,10 @@ export function useComputerMaintenanceRows(botId: string | undefined): ReactElem
   if (!status.isFetchedAfterMount) return [];
   if (!botId || !computer || computer.botId !== botId || computer.state !== "error") return [];
   // While the status is read again, it may no longer be broken.
-  const busy = Boolean(computer.busyBotName) || repair.pending || status.isFetching;
+  const busy =
+    Boolean(computer.busyBotName || computer.controlledByOther || computer.repairBlocked) ||
+    repair.pending ||
+    status.isFetching;
   const pending = repair.pending;
 
   // Recover rebuilds the system where the computer can update in place; otherwise Reset

@@ -261,3 +261,51 @@ test "Recovery rechecks the computer after confirmation"
   clock settle
   expect text "computer-repair-error" == "The computer changed. Check its status before trying again."
   expect tree has "computer-stop"
+
+test "A person's screen lease can be handed back by a confirmed reset"
+  answer stream "https://rakazo.test/rpc/notifications/subscribe" method POST with 200
+    event {"json":{"type":"roster"}}
+    event {"json":{"type":"computerUpdates"}} after 10000
+  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"botId":"b1","state":"running","canUpdate":false,"screenAvailable":true}}
+  answer fetch "https://rakazo.test/rpc/computer/preview" with 200 {"json":{"image":null}}
+  answer fetch "https://rakazo.test/rpc/computer/screenUrl" with 200 {"json":{"url":"https://screen.rakazo.test/novnc/session/view/test-screen/embed.html"}}
+  answer fetch "https://rakazo.test/rpc/computer/takeover" with 200 {"json":{"leaseId":"lease-fixture","expiresAt":"2026-01-01T10:00:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/computer/heartbeat" with 200 {"json":{"ok":true}}
+  answer fetch "https://rakazo.test/rpc/computer/release" with 200 {"json":{"ok":true}}
+  answer fetch "https://rakazo.test/rpc/computer/reset" with 200 {"json":{"botId":"b1","state":"stopped","screenAvailable":false}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1/computer"
+  clock data
+  clock settle
+  tap "computer-live"
+  clock data
+  tap "computer-control"
+  clock data
+  clock settle
+  expect text "computer-control" == "Hand back"
+  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"botId":"b1","state":"error","canUpdate":false,"screenAvailable":false,"controlHolder":"user","controlBotId":"b1","controlLeaseId":"lease-fixture"}}
+  clock +10000
+  clock data
+  expect enabled "computer-repair"
+  tap "computer-repair"
+  tap "computer-repair-confirm"
+  clock data
+  expect sent repairComputer.2 == "reset"
+  expect sent releaseLiveComputerControl.2 == "lease-fixture"
+  expect tree missing "computer-repair-error"
+
+test "Another bot's active lease blocks repair of the shared computer"
+  answer fetch "https://rakazo.test/rpc/computer/status" with 200 {"json":{"botId":"b1","state":"error","canUpdate":true,"screenAvailable":false,"repairBlocked":true}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1/computer"
+  clock data
+  clock settle
+  expect disabled "computer-repair"

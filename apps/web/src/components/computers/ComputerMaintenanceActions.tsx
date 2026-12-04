@@ -45,7 +45,9 @@ export function ComputerMaintenanceActions({
   )
     return null;
 
-  const busy = Boolean(computer.busyBotName);
+  const busy = Boolean(
+    computer.busyBotName || computer.controlledByOther || computer.repairBlocked,
+  );
   const action: Action = computer.canUpdate ? "recover" : "reset";
 
   return (
