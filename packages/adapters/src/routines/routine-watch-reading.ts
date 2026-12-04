@@ -14,8 +14,8 @@ export type Reading = {
   detail: string | null;
   /** Hidden from a change description, which can name items from the last reading. */
   secrets?: readonly string[];
-  /** Each tracked item as read, for a condition to ask about; never stored. */
-  items?: Record<string, unknown[]>;
+  /** Each tracked item as read, with its tracked fields, for a condition; never stored. */
+  items?: Record<string, { fields: string; record: unknown }[]>;
 };
 
 /** What a check records when something changed but nothing the condition asks for. */
@@ -54,7 +54,9 @@ export function compareReading(
     );
     const matched = new Set(
       changed.filter((id) =>
-        reading.items?.[id]?.some((item) => eventPassesFilter(filter, jsonRoutineEvent(item))),
+        newRecords(Object.hasOwn(was, id) ? was[id] : undefined, reading.items?.[id] ?? []).some(
+          (record) => eventPassesFilter(filter, jsonRoutineEvent(record)),
+        ),
       ),
     );
     if (matched.size === 0) {
@@ -70,6 +72,25 @@ export function compareReading(
       ? redactSecrets(describeEntryChanges(before, after), reading.secrets ?? [])
       : reading.detail;
   return { changed: true, state: { ...base, outcome: "changed", detail } };
+}
+
+/**
+ * The records sharing an id whose tracked fields the last reading did not have, so an unchanged
+ * duplicate of a changed item is never what passes a condition.
+ */
+function newRecords(
+  previous: string | undefined,
+  records: readonly { fields: string; record: unknown }[],
+): unknown[] {
+  const left = previous?.startsWith(ITEM_SIGNATURE)
+    ? (JSON.parse(previous.slice(ITEM_SIGNATURE.length)) as { fields: string[] }).fields
+    : [];
+  return records.flatMap(({ fields, record }) => {
+    const at = left.indexOf(fields);
+    if (at === -1) return [record];
+    left.splice(at, 1);
+    return [];
+  });
 }
 
 export function describeEntryChanges(
@@ -145,7 +166,10 @@ export function readJsonItems(
   secrets: readonly string[] = [],
 ): Reading {
   const [identity, ...fields] = track;
-  const items = new Map<string, { fields: string[]; titles: string[]; records: unknown[] }>();
+  const items = new Map<
+    string,
+    { fields: string[]; titles: string[]; records: { fields: string; record: unknown }[] }
+  >();
   let count = 0;
   const visit = (value: unknown) => {
     if (Array.isArray(value)) {
@@ -158,8 +182,9 @@ export function readJsonItems(
     if (typeof id === "string" || typeof id === "number") {
       const key = String(id);
       const item = items.get(key) ?? { fields: [], titles: [], records: [] };
-      item.fields.push(stableStringify(fields.map((field) => record[field] ?? null)));
-      item.records.push(record);
+      const tracked = stableStringify(fields.map((field) => record[field] ?? null));
+      item.fields.push(tracked);
+      item.records.push({ fields: tracked, record });
       const titleField = TITLE_FIELDS.find((field) => typeof record[field] === "string");
       if (titleField) item.titles.push(String(record[titleField]).slice(0, 120));
       items.set(key, item);

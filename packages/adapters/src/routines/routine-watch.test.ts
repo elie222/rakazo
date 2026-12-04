@@ -144,6 +144,22 @@ describe("compareReading with a condition", () => {
     expect(compareReading(previous, after, NOW, filter).changed).toBe(true);
   });
 
+  it("judges only the changed copy of an item whose id repeats, not an unchanged one", () => {
+    const twice = read([
+      { id: 4, status: "open", title: "Order" },
+      { id: 4, status: "urgent", title: "Order" },
+    ]);
+    const before = compareReading(previous, twice, NOW).state;
+    const after = read([
+      { id: 4, status: "closed", title: "Order" },
+      { id: 4, status: "urgent", title: "Order" },
+    ]);
+    expect(compareReading(before, after, NOW, filter)).toMatchObject({
+      changed: false,
+      state: { outcome: "unchanged", detail: "No new or updated item matched the condition." },
+    });
+  });
+
   it("records a change no new or updated item matches, never counting a removed one", () => {
     const after = read([
       { id: 1, status: "open", title: "Refund" },

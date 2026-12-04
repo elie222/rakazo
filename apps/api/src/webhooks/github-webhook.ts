@@ -181,6 +181,10 @@ export function githubRoutineEvent(
   const runSuite = record(record(payload.check_run)?.check_suite);
   const ref = text(payload.ref);
   const runPulls = Array.isArray(run?.pull_requests) ? run.pull_requests : [];
+  // A commit status names every branch that holds its commit.
+  const statusBranches = Array.isArray(payload.branches)
+    ? payload.branches.flatMap((branch) => text(record(branch)?.name) ?? [])
+    : [];
   const pulls = [
     pullRequest?.number,
     issue?.pull_request ? issue.number : undefined,
@@ -197,7 +201,9 @@ export function githubRoutineEvent(
       (payload.ref_type === "branch" ? ref : undefined) ??
       text(record(pullRequest?.head)?.ref) ??
       text(run?.head_branch) ??
-      text(runSuite?.head_branch),
+      text(runSuite?.head_branch) ??
+      text(record(payload.deployment)?.ref) ??
+      (statusBranches.length ? statusBranches : undefined),
     result:
       text(run?.conclusion) ??
       (event === "status" ? text(payload.state) : text(record(payload.deployment_status)?.state)),

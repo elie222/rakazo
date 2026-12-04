@@ -940,11 +940,12 @@ async function withVoiceTranscript(
 
 /**
  * A chat message as a routine's condition reads it, with the fields `ROUTINE_EVENT_FIELDS.chat`
- * names: the sender by their name or their id, and the channel when it has a name.
+ * names: the sender by their id, never their display name, which anyone can take, and the channel
+ * when it has a name.
  */
 function messageRoutineEvent(event: MessagingInboundMessage, said: string[]): RoutineEvent {
   const fields: Record<string, EventFieldValue | EventFieldValue[]> = {
-    from: event.fromLabel ? [event.fromLabel, event.from] : event.from,
+    from: event.from,
     ...(event.channelName ? { channel: event.channelName } : {}),
   };
   return {

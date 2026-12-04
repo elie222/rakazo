@@ -94,7 +94,7 @@ conditions, and each can be removed there.
 | Trigger                | Fields                                                                                                                                           |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Email                  | `from` (address or domain), `subject`, `reply`, `authenticated`, `attachments` (yes or no)                                                       |
-| Chat message           | `from` (name or handle), `channel`                                                                                                               |
+| Chat message           | `from` (sender ID), `channel`                                                                                                                    |
 | Git event              | `event`, `action`, `repository` (`owner/name`), `pull_request` (number), `from` (login), `branch`, `result` (CI conclusion, or a status's state) |
 | Webhook                | Any body key by dotted path, such as `data.object.status` or `labels.0.name`; a form's keys; `headers.<name>` for a request header               |
 | When something changes | Any field of a changed item or connected-app event by dotted path                                                                                |

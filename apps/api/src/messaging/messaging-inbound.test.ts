@@ -2077,16 +2077,8 @@ describe("createMessagingInboundHandler DM routing", () => {
     });
   });
 
-  it("starts a routine only on a message from the sender its condition names", async () => {
+  it("starts a routine only on a message from the sender its condition names, by id", async () => {
     const deps = createDeps({
-      identity: {
-        id: "mi-slack",
-        provider: "slack",
-        address: "U123",
-        userId: "user-1",
-        spaceId: "ws-1",
-        botId: "bot-1",
-      },
       routines: [
         {
           id: "routine-1",
@@ -2096,18 +2088,17 @@ describe("createMessagingInboundHandler DM routing", () => {
         },
       ],
     });
-    const handle = createMessagingInboundHandler(deps);
-    const slack = { ...dmEvent, provider: "slack", from: "U123" };
-    await handle({ ...slack, handle: "Ev-dm-1", fromLabel: "Bob" });
-    // A sender is matched by their whole name or id, so "ann" is not "Annabel".
-    await handle({ ...slack, handle: "Ev-dm-2", fromLabel: "Annabel" });
-    await handle({ ...slack, handle: "Ev-dm-3", fromLabel: "Ann" });
-    const prompts = deps.sendUserMessage.mock.calls.map((call) => call[0]?.prompt ?? "");
-    expect(prompts.map((prompt) => prompt.includes('Run routine "From Ann"'))).toEqual([
-      false,
-      false,
-      true,
-    ]);
+    const wake = (handle: string, from: string, fromLabel: string) =>
+      wakeMessageRoutines(
+        deps,
+        { spaceId: "ws-1", userId: "user-1", botId: "bot-1", threadId: "thread-1" },
+        { ...dmEvent, provider: "slack", handle, from, fromLabel },
+      );
+    // A sender is matched by their whole id, so "ann" is not "annabel", and another member who
+    // calls themselves "ann" is not Ann.
+    expect(await wake("Ev-1", "annabel", "Annabel")).toBe(false);
+    expect(await wake("Ev-2", "U999", "ann")).toBe(false);
+    expect(await wake("Ev-3", "ann", "Ann")).toBe(true);
   });
 
   it("aligns TeamChat wake nonces to deliveryProvider when inbound provider differs", async () => {

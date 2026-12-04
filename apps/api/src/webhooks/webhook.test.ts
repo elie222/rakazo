@@ -1033,11 +1033,39 @@ describe("GitHub event HTTP route", () => {
     // A branch is matched whole, so a lookalike name does not pass.
     await send(JSON.stringify({ ref: "refs/heads/release-2" }), "d-5", "push");
     await send(JSON.stringify({ ref: "refs/heads/release" }), "d-4", "push");
+    // A deployment carries its branch in the deployment itself.
+    await send(JSON.stringify({ deployment: { ref: "release" } }), "d-6", "deployment");
     const prompts = deps.sendUserMessage.mock.calls.map((call) => call[0].prompt);
     expect(prompts).toEqual([
       expect.stringContaining('Run routine "Failing CI"'),
       expect.stringContaining('Run routine "Release"'),
+      expect.stringContaining('Run routine "Release"'),
     ]);
+  });
+
+  it("reads a commit status's branch from the branches that hold its commit", async () => {
+    const deps = createDeps({
+      routines: [
+        {
+          id: "routine-1",
+          name: "Release",
+          prompt: "Ship",
+          eventFilters: { git: { where: { branch: ["release"] } } },
+        },
+      ],
+    });
+    const app = mount(deps);
+    const status = (name: string) => JSON.stringify({ state: "success", branches: [{ name }] });
+    await app.request(
+      "/api/v1/bots/bot-1/github",
+      await githubRequest(status("main"), SECRET, "d-1", "status"),
+    );
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+    await app.request(
+      "/api/v1/bots/bot-1/github",
+      await githubRequest(status("release"), SECRET, "d-2", "status"),
+    );
+    expect(deps.sendUserMessage).toHaveBeenCalledTimes(1);
   });
 
   it("reads the CI result of a workflow job and a deployment", async () => {

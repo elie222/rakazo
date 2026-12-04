@@ -256,11 +256,15 @@ function sourceRecords(): AccountExportRecord[] {
       notify: true,
       inChat: false,
       messageProvider: "slack",
-      eventFilters: { chat: { contains: ["invoice"] }, webhook: { contains: ["deploy"] } },
+      eventFilters: {
+        chat: { contains: ["invoice"] },
+        webhook: { contains: ["deploy"] },
+        watch: { where: { status: ["urgent"] } },
+      },
       modelProvider: null,
       modelId: null,
       thinkingLevel: null,
-      watch: null,
+      watch: { kind: "tool", tool: "list_tickets", args: {}, track: ["id", "status"] },
       endsAt: null,
       createdAt: at,
     },
@@ -579,9 +583,10 @@ describePostgres("account import (PostgreSQL)", () => {
       nextRunAt: null,
       threadId: thread.id,
       botId: child.id,
-      // The chat trigger comes over with its condition; the webhook it had stays behind with its own.
+      // The chat trigger and the watch come over with their conditions; the webhook it had stays
+      // behind with its own.
       messageProvider: "slack",
-      eventFilters: { chat: { contains: ["invoice"] } },
+      eventFilters: { chat: { contains: ["invoice"] }, watch: { where: { status: ["urgent"] } } },
     });
     expect(await system.agentSkill.findFirstOrThrow({ where: { spaceId } })).toMatchObject({
       name: "triage",

@@ -1,12 +1,15 @@
 import { ROUTINE_EVENT_CONTAINS_MAX, ROUTINE_EVENT_PHRASE_MAX_LENGTH } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
+import { JsonColumnMismatchError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
   canonicalToolEvents,
   EMAIL_NOT_RECEIVED,
+  eventFiltersAfterUpdate,
   resolveRoutineEvents,
   routineEventsView,
   storeBotWebhookKey,
+  storedRoutineEvents,
   storedRoutinesStartedBy,
   toolEventsFromArg,
   withToolWatchFilter,
@@ -247,6 +250,30 @@ describe("withToolWatchFilter", () => {
     expect(
       withToolWatchFilter(events, { kind: "files", paths: ["inbox/"], contains: "x" }),
     ).toEqual({ error: "watch.contains and watch.where need a tool or command watch with track." });
+  });
+});
+
+describe("storedRoutineEvents", () => {
+  it("stops on stored email senders or a watch it cannot read, never saving them back as none", () => {
+    const row = {
+      id: "routine-1",
+      webhookEnabled: true,
+      githubEnabled: false,
+      messageProvider: null,
+      emailSenders: null,
+      eventFilters: { webhook: { contains: ["deploy"] } },
+      watch: null,
+    };
+    expect(() => storedRoutineEvents({ ...row, emailSenders: "everyone" })).toThrow(
+      JsonColumnMismatchError,
+    );
+    // Removing the webhook rewrites the conditions, which an unreadable watch must not decide.
+    expect(() =>
+      eventFiltersAfterUpdate({ ...row, watch: { kind: "teleport" } }, undefined, {
+        ...row,
+        webhookEnabled: false,
+      }),
+    ).toThrow(JsonColumnMismatchError);
   });
 });
 

@@ -60,8 +60,13 @@ type StoredRoutineEvents = Omit<RoutineEvents, "emailSenders" | "eventFilters"> 
 };
 
 /** A stored change trigger as far as `routineWatchNarrowable` reads it. */
-function storedWatch(watch: unknown) {
-  return RoutineWatchSchema.safeParse(watch).data;
+function storedWatch(row: { id: string; watch: unknown }) {
+  return readJsonColumn(
+    RoutineWatchSchema.nullable(),
+    row.watch,
+    { table: "routines", column: "watch", id: row.id },
+    "reject",
+  );
 }
 
 const eventFiltersColumn = (id: string) => ({ table: "routines", column: "eventFilters", id });
@@ -75,15 +80,20 @@ export function hasRoutineEvents(
 }
 
 /**
- * A routine row's events as a tool carries them. Conditions that cannot be read stop the tool
- * rather than being saved back as none, which would let every event start the routine.
+ * A routine row's events as a tool carries them. Email senders or conditions that cannot be read
+ * stop the tool rather than being saved back as none.
  */
 export function storedRoutineEvents(row: StoredRoutineEvents): RoutineEvents {
   return {
     webhookEnabled: row.webhookEnabled,
     githubEnabled: row.githubEnabled,
     messageProvider: row.messageProvider,
-    emailSenders: RoutineEmailSendersSchema.safeParse(row.emailSenders).data ?? null,
+    emailSenders: readJsonColumn(
+      RoutineEmailSendersSchema.nullable(),
+      row.emailSenders,
+      { table: "routines", column: "emailSenders", id: row.id },
+      "reject",
+    ),
     eventFilters: readJsonColumn(
       RoutineEventFiltersSchema,
       row.eventFilters,
@@ -103,7 +113,7 @@ export function eventFiltersAfterUpdate(
   requested: RoutineEventFilters | undefined,
   triggers: Parameters<typeof routineEventTriggers>[0],
 ): RoutineEventFilters | undefined {
-  const had = routineEventTriggers({ ...existing, watch: storedWatch(existing.watch) });
+  const had = routineEventTriggers({ ...existing, watch: storedWatch(existing) });
   const has = routineEventTriggers(triggers);
   const removed = ROUTINE_EVENT_TRIGGERS.some((trigger) => had[trigger] && !has[trigger]);
   if (!requested && !removed) return undefined;
