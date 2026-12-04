@@ -3,7 +3,7 @@ import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { personalOrOrganizationItemIn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { isMcpBatchTool } from "../integrations/mcp-tool-metadata.js";
+import { mcpToolFields } from "../integrations/mcp-tool-metadata.js";
 
 /** The same assignment policy applies to ordinary MCP calls and protocol bridges. */
 export function mcpToolAllowed(
@@ -91,16 +91,22 @@ export function mcpContinuationApproval(toolName: string) {
 }
 
 /** A server's tools as its approval list shows them, under the names the approval gate checks. */
-export function mcpPermissionTools(server: { slug: string }, tools: Tool[], peer?: string) {
+export function mcpPermissionTools(
+  server: { slug: string; endpoint: string | null; transport: string },
+  tools: Tool[],
+  peer?: string,
+) {
   return tools.flatMap((tool) => {
+    const fields = mcpToolFields(tool, server.transport === "stdio" ? undefined : server.endpoint, {
+      peer,
+    });
     // A batch tool's rules apply to the actions it names, and a continuation asks every time.
-    if (isMcpBatchTool(tool, peer) || mcpContinuationApproval(tool.name).explicitApproval)
-      return [];
+    if (fields.batch || mcpContinuationApproval(tool.name).explicitApproval) return [];
     return [
       {
         name: tool.name,
         description: tool.description ?? tool.name,
-        readOnly: tool.annotations?.readOnlyHint,
+        readOnly: fields.readOnly,
         approvalKey: `mcp__${server.slug}__${tool.name}`,
       },
     ];

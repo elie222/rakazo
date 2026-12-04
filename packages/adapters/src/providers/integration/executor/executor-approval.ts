@@ -14,27 +14,25 @@ const describeResponse = z.object({
 const textResult = z.tuple([z.object({ type: z.literal("text"), text: z.string() })]);
 const DESCRIBE_PATH_LIMIT = 20;
 
-type ExecutorTool = { name: string; inputSchema: { properties?: Record<string, unknown> } };
-
-export function isExecutorBatchTool(peer: string | undefined, tool: ExecutorTool): boolean {
-  return (
-    peer?.toLowerCase() === "executor" &&
-    tool.name === "call" &&
-    Object.hasOwn(tool.inputSchema.properties ?? {}, "calls")
-  );
-}
-
 export function executorApprovalFields(
   peer: string | undefined,
-  tool: ExecutorTool,
-  connection: { id: string; name: string; revision?: number },
-  lookup: (
-    tool: string,
-    args: Record<string, unknown>,
-    signal: AbortSignal,
-  ) => Promise<{ result: unknown; binding: object } | undefined>,
+  tool: { name: string; inputSchema: { properties?: Record<string, unknown> } },
+  approval?: {
+    connection: { id: string; name: string; revision?: number };
+    lookup: (
+      tool: string,
+      args: Record<string, unknown>,
+      signal: AbortSignal,
+    ) => Promise<{ result: unknown; binding: object } | undefined>;
+  },
 ): Pick<ConnectorTool, "batch" | "readOnly"> {
-  if (!isExecutorBatchTool(peer, tool)) return {};
+  if (
+    peer?.toLowerCase() !== "executor" ||
+    tool.name !== "call" ||
+    !Object.hasOwn(tool.inputSchema.properties ?? {}, "calls")
+  ) {
+    return {};
+  }
   return {
     readOnly: false,
     batch: {
@@ -42,16 +40,16 @@ export function executorApprovalFields(
       action: "path",
       arguments: "input",
       acceptsSingle: true,
-      approvalScope: {
-        connectionId: connection.id,
-        connectionName: connection.name,
-        connectionRevision: connection.revision,
+      approvalScope: approval && {
+        connectionId: approval.connection.id,
+        connectionName: approval.connection.name,
+        connectionRevision: approval.connection.revision,
         resolve: async (paths, signal) => {
           if (!paths.every((path) => ConnectionToolPath.safeParse(path).success)) return undefined;
           let binding: object | undefined;
           for (let start = 0; start < paths.length; start += DESCRIBE_PATH_LIMIT) {
             const group = paths.slice(start, start + DESCRIBE_PATH_LIMIT);
-            const lookupResult = await lookup("describe", { paths: group }, signal);
+            const lookupResult = await approval.lookup("describe", { paths: group }, signal);
             if (!lookupResult || (binding && binding !== lookupResult.binding)) return undefined;
             binding = lookupResult.binding;
             const response = describeResponse.safeParse(lookupResult.result);

@@ -571,23 +571,25 @@ export class McpConnector implements ConnectorProvider {
               description: tool.description ?? tool.name,
               ...mcpToolFields(tool, server.transport === "stdio" ? undefined : server.endpoint, {
                 peer,
-                connection: {
-                  id: server.id,
-                  name: server.name,
-                  revision: server.organizationId ? server.revision : undefined,
-                },
-                lookup: (name, args, signal) => {
-                  const lookupContext = { ...context, signal };
-                  return lookupMcpApprovalActions(
-                    this.prisma,
-                    server,
-                    tool.name,
-                    lookupContext,
-                    (current) =>
-                      this.invokeMcpTool(current, lookupContext, (session) =>
-                        session.callTool(name, args, { signal }),
-                      ),
-                  );
+                approval: {
+                  connection: {
+                    id: server.id,
+                    name: server.name,
+                    revision: server.organizationId ? server.revision : undefined,
+                  },
+                  lookup: (name, args, signal) => {
+                    const lookupContext = { ...context, signal };
+                    return lookupMcpApprovalActions(
+                      this.prisma,
+                      server,
+                      tool.name,
+                      lookupContext,
+                      (current) =>
+                        this.invokeMcpTool(current, lookupContext, (session) =>
+                          session.callTool(name, args, { signal }),
+                        ),
+                    );
+                  },
                 },
               }),
               ...mcpContinuationApproval(tool.name),

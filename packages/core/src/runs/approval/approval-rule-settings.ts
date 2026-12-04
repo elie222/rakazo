@@ -52,7 +52,8 @@ export function groupAppPermissionTools(tools: readonly AppPermissionTool[]) {
   const reads: AppPermissionTool[] = [];
   const other: AppPermissionTool[] = [];
   for (const tool of tools) {
-    const group = connectorToolRequiresApproval(tool.name, tool.readOnly) ? other : reads;
+    const name = tool.approvalKey?.startsWith("mcp__") ? tool.approvalKey : tool.name;
+    const group = connectorToolRequiresApproval(name, tool.readOnly) ? other : reads;
     group.push(tool);
   }
   return { reads, other };

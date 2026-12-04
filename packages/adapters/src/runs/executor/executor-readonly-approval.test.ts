@@ -1702,18 +1702,20 @@ describe("connection-scoped MCP batches", () => {
     const { batch } = executorApprovalFields(
       "Executor",
       { name: "call", inputSchema: { properties: { calls: {} } } },
-      source,
-      async (_name, { paths }) => ({
-        binding: source,
-        result: {
-          structuredContent: {
-            items: catalogPaths
-              .map((path) => ({ path }))
-              .filter(({ path }) => Array.isArray(paths) && paths.includes(path)),
-            missing: [],
+      {
+        connection: source,
+        lookup: async (_name, { paths }) => ({
+          binding: source,
+          result: {
+            structuredContent: {
+              items: catalogPaths
+                .map((path) => ({ path }))
+                .filter(({ path }) => Array.isArray(paths) && paths.includes(path)),
+              missing: [],
+            },
           },
-        },
-      }),
+        }),
+      },
     );
     return fixture({
       name: outer,
