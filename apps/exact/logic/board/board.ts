@@ -1,4 +1,5 @@
 import type { Ticket, TicketPriority, TicketStatus } from "@rakazo/contracts";
+import { ticketInScope } from "@rakazo/contracts";
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { Refusal, reply, rpc } from "../api/client.ts";
 import { chatName } from "../inbox/inbox.ts";
@@ -10,6 +11,8 @@ type Shown = Result<"ticketShown">;
 const GONE: Shown = {
   read: true,
   gone: true,
+  canArchive: false,
+  archived: false,
   id: "",
   ref: "",
   title: "",
@@ -28,6 +31,7 @@ function card(ticket: Ticket): Card {
     status: ticket.status,
     priority: ticket.priority,
     owner: ticket.assigneeBotId ? chatName(ticket.assigneeBotId) : "",
+    canArchive: ticket.archivedAt !== undefined,
   };
 }
 
@@ -39,6 +43,7 @@ export const boardSources: Pick<
   | "createTicket"
   | "saveTicketText"
   | "changeTicket"
+  | "archiveTicket"
   | "commentTicket"
 > = {
   boardOn: async (_args, store) => {
@@ -47,9 +52,10 @@ export const boardSources: Pick<
   },
 
   // The bot names ride along so a rename or another Space reads the owners again.
-  boardTickets: async ([_revision, _names], store) => {
-    const { tickets } = await rpc(store, "tickets/list", {});
-    return { read: true, tickets: tickets.map(card) };
+  boardTickets: async ([_revision, _names, archived], store) => {
+    const scope = archived ? "archived" : "board";
+    const { tickets } = await rpc(store, "tickets/list", { scope });
+    return { read: true, tickets: tickets.filter((ticket) => ticketInScope(ticket, scope)).map(card) };
   },
 
   ticketShown: async ([ticketId, _revision, _names], store) => {
@@ -62,6 +68,8 @@ export const boardSources: Pick<
       return {
         read: true,
         gone: false,
+        canArchive: ticket.archivedAt !== undefined,
+        archived: Boolean(ticket.archivedAt),
         id: ticket.id,
         ref: ticket.ref,
         title: ticket.title,
@@ -106,6 +114,11 @@ export const boardSources: Pick<
       else if (field === "priority")
         await rpc(store, "tickets/update", { id, priority: value as TicketPriority });
       else await rpc(store, "tickets/move", { id, status: value as TicketStatus });
+    }),
+
+  archiveTicket: ([id, archived], store) =>
+    reply(async () => {
+      await rpc(store, "tickets/update", { id, archived });
     }),
 
   commentTicket: ([ticketId, body], store) =>

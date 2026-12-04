@@ -78,6 +78,7 @@ routes nav
     redeemBlank "/redeem"
     referral "/invite-a-friend"
     board "/board"
+    archivedTickets "/board/archived"
     ticket "/ticket/:id"
     newTicket "/new-ticket"
     linkHome "/app"
@@ -687,6 +688,8 @@ component App
     boardChanged = boardChanged + 1
   action openTicket(id: string)
     nav = push(nav, path("ticket", id))
+  action openArchivedTickets
+    nav = push(nav, "/board/archived")
   action openNewTicket
     nav = push(nav, "/new-ticket")
   action openOwnerChat(id: string)
@@ -1005,9 +1008,10 @@ component App
           RedeemScreen(entry=e, code=(e.name == "redeem" ? e.params.code : ""), email=session.email, close=goBack)
         if e.name == "referral" and session.signedIn
           ReferralScreen(entry=e, referral=referral, back=goBack)
-        if e.name == "board" and session.signedIn
+        if (e.name == "board" or e.name == "archivedTickets") and session.signedIn
           BoardScreen(entry=e, wide=(not nativeBar), hasBots=(inbox.bots.length > 0), botNames=botNames,
-            revision=boardRevision, open=openTicket, create=openNewTicket, changed=boardDidChange, back=goBack)
+            revision=boardRevision, archived=(e.name == "archivedTickets"), open=openTicket, openArchived=openArchivedTickets,
+            create=openNewTicket, changed=boardDidChange, back=goBack)
         if e.name == "ticket" and session.signedIn
           TicketScreen(entry=e, ticketId=e.params.id, bots=inbox.bots, botNames=botNames, revision=boardRevision,
             time=time, sized=false, changed=boardDidChange, chat=openOwnerChat, back=goBack)
