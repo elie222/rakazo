@@ -17,10 +17,16 @@ members ThreadPane
   action pressDictationShortcut
     if dictationShortcut
       if startingKeyboardDictation
-        dictationStartRevision = draftRevision
-        dictationStartVisit = visit
-        dictationStartReply = replyingId
+        rememberDictationDraft()
       dictate("keyboard")
+  action startComposerDictation
+    if freeToDictate and draftRestored and activeThreadKey == chatKey and not pending(sent)
+      rememberDictationDraft()
+      dictate("start")
+  action rememberDictationDraft
+    dictationStartRevision = draftRevision
+    dictationStartVisit = visit
+    dictationStartReply = replyingId
   action addDictation
     if ownDictation and activeThreadKey == chatKey and dictation.text != "" and draftRestored
       if dictation.sendOnFinish and dictationStartVisit == visit and dictationStartRevision == draftRevision and dictationStartReply == replyingId and draft.trim() == "" and attachedPaths.length == 0 and draftQuotes.length == 0 and not attaching

@@ -531,9 +531,8 @@ export const areas = [
         name: "Dictate a message",
         web: ["pages/shell/composer/hold-to-talk.tsx"],
         mobile: ["thread"],
-        exact: ["src/thread/dictation.contract"],
-        status: "partial",
-        gap: "Provider transcription and optional on-device dictation support the composer shortcut. Holding the microphone button and sliding to lock remain.",
+        exact: ["src/thread/dictation.contract", "src/thread/composer-dictation.contract"],
+        status: "done",
       },
       {
         id: "calls",
