@@ -20,12 +20,8 @@ component RoutineScreen
     openMessage: action
     back: action
   view
-    column navigationKey=`${entry.id}` navigationScroll="routine-form" position="absolute" inset=0
-      background-color="background"
-      header
-        button id="back" press=back aria-label="Back"
-          image "symbol:back"
-        text "Routine" role="heading" aria-level=2
+    column navigationKey=`${entry.id}` navigationBar="none" navigationScroll="routine-form" position="absolute" inset=0
+      padding-top="env(safe-area-inset-top, 0px)" background-color="background"
       RoutineForm(place="route", botId=botId, routineId=routineId, deviceZone=deviceZone, revision=revision, changed=changed,
         chatIds=chatIds, openMessage=openMessage, back=back)
 
@@ -68,6 +64,7 @@ component RoutineForm
   resource options = routineScheduleOptions() as shape RoutineScheduleOptions else empty()
   resource edit = routineEdit(botId, routineId, copying) as shape RoutineEdit else empty()
   derive d = edited ? local : edit.draft
+  derive dirty = edited and local != edit.draft
   resource timing = routineTiming(d, edit.needsRunTime) as shape RoutineTiming else empty()
   resource inbound = routineInbound(botId) as shape RoutineInbound else empty()
   resource model = routineModel(d.modelKey, d.thinking) as shape BotModel else empty()
@@ -186,6 +183,12 @@ component RoutineForm
   action makeCopy
     copying = true
     edited = false
+  action leave
+    if not busy
+      if dirty
+        showModal(`discard-routine-${place}`)
+      else
+        back()
   action save
     if canSave
       send saved = saveRoutine(botId, savedId, d, zone.timezone)
@@ -208,6 +211,16 @@ component RoutineForm
       back()
   view
     column flex=1 min-height=0 min-width=0 testId="routine-screen"
+      if place == "route"
+        header
+          button id="back" press=leave disabled=busy aria-label="Back" testId="routine-cancel"
+            image "symbol:back"
+          text "Routine" role="heading" aria-level=2
+      else
+        row align-items="center" gap=12 padding="8px 16px"
+          button press=leave disabled=busy aria-label="Back" testId="routine-cancel"
+            image "symbol:back"
+          text "Routine" role="heading" aria-level=2 testId="routine-title"
       scroll id="routine-form" flex=1 min-height=0
         if loading
           row justify-content="center" padding="48px 0"
@@ -276,7 +289,7 @@ component RoutineForm
                       Switch(checked=d.useComputer, label="Use my computer", enabled=(not busy), native=(page.platform == "ios"),
                         toggle=toggleComputer, testId="routine-computer")
                       text "Use my computer"
-              if not timing.needsRunTime or advanced
+              if not timing.needsRunTime or advanced or readOnly
                 for s in d.schedules key=s.id
                   RoutineSchedule(schedule=s, busy=(busy or readOnly), remove=removeSchedule(s.id),
                     frequency=editFrequency(s.id), time=editTime(s.id), amount=editAmount(s.id), unit=editUnit(s.id),
@@ -341,8 +354,14 @@ component RoutineForm
             else if saveError != "" and not pending(saved)
               text saveError color="destructive" role="alert" testId="routine-error"
             if savedId != ""
-              RoutineRunHistory(routineId=savedId, revision=(revision + runs), chatIds=(edited or pending(saved) or pending(removed) ? [] : chatIds),
+              RoutineRunHistory(routineId=savedId, revision=(revision + runs), chatIds=(dirty or pending(saved) or pending(removed) ? [] : chatIds),
                 openMessage=openMessage)
+      dialog id=`discard-routine-${place}` role="alertdialog" aria-label="Discard unsaved changes?"
+        text "Your changes to this routine will be lost."
+        button commandfor=`discard-routine-${place}` command="close" testId="routine-keep-editing"
+          text "Keep editing"
+        button press=back destructive=true commandfor=`discard-routine-${place}` command="close" testId="routine-discard"
+          text "Discard"
       dialog id=`delete-routine-${place}-form` role="alertdialog" aria-label=`Delete ${d.name}?`
         text "This cannot be undone."
         button press=confirmDelete destructive=true commandfor=`delete-routine-${place}-form` command="close"
