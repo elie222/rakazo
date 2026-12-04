@@ -138,7 +138,7 @@ subscribeConfirmedSpaceSwitch(() => {
 const READ_ALOUD_AUDIO = {
   playsInSilentMode: true,
   interruptionMode: "mixWithOthers",
-  shouldPlayInBackground: false,
+  shouldPlayInBackground: true,
 } as const;
 
 const CALL_AUDIO = {
@@ -211,7 +211,7 @@ export function setDictationAudio(active: boolean): Promise<void> {
       await setAudioModeAsync(DICTATION_AUDIO);
       return;
     }
-    await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false });
+    await setAudioModeAsync({ ...READ_ALOUD_AUDIO, allowsRecording: false });
     if (Platform.OS === "ios" && playback.status === "idle") await releaseAudio();
   });
 }
@@ -854,6 +854,8 @@ async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): 
   try {
     await new Promise<void>((resolve, reject) => {
       let settled = false;
+      let started = false;
+      let lastMovedTime = 0;
       let timer: ReturnType<typeof setTimeout> | undefined;
       const finish = (error?: Error) => {
         if (settled) return;
@@ -866,6 +868,13 @@ async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): 
       };
       const armStartupWatchdog = () => {
         timer = setTimeout(() => finish(new Error(t`Could not play that clip.`)), CLIP_START_MS);
+      };
+      const armDurationWatchdog = (remainingSec: number) => {
+        clearTimeout(timer);
+        timer = setTimeout(
+          () => finish(new Error(t`Could not play that clip.`)),
+          Math.min(120_000, Math.max(1_000, Math.ceil(remainingSec * 1000)) + 8_000),
+        );
       };
       const sub = player.addListener("playbackStatusUpdate", (status) => {
         if (status.error) {
@@ -882,12 +891,24 @@ async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): 
         }
         // Android reports playing while it is still buffering, so only a moving position shows
         // the clip has started.
-        if (status.playing && status.currentTime > 0 && status.duration > 0 && !session?.isPaused) {
+        if (
+          status.playing &&
+          status.duration > 0 &&
+          (started || status.currentTime > 0) &&
+          !session?.isPaused
+        ) {
+          const moved = !started || status.currentTime > lastMovedTime;
+          if (moved || !timer) {
+            started = true;
+            lastMovedTime = Math.max(lastMovedTime, status.currentTime);
+            armDurationWatchdog(Math.max(0, status.duration - status.currentTime));
+          }
+          return;
+        }
+        if (started && !status.playing) {
+          // A system interruption or background pause is not a stalled clip.
           clearTimeout(timer);
-          timer = setTimeout(
-            () => finish(new Error(t`Could not play that clip.`)),
-            Math.min(120_000, Math.ceil(status.duration * 1000) + 8_000),
-          );
+          timer = undefined;
         }
       });
       session?.setPlayer({
