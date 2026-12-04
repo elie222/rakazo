@@ -148,10 +148,11 @@ component ThreadPane
   task callTurnReady when ownCall and current(callProgress) and callProgress.canSpeak and ((voiceCall.clipWaiting and not voiceCall.clipRetry) or (voiceCall.listenReady and not voiceCall.playing and not dictation.busy)) key=voiceCall.id
     after(1, proceedCallTurn)
   action proceedCallTurn
-    if voiceCall.clipWaiting and not voiceCall.clipRetry
-      sendHeldVoiceTurn()
-    else
-      resumeHandsFreeCall()
+    if ownCall and current(callProgress) and callProgress.canSpeak
+      if voiceCall.clipWaiting and not voiceCall.clipRetry
+        sendHeldVoiceTurn()
+      else
+        resumeHandsFreeCall()
   task callBotEnded when ownCall and voiceCall.id != "" and callProgress.ended key=voiceCall.id
     after(1, readCallEnd)
   action readCallEnd
@@ -166,7 +167,6 @@ component ThreadPane
   // Reopening a chat read before, the stream outlives a failed read: only the transcript reports it.
   derive loadFailed = failed(live) and not pending(live) or failed(thread) and not pending(thread)
   state lastShownChat = chat
-  // The desktop keeps the visible transcript together until the next snapshot can replace it.
   derive holdingPrevious = floatingTitle and not showingThread and thread.loaded and lastShownChat.id != id and not loadFailed
   derive shownChat = holdingPrevious ? lastShownChat : chat
   derive shownRows = showingThread or holdingPrevious ? thread.rows : []

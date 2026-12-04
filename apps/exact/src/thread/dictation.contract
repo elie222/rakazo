@@ -193,16 +193,19 @@ members App
     if currentDictation and not dictationCanceled
       match dictationTranscript
         case some(result)
+          let quietHandsFree = callHandsFree and callRecording == callId and callId != "" and result.error == "" and result.text == ""
           if callRecording != ""
             if result.retryable and callClipPath != ""
               callClipFailed = true
             else
               clearHeldVoiceTurn()
               useVoiceTurn(callRecording, result.text)
+              if quietHandsFree
+                callListenReady = true
           else
             dictationText = result.text
           dictationSettings = result.settings
-          dictationError = result.error == "" and result.text == "" ? "No speech detected." : result.error
+          dictationError = result.error == "" and result.text == "" and not quietHandsFree ? "No speech detected." : result.error
           dictationRevision = dictationRevision + 1
         case none
           if callClipPath != ""

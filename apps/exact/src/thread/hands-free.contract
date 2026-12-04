@@ -35,6 +35,8 @@ members App
     callMeterStarted = performanceNow()
     callLastSpeech = 0
     callLoudSamples = 0
+  // Two 100 ms samples above low background noise reject clicks. A 1.2 s pause allows breaks in a sentence.
+  // Rotate quiet recordings after 30 s so waiting for speech does not retain unbounded audio.
   action watchCallInput
     if callHandsFree and handsFreeTrack != "" and dictation.recording and not dictation.waiting
       let now = performanceNow()
