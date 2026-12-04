@@ -5,6 +5,7 @@ use Inbox, Signals, ArchivedChats, Alert from "./src/inbox/shapes.contract"
 use Created from "./src/bots/shapes.contract"
 use TemplateCreated from "./src/templates/shapes.contract"
 use SignIn from "./src/auth/sign-in.contract"
+use ActivityScreen from "./src/inbox/activity.contract"
 use ChatList, Sidebar from "./src/inbox/chat-list.contract"
 use ThreadScreen, ThreadPane from "./src/thread/thread.contract"
 use IncomingCallOffer from "./src/thread/incoming-call.contract"
@@ -51,6 +52,7 @@ routes nav
     templates "/templates"
     settings "/settings"
     apps "/apps"
+    activity "/activity"
     settingsPane "/settings/:pane"
     spaceSettings "/settings/space/:id"
     spaceApprovals "/settings/space/:id/approvals"
@@ -982,6 +984,8 @@ component App
         if e.name == "newTicket" and session.signedIn
           TicketScreen(entry=e, ticketId="", bots=inbox.bots, botNames=botNames, revision=boardRevision,
             time=time, sized=(not nativeBar), changed=boardDidChange, chat=openOwnerChat, back=goBack)
+        if e.name == "activity" and session.signedIn
+          ActivityScreen(entry=e, spaceId=inbox.spaceId, chats=inbox.chats, time=time, revision=signals.runs + signals.roster, open=openLinked, back=goBack)
         if e.name == "apps" and session.signedIn
           AppsScreen(entry=e, signedIn=session.signedIn, spaceId=inbox.spaceId, revision=signals.integrations,
             sized=(not nativeBar), changed=appsDidChange, back=goBack)
