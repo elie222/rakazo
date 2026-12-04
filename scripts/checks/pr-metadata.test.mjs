@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bodyProblems, privacyProblems, scopeProblems, titleProblems } from "./pr-metadata.mjs";
+import {
+  bodyProblems,
+  privacyProblems,
+  pullRequestProblems,
+  scopeProblems,
+  titleProblems,
+} from "./pr-metadata.mjs";
 
 const body =
   "## What\n\nDoes a thing.\n\n## Why\n\nIt was missing.\n\n## Changes\n\n- One.\n\n## Risk\n\nNone.\n\n## Tested\n\nUnit tests.\n";
@@ -32,7 +38,10 @@ test("rejects a description without the sections, out of order or left empty", (
 test("rejects local paths and real email addresses but not placeholders", () => {
   assert.equal(privacyProblems("see /Users/someone/project/file.ts").length, 1);
   assert.equal(privacyProblems("mail someone@company.io").length, 1);
+  assert.equal(privacyProblems("path=/Users/someone/project").length, 1);
+  assert.equal(privacyProblems("ask someone@anthropic.com").length, 1);
   assert.deepEqual(privacyProblems("the computer's /home/rakazo, user@example.com"), []);
+  assert.deepEqual(privacyProblems("Co-Authored-By: Claude <noreply@anthropic.com>"), []);
 });
 
 test("keeps CHANGELOG.md to release pull requests", () => {
@@ -54,4 +63,12 @@ test("keeps catalog edits out of feature pull requests unless a language is adde
     ]),
     [],
   );
+});
+
+test("skips the description sections only when every file is a catalog", () => {
+  const catalog = { status: "M", path: "packages/i18n/locales/de/messages.po" };
+  const readme = { status: "M", path: "packages/i18n/locales/de/README.md" };
+  const pr = { title: "Translate new strings", body: "Fills the German gaps." };
+  assert.deepEqual(pullRequestProblems({ ...pr, files: [catalog] }), []);
+  assert.equal(pullRequestProblems({ ...pr, files: [readme] }).length, 1);
 });

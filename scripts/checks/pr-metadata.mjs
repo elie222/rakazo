@@ -7,13 +7,12 @@ const REQUIRED_SECTIONS = ["What", "Why", "Changes", "Tested"];
 const TYPE_PREFIX =
   /^\s*(?:\[[^\]]*\]|(?:feat|fix|chore|docs|refactor|test|tests|perf|build|ci|style|revert)(?:\([^)]*\))?!?:)/i;
 // /home/ is left out: computers and containers have real /home paths worth naming.
-const LOCAL_PATH = /(?:^|[\s`'"(])(?:\/Users\/|[A-Z]:\\Users\\)(?!<|\{|\$|\.\.\.)[\w.-]+/;
+const LOCAL_PATH = /(?:^|[\s`'"(=:])(?:\/Users\/|[A-Z]:\\Users\\)(?!<|\{|\$|\.\.\.)[\w.-]+/;
 const EMAIL = /\b[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b/gi;
 const ALLOWED_EMAIL =
-  /@(?:users\.noreply\.github\.com|anthropic\.com|example\.(?:com|org|net)|rakazo\.example)$/i;
+  /(?:@users\.noreply\.github\.com|^noreply@anthropic\.com|@example\.(?:com|org|net)|@rakazo\.example)$/i;
 const RELEASE_TITLE = /^Release v\d+\.\d+\.\d+$/;
 const CATALOG = /(?:^|\/)locales\/[^/]+\/messages\.po$/;
-const TRANSLATION_FILE = /(?:^|\/)locales\//;
 
 function sections(body) {
   return [...body.matchAll(/^## +(.+?)\s*$/gm)].map((match) => ({
@@ -82,7 +81,7 @@ export function scopeProblems(title, files) {
   }
   const catalogs = files.filter((file) => CATALOG.test(file.path));
   const addsLanguage = catalogs.some((file) => file.status === "A");
-  const translationOnly = files.every((file) => TRANSLATION_FILE.test(file.path));
+  const translationOnly = files.every((file) => CATALOG.test(file.path));
   if (catalogs.length > 0 && !addsLanguage && !translationOnly) {
     problems.push(
       "Scope: feature pull requests change UI strings in code only. Revert the messages.po edits (no intl:extract); the catalog sync picks them up.",
@@ -94,7 +93,7 @@ export function scopeProblems(title, files) {
 export function pullRequestProblems({ title, body, files }) {
   // The catalog sync writes its own description.
   const translationOnly =
-    files.length > 0 && files.every((file) => TRANSLATION_FILE.test(file.path));
+    files.length > 0 && files.every((file) => CATALOG.test(file.path));
   return [
     ...titleProblems(title),
     ...(translationOnly ? [] : bodyProblems(body)),
