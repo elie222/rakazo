@@ -5,6 +5,7 @@ import { appsSources } from "./apps/apps.ts";
 import { mcpServerSources } from "./apps/mcp-servers.ts";
 import { ownedSources } from "./apps/owned.ts";
 import { pluginSources } from "./apps/plugins.ts";
+import { toolPermissionSources } from "./apps/tool-permissions.ts";
 import { sessionSources } from "./auth/session.ts";
 import { billingSources } from "./billing/billing.ts";
 import { referralSources } from "./billing/referral.ts";
@@ -135,6 +136,7 @@ const sources: Sources = {
   ...ownedSources,
   ...mcpServerSources,
   ...pluginSources,
+  ...toolPermissionSources,
   ...settingsSources,
   ...messagingSources,
   ...voiceSources,

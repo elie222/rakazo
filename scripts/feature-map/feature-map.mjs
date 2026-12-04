@@ -580,7 +580,7 @@ export const areas = [
         mobile: ["(settings)/mcp-server", "(settings)/plugin", "(settings)/tool-source"],
         exact: ["route:apps", "route:appMcpServer"],
         status: "partial",
-        gap: "An MCP sign-in finishes on the web callback, so it needs a browser signed in to the web app. No plugin install for the organization, choosing the Spaces a source or plugin reaches, or credential files for a stdio server.",
+        gap: "Exact edits individual MCP server tool permissions. An MCP sign-in finishes on the web callback, so it needs a browser signed in to the web app. No plugin install for the organization, choosing the Spaces a source or plugin reaches, or credential files for a stdio server.",
       },
       {
         id: "skills",
