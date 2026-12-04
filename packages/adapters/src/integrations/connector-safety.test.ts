@@ -16,6 +16,16 @@ it("scans large quoted values without backtracking while redacting credential fi
   expect(redacted).toBe(JSON.stringify({ comment, api_key: "[redacted]" }));
 });
 
+it("scans repeated JWT prefixes in linear time and redacts complete tokens", () => {
+  const comment = "eyJ".repeat(310_000);
+  const input = `${comment} hint.eyJexample.payload.signature remainder`;
+  let redacted = "";
+  expectLinearTime(() => {
+    redacted = redactKeptToolText(input, []);
+  });
+  expect(redacted).toBe(`${comment} hint.[redacted] remainder`);
+});
+
 describe("redactConnectorPayload", () => {
   it("redacts secrets that JSON escapes in property names and values", () => {
     const secret = 'api"key';
