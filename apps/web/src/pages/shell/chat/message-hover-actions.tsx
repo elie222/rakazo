@@ -1,13 +1,15 @@
 import { i18n } from "@lingui/core";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { MessageReaction, ThreadMessage } from "@rakazo/contracts";
-import { canReactToThreadMessage, isModelImageBlock, MESSAGE_REACTIONS } from "@rakazo/contracts";
+import { canReactToThreadMessage, MESSAGE_REACTIONS } from "@rakazo/contracts";
 import {
   canMarkMessageUnread,
   canPinMessage,
   copyableMessageText,
   formatTimeSeparator,
+  skippableMessageImages,
 } from "@rakazo/core";
+import { imageSkipActionLabel, imageSkipFailedLabel } from "@rakazo/i18n/image-skip";
 import {
   CopyTextFallback,
   DropdownMenu,
@@ -55,8 +57,9 @@ type MessageHoverActionsProps = {
 
 export function MessageHoverActions(props: MessageHoverActionsProps) {
   const { message, skipImageTarget } = props;
-  return skipImageTarget && message.role === "user" && message.blocks.some(isModelImageBlock) ? (
-    <MessageHoverActionsWithSkip {...props} target={skipImageTarget} />
+  const images = skippableMessageImages(message, Boolean(skipImageTarget));
+  return skipImageTarget && images.length ? (
+    <MessageHoverActionsWithSkip {...props} target={skipImageTarget} images={images} />
   ) : (
     <MessageActions {...props} />
   );
@@ -64,15 +67,18 @@ export function MessageHoverActions(props: MessageHoverActionsProps) {
 
 function MessageHoverActionsWithSkip({
   target,
+  images,
   ...props
-}: MessageHoverActionsProps & { target: ArtifactTarget }) {
-  const { t } = useLingui();
+}: MessageHoverActionsProps & {
+  target: ArtifactTarget;
+  images: ReturnType<typeof skippableMessageImages>;
+}) {
   const save = useSave({
     save: (artifactId: string, rpc) =>
       rpc.threads.skipImage({ ...target, messageId: props.message.id, artifactId }),
-    failed: t`Could not skip image`,
+    failed: imageSkipFailedLabel(),
   });
-  return <MessageActions {...props} skipImage={save} />;
+  return <MessageActions {...props} skipImage={{ ...save, images }} />;
 }
 
 function MessageActions({
@@ -86,7 +92,11 @@ function MessageActions({
   onReact,
   speech,
 }: MessageHoverActionsProps & {
-  skipImage?: { run: (artifactId: string) => void; pending: boolean };
+  skipImage?: {
+    run: (artifactId: string) => void;
+    pending: boolean;
+    images: ReturnType<typeof skippableMessageImages>;
+  };
 }) {
   const { t } = useLingui();
   const messagePins = useMessagePins();
@@ -219,14 +229,14 @@ function MessageActions({
               </DropdownMenuItem>
             ) : null}
             {skipImage
-              ? message.blocks.filter(isModelImageBlock).map((image) => (
+              ? skipImage.images.map((image) => (
                   <DropdownMenuItem
                     key={image.artifactId}
                     disabled={skipImage.pending}
                     onClick={() => skipImage.run(image.artifactId)}
                   >
                     <ImageOff size={14} />
-                    <Trans>Skip {image.name} for the model</Trans>
+                    {imageSkipActionLabel(image.name)}
                   </DropdownMenuItem>
                 ))
               : null}

@@ -15,6 +15,7 @@ import {
   workingRoutineName,
 } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
+import { imageSkipFailedLabel } from "@rakazo/i18n/image-skip";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { Stack, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
@@ -494,7 +495,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const skipImage = useSave<{ messageId: string; artifactId: string }>({
     save: (input, send) =>
       send("threads/skipImage", { ...(groupId ? { groupId } : { botId }), ...input }),
-    onFailed: (error) => Alert.alert(t`Could not skip image`, errorText(error, t`Try again.`)),
+    onFailed: (error) => Alert.alert(imageSkipFailedLabel(), errorText(error, t`Try again.`)),
   });
   const rowActions = useLatestRowActions({
     skipImage: skipImage.run,

@@ -10,6 +10,7 @@ import {
   stopsRunHelpers,
   subagentBlockFromPayload,
 } from "../messages/events.js";
+import type { ThreadHistory } from "../messages/message-pages.js";
 import { mergeThreadHistory, upsertMessageById } from "../messages/message-pages.js";
 import { payloadAuthor, replyMetadata } from "../messages/message-replies.js";
 import { isMidTurnCardMessage } from "../messages/message-text.js";
@@ -45,12 +46,10 @@ export type LiveThreadMessage = Omit<ThreadMessage, "threadId" | "seq" | "create
   Partial<Pick<ThreadMessage, "threadId" | "seq" | "createdAt">>;
 
 /** The parts of a thread snapshot that live events patch; each app's snapshot extends it. */
-export type LiveThreadSnapshot = {
-  threadId: string;
+export type LiveThreadSnapshot = ThreadHistory<LiveThreadMessage> & {
   groupId?: string;
   botId?: string;
   cursor?: number;
-  olderCursor: number | null;
   messages: LiveThreadMessage[];
   run: LiveThreadRun | null;
   activeRuns?: LiveThreadRun[];
@@ -116,7 +115,8 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
   }
 
   if (event.type === "thread.cleared") {
-    return { ...prev, cursor, messages: [], olderCursor: null, run: null, activeRuns: [] };
+    const { skippedImageIds: _skips, ...rest } = prev;
+    return { ...rest, cursor, messages: [], olderCursor: null, run: null, activeRuns: [] };
   }
   if (event.type === "run.started") {
     // Background runs (ticket work) stay invisible in the transcript; the server
@@ -344,8 +344,17 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     // An attachment edit changes a saved user message in place. An unloaded older message
     // comes back with the edit when the reader pages to it.
     if (event.type === "thread.message.updated" && payload.role === "user") {
-      if (!known) return advanced();
-      return { ...prev, cursor, messages: upsertMessageById(prev.messages, { ...known, blocks }) };
+      const skipped = blocks.flatMap((block) =>
+        block.kind === "image" && block.skipModel ? [block.artifactId] : [],
+      );
+      return {
+        ...prev,
+        cursor,
+        ...(skipped.length && {
+          skippedImageIds: { ...prev.skippedImageIds, [id]: skipped },
+        }),
+        messages: known ? upsertMessageById(prev.messages, { ...known, blocks }) : prev.messages,
+      };
     }
     // The message's own seq, which a pending send matches to recognize its echo.
     const seq = typeof payload.seq === "number" ? payload.seq : known?.seq;

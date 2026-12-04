@@ -6,7 +6,7 @@ import type {
   MessageBlock,
   MessageReaction,
 } from "@rakazo/contracts";
-import { canReactToThreadMessage, isModelImageBlock, MESSAGE_REACTIONS } from "@rakazo/contracts";
+import { canReactToThreadMessage, MESSAGE_REACTIONS } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
 import {
   blocksWithoutQuoteComments,
@@ -17,8 +17,10 @@ import {
   isPeerReceiptBlocks,
   liveMessageComposing,
   selectableMessageText,
+  skippableMessageImages,
   speechFromBlocks,
 } from "@rakazo/core";
+import { imageSkipActionLabel, skippedImageLabel } from "@rakazo/i18n/image-skip";
 import { typeScale } from "@rakazo/ui-tokens";
 import * as Clipboard from "expo-clipboard";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -256,15 +258,13 @@ export const MessageRow = memo(function MessageRow({
             onPress: () => actions.setPin({ messageId: message.id, pinned: !pinned }),
           }
         : undefined;
-    const imageActions =
-      !readOnly && canSkipImage && message.role === "user"
-        ? message.blocks.filter(isModelImageBlock).map((image) => ({
-            name: `skipImage:${image.artifactId}`,
-            text: t`Skip ${image.name} for the model`,
-            onPress: () =>
-              actions.skipImage({ messageId: message.id, artifactId: image.artifactId }),
-          }))
-        : [];
+    const imageActions = skippableMessageImages(message, !readOnly && canSkipImage === true).map(
+      (image) => ({
+        name: `skipImage:${image.artifactId}`,
+        text: imageSkipActionLabel(image.name),
+        onPress: () => actions.skipImage({ messageId: message.id, artifactId: image.artifactId }),
+      }),
+    );
     const menuActions = [
       ...(!readOnly ? [{ name: "reply", text: t`Reply`, onPress: reply }] : []),
       ...(includeUnread ? [{ name: "unread", text: t`Mark as unread`, onPress: markUnread }] : []),
@@ -588,7 +588,7 @@ export const MessageRow = memo(function MessageRow({
                 key={block.artifactId}
                 style={{ color: tokens.mutedForeground, ...typeScale.footnote, marginTop: 4 }}
               >
-                {t`${block.name} will be skipped in future turns`}
+                {skippedImageLabel(block.name)}
               </Text>
             ) : null,
           )}

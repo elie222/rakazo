@@ -1,4 +1,9 @@
-import type { AttachmentMimeType, HistoryToolStep, MessageBlock } from "@rakazo/contracts";
+import type {
+  AttachmentMimeType,
+  HistoryToolStep,
+  MessageBlock,
+  ThreadMessage,
+} from "@rakazo/contracts";
 import {
   AGENT_IMPORT_ASK_ACTION_ID,
   ATTACHMENT_COUNT_CEILING,
@@ -6,6 +11,7 @@ import {
   attachmentSizeLabel,
   isAllowedAttachmentMimeType,
   isAttachmentImageMimeType,
+  isModelImageBlock,
 } from "@rakazo/contracts";
 import { askOptionLetter, isQuestionAskBlock } from "../asks/ask-kind.js";
 import { sliceWellFormed } from "../primitives/utf8.js";
@@ -104,6 +110,13 @@ export function validateAttachmentMimeType(mimeType: string): void {
   if (!isAllowedAttachmentMimeType(mimeType)) {
     throw new AttachmentValidationError(`Unsupported attachment type: ${mimeType}`);
   }
+}
+
+export function skippableMessageImages(
+  message: Pick<ThreadMessage, "role" | "blocks">,
+  isSender: boolean,
+) {
+  return isSender && message.role === "user" ? message.blocks.filter(isModelImageBlock) : [];
 }
 
 export function attachmentKindForMimeType(mimeType: string): "image" | "file" {

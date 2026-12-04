@@ -18,6 +18,7 @@ import {
   messageAuthorName,
   otherAuthor,
 } from "@rakazo/core";
+import { skippedImageLabel } from "@rakazo/i18n/image-skip";
 import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
 import { UserRound } from "lucide-react";
 import { memo, useCallback, useMemo } from "react";
@@ -648,7 +649,7 @@ export const MessageView = memo(function MessageView({
                       key={image.artifactId}
                       className="max-w-full wrap-anywhere text-label text-muted-foreground"
                     >
-                      <Trans>{image.name} will be skipped in future turns</Trans>
+                      {skippedImageLabel(image.name)}
                     </span>
                   ))}
               </div>
