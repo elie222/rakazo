@@ -9,6 +9,7 @@ use ActivityScreen from "./src/inbox/activity.contract"
 use ChatList, Sidebar from "./src/inbox/chat-list.contract"
 use ThreadPane from "./src/thread/thread.contract"
 use ThreadScreen from "./src/thread/thread-screen.contract"
+use ConversationRequestsScreen from "./src/thread/conversation-requests.contract"
 use IncomingCallOffer from "./src/thread/incoming-call.contract"
 use RightPanel from "./src/panel/right-panel.contract"
 use ComputerScreen from "./src/panel/computer.contract"
@@ -374,9 +375,9 @@ component App
       heldLink = at.url
       nav = go(nav, "/")
     else if at.name == "linkExternal"
-      // Team-chat approvals use the server's web page, as on mobile.
-      openURL(session.server + path("linkExternal", at.params.id) + `?space=${encodeURIComponent(target)}`)
-      nav = go(nav, "/")
+      if target != inbox.spaceId and inbox.spaces.map(s => s.id).includes(target)
+        picked = ""
+        send spaceChosen = chooseSpace(target)
     else
       let kind = at.name == "linkGroup" ? "group" : "bot"
       if at.name == "linkHome"
@@ -581,7 +582,7 @@ component App
       openRoutineLink(url)
     else if inviteLink(url) and not session.signedIn
       heldLink = url
-    else if url.startsWith("/apps/mcp/")
+    else if url.startsWith("/apps/mcp/") or url.startsWith("/app/c/")
       nav = push(nav, url)
     else if url.startsWith("/settings/space/") and (url.endsWith("/approvals") or url.endsWith("/voice") or url.endsWith("/models") or url.endsWith("/vault") or url.endsWith("/memory"))
       nav = push(nav, url)
@@ -874,6 +875,9 @@ component App
             opening=newBotOpenings, create=create, openTemplates=openTemplates, openImport=openAgentImport, back=goBack)
         if e.name == "agentImport" and session.signedIn
           AgentImport(entry=e, spaceId=inbox.spaceId, changed=importedBotsChanged, openCreated=openImportedBot, back=goBack)
+        if e.name == "linkExternal" and session.signedIn and (not pending(inbox) or current(inbox) or searchParam(e, "space") != "")
+          ConversationRequestsScreen(entry=e, conversationId=e.params.id,
+            spaceId=(searchParam(e, "space") == "" ? inbox.spaceId : searchParam(e, "space")), revision=signals.runs, back=goBack)
         if e.name == "templates" and session.signedIn
           TemplatesScreen(entry=e, signedIn=session.signedIn, revision=templatesChanged, busy=pending(templateCreated),
             error=templateError, errorFor=templateTried, create=makeFromTemplate, openBot=openListedBot, back=goBack)

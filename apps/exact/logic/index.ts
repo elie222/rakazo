@@ -51,6 +51,7 @@ import { voiceSources } from "./settings/voice.ts";
 import { spaceSources } from "./spaces/spaces.ts";
 import { templateSources } from "./templates/templates.ts";
 import { attachmentSources } from "./thread/attachments.ts";
+import { conversationRequestSources } from "./thread/conversation-requests.ts";
 import { deviceDictationSources } from "./thread/device-dictation.ts";
 import { dictationSources } from "./thread/dictation.ts";
 import { draftSources } from "./thread/drafts.ts";
@@ -114,6 +115,7 @@ const sources: Sources = {
   ...agentImportSources,
   ...groupSources,
   ...threadSources,
+  ...conversationRequestSources,
   ...messagePinSources,
   ...mentionSources,
   ...draftSources,

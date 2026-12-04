@@ -25,7 +25,7 @@ export {
   dismissableAskMessageIds,
   resolveAskChoice,
 } from "../asks/answerable-ask.js";
-export { askOptionLetter, isSecretAskBlock } from "../asks/ask-kind.js";
+export { askOptionLetter, isQuestionAskBlock, isSecretAskBlock } from "../asks/ask-kind.js";
 export { separateAskAnswers } from "../asks/ask-replies.js";
 export {
   buildComposerMentionOptions,
