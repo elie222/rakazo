@@ -81,10 +81,9 @@ export async function loadBotMessageContext(
   const reportUpdate =
     (context.intent === "result" || context.intent === "status") &&
     (repliesToOwnRequest ||
-      // Late results can arrive without a link. Keep them visible when they answer a request
-      // or when the available receipts cannot rule one out.
-      (repliedTo === undefined &&
-        source !== null &&
+      // A late result may have no link or reply to an interim update. Keep it visible if
+      // it answers a request or when the available receipts cannot rule one out.
+      (source !== null &&
         (await findOpenRequestTo(prisma, source.threadId, context.fromBotId, source.seq)) !==
           "none"));
   const repliesToRequest = reportUpdate || (context.intent === "fyi" && repliesToOwnRequest);
@@ -170,6 +169,10 @@ export function unresolvedBotError(
   return `no bot found with that id or name. Bots reachable from this space (use bot_id): ${listed.join("; ")}${
     hidden > 0 ? `; and ${hidden} more` : ""
   }`;
+}
+
+function quietReplyNonce(runId: string): string {
+  return `bot-quiet-reply:${runId}`;
 }
 
 export async function messageBot(
@@ -336,6 +339,7 @@ export async function messageBot(
           blocks: [outboundBlock],
           botId: run.botId,
           runId: run.id,
+          clientNonce: returnFrom === "running" ? quietReplyNonce(run.id) : undefined,
           markUnread: options?.forceUnread === true,
           allowCancelledRun: returnFrom === "ended",
           lease: runLeaseFor(deps, run.id),
@@ -349,22 +353,19 @@ export async function messageBot(
           intent,
           returnToMessageId: outbound.id,
         };
-        // Resolve later results while the target thread is locked. The stored reply link
-        // makes completion use the same classification as the wake prompt.
+        // An interim update's link must not mask the original request the result answers.
+        const repliesToRequest =
+          replyToPeer !== undefined &&
+          (sourceContext?.intent === undefined ||
+            sourceContext.intent === "request" ||
+            sourceContext.intent === "question");
         const openRequest =
-          !replyToPeer && (intent === "result" || intent === "status")
+          !repliesToRequest && (intent === "result" || intent === "status")
             ? await findOpenRequestTo(tx, targetThreadId, sender.id)
             : "none";
         const inferredRequestId = typeof openRequest === "object" ? openRequest.id : undefined;
-        const inReplyTo = replyToPeer
-          ? sourceContext?.intent === undefined ||
-            sourceContext.intent === "request" ||
-            sourceContext.intent === "question"
-            ? "request"
-            : "message"
-          : inferredRequestId
-            ? "request"
-            : undefined;
+        const inReplyTo =
+          repliesToRequest || inferredRequestId ? "request" : replyToPeer ? "message" : undefined;
         const wakePrompt = buildBotMessageWakePrompt({
           from: sender,
           text: message,
@@ -376,7 +377,7 @@ export async function messageBot(
           threadId: targetThreadId,
           role: "user",
           blocks: [inboundBlock, ...files],
-          replyToMessageId: replyToPeer ?? inferredRequestId,
+          replyToMessageId: inferredRequestId ?? replyToPeer,
           clientNonce: deliveryKey,
           markUnread: options?.forceUnread === true,
         });
@@ -487,13 +488,13 @@ async function requesterBotId(
 /**
  * Whether a bot_message run turned to the user, which keeps its turn in the chat: a message the
  * user sent while it worked, or a question, approval, file or update it posted there. A result
- * it already sent `requesterId` counts too, since the final reply is then the only copy of its
- * text.
+ * already sent to the requester also keeps the final reply, unless it is the same answer an
+ * earlier attempt automatically returned.
  */
 async function runTurnedToUser(
   prisma: PrismaClient,
   run: DelegatedRun,
-  requesterId?: string,
+  quietReply?: { requesterId: string; text: string },
 ): Promise<boolean> {
   const steered = await prisma.steeringMessage.count({
     where: { runId: run.id, claimedAt: { not: null } },
@@ -505,7 +506,7 @@ async function runTurnedToUser(
       runId: run.id,
       OR: [{ role: "bot" }, { role: "user", authorUserId: { not: null } }],
     },
-    select: { id: true, role: true, blocks: true },
+    select: { id: true, role: true, blocks: true, clientNonce: true },
   });
   return posted.some((message) => {
     if (message.role === "user") return true;
@@ -514,7 +515,10 @@ async function runTurnedToUser(
       !intact ||
       blocks.some((block) =>
         block.kind === "bot_message_sent"
-          ? requesterId !== undefined && block.toBotId === requesterId && block.intent === "result"
+          ? quietReply !== undefined &&
+            block.toBotId === quietReply.requesterId &&
+            block.intent === "result" &&
+            !(message.clientNonce === quietReplyNonce(run.id) && block.text === quietReply.text)
           : !isToolActivityBlock(block),
       )
     );
@@ -525,12 +529,16 @@ async function runTurnedToUser(
  * Whether a teammate's request or question can be answered quietly: it does not reply to a
  * request or question of this bot, and the run did not turn to the user.
  */
-async function answersQuietly(prisma: PrismaClient, run: DelegatedRun): Promise<boolean> {
+async function answersQuietly(
+  prisma: PrismaClient,
+  run: DelegatedRun,
+  text: string,
+): Promise<boolean> {
   const source = await loadBotMessageContext(prisma, run.sourceMessageId);
   // Connected agents in another Space use a different delivery path and have no return link.
   if (!source?.returnToMessageId || !isQuietPeerRequest(source.intent, source.repliesToOwnRequest))
     return false;
-  return !(await runTurnedToUser(prisma, run, source.fromBotId));
+  return !(await runTurnedToUser(prisma, run, { requesterId: source.fromBotId, text }));
 }
 
 /**
@@ -562,7 +570,7 @@ export async function returnDelegatedReplyQuietly(
 ): Promise<"sent" | "skipped" | "undelivered"> {
   const message = text.trim();
   if (!message) return "skipped";
-  if (!(await answersQuietly(deps.prisma, run))) return "skipped";
+  if (!(await answersQuietly(deps.prisma, run, message))) return "skipped";
   if (message.length > BOT_MESSAGE_MAX_LENGTH) return "undelivered";
   const requesterId = await requesterBotId(deps.prisma, run);
   if (!requesterId) return "undelivered";
