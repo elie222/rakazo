@@ -85,7 +85,7 @@ component SettingsScreen
   derive shown = pane == "" or (pane == "billing" and not session.billingEnabled) ? "account" : pane == "appearance" ? "general" : pane
   derive spaceTitle = spaceNamed(spaces, subject)
   derive spaceDetail = shown == "space" and sub != ""
-  derive title = shown == "space" ? (sub == "approvals" ? `${spaceTitle} approvals` : sub == "voice" ? `${spaceTitle} voice` : spaceTitle) : paneTitle(shown)
+  derive title = shown == "space" ? (sub == "approvals" ? `${spaceTitle} approvals` : sub == "voice" ? `${spaceTitle} voice` : sub == "models" ? `${spaceTitle} models` : spaceTitle) : paneTitle(shown)
   derive sheetWidth = sheetSide(page.platform, viewport.width, 480)
   derive sheetHeight = sheetSide(page.platform, viewport.width, 560)
   view
@@ -251,13 +251,15 @@ component PaneBody
       OptionsBody(routed=false, inset=inset, credentialId=subId, modelRef=subKey, native=native, changed=modelsChanged,
         done=toModels)
     else if pane == "models"
-      ModelsPane(inset=inset, revision=modelsRevision, go=go)
+      ModelsPane(inset=inset, spaceId="", revision=modelsRevision, go=go)
     else if pane == "voice"
       VoicePane(inset=inset, revision=(voiceRevision + modelsRevision), spaceId="", go=go)
     else if pane == "general"
       GeneralPane(inset=inset, scheme=scheme, chooseScheme=chooseScheme, profileChanged=profileChanged)
     else if pane == "approvals"
       ApprovalsPane(inset=inset, spaceId="", revision=revision)
+    else if pane == "space" and sub == "models"
+      ModelsPane(inset=inset, spaceId=subject, revision=(revision + modelsRevision), go=go)
     else if pane == "space" and sub == "voice"
       VoicePane(inset=inset, revision=(voiceRevision + modelsRevision), spaceId=subject, go=go)
     else if pane == "space" and sub == "approvals"
