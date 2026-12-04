@@ -1,6 +1,6 @@
 // One chat: its transcript, kept current by the server's event stream, over a composer.
 use PageReplyOffer from "../pages/shapes.contract"
-use Reply, Time, Chat, Page, BotModel from "../shapes.contract"
+use Reply, Time, Chat, Page from "../shapes.contract"
 use AutomaticReply from "./auto-read-aloud.contract"
 use EmptyState from "exact:content"
 use Thread, Live, Kept, SetupMarks, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker, Draft, Found, PeerChat, CardSignIn, CardCheck, StagedAttachments from "./shapes.contract"
@@ -10,8 +10,8 @@ use RoundAction, SmallButton, IconButton from "../ui/buttons.contract"
 use Message from "./message.contract"
 use MessagePins, PinnedMessages from "./message-pins.contract"
 use SettingsButton from "../ui/settings.contract"
-use ModelMenu from "../ui/model-menu.contract"
-use NextIcon, PreviousIcon from "../ui/icons.contract"
+use ComposerModel from "./composer-model.contract"
+use ChatDetailsIcon, NextIcon, PreviousIcon from "../ui/icons.contract"
 use DictationButton, DictationView from "./dictation.contract"
 use ReadAloudState, SpokenMessagePlayer from "./read-aloud.contract"
 use CallProgress, VoiceCallControls, VoiceCallView from "./voice-call.contract"
@@ -26,6 +26,8 @@ component ThreadPane
     chat: Chat
     // The pane names its chat in a pill floating over the transcript, where no bar does.
     floatingTitle: bool
+    detailsOpen: bool
+    toggleDetails: action
     time: Time
     // Whether the person turned on the model picker in chat.
     modelPicker: bool
@@ -802,6 +804,18 @@ component ThreadPane
             :active
               opacity = 0.6
             image "symbol:search" font="-exact-subheadline"
+          if kind == "bot" and not holdingPrevious
+            button press=toggleDetails appearance="none" width="control.sm" height="control.sm" border-radius="radius.full"
+              display="flex" align-items="center" justify-content="center" background-color=(detailsOpen ? "accent" : "transparent")
+              aria-label="Chat details" title="Chat details" aria-expanded=detailsOpen aria-controls="chat-details"
+              aria-keyshortcuts="Mod+Shift+< Mod+Shift+," testId="toggle-chat-details"
+              ChatDetailsIcon(size=16, ink=(detailsOpen ? "foreground" : "muted-foreground"))
+          else if kind == "group" and not holdingPrevious
+            button press=toggleDetails appearance="none" width="control.sm" height="control.sm" border-radius="radius.full"
+              display="flex" align-items="center" justify-content="center" background-color="transparent"
+              aria-label="Chat details" title="Chat details" aria-haspopup="dialog"
+              aria-keyshortcuts="Mod+Shift+< Mod+Shift+," testId="toggle-chat-details"
+              ChatDetailsIcon(size=16, ink="muted-foreground")
         if finding
           row position="absolute" top="calc(env(titlebar-area-height, 52px) + 4px)" right=12 z-index=2 align-items="center"
             gap=4 padding="4px 4px 4px 12px" border-radius="radius.full" backgroundMaterial="glass"
@@ -928,7 +942,7 @@ component ThreadPane
               placeholder=`Message ${shownChat.name}` aria-label="Message" testId="composer" flex=1 min-width=0
               padding=(page.platform == "macos" ? "9px 8px 15px" : "12px 8px") border="none" outline="none" background-color="transparent" color="foreground"
             if kind == "bot" and modelPicker
-              ComposerModel(botId=id, revision=revision, settingsTarget=(page.platform == "macos" ? "settings" : "_self"))
+              ComposerModel(botId=id, revision=revision, settingsTarget=(page.platform == "macos" ? "settings" : "_self"), shortcutsActive=(activeThreadKey == chatKey))
             if not ownCall or voiceCall.id == ""
               column padding="6px 0"
                 DictationButton(current=ownDictation, enabled=(composer.id != "" and draftRestored and not pending(sent) and readAloud.message == ""))
@@ -962,40 +976,3 @@ component Refusal
     testId: string
   view
     text message color="destructive" role="alert" font="-exact-footnote" padding="4px 16px" text-align="center" testId=testId
-
-// A bot chat's model beside Send, for people who turned on the model picker in chat. Each pick
-// saves to the bot.
-component ComposerModel
-  props
-    botId: string
-    revision: number
-    settingsTarget: string
-  resource model = botModel(botId) with revision as shape BotModel else empty()
-  // One slot for both picks, so what it shows is the latest pick's outcome.
-  mutation modelSaved as shape Reply refreshes model
-  // The bot the last pick was for: the pane keeps this picker when another chat is opened.
-  state savedFor = ""
-  derive busy = pending(modelSaved) and savedFor == botId
-  derive saveError = savedFor != botId ? "" : match modelSaved { case some(r) => r.error, case none => "" }
-  // A pick that saves what the bot already stores is no change. The Space default's model and the
-  // model's default level save as none, so the bot follows the default.
-  action pickModel(key: string)
-    if not pending(modelSaved) and (key == model.defaultKey ? "" : key) != model.savedKey
-      savedFor = botId
-      send modelSaved = saveBotModel(botId, key, model.defaultKey)
-  action pickThinking(level: string)
-    if not pending(modelSaved) and (level == model.defaultThinking ? "" : level) != model.savedThinking
-      savedFor = botId
-      send modelSaved = saveBotThinking(botId, level, model.defaultThinking)
-  view
-    column padding="6px 0" min-width=0 flex-shrink=1
-      if model.groups.length > 0 or model.nothingConnected
-        ModelMenu(model=model, menuId="composer-model-menu", models=true, thinking=true, settingsTarget=settingsTarget, enabled=(not busy),
-          pickModel=pickModel, pickThinking=pickThinking, testId="composer-model")
-          row align-items="center" gap=4 height=30 padding="0 8px" min-width=0 font="-exact-footnote"
-            text model.name color="foreground" line-clamp=1 min-width=0 testId="composer-model-name"
-            if model.thinkingTitle != ""
-              text model.thinkingTitle flex-shrink=0 testId="composer-thinking"
-            image "symbol:chooser" font="-exact-caption2" aria-hidden="true"
-      if saveError != "" and not busy
-        text saveError color="destructive" font="-exact-caption2" role="alert" testId="composer-model-error"

@@ -337,6 +337,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["models/forRole"],
       ["models/role"],
       ["models/setRole"],
+      ["models/replaceFallback"],
       ["models/media"],
       ["models/setMedia"],
       ["models/backups"],

@@ -134,9 +134,14 @@ export const areas = [
         name: "Search chats and messages",
         web: ["pages/shell/sidebar/use-sidebar-search.ts", "pages/shell/chat/chat-find-bar.tsx"],
         mobile: ["search"],
-        exact: ["route:inbox", "src/inbox/chat-list.contract", "src/thread/thread.contract"],
+        exact: [
+          "route:inbox",
+          "route:activity",
+          "src/inbox/chat-list.contract",
+          "src/thread/thread.contract",
+        ],
         status: "partial",
-        gap: "Finds chats by name across Spaces and searches messages, files, links and routines in the current Space. Find in chat is on the window only and marks the whole message rather than the words. Activity shows active and recent runs. Advanced run filters remain.",
+        gap: "Finds chats by name across Spaces and searches messages, files, links and routines in the current Space. Find in chat is on the window only and marks the whole message rather than the words. Activity filters active and recent runs by text, status and date.",
       },
       {
         id: "command-menu",
@@ -353,8 +358,7 @@ export const areas = [
         web: ["panel:settings"],
         mobile: ["bot-settings"],
         exact: ["route:botSettings", "route:botNote"],
-        status: "partial",
-        gap: "No tools.",
+        status: "done",
       },
       {
         id: "bot-archive",
@@ -459,7 +463,7 @@ export const areas = [
         mobile: ["routine"],
         exact: ["route:newRoutine", "route:routine", "src/routines/routine.contract"],
         status: "partial",
-        gap: "MCP event triggers can be created and edited with filters. The Email trigger needs the bot's address claimed first, and confirming it's you takes a password only.",
+        gap: "MCP event triggers and per-trigger conditions can be edited. The Email trigger can claim the bot's address in the editor. Confirming it's you takes a password only.",
       },
       {
         id: "routine-runs",
@@ -668,7 +672,7 @@ export const areas = [
         ],
         exact: ["pane:models", "route:modelConnection", "route:modelConnect", "route:modelOptions"],
         status: "partial",
-        gap: "An OpenAI-compatible server runs one model, with no protocol choice or custom headers. A fallback is moved or removed rather than replaced, and there is no switch for the bots' model or organization models.",
+        gap: "An OpenAI-compatible server runs one model, with no protocol choice or custom headers. There is no switch for the bots' model or organization models.",
       },
       {
         id: "memory",
@@ -692,9 +696,9 @@ export const areas = [
         name: "Vault",
         web: ["settings:vault"],
         mobile: ["(settings)/vault"],
-        exact: ["pane:vault"],
+        exact: ["pane:vault", "route:spaceVault", "route:vaultSignInReturn"],
         status: "partial",
-        gap: "Edits the account's vault only, not a Space's own vault. An item's bots are chosen from the current Space's, as on mobile, not across every Space as the web's account vault does. An account with no password and no emailed code confirms it's them by signing in again, which Exact does not offer from the Vault.",
+        gap: "Account and Space vaults can be edited. For an account item, bots are chosen across the Spaces that use the account vault. Native Exact can confirm identity for the Vault with SSO. Fresh SSO confirmation remains unavailable on its browser host.",
       },
       {
         id: "messaging",
@@ -799,7 +803,7 @@ export const areas = [
         mobileGap: "n/a on a phone.",
         exact: ["src/commands/commands.contract", "src/inbox/chat-list.contract"],
         status: "partial",
-        gap: "No sidebar toggle, chat details panel toggle, quote selection, dictation, model picker or thinking level chords, and no back and forward chords of its own.",
+        gap: "Shortcuts collapse the sidebar, toggle chat details, open the composer model picker and cycle thinking levels. Quote selection, dictation, and app back and forward chords remain.",
       },
       {
         id: "share-in",

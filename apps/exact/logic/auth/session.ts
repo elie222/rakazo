@@ -1,4 +1,5 @@
 import type {
+  AccountSecurity,
   AuthCapabilities,
   SignupAttribution,
   SIGNUP_SURFACE_HEADER as SignupSurfaceHeader,
@@ -9,6 +10,7 @@ import {
   signInProviders,
 } from "@rakazo/contracts/auth";
 import { signupRequiresEmailVerification } from "@rakazo/core/signup-policy";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import * as z from "zod";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
 import {
@@ -169,17 +171,29 @@ async function keepSession(
   store.set(KEPT.token, token);
 }
 
-type StartedSignIn = { attempt: string; server: string; verifier: string };
+const vaultVerification = z.object({
+  accountId: z.string(),
+  tokenHash: z.string(),
+  spaceId: z.string(),
+  item: z.string(),
+  edit: z.boolean(),
+});
+const startedSignInSchema = z.object({
+  attempt: z.string(),
+  server: z.string(),
+  verifier: z.string(),
+  vault: vaultVerification.optional(),
+});
+type StartedSignIn = z.infer<typeof startedSignInSchema>;
+type VaultVerification = z.infer<typeof vaultVerification>;
 
 /** The provider sign-in this app started, kept so a relaunch during it still finishes it. */
 function startedSignIn(store: Store): StartedSignIn | null {
   try {
-    const kept = JSON.parse(store.get(KEPT.providerSignIn) ?? "null");
-    return typeof kept?.attempt === "string" &&
-      typeof kept?.server === "string" &&
-      typeof kept?.verifier === "string"
-      ? kept
-      : null;
+    const kept = startedSignInSchema.safeParse(
+      JSON.parse(store.get(KEPT.providerSignIn) ?? "null"),
+    );
+    return kept.success ? kept.data : null;
   } catch {
     return null;
   }
@@ -191,11 +205,15 @@ const base64url = (bytes: Uint8Array) =>
     .replace(/\//g, "_")
     .replace(/=+$/, "");
 
+export async function signInHash(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return base64url(new Uint8Array(digest));
+}
+
 /** The secret only this app holds, and the hash of it the server keeps until the return. */
 async function signInProof(): Promise<{ verifier: string; challenge: string }> {
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
-  return { verifier, challenge: base64url(new Uint8Array(digest)) };
+  return { verifier, challenge: await signInHash(verifier) };
 }
 
 function parsedUrl(text: string, base?: string): URL | null {
@@ -220,6 +238,82 @@ function signupSurface(platform: string): NonNullable<SignupAttribution["surface
   if (platform === "macos") return "desktop";
   if (platform === "ios" || platform === "android") return platform;
   return "web";
+}
+
+/** The server opens the provider with its state cookie, then returns a bound one-time code. */
+async function beginProviderSignIn(
+  store: Store,
+  base: string,
+  provider: string,
+  platform: string,
+  verification?: { token: string; vault: VaultVerification },
+): Promise<string> {
+  const attempt = crypto.randomUUID();
+  const { verifier, challenge } = await signInProof();
+  const callback = new URL(EXACT_SIGN_IN_CALLBACK_URL);
+  if (verification) callback.hostname = "vault-confirm";
+  callback.search = new URLSearchParams({ attempt, challenge }).toString();
+  const callbackURL = callback.href;
+  const { body, headers } = await auth<{ url?: string }>(
+    store,
+    "sign-in/social",
+    {
+      method: "POST",
+      body: {
+        provider,
+        callbackURL,
+        errorCallbackURL: callbackURL,
+        disableRedirect: true,
+        ...(verification ? { additionalData: { reauthenticate: true } } : {}),
+      },
+    },
+    {
+      base,
+      token: verification?.token ?? null,
+      headers: {
+        "x-skip-oauth-proxy": "true",
+        [SIGNUP_SURFACE_HEADER]: signupSurface(platform),
+      },
+    },
+  );
+  const authorization = parsedUrl(body.url ?? "");
+  if (authorization?.protocol !== "https:" || !authorization.searchParams.get("state"))
+    throw new Refusal("Could not continue.");
+  if (verification && !sameSession(store, base, verification.token))
+    throw new Refusal("The session changed. Try again.");
+  const params = new URLSearchParams({ authorizationURL: authorization.href });
+  const state = headers
+    .get("set-cookie")
+    ?.match(/(?:^|,\s*)(?:__Secure-)?better-auth\.oauth_state=([^;,]*)/)?.[1];
+  if (state) params.set("oauthState", decodeURIComponent(state));
+  store.set(
+    KEPT.providerSignIn,
+    JSON.stringify({ attempt, server: base, verifier, vault: verification?.vault }),
+  );
+  return `${base}/api/auth/expo-authorization-proxy?${params}`;
+}
+
+function sameSession(store: Store, base: string, token: string): boolean {
+  return store.get(KEPT.token) === token && serverBase(store) === base;
+}
+
+async function exchangeProviderCode(
+  store: Store,
+  params: URLSearchParams,
+  started: StartedSignIn,
+): Promise<string> {
+  const failure = params.get("error");
+  if (failure) throw new Refusal(SIGN_IN_ERRORS[failure] ?? "Could not sign in.");
+  const code = params.get("code");
+  if (!code) throw new Refusal("Sign-in did not return a session.");
+  const { body } = await auth<{ token?: string }>(
+    store,
+    "exact-sign-in/exchange",
+    { method: "POST", body: { code, verifier: started.verifier } },
+    { base: started.server, token: null },
+  );
+  if (!body.token) throw new Refusal("The server did not start a session.");
+  return body.token;
 }
 
 export async function capabilities(
@@ -253,6 +347,8 @@ export const sessionSources: Pick<
   | "signInOptions"
   | "startProviderSignIn"
   | "finishProviderSignIn"
+  | "startVaultSignIn"
+  | "finishVaultSignIn"
   | "sendSignInCode"
   | "signInWithCode"
   | "signIn"
@@ -330,44 +426,12 @@ export const sessionSources: Pick<
     }
   },
 
-  // The server starts the provider's sign-in, and its authorization proxy opens it in the browser
-  // with the state cookie the browser lacks. The provider returns to the app's own scheme.
   startProviderSignIn: async ([server, provider, platform], store) => {
     let url = "";
     const { error } = await reply(async () => {
       const base = normalizeServer(server);
       if (!base) throw new Refusal("Enter your server’s address.");
-      // Any app can open the return link, so it carries an attempt only this one knows, and a
-      // code the server exchanges only for the verifier behind this challenge.
-      const attempt = crypto.randomUUID();
-      const { verifier, challenge } = await signInProof();
-      const callbackURL = `${EXACT_SIGN_IN_CALLBACK_URL}?${new URLSearchParams({ attempt, challenge })}`;
-      const { body, headers } = await auth<{ url?: string }>(
-        store,
-        "sign-in/social",
-        {
-          method: "POST",
-          body: { provider, callbackURL, errorCallbackURL: callbackURL, disableRedirect: true },
-        },
-        {
-          base,
-          token: null,
-          headers: {
-            "x-skip-oauth-proxy": "true",
-            [SIGNUP_SURFACE_HEADER]: signupSurface(platform),
-          },
-        },
-      );
-      const authorization = parsedUrl(body.url ?? "");
-      if (authorization?.protocol !== "https:" || !authorization.searchParams.get("state"))
-        throw new Refusal("Could not continue.");
-      const params = new URLSearchParams({ authorizationURL: authorization.href });
-      const state = headers
-        .get("set-cookie")
-        ?.match(/(?:^|,\s*)(?:__Secure-)?better-auth\.oauth_state=([^;,]*)/)?.[1];
-      if (state) params.set("oauthState", decodeURIComponent(state));
-      store.set(KEPT.providerSignIn, JSON.stringify({ attempt, server: base, verifier }));
-      url = `${base}/api/auth/expo-authorization-proxy?${params}`;
+      url = await beginProviderSignIn(store, base, provider, platform);
     });
     return { error, url };
   },
@@ -379,22 +443,91 @@ export const sessionSources: Pick<
       if (failure) throw new Refusal(SIGN_IN_ERRORS[failure] ?? "Could not sign in.");
       const started = startedSignIn(store);
       // A link this app did not start must not spend the attempt of a sign-in still under way.
-      if (!started || params.get("attempt") !== started.attempt)
+      if (!started || started.vault || params.get("attempt") !== started.attempt)
         throw new Refusal("Sign-in did not return a session.");
       store.forget(KEPT.providerSignIn);
-      const code = params.get("code");
-      if (!code) throw new Refusal("Sign-in did not return a session.");
-      const base = started.server;
-      const { body } = await auth<{ token?: string }>(
+      await keepSession(
         store,
-        "exact-sign-in/exchange",
-        { method: "POST", body: { code, verifier: started.verifier } },
-        { base, token: null },
+        storage,
+        started.server,
+        await exchangeProviderCode(store, params, started),
       );
-      const token = body.token;
-      await keepSession(store, storage, base, token);
       return true;
     }),
+
+  startVaultSignIn: async ([spaceId, item, edit, platform], store) => {
+    let url = "";
+    const { error } = await reply(async () => {
+      const base = serverBase(store);
+      const token = store.get(KEPT.token);
+      if (!token) throw new Refusal("Sign in again.");
+      const { userId } = await rpc(store, "me", {}, { base, token, space: null });
+      const tokenHash = await signInHash(token);
+      if (!sameSession(store, base, token)) throw new Refusal("The session changed. Try again.");
+      url = await beginProviderSignIn(store, base, "oidc", platform, {
+        token,
+        vault: { accountId: userId, tokenHash, spaceId, item, edit },
+      });
+    });
+    return { url, error };
+  },
+
+  finishVaultSignIn: async ([location], store) => {
+    const none = { spaceId: "", item: "", edit: false, proof: "" };
+    let continued = none;
+    let previous: { base: string; token: string } | undefined;
+    const { error } = await reply(async () => {
+      const params = parsedUrl(location, "app:/")?.searchParams ?? new URLSearchParams();
+      const started = startedSignIn(store);
+      if (!started?.vault || params.get("attempt") !== started.attempt) return;
+      const token = store.get(KEPT.token);
+      if (
+        !token ||
+        started.vault.tokenHash !== (await signInHash(token)) ||
+        startedSignIn(store)?.attempt !== started.attempt ||
+        !sameSession(store, started.server, token)
+      ) {
+        throw new Refusal("This confirmation has expired. Open the Vault and try again.");
+      }
+      // Return to the selected item even when the provider refused the sign-in.
+      const { spaceId, item, edit, accountId } = started.vault;
+      previous = { base: started.server, token };
+      continued = { spaceId, item, edit, proof: "" };
+      store.forget(KEPT.providerSignIn);
+      const fresh = await exchangeProviderCode(store, params, started);
+      const request = { base: started.server, token: fresh, space: null };
+      try {
+        const [me, security, proof] = await Promise.all([
+          rpc(store, "me", {}, request),
+          auth<AccountSecurity>(store, "account-security", { method: "GET" }, request),
+          signInHash(fresh),
+        ]);
+        if (
+          me.userId !== accountId ||
+          !security.body.freshOidcAuth ||
+          !sameSession(store, started.server, token)
+        ) {
+          throw new Refusal("Could not confirm your identity. Try again.");
+        }
+        // This is the same account. Its Space, drafts and local files still belong to it.
+        store.set(KEPT.token, fresh);
+        store.set(KEPT.profile, JSON.stringify(profileOf(me)));
+        continued = { spaceId, item, edit, proof };
+      } catch (error) {
+        rethrowBake(error);
+        if (store.get(KEPT.token) !== fresh) {
+          await bestEffort(
+            "discard unused Exact Vault sign-in",
+            auth(store, "sign-out", { method: "POST", body: {} }, request),
+          );
+        }
+        throw error;
+      }
+    });
+    if (error && previous && !sameSession(store, previous.base, previous.token))
+      return { ...none, error };
+    return { ...continued, error };
+  },
 
   sendSignInCode: ([server, email], store) =>
     reply(async () => {

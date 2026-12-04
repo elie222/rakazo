@@ -2,6 +2,7 @@ import { i18n } from "@lingui/core";
 import { ph, t } from "@lingui/core/macro";
 import type { RoutineRun, RunActivityRow } from "@rakazo/contracts";
 import { formatShortHistoryDate, routineRunLateness } from "@rakazo/core";
+import { activityPreviewText } from "./activity-preview.js";
 import { runStatusMessages } from "./run-status.js";
 
 /** "5m ago" for the last week, then a short date in `locale`. */
@@ -36,13 +37,8 @@ export function runStatusLabel(status: RunActivityRow["status"]): string {
 
 /** What a run is about: its prompt, or who sent the agent message that started it. */
 export function activityPreview(run: RunActivityRow): string {
-  if (run.trigger !== "bot_message") return run.promptSnippet;
-  if (!run.agentMessage) return run.promptSnippet;
-  if (run.agentMessage.kind === "unknown") return t`Message from another agent`;
-  const name = run.agentMessage.fromBotName.trim() || t`Another agent`;
-  const text = run.agentMessage.text;
-  if (run.agentMessage.kind === "update") {
-    return text ? t`Update from ${name}: ${text}` : t`Update from ${name}`;
-  }
-  return text ? t`${name} asked: ${text}` : t`${name} asked`;
+  return activityPreviewText(
+    run,
+    i18n.locale ? (message, values) => i18n._({ ...message, values }) : undefined,
+  );
 }
