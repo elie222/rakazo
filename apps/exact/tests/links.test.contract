@@ -116,6 +116,26 @@ test "launching signed out from a chat link opens it after sign-in" on web, maco
   clock settle
   expect state picked == "b2"
 
+test "a signed-out team-chat link opens the request in Exact after sign-in" on web, macos, ios
+  at "/app/c/c1?space=s1"
+  answer fetch "https://rakazo.test/rpc/externalConversations/asks" with 200 {"json":{"title":"Launch room","messages":[{"id":"m7","threadId":"t7","seq":1,"role":"bot","runId":"r7","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"ask","text":"Post the launch reminder?","status":"pending","approvalEffectId":"a7","actions":[{"id":"allow","label":"Allow"},{"id":"deny","label":"Deny"}]}]}]}}
+  answer fetch "https://rakazo.test/rpc/externalConversations/answer" with 409 {"json":{"code":"CONFLICT","message":"This prompt is no longer awaiting an answer"}}
+  clock data
+  clock settle
+  expect tree has "sign-in-submit"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  clock settle
+  expect text "conversation-requests-title" == "Launch room"
+  expect text "ask-text-m7#0" == "Post the launch reminder?"
+  tap "option-m7#0-allow"
+  clock data
+  clock settle
+  expect text "conversation-request-error" == "This prompt is no longer awaiting an answer"
+
 test "the badge counts unread chats in every Space and leaves out snoozed ones"
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
