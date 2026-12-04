@@ -42,3 +42,23 @@ test "A bot can join a calendar series and skip one occurrence"
   tap "calendar-event-weekly"
   expect tree has "calendar-once"
   expect tree missing "calendar-removeSeries"
+
+test "Auto-join can be retried if calendar availability fails"
+  answer fetch "https://rakazo.test/rpc/meetings/list" with 200 {"json":{"enabled":true,"meetings":[]}}
+  answer fetch "https://rakazo.test/rpc/meetingCalendar/status" with 503 {"json":{"message":"Try again"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "open-meetings"
+  clock data
+  clock settle
+  expect tree has "meeting-calendar-retry"
+  answer fetch "https://rakazo.test/rpc/meetingCalendar/status" with 200 {"json":{"available":true}}
+  tap "meeting-calendar-retry"
+  clock data
+  expect tree has "meeting-calendar"
+  expect tree missing "meeting-calendar-retry"

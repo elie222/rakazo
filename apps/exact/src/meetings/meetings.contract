@@ -65,6 +65,10 @@ component MeetingsScreen
       send left = leaveBotMeeting(id)
   action reload
     refresh list
+    if failed(calendar)
+      refresh calendar
+  action retryCalendar
+    refresh calendar
   view
     column navigationKey=`${entry.id}` navigationScroll="meetings" position="absolute" inset=0
       background-color="background" testId="meetings-screen"
@@ -97,7 +101,12 @@ component MeetingsScreen
             text "Meeting joins are unavailable." color="muted-foreground"
           if joinError != "" and not pending(joined)
             SettingsError(message=joinError, testId="meeting-join-error")
-          if current(calendar) and calendar.available
+          if failed(calendar)
+            row gap=12 align-items="center"
+              text "Could not load Auto-join." flex=1 role="alert"
+              NamedSettingsButton(label="Retry", accessibleName="Retry loading Auto-join",
+                kind="secondary", enabled=(not pending(calendar)), press=retryCalendar, testId="meeting-calendar-retry")
+          else if current(calendar) and calendar.available
             SettingsSection(title="")
               NavRow(title="Auto-join", detail="", first=true, press=openCalendar, testId="meeting-calendar")
           if list.meetings.length == 0
