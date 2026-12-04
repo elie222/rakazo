@@ -626,7 +626,7 @@ export const areas = [
       {
         id: "account",
         name: "Account: name, password, passkeys, data",
-        web: ["settings:general"],
+        web: ["settings:general", "API_KEYS_PAGE_PATH"],
         mobile: ["(settings)/account", "(settings)/profile", "(settings)/change-password"],
         exact: ["route:settings", "route:settingsPane", "pane:account"],
         status: "partial",
