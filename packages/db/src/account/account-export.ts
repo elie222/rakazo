@@ -215,7 +215,8 @@ async function* spaceRecords(
 
   for (let cursor = ""; ; ) {
     const pages = await prisma.page.findMany({
-      where: { ...tenant, id: { gt: cursor } },
+      // Like files, a page from a private chat would come back reachable from shared chats.
+      where: { ...tenant, id: { gt: cursor }, memberUserId: null },
       orderBy: { id: "asc" },
       take: PAGE,
     });

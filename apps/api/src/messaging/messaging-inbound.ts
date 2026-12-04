@@ -14,6 +14,7 @@ import type { MessagingDelivery, OutboundLane } from "@rakazo/adapters";
 import {
   filesNotReceivedReply,
   inboundArrivalTime,
+  linkedChatThread,
   MESSAGING_DM_OUTBOUND_CAP,
   messagingAttachmentClientNonce,
   messagingMessageClientNonce,
@@ -434,7 +435,7 @@ async function prepareDirectEvent(
 
   let ids: ProvisionedMessagingIdentity;
   if (existing) {
-    const thread = await deps.prisma.thread.findFirst({ where: { botId: existing.botId } });
+    const thread = await linkedChatThread(deps.prisma, existing);
     if (!thread) throw new Error(`messaging identity ${existing.id} has no thread`);
     ids = {
       provider: existing.provider,
@@ -1167,10 +1168,8 @@ async function stopOwnerWork(
   identity: IdentityRow,
   event: MessagingInboundMessage,
 ): Promise<void> {
-  const thread = await deps.prisma.thread.findFirstOrThrow({
-    where: { botId: identity.botId },
-    select: { id: true },
-  });
+  const thread = await linkedChatThread(deps.prisma, identity);
+  if (!thread) throw new Error(`messaging identity ${identity.id} has no thread`);
   const key = ownerStopKey(identity.id, event.handle);
   const target = { kind: "bot", botId: identity.botId, threadId: thread.id } as const;
   const stop = await deps.prisma.$transaction(async (tx) => {
@@ -1599,7 +1598,7 @@ async function handleChannelEvent(
     });
     if (!identity || (await accountDeactivated(deps.prisma, identity.userId))) continue;
     if (await spacePaused(deps.prisma, identity.spaceId)) continue;
-    const thread = await deps.prisma.thread.findFirst({ where: { botId: identity.botId } });
+    const thread = await linkedChatThread(deps.prisma, identity);
     if (!thread) continue;
     const target = {
       spaceId: identity.spaceId,
@@ -1664,7 +1663,7 @@ async function announceInvite(
   identity: IdentityRow,
 ): Promise<void> {
   const name = channel.name ?? "a group chat";
-  const thread = await deps.prisma.thread.findFirst({ where: { botId: identity.botId } });
+  const thread = await linkedChatThread(deps.prisma, identity);
   if (thread) {
     const note = await createThreadMessage(deps.prisma, {
       threadId: thread.id,

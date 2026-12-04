@@ -25,7 +25,14 @@ import type { Actor, ComputerStatus } from "@rakazo/contracts";
 import { COMPUTER_CONTROL_ALREADY_HELD } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES, ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { createRepos, IsolationError, recordComputerRunEnd, spaceIsShared } from "@rakazo/db";
+import {
+  createRepos,
+  IsolationError,
+  isPrivateBot,
+  PRIVATE_CHAT_COMPUTER_OFF,
+  recordComputerRunEnd,
+  spaceIsShared,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { RouterDeps } from "../router.js";
 import { computerContext } from "../routes/shared.js";
@@ -130,6 +137,13 @@ export function holdsComputerControl(
 export class ComputerControlEndedError extends ClientError {
   constructor() {
     super("CONFLICT", "Computer control ended.");
+  }
+}
+
+/** A private bot's chats each belong to one member, so none of them hands the shared computer over. */
+export class PrivateChatComputerOffError extends ClientError {
+  constructor() {
+    super("BAD_REQUEST", PRIVATE_CHAT_COMPUTER_OFF);
   }
 }
 
@@ -427,6 +441,7 @@ export async function takeComputerControl(
   };
   const repos = createRepos(deps.prisma);
   let bot = await repos.getBot(actor, botId);
+  if (isPrivateBot(bot)) throw new PrivateChatComputerOffError();
   if (!bot.computer?.providerRef || bot.computer.state !== "running") {
     throw new ORPCError("BAD_REQUEST", { message: "computer must be running" });
   }

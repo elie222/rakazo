@@ -7,6 +7,7 @@ import {
   redactSecrets,
   resolveBotAddress,
 } from "@rakazo/core";
+import { isPrivateBot } from "@rakazo/db";
 import {
   connectAgent,
   messageConnectedAgent,
@@ -66,6 +67,12 @@ async function prepareSentFiles(
       select: { id: true, name: true, thread: { select: { id: true } } },
     });
     return { error: `${unresolvedBotError(candidates, ctx.bot.id)}. Nothing was sent.` };
+  }
+  // Only a member's own private chat can message a private bot, and it has no files to send.
+  if (!recipient.groupId && isPrivateBot(target)) {
+    return {
+      error: `${target.name} keeps a private chat with each member, so only a member's own private chat can message it. Nothing was sent.`,
+    };
   }
   const { bot } = ctx;
   if (
@@ -146,7 +153,13 @@ async function findRecipient(
       archivedAt: null,
       ...(recipient.groupId ? { groupMembers: { some: { groupId: recipient.groupId } } } : {}),
     },
-    select: { id: true, name: true, computerId: true, computerSwitching: true },
+    select: {
+      id: true,
+      name: true,
+      conversationMode: true,
+      computerId: true,
+      computerSwitching: true,
+    },
   });
   const target = resolveBotAddress(candidates, recipient);
   return target && target.id !== bot.id ? target : undefined;

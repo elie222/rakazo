@@ -48,6 +48,7 @@ import {
   ensureMemberThreads,
   isPrivateBot,
   isSpaceOwner,
+  threadVisibleWhere,
 } from "./member-threads.js";
 
 function isBotCreateConflict(error: unknown, clientId?: string): boolean {
@@ -176,6 +177,14 @@ function mapBot(
  * A private bot shows each member their own chat: its thread, unread state and runs come from
  * that chat alone, never the shared one or another member's.
  */
+/** A bot's active runs as a viewer may know of them: another member's private chat stays idle. */
+function viewerActiveRuns(userId: string) {
+  return {
+    ...activeRunSelection,
+    where: { ...activeRunSelection.where, thread: threadVisibleWhere(userId) },
+  };
+}
+
 function withViewerThread<
   Thread extends { id: string },
   T extends {
@@ -259,7 +268,7 @@ export function createRepos(
           where: { memberUserId: userId },
           select: { id: true, reads: readStateFor(userId) },
         },
-        runs: activeRunSelection,
+        runs: viewerActiveRuns(userId),
       },
       orderBy: [{ pinned: "desc" }, { position: "asc" }, { createdAt: "asc" }],
     });
@@ -310,7 +319,7 @@ export function createRepos(
           where: { memberUserId: actor.userId },
           include: { reads: readStateFor(actor.userId) },
         },
-        runs: activeRunSelection,
+        runs: viewerActiveRuns(actor.userId),
         computer: { select: { scope: true } },
       },
       orderBy: [{ pinned: "desc" }, { position: "asc" }, { createdAt: "asc" }],

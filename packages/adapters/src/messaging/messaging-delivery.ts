@@ -997,6 +997,12 @@ export class MessagingDelivery {
     // The linked DM is one person's chat. In a shared Space another member's run on this bot, such
     // as a reply to their message_bot, stays in the app instead of reaching that person's chat app.
     if (!identity || identity.userId !== run.userId) return undefined;
+    // Another member's private chat with the bot never reaches the linked person's chat app.
+    const privateChat = await this.deps.prisma.thread.findFirst({
+      where: { runs: { some: { id: run.id } }, memberUserId: { not: identity.userId } },
+      select: { id: true },
+    });
+    if (privateChat) return undefined;
     const messages = await this.deps.prisma.message.findMany({
       where: { runId: run.id, role: "bot" },
       orderBy: { seq: "asc" },

@@ -3,6 +3,7 @@ import type { MessagingInboundAttachment } from "@rakazo/adapter-kit";
 import type { InboundEmail } from "@rakazo/adapters";
 import {
   INBOUND_EMAIL_MAX_BYTES,
+  linkedChatThread,
   readInboundEmail,
   storedRoutinesStartedBy,
 } from "@rakazo/adapters";
@@ -124,6 +125,9 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
   });
   const bot = claimed?.bot;
   if (!bot || bot.archivedAt || !bot.thread) return ignored("no such bot");
+  // On a bot that gives each member a private chat, the owner's mail reaches their own one.
+  const thread = await linkedChatThread(deps.prisma, { ...bot, botId: bot.id });
+  if (!thread) return ignored("no such bot");
   dropped.botId = bot.id;
   if (bot.space.pausedAt) return paused();
   // A routine takes the owner's address as given: it starts only that owner's own bot, and servers
@@ -249,7 +253,7 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
     if (!noWords && !email.authenticated && sender === ownerEmail && addressed) {
       await noteUnverifiedOwnerMail(
         deps,
-        { id: bot.id, spaceId: bot.spaceId, threadId: bot.thread.id },
+        { id: bot.id, spaceId: bot.spaceId, threadId: thread.id },
         target,
       );
     }
@@ -292,7 +296,7 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
 
   return deliverWebhookEvent(
     deps,
-    { bot: { id: bot.id, spaceId: bot.spaceId, userId: bot.userId }, threadId: bot.thread.id },
+    { bot: { id: bot.id, spaceId: bot.spaceId, userId: bot.userId }, threadId: thread.id },
     {
       prompt,
       attachmentBlocks: artifacts.map(({ id, name, mimeType, size }) => ({

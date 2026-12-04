@@ -2510,6 +2510,8 @@ model Page {
   bot            Bot?          @relation(fields: [botId], references: [id], onDelete: SetNull)
   groupId        String?
   group          ChatGroup?    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  /// Made in this member's private chat with the bot; only that chat reaches it.
+  memberUserId   String?
   title          String
   /// A page-kit icon name the bot chose for the page's app icon.
   icon           String?

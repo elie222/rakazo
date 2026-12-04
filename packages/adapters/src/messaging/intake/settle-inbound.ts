@@ -25,6 +25,7 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { wakeRun } from "../../runs/wakeups/wake-run.js";
+import { linkedChatThread } from "../../threads/linked-chat-thread.js";
 import {
   inboundDeliveryClientNonce,
   messagingWakeIdempotencyKey,
@@ -224,10 +225,7 @@ async function settleMessage(deps: SettleDeps, payload: Payload): Promise<void> 
     getLogger().info("messaging inbound dropped", { reason: "sender re-linked" });
     return;
   }
-  const thread = await deps.prisma.thread.findFirst({
-    where: { botId: identity.botId },
-    select: { id: true },
-  });
+  const thread = await linkedChatThread(deps.prisma, identity);
   if (!thread) return;
   const text = await openSettleText(deps.prisma, identity.spaceId, payload);
 

@@ -44,11 +44,12 @@ import {
   clearEndedRunState,
   expireComputerExecutionLeases,
   IsolationError,
+  isPrivateBot,
   isUniqueViolation,
   storedMessageBlocks,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { takeComputerControl } from "../computers/computer-control.js";
+import { PrivateChatComputerOffError, takeComputerControl } from "../computers/computer-control.js";
 
 export interface TaughtSkillsDeps {
   prisma: PrismaClient;
@@ -123,6 +124,7 @@ async function ensureGraphicalComputer(
   actor: Actor,
   bot: Awaited<ReturnType<ReturnType<typeof createRepos>["getBot"]>>,
 ) {
+  if (isPrivateBot(bot)) throw new PrivateChatComputerOffError();
   if (sandboxKindCapabilities(bot.computer?.kind).runsOnUserMachine) {
     throw new ORPCError("BAD_REQUEST", {
       message: "Teaching needs a graphical sandbox computer, not a desktop host",

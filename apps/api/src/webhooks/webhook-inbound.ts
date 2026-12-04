@@ -5,6 +5,7 @@ import {
   inboundDeliveryClientNonce,
   inboundRoutineModelPin,
   isPermanentDecryptFailure,
+  linkedChatThread,
   wakeRun,
 } from "@rakazo/adapters";
 import type { MessageBlock } from "@rakazo/contracts";
@@ -260,6 +261,9 @@ export async function loadWebhookTarget(
     return null;
   }
 
+  // On a bot that gives each member a private chat, the owner's events reach their own one.
+  const thread = await linkedChatThread(deps.prisma, { ...bot, botId: bot.id });
+  if (!thread) return null;
   return {
     bot: {
       id: bot.id,
@@ -267,7 +271,7 @@ export async function loadWebhookTarget(
       userId: bot.userId,
       webhookSecretId: bot.webhookSecretId,
     },
-    threadId: bot.thread.id,
+    threadId: thread.id,
     expected,
   };
 }

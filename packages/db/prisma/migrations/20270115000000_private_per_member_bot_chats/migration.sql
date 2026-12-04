@@ -8,6 +8,7 @@ ALTER TABLE "threads" ADD COLUMN "memberUserId" TEXT;
 ALTER TABLE "artifacts" ADD COLUMN "memberUserId" TEXT;
 ALTER TABLE "scratchpad_items" ADD COLUMN "memberUserId" TEXT;
 ALTER TABLE "routines" ADD COLUMN "memberUserId" TEXT;
+ALTER TABLE "pages" ADD COLUMN "memberUserId" TEXT;
 
 -- NOT VALID lets the constraints commit without scanning threads under their locks; each is
 -- validated in its own later migration, which lets reads and writes continue.
