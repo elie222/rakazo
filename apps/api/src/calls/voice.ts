@@ -52,6 +52,11 @@ import { readBoundedBody } from "../http/http-body.js";
 import { crossSiteCookieRequest } from "../http/rpc-route.js";
 import type { DeploymentVoice } from "../voice/deployment-config.js";
 import { hasDeploymentVoiceConsent } from "../voice/deployment-consent.js";
+import {
+  decodeAudioBase64,
+  optionalString,
+  parseVoiceRequestBody,
+} from "../voice/http-audio-input.js";
 import { voiceHttpError } from "../voice/http-errors.js";
 import { TRANSCRIBE, withSpeechCost } from "../voice/operator-cost.js";
 import { hasCredentialTranscriptionConsent } from "../voice/transcription-consent.js";
@@ -878,6 +883,15 @@ export async function transcribeInboundVoice(
       }))
     )
       return null;
+  } else if (
+    !(await hasCredentialTranscriptionConsent(
+      deps.prisma,
+      owner,
+      loaded.cred.provider,
+      loaded.apiKey,
+    ))
+  ) {
+    return null;
   }
   const provider = await voiceProviderFor(deps, loaded.cred.provider);
   if (!provider.transcribe) return null;
@@ -976,25 +990,4 @@ export function mountVoiceHttpRoutes(
       return voiceHttpError(c, error);
     }
   });
-}
-
-function parseVoiceRequestBody(raw: string): Record<string, unknown> {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {};
-  } catch {
-    return {};
-  }
-}
-
-function optionalString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() ? value.trim() : undefined;
-}
-
-function decodeAudioBase64(value: string): Uint8Array {
-  if (!value.trim()) throw new ORPCError("BAD_REQUEST", { message: "Recording is empty." });
-  // Decoding skips what is not base64 rather than failing; an empty result is refused later.
-  return new Uint8Array(Buffer.from(value, "base64"));
 }
