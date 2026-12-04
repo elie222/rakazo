@@ -12,16 +12,14 @@ import {
   DEFAULT_COMPATIBLE_TTS_MODEL,
   MAX_TRANSCRIPTION_VOCABULARY_LENGTH,
   OPENAI_COMPATIBLE_PROVIDER_ID,
-  observeVoiceSettingsRead,
   remainingVoiceDraftEdits,
   savedVoiceTranscriptionVocabulary,
-  selectVoiceProvider,
   voiceConnectionForm,
 } from "@rakazo/contracts";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { isCancelledError } from "@tanstack/react-query";
-import { useFocusEffect, useIsFocused, useLocalSearchParams } from "expo-router";
+import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -31,7 +29,6 @@ import { NativeActionButton } from "../../components/native/native-action-button
 import { NativeSwitch } from "../../components/native/native-switch";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { MenuPicker } from "../../components/ui/menu-picker";
-import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import {
   loadCallAutoLanguage,
@@ -74,6 +71,14 @@ const voicesRead = (target: SettingsTarget, provider: string) =>
 const modelsRead = (target: SettingsTarget, provider: string) =>
   rpcQuery("voice/models", { provider, scope: target.scope }, targetSpace(target));
 
+function pickProvider(catalog: VoiceCatalogEntry[], status: VoiceStatus, preferred?: string) {
+  return (
+    [preferred, status.provider].find((id) => catalog.some((entry) => entry.id === id)) ??
+    catalog[0]?.id ??
+    ""
+  );
+}
+
 /** What this screen showed last in this space, so a revisit paints it before refreshing. */
 function cachedVoiceSettings(target: SettingsTarget) {
   const reads = voiceReads(target);
@@ -81,7 +86,7 @@ function cachedVoiceSettings(target: SettingsTarget) {
   const credentials = queryClient.getQueryData(reads.credentials.queryKey);
   const status = queryClient.getQueryData(reads.status.queryKey);
   if (!catalog || !credentials || !status) return null;
-  const provider = selectVoiceProvider(catalog, status.provider);
+  const provider = pickProvider(catalog, status);
   const credential = credentials.find((entry) => entry.provider === provider);
   const voices = credential ? queryClient.getQueryData(voicesRead(target, provider).queryKey) : [];
   return { catalog, credentials, status, provider, credential, voices: voices ?? [] };
@@ -188,7 +193,7 @@ export default function VoiceSettings() {
       ]);
       if (revision !== loadRevision.current) return;
       setLoadError(null);
-      const selected = selectVoiceProvider(nextCatalog, nextProvider, nextStatus.provider);
+      const selected = pickProvider(nextCatalog, nextStatus, nextProvider);
       if (selected !== selectedProvider.current) edited.current.clear();
       setCatalog(nextCatalog);
       setCredentials(nextCredentials);
@@ -207,13 +212,8 @@ export default function VoiceSettings() {
       for (const [field, set, value] of fields) if (!edited.current.has(field)) set(value ?? "");
       if (!edited.current.has("transcriptionVocabulary")) setTranscriptionVocabulary(undefined);
       if (cred) {
-        try {
-          const nextVoices = await fetchFresh(queryClient, voicesRead(target, selected), fresh);
-          if (revision === loadRevision.current) setVoices(nextVoices);
-        } catch (error) {
-          if (revision === loadRevision.current && !isCancelledError(error)) setVoices([]);
-          throw error;
-        }
+        const nextVoices = await fetchFresh(queryClient, voicesRead(target, selected), fresh);
+        if (revision === loadRevision.current) setVoices(nextVoices);
       } else {
         setVoices([]);
       }
@@ -227,29 +227,14 @@ export default function VoiceSettings() {
     set(value);
   };
 
-  const open = useCallback(
-    (reuse = true, nextProvider?: string) => {
-      const reading = load(nextProvider, { keepForm: true, reuse });
-      const revision = loadRevision.current;
-      observeVoiceSettingsRead(reading, {
-        isCurrent: () => revision === loadRevision.current,
-        isCancelled: isCancelledError,
-        bestEffort,
-        onError: (err) => setLoadError(errorText(err, t`Could not load voice settings`)),
-        onSettled: () => setLoading(false),
-      });
-    },
-    [load, t],
-  );
-  const [modelsRevision, setModelsRevision] = useState(0);
-  useSpaceChanges(
-    "preferences",
-    () => {
-      setModelsRevision((revision) => revision + 1);
-      open(false, selectedProvider.current);
-    },
-    useIsFocused(),
-  );
+  const open = useCallback(() => {
+    void load(undefined, { keepForm: true, reuse: true })
+      .catch((err: unknown) => {
+        // A newer read replaced this one and reports for both.
+        if (!isCancelledError(err)) setLoadError(errorText(err, t`Could not load voice settings`));
+      })
+      .finally(() => setLoading(false));
+  }, [load, t]);
 
   useFocusEffect(
     useCallback(() => {
@@ -419,23 +404,17 @@ export default function VoiceSettings() {
   useEffect(() => {
     if (!listsSpeechModels || !provider) return;
     let current = true;
-    void bestEffort(
-      "list voice speech models",
-      fetchFresh(queryClient, modelsRead(target, provider), { reuse: modelsRevision === 0 }).then(
-        (models) => {
-          if (current) setModelList({ provider, models });
-        },
-        (error: unknown) => {
-          if (isCancelledError(error)) return;
-          if (current) setModelList({ provider, models: [] });
-          throw error;
-        },
-      ),
+    fetchFresh(queryClient, modelsRead(target, provider), { reuse: true }).then(
+      (models) => {
+        if (current) setModelList({ provider, models });
+      },
+      // Without the list the field stays a text box.
+      () => undefined,
     );
     return () => {
       current = false;
     };
-  }, [listsSpeechModels, provider, target, modelsRevision]);
+  }, [listsSpeechModels, provider, target]);
   const keyless = Boolean(selected?.keyless);
   const managesConnection = deviceSettings || !credential;
   const { linked, canConnect, modelConnections, modelSignIn } = voiceConnectionForm({

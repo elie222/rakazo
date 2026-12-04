@@ -22,14 +22,12 @@ const mocks = vi.hoisted(() => ({
   failStatus: false,
   loadDevice: vi.fn(),
   reads: [] as string[],
-  voiceSignal: undefined as (() => unknown) | undefined,
   rpc: null as null | ((method: string, input?: unknown) => Promise<unknown>),
   typed: {} as Record<string, (value: string) => void>,
   t: (text: string) => text,
 }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("expo-router", () => ({
-  useIsFocused: () => mocks.focused,
   useFocusEffect: (callback: () => void) => {
     useEffect(() => {
       if (mocks.focused) callback();
@@ -37,11 +35,6 @@ vi.mock("expo-router", () => ({
   },
   useLocalSearchParams: () => ({}),
   useRouter: () => ({ push: vi.fn() }),
-}));
-vi.mock("../api/roster-signals", () => ({
-  useSpaceChanges: (_kind: string, refresh: () => unknown, enabled: boolean) => {
-    mocks.voiceSignal = enabled ? refresh : undefined;
-  },
 }));
 vi.mock("../calls/call-sounds", () => ({
   loadCallSoundsEnabled: mocks.calls,
@@ -206,132 +199,6 @@ afterEach(async () => {
 async function render() {
   await act(async () => root.render(<VoiceSettings />));
 }
-
-it("reads voice settings again when account preferences change while it is open", async () => {
-  await render();
-  mocks.reads.length = 0;
-  await act(async () => mocks.voiceSignal?.());
-  expect(mocks.reads).toEqual(["voice/catalog", "voice/credentials", "voice/status"]);
-});
-
-it("removes old choices if refreshing the voice list fails", async () => {
-  let failed = false;
-  mocks.rpc = async (method) => {
-    if (method === "voice/catalog")
-      return [{ id: "elevenlabs", name: "ElevenLabs", description: "", transcribe: true }];
-    if (method === "voice/credentials") return [{ provider: "elevenlabs", voiceId: "saved-voice" }];
-    if (method === "voice/status") return { configured: true, ready: true, provider: "elevenlabs" };
-    if (method === "voice/voices") {
-      if (failed) throw new Error("Voice list unavailable");
-      return [{ id: "saved-voice", label: "Old voice label" }];
-    }
-    return [];
-  };
-  await render();
-  expect(container.textContent).toContain("Old voice label");
-  failed = true;
-  await act(async () => mocks.voiceSignal?.());
-  expect(container.textContent).toContain("Voice list unavailable");
-  expect(container.textContent).not.toContain("Old voice label");
-});
-
-it("reloads speech model choices from a changed connection", async () => {
-  let changed = false;
-  mocks.rpc = async (method) => {
-    if (method === "voice/catalog")
-      return [{ id: "elevenlabs", name: "ElevenLabs", speechModel: true, speechModels: true }];
-    if (method === "voice/credentials")
-      return [{ provider: "elevenlabs", voiceId: "saved-voice", speechModel: "first" }];
-    if (method === "voice/status") return { configured: true, ready: true, provider: "elevenlabs" };
-    if (method === "voice/models")
-      return changed
-        ? [{ id: "second", label: "Second model" }]
-        : [{ id: "first", label: "First model" }];
-    return [];
-  };
-  await render();
-  expect(container.textContent).toContain("First model");
-  changed = true;
-  await act(async () => mocks.voiceSignal?.());
-  expect(container.textContent).toContain("Second model");
-  expect(container.textContent).not.toContain("First model");
-});
-
-it("keeps a draft for the selected non-default provider on a preferences signal", async () => {
-  mocks.rpc = async (method) => {
-    if (method === "voice/catalog")
-      return [
-        {
-          id: "fish-audio",
-          name: "Fish Audio",
-          description: "",
-          transcribe: true,
-          speechModel: true,
-        },
-        {
-          id: "elevenlabs",
-          name: "ElevenLabs",
-          description: "",
-          transcribe: true,
-          speechModel: true,
-        },
-      ];
-    if (method === "voice/credentials")
-      return [
-        { provider: "fish-audio", speechModel: "s1" },
-        { provider: "elevenlabs", speechModel: "eleven_v3" },
-      ];
-    if (method === "voice/status") return { configured: true, ready: true, provider: "fish-audio" };
-    return [];
-  };
-  await render();
-  const other = [...container.querySelectorAll("button")].find(
-    (button) => button.textContent === "ElevenLabs",
-  )!;
-  await act(async () => other.click());
-  await act(async () => mocks.typed["Speech model"]!("draft-model"));
-  await act(async () => mocks.voiceSignal?.());
-
-  expect(other.getAttribute("aria-pressed")).toBe("true");
-  expect(toggle("Speech model").value).toBe("draft-model");
-});
-
-it("ignores an older voice-list refusal after changing providers", async () => {
-  const catalog = [
-    { id: "fish-audio", name: "Fish Audio", description: "", transcribe: true },
-    { id: "elevenlabs", name: "ElevenLabs", description: "", transcribe: true },
-  ];
-  const oldVoices = deferred<never>();
-  const readingOldVoices = vi.fn();
-  let hold = false;
-  mocks.rpc = async (method, input) => {
-    if (method === "voice/catalog") return catalog;
-    if (method === "voice/credentials") return catalog.map(({ id }) => ({ provider: id }));
-    if (method === "voice/status") return { configured: true, ready: true, provider: "fish-audio" };
-    if (
-      hold &&
-      method === "voice/voices" &&
-      (input as { provider: string }).provider === "fish-audio"
-    ) {
-      readingOldVoices();
-      return oldVoices.promise;
-    }
-    return [];
-  };
-  await render();
-  hold = true;
-  await act(async () => {
-    mocks.voiceSignal?.();
-    await vi.waitFor(() => expect(readingOldVoices).toHaveBeenCalled());
-  });
-  const other = [...container.querySelectorAll("button")].find(
-    (button) => button.textContent === "ElevenLabs",
-  )!;
-  await act(async () => other.click());
-  await act(async () => oldVoices.reject(new Error("Earlier voices request failed")));
-  expect(container.textContent).not.toContain("Earlier voices request failed");
-});
-
 function toggle(label: string) {
   return container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
 }
