@@ -116,11 +116,14 @@ component App
   members "./src/meetings/calendar.contract"
   members "./src/routines/routine.contract"
   members "./src/board/board.contract"
+  members "./src/thread/composer-preferences.contract"
   members "./src/thread/dictation.contract"
   members "./src/thread/device-dictation.contract"
   members "./src/thread/read-aloud.contract"
   members "./src/bots/bot-creation.contract"
   provide
+    sendWithEnter
+    setSendWithEnter
     openGroupMember
     dictation
     dictate
