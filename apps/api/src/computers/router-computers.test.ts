@@ -393,6 +393,7 @@ describe("computer terminal and file transfer", () => {
       },
       computer: {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findFirst: vi.fn().mockResolvedValue(null),
         findUniqueOrThrow: vi.fn(),
         findUnique: vi.fn().mockResolvedValue(null),
       },

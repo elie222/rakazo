@@ -11,7 +11,7 @@ import {
   enqueueTakeoverContinuation,
   expireComputerControl,
   hasActiveComputerControl,
-  hasForeignExecutionLease,
+  hasComputerUpdateConflict,
   holdsUserControl,
   isSandboxGoneError,
   releaseComputerControlLease,
@@ -101,18 +101,18 @@ export async function computerStatus(
     bot = await repos.getBot(actor, botId);
   }
   const computer = bot.computer;
-  const [work, shared, otherBotWorking] = await Promise.all([
+  const [work, shared, repairWork] = await Promise.all([
     resolveComputerWork(deps.prisma, {
       computerId: bot.computer?.id,
       botId,
       botName: bot.name,
     }),
     spaceIsShared(deps.prisma, actor.spaceId),
-    computer?.scope === "team" && hasForeignExecutionLease(deps.prisma, computer.id, botId),
+    computer?.scope === "team" && hasComputerUpdateConflict(deps.prisma, computer.id, botId),
   ]);
   const status = toComputerStatus(botId, computer, work, shared, actor.userId);
   const otherBotControls = status.controlHolder === "user" && status.controlBotId !== botId;
-  return otherBotWorking || otherBotControls ? { ...status, repairBlocked: true } : status;
+  return repairWork || otherBotControls ? { ...status, repairBlocked: true } : status;
 }
 
 /** Whether this person holds this bot's user control, so they may drive its screen. */

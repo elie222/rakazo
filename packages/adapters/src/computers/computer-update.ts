@@ -36,6 +36,37 @@ const ABANDONED_MS = 60 * 60_000;
 const UNCONFIRMED_HANDBACK_STATUSES = ["reserving", "revoking"] as const;
 const PENDING_HANDBACK_STATUSES = ["reserving", "revoking", "revoked"] as const;
 
+// A run waiting for someone's answer holds no compute. Once answered, it waits
+// for the computer like any other run.
+function botBusyForComputerUpdate(): Prisma.BotWhereInput {
+  return {
+    OR: [
+      { computerSwitching: true },
+      {
+        runs: { some: { status: { in: [...QUEUE_HOLDING_RUN_STATUSES] }, ...computerUsingRuns() } },
+      },
+    ],
+  };
+}
+
+export async function hasComputerUpdateConflict(
+  prisma: PrismaClient,
+  computerId: string,
+  botId: string,
+): Promise<boolean> {
+  const conflict = await prisma.computer.findFirst({
+    where: {
+      id: computerId,
+      OR: [
+        { executionLeases: { some: { botId: { not: botId }, expiresAt: { gt: new Date() } } } },
+        { bots: { some: botBusyForComputerUpdate() } },
+      ],
+    },
+    select: { id: true },
+  });
+  return conflict !== null;
+}
+
 export function computerUpdateView(row: {
   action: string;
   id: string;
@@ -152,18 +183,7 @@ export async function queueComputerUpdate(
         executionLeases: { none: { expiresAt: { gt: new Date() } } },
         bots: {
           some: { id: botId, archivedAt: null },
-          none: {
-            OR: [
-              { computerSwitching: true },
-              // A run waiting for someone's answer holds no compute, so it does not hold the
-              // update off; once answered, it waits for the computer like any other run.
-              {
-                runs: {
-                  some: { status: { in: [...QUEUE_HOLDING_RUN_STATUSES] }, ...computerUsingRuns() },
-                },
-              },
-            ],
-          },
+          none: botBusyForComputerUpdate(),
         },
       },
       data: { maintenanceId: update.id },

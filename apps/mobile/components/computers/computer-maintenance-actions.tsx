@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { computerRepairBlocked } from "@rakazo/contracts";
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 import { Alert } from "react-native";
@@ -48,10 +49,7 @@ export function useComputerMaintenanceRows(botId: string | undefined): ReactElem
   if (!status.isFetchedAfterMount) return [];
   if (!botId || !computer || computer.botId !== botId || computer.state !== "error") return [];
   // While the status is read again, it may no longer be broken.
-  const busy =
-    Boolean(computer.busyBotName || computer.controlledByOther || computer.repairBlocked) ||
-    repair.pending ||
-    status.isFetching;
+  const busy = computerRepairBlocked(computer) || repair.pending || status.isFetching;
   const pending = repair.pending;
 
   // Recover rebuilds the system where the computer can update in place; otherwise Reset

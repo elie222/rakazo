@@ -95,16 +95,13 @@ component ComputerPreview
     if mayRepair and repairTarget.botId == botId and repairTarget.spaceId == spaceId and repairTarget.action == computer.repair and repairTarget.state == computer.state
       send repaired = repairComputer(repairTarget.botId, repairTarget.spaceId, repairTarget.action, repairTarget.state)
   action afterRepair
-    match repaired
-      case some(receipt)
-        repairUpdateId = receipt.updateId
-        if receipt.error == ""
-          if leaseId != ""
-            handBack()
-          live = false
-          liveFault = false
-      case none
-        repairUpdateId = ""
+    let receipt = match repaired { case some(r) => r, case none => ComputerRepairReceipt(updateId="", error="Could not repair the computer.") }
+    if receipt.error == ""
+      repairUpdateId = receipt.updateId
+      if leaseId != ""
+        handBack()
+      live = false
+      liveFault = false
     refresh computer
     refresh repairProgress
   view

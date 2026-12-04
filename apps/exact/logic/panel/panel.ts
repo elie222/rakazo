@@ -1,5 +1,5 @@
 import type { ComputerStatus, ComputerUpdate } from "@rakazo/contracts/computer";
-import { COMPUTER_CONTROL_ALREADY_HELD } from "@rakazo/contracts/computer";
+import { COMPUTER_CONTROL_ALREADY_HELD, computerRepairBlocked } from "@rakazo/contracts/computer";
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { ApiError, KEPT, Refusal, reply, rpc, serverBase } from "../api/client.ts";
 
@@ -25,15 +25,6 @@ function repairAction(status: ComputerStatus, botId: string): "recover" | "reset
   if (status.botId !== botId || status.runsOnUserMachine) return "";
   if (status.state === "error") return status.canUpdate ? "recover" : "reset";
   return status.state === "running" && status.canUpdate ? "recover" : "";
-}
-
-function repairBlocked(status: ComputerStatus): boolean {
-  return Boolean(
-    status.busyBotName ||
-      status.controlledByOther ||
-      status.repairBlocked ||
-      (status.controlHolder === "user" && status.controlBotId !== status.botId),
-  );
 }
 
 function screenWebUrl(value: string | null | undefined): string {
@@ -73,7 +64,7 @@ export const panelSources: Pick<
       screen: preview?.image ?? "",
       screenAvailable: running && status.screenAvailable === true,
       repair: repairAction(status, botId),
-      repairBlocked: repairBlocked(status),
+      repairBlocked: computerRepairBlocked(status),
     };
   },
 
@@ -81,7 +72,9 @@ export const panelSources: Pick<
     if (!botId || !spaceId) return { state: "", stage: "" };
     const updates = await rpc(store, "computer/updates", undefined, { space: spaceId });
     const update = updates.find(
-      (update) => update.action === "recover" && (update.id === updateId || update.botId === botId),
+      (update) =>
+        update.action === "recover" &&
+        (updateId ? update.id === updateId : update.botId === botId && update.status !== "failed"),
     );
     if (!update) return { state: "", stage: "" };
     return { state: update.status, stage: RECOVERY_STAGE_LABEL[update.stage] };
@@ -97,7 +90,7 @@ export const panelSources: Pick<
         !action ||
         status.state !== expectedState ||
         repairAction(status, botId) !== action ||
-        repairBlocked(status)
+        computerRepairBlocked(status)
       )
         throw new Refusal("The computer changed. Check its status before trying again.");
       if (scope.base !== serverBase(store) || scope.token !== store.get(KEPT.token))
