@@ -1382,17 +1382,23 @@ function pinnedRoutineRunPrisma(modelId: string, trigger = "routine") {
 async function continuePinnedRoutineRun(
   plaintext: string,
   modelId: string,
-  options: { trigger?: string; executor?: Record<string, unknown> } = {},
+  options: {
+    trigger?: string;
+    executor?: Record<string, unknown>;
+    prisma?: (base: ReturnType<typeof pinnedRoutineRunPrisma>) => Record<string, unknown>;
+  } = {},
 ) {
   const runtimeRun = vi.fn();
   const enqueue = vi.fn(async () => undefined);
   const finalizeRun = vi.fn(async () => ({ continuationRunId: null }));
   const append = vi.fn(async () => undefined);
-  const { spaceMember, ...runPrisma } = pinnedRoutineRunPrisma(modelId, options.trigger);
+  const base = pinnedRoutineRunPrisma(modelId, options.trigger);
+  const { spaceMember, ...runPrisma } = base;
   const prisma: Record<string, unknown> = {
     ...runPrisma,
     ...compatiblePrismaParts("space-model", plaintext),
     spaceMember,
+    ...options.prisma?.(base),
   };
   prisma.$transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma));
   const executor = compatibleExecutor(prisma, plaintext, {
@@ -4131,6 +4137,80 @@ description: Prepare standup notes
     );
     expect(runtimeRun).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it("fails before dispatch when a bot's chosen key disappears despite a usable backup", async () => {
+    const modelId = "gemini-4-hydrogen";
+    const provider = "google";
+    const chosen = {
+      id: "chosen",
+      userId: "user-1",
+      provider,
+      secretId: "secret-chosen",
+      userPreferences: [],
+    };
+    const backup = { ...chosen, id: "backup", secretId: "secret-backup" };
+    const plaintext = serializeModelSecret({ kind: "api_key", key: "fixture-backup-key" });
+    const read = vi.fn(async ({ where }: { where: { id: string } }) =>
+      where.id === backup.secretId ? { id: backup.secretId, ciphertext: plaintext } : null,
+    );
+    vi.stubEnv("PI_DEFAULT_PROVIDER", provider);
+    vi.stubEnv("PI_DEFAULT_MODEL", modelId);
+    vi.stubEnv("MODEL_CREDIT_OFFERINGS", undefined);
+    try {
+      const { finalizeRun, runtimeRun, enqueue } = await continuePinnedRoutineRun(
+        plaintext,
+        modelId,
+        {
+          trigger: "user",
+          executor: { billingEnabled: false, deploymentModelKey: "fixture-deployment-key" },
+          prisma: (base) => ({
+            run: {
+              ...base.run,
+              findUnique: async () => ({
+                ...(await base.run.findUnique()),
+                modelPinned: false,
+                routineId: null,
+                routine: null,
+              }),
+            },
+            bot: {
+              findUniqueOrThrow: async (args: { select?: { computerId?: boolean } }) => ({
+                ...(await base.bot.findUniqueOrThrow(args)),
+                modelProvider: provider,
+                modelId,
+                modelCredentialId: chosen.id,
+              }),
+            },
+            userModelCredential: {
+              findFirst: async ({ where }: { where: { id: string } }) =>
+                [chosen, backup].find(({ id }) => id === where.id) ?? null,
+            },
+            userModelRoleChoice: {
+              findMany: async () => [
+                {
+                  provider,
+                  modelId,
+                  credentialId: backup.id,
+                  position: 1,
+                  thinkingLevel: null,
+                },
+              ],
+            },
+            aiDataDecline: { findMany: async () => [] },
+            secret: { ...base.secret, findFirst: read },
+          }),
+        },
+      );
+      expect(finalizeRun).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: "failed", error: "Connect that model provider again." }),
+      );
+      expect(read.mock.calls.map(([input]) => input.where.id)).toEqual([chosen.secretId]);
+      expect(runtimeRun).not.toHaveBeenCalled();
+      expect(enqueue).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("names the routine when its run starts", async () => {

@@ -429,14 +429,12 @@ async function resolveModelKeyMaterial(
         where: { id: credential.secretId, userId, spaceId: null },
       });
       if (!row) {
+        if (requireStoredSecret && connectionId === credential.id)
+          throw new UnavailableModelForAuthError("Connect that model provider again.");
         if (modelCreditOfferings() || (await modelCreditBillingEnabled(deps)))
           throw new ModelConnectionGoneError("Connect that model provider again.");
         if (requireStoredSecret)
-          throw new ModelConnectionGoneError(
-            connectionId === credential.id
-              ? "Connect that model provider again."
-              : "Backup model credential is no longer available",
-          );
+          throw new ModelConnectionGoneError("Backup model credential is no longer available");
         if (credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID) {
           throw new UnavailableModelForAuthError(UNKNOWN_PROVIDER_MODEL);
         }
