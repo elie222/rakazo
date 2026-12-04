@@ -66,3 +66,21 @@ test "A refused room save keeps its settings open and says why"
   clock settle
   expect text "messaging-room-save-error" == "Only the person who linked this room can change it."
   expect tree has "messaging-room-reset"
+
+test "A failed room list can be retried from Messaging"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 503 {"json":{"code":"SERVICE_UNAVAILABLE","message":"Try later."}}
+  type "home" "/settings/messaging"
+  clock data
+  clock settle
+  expect tree has "messaging-rooms-error"
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{"id":"s1","name":"Personal","bots":[],"groups":[]},"spaces":[{"id":"s1","name":"Personal","bots":[],"groups":[],"externalConversations":[{"id":"x1","spaceId":"s1","botId":"b1","provider":"slack","displayName":"#launch","participantNames":["Grace","Linus"],"teamChatAmbientEnabled":null,"teamChatRules":null,"automatedSenderPolicies":{},"automatedSenders":[{"id":"ci","name":"CI Bot"}],"threadId":"t9","preview":"","unread":false,"updatedAt":"2026-01-01T09:00:00.000Z"}]}]}}
+  tap "messaging-rooms-retry"
+  clock data
+  clock settle
+  expect tree has "messaging-room-x1"
+  expect tree missing "messaging-rooms-error"

@@ -185,6 +185,16 @@
       "development": "./src/account/signup-policy.ts",
       "default": "./src/account/signup-policy.ts"
     },
+    "./speech-text": {
+      "types": "./src/calls/speech-text.ts",
+      "development": "./src/calls/speech-text.ts",
+      "default": "./src/calls/speech-text.ts"
+    },
+    "./voice-response": {
+      "types": "./src/calls/voice-response.ts",
+      "development": "./src/calls/voice-response.ts",
+      "default": "./src/calls/voice-response.ts"
+    },
     "./thread-cards": {
       "types": "./src/threads/thread-cards.ts",
       "development": "./src/threads/thread-cards.ts",
@@ -194,6 +204,11 @@
       "types": "./src/threads/live-thread.ts",
       "development": "./src/threads/live-thread.ts",
       "default": "./src/threads/live-thread.ts"
+    },
+    "./attachment-mime": {
+      "types": "./src/messages/attachments.ts",
+      "development": "./src/messages/attachments.ts",
+      "default": "./src/messages/attachments.ts"
     },
     "./message-quote": {
       "types": "./src/messages/message-quote.ts",

@@ -26,6 +26,7 @@ import { memorySources } from "./knowledge/memory.ts";
 import { openWorkSources } from "./knowledge/open-work.ts";
 import { skillSources } from "./knowledge/skills.ts";
 import { calendarSources } from "./meetings/calendar.ts";
+import { calendarSignInSources } from "./meetings/calendar-sign-in.ts";
 import { meetingSources } from "./meetings/meetings.ts";
 import { connectionSources } from "./models/connection.ts";
 import { modelOptionsSources } from "./models/model-options.ts";
@@ -47,9 +48,12 @@ import { settingsSources } from "./settings/settings.ts";
 import { voiceSources } from "./settings/voice.ts";
 import { spaceSources } from "./spaces/spaces.ts";
 import { templateSources } from "./templates/templates.ts";
+import { attachmentSources } from "./thread/attachments.ts";
+import { dictationSources } from "./thread/dictation.ts";
 import { draftSources } from "./thread/drafts.ts";
 import { mentionSources } from "./thread/mentions.ts";
 import { messagePinSources } from "./thread/message-pins.ts";
+import { readAloudSources } from "./thread/read-aloud.ts";
 import { threadOverlay, threadSources } from "./thread/thread.ts";
 import { usageSources } from "./usage/usage.ts";
 import { vaultSources } from "./vault/vault.ts";
@@ -62,11 +66,15 @@ import { vaultImportSources } from "./vault/vault-import.ts";
 // The displays are read to centre the Mac's Settings window. Alerts show as notifications.
 export const grants = [
   "device.notifications purpose.notifications",
+  "device.microphone purpose.dictation",
   "fs.read app:/cache/artifacts",
   "fs.write app:/cache/artifacts",
   "fs.read app:/cache/files",
   "fs.write app:/cache/files",
+  "fs.read app:/cache/dictation",
+  "fs.write app:/cache/dictation",
   "fs.read app:/tmp/picked",
+  "fs.read doc:/",
   "fs.read app:/data/composer-drafts.json",
   "fs.write app:/data/composer-drafts.json",
   "device.window-management",
@@ -78,6 +86,7 @@ export const grants = [
   "secret.keep session.space",
   "secret.keep session.chats",
   "secret.keep session.provider-sign-in",
+  "secret.keep session.calendar-sign-in",
 ].join("\n");
 
 installConsoleLogger("exact");
@@ -99,6 +108,9 @@ const sources: Sources = {
   ...messagePinSources,
   ...mentionSources,
   ...draftSources,
+  ...attachmentSources,
+  ...dictationSources,
+  ...readAloudSources,
   ...panelSources,
   ...computersSources,
   ...routineSources,
@@ -115,6 +127,7 @@ const sources: Sources = {
   ...meetingSources,
   ...calendarSources,
   ...messagingRoomSources,
+  ...calendarSignInSources,
   ...spaceSources,
   ...organizationSources,
   ...onboardingSources,

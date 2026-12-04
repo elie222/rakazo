@@ -82,7 +82,7 @@ component MessagingPane
   // A team-chat room whose settings show in place of the list, and the Space it was opened from.
   state room = ""
   state roomOpenedIn = ""
-  state roomSaves = 0
+  state roomsRevision = 0
   derive code = match issued { case some(r) => r, case none => MessagingCode(spaceId="", rowId="", botId="", code="", expiresAt=0, shared=false, error="") }
   derive codeReady = not pending(issued) and linkRow != "" and code.spaceId == spaceId and code.rowId == linkRow and code.code != ""
   derive redeemed = code.code != "" and overview.linkedBots.includes(code.botId)
@@ -95,6 +95,8 @@ component MessagingPane
     change(away)
   task reloadOnReturn when lostFocus and page.hasFocus
     after(1, returned)
+  task clearRoomOnSpaceChange when room != "" and roomOpenedIn != spaceId key=spaceId
+    after(1, closeRoomAfterSpaceChange)
   task expireCode when codeReady key=`${code.rowId}:${code.expiresAt}`
     after(600000, clearLink)
   task closeRedeemedCode when redeemed key=code.expiresAt
@@ -103,7 +105,11 @@ component MessagingPane
     lostFocus = true
   action returned
     lostFocus = false
+    roomsRevision = roomsRevision + 1
     refresh overview
+  action closeRoomAfterSpaceChange
+    if roomOpenedIn != spaceId
+      closeRoom()
   action reload
     refresh overview
   action clearLink
@@ -166,8 +172,8 @@ component MessagingPane
   action closeRoom
     room = ""
   action roomSaved
-    roomSaves = roomSaves + 1
-    room = ""
+    roomsRevision = roomsRevision + 1
+    closeRoom()
   action cancel
     close("remove-messaging")
   action confirm
@@ -254,7 +260,7 @@ component MessagingPane
                     text connection.detail color="muted-foreground" font="-exact-footnote"
                   SettingsButton(label="Disconnect", kind="secondary", enabled=(not busy),
                     press=askRemove("revoke", connection.id, "Disconnect bots?"), testId=`messaging-revoke-${connection.id}`)
-          MessagingRooms(spaceId=spaceId, revision=(revision + roomSaves), open=openRoom)
+          MessagingRooms(spaceId=spaceId, revision=(revision + roomsRevision), open=openRoom)
           if problem != "" or installProblem != ""
             SettingsError(message=(problem != "" ? problem : installProblem), testId="messaging-error")
     dialog id="messaging-choose-bot" aria-label="Choose a bot" padding=16 border-radius="radius.sheet"

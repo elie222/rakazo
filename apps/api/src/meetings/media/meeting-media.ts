@@ -20,6 +20,7 @@ import {
   transcribeVoice,
   voiceProviderFor,
 } from "../../calls/voice.js";
+import { hasCredentialVoiceConsent } from "../../voice/credential-consent.js";
 import { hasDeploymentVoiceConsent } from "../../voice/deployment-consent.js";
 import type { MeetingMediaSession } from "./meeting-media-bridge.js";
 import { createMeetingMediaBridge } from "./meeting-media-bridge.js";
@@ -201,6 +202,19 @@ export function meetingVoiceReady(
       if (!listener || !(await voiceProviderFor(deps, listener.cred.provider)).transcribe) {
         return false;
       }
+      const [canSpeak, canListen] = await Promise.all([
+        speaker.deployment ||
+          hasCredentialVoiceConsent(
+            deps.prisma,
+            actor,
+            speaker.cred.provider,
+            speaker.apiKey,
+            "synthesize",
+          ),
+        listener.deployment ||
+          hasCredentialVoiceConsent(deps.prisma, actor, listener.cred.provider, listener.apiKey),
+      ]);
+      if (!(canSpeak && canListen)) return false;
       if (!(speaker.deployment || listener.deployment)) return true;
       const deployment = deps.env?.deploymentVoice;
       return Boolean(

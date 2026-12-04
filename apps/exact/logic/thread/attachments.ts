@@ -1,5 +1,7 @@
-import type { Storage, Store } from "../../app.contract.d.ts";
-import { Refusal, rethrowBake, rpc } from "../api/client.ts";
+import { inferAttachmentMimeType } from "@rakazo/core/attachment-mime";
+import { bestEffort } from "@rakazo/logging/best-effort";
+import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
+import { Refusal, reply, rethrowBake, rpc } from "../api/client.ts";
 import { threadTarget } from "./thread-store.ts";
 
 /** Where downloaded pictures are kept so an `image` can show them; emptied at sign-out. */
@@ -9,11 +11,12 @@ const PICTURES = "app:/cache/artifacts";
  * file's own name, which the save panel suggests and the share sheet passes on; emptied at sign-out.
  */
 const FILES = "app:/cache/files";
+const COMPOSER_FILE = /^app:\/cache\/files\/(composer-[a-f0-9-]+)\/[^/]+$/;
 /**
  * A native request holds 4 MiB, and a file travels as base64 inside the call's JSON, which is a
  * third larger than the file.
  */
-const UPLOAD_MAX_BYTES = 2_900_000;
+export const UPLOAD_MAX_BYTES = 2_900_000;
 const TRANSFER_TIMEOUT_MS = 60_000;
 const EXTENSION: Record<string, string> = {
   "image/png": "png",
@@ -41,7 +44,7 @@ export function toBytes(base64: string): Uint8Array {
   return bytes;
 }
 
-function toBase64(bytes: Uint8Array): string {
+export function toBase64(bytes: Uint8Array): string {
   let binary = "";
   // In pieces, since one call cannot take a whole file's bytes as arguments.
   for (let at = 0; at < bytes.length; at += 0x8000)
@@ -217,6 +220,55 @@ export function keepMadeFile(
 ): Promise<string> {
   return keepMadeBytes(storage, key, name, async () => new TextEncoder().encode(await make()));
 }
+
+export async function releaseComposerFiles(storage: Storage, paths: string[]) {
+  await Promise.all(
+    paths.map(async (path) => {
+      const match = COMPOSER_FILE.exec(path);
+      if (!match) return;
+      await bestEffort(
+        "remove Exact composer attachment",
+        storage.fs.rm(path).then(() => storage.fs.rm(`${FILES}/${match[1]}`)),
+      );
+    }),
+  );
+}
+
+export const attachmentSources: Pick<Sources, "stageComposerFiles" | "releaseComposerFiles"> = {
+  releaseComposerFiles: ([paths], _store, storage) =>
+    reply(() => releaseComposerFiles(storage, paths)),
+  stageComposerFiles: async ([documents, slots, visit], _store, storage) => {
+    const result: Result<"stageComposerFiles"> = { visit, files: [], error: "" };
+    for (const document of documents.slice(0, slots)) {
+      const { error } = await reply(async () => {
+        const name = document.match(/^doc:\/\d+\/([^/]+)$/)?.[1];
+        if (!name) throw new Refusal("Could not open the attachment.");
+        const info = await storage.fs.stat(document);
+        if (!info.isFile) throw new Refusal(`${name} is not a file.`);
+        const type = inferAttachmentMimeType(name);
+        if (!type) throw new Refusal(`${name} is not a supported attachment.`);
+        let size = info.size;
+        const path = await keepMadeBytes(
+          storage,
+          `composer-${crypto.randomUUID()}`,
+          name,
+          async () => {
+            if (info.size > UPLOAD_MAX_BYTES)
+              throw new Refusal(`${name} is too large to send from this app.`);
+            const bytes = new Uint8Array(await storage.fs.readFile(document));
+            if (bytes.length > UPLOAD_MAX_BYTES)
+              throw new Refusal(`${name} is too large to send from this app.`);
+            size = bytes.length;
+            return bytes;
+          },
+        );
+        if (path) result.files.push({ path, name, type, size, width: 0, height: 0, duration: 0 });
+      });
+      result.error ||= error;
+    }
+    return result;
+  },
+};
 
 type PickedFile = { path: string; name: string; type: string };
 

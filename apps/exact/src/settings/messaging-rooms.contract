@@ -37,8 +37,15 @@ component MessagingRooms
     revision: number
     open: action
   resource rooms = messagingRooms(spaceId) with revision as shape MessagingRoomRow[] else empty()
+  action reload
+    refresh rooms
   view
-    if rooms.length > 0
+    if failed(rooms) and not pending(rooms)
+      SettingsSection(title="Conversations")
+        row align-items="center" gap=12 padding=16
+          text "Can’t load conversations." color="muted-foreground" role="alert" flex=1 testId="messaging-rooms-error"
+          SettingsButton(label="Retry", kind="secondary", enabled=true, press=reload, testId="messaging-rooms-retry")
+    else if rooms.length > 0
       SettingsSection(title="Conversations")
         for room, i in rooms key=room.id
           NavRow(title=room.title, detail=room.detail, first=(i == 0), press=open(room.id),

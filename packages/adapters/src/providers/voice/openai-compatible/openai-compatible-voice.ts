@@ -646,6 +646,10 @@ function isNetworkError(error: Error): boolean {
 
 export const openAiCompatibleVoice: VoiceProviderDefinition = {
   customEndpoints: true,
+  endpoint: (credential, operation) => {
+    const server = openAiCompatibleVoiceServer(credential);
+    return (operation === "transcribe" ? server?.sttEndpoint : undefined) || server?.endpoint;
+  },
   validateConnection: ({ plaintext, baseUrl, ...connection }, { allowPrivateEndpoint }) => {
     serializeOpenAiCompatibleVoiceSecret(
       { ...connection, baseUrl: baseUrl ?? "", apiKey: plaintext },
