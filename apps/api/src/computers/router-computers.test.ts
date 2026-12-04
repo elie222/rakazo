@@ -1008,12 +1008,13 @@ describe("bot restore computer quota", () => {
           ...archivedBot,
           id: "bot-archived",
           computerId: "computer-archived",
-          computer: { id: "computer-archived" },
+          computer: { id: "computer-archived", userId: "user-1" },
           userId: "user-1",
         }
       : null;
     const botApi = {
       findFirst: vi.fn(async () => bot),
+      findUnique: vi.fn(async () => bot),
       update: vi.fn(async () => ({})),
     };
     const computer = {

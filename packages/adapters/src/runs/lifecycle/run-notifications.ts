@@ -11,7 +11,7 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { countUnreadInboxChats, membersSnoozing, visibleChatRecipients } from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import { getLogger } from "@rakazo/logging";
 import { notificationIdentity } from "../../notifications/notification-identity.js";
 import { messageBlocksText } from "../assembly/run-replies.prompt.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
@@ -187,16 +187,14 @@ export async function notifyMemberMessage(
   const botId = thread?.bot?.id ?? thread?.group?.members[0]?.botId;
   if (!thread || !botId || (!thread.groupId && !thread.bot?.notifyOnFinish)) return;
   if (thread.groupId || thread.bot?.access === "selected") {
-    recipients =
-      (await bestEffort(
-        "member message audience",
-        visibleChatRecipients(
-          deps.prisma,
-          input.spaceId,
-          { groupId: thread.groupId, botId },
-          recipients,
-        ),
-      )) ?? [];
+    // Let audience lookup errors propagate (failing closed before delivery); the fire-and-forget
+    // caller logs them, while any retrying caller can retry cleanly.
+    recipients = await visibleChatRecipients(
+      deps.prisma,
+      input.spaceId,
+      { groupId: thread.groupId, botId },
+      recipients,
+    );
   }
   if (!recipients.length) return;
   const chatName = thread.group?.name ?? thread.bot?.name ?? "";
