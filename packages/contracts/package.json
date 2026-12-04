@@ -26,6 +26,11 @@
       "development": "./src/clients/client-build.ts",
       "default": "./src/clients/client-build.ts"
     },
+    "./bot": {
+      "types": "./src/bots/bot.ts",
+      "development": "./src/bots/bot.ts",
+      "default": "./src/bots/bot.ts"
+    },
     "./bot-email": {
       "types": "./src/bots/bot-email.ts",
       "development": "./src/bots/bot-email.ts",

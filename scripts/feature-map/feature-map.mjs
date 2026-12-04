@@ -306,7 +306,7 @@ export const areas = [
         mobile: ["new-bot"],
         exact: ["route:newBot", "route:templates"],
         status: "partial",
-        gap: "Can start from another assistant’s Markdown reply or a Rakazo bot export. Other structured exports, folders and archives are still missing.",
+        gap: "Can start from an assistant’s supported backup, export or Markdown reply, or a Rakazo bot export. Choosing a folder directly and creating several bots at once remain.",
       },
       {
         id: "bot-profile",
@@ -595,7 +595,7 @@ export const areas = [
         mobileGap: "No import screen.",
         exact: ["route:agentImport"],
         status: "partial",
-        gap: "Imports an assistant’s Markdown reply or a single Rakazo bot export. The setup checklist opens Model settings, Connect apps and specific routines. Other structured exports, folders and archives, and batch imports remain.",
+        gap: "Imports supported assistant backups and exports, Rakazo bot exports and Markdown replies. Choosing folders directly, creating several bots at once and opening a specific MCP server from the setup checklist remain.",
       },
       {
         id: "oauth-returns",
