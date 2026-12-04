@@ -126,14 +126,20 @@ describe("compareReading with a condition", () => {
   it("does not run across the tracking limit and resumes matching after a new baseline", () => {
     const large = read(Array.from({ length: MAX_TRACKED_ENTRIES + 1 }, (_, id) => ({ id })));
     const overflow = compareReading(previous, large, NOW, filter);
-    expect(overflow.changed).toBe(false);
+    expect(overflow).toMatchObject({
+      changed: false,
+      state: { outcome: "unchanged", detail: "Too many watched items to check the condition." },
+    });
     const recovered = compareReading(
       overflow.state,
       read([{ id: 1, status: "open" }]),
       NOW,
       filter,
     );
-    expect(recovered.changed).toBe(false);
+    expect(recovered).toMatchObject({
+      changed: false,
+      state: { outcome: "baseline", detail: null },
+    });
     expect(
       compareReading(recovered.state, read([{ id: 1, status: "urgent" }]), NOW, filter).changed,
     ).toBe(true);

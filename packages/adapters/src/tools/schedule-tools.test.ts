@@ -2541,7 +2541,7 @@ describe("schedule tools with events", () => {
     });
   });
 
-  it("lists a routine's events", async () => {
+  it("lists a routine's events even when another routine has unreadable conditions", async () => {
     const prisma = {
       routine: {
         findMany: vi.fn(async () => [
@@ -2553,18 +2553,36 @@ describe("schedule tools with events", () => {
             timezone: "UTC",
             active: true,
             nextRunAt: null,
-            watch: null,
+            watch: { kind: "tool", tool: "list_deploys", track: ["id"] },
             threadId: "thread-1",
             webhookEnabled: false,
             githubEnabled: true,
             messageProvider: null,
             emailSenders: "domain",
-            eventFilters: {},
+            eventFilters: { watch: { contains: ["production"] } },
+          },
+          {
+            id: "routine-2",
+            name: "Inventory",
+            crons: [],
+            timezone: "UTC",
+            active: true,
+            nextRunAt: null,
+            watch: { kind: "tool", tool: "list_items", track: ["id"] },
+            eventFilters: { watch: { contains: 42 } },
           },
         ]),
       },
     } as unknown as Parameters<typeof listSchedulesFromTool>[0]["prisma"];
     const listed = await listSchedulesFromTool({ prisma }, { spaceId: "ws-1", botId: "bot-1" });
-    expect(listed.routines[0]).toMatchObject({ on: { git: true, email: "domain" } });
+    expect(listed.routines[0]).toMatchObject({
+      on: { git: true, email: "domain" },
+      watch: { kind: "tool", tool: "list_deploys", contains: ["production"] },
+    });
+    expect(listed.routines[1]).toMatchObject({
+      routineId: "routine-2",
+      watch: { kind: "tool", tool: "list_items" },
+      eventFilterError: "The routine's event conditions cannot be read.",
+    });
   });
 });

@@ -203,14 +203,16 @@ function withFilter<K extends string>(
 }
 
 /** A routine's events as a bot reads and writes them (`on`); absent ones are left out. */
-export function routineEventsView(row: Omit<StoredRoutineEvents, "id"> & { id?: string }) {
-  const email = RoutineEmailSendersSchema.safeParse(row.emailSenders).data;
-  const filters = readJsonColumn(
+export function routineEventsView(
+  row: Omit<StoredRoutineEvents, "id"> & { id?: string },
+  filters = readJsonColumn(
     RoutineEventFiltersSchema,
     row.eventFilters,
     eventFiltersColumn(row.id ?? "unsaved"),
     { fallback: {} },
-  );
+  ),
+) {
+  const email = RoutineEmailSendersSchema.safeParse(row.emailSenders).data;
   return {
     ...(row.webhookEnabled ? { webhook: withFilter(true, undefined, filters.webhook) } : {}),
     ...(row.githubEnabled ? { git: withFilter(true, undefined, filters.git) } : {}),
@@ -219,6 +221,29 @@ export function routineEventsView(row: Omit<StoredRoutineEvents, "id"> & { id?: 
       : {}),
     ...(email ? { email: withFilter(email, "senders", filters.email) } : {}),
   };
+}
+
+export function routineTriggerListView(row: StoredRoutineEvents & { watch: unknown }) {
+  const watch = row.watch ? { watch: row.watch } : {};
+  if (!row.watch && !hasRoutineEvents(row)) return {};
+  try {
+    const filters = readJsonColumn(
+      RoutineEventFiltersSchema,
+      row.eventFilters,
+      eventFiltersColumn(row.id),
+      "reject",
+    );
+    const watched = filters.watch && RoutineWatchSchema.safeParse(row.watch).data;
+    return {
+      ...watch,
+      ...(watched ? { watch: { ...watched, ...filters.watch } } : {}),
+      ...(hasRoutineEvents(row) ? { on: routineEventsView(row, filters) } : {}),
+    };
+  } catch (error) {
+    if (!(error instanceof JsonColumnMismatchError)) throw error;
+    reportJsonColumnOnce("A routine's event conditions cannot be read", error.row);
+    return { ...watch, eventFilterError: "The routine's event conditions cannot be read." };
+  }
 }
 
 /** A routine's events (`routineEventsView`) in words, for a card the owner approves. */

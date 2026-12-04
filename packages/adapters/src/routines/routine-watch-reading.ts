@@ -37,8 +37,18 @@ export function compareReading(
     fingerprint: reading.fingerprint,
     ...(reading.entries ? { entries: reading.entries } : {}),
   };
+  if (filter && (!reading.entries || !reading.items)) {
+    return {
+      changed: false,
+      state: {
+        ...base,
+        outcome: "unchanged",
+        detail: "Too many watched items to check the condition.",
+      },
+    };
+  }
   // A first check, or the first good one after a failure, only records where things stand.
-  if (!previous?.fingerprint) {
+  if (!previous?.fingerprint || (filter && !previous.entries)) {
     return { changed: false, state: { ...base, outcome: "baseline", detail: null } };
   }
   if (previous.fingerprint === reading.fingerprint) {
@@ -46,17 +56,7 @@ export function compareReading(
   }
   let before = previous.entries;
   let after = reading.entries;
-  if (filter) {
-    if (!before || !after || !reading.items) {
-      return {
-        changed: false,
-        state: {
-          ...base,
-          outcome: "unchanged",
-          detail: "Too many watched items to check the condition.",
-        },
-      };
-    }
+  if (filter && before && after && reading.items) {
     const was = before;
     const items = reading.items;
     const changed = Object.entries(after).filter(

@@ -37,9 +37,9 @@ import {
   NO_ROUTINE_EVENTS,
   resolveRoutineEvents,
   routineEventsView,
+  routineTriggerListView,
   storeBotWebhookKey,
   storedRoutineEvents,
-  storedRoutineFilter,
   toolEventsFromArg,
   toolWatchFilter,
   withStoredWatchFilter,
@@ -1043,22 +1043,11 @@ export async function listSchedulesFromTool(
         ? { model: { provider: row.modelProvider, id: row.modelId } }
         : {}),
       ...describeRoutineTiming(row),
-      ...(row.watch
-        ? {
-            watch: watchWithFilter(row),
-            lastCheck: parseRoutineWatchState(row.watchState),
-          }
-        : {}),
-      ...(hasRoutineEvents(row) ? { on: routineEventsView(row) } : {}),
+      ...routineTriggerListView(row),
+      ...(row.watch ? { lastCheck: parseRoutineWatchState(row.watchState) } : {}),
       ...(input.groupThreadId ? { inThisChat: row.threadId === input.groupThreadId } : {}),
     })),
   };
-}
-
-function watchWithFilter(row: { id: string; watch: unknown; eventFilters: unknown }) {
-  const filter = storedRoutineFilter(row, "watch");
-  const watch = filter && parseRoutineWatch(row.watch);
-  return watch ? { ...watch, ...filter } : row.watch;
 }
 
 const GROUP_LIST_NOTE =

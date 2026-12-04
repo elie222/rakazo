@@ -60,9 +60,8 @@ export const ROUTINE_EVENT_FIELD_MAX_LENGTH = 100;
 export const ROUTINE_EVENT_FIELD_VALUES_MAX = 50;
 
 /**
- * The fields each trigger's events have by name. A webhook's are its body's keys by dotted path
- * and its request headers (`headers.<name>`), and a watch's are those of each changed item or
- * connected-app event by dotted path, so any name is one.
+ * Named fields for email, chat, and Git. Webhook fields come from the body, and watch fields
+ * come from the changed item or connected-app event.
  */
 export const ROUTINE_EVENT_FIELDS: Partial<Record<RoutineEventTrigger, readonly string[]>> = {
   email: ["from", "subject", "reply", "authenticated", "attachments"],
