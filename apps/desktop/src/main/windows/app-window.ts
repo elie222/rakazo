@@ -36,6 +36,7 @@ import {
   clearAppearanceForSender,
   commitPendingAppearance,
   isSetupAppearanceForced,
+  pendingAppearanceSave,
   preparePendingAppearance,
   registerDesktopAppearance,
   systemUsesDarkColors,
@@ -126,6 +127,11 @@ export function commitAppAppearance() {
 /** Restore appearance to the surviving window after an open or switch fails. */
 export function abandonAppAppearance(survivingSender: unknown | null) {
   abandonPendingAppearance(survivingSender, nativeTheme);
+}
+
+/** In-flight appearance persistence promise to flush before quit, or null when idle. */
+export function pendingAppAppearanceSave() {
+  return pendingAppearanceSave();
 }
 /** The icon the person picked, else the development icon for unpackaged launches. */
 export function windowIcon() {
@@ -396,10 +402,11 @@ export function createWindow(url: string, partition: string | null) {
     },
   });
   if (saved?.maximized === true && !saved.fullScreen) win.maximize();
-  bindPendingAppearanceSender(win.webContents);
+  const contents = win.webContents;
+  bindPendingAppearanceSender(contents);
   // The page names its background in its theme-color meta tag, including an appearance picked
   // in settings; the window keeps it for resizes and opens in it next time.
-  win.webContents.on("did-change-theme-color", (_event, color) => {
+  contents.on("did-change-theme-color", (_event, color) => {
     applyWindowThemeColor(
       win,
       color,
@@ -529,7 +536,7 @@ export function createWindow(url: string, partition: string | null) {
   win.once("closed", () => {
     clearTimeout(desktop.warmWindowTimer);
     if (desktop.mainWindow === win) desktop.mainWindow = null;
-    clearAppearanceForSender(win.webContents, nativeTheme);
+    clearAppearanceForSender(contents, nativeTheme);
   });
   markOnce("rk:main:window-created");
   if (win.isVisible()) markOnce("rk:main:window-shown");

@@ -15,6 +15,7 @@ import {
   commitPendingAppearance,
   createAppearanceHandler,
   isSetupAppearanceForced,
+  pendingAppearanceSave,
   preparePendingAppearance,
   setSetupAppearance,
   startDesktopAppearance,
@@ -200,6 +201,26 @@ describe("desktop appearance sync", () => {
 
     expect(save).toHaveBeenCalledTimes(2);
     expect(writes).toEqual([{ "https://a.example.com": "dark" }]);
+  });
+
+  it("exposes an in-flight save promise so quit waits for it before clearing", async () => {
+    const firstWrite = deferred<void>();
+    const save = vi.fn(() => firstWrite.promise);
+    const theme = createFakeTheme(false);
+    startDesktopAppearance({}, theme, save);
+    expect(pendingAppearanceSave()).toBeNull();
+
+    const sender = {};
+    preparePendingAppearance("https://a.example.com", theme);
+    bindPendingAppearanceSender(sender);
+    await createAppearanceHandler(save, theme)({ sender }, "dark");
+    void commitPendingAppearance(theme);
+
+    const inFlight = pendingAppearanceSave();
+    expect(inFlight).not.toBeNull();
+    firstWrite.resolve();
+    await inFlight;
+    expect(pendingAppearanceSave()).toBeNull();
   });
 
   it("restores the previous window and ignores late pending calls when a switch fails", async () => {

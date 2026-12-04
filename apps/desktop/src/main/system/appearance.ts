@@ -42,6 +42,7 @@ let setupOpen = false;
 let systemDark = false;
 let unsubscribeUpdated: (() => void) | undefined;
 let saving: Promise<void> = Promise.resolve();
+let pendingSave: Promise<void> | null = null;
 
 /** Server origin key shared with session isolation and IPC frame checks. */
 export function appearanceOrigin(targetUrl: string): string | null {
@@ -115,8 +116,18 @@ function scheduleSaveAppearance(
     await save(Object.fromEntries(writtenSnapshot));
     writtenAppearances = writtenSnapshot;
   });
-  saving = bestEffort("save desktop appearance", next);
+  let queued: Promise<void>;
+  queued = bestEffort("save desktop appearance", next).finally(() => {
+    if (pendingSave === queued) pendingSave = null;
+  });
+  pendingSave = queued;
+  saving = queued;
   return saving;
+}
+
+/** Active appearance write if one is still flushing to disk, or null when idle. */
+export function pendingAppearanceSave(): Promise<void> | null {
+  return pendingSave;
 }
 
 /**
@@ -143,6 +154,7 @@ export function startDesktopAppearance(
   pendingWindow = null;
   setupOpen = false;
   saving = Promise.resolve();
+  pendingSave = null;
   if (theme.themeSource === "system") {
     systemDark = theme.shouldUseDarkColors;
   }

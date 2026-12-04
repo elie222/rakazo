@@ -137,6 +137,7 @@ import {
   installBundledRenderer,
   markOnce,
   PROBE_TIMEOUT_MS,
+  pendingAppAppearanceSave,
   probeDocument,
   remoteServerOrigin,
   resolveSessionForTarget,
@@ -977,6 +978,7 @@ app.on("before-quit", (event) => {
   desktop.quitting = true;
   // A stop from a server switch must settle before the updater can take over the quit.
   const waiting =
+    pendingAppAppearanceSave() ??
     leftBehindStopSettled() ??
     desktop.desktopUpdater?.installBeforeQuit() ??
     (desktop.localStack instanceof NativeStackController
