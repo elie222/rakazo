@@ -127,6 +127,7 @@ component App
     dialVoiceCall
     recordVoiceTurn
     speakVoiceReply
+    sendHeldVoiceTurn
     cancelCallRecording
     endVoiceCall
     dictation

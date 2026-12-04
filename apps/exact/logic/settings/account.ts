@@ -1,5 +1,6 @@
 import type { AccountSecurity } from "@rakazo/contracts";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@rakazo/core/password-policy";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Result, Sources } from "../../app.contract.d.ts";
 import {
   ApiError,
@@ -12,6 +13,8 @@ import {
   serverBase,
 } from "../api/client.ts";
 import { capabilities, forgetSession } from "../auth/session.ts";
+import { removeCallRecord } from "../thread/call-records.ts";
+import { forgetVoiceCall } from "../thread/voice-call.ts";
 
 const NO_SECURITY: Result<"accountSecurity"> = {
   loaded: false,
@@ -174,10 +177,20 @@ export const accountSources: Pick<
         throw new Refusal(
           security.hasPassword ? "Enter your password." : "Enter the deletion code.",
         );
+      const calls = await forgetVoiceCall(store, storage, base, token);
       if (store.get(KEPT.token) !== token || serverBase(store) !== base)
         throw new Refusal("The session changed. Confirm deletion again.");
       await auth(store, "delete-user", { method: "POST", body: proof }, { base, token });
-      if (store.get(KEPT.token) === token && serverBase(store) === base)
-        await forgetSession(store, storage);
+      await Promise.all([
+        ...calls.map((id) =>
+          bestEffort(
+            "clear a deleted Exact account's voice call record",
+            removeCallRecord(storage, id),
+          ),
+        ),
+        store.get(KEPT.token) === token && serverBase(store) === base
+          ? forgetSession(store, storage)
+          : undefined,
+      ]);
     }),
 };

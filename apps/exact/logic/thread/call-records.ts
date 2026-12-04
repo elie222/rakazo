@@ -65,7 +65,6 @@ export async function listCallRecords(storage: Storage): Promise<CallRecord[]> {
 }
 
 export async function recordCallPresence(storage: Storage, call: CallRecord): Promise<void> {
-  if (await abandonedCall(storage, call)) return;
   const name = presenceFile(call.id);
   await storage.fs.atomicWriteFile(name, new TextEncoder().encode(String(Date.now())));
   if (!(await readCallRecord(storage, call.id))) await removeCallFile(storage, name);
@@ -74,7 +73,8 @@ export async function recordCallPresence(storage: Storage, call: CallRecord): Pr
 export async function abandonedCall(storage: Storage, call: CallRecord): Promise<boolean> {
   const stored = await readCallFile(storage, presenceFile(call.id));
   const lastSeen = stored === undefined ? call.startedAt : Number(stored);
-  return Number.isFinite(lastSeen) && Date.now() - lastSeen >= MISSED_PRESENCE_MS;
+  const now = Date.now();
+  return !Number.isFinite(lastSeen) || lastSeen > now || now - lastSeen >= MISSED_PRESENCE_MS;
 }
 
 export async function writeCallRecord(storage: Storage, record: CallRecord): Promise<void> {

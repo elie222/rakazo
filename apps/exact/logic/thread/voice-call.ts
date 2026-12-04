@@ -33,7 +33,6 @@ async function checkedCall(callId: string, store: Store, storage: Storage): Prom
   const call = active;
   if (call?.id !== callId || call.closing || !(await readCallRecord(storage, callId)))
     throw new Refusal("The call has ended.");
-  if (await abandonedCall(storage, call)) throw new Refusal("The call has ended.");
   await tokenForCall(call, store);
   if (active !== call || call.closing || !belongsTo(call, store))
     throw new Refusal("The call has ended.");
@@ -43,7 +42,7 @@ async function checkedCall(callId: string, store: Store, storage: Storage): Prom
 export async function callRecordingContext(callId: string, store: Store, storage: Storage) {
   const call = await checkedCall(callId, store, storage);
   const thread = openThread("bot", call.botId);
-  if (!thread.snapshot || thread.stale)
+  if (!thread.snapshot || thread.stale || !thread.connected)
     throw new Refusal("Wait for the conversation to reconnect.");
   const refusal = callPromptRefusal(callTurn(thread.snapshot, "").kind);
   if (refusal) throw new Refusal(refusal);
@@ -73,7 +72,7 @@ function finishCall(call: Call, store: Store, storage: Storage): Promise<void> {
   if (call.closing) return call.closing;
   if (active === call) call.closedAt ??= Date.now();
   const elapsed =
-    call.closedAt === undefined
+    call.closedAt === undefined || call.closedAt < call.startedAt
       ? {}
       : { durationSeconds: Math.max(0, Math.floor((call.closedAt - call.startedAt) / 1000)) };
   let failure: unknown;
@@ -142,7 +141,7 @@ export async function forgetVoiceCall(
   storage: Storage,
   base: string,
   token: string,
-): Promise<void> {
+): Promise<string[]> {
   const pending =
     (await bestEffort("read pending Exact voice calls", listCallRecords(storage))) ?? [];
   const calls = new Map(pending.map((saved) => [saved.id, saved]));
@@ -151,14 +150,16 @@ export async function forgetVoiceCall(
     "check the Exact voice calls owned by this session",
     ownedVoiceCalls([...calls.values()], store, base, token),
   );
+  const ownedCalls = owned ?? [];
   await Promise.all(
-    (owned ?? []).map((call) =>
+    ownedCalls.map((call) =>
       bestEffort(
         "close Exact voice call before clearing session",
         finishCall(call, store, storage),
       ),
     ),
   );
+  return ownedCalls.map((call) => call.id);
 }
 
 export const voiceCallSources: Pick<
@@ -224,8 +225,7 @@ export const voiceCallSources: Pick<
     const empty = { canSpeak: false, blocked: false, replyId: "", speech: "", ended: false };
     const call = active;
     if (!call || call.id !== callId || call.closing) return empty;
-    if (!(await readCallRecord(storage, callId)) || (await abandonedCall(storage, call)))
-      return { ...empty, ended: true };
+    if (!(await readCallRecord(storage, callId))) return { ...empty, ended: true };
     const token = await bestEffort(
       "verify the Exact voice call session",
       tokenForCall(call, store).catch((error) => {
@@ -250,7 +250,7 @@ export const voiceCallSources: Pick<
     );
     const blocked = callPromptRefusal(callTurn(snapshot, "").kind) !== "";
     return {
-      canSpeak: !thread.stale && !blocked,
+      canSpeak: thread.connected && !thread.stale && !blocked,
       blocked,
       replyId: lastReply?.id ?? "",
       speech: lastReply ? speechFromBlocks(lastReply.blocks) : "",
@@ -263,7 +263,7 @@ export const voiceCallSources: Pick<
       if (!speech.trim()) return;
       const { botId, ...call } = await checkedCall(callId, store, storage);
       const thread = openThread("bot", botId);
-      if (!thread.snapshot || thread.stale)
+      if (!thread.snapshot || thread.stale || !thread.connected)
         throw new Refusal("Wait for the conversation to reconnect.");
       const turn = callTurn(thread.snapshot, speech.trim());
       const refusal = callPromptRefusal(turn.kind);
