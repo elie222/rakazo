@@ -12,8 +12,9 @@ import {
   rpc,
   serverBase,
 } from "../api/client.ts";
-import { capabilities, forgetSession, keptUserId } from "../auth/session.ts";
+import { capabilities, forgetSession } from "../auth/session.ts";
 import { callRecordIdsForOwner, removeCallRecord } from "../thread/call-records.ts";
+import { withCallLifecycle } from "../thread/voice-call.ts";
 
 const NO_SECURITY: Result<"accountSecurity"> = {
   loaded: false,
@@ -176,34 +177,20 @@ export const accountSources: Pick<
         throw new Refusal(
           security.hasPassword ? "Enter your password." : "Enter the deletion code.",
         );
-      const userId =
-        keptUserId(store) ??
-        (
-          await bestEffort(
-            "identify the Exact account being deleted",
-            rpc(store, "me", {}, { base, token, space: null }),
-          )
-        )?.userId;
-      const readCalls = () =>
-        userId
-          ? bestEffort(
-              "find the deleted Exact account's voice calls",
-              callRecordIdsForOwner(storage, base, userId),
-            )
-          : undefined;
-      const calls = await readCalls();
+      const { userId } = await rpc(store, "me", {}, { base, token, space: null });
       if (store.get(KEPT.token) !== token || serverBase(store) !== base)
         throw new Refusal("The session changed. Confirm deletion again.");
       await auth(store, "delete-user", { method: "POST", body: proof }, { base, token });
-      const remaining = await readCalls();
-      const ids = new Set([...(calls ?? []), ...(remaining ?? [])]);
-      await Promise.all(
-        [...ids].map((id) =>
-          bestEffort(
-            "clear a deleted Exact account's voice call record",
-            removeCallRecord(storage, id),
-          ),
-        ),
+      await bestEffort(
+        "clear the deleted Exact account's voice calls",
+        withCallLifecycle(store, async () => {
+          const ids = await callRecordIdsForOwner(storage, base, userId);
+          await Promise.all(
+            ids.map((id) =>
+              bestEffort("remove a deleted Exact account's call", removeCallRecord(storage, id)),
+            ),
+          );
+        }),
       );
       if (store.get(KEPT.token) === token && serverBase(store) === base)
         await forgetSession(store, storage);

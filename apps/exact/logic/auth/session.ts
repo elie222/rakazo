@@ -9,6 +9,7 @@ import {
   signInProviders,
 } from "@rakazo/contracts/auth";
 import { signupRequiresEmailVerification } from "@rakazo/core/signup-policy";
+import * as z from "zod";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
 import {
   ApiError,
@@ -34,9 +35,7 @@ type Profile = Pick<
   Session,
   "name" | "email" | "modelPicker" | "sounds" | "billingEnabled" | "phoneCallsEnabled"
 >;
-type StoredProfile = Profile & { userId: string };
 type Me = {
-  userId: string;
   name: string;
   email: string;
   billingEnabled?: boolean;
@@ -57,35 +56,30 @@ function signedOut(store: Store): Session {
   return { signedIn: false, server: serverBase(store), ...NO_PROFILE };
 }
 
-function storedProfile(store: Store): Partial<StoredProfile> {
+const keptProfileSchema = z
+  .object({
+    name: z.string(),
+    email: z.string(),
+    modelPicker: z.boolean(),
+    sounds: z.boolean(),
+    billingEnabled: z.boolean(),
+    phoneCallsEnabled: z.boolean(),
+  })
+  .partial();
+
+function keptProfile(store: Store): Profile {
   try {
-    return (JSON.parse(store.get(KEPT.profile) ?? "{}") as Partial<StoredProfile> | null) ?? {};
-  } catch {
-    return {};
+    const kept = keptProfileSchema.safeParse(JSON.parse(store.get(KEPT.profile) ?? "{}"));
+    return kept.success ? { ...NO_PROFILE, ...kept.data } : NO_PROFILE;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    return NO_PROFILE;
   }
 }
 
-export function keptUserId(store: Store): string | undefined {
-  const { userId } = storedProfile(store);
-  return typeof userId === "string" && userId.length > 0 ? userId : undefined;
-}
-
-function keptProfile(store: Store): Profile {
-  const kept = storedProfile(store);
-  return {
-    name: String(kept.name ?? ""),
-    email: String(kept.email ?? ""),
-    modelPicker: kept.modelPicker === true,
-    sounds: kept.sounds === true,
-    billingEnabled: kept.billingEnabled === true,
-    phoneCallsEnabled: kept.phoneCallsEnabled === true,
-  };
-}
-
 /** Who is signed in, and whether they show the model picker in chat, as kept for the next launch. */
-export function profileOf(me: Me): StoredProfile {
+export function profileOf(me: Me): Profile {
   return {
-    userId: me.userId,
     name: me.name,
     email: me.email,
     modelPicker: me.chatPreferences?.composerModelPicker === true,
@@ -96,13 +90,13 @@ export function profileOf(me: Me): StoredProfile {
 }
 
 /** Who is signed in, as the server knows them, kept for a launch that cannot reach it. */
-export async function readProfile(store: Store): Promise<StoredProfile> {
+export async function readProfile(store: Store): Promise<Profile & { userId: string }> {
   const token = store.get(KEPT.token);
   const me = await rpc(store, "me", {}, { space: null });
   const profile = profileOf(me);
   // An answer about a session that has since been replaced is not kept for the new one.
   if (store.get(KEPT.token) === token) store.set(KEPT.profile, JSON.stringify(profile));
-  return profile;
+  return { ...profile, userId: me.userId };
 }
 
 export async function forgetSession(store: Store, storage: Storage): Promise<void> {
