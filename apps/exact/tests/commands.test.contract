@@ -104,6 +104,7 @@ test "the shortcuts list opens from its chord and from the command menu" on web,
   clock data
   type "home" key "Meta+/"
   expect tree has "keyboard-shortcuts-done"
+  expect tree missing "composer-model-shortcuts"
   tap "keyboard-shortcuts-done"
   clock settle
   expect tree missing "keyboard-shortcuts-done"
