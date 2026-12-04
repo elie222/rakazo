@@ -1,5 +1,4 @@
 import type { Ticket, TicketPriority, TicketStatus } from "@rakazo/contracts";
-import { ticketInScope } from "@rakazo/contracts";
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { Refusal, reply, rpc } from "../api/client.ts";
 import { chatName } from "../inbox/inbox.ts";
@@ -55,10 +54,9 @@ export const boardSources: Pick<
   boardTickets: async ([_revision, _names, archived], store) => {
     const scope = archived ? "archived" : "board";
     const { tickets } = await rpc(store, "tickets/list", { scope });
-    return {
-      read: true,
-      tickets: tickets.filter((ticket) => ticketInScope(ticket, scope)).map(card),
-    };
+    // Older servers return the active board for either scope and omit the archive field.
+    const legacy = archived && tickets.every((ticket) => ticket.archivedAt === undefined);
+    return { read: true, tickets: legacy ? [] : tickets.map(card) };
   },
 
   ticketShown: async ([ticketId, _revision, _names], store) => {

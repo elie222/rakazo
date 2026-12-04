@@ -177,3 +177,19 @@ component TicketTable
               text (t.owner == "" ? "None" : t.owner) font="-exact-subheadline" color="muted-foreground" line-clamp=1
             td padding="8px 14px" border-top=(i > 0 ? "1px solid border" : "none")
               text choiceLabel(ticketPriorities(), t.priority) font="-exact-subheadline"
+
+members App
+  // Moves when a ticket is changed here, so the board reads again before the server's signal.
+  state boardChanged = 0
+  derive boardRevision = signals.board + boardChanged
+  action boardDidChange
+    boardChanged = boardChanged + 1
+  action openTicket(id: string)
+    nav = push(nav, path("ticket", id))
+  action openArchivedTickets
+    nav = push(nav, "/board/archived")
+  action openNewTicket
+    nav = push(nav, "/new-ticket")
+  action openOwnerChat(id: string)
+    picked = id
+    nav = nativeBar ? push(nav, path("chat", "bot", id)) : go(nav, "/")

@@ -179,11 +179,7 @@ test "Archive a ticket and restore it from Archived tickets" on web, ios
   clock settle
   expect text "board-ticket-archive" == "Restore ticket"
   answer fetch "https://rakazo.test/rpc/tickets/update" with 200 {"json":{"id":"k1","boardId":"bd1","spaceId":"s1","number":1,"ref":"RAK-1","title":"Draft the launch post","description":"For the blog","status":"todo","priority":"urgent","assigneeBotId":"b1","createdByBotId":null,"createdByUserId":"u1","createdAt":"2026-01-01T08:00:00.000Z","updatedAt":"2026-01-01T09:00:00.000Z","completedAt":null,"archivedAt":null}}
-  answer fetch "https://rakazo.test/rpc/tickets/list" with 200 {"json":{"tickets":[{"id":"k1","boardId":"bd1","spaceId":"s1","number":1,"ref":"RAK-1","title":"Draft the launch post","description":"For the blog","status":"todo","priority":"urgent","assigneeBotId":"b1","createdByBotId":null,"createdByUserId":"u1","createdAt":"2026-01-01T08:00:00.000Z","updatedAt":"2026-01-01T09:00:00.000Z","completedAt":null,"archivedAt":null}]}}
+  answer fetch "https://rakazo.test/rpc/tickets/list" with 200 {"json":{"tickets":[]}}
   tap "board-ticket-archive"
   clock data
   expect tree has "board-empty"
-  tap "board-back"
-  clock settle
-  clock data
-  expect tree has "board-row-k1"

@@ -99,6 +99,7 @@ fn settingsLink(section: string, space: string, billing: bool): string = section
 // The root holds the routes: who is signed in decides between the sign-in screen and the app,
 // and the app is the chat list and what it pushes. A wide window shows the list beside the chat.
 component App
+  members "./src/board/board.contract"
   state server = ""
   state name = ""
   state email = ""
@@ -681,20 +682,6 @@ component App
     artifactsChanged = artifactsChanged + 1
   action openArtifact(id: string)
     nav = push(nav, path("artifact", id))
-  // Moves when a ticket is changed here, so the board reads again before the server's signal.
-  state boardChanged = 0
-  derive boardRevision = signals.board + boardChanged
-  action boardDidChange
-    boardChanged = boardChanged + 1
-  action openTicket(id: string)
-    nav = push(nav, path("ticket", id))
-  action openArchivedTickets
-    nav = push(nav, "/board/archived")
-  action openNewTicket
-    nav = push(nav, "/new-ticket")
-  action openOwnerChat(id: string)
-    picked = id
-    nav = nativeBar ? push(nav, path("chat", "bot", id)) : go(nav, "/")
   state routineBot = ""
   state routinesChanged = 0
   derive routineRevision = signals.seq + signals.routines + routinesChanged
