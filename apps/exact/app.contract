@@ -850,7 +850,7 @@ component App
           column navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0 align-items="center"
             justify-content="center" background-color="background" testId="billing-return"
             progress aria-label="Returning to Rakazo"
-        if e.name == "shareArrival" or (e.name == "sharePicker" and session.signedIn)
+        if (e.name == "shareArrival" and e.id == top(nav).id and arrivingFiles.pending > 0) or (e.name == "sharePicker" and session.signedIn)
           ShareScreen(entry=e, share=shareDraft, inbox=inbox, loading=(pending(inbox) or pending(spaceChosen)),
             sending=pending(sharePlaced), error=sharePlacementError, selectSpace=chooseSpace, choose=chooseShareChat, cancel=cancelIncomingShare)
         if e.name == "vaultSignInReturn"
