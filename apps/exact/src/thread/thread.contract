@@ -804,12 +804,18 @@ component ThreadPane
             :active
               opacity = 0.6
             image "symbol:search" font="-exact-subheadline"
-          if (kind == "bot" or kind == "group") and not holdingPrevious
+          if kind == "bot" and not holdingPrevious
             button press=toggleDetails appearance="none" width="control.sm" height="control.sm" border-radius="radius.full"
               display="flex" align-items="center" justify-content="center" background-color=(detailsOpen ? "accent" : "transparent")
-              aria-label="Chat details" title="Chat details" aria-expanded=detailsOpen aria-controls=(kind == "bot" ? "chat-details" : "")
+              aria-label="Chat details" title="Chat details" aria-expanded=detailsOpen aria-controls="chat-details"
               aria-keyshortcuts="Mod+Shift+< Mod+Shift+," testId="toggle-chat-details"
               ChatDetailsIcon(size=16, ink=(detailsOpen ? "foreground" : "muted-foreground"))
+          else if kind == "group" and not holdingPrevious
+            button press=toggleDetails appearance="none" width="control.sm" height="control.sm" border-radius="radius.full"
+              display="flex" align-items="center" justify-content="center" background-color="transparent"
+              aria-label="Chat details" title="Chat details" aria-haspopup="dialog"
+              aria-keyshortcuts="Mod+Shift+< Mod+Shift+," testId="toggle-chat-details"
+              ChatDetailsIcon(size=16, ink="muted-foreground")
         if finding
           row position="absolute" top="calc(env(titlebar-area-height, 52px) + 4px)" right=12 z-index=2 align-items="center"
             gap=4 padding="4px 4px 4px 12px" border-radius="radius.full" backgroundMaterial="glass"
