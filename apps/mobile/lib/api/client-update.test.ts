@@ -8,7 +8,10 @@ const updates = vi.hoisted(() => ({
   fetchUpdateAsync: vi.fn(async () => ({ isNew: true })),
   reloadAsync: vi.fn(async () => {}),
 }));
-const getInstallReferrerAsync = vi.hoisted(() => vi.fn<() => Promise<string>>());
+const getInstallSource = vi.hoisted(() => vi.fn<() => Promise<string | null>>());
+const requireOptionalNativeModule = vi.hoisted(() =>
+  vi.fn<() => { getInstallSource: typeof getInstallSource } | null>(),
+);
 const rn = vi.hoisted(() => {
   const listeners: Array<(state: string) => void> = [];
   return {
@@ -26,7 +29,7 @@ const rn = vi.hoisted(() => {
   };
 });
 
-vi.mock("expo-application", () => ({ getInstallReferrerAsync }));
+vi.mock("expo-modules-core", () => ({ requireOptionalNativeModule }));
 vi.mock("expo-updates", () => updates);
 vi.mock("react-native", () => rn);
 vi.mock("./api", () => ({ configureClientBuild: vi.fn() }));
@@ -46,11 +49,16 @@ afterEach(() => {
   updates.isEnabled = true;
   updates.createdAt = new Date("2026-10-22T09:30:15Z");
   vi.clearAllMocks();
+  requireOptionalNativeModule.mockReset().mockReturnValue({ getInstallSource });
+  getInstallSource.mockReset();
 });
 
+function alertButtons() {
+  return rn.Alert.alert.mock.calls.at(-1)?.[2] as Array<{ text: string; onPress: () => void }>;
+}
+
 function pressUpdate() {
-  const buttons = rn.Alert.alert.mock.calls.at(-1)?.[2] as Array<{ onPress: () => void }>;
-  buttons[0]?.onPress();
+  alertButtons()[0]?.onPress();
 }
 
 describe("mobile client build", () => {
@@ -81,40 +89,45 @@ describe("update required", () => {
     await flush();
     expect(updates.fetchUpdateAsync).toHaveBeenCalledOnce();
     expect(updates.reloadAsync).toHaveBeenCalledOnce();
-    expect(getInstallReferrerAsync).not.toHaveBeenCalled();
+    expect(requireOptionalNativeModule).not.toHaveBeenCalled();
     expect(rn.Linking.openURL).not.toHaveBeenCalled();
   });
 
-  it("opens Google Play after an Android install with a Play referrer", async () => {
+  it("opens Google Play for an install from Google Play", async () => {
     rn.Platform.OS = "android";
-    getInstallReferrerAsync.mockResolvedValueOnce("utm_source=google-play&utm_medium=organic");
+    getInstallSource.mockResolvedValueOnce("play");
     noteClientUpdateRequired();
     pressUpdate();
     await flush();
     expect(rn.Linking.openURL).toHaveBeenCalledExactlyOnceWith(ANDROID_APP_STORE_URL);
   });
 
-  it("lets a sideloaded user with no Play referrer download the APK", async () => {
+  it("opens the GitHub APK for a known sideload", async () => {
     rn.Platform.OS = "android";
-    getInstallReferrerAsync.mockResolvedValueOnce("");
+    getInstallSource.mockResolvedValueOnce("apk");
     noteClientUpdateRequired();
     pressUpdate();
     await flush();
+    expect(rn.Linking.openURL).toHaveBeenCalledExactlyOnceWith(ANDROID_APK_URL);
+  });
 
+  it("offers both destinations when an older Android build lacks the native module", async () => {
+    rn.Platform.OS = "android";
+    requireOptionalNativeModule.mockReturnValueOnce(null);
+    noteClientUpdateRequired();
+    pressUpdate();
+    await flush();
     expect(rn.Linking.openURL).not.toHaveBeenCalled();
-    const buttons = rn.Alert.alert.mock.calls.at(-1)?.[2] as Array<{
-      text: string;
-      onPress: () => void;
-    }>;
-    expect(buttons.map(({ text }) => text)).toEqual(["Google Play", "Download APK"]);
+    const buttons = alertButtons();
+    expect(buttons.map(({ text }) => text)).toEqual(["Google Play", "GitHub APK"]);
     buttons[1]?.onPress();
     await flush();
     expect(rn.Linking.openURL).toHaveBeenCalledExactlyOnceWith(ANDROID_APK_URL);
   });
 
-  it("offers Google Play when the Android referrer lookup fails", async () => {
+  it("offers Google Play when Android cannot read the install source", async () => {
     rn.Platform.OS = "android";
-    getInstallReferrerAsync.mockRejectedValueOnce(new Error("Referrer unavailable"));
+    getInstallSource.mockRejectedValueOnce(new Error("Install source unavailable"));
     noteClientUpdateRequired();
     pressUpdate();
     await flush();

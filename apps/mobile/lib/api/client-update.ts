@@ -8,7 +8,7 @@ import {
   IOS_APP_STORE_URL,
 } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import * as Application from "expo-application";
+import { requireOptionalNativeModule } from "expo-modules-core";
 import * as Updates from "expo-updates";
 import type { AppStateStatus } from "react-native";
 import { Alert, AppState, Linking, Platform } from "react-native";
@@ -46,20 +46,20 @@ async function downloadUpdate(): Promise<boolean> {
 }
 
 async function androidUpdateUrl(): Promise<string> {
-  const referrer = await bestEffort(
-    "read Play install referrer",
-    Application.getInstallReferrerAsync(),
-  );
-  // Expo exposes Play's referrer, but Android's installer package name is unavailable.
-  if (referrer?.trim() && referrer !== "null") return ANDROID_APP_STORE_URL;
+  const native = requireOptionalNativeModule<{
+    getInstallSource(): Promise<"play" | "apk" | null>;
+  }>("RakazoInstallSource");
+  const source = await bestEffort("read Android install source", native?.getInstallSource());
+  if (source === "play") return ANDROID_APP_STORE_URL;
+  if (source === "apk") return ANDROID_APK_URL;
 
   return new Promise((resolve) => {
     Alert.alert(
       t`Update required`,
-      undefined,
+      t`Choose where you installed Rakazo.`,
       [
         { text: t`Google Play`, onPress: () => resolve(ANDROID_APP_STORE_URL) },
-        { text: t`Download APK`, onPress: () => resolve(ANDROID_APK_URL) },
+        { text: t`GitHub APK`, onPress: () => resolve(ANDROID_APK_URL) },
       ],
       { cancelable: false },
     );
