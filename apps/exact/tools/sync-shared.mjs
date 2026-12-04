@@ -73,6 +73,8 @@ const CODE = {
   "messaging-providers": "core/src/messaging/messaging-providers",
   "meeting-display": "core/src/meetings/meeting-display",
   "meeting-status": "i18n/src/meeting-status",
+  "run-status": "i18n/src/run-status",
+  "activity-sections": "core/src/runs/activity-sections",
   "messaging-requests": "core/src/messaging/messaging-requests",
   "room-settings": "core/src/bots/room-settings",
   "thread-cards": "core/src/threads/thread-cards",

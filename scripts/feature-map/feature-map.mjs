@@ -136,7 +136,7 @@ export const areas = [
         mobile: ["search"],
         exact: ["route:inbox", "src/inbox/chat-list.contract", "src/thread/thread.contract"],
         status: "partial",
-        gap: "Searches the current Space only, without the phone's list of other Spaces' chats. Find in chat is on the window only and marks the whole message rather than the words. No Activity view of runs.",
+        gap: "Searches the current Space only, without the phone's list of other Spaces' chats. Find in chat is on the window only and marks the whole message rather than the words. Activity shows active and recent runs. Advanced run filters remain.",
       },
       {
         id: "command-menu",
