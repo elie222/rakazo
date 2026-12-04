@@ -114,6 +114,7 @@ export async function settleCallRequest(
   input: {
     threadId: string;
     callId: string;
+    userId?: string;
     from: CallRequestStatus[];
     status?: CallRequestStatus;
     durationSeconds?: number;
@@ -139,7 +140,7 @@ export async function settleCallRequest(
         thread: { select: { spaceId: true, userId: true, bot: { select: { name: true } } } },
       },
     });
-    if (!message?.botId) return null;
+    if (!message?.botId || (input.userId && message.thread.userId !== input.userId)) return null;
     const block = callRequestBlock(storedMessageBlocks(message));
     if (!block || !input.from.includes(block.status)) return null;
     if (

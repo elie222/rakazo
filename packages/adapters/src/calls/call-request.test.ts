@@ -301,6 +301,7 @@ describe("settleCallRequest", () => {
         {
           threadId: "thread-1",
           callId: "call-1",
+          userId: "user-1",
           from: ["answered"],
           status: "missed",
           releaseAnswerKey: answerKey,
@@ -343,6 +344,25 @@ describe("settleCallRequest", () => {
       expect.objectContaining({ message: expect.any(Object) }),
       `call.expire:call-1:${answerKey}`,
     );
+  });
+
+  it("refuses to settle an incoming call for another thread owner", async () => {
+    const answerKey = "fa223437-381a-4c08-be53-b8bc388bcf54";
+    const prisma = prismaWith({ status: "answered", answerKey });
+    await expect(
+      settleCallRequest(
+        { prisma, events: { notify: vi.fn() } },
+        {
+          threadId: "thread-1",
+          callId: "call-1",
+          userId: "another-space-member",
+          from: ["answered"],
+          status: "missed",
+          releaseAnswerKey: answerKey,
+        },
+      ),
+    ).resolves.toBeNull();
+    expect(prisma.message.updateMany).not.toHaveBeenCalled();
   });
 
   it("keeps a confirmed pickup when its recovery job runs", async () => {
