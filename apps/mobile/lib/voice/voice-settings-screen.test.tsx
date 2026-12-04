@@ -214,6 +214,27 @@ it("reads voice settings again when account preferences change while it is open"
   expect(mocks.reads).toEqual(["voice/catalog", "voice/credentials", "voice/status"]);
 });
 
+it("removes old choices if refreshing the voice list fails", async () => {
+  let failed = false;
+  mocks.rpc = async (method) => {
+    if (method === "voice/catalog")
+      return [{ id: "elevenlabs", name: "ElevenLabs", description: "", transcribe: true }];
+    if (method === "voice/credentials") return [{ provider: "elevenlabs", voiceId: "saved-voice" }];
+    if (method === "voice/status") return { configured: true, ready: true, provider: "elevenlabs" };
+    if (method === "voice/voices") {
+      if (failed) throw new Error("Voice list unavailable");
+      return [{ id: "saved-voice", label: "Old voice label" }];
+    }
+    return [];
+  };
+  await render();
+  expect(container.textContent).toContain("Old voice label");
+  failed = true;
+  await act(async () => mocks.voiceSignal?.());
+  expect(container.textContent).toContain("Voice list unavailable");
+  expect(container.textContent).not.toContain("Old voice label");
+});
+
 it("keeps a draft for the selected non-default provider on a preferences signal", async () => {
   mocks.rpc = async (method) => {
     if (method === "voice/catalog")

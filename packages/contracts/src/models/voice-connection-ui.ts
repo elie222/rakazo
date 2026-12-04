@@ -102,3 +102,19 @@ export function savedVoiceTranscriptionVocabulary(
     throw error;
   }
 }
+
+/** Open Voice settings can be refreshed again before a previous read has settled. */
+export function observeVoiceSettingsRead(
+  read: Promise<void>,
+  isCurrent: () => boolean,
+  onError: (error: unknown) => void,
+  onSettled: () => void,
+): void {
+  void read
+    .catch((error: unknown) => {
+      if (isCurrent()) onError(error);
+    })
+    .finally(() => {
+      if (isCurrent()) onSettled();
+    });
+}

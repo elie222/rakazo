@@ -777,6 +777,39 @@ it("shows the new saved voice when preferences change while the pane is open", a
   }
 });
 
+it("removes old choices if a preference change cannot load its voice list", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  voice.catalog.mockResolvedValue([
+    { id: "elevenlabs", name: "ElevenLabs", description: "", transcribe: true },
+  ]);
+  voice.credentials.mockResolvedValue([eleven]);
+  voice.status.mockResolvedValue({ ready: true, provider: "elevenlabs" });
+  voice.voices.mockResolvedValue([{ id: "rachel", label: "Old voice label" }]);
+  const client = new QueryClient();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => {
+      root.render(
+        withQueries(
+          <VoiceSettingsOverlay embedded scope="account" onClose={() => undefined} />,
+          client,
+        ),
+      );
+    });
+    expect(container.textContent).toContain("Old voice label");
+    voice.voices.mockRejectedValue(new Error("Voice list unavailable"));
+    await act(async () => spaceChanged("preferences", client));
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("Voice list unavailable");
+    expect(container.textContent).not.toContain("Old voice label");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("reads again when preferences change during the opening read", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const older = deferred<(typeof eleven)[]>();

@@ -12,6 +12,7 @@ import {
   DEFAULT_COMPATIBLE_TTS_MODEL,
   MAX_TRANSCRIPTION_VOCABULARY_LENGTH,
   OPENAI_COMPATIBLE_PROVIDER_ID,
+  observeVoiceSettingsRead,
   remainingVoiceDraftEdits,
   savedVoiceTranscriptionVocabulary,
   voiceConnectionForm,
@@ -213,8 +214,13 @@ export default function VoiceSettings() {
       for (const [field, set, value] of fields) if (!edited.current.has(field)) set(value ?? "");
       if (!edited.current.has("transcriptionVocabulary")) setTranscriptionVocabulary(undefined);
       if (cred) {
-        const nextVoices = await fetchFresh(queryClient, voicesRead(target, selected), fresh);
-        if (revision === loadRevision.current) setVoices(nextVoices);
+        try {
+          const nextVoices = await fetchFresh(queryClient, voicesRead(target, selected), fresh);
+          if (revision === loadRevision.current) setVoices(nextVoices);
+        } catch (error) {
+          if (revision === loadRevision.current && !isCancelledError(error)) setVoices([]);
+          throw error;
+        }
       } else {
         setVoices([]);
       }
@@ -232,15 +238,15 @@ export default function VoiceSettings() {
     (reuse = true, nextProvider?: string) => {
       const reading = load(nextProvider, { keepForm: true, reuse });
       const revision = loadRevision.current;
-      void reading
-        .catch((err: unknown) => {
-          // A newer read replaced this one and reports for both.
-          if (revision === loadRevision.current && !isCancelledError(err))
+      observeVoiceSettingsRead(
+        reading,
+        () => revision === loadRevision.current,
+        (err) => {
+          if (!isCancelledError(err))
             setLoadError(errorText(err, t`Could not load voice settings`));
-        })
-        .finally(() => {
-          if (revision === loadRevision.current) setLoading(false);
-        });
+        },
+        () => setLoading(false),
+      );
     },
     [load, t],
   );

@@ -13,6 +13,7 @@ import {
   DEFAULT_COMPATIBLE_TTS_MODEL,
   MAX_TRANSCRIPTION_VOCABULARY_LENGTH,
   OPENAI_COMPATIBLE_PROVIDER_ID,
+  observeVoiceSettingsRead,
   remainingVoiceDraftEdits,
   savedVoiceTranscriptionVocabulary,
   voiceConnectionForm,
@@ -221,7 +222,10 @@ export function VoiceSettingsOverlay({
     if (!keep("sttModel")) setSttModel(cred?.sttModel ?? "");
     if (!keep("transcriptionVocabulary")) setTranscriptionVocabulary(undefined);
     if (!keep("sttBaseUrl")) setSttBaseUrl(cred?.sttEndpoint ?? "");
-    if (!cred) return Promise.resolve();
+    if (!cred) {
+      setVoiceList({ provider: nextProvider, voices: [] });
+      return Promise.resolve();
+    }
     return queryClient
       .fetchQuery(
         queries.voice.voices.queryOptions({
@@ -236,7 +240,9 @@ export function VoiceSettingsOverlay({
           if (!keep("voiceId") && !activeVoice && listed[0]) setVoiceId(listed[0].id);
         },
         (err: unknown) => {
-          if (request === voicesRequest.current) throw err;
+          if (request !== voicesRequest.current) return;
+          if (!isCancelledError(err)) setVoiceList({ provider: nextProvider, voices: [] });
+          throw err;
         },
       );
   }
@@ -292,14 +298,14 @@ export function VoiceSettingsOverlay({
   function reloadVoice(keepForm: boolean, reuse: boolean) {
     const read = refresh(undefined, { keepForm, reuse });
     const version = readsVersion.current;
-    void read
-      .catch((err: unknown) => {
-        if (version === readsVersion.current && !isCancelledError(err))
-          setError(errorText(err, t`Could not load voice settings`));
-      })
-      .finally(() => {
-        if (version === readsVersion.current) setLoading(false);
-      });
+    observeVoiceSettingsRead(
+      read,
+      () => version === readsVersion.current,
+      (err) => {
+        if (!isCancelledError(err)) setError(errorText(err, t`Could not load voice settings`));
+      },
+      () => setLoading(false),
+    );
   }
 
   useEffect(() => {
@@ -487,7 +493,8 @@ export function VoiceSettingsOverlay({
       if (request !== voicesRequest.current) return;
       setVoiceList({ provider: providerId, voices: listed });
     } catch (err) {
-      if (request === voicesRequest.current) {
+      if (request === voicesRequest.current && !isCancelledError(err)) {
+        setVoiceList({ provider: providerId, voices: [] });
         setError(errorText(err, t`Could not load voice settings`));
       }
     }
