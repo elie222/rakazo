@@ -27,7 +27,11 @@ export function mountBotAvatarFiles(
   app.get(`${BOT_AVATAR_FILE_PATH}/:spaceId/:botId/:version`, async (c) => {
     const { spaceId, botId, version } = c.req.param();
     const userId = await userForRequest(c.req.raw);
-    if (!userId) return c.body(null, 404, { "cache-control": "no-store" });
+    if (!userId)
+      return c.body(null, 401, {
+        "cache-control": "no-store",
+        "www-authenticate": 'Bearer realm="rakazo"',
+      });
     const bot = await runAsTenant({ spaceId, userId }, () =>
       prisma.bot.findFirst({
         where: { id: botId, spaceId, space: { pausedAt: null, memberships: { some: { userId } } } },

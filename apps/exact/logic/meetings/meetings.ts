@@ -28,25 +28,30 @@ export const meetingSources: Pick<
     const timeKey = (meeting: (typeof list.meetings)[number]) =>
       `${meeting.platform}:${Math.floor(meeting.createdAt / 60_000)}`;
     const counts = new Map<string, number>();
-    for (const meeting of list.meetings) {
+    const meetingNumbers = new Map<string, number>();
+    // Add newer meetings after existing ones in the same minute, even though
+    // the list itself shows the newest first.
+    const chronological = list.meetings.toSorted(
+      (left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id),
+    );
+    for (const meeting of chronological) {
       const key = timeKey(meeting);
-      counts.set(key, (counts.get(key) ?? 0) + 1);
+      const number = (counts.get(key) ?? 0) + 1;
+      counts.set(key, number);
+      meetingNumbers.set(meeting.id, number);
     }
-    const seen = new Map<string, number>();
     return {
       loaded: true,
       enabled: list.enabled,
       meetings: list.meetings.map((meeting) => {
         const key = timeKey(meeting);
-        const number = (seen.get(key) ?? 0) + 1;
-        seen.set(key, number);
         return {
           id: meeting.id,
           createdAt: meeting.createdAt,
           transcriptAvailable: meeting.transcriptAvailable,
           platform: meetingPlatformNames[meeting.platform],
           statusLabel: meetingStatusMessages[meeting.status]?.message ?? "",
-          number: counts.get(key) === 1 ? 0 : number,
+          number: counts.get(key) === 1 ? 0 : (meetingNumbers.get(meeting.id) ?? 0),
           canLeave: canLeaveMeeting(meeting.status),
           error: meeting.error ?? "",
         };
