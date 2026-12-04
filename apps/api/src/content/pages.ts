@@ -272,10 +272,16 @@ export async function renamePage(
   return renamed;
 }
 
-export async function pinPage(prisma: PrismaClient, actor: Actor, pageId: string, pinned: boolean) {
+export async function pinPage(
+  prisma: PrismaClient,
+  actor: Actor,
+  pageId: string,
+  pinned: boolean,
+  events?: ThreadEvents,
+) {
   const row = await requirePage(prisma, actor, pageId);
   if ((row.pinnedAt !== null) === pinned) return pageSummary(row);
-  return pageSummary(
+  const updated = pageSummary(
     await stillThere(
       prisma.page.update({
         where: { id: pageId },
@@ -284,6 +290,8 @@ export async function pinPage(prisma: PrismaClient, actor: Actor, pageId: string
       }),
     ),
   );
+  if (events) await signalPage(prisma, events, pageId);
+  return updated;
 }
 
 export class PageShareConflictError extends ClientError {

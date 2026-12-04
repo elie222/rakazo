@@ -186,3 +186,52 @@ test "a search result whose message cannot be read says why" on web, macos
   clock settle
   expect tree has "jump-error"
   expect tree missing "marked-row"
+
+test "Opening a search hit reveals only its hidden tool activity"
+  size 390x844
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t1","botId":"b1","cursor":2,"olderCursor":null,"run":null,"messages":[{"id":"m1","threadId":"t1","seq":1,"role":"bot","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"steps","steps":[{"label":"Read sample notes","count":1}]},{"kind":"text","text":"I reviewed the notes."}]},{"id":"m2","threadId":"t1","seq":2,"role":"bot","createdAt":"2026-01-01T09:01:00.000Z","blocks":[{"kind":"steps","steps":[{"label":"Summarize the notes","count":1}]}]}]}}
+  answer fetch "https://rakazo.test/rpc/search/query" with 200 {"json":{"hits":[{"kind":"message","botId":"b1","botName":"Research","title":"Research","snippet":"Read sample notes","messageId":"m1","seq":1}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/general"
+  clock settle
+  clock data
+  tap "show-tool-activity"
+  type "home" "/"
+  clock settle
+  clock data
+  tap "toggle-search"
+  type "search" "Read sample notes"
+  clock +300
+  clock data
+  tap "hit-0"
+  clock data
+  clock settle
+  expect tree has "steps-summary-m1#0"
+  expect tree missing "steps-summary-m2#0"
+
+test "A chat found in another Space opens there from an empty inbox"
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{"id":"s1","name":"Personal","groups":[],"bots":[]},"spaces":[{"id":"s1","name":"Personal","groups":[],"bots":[]},{"id":"s2","name":"Work","groups":[],"bots":[{"id":"b3","name":"Budget partner","preview":"","unread":false,"status":"idle","color":"#F5A03C","pinned":false,"parentBotId":null,"runErrorId":null,"updatedAt":"2026-01-01T08:00:00.000Z"}]}]}}
+  answer fetch "https://rakazo.test/rpc/search/query" with 200 {"json":{"hits":[]}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t3","botId":"b3","cursor":1,"olderCursor":null,"run":null,"messages":[{"id":"budget-reply","threadId":"t3","seq":1,"role":"bot","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"text","text":"Here is the sample budget."}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "toggle-search"
+  type "search" "Budget"
+  clock +300
+  clock data
+  expect tree has "other-hit-b3"
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{"id":"s2","name":"Work","groups":[],"bots":[{"id":"b3","name":"Budget partner","preview":"","unread":false,"status":"idle","color":"#F5A03C","pinned":false,"parentBotId":null,"runErrorId":null,"updatedAt":"2026-01-01T08:00:00.000Z"}]},"spaces":[{"id":"s1","name":"Personal","groups":[],"bots":[]},{"id":"s2","name":"Work","groups":[],"bots":[{"id":"b3","name":"Budget partner","preview":"","unread":false,"status":"idle","color":"#F5A03C","pinned":false,"parentBotId":null,"runErrorId":null,"updatedAt":"2026-01-01T08:00:00.000Z"}]}]}} after 1100
+  tap "other-hit-b3"
+  clock +100
+  expect tree missing "thread-title"
+  clock data
+  clock settle
+  expect text "thread-title" == "Budget partner"
+  expect text "message-budget-reply" == "Here is the sample budget."

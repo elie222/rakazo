@@ -1,5 +1,6 @@
 import type { Bot } from "@rakazo/contracts";
 import { parseBotEmailName, suggestedEmailName } from "@rakazo/contracts/bot-email";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { Refusal, reply, rpc } from "../api/client.ts";
 import { keepMadeFile } from "../thread/attachments.ts";
@@ -27,6 +28,7 @@ function offers(bot: Bot): string[] {
   const shown = offered.get(bot.id) ?? new Set<string>();
   offered.set(bot.id, shown);
   if (bot.autoSpeak || bot.voiceId) shown.add("readAloud");
+  if (bot.replyMode === "messages") shown.add("briefUpdates");
   if (bot.dailyCheckIns === false) shown.add("checkIns");
   if (bot.crossSpaceCommunication === false) shown.add("crossSpace");
   if (bot.fleetManagement === false) shown.add("fleet");
@@ -67,6 +69,7 @@ export const botSettingsSources: Pick<
       instructions: bot.instructions,
       description: bot.description ?? "",
       notify: bot.notifyOnFinish ?? true,
+      briefUpdates: bot.replyMode === "messages",
       ownComputer: bot.computerMode === "dedicated",
       readAloud: bot.autoSpeak ?? false,
       checkIns: bot.dailyCheckIns ?? true,
@@ -123,14 +126,24 @@ export const botSettingsSources: Pick<
         );
         return;
       }
+      if (key === "briefUpdates") {
+        await rpc(store, "bots/update", { botId, replyMode: on ? "messages" : "chat" });
+        return;
+      }
       const field = SWITCHES[key as keyof typeof SWITCHES];
       if (!field) throw new Refusal("That setting can't be changed here.");
       await rpc(store, "bots/update", { botId, [field]: on });
     }),
 
   botVoices: async (_args, store) => {
-    const voices = await rpc(store, "voice/voices", {});
-    return voices.map((voice) => ({ id: voice.id, label: voice.label }));
+    const [voices, status] = await Promise.all([
+      rpc(store, "voice/voices", {}),
+      bestEffort("read bot voice availability", rpc(store, "voice/status", {})),
+    ]);
+    return {
+      voices: voices.map((voice) => ({ id: voice.id, label: voice.label })),
+      ready: status?.ready ?? false,
+    };
   },
 
   pickBotVoice: ([botId, voiceId], store) =>

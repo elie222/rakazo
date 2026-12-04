@@ -3,8 +3,9 @@ import type { LiveThreadSnapshot } from "@rakazo/core/live-thread";
 
 /** One open chat: its snapshot as live events have patched it, and the state of its stream. */
 export type OpenThread = {
-  /** "bot" or "group". */
+  /** "bot" or "group", and which. */
   kind: string;
+  id: string;
   snapshot: (ThreadSnapshot & LiveThreadSnapshot) | null;
   /** Counts applied changes, so the view re-reads when it moves. */
   seq: number;
@@ -17,6 +18,9 @@ export type OpenThread = {
   stale: boolean;
   /** Counts clears, so a read that started before one is dropped. */
   cleared: number;
+  historyEpoch: number;
+  newerCursor: number | null;
+  newerProbe?: number;
   terminalRuns: Set<string>;
   /** What a card's own press settled that its block does not record (an undo, a connection). */
   settled: Map<string, string>;
@@ -34,6 +38,7 @@ export function openThread(kind: string, id: string): OpenThread {
   if (!thread) {
     thread = {
       kind,
+      id,
       snapshot: null,
       seq: 0,
       connected: false,
@@ -41,6 +46,8 @@ export function openThread(kind: string, id: string): OpenThread {
       endStatus: 0,
       stale: false,
       cleared: 0,
+      historyEpoch: 0,
+      newerCursor: null,
       terminalRuns: new Set(),
       settled: new Map(),
     };
@@ -60,12 +67,19 @@ export function rememberViewer(id: string): void {
   viewerId = id;
 }
 
+export function invalidateThreadHistory(thread: OpenThread): void {
+  thread.cleared += 1;
+  thread.historyEpoch += 1;
+  thread.newerCursor = null;
+  thread.newerProbe = undefined;
+}
+
 /** Drops what a chat holds here, so its transcript is read again from the server. */
 export function forgetThread(kind: string, id: string): void {
   const thread = threads.get(`${kind}:${id}`);
   if (!thread) return;
   thread.snapshot = null;
-  thread.cleared += 1;
+  invalidateThreadHistory(thread);
   thread.seq += 1;
 }
 

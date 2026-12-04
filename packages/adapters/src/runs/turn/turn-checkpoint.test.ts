@@ -2,6 +2,7 @@ import type { Api, Message, Model } from "@earendil-works/pi-ai";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { describe, expect, it } from "vitest";
 import { createRuntimeContextPolicy } from "../../runtime/context/runtime-context.js";
+import { toolResultRecoveryNotice } from "../../runtime/context/tool-result-recovery.prompt.js";
 import { restoreTurnCheckpoint, serializeTurnCheckpoint } from "./turn-checkpoint.js";
 
 const assistant = {
@@ -63,6 +64,29 @@ describe("turn checkpoint", () => {
     expect(restored.skillNudge).toEqual({ toolCallsSinceSkill: 3, nudgesSent: 1 });
   });
 
+  it("replaces an expired recovery reference while keeping the connector preview", () => {
+    const result: Message = {
+      role: "toolResult",
+      toolCallId: "comment-read",
+      toolName: "get_comments",
+      content: [
+        { type: "text", text: `${toolResultRecoveryNotice("fixture-id")}\nComment preview` },
+      ],
+      timestamp: 0,
+      isError: false,
+    };
+    const turn = { ...checkpoint, messages: [checkpoint.messages[0]!, result, assistant] };
+    const { messages } = restoreTurnCheckpoint(JSON.stringify(turn), {
+      provider: "fixture",
+      id: "first",
+    });
+    expect(messages[1]).toMatchObject({
+      content: [
+        { type: "text", text: expect.stringContaining("now unavailable.]\nComment preview") },
+      ],
+    });
+    expect(JSON.stringify(messages[1])).not.toContain("fixture-id");
+  });
   it("omits meeting transcript evidence from new and previously saved checkpoints", () => {
     const transcript: Message = {
       role: "toolResult",
