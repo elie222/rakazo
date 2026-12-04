@@ -226,7 +226,12 @@ export async function handoffToGroupBot(
       });
       const recipient = await tx.bot.findFirst({
         where: { id: targetId, spaceId: run.spaceId, userId: run.userId, archivedAt: null },
-        select: { modelProvider: true, modelId: true, modelCredentialId: true },
+        select: {
+          modelProvider: true,
+          modelId: true,
+          modelCredentialId: true,
+          thinkingLevel: true,
+        },
       });
       if (!source || !recipient) {
         return {

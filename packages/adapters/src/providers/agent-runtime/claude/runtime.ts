@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -65,6 +66,9 @@ export function createTextRuntime(start: Spawn): AgentRuntime {
       if (!request.model.apiKey) throw new Error("The primary runtime needs its selected API key.");
       if (running.has(request.runId))
         throw new Error("The primary runtime is already executing this run.");
+      const level = request.model.thinkingLevel;
+      if (level === "minimal")
+        throw new Error("Choose a supported thinking level in bot settings before sending.");
       const controller = new AbortController();
       const signal = AbortSignal.any([
         controller.signal,
@@ -82,6 +86,7 @@ export function createTextRuntime(start: Spawn): AgentRuntime {
         scratch = await mkdtemp(join(tmpdir(), "rakazo-primary-"));
         signal.throwIfAborted();
         const secrets = [...(request.secrets ?? []), request.model.apiKey];
+        const callId = randomUUID();
         const session = query({
           prompt: nativeTextPrompt(
             request.prompt,
@@ -101,6 +106,11 @@ export function createTextRuntime(start: Spawn): AgentRuntime {
             },
             abortController: interrupt,
             model: request.model.id,
+            ...(level === "off"
+              ? { thinking: { type: "disabled" } }
+              : level
+                ? { thinking: { type: "adaptive" }, effort: level }
+                : {}),
             systemPrompt: nativeTextInstructions(request.instructions, secrets),
             tools: [],
             disallowedTools: ["*"],
@@ -155,7 +165,7 @@ export function createTextRuntime(start: Spawn): AgentRuntime {
               provider: request.model.provider,
               model: request.model.id,
               billing: "api_key",
-              callId: request.runId,
+              callId,
               inputTokens: message.usage.input_tokens,
               outputTokens: message.usage.output_tokens,
               cacheReadTokens: message.usage.cache_read_input_tokens,

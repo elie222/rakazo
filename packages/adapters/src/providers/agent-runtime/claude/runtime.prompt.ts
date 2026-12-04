@@ -9,7 +9,7 @@ export function nativeTextPrompt(
     conversation: history.slice(-16).map(({ role, speaker, content }) => ({
       role,
       ...(speaker ? { speaker } : {}),
-      text: redactSecrets(content.slice(-4_000), secrets),
+      text: redactSecrets(content, secrets).slice(-4_000),
     })),
     message: redactSecrets(prompt, secrets),
   });
