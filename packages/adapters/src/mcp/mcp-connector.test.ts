@@ -2176,6 +2176,92 @@ describe("MCP connector session cache", () => {
   });
 
   it.each([
+    { status: 401, oauthError: "invalid_token" },
+    { status: 403, oauthError: "insufficient_scope" },
+  ])(
+    "logs a tool's HTTP $status OAuth rejection after a successful list",
+    async ({ status, oauthError }) => {
+      const fetch = mcpFetch({ failNext: false, initializations: 0 });
+      const bearers: (string | null)[] = [];
+      vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+        const request = new Request(input, init);
+        if (request.method === "POST" && (await request.json()).method === "tools/call") {
+          bearers.push(request.headers.get("authorization"));
+          return new Response("private response", {
+            status,
+            headers: {
+              "WWW-Authenticate": `Bearer error="${oauthError}", error_description="private detail"`,
+            },
+          });
+        }
+        return fetch(input, init);
+      });
+      const issuer = "https://auth.example.test";
+      const provider = new StoredMcpOAuthProvider(
+        SERVER.id,
+        {
+          oauth: {
+            redirectUri: "https://app.example.test/callback",
+            tokens: { access_token: "fake-access", token_type: "bearer" },
+            clientInformation: { client_id: "fake-client", issuer },
+            discoveryState: {
+              authorizationServerUrl: issuer,
+              resourceMetadata: { resource: SERVER.endpoint, authorization_servers: [issuer] },
+              authorizationServerMetadata: {
+                issuer,
+                authorization_endpoint: `${issuer}/authorize`,
+                token_endpoint: `${issuer}/token`,
+                response_types_supported: ["code"],
+              },
+            },
+          },
+        },
+        async () => undefined,
+      );
+      const connector = new McpConnector(
+        {
+          mcpServer: { ...NO_SHARED_SERVERS, updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+          botMcpServer: {
+            findMany: vi.fn().mockResolvedValue([ASSIGNMENT]),
+            findFirst: vi.fn().mockResolvedValue(ASSIGNMENT),
+          },
+        } as never,
+        {} as never,
+        { network: TEST_NETWORK },
+        { providerFor: vi.fn().mockResolvedValue(provider) } as unknown as McpOAuthBroker,
+      );
+      const scope = { spaceId: "w1", userId: "u1" };
+      const context = { ...scope, botId: "bot-1", signal: new AbortController().signal } as never;
+      const debug = vi.spyOn(getLogger(), "debug");
+      try {
+        expect(await connector.probe(SERVER as never, scope)).toMatchObject({
+          status: "ok",
+          toolCount: 1,
+        });
+        const [tool] = await connector.discoverTools(context);
+        expect(tool).toMatchObject({ name: "mcp__demo__echo" });
+        const events = [];
+        for await (const event of connector.execute(
+          { tool: tool!.name, args: {}, executionId: "call", route: tool!.route },
+          context,
+        ))
+          events.push(event);
+        expect(bearers).toEqual(["Bearer fake-access"]);
+        expect(events).toEqual([
+          {
+            type: "error",
+            message: "MCP authorization expired. Reconnect this server in MCP settings.",
+          },
+        ]);
+        expect(debug).toHaveBeenCalledWith("mcp.oauth.challenge", { status, oauthError });
+      } finally {
+        debug.mockRestore();
+        await connector.close();
+      }
+    },
+  );
+
+  it.each([
     ["renews it and connects", { access_token: "fake-renewed", token_type: "bearer" }, true],
     ["asks for a reconnect when it cannot be renewed", undefined, false],
   ])(
