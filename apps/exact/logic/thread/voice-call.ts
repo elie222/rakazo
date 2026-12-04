@@ -161,15 +161,6 @@ async function callRecordsForSession(
   );
 }
 
-export async function callRecordIdsForSession(
-  store: Store,
-  storage: Storage,
-  base: string,
-  token: string,
-): Promise<string[]> {
-  return (await callRecordsForSession(store, storage, base, token)).map((call) => call.id);
-}
-
 export async function forgetVoiceCall(
   store: Store,
   storage: Storage,
@@ -206,10 +197,11 @@ export const voiceCallSources: Pick<
       if (!token || !space || !botId) return;
       const base = serverBase(store);
       const options = { base, token, space };
-      const [voice, consent, profile] = await Promise.all([
+      const profile = await rpc(store, "me", {}, { ...options, space: null });
+      if (!profile.phoneCallsEnabled) throw new Refusal("Calls are no longer available.");
+      const [voice, consent] = await Promise.all([
         rpc(store, "voice/status", {}, options),
         rpc(store, "aiConsent/status", { uses: ["voice"] }, options),
-        rpc(store, "me", {}, { ...options, space: null }),
       ]);
       if (consent.recipients.some((recipient) => !recipient.allowed)) {
         settings = "ai-data-sharing";
