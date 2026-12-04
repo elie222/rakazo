@@ -30,6 +30,20 @@ name: Workspace
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 01d-ticket-fields
+- openLink: "rakazo:///board-fields"
+- extendedWaitUntil:
+    visible: "Customer"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 01e-board-fields
+- tapOn: "Project"
+- extendedWaitUntil:
+    visible: "Delete field"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 01f-board-field
 - openLink: "rakazo:///approvals"
 - extendedWaitUntil:
     visible: ".*example.com.*"
