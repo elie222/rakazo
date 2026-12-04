@@ -121,3 +121,43 @@ it("lets the Android ticket button open its menu without moving until a status i
     vi.unstubAllGlobals();
   }
 });
+
+it("offers editing a ticket's fields from its menu unless it is archived", async () => {
+  const live = { id: "fixture-1", ref: "RZ-1", title: "Live ticket", status: "todo" } as Ticket;
+  const archived = { ...live, id: "fixture-2", title: "Old ticket", archivedAt: "then" } as Ticket;
+  const onEditFields = vi.fn();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+
+  try {
+    await act(async () =>
+      root.render(
+        <BoardList
+          sections={[{ key: "todo", title: "To do", showStatus: false, tickets: [live, archived] }]}
+          error=""
+          refreshFailures={0}
+          summary={() => ""}
+          onMove={vi.fn()}
+          onArchive={vi.fn()}
+          onEditFields={onEditFields}
+          onRefresh={vi.fn()}
+        />,
+      ),
+    );
+    const buttons = [...host.querySelectorAll<HTMLButtonElement>('button[role="button"]')];
+    await act(async () => buttons[1]?.click());
+    expect(host.querySelector('[role="menuitem"]')?.textContent).toBe("Restore ticket");
+
+    await act(async () => buttons[0]?.click());
+    const edit = [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (choice) => choice.textContent === "Edit fields",
+    );
+    await act(async () => edit?.click());
+    expect(onEditFields).toHaveBeenCalledExactlyOnceWith(live);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});

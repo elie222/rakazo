@@ -12,6 +12,24 @@ name: Workspace
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 01-board
+- tapOn: "Board options"
+- tapOn: "Group by Project"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 01b-board-lanes
+- tapOn: "Board options"
+- tapOn: "Group by Customer"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 01c-board-two-fields
+- tapOn: "Draft the launch announcement.*"
+- tapOn: "Edit fields"
+- extendedWaitUntil:
+    visible: "Customer"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 01d-ticket-fields
 - openLink: "rakazo:///approvals"
 - extendedWaitUntil:
     visible: ".*example.com.*"

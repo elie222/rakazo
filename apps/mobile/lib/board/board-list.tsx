@@ -35,6 +35,8 @@ export type BoardListProps = {
   summary: (ticket: Ticket) => string;
   onMove: (ticket: Ticket, status: TicketStatus) => void;
   onArchive: (ticket: Ticket) => void;
+  /** Absent when the board has no fields to edit. */
+  onEditFields?: (ticket: Ticket) => void;
   onRefresh: () => Promise<void>;
 };
 
@@ -47,6 +49,7 @@ export function BoardList({
   summary,
   onMove,
   onArchive,
+  onEditFields,
   onRefresh,
 }: BoardListProps) {
   const styles = useThemedStyles(createStyles);
@@ -91,6 +94,7 @@ export function BoardList({
               moving={moving}
               onMove={onMove}
               onArchive={onArchive}
+              onEditFields={onEditFields}
             />
           ))}
         </SettingsGroup>
@@ -106,7 +110,8 @@ function TicketMoveRow({
   moving,
   onMove,
   onArchive,
-}: Pick<BoardListProps, "onMove" | "onArchive"> & {
+  onEditFields,
+}: Pick<BoardListProps, "onMove" | "onArchive" | "onEditFields"> & {
   ticket: Ticket;
   detail: string;
   colorScheme: ResolvedAppearance;
@@ -123,17 +128,21 @@ function TicketMoveRow({
     ticket.archivedAt !== undefined
       ? [{ id: "archive", title: ticket.archivedAt ? t`Restore ticket` : t`Archive ticket` }]
       : [];
+  const editFields =
+    onEditFields && !ticket.archivedAt ? [{ id: "fields", title: t`Edit fields` }] : [];
   if (moving) return <SettingsRow title={ticket.title} detail={detail} disabled dimmed />;
   return (
     <MenuView
       ref={menu}
       actions={[
         ...statuses.map((status) => ({ id: status, title: ticketStatusLabel(status) })),
+        ...editFields,
         ...archive,
       ]}
       colorScheme={colorScheme}
       onPressAction={({ nativeEvent }) => {
         if (nativeEvent.event === "archive") onArchive(ticket);
+        else if (nativeEvent.event === "fields") onEditFields?.(ticket);
         else {
           const status = TicketStatusSchema.safeParse(nativeEvent.event);
           if (status.success) onMove(ticket, status.data);

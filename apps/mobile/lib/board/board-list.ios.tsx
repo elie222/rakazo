@@ -29,6 +29,7 @@ export function BoardList({
   summary,
   onMove,
   onArchive,
+  onEditFields,
   onRefresh,
 }: BoardListProps) {
   const { t } = useLingui();
@@ -122,6 +123,9 @@ export function BoardList({
                     />
                   ))}
                 </Section>
+              ) : null}
+              {onEditFields && !ticket.archivedAt ? (
+                <Button label={t`Edit fields`} onPress={() => onEditFields(ticket)} />
               ) : null}
               {ticket.archivedAt !== undefined ? (
                 <Button

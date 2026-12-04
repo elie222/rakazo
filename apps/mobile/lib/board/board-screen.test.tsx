@@ -42,6 +42,7 @@ vi.mock("../../components/board/board-options-menu", () => ({ BoardOptionsMenu: 
 vi.mock("expo-router", () => ({
   useFocusEffect: (effect: EffectCallback) => useEffect(effect, [effect]),
   useIsFocused: () => true,
+  useRouter: () => ({ push: vi.fn() }),
 }));
 vi.mock("react-native", () => ({
   ActivityIndicator: () => createElement("div", { role: "progressbar" }),
