@@ -399,28 +399,45 @@ describe("shared Linux desktop lifecycle", () => {
   );
 
   it.skipIf(process.platform !== "linux")(
-    "empties only what x11vnc or the control service put on a spare key",
+    "empties only letters and the key's own media keysym from a spare key",
     () => {
       const original = [
         "keycode  93 =",
         "keycode  97 =",
         "keycode 103 =",
+        "keycode 104 =",
+        "keycode 105 =",
+        "keycode 106 =",
+        "keycode 107 =",
         "keycode 121 = XF86AudioMute NoSymbol XF86AudioMute",
         "keycode 122 = XF86AudioLowerVolume NoSymbol XF86AudioLowerVolume",
         "keycode 191 = XF86Tools NoSymbol XF86Tools",
         "keycode 230 = U05E9 NoSymbol U05E9",
       ];
+      // x11vnc puts a person's letter on a key as the keysym noVNC sends: the old X keysym of
+      // hebrew_aleph or Cyrillic_a, the Latin-1 value of é, or a Unicode keysym.
       const now = [
         "     93    \t0x10005e9 (U05E9)\t0x0000 (NoSymbol)\t0x10005e9 (U05E9)\t",
         "     97    \t0xffca (F13)\t",
         "    103    \t",
-        "    121    \t0x1008ff12 (XF86AudioMute)\t0x0000 (NoSymbol)\t0x1008ff12 (XF86AudioMute)\t",
+        "    104    \t0x0ce0 (hebrew_aleph)\t0x0ce0 (hebrew_aleph)\t0x0ce0 (hebrew_aleph)\t",
+        "    105    \t0x00e9 (eacute)\t0x00c9 (Eacute)\t0x00e9 (eacute)\t0x00c9 (Eacute)\t",
+        "    106    \t0x06c1 (Cyrillic_a)\t0x06e1 (Cyrillic_A)\t",
+        "    107    \t0xfe03 (ISO_Level3_Shift)\t",
+        "    121   \t0x1008ff12 (XF86AudioMute)\t0x0000 (NoSymbol)\t0x1008ff12 (XF86AudioMute)\t",
         "    122    \t0x1008ff12 (XF86AudioMute)\t",
         "    191    \t0xffca (F13)\t0xffca (F13)\t0xffca (F13)\t",
         "    230    \t0x10005e9 (U05E9)\t0x0000 (NoSymbol)\t0x10005e9 (U05E9)\t",
       ];
       // A letter added before a late snapshot is spare too, so that snapshot heals.
-      expect(spareKeys(original, now)).toEqual(["keycode 93 =", "keycode 121 =", "keycode 230 ="]);
+      expect(spareKeys(original, now)).toEqual([
+        "keycode 93 =",
+        "keycode 104 =",
+        "keycode 105 =",
+        "keycode 106 =",
+        "keycode 121 =",
+        "keycode 230 =",
+      ]);
     },
   );
 

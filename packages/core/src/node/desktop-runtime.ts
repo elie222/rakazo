@@ -668,19 +668,24 @@ function clipboardWatcherPattern(layout: DesktopLayout) {
 // x11vnc never puts a letter on them, even one an earlier session left there.
 const KEYMAP_KEPT_KEYS = "141 143 145 160 164 166 167 174 176 180 181 225";
 // A Unicode keysym, 0x1000000 to 0x110ffff, by its value in `xmodmap -pk` and by its name or value
-// in `xmodmap -pke`. x11vnc and the control service put a letter on a key as one.
+// in `xmodmap -pke`. The control service puts a letter on a key as one.
 const UNICODE_KEYSYM_VALUE =
-  "/^0x10[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]$|^0x110[0-9a-f][0-9a-f][0-9a-f][0-9a-f]$/";
+  "^0x10[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]$|^0x110[0-9a-f][0-9a-f][0-9a-f][0-9a-f]$";
 const UNICODE_KEYSYM_NAME = "/^U[0-9A-Fa-f]+$/";
+// A keysym that types a character, by its value in `xmodmap -pk`: one below 0xfd00 or a Unicode
+// keysym. x11vnc puts a person's letter on a key as the keysym noVNC sends, which is the old X
+// keysym for most letters beyond Latin-1 (hebrew_aleph is 0x0ce0) and the code point for Latin-1.
+const CHARACTER_KEYSYM_VALUE = `/^0x([0-9a-e][0-9a-f]|f[0-9a-c])[0-9a-f][0-9a-f]$|${UNICODE_KEYSYM_VALUE}/`;
 // Reads the keymap now (`xmodmap -pk`), then the snapshot (`xmodmap -pke`). A key is spare when the
 // snapshot shows it with nothing, media keysyms or Unicode keysyms, the last from a snapshot taken
-// after a letter was placed. A spare key is emptied only while everything on it is a Unicode keysym
-// or one of its own media keysyms, so a binding set up on the computer stays.
+// after a letter was placed. A spare key is emptied only while everything on it is a character
+// keysym or one of its own media keysyms, so a function key or another media keysym bound on the
+// computer stays.
 const KEYMAP_SPARE_KEYS = [
   `BEGIN { n = split("${KEYMAP_KEPT_KEYS}", k, " "); for (i = 1; i <= n; i++) kept[k[i]] = 1 }`,
   `FILENAME == ARGV[1] { if ($1 ~ /^[0-9]+$/) for (i = 2; i < NF; i++) if ($i ~ /^0x/ && $i != "0x0000") { name = $(i + 1); gsub(/[()]/, "", name); held[$1] = held[$1] " " $i "=" name } next }`,
-  `/^keycode/ { if ($2 in kept) { print; next } media = " "; for (i = 4; i <= NF; i++) { if ($i ~ /^XF86/) media = media $i " "; else if ($i != "NoSymbol" && $i !~ ${UNICODE_KEYSYM_NAME} && $i !~ ${UNICODE_KEYSYM_VALUE}) next }`,
-  `if (!($2 in held)) next; m = split(held[$2], h, " "); for (i = 1; i <= m; i++) { split(h[i], p, "="); if (p[1] !~ ${UNICODE_KEYSYM_VALUE} && index(media, " " p[2] " ") == 0) next } print "keycode " $2 " =" }`,
+  `/^keycode/ { if ($2 in kept) { print; next } media = " "; for (i = 4; i <= NF; i++) { if ($i ~ /^XF86/) media = media $i " "; else if ($i != "NoSymbol" && $i !~ ${UNICODE_KEYSYM_NAME} && $i !~ /${UNICODE_KEYSYM_VALUE}/) next }`,
+  `if (!($2 in held)) next; m = split(held[$2], h, " "); for (i = 1; i <= m; i++) { split(h[i], p, "="); if (p[1] !~ ${CHARACTER_KEYSYM_VALUE} && index(media, " " p[2] " ") == 0) next } print "keycode " $2 " =" }`,
 ].join(" ");
 
 // A new display starts from the layout, before x11vnc or the control service puts a letter on a
