@@ -156,6 +156,7 @@ export const accountRpc = {
   },
   export: {
     bot: oc.input(botId).output(ExportManifestSchema),
+    accountPage: oc.output(z.object({ url: z.url() })),
     /**
      * A one-time token for `GET /api/account/export?token=`, which streams the account zip. Needs
      * a recent identity confirmation on this session (IDENTITY_CONFIRMATION_REQUIRED).

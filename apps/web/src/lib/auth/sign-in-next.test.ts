@@ -3,6 +3,7 @@ import { newAccountDestination, signInNext } from "./sign-in-next.js";
 
 it("returns to integration setup, plugin admin, MCP sign-in and invite links only", () => {
   expect(signInNext("/integrations/setup")).toBe("/integrations/setup");
+  expect(signInNext("/account-data/export")).toBe("/account-data/export");
   expect(signInNext("/admin/plugins")).toBe("/admin/plugins");
   expect(signInNext("/onboarding/model")).toBe("/onboarding/model");
   expect(signInNext("/onboarding/model/../../app")).toBeNull();
