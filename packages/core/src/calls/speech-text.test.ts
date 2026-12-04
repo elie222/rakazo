@@ -133,6 +133,24 @@ describe("speakable", () => {
     ).toContain("Ship it?");
   });
 
+  it("reads a products card's titles and prices, not its links", () => {
+    expect(
+      speechFromBlocks([
+        {
+          kind: "products",
+          items: [
+            {
+              title: "Kettle",
+              price: "$32",
+              href: "https://shop.example.test/kettle",
+              images: ["https://images.example.test/photo.png"],
+            },
+          ],
+        },
+      ]),
+    ).toBe("Kettle: $32");
+  });
+
   it("leaves tool activity out of what a voice reads, keeping the bot's own narration", () => {
     expect(
       speechFromBlocks([

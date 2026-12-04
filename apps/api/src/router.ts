@@ -19,6 +19,7 @@ import type {
   ConnectorRegistry,
   createPageRevisions,
   EncryptedSecretStore,
+  Experiments,
   FaviconResolver,
   IntegrationProviderSettings,
   McpConnector,
@@ -97,6 +98,7 @@ export interface RouterDeps {
   /** Stops a call's ring on the owner's other devices once it is settled. */
   notifications?: NotificationProvider;
   analytics?: ProductAnalytics;
+  experiments?: Experiments;
   cloudAgent?: CloudAgentConnection | null;
   userCloudAgents?: UserCloudAgents;
   /** The deployment's wallet provider; absent hides purchases. */

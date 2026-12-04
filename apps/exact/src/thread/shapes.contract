@@ -1,5 +1,5 @@
 // A chat's transcript as the data module answers it.
-use BotAvatar from "../shapes.contract"
+use BotAvatar, RowLine from "../shapes.contract"
 
 // A chat's live stream: `seq` moves on every change it reports, and `status` is what ended it
 // (-1 once the chat is read and the stream can open).
@@ -35,9 +35,9 @@ shape RowStep
   label: string
   state: string
 
-// One line of a table: the first is its header.
-shape RowLine
-  cells: string[]
+shape ImageSkip
+  artifactId: string
+  name: string
 
 // One block of a message. `kind` is "mine", "bot", "note", "working", "day", "ask", "form" (a tool's question),
 // "steps", "image", "file", "table", "page" (a page card: its title, `note` and the page in `artifactId`) or "author", which names the bot the rows under it are from, in a group.
@@ -70,10 +70,16 @@ shape Row
   table: RowLine[]
   messageId: string
   reactable: bool
+  pinnable: bool
+  spoken: string
+  voiceBotId: string
   copy: string
   reply: string
   reactions: string[]
   artifactId: string
+  skipModel: bool
+  imageSkips: ImageSkip[]
+  video: bool
   body: string
   link: string
 
@@ -89,7 +95,9 @@ shape Thread
   error: string
   retryRunId: string
   hasOlder: bool
+  viewingHistory: bool
   lastId: string
+  latestMessageSeq: number
 
 // A bot the composer can name: the `@` word being typed spans `start` to `end` of the draft.
 shape MentionOption
@@ -108,11 +116,18 @@ shape MentionPicker
 shape Draft
   visit: number
   text: string
+  pageId: string
+  pageTitle: string
   mentioned: string[]
   mentionedNames: string[]
   paths: string[]
   names: string[]
   types: string[]
+
+shape StagedAttachments
+  visit: number
+  files: Picked[]
+  error: string
 
 // Who and what a reply in the composer answers: "" when it names no message here.
 shape ReplyTarget
@@ -148,3 +163,9 @@ shape CardCheck
 shape Found
   error: string
   rowId: string
+  revealedToolMessage: string
+
+shape SetupMarks
+  rowId: string
+  complete: bool
+  done: number[]

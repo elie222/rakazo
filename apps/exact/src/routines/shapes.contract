@@ -9,6 +9,8 @@ shape Routine
   owner: string
   model: string
   canToggle: bool
+  needsRunTime: bool
+  activeRunId: string
 
 // `today` is the date in the timezone, the earliest a routine may end. `error` says why the
 // account could not be read, and then `timezone` is empty.
@@ -22,6 +24,10 @@ shape RoutineFrequency
   value: string
   label: string
   timed: bool
+
+shape RoutineTiming
+  canEnd: bool
+  needsRunTime: bool
 
 shape RoutineScheduleOptions
   nameLimit: number
@@ -88,6 +94,7 @@ shape RoutineDraft
   active: bool
   schedules: RoutineScheduleDraft[]
   endsOn: string
+  runAtLocal: string
   webhook: bool
   github: bool
   message: string
@@ -109,6 +116,7 @@ shape RoutineEdit
   owner: string
   copyable: bool
   computer: bool
+  needsRunTime: bool
   delayed: bool
   status: string
   statusFailed: bool
@@ -133,6 +141,9 @@ shape RoutineKey
 
 shape RoutineRun
   id: string
+  messageId: string
+  chatKind: string
+  chatId: string
   at: string
   late: string
   status: string

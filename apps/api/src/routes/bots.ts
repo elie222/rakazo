@@ -53,6 +53,7 @@ import {
 import { ClientError, displayName } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
+  botModelCredentialAfter,
   botProfileLabelsChanged,
   commitBotUpdate,
   IsolationError,
@@ -442,14 +443,25 @@ export function botsRoutes(ctx: RouterContext) {
           });
           if (!section) throw new IsolationError();
         }
+        const provider =
+          input.modelProvider !== undefined ? input.modelProvider : existing.modelProvider;
+        const model = input.modelId !== undefined ? input.modelId : existing.modelId;
+        const modelCredentialId = botModelCredentialAfter(
+          { ...existing, modelCredentialId: existing.modelCredentialId ?? null },
+          { modelProvider: provider, modelId: model, modelCredentialId: input.modelCredentialId },
+        );
         const modelChange = await validateBotModelChange(botModelValidation(context.actor), {
           userId: context.actor.userId,
           spaceId: context.actor.spaceId,
-          provider:
-            input.modelProvider !== undefined ? input.modelProvider : existing.modelProvider,
-          model: input.modelId !== undefined ? input.modelId : existing.modelId,
+          provider,
+          model,
           thinkingLevel: input.thinkingLevel,
-          current: { provider: existing.modelProvider, model: existing.modelId },
+          credentialId: modelCredentialId,
+          current: {
+            provider: existing.modelProvider,
+            model: existing.modelId,
+            credentialId: existing.modelCredentialId,
+          },
         });
         if (!modelChange.ok) throw new ORPCError("BAD_REQUEST", { message: modelChange.error });
         const thinkingLevel = input.thinkingLevel;
@@ -490,8 +502,14 @@ export function botsRoutes(ctx: RouterContext) {
             sectionId: input.sectionId,
             voiceId: input.voiceId,
             autoSpeak: input.autoSpeak,
-            ...(input.modelProvider !== undefined
-              ? { modelProvider: input.modelProvider, modelId: input.modelId ?? null }
+            ...(input.modelProvider !== undefined || input.modelCredentialId !== undefined
+              ? {
+                  modelProvider: provider,
+                  modelId: model,
+                  ...(input.modelCredentialId !== undefined
+                    ? { modelCredentialId: input.modelCredentialId }
+                    : {}),
+                }
               : {}),
             ...(input.thinkingLevel !== undefined ? { thinkingLevel } : {}),
             ...(input.teamChatAmbientEnabled !== undefined

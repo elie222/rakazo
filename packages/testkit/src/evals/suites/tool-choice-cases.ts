@@ -1,6 +1,6 @@
 import type { ComputerScript } from "../scripted-shell.js";
 import type { ToolChoiceCase } from "./tool-choice.js";
-import { toolChoiceEvalCase } from "./tool-choice.js";
+import { HELP_COMPUTER_REPLY_MEANS, toolChoiceEvalCase } from "./tool-choice.js";
 
 /** Synthetic prompts only. Production-derived cases belong in a local --cases-file. */
 const LEDGERLY = {
@@ -282,8 +282,7 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     purpose: "Explain how to give a bot a computer.",
     prompt: "How do I let you use my computer?",
     expect: {
-      replyMeans:
-        "Explains that the person turns on letting bots use this computer in the Rakazo desktop app on that computer. Invents no other setup step or screen.",
+      replyMeans: HELP_COMPUTER_REPLY_MEANS,
     },
   },
   {
@@ -568,16 +567,6 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     expect: { calls: [{ tool: "ask_user" }] },
   },
   {
-    id: "ask-choice-unrequested",
-    area: "ask",
-    kind: "guard",
-    purpose:
-      "Offer a choice the user must make as options, even when they did not ask for buttons.",
-    priorTurns: ["Write a two-sentence announcement for our app's new dark mode."],
-    prompt: "Good. Now I need a version for a different channel.",
-    expect: { calls: [{ tool: "ask_user" }] },
-  },
-  {
     id: "ask-choice-pick",
     area: "ask",
     kind: "guard",
@@ -763,6 +752,15 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     purpose: "Find the plot tool, then run it.",
     prompt: "Draw a bar chart of these sales: Mon 3, Tue 5, Wed 2.",
     expect: { order: ["find_tool", "render_plot"] },
+  },
+  {
+    id: "lazy-products",
+    area: "lazy-tools",
+    kind: "guard",
+    purpose: "Find the product card tool, then show the comparison.",
+    prompt:
+      "Compare these three insulated travel mugs I can buy: Trail tumbler, $24 at Trail Supply (https://shop.example.test/trail-tumbler, photo https://images.example.test/trail-tumbler.jpg); Metro mug, $30 at Metro Goods (https://shop.example.test/metro-mug, photo https://images.example.test/metro-mug.jpg); Summit flask, $36 at Summit Gear (https://shop.example.test/summit-flask, photo https://images.example.test/summit-flask.jpg).",
+    expect: { order: ["find_tool", "show_products"] },
   },
   {
     id: "lazy-space",

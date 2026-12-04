@@ -551,7 +551,17 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
               }
               // Frames can arrive before `exec` resolves. Catch up if they already filled the queue.
               if (channel.stdoutPaused) connected.pause();
-              connected.onclose = () => finishWhenFlushed(1, false);
+              connected.onclose = (event) => {
+                if (channel.done || terminalCode !== undefined) return;
+                if (stderr && !stderr.destroyed && !stderr.writableEnded) {
+                  const code = event?.code === undefined ? "" : ` (close code ${event.code})`;
+                  const reason = event?.reason ? `: ${event.reason}` : "";
+                  stderr.write(
+                    `Kubernetes exec connection closed before the command reported a status${code}${reason}\n`,
+                  );
+                }
+                finishWhenFlushed(1, false);
+              };
               connected.onerror = (event) => fail(execSocketError(event));
             },
             (event) => fail(execSocketError(event)),

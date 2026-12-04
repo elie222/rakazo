@@ -1,6 +1,7 @@
 // The richer cards a transcript holds: a draft to send, a helper at work, a cloud agent, a change to
-// undo, an app or MCP server to connect, and the chip a bot-to-bot exchange leaves.
-use Row from "./shapes.contract"
+// undo, an app or MCP server to connect, what an imported agent still needs, and the chip a
+// bot-to-bot exchange leaves.
+use Row, SetupMarks from "./shapes.contract"
 use Avatar from "../ui/avatar.contract"
 
 // A card's button: the one that does what the card asks is filled.
@@ -219,3 +220,41 @@ component PeerChip
         background-color = "accent"
       Avatar(avatar=row.avatar, initial="", size=20)
       text row.text font="-exact-footnote" font-weight=500 line-clamp=1 min-width=0
+
+// What an imported agent still needs set up, each item with Open where it is finished, until every
+// item is done. An item's `key` is where that is, starting ":" for nowhere here.
+component SetupCard
+  props
+    row: Row
+    marks: SetupMarks[]
+    settingsTarget: string
+  derive status = match first(marks.filter(m => m.rowId == row.id)) { case some(m) => m, case none => SetupMarks(rowId="", complete=false, done=[]) }
+  derive complete = status.complete
+  derive title = complete ? "Setup complete" : row.text
+  view
+    column align-self="flex-start" margin="3px 0" width="100%" max-width="27.5rem" box-sizing="border-box"
+      padding="12px 14px" border="1px solid border" border-radius="radius.card" background-color="card"
+      role="group" aria-label=title testId=`setup-${row.id}`
+      if complete
+        row align-items="center" gap=6 color="success" testId=`setup-done-${row.id}`
+          image "symbol:checkmark" font="-exact-footnote" aria-hidden="true"
+          text title font-weight=500
+      else
+        text title font-weight=500 color="card-foreground" margin="0 0 4px"
+        for f, i in row.fields key=`${f.key}\n${f.label}`
+          column
+            if i > 0
+              box height=1 background-color="border"
+            row min-height="row.default" gap=12 align-items="center" padding="6px 0" box-sizing="border-box"
+              testId=`setup-item-${row.id}-${i}`
+              column flex=1 min-width=0 gap=2
+                text f.label color="card-foreground" line-clamp=1
+                if f.description != ""
+                  text f.description font="-exact-subheadline" color="muted-foreground"
+              if status.done.includes(i)
+                image "symbol:checkmark" color="success" aria-label="Done" testId=`setup-check-${row.id}-${i}`
+              else if not f.key.startsWith(":")
+                link href=f.key target=(f.key.startsWith("/settings/") ? settingsTarget : "_self") min-height="control.sm" padding="0 14px" border-radius="radius.inset" display="flex"
+                  align-items="center" flex-shrink=0 background-color="secondary" color="foreground"
+                  aria-label=`Open ${f.label}` testId=`setup-open-${row.id}-${i}`
+                  text "Open" font="-exact-subheadline" font-weight=500

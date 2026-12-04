@@ -1,5 +1,5 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
-import { modelRoleConnectionId } from "@rakazo/contracts";
+import { isModelImageBlock, modelRoleConnectionId } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER, isAppConnectionFollowUp, redactSecrets } from "@rakazo/core";
 import { isDatabaseUnavailable, recordUsage } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -24,7 +24,11 @@ import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { completeRun } from "../lifecycle/run-complete.js";
 import { failRun, handoffEndedTurn, requeueRunAfterDatabaseOutage } from "../lifecycle/run-fail.js";
 import { searchRunTools } from "../tools/run-tool-search.js";
-import { followUpsOffered, offeredFleetTools } from "../tools/run-tool-selection.js";
+import {
+  COMPUTER_TOOL_NAMES,
+  followUpsOffered,
+  offeredFleetTools,
+} from "../tools/run-tool-selection.js";
 import { applyTool } from "../tools/run-tools.js";
 import { consumeRunEvents } from "./run-turn.js";
 import { claimRunSteering } from "./run-turn-images.js";
@@ -200,6 +204,7 @@ function modelTurnRequest(
     // Keep an explicit executor override, but let the runtime select
     // cache-aware context for connections declaring a cache window.
     contextStrategy: deps.contextStrategy,
+    recentRoutineHistory: turn.records.historyReach === "recent",
     instructions: userTurnInstructions({
       botInstructions: [
         runIdentityInstruction(bot, run.trigger),
@@ -245,7 +250,9 @@ function modelTurnRequest(
                 .map((tool) => tool.name)
                 .filter((name) => !strategicBuiltins.some((tool) => tool.name === name)),
             )
-          : disabledBuiltinTools,
+          : turn.computer.computerAvailable
+            ? disabledBuiltinTools
+            : new Set([...disabledBuiltinTools, ...COMPUTER_TOOL_NAMES]),
       offeredFleetTools: offeredFleetTools(strategicBuiltins),
       followUpsOffered: followUpsOffered(strategicBuiltins, ownerStartedRun, run.trigger),
       backgroundHelpersAllowed: backgroundHelpersAllowed({
@@ -261,7 +268,7 @@ function modelTurnRequest(
     currentTurnImageFileFallback: Boolean(
       currentTurnImages?.length &&
         currentTurnFiles.length &&
-        !turnBlocks?.some((block) => block.kind === "image" && block.imageHandling === "confirm"),
+        !turnBlocks?.some((block) => isModelImageBlock(block) && block.imageHandling === "confirm"),
     ),
     tools,
     unavailableToolReasons,
@@ -391,6 +398,7 @@ function modelTurnRequest(
         {
           messageId: currentTurnMessage?.id,
           hasImages: Boolean(currentTurnImages?.length),
+          computerAvailable: turn.computer.computerAvailable,
           resumeAnswerReplyContexts,
         },
       ),

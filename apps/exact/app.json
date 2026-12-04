@@ -7,7 +7,8 @@
       "launchImage": {
         "src": "assets/splash.png",
         "width": 200
-      }
+      },
+      "urlSchemes": ["rakazo-exact"]
     },
     "macos": {
       "minimumOS": "14.0",
@@ -16,7 +17,8 @@
         "height": 780,
         "minWidth": 760,
         "minHeight": 520
-      }
+      },
+      "urlSchemes": ["rakazo-exact"]
     }
   },
   "deploy": {

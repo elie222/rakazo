@@ -41,6 +41,15 @@ function editedDraft(block: Extract<MessageBlock, { kind: "ask" }>, values: read
   return parsed.data;
 }
 
+/** Both conversation types submit the same edited draft to the server. */
+export function draftAnswer(
+  block: Extract<MessageBlock, { kind: "ask" }>,
+  optionId: string,
+  values: readonly string[],
+): string {
+  return optionId === DISCARD ? DISCARD : outgoingDraftAnswer(editedDraft(block, values));
+}
+
 /**
  * A press on one of the richer cards: a draft sent or discarded, a helper stopped, a change undone,
  * a server approved or put off, an onboarding question closed. False when the block is not one.
@@ -53,7 +62,7 @@ export async function answerCard(card: Card, optionId: string, values: readonly 
       ...target,
       runId: message.runId ?? "",
       messageId: message.id,
-      answer: optionId === DISCARD ? DISCARD : outgoingDraftAnswer(editedDraft(block, values)),
+      answer: draftAnswer(block, optionId, values),
     });
     return true;
   }

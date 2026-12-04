@@ -1,5 +1,8 @@
-import type { Storage, Store } from "../../app.contract.d.ts";
-import { Refusal, rethrowBake, rpc } from "../api/client.ts";
+import { artifactPreviewKind } from "@rakazo/contracts";
+import { inferAttachmentMimeType } from "@rakazo/core/attachment-mime";
+import { bestEffort } from "@rakazo/logging/best-effort";
+import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
+import { Refusal, reply, rethrowBake, rpc } from "../api/client.ts";
 import { threadTarget } from "./thread-store.ts";
 
 /** Where downloaded pictures are kept so an `image` can show them; emptied at sign-out. */
@@ -9,11 +12,12 @@ const PICTURES = "app:/cache/artifacts";
  * file's own name, which the save panel suggests and the share sheet passes on; emptied at sign-out.
  */
 const FILES = "app:/cache/files";
+const COMPOSER_FILE = /^app:\/cache\/files\/(composer-[a-f0-9-]+)\/[^/]+$/;
 /**
  * A native request holds 4 MiB, and a file travels as base64 inside the call's JSON, which is a
  * third larger than the file.
  */
-const UPLOAD_MAX_BYTES = 2_900_000;
+export const UPLOAD_MAX_BYTES = 2_900_000;
 const TRANSFER_TIMEOUT_MS = 60_000;
 const EXTENSION: Record<string, string> = {
   "image/png": "png",
@@ -34,14 +38,14 @@ export function pictureAt(artifactId: string): string {
   return kept.get(artifactId) ?? "";
 }
 
-function toBytes(base64: string): Uint8Array {
+export function toBytes(base64: string): Uint8Array {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let at = 0; at < binary.length; at += 1) bytes[at] = binary.charCodeAt(at);
   return bytes;
 }
 
-function toBase64(bytes: Uint8Array): string {
+export function toBase64(bytes: Uint8Array): string {
   let binary = "";
   // In pieces, since one call cannot take a whole file's bytes as arguments.
   for (let at = 0; at < bytes.length; at += 0x8000)
@@ -115,6 +119,16 @@ export async function keepPictures(
   return { count: kept.size };
 }
 
+/** Removes the kept files whose key starts with `prefix`, such as every copy of a deleted file. */
+export async function forgetMadeFiles(storage: Storage, prefix: string): Promise<void> {
+  await storage.fs.mkdir(FILES);
+  const folders = (await storage.fs.readdir(FILES)).filter((name) => name.startsWith(prefix));
+  for (const name of folders) {
+    await emptyFolder(storage, `${FILES}/${name}`);
+    await storage.fs.rm(`${FILES}/${name}`);
+  }
+}
+
 /** Removes what a folder holds, and what the folders in it hold: `rm` takes one file or an empty folder. */
 async function emptyFolder(storage: Storage, folder: string): Promise<void> {
   await storage.fs.mkdir(folder);
@@ -141,10 +155,13 @@ export async function forgetPictures(storage: Storage): Promise<void> {
   if (failures.length > 0) console.warn("Could not clear cached pictures and files.", ...failures);
 }
 
-/** A file's name as a path segment: no folders, and never hidden or empty. */
+/**
+ * A file's name as a path segment: no folders, nothing a file address reads as a query or
+ * fragment, and never hidden or empty.
+ */
 function fileName(name: string): string {
   const plain = name
-    .replace(/[/\\:]/g, "-")
+    .replace(/[/\\:#?%]/g, "-")
     .replace(/^\.+/, "")
     .trim();
   return plain || "File";
@@ -162,6 +179,7 @@ export async function keepFile(
   id: string,
   artifactId: string,
   name: string,
+  previewVideo = false,
 ): Promise<string> {
   const folder = `${FILES}/${artifactId}`;
   const path = `${folder}/${fileName(name)}`;
@@ -172,30 +190,99 @@ export async function keepFile(
     { ...threadTarget(kind, id), artifactId },
     { timeout: TRANSFER_TIMEOUT_MS },
   );
+  if (previewVideo && artifactPreviewKind(artifact.mimeType) !== "video")
+    throw new Refusal("This attachment cannot be played as video.");
   return (await writeToCache(storage, folder, path, toBytes(artifact.contentBase64), generation))
     ? path
     : "";
 }
 
 /**
- * Keeps text made for this session, such as an export, as a file to save or share, and answers
- * where it is, or "" when the session ended meanwhile.
+ * Keeps bytes made for this session, such as an export or a file to preview, as a file to show,
+ * save or share, and answers where it is, or "" when the session ended meanwhile.
  */
-export async function keepMadeFile(
+export async function keepMadeBytes(
   storage: Storage,
   key: string,
   name: string,
-  make: () => Promise<string>,
+  make: () => Promise<Uint8Array>,
 ): Promise<string> {
   const folder = `${FILES}/${key}`;
   const path = `${folder}/${fileName(name)}`;
   // Taken before the file is made, so one made for a session that ended meanwhile is not kept.
   const generation = cacheGeneration;
-  const text = await make();
-  return (await writeToCache(storage, folder, path, new TextEncoder().encode(text), generation))
-    ? path
-    : "";
+  const bytes = await make();
+  return (await writeToCache(storage, folder, path, bytes, generation)) ? path : "";
 }
+
+/** Keeps text made for this session as a file, as `keepMadeBytes` does. */
+export function keepMadeFile(
+  storage: Storage,
+  key: string,
+  name: string,
+  make: () => Promise<string>,
+): Promise<string> {
+  return keepMadeBytes(storage, key, name, async () => new TextEncoder().encode(await make()));
+}
+
+export async function releaseComposerFiles(storage: Storage, paths: string[]) {
+  await Promise.all(
+    paths.map(async (path) => {
+      const match = COMPOSER_FILE.exec(path);
+      if (!match) return;
+      await bestEffort(
+        "remove Exact composer attachment",
+        storage.fs.rm(path).then(() => storage.fs.rm(`${FILES}/${match[1]}`)),
+      );
+    }),
+  );
+}
+
+export const attachmentSources: Pick<
+  Sources,
+  "stageComposerFiles" | "releaseComposerFiles" | "previewVideoAttachment"
+> = {
+  previewVideoAttachment: async ([kind, id, artifactId], store, storage) => {
+    let path = "";
+    const { error } = await reply(async () => {
+      path = await keepFile(store, storage, kind, id, artifactId, "Video.mp4", true);
+    });
+    return { path, error };
+  },
+  releaseComposerFiles: ([paths], _store, storage) =>
+    reply(() => releaseComposerFiles(storage, paths)),
+  stageComposerFiles: async ([documents, slots, visit], _store, storage) => {
+    const result: Result<"stageComposerFiles"> = { visit, files: [], error: "" };
+    for (const document of documents.slice(0, slots)) {
+      const { error } = await reply(async () => {
+        const name = document.match(/^doc:\/\d+\/([^/]+)$/)?.[1];
+        if (!name) throw new Refusal("Could not open the attachment.");
+        const info = await storage.fs.stat(document);
+        if (!info.isFile) throw new Refusal(`${name} is not a file.`);
+        const type = inferAttachmentMimeType(name);
+        if (!type) throw new Refusal(`${name} is not a supported attachment.`);
+        let size = info.size;
+        const path = await keepMadeBytes(
+          storage,
+          `composer-${crypto.randomUUID()}`,
+          name,
+          async () => {
+            if (info.size > UPLOAD_MAX_BYTES)
+              throw new Refusal(`${name} is too large to send from this app.`);
+            const bytes = new Uint8Array(await storage.fs.readFile(document));
+            if (bytes.length > UPLOAD_MAX_BYTES)
+              throw new Refusal(`${name} is too large to send from this app.`);
+            size = bytes.length;
+            return bytes;
+          },
+        );
+        if (path) result.files.push({ path, name, type, size, width: 0, height: 0, duration: 0 });
+      });
+      result.error ||= error;
+    }
+    return result;
+  },
+};
 
 type PickedFile = { path: string; name: string; type: string };
 

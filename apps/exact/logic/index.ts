@@ -1,3 +1,4 @@
+import { installConsoleLogger } from "@rakazo/logging/console-logger";
 import type { Answer, Overlay, Sources } from "../app.contract.d.ts";
 import { appDetailSources } from "./apps/app-detail.ts";
 import { appsSources } from "./apps/apps.ts";
@@ -5,21 +6,36 @@ import { mcpServerSources } from "./apps/mcp-servers.ts";
 import { ownedSources } from "./apps/owned.ts";
 import { pluginSources } from "./apps/plugins.ts";
 import { sessionSources } from "./auth/session.ts";
+import { billingSources } from "./billing/billing.ts";
+import { referralSources } from "./billing/referral.ts";
+import { boardSources } from "./board/board.ts";
+import { agentImportSources } from "./bots/agent-import.ts";
 import { botModelSources } from "./bots/bot-model.ts";
 import { botSettingsSources } from "./bots/bot-settings.ts";
 import { newBotSources } from "./bots/new-bot.ts";
+import { commandSources } from "./commands/commands.ts";
+import { computersSources } from "./computers/computers.ts";
+import { artifactSources } from "./files/artifacts.ts";
 import { groupSources } from "./groups/groups.ts";
+import { activitySources } from "./inbox/activity.ts";
 import { archivedSources } from "./inbox/archived.ts";
 import { inboxSources } from "./inbox/inbox.ts";
 import { archivedOverlay, inboxOverlay, organizeSources } from "./inbox/organize.ts";
 import { searchSources } from "./inbox/search.ts";
+import { inviteSources } from "./invites/invites.ts";
 import { memorySources } from "./knowledge/memory.ts";
+import { memoryProviderSources } from "./knowledge/memory-provider.ts";
 import { openWorkSources } from "./knowledge/open-work.ts";
 import { skillSources } from "./knowledge/skills.ts";
+import { calendarSources } from "./meetings/calendar.ts";
+import { calendarSignInSources } from "./meetings/calendar-sign-in.ts";
+import { meetingSources } from "./meetings/meetings.ts";
 import { connectionSources } from "./models/connection.ts";
 import { modelOptionsSources } from "./models/model-options.ts";
 import { modelsSources } from "./models/models.ts";
+import { onboardingSources } from "./onboarding/onboarding.ts";
 import { organizationSources } from "./organizations/organizations.ts";
+import { pageActionSources } from "./pages/page-actions.ts";
 import { pageViewSources } from "./pages/page-view.ts";
 import { pagesSources } from "./pages/pages.ts";
 import { panelSources } from "./panel/panel.ts";
@@ -29,12 +45,23 @@ import { routineSources } from "./routines/routines.ts";
 import { accountSources } from "./settings/account.ts";
 import { approvalSources } from "./settings/approvals.ts";
 import { generalSources } from "./settings/general.ts";
+import { messagingSources } from "./settings/messaging.ts";
+import { messagingRoomSources } from "./settings/messaging-rooms.ts";
 import { settingsSources } from "./settings/settings.ts";
+import { voiceSources } from "./settings/voice.ts";
 import { spaceSources } from "./spaces/spaces.ts";
 import { templateSources } from "./templates/templates.ts";
+import { attachmentSources } from "./thread/attachments.ts";
+import { conversationRequestSources } from "./thread/conversation-requests.ts";
+import { deviceDictationSources } from "./thread/device-dictation.ts";
+import { dictationSources } from "./thread/dictation.ts";
 import { draftSources } from "./thread/drafts.ts";
 import { mentionSources } from "./thread/mentions.ts";
+import { messagePinSources } from "./thread/message-pins.ts";
+import { readAloudSources } from "./thread/read-aloud.ts";
 import { threadOverlay, threadSources } from "./thread/thread.ts";
+import { voiceCallSources } from "./thread/voice-call.ts";
+import { usageSources } from "./usage/usage.ts";
 import { vaultSources } from "./vault/vault.ts";
 import { vaultImportSources } from "./vault/vault-import.ts";
 
@@ -42,37 +69,64 @@ import { vaultImportSources } from "./vault/vault-import.ts";
 // to this machine (a local server in development). The kept names are KEPT's, in api/client.ts.
 // A chat's pictures are kept in the cache to show them, and a picked file is read to send it.
 // Unsent drafts are kept in the app's data.
-// The displays are read to centre the Mac's Settings window.
+// The displays are read to centre the Mac's Settings window. Alerts show as notifications.
 export const grants = [
+  "device.notifications purpose.notifications",
+  "device.microphone purpose.dictation",
+  "device.speech-recognition purpose.deviceRecognition",
   "fs.read app:/cache/artifacts",
   "fs.write app:/cache/artifacts",
   "fs.read app:/cache/files",
   "fs.write app:/cache/files",
+  "fs.read app:/cache/dictation",
+  "fs.write app:/cache/dictation",
   "fs.read app:/tmp/picked",
+  "fs.read doc:/",
   "fs.read app:/data/composer-drafts.json",
   "fs.write app:/data/composer-drafts.json",
+  "fs.read app:/data/voice-calls",
+  "fs.write app:/data/voice-calls",
   "device.window-management",
   "net.fetch https:",
   "net.fetch loopback",
   "secret.keep session.token",
+  "secret.keep voice-call.lifecycle",
   "secret.keep session.server",
   "secret.keep session.profile",
   "secret.keep session.space",
   "secret.keep session.chats",
+  "secret.keep session.provider-sign-in",
+  "secret.keep session.calendar-sign-in",
 ].join("\n");
+
+installConsoleLogger("exact");
 
 const sources: Sources = {
   ...sessionSources,
+  ...billingSources,
+  ...referralSources,
   ...inboxSources,
+  ...inviteSources,
   ...organizeSources,
   ...archivedSources,
   ...searchSources,
+  ...activitySources,
+  ...commandSources,
   ...newBotSources,
+  ...agentImportSources,
   ...groupSources,
   ...threadSources,
+  ...conversationRequestSources,
+  ...messagePinSources,
   ...mentionSources,
   ...draftSources,
+  ...attachmentSources,
+  ...dictationSources,
+  ...deviceDictationSources,
+  ...readAloudSources,
+  ...voiceCallSources,
   ...panelSources,
+  ...computersSources,
   ...routineSources,
   ...routineInboundSources,
   ...routineRunSources,
@@ -82,15 +136,24 @@ const sources: Sources = {
   ...mcpServerSources,
   ...pluginSources,
   ...settingsSources,
+  ...messagingSources,
+  ...voiceSources,
+  ...meetingSources,
+  ...calendarSources,
+  ...messagingRoomSources,
+  ...calendarSignInSources,
   ...spaceSources,
   ...organizationSources,
+  ...onboardingSources,
   ...approvalSources,
   ...accountSources,
+  ...usageSources,
   ...generalSources,
   ...botSettingsSources,
   ...botModelSources,
   ...skillSources,
   ...memorySources,
+  ...memoryProviderSources,
   ...openWorkSources,
   ...templateSources,
   ...modelsSources,
@@ -98,6 +161,9 @@ const sources: Sources = {
   ...modelOptionsSources,
   ...pagesSources,
   ...pageViewSources,
+  ...pageActionSources,
+  ...artifactSources,
+  ...boardSources,
   ...vaultSources,
   ...vaultImportSources,
 };

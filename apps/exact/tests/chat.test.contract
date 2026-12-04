@@ -42,6 +42,100 @@ test "a chat shows its messages, and a sent message with its reply"
   expect tree has "message-m4"
   expect tree missing "send-error"
 
+test "Dictation asks for voice data consent before opening the microphone"
+  size 390x844
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"voice-fixture","voiceId":"warm"}}
+  answer fetch "https://rakazo.test/rpc/aiConsent/status" with 200 {"json":{"scope":"space","version":"fixture-version","recipients":[{"key":"fixture-voice","name":"Studio Speech","use":"voice","detail":"Speech","allowed":false}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  clock settle
+  tap "dictation-start"
+  clock data
+  expect text "dictation-error" == "Review AI data sharing in Account settings before continuing."
+  expect tree has "dictation-settings"
+  expect tree missing "dictation-stop"
+
+test "Dictation opens Voice settings if a transcription connection is needed"
+  size 390x844
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":false,"ready":false,"transcribe":false,"provider":null,"voiceId":""}}
+  answer fetch "https://rakazo.test/rpc/voice/catalog" with 200 {"json":[{"id":"speech-fixture","name":"Studio Speech","description":"Fixture speech service","transcribe":true}]}
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  clock settle
+  tap "dictation-start"
+  clock data
+  expect text "dictation-error" == "Connect a transcription provider in Voice settings."
+  tap "dictation-settings"
+  clock settle
+  clock data
+  expect tree has "voice-pane"
+
+test "Read aloud shows the Space consent requirement before preparing speech"
+  size 390x844
+  answer fetch "https://rakazo.test/rpc/aiConsent/status" with 200 {"json":{"scope":"space","version":"fixture-version","recipients":[{"key":"fixture-voice","name":"Studio Speech","use":"voice","detail":"Speech","allowed":false}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  clock settle
+  tap "message-m2" contextmenu
+  tap "read-message-aloud"
+  clock data
+  expect text "read-aloud-error" == "Review AI data sharing in Account settings before continuing."
+  expect tree missing "read-aloud-audio"
+
+test "On-device voice reads a bot reply without a hosted connection"
+  size 390x844
+  answer fetch "https://rakazo.test/rpc/aiConsent/status" with 403 {"json":{"code":"FORBIDDEN","message":"This fixture refuses hosted voice."}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock settle
+  clock data
+  tap "device-voice"
+  expect tree has "device-voice-choice"
+  type "home" "/chat/bot/b1"
+  clock settle
+  clock data
+  tap "message-m2" contextmenu
+  tap "read-message-aloud"
+  clock data
+  expect tree has "stop-reading"
+  expect tree missing "read-aloud-audio"
+  expect tree missing "read-aloud-error"
+
+test "An emoji-only reply omits Read aloud"
+  size 390x844
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t1","botId":"b1","cursor":2,"olderCursor":null,"run":null,"messages":[{"id":"m2","threadId":"t1","seq":2,"role":"bot","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"text","text":"🎉"}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "message-m2" contextmenu
+  expect tree has "menu-reply"
+  expect tree missing "read-message-aloud"
+
+
 test "a chat can be retried after its first load fails"
   answer fetch "https://rakazo.test/rpc/threads/get" with 503 {"json": {"message": "Unavailable"}}
   type "server" "rakazo.test"
@@ -335,6 +429,27 @@ test "the tools behind a reply are one line that opens, and an unknown block is 
   tap "steps-m1#0"
   expect tree missing "steps-list-m1#0"
 
+test "Hiding tool activity keeps the bot's reply"
+  size 390x844
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t1","botId":"b1","cursor":1,"olderCursor":null,"run":null,"messages":[{"id":"m1","threadId":"t1","seq":1,"role":"bot","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"steps","steps":[{"label":"Read file","count":1}]},{"kind":"text","text":"The report is attached."}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect tree has "steps-summary-m1#0"
+  type "home" "/settings/general"
+  clock settle
+  clock data
+  tap "show-tool-activity"
+  type "home" "/chat/bot/b1"
+  clock settle
+  clock data
+  expect tree missing "steps-summary-m1#0"
+  expect text "message-m1" == "The report is attached."
+
 test "a failed run says why and can be run again"
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "activeRuns": [], "run": {"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "failed", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": "Scripted run failure", "retryable": true, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Try it"}]}]}}
   type "server" "rakazo.test"
@@ -483,3 +598,57 @@ test "a chat opened before says when it can no longer be read" on web, macos
   expect tree has "retry-chat"
   expect tree missing "message-new"
   expect text "thread-title" == "Research"
+
+test "dropping a file attaches it without changing the draft"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  type "composer" "Read these notes."
+  tap "composer-bar" drop file "../fixtures/note.txt"
+  clock data
+  expect text "attached-name-0" == "note.txt"
+  expect text "composer" == "Read these notes."
+
+test "Enter sends on a fine pointer while Shift-Enter adds a line" on web, macos
+  prefer pointer fine
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  answer fetch "https://rakazo.test/rpc/threads/send" with 200 {"json": {"taskId": "k1", "runId": "r1", "seq": 3}}
+  type "composer" "Two lines"
+  type "composer" key "Shift+Enter"
+  expect text "composer" == "Two lines\n"
+  type "composer" key "Enter"
+  clock data
+  expect text "composer" == ""
+
+test "Turning off Send with Enter keeps the draft until Control-Enter" on web
+  prefer pointer fine
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/general"
+  clock data
+  clock settle
+  tap "send-with-enter"
+  type "home" "/"
+  clock data
+  tap "chat-b1"
+  clock data
+  answer fetch "https://rakazo.test/rpc/threads/send" with 200 {"json": {"taskId": "k1", "runId": "r1", "seq": 3}}
+  type "composer" "Keep this draft"
+  type "composer" key "Enter"
+  expect text "composer" == "Keep this draft\n"
+  type "composer" key "Control+Enter"
+  clock data
+  expect text "composer" == ""

@@ -1,0 +1,21 @@
+use Created from "./shapes.contract"
+
+members App
+  mutation created as shape Created refreshes inbox then afterCreate
+  derive createError = match created { case some(r) => r.error, case none => "" }
+  derive createdId = match created { case some(r) => r.id, case none => "" }
+  action create(name: string, id: string, color: string)
+    if name != "" and id != "" and not pending(created)
+      send created = createBot(name, id, color)
+  action afterCreate
+    if createError == "" and createdId != "" and top(nav).name == "newBot"
+      picked = createdId
+      send kept = keepChat(inbox.spaceId, createdId)
+      nav = nativeBar ? replace(nav, path("chat", "bot", createdId)) : back(nav)
+  action openAgentImport
+    nav = top(nav).name == "newBot" ? replace(nav, "/import") : push(nav, "/import")
+  action importedBotsChanged
+    refresh inbox
+  action openImportedBot(entryId: string, spaceId: string, id: string)
+    if `${top(nav).id}` == entryId and inbox.spaceId == spaceId
+      openTemplateBot(id)
