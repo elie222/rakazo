@@ -870,8 +870,7 @@ component App
           NewBot(entry=e, busy=pending(created), error=createError, sized=(not nativeBar),
             opening=newBotOpenings, create=create, openTemplates=openTemplates, openImport=openAgentImport, back=goBack)
         if e.name == "agentImport" and session.signedIn
-          AgentImport(entry=e, spaceId=inbox.spaceId, busy=pending(importedAgent), importError=agentImportError,
-            create=importAgent, back=goBack)
+          AgentImport(entry=e, spaceId=inbox.spaceId, changed=importedBotsChanged, openCreated=openImportedBot, back=goBack)
         if e.name == "templates" and session.signedIn
           TemplatesScreen(entry=e, signedIn=session.signedIn, revision=templatesChanged, busy=pending(templateCreated),
             error=templateError, errorFor=templateTried, create=makeFromTemplate, openBot=openListedBot, back=goBack)

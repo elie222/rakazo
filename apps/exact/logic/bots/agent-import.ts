@@ -4,9 +4,11 @@ import type {
   AgentImportPlan,
   AgentImportWarning,
 } from "@rakazo/contracts";
+import { agentImportErrorReason } from "@rakazo/contracts";
 import {
   AGENT_IMPORT_MAX_BATCH,
   AGENT_IMPORT_MAX_FILE_LENGTH,
+  AGENT_IMPORT_MAX_TOTAL_LENGTH,
   AgentImportPlanSchema,
   GROK_BOT_EXPORT_MAX_LENGTH,
   GROK_BOT_EXPORT_PATH,
@@ -47,7 +49,15 @@ type Item = Review["sections"][number]["items"][number];
 type Section = Review["sections"][number];
 
 /** One bot a read holds. `refusal` says why it cannot come over, "" when it can. */
-type Candidate = { id: string; name: string; file: AgentImportFile | null; refusal: string };
+type Candidate = {
+  id: string;
+  name: string;
+  file: AgentImportFile | null;
+  refusal: string;
+  filename?: string;
+};
+
+type ExportReceipt = { key: string; botId: string; error: string };
 
 /** A preview, with what its create sends. */
 type Prepared = {
@@ -69,11 +79,13 @@ type Read = {
   reader: AgentImportReader | null;
   candidates: Candidate[];
   keys: Map<string, string>;
+  receipts: Map<string, ExportReceipt>;
   prepared: Map<string, Promise<Prepared>>;
 };
 
 const reads = new Map<string, Read>();
 let readsAsked = 0;
+let exportSession = { scope: "", receipts: new Map<string, ExportReceipt>() };
 
 const RAKAZO = "rakazo";
 const ANOTHER = "another";
@@ -111,6 +123,40 @@ const CREATE_ERRORS: Record<string, string> = {
   key_check_failed: "An imported API key could not be used. Untick it and try again.",
   name_required: "This bot has no name. Review it to give it one.",
 };
+
+function createError(message: string, reason: string, path: string | undefined): string {
+  if (reason === "instructions_too_long" && path === RAKAZO_BOT_EXPORT_PATH)
+    return "Its instructions are longer than a bot can have.";
+  return CREATE_ERRORS[reason] ?? message;
+}
+
+function keyFor(source: Read, id: string): string {
+  const receipt = source.receipts.get(id);
+  if (receipt) return receipt.key;
+  let key = source.keys.get(id);
+  if (!key) {
+    key = crypto.randomUUID();
+    source.keys.set(id, key);
+  }
+  return key;
+}
+
+/** Reselecting an export in the same sheet keeps its key and any confirmed creation. */
+async function rememberExports(source: Read, receipts: Map<string, ExportReceipt>) {
+  const occurrences = new Map<string, number>();
+  for (const { id, file, filename } of source.candidates) {
+    if (file?.path !== RAKAZO_BOT_EXPORT_PATH && file?.path !== GROK_BOT_EXPORT_PATH) continue;
+    const bytes = new TextEncoder().encode(file.content);
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    const fingerprint = JSON.stringify([file.path, filename, ...digest]);
+    const occurrence = occurrences.get(fingerprint) ?? 0;
+    occurrences.set(fingerprint, occurrence + 1);
+    const identity = `${fingerprint}:${occurrence}`;
+    const receipt = receipts.get(identity) ?? { key: crypto.randomUUID(), botId: "", error: "" };
+    receipts.set(identity, receipt);
+    source.receipts.set(id, receipt);
+  }
+}
 
 function readError(error: unknown): string {
   rethrowBake(error);
@@ -223,6 +269,7 @@ async function rakazoCandidate(
     return {
       id,
       name: exported.bot.name.trim() || name,
+      filename: name,
       file: { path: RAKAZO_BOT_EXPORT_PATH, content },
       refusal: "",
     };
@@ -269,6 +316,7 @@ async function read(
     reader,
     candidates,
     keys: new Map(),
+    receipts: new Map(),
     prepared: new Map(),
   });
   if (assistant?.home) {
@@ -294,12 +342,16 @@ async function read(
       }
       const bots = paths.length ? parts.join("\n\n") : text;
       return fresh(
-        parseGrokBotExport(bots).map((bot, index) => ({
-          id: String(index),
-          name: bot.name,
-          file: { path: GROK_BOT_EXPORT_PATH, content: grokBotExportJson(bot) },
-          refusal: "",
-        })),
+        parseGrokBotExport(bots).map((bot, index) => {
+          const content = grokBotExportJson(bot);
+          const tooLarge = content.length > GROK_BOT_EXPORT_MAX_LENGTH;
+          return {
+            id: String(index),
+            name: bot.name,
+            file: tooLarge ? null : { path: GROK_BOT_EXPORT_PATH, content },
+            refusal: tooLarge ? exportError("too_large", assistant.name) : "",
+          };
+        }),
       );
     } catch (error) {
       if (error instanceof GrokBotExportError)
@@ -665,7 +717,11 @@ function previewError(error: unknown, source: Read | undefined): string {
 
 export const agentImportSources: Pick<
   Sources,
-  "agentImportOrigins" | "readAgentImport" | "reviewAgentImport" | "createAgentImport"
+  | "agentImportOrigins"
+  | "readAgentImport"
+  | "reviewAgentImport"
+  | "createAgentImport"
+  | "createAgentImportBatch"
 > = {
   // The assistants the shared catalog names, then a bot's Export and any other assistant.
   agentImportOrigins: () => [
@@ -686,31 +742,53 @@ export const agentImportSources: Pick<
     },
   ],
 
-  readAgentImport: async ([spaceId, origin, paths, names, text], _store, storage) => {
+  readAgentImport: async ([entryId, spaceId, origin, paths, names, text], _store, storage) => {
     try {
       if (!spaceId) throw new Refusal("Choose a Space to import into.");
+      const scope = JSON.stringify([entryId, spaceId]);
+      if (exportSession.scope !== scope)
+        exportSession = { scope, receipts: new Map<string, ExportReceipt>() };
+      const receipts = exportSession.receipts;
       const asked = ++readsAsked;
       const source = await read(storage, spaceId, origin, paths, names, text);
+      await rememberExports(source, receipts);
       const id = crypto.randomUUID();
       // One import is open at a time: the newest read lets go of earlier ones and their files.
       if (asked === readsAsked) reads.clear();
       reads.set(id, source);
+      const outcomes = [...source.receipts].flatMap(([candidateId, { botId, error }]) =>
+        botId || error ? [{ candidateId, id: botId, error }] : [],
+      );
       return {
         error: "",
         id,
         spaceId,
+        maxBatchBots: AGENT_IMPORT_MAX_BATCH,
+        maxBatchChars: AGENT_IMPORT_MAX_TOTAL_LENGTH,
+        outcomes,
         // One bot is reviewed at once; a read with several lists them to choose from.
         bots:
-          source.candidates.length > 1 || source.candidates.some((entry) => entry.refusal)
-            ? source.candidates.map(({ id: botId, name, refusal }) => ({
+          outcomes.length > 0 ||
+          source.candidates.length > 1 ||
+          source.candidates.some((entry) => entry.refusal)
+            ? source.candidates.map(({ id: botId, name, refusal, file }) => ({
                 id: botId,
                 name,
                 refusal,
+                chars: file?.content.length ?? 0,
               }))
             : [],
       };
     } catch (error) {
-      return { error: readError(error), id: "", spaceId, bots: [] };
+      return {
+        error: readError(error),
+        id: "",
+        spaceId,
+        bots: [],
+        outcomes: [],
+        maxBatchBots: AGENT_IMPORT_MAX_BATCH,
+        maxBatchChars: AGENT_IMPORT_MAX_TOTAL_LENGTH,
+      };
     }
   },
 
@@ -732,6 +810,7 @@ export const agentImportSources: Pick<
       const source = reads.get(readId);
       if (!source || source.spaceId !== spaceId) throw new Refusal(AGAIN);
       const ready = await prepared(store, readId, spaceId, botId, secrets);
+      const candidateId = botId || source.candidates[0]?.id || "";
       const { plan } = ready;
       const unchecked = new Set(agentImportUncheckedByDefault(plan));
       for (const item of flipped) {
@@ -747,17 +826,12 @@ export const agentImportSources: Pick<
       const destinations: Record<string, AgentImportMemoryDestination> = Object.fromEntries(
         spaceMemory.map((memoryId) => [memoryId, "space"]),
       );
-      let key = source.keys.get(botId);
-      if (!key) {
-        key = crypto.randomUUID();
-        source.keys.set(botId, key);
-      }
       try {
         const bot = await rpc(
           store,
           "bots/importCreate",
           {
-            importKey: key,
+            importKey: keyFor(source, candidateId),
             files: ready.files,
             includeSecrets: ready.secrets,
             skillFiles: ready.skillFiles,
@@ -770,15 +844,51 @@ export const agentImportSources: Pick<
           { space: spaceId, timeout: 120_000 },
         );
         id = bot.id;
-        reads.delete(readId);
+        const receipt = source.receipts.get(candidateId);
+        if (receipt) Object.assign(receipt, { botId: id, error: "" });
+        if (source.candidates.length < 2) reads.delete(readId);
       } catch (error) {
-        const reason = error instanceof ApiError ? error.reason : "";
-        if (reason === "instructions_too_long" && ready.files[0]?.path === RAKAZO_BOT_EXPORT_PATH)
-          throw new Refusal("Its instructions are longer than a bot can have.");
-        if (CREATE_ERRORS[reason]) throw new Refusal(CREATE_ERRORS[reason]);
+        if (error instanceof ApiError)
+          throw new Refusal(createError(error.message, error.reason, ready.files[0]?.path));
         throw error;
       }
     });
-    return { ...result, id };
+    return { ...result, id, readId, spaceId, candidateId: botId };
+  },
+
+  createAgentImportBatch: async ([readId, spaceId, ids], store) => {
+    let outcomes: Result<"createAgentImportBatch">["outcomes"] = [];
+    const result = await reply(async () => {
+      const source = reads.get(readId);
+      if (!source || source.spaceId !== spaceId) throw new Refusal(AGAIN);
+      const picked = new Set(ids);
+      const sent = source.candidates.flatMap(({ id, file }) =>
+        picked.has(id) && file ? [{ id, file }] : [],
+      );
+      if (!sent.length || sent.length !== picked.size) throw new Refusal(AGAIN);
+      const results = await rpc(
+        store,
+        "bots/importMany",
+        {
+          agents: sent.map(({ id, file }) => ({ importKey: keyFor(source, id), files: [file] })),
+        },
+        { space: spaceId, timeout: 120_000 },
+      );
+      outcomes = results.map((outcome, index) => {
+        const { id, file } = sent[index]!;
+        const receipt = source.receipts.get(id);
+        if ("bot" in outcome) {
+          if (receipt) Object.assign(receipt, { botId: outcome.bot.id, error: "" });
+          return { candidateId: id, id: outcome.bot.id, error: "" };
+        }
+        const error =
+          outcome.error === AGENT_IMPORT_NOT_FOUND
+            ? exportError("not_export", source.origin)
+            : createError(outcome.error, agentImportErrorReason(outcome) ?? "", file.path);
+        if (receipt) receipt.error = error;
+        return { candidateId: id, id: "", error };
+      });
+    });
+    return { ...result, readId, spaceId, outcomes };
   },
 };
