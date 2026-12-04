@@ -36,7 +36,10 @@ members App
   derive readWaiting = pending(readPlan) or pending(readClip)
   derive readAloud = ReadAloudState(chat=readingChat, message=readingMessage, path=readingPath, waiting=readWaiting, error=readingError, settings=readingSettings)
   task leaveReading when not readingCurrent key=readingCurrent
-    change(stopReading)
+    after(1, leaveReadingIfNeeded)
+  action leaveReadingIfNeeded
+    if not readingCurrent
+      stopReading()
   action readMessage(messageId: string, botId: string, text: string)
     if messageId == readingMessage
       stopReading()

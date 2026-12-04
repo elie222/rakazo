@@ -48,13 +48,16 @@ members App
   derive dictation = DictationView(chat=dictationChat, busy=(dictationWaiting or dictationRecorder != ""),
     waiting=dictationWaiting, recording=(dictationRecorder != ""), error=dictationError, settings=dictationSettings, text=dictationText, revision=dictationRevision)
   task leaveDictation when not currentDictation key=currentDictation
-    change(cancelDictation)
+    after(1, leaveDictationIfNeeded)
+  action leaveDictationIfNeeded
+    if not currentDictation
+      cancelDictation()
   task dictationRecorderFailure when failed(dictationStarted) key=true
-    change(couldNotRecordDictation)
+    after(1, couldNotRecordDictation)
   task dictationMicFailure when failed(dictationMic) key=true
-    change(couldNotOpenDictation)
+    after(1, couldNotOpenDictation)
   task dictationFinishFailure when failed(dictationFinished) key=true
-    change(couldNotRecordDictation)
+    after(1, couldNotRecordDictation)
   task dictationLimit when dictationRecorder != "" and not pending(dictationFinished) key=dictationRecorder
     after(60000, stopDictation)
   action dictate(command: string)
@@ -120,20 +123,22 @@ members App
       dictationTrack = ""
     dictationRecorder = ""
   action couldNotOpenDictation
+    callRecording = ""
     if currentDictation and not dictationCanceled
       dictationError = "Could not open the microphone. Check its permission and try again."
   action couldNotRecordDictation
+    callRecording = ""
     if currentDictation and not dictationCanceled
       dictationError = "Could not record dictation."
     releaseDictationMic(dictationTrack)
     if dictationPath != "" and not pending(dictationCleaned)
-      send dictationCleaned = finishDictation(dictationSpace, dictationPath, "", true)
+      send dictationCleaned = finishDictation(dictationSpace, dictationPath, "", true, "")
       dictationPath = ""
   action transcribeDictation
     match dictationFinished
       case some(clip)
         releaseDictationMic(dictationTrack)
-        send dictationTranscript = finishDictation(dictationSpace, clip.path, clip.mimeType, (dictationCanceled or not currentDictation))
+        send dictationTranscript = finishDictation(dictationSpace, clip.path, clip.mimeType, (dictationCanceled or not currentDictation), callRecording)
         dictationPath = ""
       case none
         couldNotRecordDictation()
@@ -141,11 +146,15 @@ members App
     if currentDictation and not dictationCanceled
       match dictationTranscript
         case some(result)
-          dictationText = result.text
+          if callRecording != ""
+            useVoiceTurn(callRecording, result.text)
+          else
+            dictationText = result.text
           dictationSettings = result.settings
           dictationError = result.error == "" and result.text == "" ? "No speech detected." : result.error
           dictationRevision = dictationRevision + 1
         case none
+          callRecording = ""
           dictationError = "Could not transcribe the recording."
 
 component DictationButton

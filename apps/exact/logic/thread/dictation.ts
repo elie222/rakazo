@@ -3,6 +3,7 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Sources, Storage, Store } from "../../app.contract.d.ts";
 import { Refusal, reply, rpc, serverRequest } from "../api/client.ts";
 import { toBase64, UPLOAD_MAX_BYTES } from "./attachments.ts";
+import { callRecordingContext } from "./voice-call.ts";
 
 const CLIPS = "app:/cache/dictation";
 const TRANSCRIPTION_PATH = "/api/voice/transcribe";
@@ -57,7 +58,7 @@ export const dictationSources: Pick<Sources, "prepareDictation" | "finishDictati
     });
     return { path, settings, error };
   },
-  finishDictation: async ([spaceId, path, mimeType, discard], store, storage) => {
+  finishDictation: async ([spaceId, path, mimeType, discard, callId], store, storage) => {
     let text = "";
     let settings = "";
     const { error } = await reply(async () => {
@@ -73,11 +74,15 @@ export const dictationSources: Pick<Sources, "prepareDictation" | "finishDictati
         if (size <= 0) return;
         if (size > UPLOAD_MAX_BYTES) throw new Refusal("The recording is too long.");
         const bytes = new Uint8Array(await storage.fs.readFile(path));
+        const scope = callId ? callRecordingContext(callId, store) : { space: spaceId };
         const response = await serverRequest(
           store,
           TRANSCRIPTION_PATH,
-          { method: "POST", body: { audioBase64: toBase64(bytes), mimeType } },
-          { space: spaceId, timeout: 60_000 },
+          {
+            method: "POST",
+            body: { audioBase64: toBase64(bytes), mimeType, callId: callId || undefined },
+          },
+          { ...scope, timeout: 60_000 },
         );
         const body = (await response.json()) as { text?: unknown; error?: unknown; code?: unknown };
         if (!response.ok) {

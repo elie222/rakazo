@@ -51,6 +51,7 @@ import { mentionSources } from "./thread/mentions.ts";
 import { messagePinSources } from "./thread/message-pins.ts";
 import { readAloudSources } from "./thread/read-aloud.ts";
 import { threadOverlay, threadSources } from "./thread/thread.ts";
+import { voiceCallSources } from "./thread/voice-call.ts";
 import { usageSources } from "./usage/usage.ts";
 import { vaultSources } from "./vault/vault.ts";
 import { vaultImportSources } from "./vault/vault-import.ts";
@@ -104,6 +105,7 @@ const sources: Sources = {
   ...draftSources,
   ...dictationSources,
   ...readAloudSources,
+  ...voiceCallSources,
   ...panelSources,
   ...computersSources,
   ...routineSources,

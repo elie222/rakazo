@@ -27,13 +27,18 @@ import { forgetInbox } from "../inbox/inbox.ts";
 import { forgetPictures } from "../thread/attachments.ts";
 import { forgetDrafts } from "../thread/drafts.ts";
 import { forgetThreads } from "../thread/thread-store.ts";
+import { forgetVoiceCall } from "../thread/voice-call.ts";
 
 type Session = Result<"session">;
-type Profile = Pick<Session, "name" | "email" | "modelPicker" | "sounds" | "billingEnabled">;
+type Profile = Pick<
+  Session,
+  "name" | "email" | "modelPicker" | "sounds" | "billingEnabled" | "phoneCallsEnabled"
+>;
 type Me = {
   name: string;
   email: string;
   billingEnabled?: boolean;
+  phoneCallsEnabled?: boolean;
   chatPreferences?: { composerModelPicker: boolean | null; notificationSounds?: boolean | null };
 };
 
@@ -43,6 +48,7 @@ const NO_PROFILE: Profile = {
   modelPicker: false,
   sounds: false,
   billingEnabled: false,
+  phoneCallsEnabled: false,
 };
 
 function signedOut(store: Store): Session {
@@ -58,6 +64,7 @@ function keptProfile(store: Store): Profile {
       modelPicker: kept.modelPicker === true,
       sounds: kept.sounds === true,
       billingEnabled: kept.billingEnabled === true,
+      phoneCallsEnabled: kept.phoneCallsEnabled === true,
     };
   } catch {
     return NO_PROFILE;
@@ -72,6 +79,7 @@ export function profileOf(me: Me): Profile {
     modelPicker: me.chatPreferences?.composerModelPicker === true,
     sounds: me.chatPreferences?.notificationSounds === true,
     billingEnabled: me.billingEnabled === true,
+    phoneCallsEnabled: me.phoneCallsEnabled === true,
   };
 }
 
@@ -93,6 +101,7 @@ export async function forgetSession(store: Store, storage: Storage): Promise<voi
   store.forget(KEPT.providerSignIn);
   forgetInbox();
   forgetThreads();
+  forgetVoiceCall();
   forgetArtifacts();
   await forgetPictures(storage);
   await forgetDrafts(storage);
@@ -261,6 +270,7 @@ export const sessionSources: Pick<
           now.email !== kept.email ||
           now.modelPicker !== kept.modelPicker ||
           now.billingEnabled !== kept.billingEnabled ||
+          now.phoneCallsEnabled !== kept.phoneCallsEnabled ||
           now.sounds !== kept.sounds,
       };
     } catch (error) {

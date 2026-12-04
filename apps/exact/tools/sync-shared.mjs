@@ -73,6 +73,7 @@ const CODE = {
   "meeting-status": "i18n/src/meeting-status",
   "messaging-requests": "core/src/messaging/messaging-requests",
   "thread-cards": "core/src/threads/thread-cards",
+  "call-client": "core/src/calls/call-client",
   "speech-text": "core/src/calls/speech-text",
   "voice-response": "core/src/calls/voice-response",
   "routine-presets": "core/src/routines/routine-presets",
