@@ -5,7 +5,7 @@ import type { RunContext } from "../assembly/run-context.js";
 import type * as RunMessagesModule from "../assembly/run-messages.js";
 import { publishMessage } from "../assembly/run-messages.js";
 import type { ToolCall } from "./run-tool-gate.js";
-import { connectorFileReader, fileTools } from "./run-tools-files.js";
+import { connectorFileReader, fileTools, readWorkspaceFile } from "./run-tools-files.js";
 
 function setup() {
   const stored = {
@@ -408,8 +408,8 @@ describe("show_products", () => {
   });
 });
 
-describe("connectorFileReader without a computer", () => {
-  it("fails without starting a computer when none is configured", async () => {
+describe("computer file helpers without a computer", () => {
+  it("connectorFileReader fails without starting a computer when none is configured", async () => {
     const get = vi.fn();
     const ctx = {
       bot: { id: "bot-1" },
@@ -419,6 +419,20 @@ describe("connectorFileReader without a computer", () => {
     } as unknown as RunContext;
     const read = connectorFileReader(ctx, { name: "upload_file" } as unknown as ToolCall);
     await expect(read("report.pdf")).rejects.toThrow("no computer is configured for this bot");
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it("readWorkspaceFile returns an error without starting a computer when none is configured", async () => {
+    const get = vi.fn();
+    const ctx = {
+      bot: { id: "bot-1" },
+      computer: { available: false, mode: "team", get },
+      context: { signal: new AbortController().signal },
+      deps: { artifacts: { get: vi.fn() }, sandbox: { readFile: vi.fn() } },
+    } as unknown as RunContext;
+    await expect(
+      readWorkspaceFile(ctx, { name: "message_bot" } as unknown as ToolCall, "report.pdf"),
+    ).resolves.toEqual({ error: "no computer is configured for this bot" });
     expect(get).not.toHaveBeenCalled();
   });
 });

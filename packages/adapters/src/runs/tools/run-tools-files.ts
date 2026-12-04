@@ -408,6 +408,7 @@ export async function readWorkspaceFile(
   filePath: string,
 ): Promise<{ error: string } | { bytes: Uint8Array }> {
   const { deps, bot, context } = ctx;
+  if (ctx.computer.available === false) return { error: "no computer is configured for this bot" };
   if (!deps.artifacts) return { error: "artifact storage unavailable" };
   let bytes: Uint8Array;
   try {

@@ -200,10 +200,10 @@ describe("selectBuiltinToolsForRun", () => {
       userComputer: true,
     }).map((tool) => tool.name);
 
+    expect(COMPUTER_TOOL_NAMES.has("render_plot")).toBe(true);
     for (const name of COMPUTER_TOOL_NAMES) expect(offered).not.toContain(name);
     expect(offered).toContain("web_search");
     expect(offered).toContain("save_page");
-    expect(offered).toContain("render_plot");
     expect(offered).toContain("user_computer_shell");
   });
 });
