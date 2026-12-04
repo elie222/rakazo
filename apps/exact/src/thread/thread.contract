@@ -148,7 +148,7 @@ component ThreadPane
     after(1, readCallReply)
   action readCallReply
     speakVoiceReply(callProgress.replyId, callProgress.speech, false)
-  task deliverVoiceTurn when ownCall and voiceCall.clipWaiting and current(callProgress) and callProgress.canSpeak key=voiceCall.id
+  task deliverVoiceTurn when ownCall and voiceCall.clipWaiting and not voiceCall.clipRetry and current(callProgress) and callProgress.canSpeak key=voiceCall.id
     after(1, deliverHeldVoiceTurn)
   action deliverHeldVoiceTurn
     sendHeldVoiceTurn()

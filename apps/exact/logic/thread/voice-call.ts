@@ -43,7 +43,7 @@ export async function callRecordingContext(callId: string, store: Store, storage
   const call = await checkedCall(callId, store, storage);
   const thread = openThread("bot", call.botId);
   if (!thread.snapshot || thread.stale || !thread.connected)
-    throw new Refusal("Wait for the conversation to reconnect.");
+    throw new ApiError("Wait for the conversation to reconnect.", 0, "UNREACHABLE");
   const refusal = callPromptRefusal(callTurn(thread.snapshot, "").kind);
   if (refusal) throw new Refusal(refusal);
   return { base: call.base, space: call.space, token: call.token };
