@@ -98,7 +98,8 @@ export function PageReviewComments({
   const current = page.currentVersion === page.version;
   const next = comments.isError ? null : comments.data?.nextCursor;
   const rows = comments.isError ? [] : (comments.data?.items ?? []);
-  const open = onChat ? pageOpenComments(page, rows) : [];
+  // Older pages replace the newest one here, so only the newest page offers its comments.
+  const open = onChat && !cursor ? pageOpenComments(page, rows) : [];
   const failure = save.error ?? comments.error;
   const choices = pageSectionChoices(sections);
   const selected = choices.find(({ value }) => value === section);
