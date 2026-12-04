@@ -275,3 +275,19 @@ test "an item whose activity can't be read says so instead of showing no uses" o
   clock data
   expect tree has "vault-activity-error"
   expect tree missing "vault-item-uses"
+
+test "A customized Space Vault shows its own items"
+  answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": ["credentials"]}
+  answer fetch "https://rakazo.test/rpc/vault/list" with 200 {"json": [{"name": "work_login", "origin": "https://work.example.test", "auth": {"type": "login"}, "title": "Work login", "note": "", "preview": {"username": "fixture-user"}, "policy": "ask", "allBots": true, "botIds": [], "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/bots/emailAddresses" with 200 {"json": {"addresses": []}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s2/vault"
+  clock data
+  clock settle
+  expect text "settings-title" == "Work Vault"
+  expect tree has "vault-item-work_login"
+  expect tree missing "vault-own-space"

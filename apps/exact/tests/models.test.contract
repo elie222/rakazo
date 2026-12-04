@@ -440,3 +440,34 @@ test "a saved thinking level the model does not offer shows the model's default"
   tap "chat-b1"
   clock data
   expect text "composer-thinking" == "Medium"
+
+test "A customized Space shows its own model defaults"
+  answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": ["models"]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json": [{"id": "k1", "provider": "acme", "label": "Acme", "modelId": "acme-swift", "hasKey": true}]}
+  answer fetch "https://rakazo.test/rpc/models/forRole" with 200 {"json": [{"provider": "acme", "providerName": "Acme", "id": "acme-swift", "label": "Swift"}, {"provider": "acme", "providerName": "Acme", "id": "acme-deep", "label": "Deep"}]}
+  answer fetch "https://rakazo.test/rpc/models/role" with 200 {"json": {"primary": {"provider": "acme", "modelId": "acme-swift", "credentialId": "k1"}, "backups": []}}
+  answer fetch "https://rakazo.test/rpc/models/media" with 200 {"json": {"image": {"options": [{"credentialId": "k1", "modelId": "acme-paint", "label": "Paint", "provider": "acme", "connectionLabel": "Acme"}], "selected": {"credentialId": "k1", "modelId": "acme-paint"}}, "video": {"options": [], "selected": null}}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s2/models"
+  clock data
+  clock settle
+  expect text "settings-title" == "Work models"
+  expect text "role-main-0-title" == "Swift"
+  expect text "media-image-title" == "Paint (Acme)"
+  expect tree missing "add-provider"
+
+test "An inherited Space Models link still explains which settings apply"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s2/models"
+  clock data
+  clock settle
+  expect text "space-models-inherited" == "Uses account model settings."
+  expect tree missing "role-main-empty"

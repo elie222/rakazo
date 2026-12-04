@@ -630,9 +630,14 @@ export const areas = [
         name: "Space settings and members",
         web: ["settings:space"],
         mobile: ["(settings)/space", "space-members"],
-        exact: ["route:spaceSettings", "src/spaces/spaces.contract"],
+        exact: [
+          "route:spaceSettings",
+          "route:spaceModels",
+          "route:spaceVault",
+          "src/spaces/spaces.contract",
+        ],
         status: "partial",
-        gap: "A Space can choose its own voice. Customizing Models or Vault only turns it on: those panes are still missing. A Space can set its cloud computer size. No memory provider for a Space.",
+        gap: "A Space can customize its models, voice, Vault and cloud computer size. No memory provider for a Space.",
       },
       {
         id: "models",

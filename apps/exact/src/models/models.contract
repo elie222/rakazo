@@ -7,13 +7,14 @@ use SettingsPage, SettingsSection, SettingsInput, SettingsButton, SettingsError 
 component ModelsPane
   props
     inset: number
+    spaceId: string
     // Moves when a connection screen changed something, so the lists read again.
     revision: number
     // Opens a settings address: a connection, a provider to connect, or a model's settings.
     go: action
   state renaming = ""
   state renameDraft = ""
-  resource data = models(true) with revision as shape ModelsData else empty()
+  resource data = models(true, spaceId) with revision as shape ModelsData else empty()
   mutation roleSaved as shape Reply refreshes data
   mutation mediaSaved as shape Reply refreshes data
   mutation renamed as shape Reply refreshes data then afterRename
@@ -26,10 +27,10 @@ component ModelsPane
   derive question = match asked { case some(r) => r, case none => DisconnectQuestion(error="", id="", title="", message="") }
   action changeRole(role: string, op: string, index: number, key: string)
     if not busy
-      send roleSaved = setModelRole(role, op, index, key)
+      send roleSaved = setModelRole(spaceId, role, op, index, key)
   action changeMedia(role: string, key: string)
     if not busy
-      send mediaSaved = setMediaModel(role, key)
+      send mediaSaved = setMediaModel(spaceId, role, key)
   action startRename(id: string, label: string)
     renaming = id
     renameDraft = label
@@ -62,6 +63,9 @@ component ModelsPane
       else if not data.loaded
         row justify-content="center" padding="48px 0"
           progress aria-label="Loading"
+      else if spaceId != "" and not data.customized
+        column align-items="center" padding="48px 0"
+          text "Uses account model settings." color="muted-foreground" testId="space-models-inherited"
       else if data.first
         SettingsSection(title="Connect a model")
           for p, i in data.providers key=p.key
@@ -69,44 +73,45 @@ component ModelsPane
               testId=`connect-${p.key}`)
       else
         for r in data.roles key=r.role
-          RoleSection(list=r, busy=busy, change=changeRole, go=go)
+          RoleSection(list=r, busy=busy, account=(spaceId == ""), change=changeRole, go=go)
         if roleError != "" and not pending(roleSaved)
           SettingsError(message=roleError, testId="role-error")
         for m in data.media key=m.role
           MediaSection(pick=m, busy=busy, change=changeMedia)
         if mediaError != "" and not pending(mediaSaved)
           SettingsError(message=mediaError, testId="media-error")
-        SettingsSection(title="Providers")
-          for c, i in data.connections key=c.id
-            if renaming == c.id
-              column
-                if i > 0
-                  box height=1 background-color="border"
-                row min-height="row.default" padding="8px 16px" gap=8 align-items="center" box-sizing="border-box"
-                  SettingsInput(value=renameDraft, label="Name", limit=80, edit=editRename, submit=saveRename,
-                    testId="connection-name")
-                  SettingsButton(label="Cancel", kind="secondary", enabled=(not pending(renamed)), press=cancelRename,
-                    testId="connection-rename-cancel")
-                  SettingsButton(label=(pending(renamed) ? "Saving…" : "Save"), kind="primary",
-                    enabled=(renameDraft.trim() != "" and not busy), press=saveRename, testId="connection-rename-save")
-            else
-              ConnectionEntry(connection=c, first=(i == 0), busy=busy, go=go, rename=startRename,
-                disconnect=askDisconnect)
-          column
-            if data.connections.length > 0
-              box height=1 background-color="border"
-            button popovertarget="add-provider" disabled=busy appearance="none" display="flex" align-items="center"
-              gap=12 min-height="row.default" padding="8px 16px" box-sizing="border-box" background-color="transparent"
-              color="foreground" testId="add-provider"
-              image "symbol:add" color="muted-foreground" aria-hidden="true"
-              text "Add provider" flex=1 text-align="start"
-          column id="add-provider" popover="auto" role="menu" aria-label="Add provider"
-            for p in data.providers key=p.key
-              button press=go(path("modelConnect", p.key)) popovertarget="add-provider" popovertargetaction="hide"
-                testId=`add-${p.key}`
-                text p.title
-        if connectionError != "" and not busy and not pending(asked)
-          SettingsError(message=connectionError, testId="connection-error")
+        if spaceId == ""
+          SettingsSection(title="Providers")
+            for c, i in data.connections key=c.id
+              if renaming == c.id
+                column
+                  if i > 0
+                    box height=1 background-color="border"
+                  row min-height="row.default" padding="8px 16px" gap=8 align-items="center" box-sizing="border-box"
+                    SettingsInput(value=renameDraft, label="Name", limit=80, edit=editRename, submit=saveRename,
+                      testId="connection-name")
+                    SettingsButton(label="Cancel", kind="secondary", enabled=(not pending(renamed)), press=cancelRename,
+                      testId="connection-rename-cancel")
+                    SettingsButton(label=(pending(renamed) ? "Saving…" : "Save"), kind="primary",
+                      enabled=(renameDraft.trim() != "" and not busy), press=saveRename, testId="connection-rename-save")
+              else
+                ConnectionEntry(connection=c, first=(i == 0), busy=busy, go=go, rename=startRename,
+                  disconnect=askDisconnect)
+            column
+              if data.connections.length > 0
+                box height=1 background-color="border"
+              button popovertarget="add-provider" disabled=busy appearance="none" display="flex" align-items="center"
+                gap=12 min-height="row.default" padding="8px 16px" box-sizing="border-box" background-color="transparent"
+                color="foreground" testId="add-provider"
+                image "symbol:add" color="muted-foreground" aria-hidden="true"
+                text "Add provider" flex=1 text-align="start"
+            column id="add-provider" popover="auto" role="menu" aria-label="Add provider"
+              for p in data.providers key=p.key
+                button press=go(path("modelConnect", p.key)) popovertarget="add-provider" popovertargetaction="hide"
+                  testId=`add-${p.key}`
+                  text p.title
+          if connectionError != "" and not busy and not pending(asked)
+            SettingsError(message=connectionError, testId="connection-error")
     dialog id="disconnect-model" role="alertdialog" aria-label=question.title
       text question.message testId="disconnect-model-message"
       button press=disconnect destructive=true commandfor="disconnect-model" command="close"
@@ -143,6 +148,7 @@ component RoleSection
   props
     list: RoleList
     busy: bool
+    account: bool
     change: action
     go: action
   derive checkedKey = list.primaryKey == "" ? "default" : list.primaryKey
@@ -195,11 +201,11 @@ component RoleSection
               button press=change(list.role, "down", i, "") popovertarget=`row-${list.role}-${i}`
                 popovertargetaction="hide" testId=`role-${list.role}-${i}-down`
                 text "Move down"
-            if row.modelRef != ""
+            if account and row.modelRef != ""
               button press=go(path("modelOptions", row.connectionId, row.modelRef)) popovertarget=`row-${list.role}-${i}`
                 popovertargetaction="hide" testId=`role-${list.role}-${i}-model`
                 text "Manage model"
-            if row.connectionId != ""
+            if account and row.connectionId != ""
               button press=go(path("modelConnection", row.connectionId)) popovertarget=`row-${list.role}-${i}`
                 popovertargetaction="hide" testId=`role-${list.role}-${i}-provider`
                 text "Manage provider"
