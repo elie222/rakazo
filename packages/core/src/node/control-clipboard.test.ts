@@ -16,20 +16,25 @@ const DECIDE = `
 import ast, json, sys
 source = open(sys.argv[1]).read()
 tree = ast.parse(source)
-wanted = {"holds_clipboard", "client_text", "on_buffer_change"}
+wanted = {"holds_clipboard", "holds_primary", "reclaim_primary", "client_text", "on_buffer_change"}
 module = ast.Module(body=[node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in wanted], type_ignores=[])
 marks = [node for node in tree.body if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and node.targets[0].id.endswith("_MARK")]
 case = json.loads(sys.argv[2])
-log = {"taken": [], "pressed": 0, "emptied": 0}
+log = {"taken": [], "pressed": 0, "emptied": 0, "primary": []}
 class Holder:
     def poll(self):
         return None
 class X:
-    def XGetSelectionOwner(self, _connection, _selection):
-        return case["owner"]
+    def XGetSelectionOwner(self, _connection, selection):
+        return case.get("primaryOwner", 0) if selection == "PRIMARY" else case["owner"]
 def take(text, owner, for_paste):
     log["taken"].append(text.decode("utf-8"))
     return case.get("takes", True)
+def claim_primary(text):
+    # A claim after the paste key was pressed is too late for that paste.
+    log["primary"].append(text.decode("utf-8") if not log["pressed"] else "too late")
+def new_owner(_selection, _previous, _deadline):
+    return 0x1800001
 def press_paste():
     log["pressed"] += 1
 def empty_buffer(raw):
@@ -37,7 +42,14 @@ def empty_buffer(raw):
 space = {
     "x": X(),
     "connection": None,
-    "clipboard": 0,
+    "clipboard": "CLIPBOARD",
+    "primary": "PRIMARY",
+    "primary_holder": Holder() if case.get("primaryOurs") else None,
+    "primary_window": case.get("primaryOwner", 0) if case.get("primaryOurs") else 0,
+    "claim_primary": claim_primary,
+    "new_owner": new_owner,
+    "time": __import__("time"),
+    "OWNER_WAIT_SECONDS": 1,
     "holder": Holder() if case.get("ours") else None,
     "holder_window": case["owner"] if case.get("ours") else 0,
     "held": case.get("held", "").encode("utf-8"),
@@ -100,7 +112,7 @@ describe("the control clipboard watcher", () => {
 
   it("waits for PRIMARY's new owner too before a paste", () => {
     expect(CLIPBOARD_WATCHER_PROGRAM).toMatch(
-      /if for_paste:\n {8}new_owner\(primary, previous_primary, deadline\)/,
+      /if for_paste:\n {8}primary_window = new_owner\(primary, previous_primary, deadline\)/,
     );
   });
 
@@ -124,6 +136,8 @@ describe("the control clipboard watcher", () => {
       ours?: boolean;
       held?: string;
       takes?: boolean;
+      primaryOwner?: number;
+      primaryOurs?: boolean;
     }) => {
       const dir = mkdtempSync(path.join(tmpdir(), "rakazo-watcher-"));
       try {
@@ -133,7 +147,12 @@ describe("the control clipboard watcher", () => {
           encoding: "utf8",
         });
         expect(result.stderr).toBe("");
-        return JSON.parse(result.stdout) as { taken: string[]; pressed: number; emptied: number };
+        return JSON.parse(result.stdout) as {
+          taken: string[];
+          pressed: number;
+          emptied: number;
+          primary: string[];
+        };
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
@@ -142,7 +161,7 @@ describe("the control clipboard watcher", () => {
 
     it("takes a client's text, without its mark, over a browser that owns the clipboard", () => {
       const result = decide({ raw: [...PASTE, ...utf8("from the PC")], owner: chrome });
-      expect(result).toEqual({ taken: ["from the PC"], pressed: 0, emptied: 1 });
+      expect(result).toEqual({ taken: ["from the PC"], pressed: 0, emptied: 1, primary: [] });
     });
 
     it("takes a client's text when nothing owns the clipboard", () => {
@@ -168,8 +187,9 @@ describe("the control clipboard watcher", () => {
       ["this watcher's own copy", [...COPY, ...utf8("copy")]],
       ["an emptied buffer", []],
     ])("leaves %s alone", (_name, raw) => {
-      expect(decide({ raw, owner: chrome })).toEqual({ taken: [], pressed: 0, emptied: 0 });
-      expect(decide({ raw, owner: 0 })).toEqual({ taken: [], pressed: 0, emptied: 0 });
+      const untouched = { taken: [], pressed: 0, emptied: 0, primary: [] };
+      expect(decide({ raw, owner: chrome })).toEqual(untouched);
+      expect(decide({ raw, owner: 0 })).toEqual(untouched);
     });
 
     it("replaces its own owner only with different text", () => {
@@ -182,17 +202,37 @@ describe("the control clipboard watcher", () => {
 
     it("pastes text marked to be pasted once it has taken it", () => {
       const result = decide({ raw: [...PASTE_NOW, ...utf8("one\ntwo")], owner: chrome });
-      expect(result).toEqual({ taken: ["one\ntwo"], pressed: 1, emptied: 1 });
+      expect(result).toEqual({ taken: ["one\ntwo"], pressed: 1, emptied: 1, primary: [] });
     });
 
     it("pastes the same text again without taking it again", () => {
       const owner = 0x1600001;
       const raw = [...PASTE_NOW, ...utf8("again")];
-      expect(decide({ raw, owner, ours: true, held: "again" })).toEqual({
+      const primaryOwner = 0x1700001;
+      expect(
+        decide({ raw, owner, ours: true, held: "again", primaryOwner, primaryOurs: true }),
+      ).toEqual({ taken: [], pressed: 1, emptied: 1, primary: [] });
+    });
+
+    it("claims PRIMARY back before pasting the same text again after a selection took it", () => {
+      const owner = 0x1600001;
+      const raw = [...PASTE_NOW, ...utf8("again")];
+      // A selection in a terminal or a browser owns PRIMARY now, and a plain xterm's
+      // Shift+Insert would paste it.
+      const selection = { primaryOwner: 0x1900002, primaryOurs: false };
+      expect(decide({ raw, owner, ours: true, held: "again", ...selection })).toEqual({
         taken: [],
         pressed: 1,
         emptied: 1,
+        primary: ["again"],
       });
+    });
+
+    it("leaves PRIMARY alone when the same text comes again only to be held", () => {
+      const owner = 0x1600001;
+      const raw = [...PASTE, ...utf8("again")];
+      const result = decide({ raw, owner, ours: true, held: "again", primaryOwner: 0x1900002 });
+      expect(result).toEqual({ taken: [], pressed: 0, emptied: 1, primary: [] });
     });
 
     it("presses nothing when it could not take the text, so no older text is pasted", () => {

@@ -18,7 +18,8 @@
  * as well. Once the new owners serve it, this presses Shift+Insert, which pastes in xterm and the
  * browsers alike, and nothing else: the one key it ever sends, and only for that mark. Pressed
  * here, it can never reach the computer before the text it pastes, however the network delays the
- * text.
+ * text. The same text pasted again keeps its CLIPBOARD owner, and PRIMARY gets a new one first
+ * when a selection took it since.
  *
  * x11vnc names its desktop for the marks where this runs, which is how the embed knows to send
  * them.
@@ -110,6 +111,7 @@ holder = None
 held = None
 holder_window = 0
 primary_holder = None
+primary_window = 0
 
 
 def buffer_bytes():
@@ -146,6 +148,13 @@ def holds_clipboard(owner):
     return owner == holder_window and holder is not None and holder.poll() is None
 
 
+def holds_primary():
+    # As for CLIPBOARD, by its window: any selection made since takes PRIMARY from it.
+    owner = x.XGetSelectionOwner(connection, primary)
+    return (owner != 0 and owner == primary_window and primary_holder is not None
+            and primary_holder.poll() is None)
+
+
 def client_text(raw):
     try:
         raw.decode("utf-8")
@@ -166,7 +175,8 @@ def serve(selection, text):
 
 def claim_primary(text):
     # A plain xterm pastes PRIMARY with Shift+Insert, and x11vnc no longer sets it.
-    global primary_holder
+    global primary_holder, primary_window
+    primary_window = 0
     if primary_holder is not None:
         primary_holder.kill()
         primary_holder.wait()
@@ -235,7 +245,7 @@ def new_owner(selection, previous, deadline):
 def take(text, previous_owner, for_paste):
     # True once this owner serves the text as CLIPBOARD, and for a paste also once PRIMARY has a
     # new owner, so the paste key that follows pastes this text and no older one.
-    global holder, held, holder_window
+    global holder, held, holder_window, primary_window
     holder_window = 0
     try:
         owner = serve("clipboard", text)
@@ -258,8 +268,16 @@ def take(text, previous_owner, for_paste):
         return False
     holder_window = current
     if for_paste:
-        new_owner(primary, previous_primary, deadline)
+        primary_window = new_owner(primary, previous_primary, deadline)
     return True
+
+
+def reclaim_primary(text):
+    # A selection made since the text was taken owns PRIMARY, and Shift+Insert would paste it.
+    global primary_window
+    previous_primary = x.XGetSelectionOwner(connection, primary)
+    claim_primary(text)
+    primary_window = new_owner(primary, previous_primary, time.monotonic() + OWNER_WAIT_SECONDS)
 
 
 def press_paste():
@@ -295,6 +313,8 @@ def on_buffer_change():
     owner = x.XGetSelectionOwner(connection, clipboard)
     if holds_clipboard(owner) and text == held:
         taken = True
+        if pastes and not holds_primary():
+            reclaim_primary(text)
     else:
         # Whoever held the clipboard, a client's text now replaces it.
         taken = take(text, owner, pastes)
