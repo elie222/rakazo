@@ -1277,6 +1277,7 @@ describe("updateScheduleFromTool", () => {
     crons: ["0 10 * * 1"],
     timezone: "Europe/Berlin",
     active: true,
+    emailSenders: null,
     watch: null,
     lastRunAt: null,
     nextRunAt: new Date("2026-10-26T09:00:00.000Z"),

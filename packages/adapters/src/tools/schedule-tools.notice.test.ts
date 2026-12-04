@@ -74,6 +74,7 @@ describe("routine rows from the schedule tools", () => {
       nextRunAt: new Date("2030-01-01T10:00:00Z"),
       userId: "u",
       threadId: "thread",
+      emailSenders: null,
       watch: null,
       eventFilters: {},
     };
