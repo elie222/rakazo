@@ -103,9 +103,13 @@ export const readAloudSources: Pick<
         throw new Refusal(body.error || "Could not read the message aloud.");
       }
       const mimeType = response.headers.get("content-type")?.split(";")[0]?.trim() ?? "";
-      const extension = EXTENSIONS[mimeType];
-      if (!extension) throw new Refusal("Could not play the voice recording.");
-      if (!samePlayback(playback, store)) return;
+      const extension = Object.hasOwn(EXTENSIONS, mimeType) ? EXTENSIONS[mimeType] : undefined;
+      if (!extension || !samePlayback(playback, store)) {
+        if (response.body)
+          await bestEffort("discard unused Exact speech response", response.body.cancel());
+        if (!extension) throw new Refusal("Could not play the voice recording.");
+        return;
+      }
       const name = `${crypto.randomUUID()}.${extension}`;
       const file = await keepMadeBytes(storage, CLIPS, name, () =>
         readVoiceAudio(response, deadline),
