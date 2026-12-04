@@ -6,8 +6,9 @@ use FormInput from "../models/connection.contract"
 shape MeetingRow
   id: string
   platform: string
-  status: string
+  statusLabel: string
   createdAt: number
+  number: number
   transcriptAvailable: bool
   canLeave: bool
   error: string
@@ -17,15 +18,10 @@ shape Meetings
   enabled: bool
   meetings: MeetingRow[]
 
-fn meetingStatus(status: string): string = status == "scheduled" ? "Scheduled" : status == "joining" ? "Joining…" : status == "waiting" ? "Waiting for admission" : status == "joined" ? "In the meeting" : status == "leaving" ? "Leaving…" : status == "processing" ? "Preparing transcript…" : status == "ready" ? "Transcript ready" : status == "failed" ? "Meeting failed" : "Meeting ended"
-
 fn meetingStarted(at: number, offset: number): string = `${formatDate(at, offset, "medium")} ${formatTime(at, offset, "short")}`
 
-fn sameMeetingTime(a: MeetingRow, b: MeetingRow, offset: number): bool =
-  a.platform == b.platform and meetingStarted(a.createdAt, offset) == meetingStarted(b.createdAt, offset)
-
-fn meetingCaption(meeting: MeetingRow, index: number, meetings: MeetingRow[], offset: number): string =
-  `${meetingStarted(meeting.createdAt, offset)}${meetings.filter(m => sameMeetingTime(m, meeting, offset)).length > 1 ? ` · Meeting ${index + 1}` : ""}`
+fn meetingCaption(meeting: MeetingRow, offset: number): string =
+  `${meetingStarted(meeting.createdAt, offset)}${meeting.number > 0 ? ` · Meeting ${meeting.number}` : ""}`
 
 component MeetingsScreen
   props
@@ -43,17 +39,22 @@ component MeetingsScreen
   resource page = exactPage() as shape Page
   state url = ""
   state share = false
+  state showJoinError = false
   mutation joined as shape Reply refreshes list then afterJoin
   mutation left as shape Reply refreshes list
   derive busy = pending(joined) or pending(left)
-  derive joinError = match joined { case some(r) => r.error, case none => "" }
+  derive joinError = showJoinError ? match joined { case some(r) => r.error, case none => "" } : ""
   derive leaveError = match left { case some(r) => r.error, case none => "" }
   action editUrl(value: string)
+    if value.trim() != url.trim()
+      share = false
+      showJoinError = false
     url = value
   action shareChanged(value: bool)
     share = value
   action join
     if url.trim() != "" and not busy
+      showJoinError = true
       send joined = joinBotMeeting(botId, url.trim(), share)
   action afterJoin
     if joinError == ""
@@ -109,17 +110,17 @@ component MeetingsScreen
                 row gap=12 align-items="center" padding="10px 16px" min-height="row.default" testId=`meeting-${meeting.id}`
                   column flex=1 min-width=0 gap=2
                     text meeting.platform font-weight=500
-                    text meetingCaption(meeting, i, list.meetings, time.utcOffset) color="muted-foreground" font="-exact-footnote"
+                    text meetingCaption(meeting, time.utcOffset) color="muted-foreground" font="-exact-footnote"
                       testId=`meeting-start-${meeting.id}`
                     if meeting.error != ""
                       text meeting.error color="destructive" font="-exact-footnote"
                     else if not meeting.transcriptAvailable
-                      text meetingStatus(meeting.status) color="muted-foreground" font="-exact-footnote"
+                      text meeting.statusLabel color="muted-foreground" font="-exact-footnote"
                   if meeting.transcriptAvailable
-                    NamedSettingsButton(label="View transcript", accessibleName=`View transcript for ${meeting.platform} on ${meetingCaption(meeting, i, list.meetings, time.utcOffset)}`,
+                    NamedSettingsButton(label="View transcript", accessibleName=`View transcript for ${meeting.platform} on ${meetingCaption(meeting, time.utcOffset)}`,
                       kind="secondary", enabled=true, press=openTranscript(meeting.id), testId=`meeting-transcript-${meeting.id}`)
                   else if meeting.canLeave
-                    NamedSettingsButton(label="Leave meeting", accessibleName=`Leave ${meeting.platform} meeting from ${meetingCaption(meeting, i, list.meetings, time.utcOffset)}`,
+                    NamedSettingsButton(label="Leave meeting", accessibleName=`Leave ${meeting.platform} meeting from ${meetingCaption(meeting, time.utcOffset)}`,
                       kind="secondary", enabled=(not busy), press=leave(meeting.id), testId=`meeting-leave-${meeting.id}`)
           if leaveError != "" and not pending(left)
             SettingsError(message=leaveError, testId="meeting-leave-error")

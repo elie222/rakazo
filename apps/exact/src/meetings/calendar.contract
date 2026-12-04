@@ -1,4 +1,4 @@
-use Page, Reply, Time from "../shapes.contract"
+use LabeledChoice, Page, Reply, Time from "../shapes.contract"
 use SettingsButton, SettingsError, SettingsPage, SettingsSection, SwitchRow from "../ui/settings.contract"
 
 shape CalendarAvailability
@@ -9,10 +9,9 @@ shape UpcomingMeeting
   title: string
   startsAt: number
   platform: string
-  selection: string
-  scheduled: bool
-  quotaReached: bool
-  actions: string[]
+  status: string
+  canShare: bool
+  actions: LabeledChoice[]
 
 shape UpcomingMeetings
   loaded: bool
@@ -24,13 +23,8 @@ shape UpcomingMeetings
 
 fn eventTitle(event: UpcomingMeeting): string = event.title.trim() == "" ? "Untitled meeting" : event.title
 
-fn actionLabel(choice: string): string = choice == "once" ? "Join this meeting" : choice == "series" ? "Join this series" : choice == "skip" ? "Skip this meeting" : "Stop joining this series"
-
-fn calendarStatus(event: UpcomingMeeting): string =
-  event.selection == "another_bot" ? "Another bot" : event.selection == "skipped" ? "Skipped" : event.scheduled ? "Scheduled" : event.quotaReached ? "Space limit reached" : event.selection != "none" ? "Selected" : ""
-
 fn eventDetail(event: UpcomingMeeting, offset: number): string =
-  `${formatDate(event.startsAt, offset, "medium")} ${formatTime(event.startsAt, offset, "short")} · ${event.platform}${calendarStatus(event) == "" ? "" : ` · ${calendarStatus(event)}`}`
+  `${formatDate(event.startsAt, offset, "medium")} ${formatTime(event.startsAt, offset, "short")} · ${event.platform}${event.status == "" ? "" : ` · ${event.status}`}`
 
 component MeetingCalendarScreen
   props
@@ -104,13 +98,13 @@ component MeetingCalendarScreen
                 image "symbol:forward-chevron" rotate=(expanded == event.id ? 90 : 0) color="faint-foreground" aria-hidden="true"
               if expanded == event.id
                 column gap=6 padding="0 16px 12px"
-                  if event.actions.includes("once") or event.actions.includes("series")
+                  if event.canShare
                     SwitchRow(label="Share transcript with this Space", first=true, checked=share, enabled=(not busy),
                       native=(page.platform == "ios"), toggle=shareChanged, testId="calendar-share")
                   column gap=6 align-items="flex-start"
-                    for choice in event.actions key=choice
-                      SettingsButton(label=actionLabel(choice), kind="secondary", enabled=(not busy),
-                        press=select(event.id, choice), testId=`calendar-${choice}`)
+                    for choice in event.actions key=choice.key
+                      SettingsButton(label=choice.label, kind="secondary", enabled=(not busy),
+                        press=select(event.id, choice.key), testId=`calendar-${choice.key}`)
           if saveError != "" and not busy
             SettingsError(message=saveError, testId="calendar-save-error")
 

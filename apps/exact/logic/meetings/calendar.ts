@@ -1,4 +1,8 @@
 import { meetingCalendarActions, meetingPlatformNames } from "@rakazo/core/meeting-display";
+import {
+  meetingCalendarActionMessages,
+  meetingCalendarStatusMessage,
+} from "@rakazo/i18n/meeting-status";
 import type { Sources } from "../../app.contract.d.ts";
 import { ApiError, reply, rpc } from "../api/client.ts";
 
@@ -33,16 +37,21 @@ export const calendarSources: Pick<
       connected: data.connected,
       connecting: data.connecting === true,
       disconnecting: data.disconnecting === true,
-      events: data.events.map((event) => ({
-        id: event.id,
-        title: event.title,
-        startsAt: event.startsAt,
-        selection: event.selection,
-        scheduled: event.scheduled,
-        platform: meetingPlatformNames[event.platform],
-        quotaReached: event.quotaReached === true,
-        actions: meetingCalendarActions(event),
-      })),
+      events: data.events.map((event) => {
+        const actions = meetingCalendarActions(event);
+        return {
+          id: event.id,
+          title: event.title,
+          startsAt: event.startsAt,
+          platform: meetingPlatformNames[event.platform],
+          status: meetingCalendarStatusMessage(event)?.message ?? "",
+          canShare: actions.includes("once") || actions.includes("series"),
+          actions: actions.map((kind) => ({
+            key: kind,
+            label: meetingCalendarActionMessages[kind].message,
+          })),
+        };
+      }),
     };
   },
   updateUpcomingMeeting: ([botId, space, eventId, choice, shareTranscript], store) =>
