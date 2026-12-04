@@ -52,6 +52,7 @@ export type HomeCopy = {
     setupWithAgent: string;
     copiedForAgent: string;
     copyFailed: string;
+    usedBy: string;
   };
   selfHost: {
     heading: string;
@@ -976,6 +977,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Skonfiguruj ze swoim agentem",
       copiedForAgent: "Skopiowano dla agenta",
       copyFailed: "Nie udało się skopiować. Spróbuj ponownie.",
+      usedBy: "Dołącz do ponad 13 000 profesjonalistów, w tym osób z:",
     },
     selfHost: {
       heading: "Na własnym serwerze",
@@ -1081,7 +1083,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "Otwarty kod źródłowy",
-      copy: "Licencja Apache-2.0. Uruchom Rakazo i dostosuj kod do swoich potrzeb.",
+      copy: "Licencja Apache-2.0, bezpłatna także do użytku komercyjnego. Uruchom Rakazo i dostosuj kod do swoich potrzeb.",
       starOnGithub: "Dodaj gwiazdkę na GitHubie",
       readTheDocs: "Przeczytaj dokumentację",
       cloudTitle: "Chmura",
@@ -1161,6 +1163,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Set up with your agent",
       copiedForAgent: "Copied for your agent",
       copyFailed: "Copy failed. Try again.",
+      usedBy: "Join 13,000+ professionals, including people at:",
     },
     selfHost: {
       heading: "Self-hosted",
@@ -1259,7 +1262,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "Open source",
-      copy: "Apache-2.0. Run it, change it, make it yours.",
+      copy: "Apache-2.0, free for commercial use. Run it, change it, make it yours.",
       starOnGithub: "Star on GitHub",
       readTheDocs: "Read the docs",
       cloudTitle: "Cloud",
@@ -1341,6 +1344,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Mit deinem Agenten einrichten",
       copiedForAgent: "Für deinen Agenten kopiert",
       copyFailed: "Kopieren fehlgeschlagen. Erneut versuchen.",
+      usedBy: "Schließ dich über 13.000 Profis an, darunter Leute von:",
     },
     selfHost: {
       heading: "Self-hosted",
@@ -1449,7 +1453,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "Open Source",
-      copy: "Apache-2.0. Selbst betreiben, ändern und anpassen.",
+      copy: "Apache-2.0, auch kommerziell kostenlos nutzbar. Selbst betreiben, ändern und anpassen.",
       starOnGithub: "Auf GitHub mit Stern markieren",
       readTheDocs: "Docs lesen",
       cloudTitle: "Cloud",
@@ -1530,6 +1534,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "에이전트로 설정하기",
       copiedForAgent: "에이전트용으로 복사됨",
       copyFailed: "복사 실패. 다시 시도하세요.",
+      usedBy: "13,000명 이상의 전문가와 함께하세요. 다음 회사의 사람들도 사용합니다:",
     },
     selfHost: {
       heading: "셀프 호스트",
@@ -1621,7 +1626,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "오픈소스",
-      copy: "Apache-2.0. 직접 실행하고 원하는 대로 수정하세요.",
+      copy: "Apache-2.0, 상업적 용도로도 무료입니다. 직접 실행하고 원하는 대로 수정하세요.",
       starOnGithub: "GitHub에서 Star",
       readTheDocs: "문서 읽기",
       cloudTitle: "Cloud",
@@ -1702,6 +1707,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "用你的智能体安装",
       copiedForAgent: "已为你的智能体复制",
       copyFailed: "复制失败。请重试。",
+      usedBy: "加入 13,000+ 位专业人士，其中包括来自以下公司的人：",
     },
     selfHost: {
       heading: "自托管",
@@ -1784,7 +1790,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "开源",
-      copy: "Apache-2.0。自由运行、修改，按需定制。",
+      copy: "Apache-2.0，可免费商用。自由运行、修改，按需定制。",
       starOnGithub: "在 GitHub 上点星",
       readTheDocs: "阅读文档",
       cloudTitle: "云端",
@@ -1866,6 +1872,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "エージェントでセットアップ",
       copiedForAgent: "エージェント用にコピーしました",
       copyFailed: "コピーできませんでした。もう一度お試しください。",
+      usedBy: "13,000人以上のプロフェッショナルが利用中。利用者の所属先:",
     },
     selfHost: {
       heading: "セルフホスト",
@@ -1960,7 +1967,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "オープンソース",
-      copy: "Apache-2.0。自由に実行し、変更して、自分のものに。",
+      copy: "Apache-2.0、商用利用も無料。自由に実行し、変更して、自分のものに。",
       starOnGithub: "GitHub で Star する",
       readTheDocs: "ドキュメントを読む",
       cloudTitle: "クラウド",
@@ -2042,6 +2049,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Configurar con tu agente",
       copiedForAgent: "Copiado para tu agente",
       copyFailed: "No se pudo copiar. Inténtalo de nuevo.",
+      usedBy: "Únete a más de 13.000 profesionales, incluidas personas de:",
     },
     selfHost: {
       heading: "Autoalojado",
@@ -2144,7 +2152,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "Código abierto",
-      copy: "Apache-2.0. Ejecútalo, modifícalo, hazlo tuyo.",
+      copy: "Apache-2.0, gratis para uso comercial. Ejecútalo, modifícalo, hazlo tuyo.",
       starOnGithub: "Dar una estrella en GitHub",
       readTheDocs: "Leer la documentación",
       cloudTitle: "Cloud",
@@ -2226,6 +2234,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Configurer avec votre agent",
       copiedForAgent: "Copié pour votre agent",
       copyFailed: "Échec de la copie. Réessayez.",
+      usedBy: "Rejoignez plus de 13 000 professionnels, dont des personnes de :",
     },
     selfHost: {
       heading: "Auto-hébergé",
@@ -2334,7 +2343,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "Open source",
-      copy: "Apache-2.0. Exécutez-le, modifiez-le, appropriez-le-vous.",
+      copy: "Apache-2.0, gratuit pour un usage commercial. Exécutez-le, modifiez-le, appropriez-le-vous.",
       starOnGithub: "Ajouter une étoile sur GitHub",
       readTheDocs: "Lire la documentation",
       cloudTitle: "Cloud",
@@ -2416,6 +2425,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Configurar com seu agente",
       copiedForAgent: "Copiado para seu agente",
       copyFailed: "Falha ao copiar. Tente novamente.",
+      usedBy: "Junte-se a mais de 13.000 profissionais, incluindo pessoas da:",
     },
     selfHost: {
       heading: "Auto-hospedado",
@@ -2521,7 +2531,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "Código aberto",
-      copy: "Apache-2.0. Rode, modifique, deixe do seu jeito.",
+      copy: "Apache-2.0, gratuito para uso comercial. Rode, modifique, deixe do seu jeito.",
       starOnGithub: "Dar estrela no GitHub",
       readTheDocs: "Ler a documentação",
       cloudTitle: "Cloud",
@@ -2603,6 +2613,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Instellen met je agent",
       copiedForAgent: "Gekopieerd voor je agent",
       copyFailed: "Kopiëren mislukt. Probeer het opnieuw.",
+      usedBy: "Sluit je aan bij meer dan 13.000 professionals, onder wie mensen van:",
     },
     selfHost: {
       heading: "Zelf gehost",
@@ -2705,7 +2716,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "Open source",
-      copy: "Apache-2.0. Draai het, pas het aan, maak het je eigen.",
+      copy: "Apache-2.0, gratis voor commercieel gebruik. Draai het, pas het aan, maak het je eigen.",
       starOnGithub: "Ster geven op GitHub",
       readTheDocs: "Lees de docs",
       cloudTitle: "Cloud",
@@ -2787,6 +2798,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Настроить с помощью агента",
       copiedForAgent: "Скопировано для агента",
       copyFailed: "Не удалось скопировать. Попробуйте ещё раз.",
+      usedBy: "Присоединяйтесь к более чем 13 000 профессионалов, включая сотрудников:",
     },
     selfHost: {
       heading: "На своём сервере",
@@ -2889,7 +2901,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "Открытый исходный код",
-      copy: "Apache-2.0. Запускайте, меняйте, настраивайте под себя.",
+      copy: "Apache-2.0, бесплатно и для коммерческого использования. Запускайте, меняйте, настраивайте под себя.",
       starOnGithub: "Поставить звезду на GitHub",
       readTheDocs: "Читать документацию",
       cloudTitle: "Облако",
@@ -2971,6 +2983,8 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "Ajanınızla kurun",
       copiedForAgent: "Ajanınız için kopyalandı",
       copyFailed: "Kopyalanamadı. Tekrar deneyin.",
+      usedBy:
+        "Aralarında şu şirketlerden kişilerin de olduğu 13.000'den fazla profesyonele katılın:",
     },
     selfHost: {
       heading: "Kendi sunucunuzda",
@@ -3073,7 +3087,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "Açık kaynak",
-      copy: "Apache-2.0. Çalıştırın, değiştirin, size göre uyarlayın.",
+      copy: "Apache-2.0, ticari kullanım için de ücretsiz. Çalıştırın, değiştirin, size göre uyarlayın.",
       starOnGithub: "GitHub'da yıldız verin",
       readTheDocs: "Belgeleri okuyun",
       cloudTitle: "Bulut",
@@ -3154,6 +3168,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "הגדרה עם הסוכן שלך",
       copiedForAgent: "הועתק עבור הסוכן שלך",
       copyFailed: "ההעתקה נכשלה. אפשר לנסות שוב.",
+      usedBy: "הצטרפו ליותר מ-13,000 אנשי מקצוע, כולל אנשים מ:",
     },
     selfHost: {
       heading: "באירוח עצמי",
@@ -3250,7 +3265,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "קוד פתוח",
-      copy: "Apache-2.0. אפשר להריץ, לשנות ולהתאים לעצמך.",
+      copy: "Apache-2.0, חינם גם לשימוש מסחרי. אפשר להריץ, לשנות ולהתאים לעצמך.",
       starOnGithub: "סימון בכוכב ב-GitHub",
       readTheDocs: "לקריאת התיעוד",
       cloudTitle: "ענן",
@@ -3331,6 +3346,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "अपने एजेंट से सेट अप करें",
       copiedForAgent: "आपके एजेंट के लिए कॉपी किया गया",
       copyFailed: "कॉपी नहीं हो सका। फिर से कोशिश करें।",
+      usedBy: "13,000+ पेशेवरों से जुड़ें, जिनमें इन कंपनियों के लोग भी हैं:",
     },
     selfHost: {
       heading: "सेल्फ़-होस्टेड",
@@ -3433,7 +3449,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "ओपन सोर्स",
-      copy: "Apache-2.0. इसे चलाएं, बदलें, अपने हिसाब से बनाएं।",
+      copy: "Apache-2.0, व्यावसायिक उपयोग के लिए भी मुफ़्त। इसे चलाएं, बदलें, अपने हिसाब से बनाएं।",
       starOnGithub: "GitHub पर स्टार करें",
       readTheDocs: "दस्तावेज़ पढ़ें",
       cloudTitle: "क्लाउड",
@@ -3514,6 +3530,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
       setupWithAgent: "用你的代理程式設定",
       copiedForAgent: "已為你的代理程式複製",
       copyFailed: "複製失敗，請重試。",
+      usedBy: "加入 13,000+ 位專業人士，其中包括來自以下公司的人：",
     },
     selfHost: {
       heading: "自行託管",
@@ -3596,7 +3613,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     openSource: {
       heading: "開源",
-      copy: "Apache-2.0。自由執行、修改，打造成你要的樣子。",
+      copy: "Apache-2.0，可免費商用。自由執行、修改，打造成你要的樣子。",
       starOnGithub: "在 GitHub 上加星號",
       readTheDocs: "閱讀說明文件",
       cloudTitle: "雲端",

@@ -25,6 +25,7 @@ vi.mock("../../../lib/query/rpc", () => {
       // This server receives no email, so the panel offers no address.
       emailAddress: vi.fn(async () => null),
     },
+    botAvatars: { generation: vi.fn(async () => ({ available: false })) },
     voice: { voices: vi.fn().mockResolvedValue([]) },
     models: {
       credentials: vi.fn().mockResolvedValue([]),
@@ -448,7 +449,6 @@ describe("BotSettings thinking options", () => {
     const checked = (await openModelPicker()).find((option) => option.dataset.checked === "true");
     expect(checked?.dataset.value).toBe("openai-compatible::beta");
     expect((await openOptions(thinkingField())).map((option) => option.textContent)).toEqual([
-      "Default (Medium)",
       "Minimal",
       "Low",
       "Medium",

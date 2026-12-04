@@ -5,6 +5,7 @@ import {
   signupSurveyAsksTeamSize,
   signupSurveyTeamSizeLabel,
 } from "@rakazo/contracts";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Button,
   Input,
@@ -12,9 +13,12 @@ import {
   Textarea,
   ToggleGroup,
   ToggleGroupItem,
+  toast,
 } from "@rakazo/ui-web";
 import { useId, useState } from "react";
-import { rpc } from "../../lib/query/rpc";
+import { useSignOut } from "../../lib/auth/sign-out";
+import { useSave, useSpaceQueries } from "../../lib/query/query";
+import { AccountMenu } from "./AccountMenu";
 
 type Use = NonNullable<SignupSurveyAnswers["use"]>;
 type TeamSize = NonNullable<SignupSurveyAnswers["teamSize"]>;
@@ -32,24 +36,25 @@ export function SignupSurvey({ onDone }: { onDone: () => void }) {
   const [teamSize, setTeamSize] = useState<TeamSize | null>(null);
   const [source, setSource] = useState("");
 
-  function submit() {
-    // Answers are optional, so a slow or failed save never holds up onboarding.
-    void rpc.onboarding
-      .signupSurvey({
-        reason: reason.trim() || undefined,
-        use: use ?? undefined,
-        teamSize: signupSurveyAsksTeamSize(use ?? undefined) ? (teamSize ?? undefined) : undefined,
-        source: source.trim() || undefined,
-      })
-      .catch(() => undefined);
-    onDone();
-  }
+  const queries = useSpaceQueries();
+  const survey = useSave<SignupSurveyAnswers>({
+    save: (answers, rpc) => bestEffort("save signup survey", rpc.onboarding.signupSurvey(answers)),
+    stale: [queries.me.queryKey(), queries.bootstrap.queryKey({ input: {} })],
+  });
 
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        submit();
+        survey.run({
+          reason: reason.trim() || undefined,
+          use: use ?? undefined,
+          teamSize: signupSurveyAsksTeamSize(use ?? undefined)
+            ? (teamSize ?? undefined)
+            : undefined,
+          source: source.trim() || undefined,
+        });
+        onDone();
       }}
     >
       <h1 className="text-display font-medium text-foreground">
@@ -63,18 +68,16 @@ export function SignupSurvey({ onDone }: { onDone: () => void }) {
         value={use ? [use] : []}
         onValueChange={([next]) => setUse((next as Use | undefined) ?? null)}
         spacing={1}
-        className="mt-2 grid w-full grid-cols-3 rounded-lg bg-muted p-1"
+        variant="segmented"
+        className="mt-2 grid w-full grid-cols-3"
       >
-        <ToggleGroupItem
-          value="personal"
-          className="aria-pressed:bg-background aria-pressed:shadow-sm"
-        >
+        <ToggleGroupItem value="personal" className="text-body">
           <Trans>Personal</Trans>
         </ToggleGroupItem>
-        <ToggleGroupItem value="work" className="aria-pressed:bg-background aria-pressed:shadow-sm">
+        <ToggleGroupItem value="work" className="text-body">
           <Trans>Work</Trans>
         </ToggleGroupItem>
-        <ToggleGroupItem value="both" className="aria-pressed:bg-background aria-pressed:shadow-sm">
+        <ToggleGroupItem value="both" className="text-body">
           <Trans>Both</Trans>
         </ToggleGroupItem>
       </ToggleGroup>
@@ -127,5 +130,17 @@ export function SignupSurvey({ onDone }: { onDone: () => void }) {
         <Trans>Continue</Trans>
       </Button>
     </form>
+  );
+}
+
+export function PrePaymentSignupSurvey({ onDone }: { onDone: () => void }) {
+  const { signingOut, logOut } = useSignOut("/sign-in", toast.error);
+  return (
+    <div className="min-h-full bg-background px-6 py-12" data-rakazo-surface="onboarding">
+      <AccountMenu signingOut={signingOut} onLogOut={() => void logOut()} />
+      <div className="mx-auto w-full max-w-[560px]">
+        <SignupSurvey onDone={onDone} />
+      </div>
+    </div>
   );
 }

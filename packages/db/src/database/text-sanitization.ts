@@ -26,12 +26,20 @@ const WRITE_KEYS = ["data", "create", "update"] as const;
  */
 const NAME_KEY = /(names?|label|title)$/i;
 
+/**
+ * What a written string becomes in its column, by the name of the field it is written to. A raw
+ * query or a lookup by that value uses it too, so it agrees with the row the write stored.
+ */
+export function storedText(value: string, field?: string): string {
+  const repaired = sanitizeUtf16ForJson(value);
+  return field !== undefined && NAME_KEY.test(field)
+    ? stripDirectionalControls(repaired)
+    : repaired;
+}
+
 /** Copy-on-change: untouched values keep their identity. Dates, bytes, and decimals pass through. */
 function sanitizeValue(value: unknown, key?: string): unknown {
-  if (typeof value === "string") {
-    const repaired = sanitizeUtf16ForJson(value);
-    return key !== undefined && NAME_KEY.test(key) ? stripDirectionalControls(repaired) : repaired;
-  }
+  if (typeof value === "string") return storedText(value, key);
   if (Array.isArray(value)) {
     const items = value.map((item) => sanitizeValue(item, key));
     return items.some((item, index) => item !== value[index]) ? items : value;

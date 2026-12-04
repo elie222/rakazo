@@ -17,12 +17,13 @@ type Message = {
 };
 
 /** Content shown in the read-only peer conversation, not tools or activity. */
-export function isPeerReplyBlock(block: MessageBlock) {
+export function isPeerReplyBlock(block: { kind: unknown }) {
   return (
     block.kind === "text" ||
     block.kind === "file" ||
     block.kind === "image" ||
     block.kind === "chart" ||
+    block.kind === "products" ||
     block.kind === "page"
   );
 }

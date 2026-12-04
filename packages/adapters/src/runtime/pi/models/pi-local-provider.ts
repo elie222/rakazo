@@ -3,9 +3,9 @@ import { createProvider } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { normalizeOpenAiCompatibleBaseUrl } from "@rakazo/contracts";
 import type { Dispatcher } from "undici";
-import { Agent, EnvHttpProxyAgent } from "undici";
 import { pacerTokensPerMinute } from "../../../models/endpoints/token-pacer.js";
 import { declaredVisionModelIds, inputModalities } from "../../../models/model-modalities.js";
+import { createNodeFetchDispatcher } from "../../../network/proxy-dispatcher.js";
 import { fetchPairedWithDispatcher } from "../../../network/undici-fetch.js";
 import { MODEL_STREAM_AGENT_TIMEOUTS } from "../pi-runtime-limits.js";
 import { splitLeadingThinkBlock } from "../stream/pi-think-tags.js";
@@ -93,17 +93,9 @@ function localModel(id: string): Model<"openai-completions"> {
 
 let localDispatcher: Dispatcher | undefined;
 
-/** Node's built-in fetch, which local servers used before, honors HTTP(S)_PROXY only when asked to. */
-function nodeFetchUsesEnvProxy(): boolean {
-  const flags = [...process.execArgv, ...(process.env.NODE_OPTIONS?.split(/\s+/) ?? [])];
-  return process.env.NODE_USE_ENV_PROXY === "1" || flags.includes("--use-env-proxy");
-}
-
 /** A queued local server can stay silent for minutes; the runtime's own timeouts bound it. */
-function localModelFetch(baseFetch?: typeof globalThis.fetch): typeof globalThis.fetch {
-  localDispatcher ??= nodeFetchUsesEnvProxy()
-    ? new EnvHttpProxyAgent(MODEL_STREAM_AGENT_TIMEOUTS)
-    : new Agent(MODEL_STREAM_AGENT_TIMEOUTS);
+export function localModelFetch(baseFetch?: typeof globalThis.fetch): typeof globalThis.fetch {
+  localDispatcher ??= createNodeFetchDispatcher(MODEL_STREAM_AGENT_TIMEOUTS);
   const dispatcher = localDispatcher;
   const transport = fetchPairedWithDispatcher(baseFetch);
   return (input, init) =>

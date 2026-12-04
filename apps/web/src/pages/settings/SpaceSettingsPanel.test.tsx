@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { i18n } from "@lingui/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import type { ComponentProps, ReactNode } from "react";
@@ -17,11 +18,17 @@ vi.mock("@lingui/react/macro", () => {
       (value === 1 ? one : other).replace("#", String(value)),
   };
 });
+const toastError = vi.hoisted(() => vi.fn());
 vi.mock("@rakazo/ui-web", () => {
   const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     Button: (props: ComponentProps<"button">) => <button type="button" {...props} />,
     Input: (props: ComponentProps<"input">) => <input {...props} />,
+    Label: ({ children, htmlFor }: ComponentProps<"label">) => (
+      <label htmlFor={htmlFor}>{children}</label>
+    ),
+    cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
+    toast: { error: toastError },
     Field: Box,
     FieldLabel: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
     Dialog: Box,
@@ -121,6 +128,7 @@ async function commit(key?: string) {
 }
 
 beforeEach(() => {
+  i18n.loadAndActivate({ locale: "en", messages: {} });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
   document.body.append(container);
@@ -200,7 +208,7 @@ describe("SpaceSettingsPanel", () => {
     },
   );
 
-  it("falls back to the generic error when the failure message is blank", async () => {
+  it("says a rename failed in its own words when the failure message is blank", async () => {
     await render({
       onRename: async () => {
         throw new Error("   ");
@@ -208,7 +216,7 @@ describe("SpaceSettingsPanel", () => {
     });
     await type("Help desk");
     await commit();
-    expect(container.textContent).toContain("Could not rename space");
+    expect(toastError).toHaveBeenCalledExactlyOnceWith("Could not rename space");
   });
 
   it("shows neither rename nor delete to a space it cannot change", async () => {

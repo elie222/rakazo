@@ -140,14 +140,29 @@ export type SpaceMemoryConfig = z.infer<typeof SpaceMemoryConfigSchema>;
 /** What a Space change signal tells apps to read again; each is a `notifications.subscribe` frame. */
 export const SpaceChangeKind = z.enum([
   "computerUpdates",
+  "capabilities",
   "deploymentModel",
   "runs",
   "routines",
   "meetings",
   "artifacts",
+  "board",
   "meetingCalendar",
   "pages",
   "nativeCalendar",
   "preferences",
+  "messagePins",
+  "integrations",
+  "vault",
+  /** Work is waiting for one of the user's paired phones. */
+  "deviceWork",
 ]);
 export type SpaceChangeKind = z.infer<typeof SpaceChangeKind>;
+
+/** RPC reads affected by a capabilities signal on every client. */
+export const CAPABILITY_READ_PATHS = [
+  "capabilities/list",
+  "agentSkills/list",
+  "agentSkills/get",
+  "mcp/servers/list",
+] as const;

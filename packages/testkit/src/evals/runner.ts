@@ -97,7 +97,7 @@ export type TrialOptions = {
     site?: SignInSite,
   ) => Promise<EvalApp>;
 };
-const WAITING_STATUSES = ["waiting_input", "waiting_approval", "paused"];
+const WAITING_STATUSES = ["waiting_input", "waiting_approval", "waiting_takeover", "paused"];
 
 /** No coaching retries: scenario setup turns are intentional steps, never repair prompts. */
 export async function runTrial(
@@ -120,6 +120,7 @@ export async function runTrial(
   const notifications = new CapturingNotificationProvider();
   const realtime = new SilenceObserver();
   const routineRuns: RoutineEvidence[] = [];
+  let webhookSecret: string | undefined;
   const peerExchanges: NonNullable<Evidence["peerExchanges"]> = [];
   let handles: EvalApp | undefined;
   // The harness observes product state outside any request or job.
@@ -134,6 +135,8 @@ export async function runTrial(
   const seededPaths: Record<string, string> = {};
   const runIds: string[] = [];
   const runSteps = new Map<string, number>();
+  /** How many tool calls had been observed when each step began. */
+  const stepFirstCall: number[] = [];
   const setupRunIds = new Set<string>();
   const actors: EvalActor[] = [];
   let pendingApproval: Evidence["pendingApproval"] = null;
@@ -334,6 +337,20 @@ export async function runTrial(
           content: scenario.botMemory,
         });
       }
+      if (scenario.sharedMemory) {
+        const documents = await rpc<Array<{ id: string; path: string }>>(
+          app,
+          cookie,
+          "memory/list",
+          { scope: "user" },
+        );
+        const index = documents.find((document) => document.path === "MEMORY.md");
+        if (!index) throw new EvalFailure("harness", "The Space has no shared MEMORY.md to seed");
+        await rpc(app, cookie, "memory/update", {
+          documentId: index.id,
+          content: scenario.sharedMemory,
+        });
+      }
       for (const [path, content] of Object.entries(scenario.botMemoryDocuments ?? {}))
         await prisma.memoryDocument.create({
           data: { ...persistedBot, botId, scope: "bot", path, content },
@@ -439,11 +456,19 @@ export async function runTrial(
         botId,
         name: scenario.routine.name ?? "Release watch",
         prompt: scenario.routine.prompt,
-        crons: ["0 9 * * *"],
+        crons: scenario.routine.webhook ? [] : ["0 9 * * *"],
+        ...(scenario.routine.webhook ? { webhookEnabled: true } : {}),
         timezone: "UTC",
         active: true,
         notify: true,
       });
+      if (scenario.routine.webhook)
+        ({ secret: webhookSecret } = await rpc<{ secret: string }>(
+          app,
+          cookie,
+          "bots/rotateWebhookSecret",
+          { botId },
+        ));
     }
     const botAuthor = (author: string | undefined) => {
       if (!author) return botId;
@@ -693,6 +718,7 @@ export async function runTrial(
     };
     let settingsBefore = EMPTY_SETTINGS;
     for (const [stepIndex, step] of scenario.steps.entries()) {
+      stepFirstCall[stepIndex] = handles.toolCallObservations?.length ?? 0;
       // Each step waits for its run to finish, so a wake's shifted clock ends with its step.
       clockShiftMs = 0;
       if (Date.now() >= deadline) throw new EvalFailure("incomplete", "Trial time budget exceeded");
@@ -710,7 +736,7 @@ export async function runTrial(
         clearedToolCount = seenTools.size - (await countCurrentTools());
         continue;
       }
-      if (scenario.routine || "wakeRoutine" in step)
+      if (scenario.routine || "wakeRoutine" in step || "webhook" in step)
         await rpc(app, cookie, "threads/markRead", { botId });
       const notificationOffset = notifications.sent.length;
       let runId: string;
@@ -750,6 +776,22 @@ export async function runTrial(
           where: { id: runId },
           select: { sourceMessageId: true },
         }));
+      } else if ("webhook" in step) {
+        if (!webhookSecret)
+          throw new EvalFailure("harness", "A webhook step needs a webhook routine");
+        services.calls.length = 0;
+        const res = await app.request(`/api/v1/bots/${botId}/webhook`, {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${webhookSecret}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(step.webhook),
+        });
+        const delivered = (await res.json()) as { runId?: string | null };
+        if (!res.ok || !delivered.runId)
+          throw new EvalFailure("harness", `Webhook delivery did not start a run: ${res.status}`);
+        runId = delivered.runId;
       } else if ("fromPeer" in step) {
         if (!peer) throw new EvalFailure("harness", "A fromPeer step needs the case's peer bot");
         await deliverPeerMessage(
@@ -861,9 +903,9 @@ export async function runTrial(
       }
       runIds.push(runId);
       runSteps.set(runId, stepIndex + 1);
-      // Every reply to a peer is graded, so it is never setup.
+      // Deliberation grades intermediate peer replies too.
       if (
-        !("fromPeer" in step) &&
+        (!("fromPeer" in step) || step.setup) &&
         scenario.steps
           .slice(stepIndex + 1)
           .some(
@@ -871,6 +913,7 @@ export async function runTrial(
               "ask" in next ||
               "slack" in next ||
               "wakeRoutine" in next ||
+              "webhook" in next ||
               "fromPeer" in next ||
               "fromMember" in next,
           )
@@ -1095,7 +1138,7 @@ export async function runTrial(
           reply: returned.length ? returned.join("\n") : null,
         });
       }
-      if ("wakeRoutine" in step) {
+      if ("wakeRoutine" in step || "webhook" in step) {
         const messages = await prisma.message.findMany({
           where: { runId, role: "bot" },
           select: { id: true, blocks: true },
@@ -1218,6 +1261,17 @@ export async function runTrial(
     const memories = await rpc<Array<{ content: string }>>(handles.app, cookie, "memory/list", {
       botId,
     });
+    const sharedMemories = await rpc<Array<{ content: string }>>(
+      handles.app,
+      cookie,
+      "memory/list",
+      { scope: "user" },
+    );
+    const pages = await prisma.page.findMany({
+      where: { botId },
+      orderBy: { createdAt: "asc" },
+      select: { title: true, currentVersion: true },
+    });
     const routines = await prisma.routine.findMany({
       where: { botId },
       select: { name: true, prompt: true, crons: true, active: true, inChat: true },
@@ -1273,18 +1327,22 @@ export async function runTrial(
       calls: services.calls,
       subjectBotId: botId,
       apps: Object.fromEntries(apps.map((service) => [service.kind, service])),
+      pages,
       routines,
       routinesCreated,
       memory: memories.map((m) => m.content).join("\n"),
+      sharedMemory: sharedMemories.map((m) => m.content).join("\n"),
       approvalPending,
       clarificationPending,
       pendingApproval,
       priorMemory,
       toolNames: [...seenTools.values()].map((event) => event.name),
-      toolCalls: (handles.toolCallObservations ?? []).flatMap((call) => {
-        const step = runSteps.get(call.runId);
+      // A run paused on ask_user resumes in a later step, so a call belongs to the step it was made in.
+      toolCalls: (handles.toolCallObservations ?? []).flatMap((call, index) => {
+        if (!runSteps.has(call.runId)) return [];
+        const step = stepFirstCall.findLastIndex((first) => first <= index) + 1;
         const { runId: _runId, ...observed } = call;
-        return step === undefined ? [] : [{ step, ...observed }];
+        return [{ step, ...observed }];
       }),
       finalStep,
       settings: await settingsSnapshot(),

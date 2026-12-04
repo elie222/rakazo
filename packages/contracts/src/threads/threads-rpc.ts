@@ -16,18 +16,55 @@ import { botId } from "../rpc/inputs.js";
 import { SpaceChangeKind } from "../spaces/space.js";
 import { ProductEventSchema } from "./events.js";
 import {
+  ExternalConversationAsksSchema,
   ExternalConversationPolicySchema,
   UpdateExternalConversationPolicyInput,
 } from "./external-conversations.js";
 import { MessageReactionSchema } from "./reactions.js";
 import { SEARCH_QUERY_MAX_LENGTH, SearchQueryOutputSchema } from "./search.js";
 import { ChatAlertSchema, ThreadMessagePageSchema, ThreadSnapshotSchema } from "./thread.js";
+import { PinnedMessageSchema } from "./thread-message.js";
 import {
   threadSendInput,
   threadSendOutput,
   threadSendWithRoutinesInput,
   threadTarget,
 } from "./thread-send.js";
+
+/** An answer to a run's waiting card, in whichever conversation the input names. */
+const answerFields = {
+  runId: Id,
+  messageId: Id,
+  answer: z.string(),
+  /** Carries the call id for an answer spoken during a call. */
+  clientNonce: z.string().min(1).max(200).optional(),
+  /** A login card's answer, one per requested field; `answer` is then empty. */
+  fields: z.array(LoginFieldInput).min(1).max(LOGIN_FIELD_LIMIT).optional(),
+  /** A login card's answer from apps that predate `fields`; `answer` carries its password. */
+  username: z.string().min(1).max(512).optional(),
+  /** Only for a login card: use the login for this run only instead of saving it. */
+  remember: z.literal(false).optional(),
+  /** Turns down a pending secret request; `answer` is then empty. */
+  dismiss: z.literal(true).optional(),
+};
+/** What every waiting-card answer carries, whichever conversation it is in. */
+export type CardAnswer = z.infer<z.ZodObject<typeof answerFields>>;
+
+const savesLogin = (input: CardAnswer) =>
+  input.remember === undefined || Boolean(input.fields ?? input.username);
+const SAVES_LOGIN = {
+  message: "Only a website login can be used without saving it",
+  path: ["remember"],
+};
+const answersOrDismisses = (input: CardAnswer) =>
+  input.dismiss
+    ? input.answer === "" && !input.username && !input.fields && !input.clientNonce
+    : input.fields
+      ? input.answer === "" && !input.username
+      : input.answer.length > 0;
+const ANSWERS_OR_DISMISSES = "Send either an answer or a dismissal";
+
+const externalConversationTarget = z.object({ externalConversationId: Id });
 
 export const threadsRpc = {
   threads: {
@@ -83,6 +120,10 @@ export const threadsRpc = {
         }),
       )
       .output(z.object({ accepted: z.boolean() })),
+    pins: oc.input(threadTarget).output(z.array(PinnedMessageSchema)),
+    setPin: oc
+      .input(threadTarget.safeExtend({ messageId: Id, pinned: z.boolean() }))
+      .output(z.object({ ok: z.literal(true) })),
     react: oc
       .input(
         threadTarget.safeExtend({
@@ -93,6 +134,8 @@ export const threadsRpc = {
       )
       .output(z.object({ ok: z.literal(true), runIds: z.array(Id).optional() })),
     stop: oc.input(threadTarget).output(z.object({ ok: z.literal(true) })),
+    /** Runs a failed reply again from the message that started it. */
+    retry: oc.input(threadTarget.safeExtend({ runId: Id })).output(z.object({ runId: Id })),
     // Its own route, so a server without it refuses rather than stopping the whole chat.
     stopHelper: oc
       .input(threadTarget.safeExtend({ messageId: Id }))
@@ -155,37 +198,9 @@ export const threadsRpc = {
     answer: oc
       .input(
         threadTarget
-          .safeExtend({
-            runId: Id,
-            messageId: Id,
-            answer: z.string(),
-            /** Carries the call id for an answer spoken during a call. */
-            clientNonce: z.string().min(1).max(200).optional(),
-            /** A login card's answer, one per requested field; `answer` is then empty. */
-            fields: z.array(LoginFieldInput).min(1).max(LOGIN_FIELD_LIMIT).optional(),
-            /** A login card's answer from apps that predate `fields`; `answer` carries its password. */
-            username: z.string().min(1).max(512).optional(),
-            /** Only for a login card: use the login for this run only instead of saving it. */
-            remember: z.literal(false).optional(),
-            /** Turns down a pending secret request; `answer` is then empty. */
-            dismiss: z.literal(true).optional(),
-          })
-          .refine(
-            (input) => input.remember === undefined || Boolean(input.fields ?? input.username),
-            {
-              message: "Only a website login can be used without saving it",
-              path: ["remember"],
-            },
-          )
-          .refine(
-            (input) =>
-              input.dismiss
-                ? input.answer === "" && !input.username && !input.fields && !input.clientNonce
-                : input.fields
-                  ? input.answer === "" && !input.username
-                  : input.answer.length > 0,
-            "Send either an answer or a dismissal",
-          ),
+          .safeExtend(answerFields)
+          .refine(savesLogin, SAVES_LOGIN)
+          .refine(answersOrDismisses, ANSWERS_OR_DISMISSES),
       )
       .output(z.object({ ok: z.literal(true) })),
     /** Answers a tool's question card while its call waits; only the run's own user may. */
@@ -316,5 +331,15 @@ export const threadsRpc = {
     updatePolicy: oc
       .input(UpdateExternalConversationPolicyInput)
       .output(ExternalConversationPolicySchema),
+    /** What the conversation's runs wait on its linking member for; only that member may read it. */
+    asks: oc.input(externalConversationTarget).output(ExternalConversationAsksSchema),
+    answer: oc
+      .input(
+        externalConversationTarget
+          .extend(answerFields)
+          .refine(savesLogin, SAVES_LOGIN)
+          .refine(answersOrDismisses, ANSWERS_OR_DISMISSES),
+      )
+      .output(z.object({ ok: z.literal(true) })),
   },
 };

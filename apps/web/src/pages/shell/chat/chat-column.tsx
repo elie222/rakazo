@@ -1,7 +1,11 @@
 import type { ReactNode, RefObject } from "react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { CallReturnBar } from "../../../components/call/CallCard";
+import { AttachmentPlaybackPausedContext } from "../../../lib/pages/attachment-playback-context";
+import type { ChatTarget } from "../../../lib/query/query";
+import { FileDropZoneContext } from "../composer/use-composer-file-drop";
 import { ChatFindBar } from "./chat-find-bar";
+import { MessagePinsProvider } from "./message-pins";
 import "./chat-top-fade.css";
 
 /** The open chat's column beside the sidebar: its floating header, find bar, body and composer. */
@@ -12,6 +16,8 @@ export function ChatColumn({
   findInputRef,
   onCloseFind,
   header,
+  pinTarget,
+  onJumpToMessage,
   children,
   composer,
 }: {
@@ -23,17 +29,21 @@ export function ChatColumn({
   findInputRef: RefObject<HTMLInputElement | null>;
   onCloseFind: () => void;
   header: ReactNode;
+  pinTarget?: ChatTarget;
+  onJumpToMessage?: (messageId: string) => void;
   children: ReactNode;
   composer: ReactNode;
 }) {
   const chatColumnRef = useRef<HTMLDivElement>(null);
+  const [dropZone, setDropZone] = useState<HTMLElement | null>(null);
   return (
     // Keep the composer's z-index inside the chat so phone overlays like the side panel cover it.
     <main
+      ref={setDropZone}
       data-space-switch="main"
       aria-hidden={drawerOpen || undefined}
       inert={drawerOpen || covered}
-      className="isolate flex min-w-0 flex-1 flex-col bg-background"
+      className="relative isolate flex min-w-0 flex-1 flex-col bg-background"
     >
       {/* Inside main so the composer and its menus stay above it. */}
       {!drawerOpen ? (
@@ -63,10 +73,14 @@ export function ChatColumn({
             <ChatFindBar scope={chatColumnRef} inputRef={findInputRef} onClose={onCloseFind} />
           </div>
         ) : null}
-        {header}
-        {children}
+        <MessagePinsProvider target={pinTarget} onJump={onJumpToMessage}>
+          {header}
+          <AttachmentPlaybackPausedContext value={drawerOpen || covered}>
+            {children}
+          </AttachmentPlaybackPausedContext>
+        </MessagePinsProvider>
       </div>
-      {composer}
+      <FileDropZoneContext value={dropZone}>{composer}</FileDropZoneContext>
     </main>
   );
 }

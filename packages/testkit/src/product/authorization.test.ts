@@ -8,7 +8,8 @@ import {
   PrismaPushTokenStore,
 } from "@rakazo/adapters";
 import type { createApp } from "@rakazo/api/app";
-import type { appContract, Space, SpaceNavigation } from "@rakazo/contracts";
+import type { appContract, RpcOutput, Space, SpaceNavigation } from "@rakazo/contracts";
+import { APPROVAL_RULES_CHANGED } from "@rakazo/contracts";
 import {
   claimSpaceDeletionForMember,
   deleteClaimedSpaceForMember,
@@ -54,9 +55,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
   const loadPushToken = async (userId: string) => (await pushTokens.list(userId))[0]?.token;
   let app: App;
   const stamp = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-authz-"));
+  let dataDir = "";
 
   beforeAll(async () => {
+    dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-authz-"));
     const { createApp } = await import("@rakazo/api/app");
     handles = await createApp({
       databaseUrl: process.env.DATABASE_URL!,
@@ -75,8 +77,68 @@ describeWithDatabase("API authorization and resource isolation", () => {
   });
 
   afterAll(async () => {
-    await handles?.stop();
-    rmSync(dataDir, { recursive: true, force: true });
+    try {
+      await handles?.stop();
+    } finally {
+      if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it("settles a routine run, its task and its attempt when stopped", async () => {
+    const cookie = await signup(app, `routine-stop-${stamp}@rakazo.test`, "Owner");
+    const actor = await rpc<Actor>(app, cookie, "me");
+    const bot = await rpc<Bot>(app, cookie, "bots/create", botInput("Research"), actor.spaceId);
+    const routine = await rpc<{ id: string }>(
+      app,
+      cookie,
+      "routines/create",
+      routineInput(bot.id),
+      actor.spaceId,
+    );
+    const thread = await db.thread.findUniqueOrThrow({ where: { botId: bot.id } });
+    const target = {
+      spaceId: actor.spaceId,
+      botId: bot.id,
+      threadId: thread.id,
+      userId: actor.userId,
+    };
+    const task = await db.task.create({
+      data: { ...target, status: "running", prompt: "Prepare the report." },
+    });
+    const run = await db.run.create({
+      data: {
+        ...target,
+        taskId: task.id,
+        routineId: routine.id,
+        trigger: "routine",
+        status: "running",
+        leaseFence: 1,
+        startedAt: new Date(),
+      },
+    });
+    const attempt = await db.attempt.create({
+      data: { runId: run.id, fence: 1, status: "running" },
+    });
+
+    await rpc(
+      app,
+      cookie,
+      "routines/stopRun",
+      { botId: bot.id, routineId: routine.id, runId: run.id },
+      actor.spaceId,
+    );
+
+    await expect(db.run.findUnique({ where: { id: run.id } })).resolves.toMatchObject({
+      status: "cancelled",
+      completedAt: expect.any(Date),
+    });
+    await expect(db.task.findUnique({ where: { id: task.id } })).resolves.toMatchObject({
+      status: "cancelled",
+    });
+    await expect(db.attempt.findUnique({ where: { id: attempt.id } })).resolves.toMatchObject({
+      status: "cancelled",
+      finishedAt: expect.any(Date),
+    });
   });
 
   it("keeps another member's routine test run keys apart from a send's", async () => {
@@ -243,6 +305,12 @@ describeWithDatabase("API authorization and resource isolation", () => {
   it("rejects unauthenticated calls to every protected RPC family", async () => {
     const calls = exhaustiveProtectedCalls([
       ["me"],
+      ["apiKeys/list"],
+      ["apiKeys/create", { name: "script" }],
+      ["apiKeys/revoke", { id: "missing-key" }],
+      ["mcpConsent", { accept: true, query: "sig=fixture" }],
+      ["mcpClients/list"],
+      ["mcpClients/disconnect", { id: "missing-client" }],
       ["deployment/get"],
       ["deployment/update", { signupsEnabled: true }],
       ["updater/status"],
@@ -250,6 +318,14 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["updater/apply", {}],
       ["models/list"],
       ["models/credentials"],
+      ["models/organizationConnections/available"],
+      ["models/organizationConnections/select", { id: null }],
+      ["models/organizationConnections/list", {}],
+      [
+        "models/organizationConnections/create",
+        { provider: "test", apiKey: "not-a-real-key", modelId: "test/model", label: "Test" },
+      ],
+      ["models/organizationConnections/remove", { id: "missing-connection" }],
       ["models/connect", { provider: "test", apiKey: "not-a-real-key" }],
       ["models/beginOAuth", { provider: "openai-codex" }],
       ["models/submitOAuthCode", { loginId: "missing-login", code: "fake-code" }],
@@ -268,12 +344,20 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["models/probeCatalog"],
       ["models/rename"],
       ["models/saveModelSettings"],
+      ["models/disconnectPreview"],
       ["models/disconnect"],
       ["models/deployment/get"],
       ["models/deployment/update", { provider: null }],
       ["spaces/list"],
       ["meetingCalendar/status", { botId: "missing-bot" }],
       ["meetingCalendar/upcoming", { botId: "missing-bot" }],
+      ["devices/phone", { deviceToken: "missing-device" }],
+      [
+        "devices/grant",
+        { deviceToken: "missing-device", action: "app_usage.today", granted: true },
+      ],
+      ["devices/claim", { deviceToken: "missing-device" }],
+      ["devices/result", { deviceToken: "missing-device", invocationId: "missing", result: {} }],
       ["meetingCalendar/begin", { botId: "missing-bot", client: "web" }],
       ["meetingCalendar/complete", { code: "fake-code", state: "fake-state" }],
       ["meetingCalendar/select", { botId: "missing-bot", eventId: "missing-event", scope: "once" }],
@@ -292,6 +376,24 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["spaces/invites/accept", { token: "missing-token" }],
       ["spaces/invites/cancel", { spaceId: "missing-space" }],
       ["organizations/list"],
+      ["organizations/vault/list"],
+      ["organizations/vault/settings"],
+      ["organizations/vault/revokeSession", { loginId: "missing-login" }],
+      [
+        "organizations/vault/signIn",
+        {
+          loginId: "missing-login",
+          url: "https://example.test",
+          steps: [
+            { kind: "fill", role: "textbox", name: "Password", text: "fake-password" },
+            { kind: "click", role: "button", name: "Sign in" },
+            { kind: "wait", role: "heading", name: "Account" },
+          ],
+        },
+      ],
+      ["organizations/vault/create", { origin: "https://example.test", name: "Test", botIds: [] }],
+      ["organizations/vault/setAgents", { loginId: "missing-login", botIds: [] }],
+      ["organizations/vault/remove", { loginId: "missing-login" }],
       ["organizations/create", { name: "Nope" }],
       ["organizations/rename", { organizationId: "missing-organization", name: "Nope" }],
       ["organizations/remove", { organizationId: "missing-organization" }],
@@ -341,6 +443,12 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["bots/remove", { botId: "missing-bot" }],
       ["bots/removePreview", { botId: "missing-bot" }],
       ["bots/importCreate"],
+      [
+        "bots/importMany",
+        {
+          agents: [{ importKey: "import-key-1", files: [{ path: "SOUL.md", content: "Calm." }] }],
+        },
+      ],
       ["bots/importSetupState"],
       ["bots/templates"],
       ["bots/createFromTemplate", { templateId: "morning-briefing", version: 1 }],
@@ -348,6 +456,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["bots/restoreInstructions"],
       ["bots/setComputer"],
       ["bots/rotateWebhookSecret"],
+      ["bots/ensureWebhookSecret", { botId: "missing-bot" }],
       ["bots/revealWebhookSecret", { botId: "missing-bot" }],
       ["bots/emailAddress", { botId: "missing-bot" }],
       ["bots/emailAddresses"],
@@ -368,6 +477,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/get", { botId: "missing-bot" }],
       ["threads/get", { groupId: "missing-group" }],
       ["threads/messages", { botId: "missing-bot", before: 1 }],
+      ["threads/pins", { botId: "missing-bot" }],
+      ["threads/setPin", { botId: "missing-bot", messageId: "missing-message", pinned: true }],
       ["threads/subscribe", { botId: "missing-bot", cursor: -1 }],
       ["threads/send", { botId: "missing-bot", text: "Nope" }],
       [
@@ -400,6 +511,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ],
       ["threads/stop", { botId: "missing-bot" }],
       ["threads/stopHelper", { botId: "missing-bot", messageId: "missing-message" }],
+      ["threads/retry", { botId: "missing-bot", runId: "missing-run" }],
       ["threads/clear", { botId: "missing-bot" }],
       ["threads/followUp", { botId: "missing-bot", text: "Nope" }],
       [
@@ -452,6 +564,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["computerProvider/update", { provider: "default" }],
       ["computerProvider/account/get"],
       ["computerProvider/account/update", { provider: "default" }],
+      ["computerProvider/account/signIn/begin", { provider: "boat" }],
+      ["computerProvider/account/signIn/complete", { state: "fake-state", code: "fake-code" }],
       ["memory/list", {}],
       ["memory/budget", { botId: "missing-bot" }],
       ["memory/update", { documentId: "missing-memory", content: "Nope" }],
@@ -464,6 +578,12 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["memory/setDefaultScope"],
       ["memory/disconnectProvider"],
       ["routines/list", { botId: "missing-bot" }],
+      [
+        "routines/stopRun",
+        { botId: "missing-bot", routineId: "missing-routine", runId: "missing-run" },
+      ],
+      ["routines/mcpEventServers", { botId: "missing-bot" }],
+      ["routines/mcpEventTypes", { botId: "missing-bot", serverId: "missing-server" }],
       ["routines/listForMentions", { botIds: ["missing-bot"] }],
       ["routines/create", routineInput("missing-bot")],
       ["routines/update", { routineId: "missing-routine", name: "Nope" }],
@@ -506,11 +626,14 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["connections/catalog", {}],
       ["connections/list"],
       ["connections/begin", connectionInput("Unauthenticated")],
+      ["connections/beginForOrganization", connectionInput("Unauthenticated")],
+      ["connections/reconnectOrganization", { connectionId: "missing-connection" }],
       ["connections/complete", { connectionId: "missing-connection" }],
       ["connections/revoke", { connectionId: "missing-connection" }],
       ["connections/rename"],
       ["connections/tools"],
       ["approvalRules/list"],
+      ["approvalRules/effective"],
       ["approvalRules/set", { effect: "deny", matchKind: "tool", matchValue: "gmail_send_email" }],
       ["approvalRules/remove", { id: "missing-rule" }],
       ["artifacts/list", { botId: "missing-bot" }],
@@ -531,12 +654,17 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["pageReviews/askRevision"],
       ["pageReviews/draft"],
       ["pageReviews/publish"],
+      ["pageReviews/saveState"],
+      ["pageReviews/image"],
       ["pages/list"],
       ["pages/get"],
       ["pages/rename"],
       ["pages/setVisibility"],
       ["pages/pin"],
       ["pages/remove"],
+      ["pageApps/install"],
+      ["pageApps/remove"],
+      ["pages/ask"],
       ["usage/list"],
       ["usage/summary"],
       ["usage/limits"],
@@ -573,11 +701,12 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["analytics/modelSignInStep"],
       ["aiConsent/status"],
       ["aiConsent/allow"],
+      ["aiConsent/decline"],
       ["aiConsent/revoke"],
       ["billing/status"],
       ["billing/computerUsage"],
-      ["cloudComputers/list"],
-      ["cloudComputers/setSize", { computerId: "missing-computer", size: "standard" }],
+      ["cloudComputers/size/get", { scope: "account" }],
+      ["cloudComputers/size/set", { scope: "account", size: "standard" }],
       ["billing/refresh"],
       ["billing/selectFunding"],
       ["billing/purchaseCredits"],
@@ -587,10 +716,13 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["billing/endTrial"],
       ["billing/switchToYearly"],
       ["billing/changeTier"],
+      ["billing/renewTrial"],
       ["billing/claimReferral"],
+      ["billing/redeemCreditCode", { code: "NOT-A-REAL-CODE" }],
       ["accessGrants/list"],
       ["accessGrants/create"],
       ["accessGrants/revoke"],
+      ["releaseFreshness"],
       ["preferences/update"],
       ["preferences/adoptTimezone"],
       ["bootstrap"],
@@ -616,6 +748,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["mcp/servers/list"],
       ["mcp/servers/create"],
       ["mcp/servers/createForBots"],
+      ["mcp/servers/createForOrganization"],
       ["mcp/servers/connect"],
       ["mcp/servers/update"],
       ["mcp/servers/save"],
@@ -668,11 +801,25 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["spendingLimit/get"],
       ["spendingLimit/set", { limit: null }],
       ["spendingLimit/payments"],
+      ["credentialProviders/status"],
+      ["credentialProviders/connect"],
+      ["credentialProviders/createPairing"],
+      ["credentialProviders/sync"],
+      ["credentialProviders/disconnect"],
+      ["credentialProviders/logins"],
+      ["credentialProviders/saveLogin"],
+      ["credentialProviders/loginBot"],
+      ["credentialProviders/makeLoginBot"],
+      ["botAvatars/generation"],
+      ["botAvatars/createDesigner"],
       ["externalConversations/updatePolicy"],
+      ["externalConversations/asks", { externalConversationId: "missing-conversation" }],
+      ["externalConversations/answer"],
       ["agentSecrets/list"],
       ["agentSecrets/put"],
       ["agentSecrets/remove"],
       ["vault/list"],
+      ["vault/bots"],
       ["vault/put"],
       ["vault/reveal"],
       ["vault/activity"],
@@ -805,11 +952,14 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["bots/claimEmailAddress", { botId: ownerBot.id, name: "intruder-claim" }],
       ["threads/get", { botId: ownerBot.id }],
       ["threads/messages", { botId: ownerBot.id, before: 1 }],
+      ["threads/pins", { botId: ownerBot.id }],
+      ["threads/setPin", { botId: ownerBot.id, messageId: "missing-message", pinned: true }],
       ["threads/subscribe", { botId: ownerBot.id, cursor: -1 }],
       ["threads/send", { botId: ownerBot.id, text: "intruder message" }],
       ["threads/send", { botId: ownerBot.id, artifactIds: [ownerArtifact.id] }],
       ["threads/stop", { botId: ownerBot.id }],
       ["threads/stopHelper", { botId: ownerBot.id, messageId: "missing-message" }],
+      ["threads/retry", { botId: ownerBot.id, runId: ownerRun.id }],
       ["threads/clear", { botId: ownerBot.id }],
       ["threads/followUp", { botId: ownerBot.id, text: "intruder follow-up" }],
       [
@@ -840,6 +990,12 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["computer/preview", { botId: ownerBot.id }],
       ["computer/heartbeat", { botId: ownerBot.id }],
       ["routines/list", { botId: ownerBot.id }],
+      [
+        "routines/stopRun",
+        { botId: ownerBot.id, routineId: "missing-routine", runId: "missing-run" },
+      ],
+      ["routines/mcpEventServers", { botId: ownerBot.id }],
+      ["routines/mcpEventTypes", { botId: ownerBot.id, serverId: "missing-server" }],
       ["routines/create", routineInput(ownerBot.id)],
       ["scratchpad/list", { botId: ownerBot.id }],
       ["scratchpad/create", { botId: ownerBot.id, title: "Stolen item" }],
@@ -958,7 +1114,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       connectionId: ownerConnection.connectionId,
     });
     expect(
-      await handles.prisma.capabilityInstall.findUnique({ where: { id: ownerCapability.id } }),
+      await db.capabilityInstall.findUnique({ where: { id: ownerCapability.id } }),
     ).not.toBeNull();
     expect(
       await asSystem(handles.prisma).connection.findUniqueOrThrow({
@@ -1297,6 +1453,85 @@ describeWithDatabase("API authorization and resource isolation", () => {
         where: { id: ownerRule.id },
       }),
     ).not.toBeNull();
+  });
+
+  it("saves an approval rule whose match value holds a NUL byte, by the value its row stores", async () => {
+    const owner = await signup(app, `approval-nul-${stamp}@rakazo.test`, "Approval NUL Owner");
+    const matchKind = "tool";
+
+    const saved = await rpc<RpcOutput<"approvalRules/set">>(app, owner, "approvalRules/set", {
+      effect: "deny",
+      matchKind,
+      matchValue: "example\u0000send",
+    });
+
+    expect(saved.matchValue).toBe("example\uFFFDsend");
+    // The stored spelling is the same match, so it replaces the rule instead of adding one.
+    const replaced = await rpc<RpcOutput<"approvalRules/set">>(app, owner, "approvalRules/set", {
+      effect: "always_allow",
+      matchKind,
+      matchValue: "example\uFFFDsend",
+    });
+    expect(replaced).toMatchObject({ effect: "always_allow" });
+    expect(await rpc<unknown[]>(app, owner, "approvalRules/list")).toEqual([
+      expect.objectContaining({ id: replaced.id }),
+    ]);
+  });
+
+  it("rejects a rule edit after a Space stops following the displayed Account copy", async () => {
+    const cookie = await signup(app, `approval-target-${stamp}@rakazo.test`, "Approval Target");
+    const { spaceId } = await rpc<Actor>(app, cookie, "me");
+    const rule = { effect: "deny", matchKind: "tool", matchValue: "example_send" };
+    const accountRule = await rpc<RpcOutput<"approvalRules/set">>(
+      app,
+      cookie,
+      "approvalRules/set",
+      rule,
+      spaceId,
+    );
+    const read = () =>
+      rpc<RpcOutput<"approvalRules/effective">>(
+        app,
+        cookie,
+        "approvalRules/effective",
+        {},
+        spaceId,
+      );
+    const displayed = await read();
+    expect(displayed.target).toEqual({ scope: "account", spaceId });
+
+    await rpc(
+      app,
+      cookie,
+      "spaceSettings/setOverride",
+      { setting: "confirmations", enabled: true },
+      spaceId,
+    );
+    await rpc(app, cookie, "autoReview/set", { mode: "never", scope: "space" }, spaceId);
+    const response = await raw(
+      app,
+      cookie,
+      "approvalRules/set",
+      {
+        ...rule,
+        effect: "always_allow",
+        expectedTarget: displayed.target,
+      },
+      spaceId,
+    );
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ json: { code: APPROVAL_RULES_CHANGED } });
+    const current = await read();
+    expect(current).toMatchObject({
+      target: { scope: "space", spaceId },
+      mode: "never",
+      rules: [rule],
+    });
+    expect(current.rules[0]?.id).not.toBe(accountRule.id);
+    await expect(
+      rpc(app, cookie, "approvalRules/list", { scope: "account" }, spaceId),
+    ).resolves.toEqual([accountRule]);
   });
 
   it("keeps space data and computers behind the selected space boundary", async () => {
@@ -2526,6 +2761,29 @@ describeWithDatabase("API authorization and resource isolation", () => {
     expect(
       (await app.request("/api/audit-events/export", { headers: { cookie: owner } })).status,
     ).toBe(403);
+  });
+
+  it("refuses an audit log filter or cursor with a NUL byte, before recording an export", async () => {
+    const owner = await signup(app, `audit-nul-${stamp}@rakazo.test`, "Audit NUL Owner");
+    const account = await rpc<Actor>(app, owner, "me");
+    const { organizationId } = await db.space.findUniqueOrThrow({
+      where: { id: account.spaceId },
+    });
+    const exports = () =>
+      db.auditEvent.count({ where: { organizationId, action: "audit_log.exported" } });
+
+    const refused = await app.request("/api/audit-events/export?action=a%00b", {
+      headers: { cookie: owner },
+    });
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toBe("Invalid filter");
+    expect(await exports()).toBe(0);
+
+    for (const input of [{ spaceId: "a\u0000b" }, { action: "a\u0000b" }, { cursor: "a\u0000b" }]) {
+      const response = await raw(app, owner, "audit/events", input);
+      expect(response.status, JSON.stringify(input)).toBe(400);
+    }
+    expect(await exports()).toBe(0);
   });
 
   it("denies server administration to every app account, including a stored former owner", async () => {

@@ -43,6 +43,7 @@ import { ListSearchInput } from "../../components/ui/list-search-input";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LongPressMenu } from "../../components/ui/long-press-menu";
 import { useIdentityConfirmation } from "../../components/vault/confirm-identity";
+import { useCredentialProviderVault } from "../../components/vault/credential-provider-vault";
 import { VaultItemEditor } from "../../components/vault/vault-item-editor";
 import { VaultItemSheet } from "../../components/vault/vault-item-sheet";
 import { VaultTile } from "../../components/vault/vault-tile";
@@ -207,6 +208,7 @@ function VaultItems({ spaceId }: { spaceId: string | undefined }) {
     ownVault: Boolean(picker?.ownVault),
     otherSpaces: (picker?.spaces ?? 1) > 1,
   });
+  const ecp = useCredentialProviderVault({ target, onChanged: () => void refetchList() });
 
   const startAdding = useCallback((kind: VaultKind) => {
     setOpened(null);
@@ -237,12 +239,13 @@ function VaultItems({ spaceId }: { spaceId: string | undefined }) {
                 disabled: !listed,
                 onPress: () => importCsv.current(),
               },
+              ...ecp.headerMenuItems,
             ],
           },
         },
       ],
     } satisfies NativeStackNavigationOptions);
-  }, [listed, navigation, startAdding, t]);
+  }, [listed, navigation, startAdding, t, ecp.headerMenuItems]);
 
   // Read on this device: the export itself is never uploaded.
   async function reviewImport() {
@@ -435,6 +438,7 @@ function VaultItems({ spaceId }: { spaceId: string | undefined }) {
 
   function runAction(item: BotSecretMetadata, action: RowAction) {
     if (pending) return;
+    if (action === "edit" && ecp.open(item)) return;
     if (action === "edit") void edit(item);
     if (action === "remove") confirmRemove(item);
   }
@@ -480,11 +484,12 @@ function VaultItems({ spaceId }: { spaceId: string | undefined }) {
             actions={[
               ...VAULT_KINDS.map((kind) => ({ id: kind, title: vaultKindLabel(kind) })),
               { id: IMPORT, title: t`Import CSV`, attributes: { disabled: !listed } },
+              ...ecp.menuActions,
             ]}
             onPressAction={({ nativeEvent }) =>
               nativeEvent.event === IMPORT
                 ? void reviewImport()
-                : startAdding(nativeEvent.event as VaultKind)
+                : ecp.pick(nativeEvent.event) || startAdding(nativeEvent.event as VaultKind)
             }
           >
             {/* A plain view: on Android the menu opens from its own Pressable, which a
@@ -551,12 +556,15 @@ function VaultItems({ spaceId }: { spaceId: string | undefined }) {
                       accessibilityRole="button"
                       dimmed={pending}
                       onPress={() => {
+                        // A provider login opens its own sheet and says where it fills from.
+                        if (ecp.open(item)) return;
                         setNotice(null);
                         setOpened(item.name);
                       }}
                       onLongPress={onLongPress}
                       title={item.title}
                       detail={vaultItemSubtitle(item) || undefined}
+                      value={ecp.source(item.name)}
                       chevron="right"
                       leading={
                         <VaultTile
@@ -577,6 +585,7 @@ function VaultItems({ spaceId }: { spaceId: string | undefined }) {
             })}
           </SettingsGroup>
         ) : null}
+        {ecp.view}
         {scope === "account" ? <BotEmailAddressesGroup /> : null}
       </ScrollView>
       {openedItem ? (

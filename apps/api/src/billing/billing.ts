@@ -28,11 +28,10 @@ import {
 } from "@rakazo/adapters";
 import type {
   Actor,
+  BillingClient,
   BillingStatus,
   ByokInterval,
   ByokTier,
-  CloudComputers,
-  ComputerSize,
 } from "@rakazo/contracts";
 import {
   BYOK_TIERS,
@@ -44,6 +43,7 @@ import {
 import { ClientError, retry } from "@rakazo/core";
 import type { BillingAccount, PrismaClient } from "@rakazo/db";
 import {
+  activeFreeByokTier,
   billingAccountForOrganization,
   byokFreeUntil,
   createBillingAccount,
@@ -52,11 +52,11 @@ import {
   extendByokTrialCheckout,
   hasBillingAccess,
   hasModelAccess,
-  isOwnerRole,
   MICROS_PER_DOLLAR,
   needsBillingPortal,
   organizationForMember,
   organizationOwnerHadTrial,
+  organizationOwnerId,
   organizationSeatCount,
   ownedBillingAccounts,
   personalOrganizationIds,
@@ -70,25 +70,29 @@ import {
   unexpiredCreditAccount,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
-import { applyAccessGrants } from "../auth/access-grants.js";
+import { applyAccessGrants, grantCreditCode } from "../auth/access-grants.js";
 import type { ScheduleLifecycleEmail } from "../email/lifecycle-email.js";
 import {
   byokTierOffers,
   byokTrialAvailable,
+  planAtTier,
   planTerms,
+  renewedPlan,
   subscribedByokPrice,
   subscriptionStarted,
+  yearlyPlan,
 } from "./byok-terms.js";
 import type { UnderLease } from "./checkout-lease.js";
 import { withCheckoutLease } from "./checkout-lease.js";
-import { readCloudComputers, readComputerUsage, saveCloudComputerSize } from "./computer-usage.js";
+import type { ComputerSizes } from "./computer-usage.js";
+import { createComputerSizes, readComputerUsage } from "./computer-usage.js";
+import type { CreditCode } from "./credit-codes.js";
 import { createPartnerSales } from "./partner-sales.js";
 import { schedulePlanStartEmails } from "./plan-start-emails.js";
 import { createReferrals } from "./referrals.js";
 import { trialOutcome } from "./trial-outcome.js";
 
 export { TRIAL_DAYS };
-/** An invited organization's first trial. */
 export const INVITED_TRIAL_DAYS = INVITED_TRIAL_WEEKS * 7;
 const PRICE_CACHE_MS = 60 * 60 * 1000;
 
@@ -96,17 +100,13 @@ const PRICE_CACHE_MS = 60 * 60 * 1000;
 export const BILLING_RETURN_PATH = "/api/v1/billing/return";
 
 /** Where checkout was opened; the mobile app's in-app browser closes on the return. */
-export type BillingClient = "mobile" | undefined;
 
 /** Product-side billing: access rules, checkout, and pull-based sync from the provider. */
-export interface BillingService {
+export interface BillingService extends ComputerSizes {
   readonly modelCreditsEnabled: boolean;
   readonly referralsEnabled: boolean;
   status(actor: Actor): Promise<BillingStatus>;
   computerUsage(actor: Actor): ReturnType<typeof readComputerUsage>;
-  /** Null where sizes cannot be chosen. */
-  cloudComputers(actor: Actor): Promise<CloudComputers | null>;
-  setComputerSize(actor: Actor, computerId: string, size: ComputerSize): Promise<void>;
   selectFunding(
     actor: Actor,
     funding: "byok" | "credits",
@@ -131,6 +131,7 @@ export interface BillingService {
   switchToYearly(actor: Actor): Promise<void>;
   /** Moves the own-key plan to another tier at the same interval, billing the difference now. */
   changeTier(actor: Actor, tier: ByokTier): Promise<void>;
+  renewTrial(actor: Actor, tier: ByokTier, interval: ByokInterval): Promise<void>;
   /** Re-fetches the customer's subscription and bills the member count if it drifted. */
   sync(customerId: string): Promise<void>;
   /**
@@ -149,6 +150,8 @@ export interface BillingService {
     expectedCustomerId?: string,
   ): Promise<void>;
   claimReferral(actor: Actor, code: string): Promise<void>;
+  /** Owners only: adds a credit code's credits to the organization, once per account. */
+  redeemCreditCode(actor: Actor, code: CreditCode): Promise<void>;
 }
 
 export function createBillingService(deps: {
@@ -169,8 +172,8 @@ export function createBillingService(deps: {
   const { prisma, provider } = deps;
   const appUrl = `${deps.webOrigin}/app`;
   const returnUrl = `${deps.webOrigin}${BILLING_RETURN_PATH}`;
-  /** A mobile checkout returns through the API either way, which hands back to the app. */
-  const mobileReturnUrl = `${returnUrl}?client=mobile`;
+  const nativeReturnUrl = (client: BillingClient) =>
+    client ? `${returnUrl}?client=${client}` : null;
   const modelCredits = provider.describe().capabilities.modelCredits === true;
   const referrals = createReferrals(deps);
   const partnerSales = createPartnerSales({ ...deps, program: deps.partnerProgram });
@@ -233,7 +236,6 @@ export function createBillingService(deps: {
     await pull(account.customerId);
   }
 
-  /** Reads the provider's subscription and credit purchases into the account. */
   async function pull(customerId: string): Promise<void> {
     if (modelCredits && provider.listCreditPurchases) {
       const account = await prisma.billingAccount.findUnique({ where: { customerId } });
@@ -331,41 +333,65 @@ export function createBillingService(deps: {
     if (!owner) return;
     analytics.capture(owner, {
       name: "subscription_cancel_feedback",
+      billingCustomerId: previous.customerId,
       ...(live.cancellationReason ? { reason: live.cancellationReason } : {}),
       commented: Boolean(live.cancellationComment),
     });
+    analytics.setPersonProperties(owner, { billingCustomerId: previous.customerId });
   }
 
   /**
-   * Reports a new subscription, or how its trial ended, when a sync records it. A trial's charge
-   * is collected after the subscription turns active, so the trial ends for reporting once that
-   * charge is paid or the subscription stops being active. Concurrent syncs can both see the
-   * change, so each event carries the subscription and a time from its snapshot, which the
-   * analytics provider deduplicates on.
+   * Reports a new subscription, how its trial ended, or a failed first charge paid later, when a
+   * sync records it. A trial's charge is collected after the subscription turns active, so the
+   * trial ends for reporting once that charge is paid or the subscription stops being active.
+   * Concurrent syncs can both see the change, so each event carries the subscription and a time
+   * from its snapshot, which the analytics provider deduplicates on.
    */
   async function reportPlanChange(previous: BillingAccount, live: BillingSubscriptionSnapshot) {
     const { analytics } = deps;
     const same = live.subscriptionId === previous.subscriptionId;
     const started = subscriptionStarted(previous, live);
-    const converted = same ? trialOutcome(previous, live) : null;
-    const trialEnded = converted !== null;
+    const outcome = same ? trialOutcome(previous, live) : null;
+    const firstPaidAt = previous.paidAt ? null : live.paidAt;
     const terms = planTerms(live);
-    if (!analytics || !terms || !(started || trialEnded)) return;
+    if (!analytics || !terms || !(started || outcome || firstPaidAt)) return;
     const owner = await ownerUserId(previous.organizationId);
     if (!owner) return;
-    // A payment that settles a failed first charge is a second report for the same subscription,
-    // so it gets its own identity instead of being deduplicated against the first.
-    const settled = converted === true && needsBillingPortal(previous.status);
-    const at =
-      (started ? live.currentPeriodStartsAt : settled ? live.paidAt : live.trialEndsAt) ??
-      new Date();
-    analytics.capture(
-      owner,
-      started
-        ? { name: "subscription_started", ...terms, trial: live.status === "trialing" }
-        : { name: "trial_ended", ...terms, converted: converted === true },
-      { id: settled ? `${live.subscriptionId}:settled` : live.subscriptionId, at },
-    );
+    const billing = { ...terms, billingCustomerId: previous.customerId };
+    const id = live.subscriptionId;
+    if (firstPaidAt) {
+      const firstPaymentAt = provider.firstPaymentAt
+        ? await bestEffort("first subscription payment date", provider.firstPaymentAt(id))
+        : firstPaidAt;
+      analytics.capture(
+        owner,
+        {
+          name: "subscription_first_paid",
+          ...billing,
+          ...(firstPaymentAt ? {} : { paymentDateEstimated: true }),
+        },
+        { id: previous.organizationId, at: firstPaymentAt ?? firstPaidAt },
+      );
+    }
+    if (started)
+      analytics.capture(
+        owner,
+        { name: "subscription_started", ...billing, trial: live.status === "trialing" },
+        { id, at: live.currentPeriodStartsAt ?? new Date() },
+      );
+    else if (outcome === "recovered")
+      analytics.capture(
+        owner,
+        { name: "payment_recovered", ...billing },
+        { id, at: live.paidAt ?? new Date() },
+      );
+    else if (outcome)
+      analytics.capture(
+        owner,
+        { name: "trial_ended", ...billing, converted: outcome === "paid", outcome },
+        { id, at: live.trialEndsAt ?? new Date() },
+      );
+    analytics.setPersonProperties(owner, { billingCustomerId: previous.customerId });
   }
 
   /**
@@ -393,13 +419,8 @@ export function createBillingService(deps: {
       analytics.capture(waiting.id, { name: "model_connected", method: "credits", attempt });
   }
 
-  async function ownerUserId(organizationId: string) {
-    const members = await prisma.member.findMany({
-      where: { organizationId, role: { contains: "owner" } },
-      orderBy: { createdAt: "asc" },
-      select: { userId: true, role: true },
-    });
-    return members.find((member) => isOwnerRole(member.role))?.userId;
+  function ownerUserId(organizationId: string) {
+    return organizationOwnerId(prisma, organizationId);
   }
 
   async function cancel(organizationId: string, expectedCustomerId?: string) {
@@ -530,8 +551,8 @@ export function createBillingService(deps: {
             interval,
             tier,
             ...(hold ? { trialDays: days } : {}),
-            successUrl: client === "mobile" ? mobileReturnUrl : returnUrl,
-            cancelUrl: client === "mobile" ? mobileReturnUrl : appUrl,
+            successUrl: nativeReturnUrl(client) ?? returnUrl,
+            cancelUrl: nativeReturnUrl(client) ?? appUrl,
           });
         } catch (error) {
           // No session came out of this attempt, so its hold goes back; a newer payable
@@ -567,6 +588,7 @@ export function createBillingService(deps: {
   async function changeByokPlan(
     actor: Actor,
     target: (from: BillingByokPlan) => BillingByokPlan | null,
+    resume = false,
   ) {
     if (!provider.changeByokPlan) throw new ORPCError("NOT_FOUND");
     const { organizationId } = await managedOrganization(actor);
@@ -583,9 +605,11 @@ export function createBillingService(deps: {
         !account?.subscriptionId ||
         !subscribed ||
         account.creditAmountCents ||
-        account.cancelAtPeriodEnd ||
+        account.cancelAtPeriodEnd !== resume ||
         // Paid up: an overdue period must not be credited against the new plan.
-        (account.status !== "active" && account.status !== "trialing")
+        (resume
+          ? account.status !== "trialing"
+          : account.status !== "active" && account.status !== "trialing")
       )
         throw conflict();
       const from = {
@@ -608,6 +632,7 @@ export function createBillingService(deps: {
       const changed = await provider.changeByokPlan!(account.customerId, account.subscriptionId, {
         from,
         to,
+        resume,
       });
       await sync(account.customerId);
       if (!changed) throw conflict();
@@ -659,8 +684,8 @@ export function createBillingService(deps: {
           provider.createCreditCheckout!({
             customerId,
             ...input,
-            successUrl: client === "mobile" ? mobileReturnUrl : returnUrl,
-            cancelUrl: client === "mobile" ? mobileReturnUrl : `${appUrl}?billing=canceled`,
+            successUrl: nativeReturnUrl(client) ?? returnUrl,
+            cancelUrl: nativeReturnUrl(client) ?? `${appUrl}?billing=canceled`,
           }),
         );
         await prisma.modelCreditAccount.update({
@@ -710,19 +735,13 @@ export function createBillingService(deps: {
       return readComputerUsage(prisma, deps.sandbox, organizationId, actor.spaceId);
     },
 
-    async cloudComputers(actor) {
-      if (!modelCredits || !supportsComputerSizing()) return null;
-      const { organizationId, isOwner } = await organization(actor);
-      return readCloudComputers(prisma, organizationId, actor.spaceId, isOwner);
-    },
-
-    async setComputerSize(actor, computerId, size) {
-      const { organizationId } = await managedOrganization(actor);
-      if (!modelCredits || !supportsComputerSizing())
-        throw new ClientError("NOT_FOUND", "Computer size settings are unavailable");
-      await saveCloudComputerSize(prisma, organizationId, actor.spaceId, computerId, size);
-      await publishOrganizationChange(prisma, deps.realtime, organizationId);
-    },
+    ...createComputerSizes({
+      prisma,
+      realtime: deps.realtime,
+      sizable: () => modelCredits && supportsComputerSizing() === true,
+      organization,
+      managedOrganization,
+    }),
 
     async status(actor) {
       if (modelCredits) {
@@ -746,18 +765,27 @@ export function createBillingService(deps: {
           trialDays(organizationId),
           organizationOwnerHadTrial(prisma, organizationId, "byok"),
         ]);
+        const now = new Date();
+        const subscriptionStatus = account?.status ?? null;
+        const free = activeFreeByokTier(credits, subscriptionStatus, now);
+        const freeAccessUntil = byokFreeUntil(credits, now);
         const freeUntil =
           credits.mode === "byok" &&
           BYOK_TIERS.standard.monthlyPriceCents !== null &&
-          !hasBillingAccess(account?.status ?? null)
-            ? byokFreeUntil(credits)
+          !hasBillingAccess(subscriptionStatus) &&
+          !needsBillingPortal(subscriptionStatus)
+            ? freeAccessUntil
             : null;
+        const access = hasModelAccess(credits, subscriptionStatus, now);
+        const freePeriodEnded =
+          !access && !account?.subscribedAt && credits.byokFreeUntil !== null && !freeAccessUntil;
         const subscribed = subscribedByokPrice(account);
-        const tier = subscribed?.tier ?? "standard";
+        const tier = free?.tier ?? subscribed?.tier ?? "standard";
         const hourMicros = deps.sandbox && sandboxDisplayedHourMicros(deps.sandbox);
         const offers = byokTierOffers(Boolean(sized), hourMicros);
         return {
-          access: hasModelAccess(credits, account?.status ?? null),
+          access,
+          ...(freePeriodEnded && { freePeriodEnded: true as const }),
           funding:
             credits.mode === "byok"
               ? "byok"
@@ -769,8 +797,10 @@ export function createBillingService(deps: {
           creditPurchasesEnabled: deps.managedModelsAvailable ?? true,
           byokPriceCents:
             BYOK_TIERS.standard.monthlyPriceCents &&
-            (subscribed?.cents ?? BYOK_TIERS.standard.monthlyPriceCents),
-          byokInterval: subscribed?.interval ?? "month",
+            (free
+              ? byokTierPriceCents(free.tier, "month")
+              : (subscribed?.cents ?? BYOK_TIERS.standard.monthlyPriceCents)),
+          byokInterval: free ? "month" : (subscribed?.interval ?? "month"),
           byokAnnualPriceCents: byokTierPriceCents(tier, "year"),
           byokTier: tier,
           ...(offers.length ? { byokTiers: offers } : {}),
@@ -869,8 +899,8 @@ export function createBillingService(deps: {
             customerId,
             seats,
             ...trial,
-            successUrl: client === "mobile" ? mobileReturnUrl : returnUrl,
-            cancelUrl: client === "mobile" ? mobileReturnUrl : appUrl,
+            successUrl: nativeReturnUrl(client) ?? returnUrl,
+            cancelUrl: nativeReturnUrl(client) ?? appUrl,
           }),
         );
       } catch (error) {
@@ -887,7 +917,7 @@ export function createBillingService(deps: {
       return withLiveCustomer(actor, account, (customerId) =>
         provider.createPortal({
           customerId,
-          returnUrl: client === "mobile" ? mobileReturnUrl : appUrl,
+          returnUrl: nativeReturnUrl(client) ?? appUrl,
         }),
       );
     },
@@ -907,24 +937,15 @@ export function createBillingService(deps: {
     },
 
     async switchToYearly(actor) {
-      await changeByokPlan(actor, (from) => {
-        const amountCents = byokTierPriceCents(from.tier, "year");
-        // A subscriber on an older, cheaper price would pay more.
-        return from.interval === "month" &&
-          amountCents !== null &&
-          from.amountCents * 12 > amountCents
-          ? { tier: from.tier, interval: "year", amountCents }
-          : null;
-      });
+      await changeByokPlan(actor, yearlyPlan);
     },
 
     async changeTier(actor, tier) {
-      await changeByokPlan(actor, (from) => {
-        const amountCents = byokTierPriceCents(tier, from.interval);
-        return tier !== from.tier && amountCents !== null
-          ? { tier, interval: from.interval, amountCents }
-          : null;
-      });
+      await changeByokPlan(actor, (from) => planAtTier(from, tier));
+    },
+
+    async renewTrial(actor, tier, interval) {
+      await changeByokPlan(actor, (from) => renewedPlan(from, tier, interval), true);
     },
 
     // Each billing event fixes missed seat counts; a failed update fails it, so it is redelivered.
@@ -951,6 +972,16 @@ export function createBillingService(deps: {
     async claimReferral(actor, code) {
       const { organizationId, isOwner } = await organization(actor);
       if (isOwner) await referrals.claim(organizationId, code, actor.userId);
+    },
+
+    async redeemCreditCode(actor, code) {
+      const { organizationId } = await managedOrganization(actor);
+      const credited = await grantCreditCode(prisma, {
+        userId: actor.userId,
+        organizationId,
+        code,
+      });
+      await publishOrganizationChange(prisma, deps.realtime, credited);
     },
 
     async cancelForDeletedUser(userId) {

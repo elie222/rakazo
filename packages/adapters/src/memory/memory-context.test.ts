@@ -1,7 +1,7 @@
 import type { AdapterContext, MemorySnapshot, MemoryStore } from "@rakazo/adapter-kit";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadAgentMemoryContext } from "./memory-context.js";
-import { AGENT_MEMORY_MAX_BYTES, buildAgentMemoryPrompt } from "./memory-context.prompt.js";
+import { agentMemoryMaxBytes, buildAgentMemoryPrompt } from "./memory-context.prompt.js";
 
 const context: AdapterContext = {
   operationId: "run-1",
@@ -173,6 +173,49 @@ describe("agent memory context", () => {
     );
   });
 
+  it("moves ended shared entries to the Space's own archive", async () => {
+    const shared = [
+      document(
+        "shared",
+        "MEMORY.md",
+        "Invoices go to Dana. (saved 2026-03-01)\nNo client sends this week. (saved 2026-03-05, ends 2026-03-09)\n",
+        3,
+        "2026-03-05T12:00:00.000Z",
+      ),
+      document("shared-archive", "ARCHIVE.md", "Old team rule.\n", 1, "2026-01-03T12:00:00.000Z"),
+    ];
+    const read = vi.fn(async ({ scope }: { scope: "bot" | "user" }) =>
+      snapshot(scope === "user" ? shared : []),
+    );
+    const store = storeWith(read);
+
+    const result = await loadAgentMemoryContext(store, "bot-1", context, { today: "2026-03-20" });
+
+    expect(result).toContain("Invoices go to Dana.");
+    expect(result).not.toContain("No client sends");
+    expect(result).not.toContain("Old team rule");
+    expect(store.commit).toHaveBeenNthCalledWith(
+      1,
+      {
+        scope: "user",
+        path: "ARCHIVE.md",
+        content: "Old team rule.\nNo client sends this week. (saved 2026-03-05, ends 2026-03-09)\n",
+        expectedRevision: 1,
+      },
+      context,
+    );
+    expect(store.commit).toHaveBeenNthCalledWith(
+      2,
+      {
+        scope: "user",
+        path: "MEMORY.md",
+        content: "Invoices go to Dana. (saved 2026-03-01)\n",
+        expectedRevision: 3,
+      },
+      context,
+    );
+  });
+
   it("omits the memory block when neither scope has documents", async () => {
     const read = vi.fn(async () => snapshot([]));
 
@@ -327,6 +370,14 @@ describe("memory prompt budget", () => {
     );
   });
 
+  it("tells the bot to make room in the same save when private memory is nearly full", () => {
+    const { text } = buildAgentMemoryPrompt([doc("bot", "MEMORY.md", "x".repeat(3700), 1, OLD)]);
+
+    expect(text).toContain(
+      "(revision 1, 3700 of 4096 bytes, nearly full: make room in the same remember call by rewriting any dated history, all of it, as how things now stand, removing what ended or is outdated and merging duplicates, never by abbreviating)",
+    );
+  });
+
   it("renders empty private memory as a heading and reports it accurately", () => {
     const { text, plan } = buildAgentMemoryPrompt([
       doc("bot", "MEMORY.md", "", 1, OLD),
@@ -398,8 +449,20 @@ describe("memory prompt budget", () => {
     });
   });
 
-  it("keeps the shared prompt budget unchanged for callers that pass none", () => {
-    expect(AGENT_MEMORY_MAX_BYTES).toBe(32 * 1024);
+  describe("prompt budget", () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("is 32 KB for callers that pass none", () => {
+      vi.stubEnv("RAKAZO_BOT_MEMORY_MAX_KB", undefined);
+      expect(agentMemoryMaxBytes()).toBe(32 * 1024);
+      expect(buildAgentMemoryPrompt([]).plan.limitBytes).toBe(32 * 1024);
+    });
+
+    it("grows to four times a raised bot memory limit", () => {
+      vi.stubEnv("RAKAZO_BOT_MEMORY_MAX_KB", "32");
+      expect(agentMemoryMaxBytes()).toBe(128 * 1024);
+      expect(buildAgentMemoryPrompt([]).plan.limitBytes).toBe(128 * 1024);
+    });
   });
 });
 

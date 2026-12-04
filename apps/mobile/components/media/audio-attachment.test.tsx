@@ -37,7 +37,7 @@ vi.mock("../../lib/appearance/appearance", () => ({
   }),
 }));
 vi.mock("../../lib/artifacts/artifact-open", () => ({
-  audioArtifactUri: vi.fn(),
+  playableArtifactUri: vi.fn(),
   openMobileArtifact: mocks.share,
 }));
 vi.mock("../../lib/messages/attachment-audio", () => ({

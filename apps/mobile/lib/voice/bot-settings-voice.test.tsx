@@ -142,6 +142,7 @@ vi.mock("expo-notifications", () => ({
 }));
 vi.mock("expo-router", () => ({
   Stack: { Screen: () => null },
+  useNavigation: () => ({}),
   useRouter: () => ({ back: mocks.back, push: mocks.push }),
   useLocalSearchParams: () => ({ botId: "bot-fixture", focus: mocks.focus }),
   useFocusEffect: (effect: () => (() => void) | undefined) => useEffect(effect, [effect]),

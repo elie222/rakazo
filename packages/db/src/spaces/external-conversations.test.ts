@@ -117,4 +117,15 @@ describe("createExternalConversationRepos", () => {
       }),
     ).rejects.toBeInstanceOf(IsolationError);
   });
+
+  it("gives a conversation's thread only to the member who linked it", async () => {
+    const findFirst = vi.fn(async () => null);
+    const repos = createExternalConversationRepos({
+      externalConversation: { findFirst },
+    } as never);
+    await expect(repos.ownThread(actor, "ext-1")).rejects.toBeInstanceOf(IsolationError);
+    expect(findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "ext-1", spaceId: "space-1", userId: "user-1" } }),
+    );
+  });
 });

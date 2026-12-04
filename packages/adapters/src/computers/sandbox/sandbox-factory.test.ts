@@ -58,6 +58,13 @@ describe("createSandboxProvider", () => {
     ).toBe("instabox");
   });
 
+  it("runs an account's signed-in connection on its token instead of a key", async () => {
+    const accessToken = async () => "fake-token";
+    expect((await createSandboxProvider("boat", { accessToken })).describe().id).toBe("boat");
+    // Only a provider that signs in takes a token in place of its key.
+    expect((await createSandboxProvider("e2b", { accessToken })).describe().id).toBe("none");
+  });
+
   it("refuses the desktop provider in a production server process", async () => {
     vi.stubEnv("NODE_ENV", "production");
     try {
@@ -114,6 +121,22 @@ describe("createSandboxProvider", () => {
     ).rejects.toThrow("must use https");
   });
 
+  it("returns the exe.dev provider without contacting exe.dev", async () => {
+    const sandbox = await createSandboxProvider("exe", { exeKey: "exe1.test-token" });
+    expect(sandbox.describe()).toMatchObject({
+      id: "exe",
+      capabilities: { graphical: true, pty: true, persistentHome: false },
+    });
+  });
+
+  it("boots exe.dev as none until its key is set", async () => {
+    const sandbox = await createSandboxProvider("exe", {});
+    expect(sandbox.describe().id).toBe("none");
+    await expect(sandbox.provision({ botId: "b", homePath: "/unused" }, ctx)).rejects.toThrow(
+      /EXE_SANDBOX_KEY/,
+    );
+  });
+
   it("returns the Wuying provider without contacting Alibaba Cloud", async () => {
     const sandbox = await createSandboxProvider("wuying", {
       wuyingAccessKeyId: "test-id",
@@ -149,7 +172,7 @@ describe("createSandboxProvider", () => {
 
   it("throws on unknown provider", async () => {
     await expect(createSandboxProvider("bogus", {})).rejects.toThrow(
-      'Unknown SANDBOX_PROVIDER "bogus". Use none | docker | wuying | e2b | novita | daytona | createos | boat | boxd | instabox | railway | kubernetes | incus | local-vm | desktop | fake.',
+      'Unknown SANDBOX_PROVIDER "bogus". Use none | docker | boat | wuying | e2b | novita | daytona | createos | boxd | instabox | railway | digitalocean | kubernetes | incus | exe | local-vm | desktop | fake.',
     );
   });
 

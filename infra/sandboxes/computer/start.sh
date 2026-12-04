@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -uo pipefail
+# Some VM runtimes ignore the image's USER. Drop privileges before reading the workspace.
+if (( EUID == 0 )); then
+  exec /usr/bin/setpriv --reuid=1000 --regid=1000 --init-groups --no-new-privs /bin/bash "$0" "$@"
+fi
 source /usr/local/lib/rakazo-user-env.sh
 export DISPLAY="${DISPLAY:-:1}"
 export HOME="${HOME:-/home/rakazo}"
@@ -66,7 +70,7 @@ fi
 # Chromium's file chooser talks to xdg-desktop-portal over the session bus.
 # Without a running portal backend, the select-file dialog opens but the
 # chosen file never reaches the page — uploads silently do nothing. The
-# daemons install as flat files in /usr/libexec on Debian bookworm.
+# daemons install as flat files in /usr/libexec on Debian trixie.
 if [ -x /usr/libexec/xdg-desktop-portal ] && [ -x /usr/libexec/xdg-desktop-portal-gtk ]; then
   /usr/libexec/xdg-desktop-portal >/tmp/rakazo/portal.log 2>&1 &
   /usr/libexec/xdg-desktop-portal-gtk >/tmp/rakazo/portal-gtk.log 2>&1 &

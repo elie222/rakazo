@@ -1,9 +1,23 @@
 import { t } from "@lingui/core/macro";
 import type { Routine, RoutineWatch, RoutineWatchInput } from "@rakazo/contracts";
-import { ROUTINE_WATCH_DEFAULT_MINUTES, RoutineWatchSchema } from "@rakazo/contracts";
+import {
+  McpRoutineEventSchema,
+  ROUTINE_WATCH_DEFAULT_MINUTES,
+  RoutineWatchSchema,
+} from "@rakazo/contracts";
 import type { RoutineDraft } from "@rakazo/core";
-import { draftFromRoutine, emptyRoutineDraft, isOneShotRoutineCrons } from "@rakazo/core";
+import {
+  draftFromRoutine,
+  emptyRoutineDraft,
+  isOneShotRoutineCrons,
+  routineEventTriggered,
+} from "@rakazo/core";
 import { modelOptionKey } from "../models/model-catalog";
+
+/** Core's `ROUTINE_DEFAULT_NAME` and `ROUTINE_DEFAULT_PROMPT`, translated. */
+export function routineDefaults(): { name: string; prompt: string } {
+  return { name: t`Routine`, prompt: t`Check in.` };
+}
 
 function toDatetimeLocalValue(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -38,9 +52,7 @@ export type RoutineDraftState = RoutineDraft & {
 
 /** Whether outside events start it (webhook, Git, chat app or email), so it can't use the computer. */
 export function routineDraftEventTriggered(draft: RoutineDraftState): boolean {
-  return Boolean(
-    draft.webhookEnabled || draft.githubEnabled || draft.messageProvider || draft.emailSenders,
-  );
+  return routineEventTriggered(draft);
 }
 
 /** The change trigger as the editor holds it: free text until saved. */
@@ -51,6 +63,8 @@ export type RoutineWatchDraft = {
   command: string;
   url: string;
   tool: string;
+  mcpServerId: string;
+  mcpEventName: string;
   /** JSON object of arguments for the tool. */
   args: string;
   /** Comma-separated field names; see RoutineWatch.track. */
@@ -66,6 +80,8 @@ export function emptyWatchDraft(): RoutineWatchDraft {
     command: "",
     url: "",
     tool: "",
+    mcpServerId: "",
+    mcpEventName: "",
     args: "{}",
     track: "",
     everyMinutes: ROUTINE_WATCH_DEFAULT_MINUTES,
@@ -81,7 +97,9 @@ function watchDraftFromRoutine(watch: RoutineWatch | null): RoutineWatchDraft | 
     command: watch.command ?? "",
     url: watch.url ?? "",
     tool: watch.tool ?? "",
-    args: JSON.stringify(watch.args ?? {}),
+    mcpServerId: watch.mcpEvent?.serverId ?? "",
+    mcpEventName: watch.mcpEvent?.name ?? "",
+    args: JSON.stringify(watch.mcpEvent?.arguments ?? watch.args ?? {}),
     track: (watch.track ?? []).join(", "),
     everyMinutes: watch.everyMinutes,
     loud: watch.loud,
@@ -115,15 +133,31 @@ export function watchFromDraft(
     if (!parsed.success) return { error: t`Enter an HTTPS URL` };
     return { watch: { ...base, url: parsed.data.url, ...track } };
   }
-  if (!draft.tool.trim()) return { error: t`Pick a tool to check` };
+  const mcp = draft.kind === "mcp";
+  if (mcp && !draft.mcpServerId) return { error: t`Pick an MCP server` };
+  if (mcp && !draft.mcpEventName) return { error: t`Pick an MCP event` };
+  if (!mcp && !draft.tool.trim()) return { error: t`Pick a tool to check` };
   let args: unknown;
   try {
     args = JSON.parse(draft.args.trim() || "{}");
   } catch {
-    return { error: t`Tool arguments must be JSON` };
+    return { error: mcp ? t`Event arguments must be JSON` : t`Tool arguments must be JSON` };
   }
   if (!args || typeof args !== "object" || Array.isArray(args)) {
-    return { error: t`Tool arguments must be a JSON object` };
+    return {
+      error: mcp
+        ? t`Event arguments must be a JSON object`
+        : t`Tool arguments must be a JSON object`,
+    };
+  }
+  if (mcp) {
+    const parsed = McpRoutineEventSchema.safeParse({
+      serverId: draft.mcpServerId,
+      name: draft.mcpEventName,
+      arguments: args,
+    });
+    if (!parsed.success) return { error: t`Check the MCP event arguments` };
+    return { watch: { ...base, loud: false, mcpEvent: parsed.data } };
   }
   return {
     watch: { ...base, tool: draft.tool.trim(), args: args as Record<string, unknown>, ...track },

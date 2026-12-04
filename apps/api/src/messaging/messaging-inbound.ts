@@ -44,12 +44,14 @@ import type {
 } from "@rakazo/db";
 import {
   accountDeactivated,
+  accountPreferencesChangesScope,
   createThreadMessage,
   crossSpaceCommunicationAllowed,
   normalizeMessagingLinkCode,
   redeemMessagingLinkCode,
   SendClaimLostError,
   SpaceDeletionInProgressError,
+  spacePaused,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -82,7 +84,7 @@ import type { MessagingReceipts } from "./messaging-receipts.js";
 
 export interface MessagingInboundDeps {
   prisma: PrismaClient;
-  events: Pick<ThreadEvents, "sendUserMessage" | "notify">;
+  events: Pick<ThreadEvents, "sendUserMessage" | "notify" | "publishSpaceChange">;
   /**
    * The job queue, also asked whether a sender's backup jobs are still settling earlier messages,
    * and told when one settles so the jobs waiting for it are due.
@@ -375,8 +377,10 @@ async function prepareDirectEvent(
   const existing = await deps.prisma.messagingIdentity.findUnique({ where });
   if (existing && event.installationSpaceId && existing.spaceId !== event.installationSpaceId)
     return null;
-  // A deactivated person's chat apps act for nobody: no commands, messages or links.
+  // A deactivated person's chat apps act for nobody: no commands, messages or links. A paused
+  // Space drops what reaches it, so nothing waits to replay when it resumes.
   if (existing && (await accountDeactivated(deps.prisma, existing.userId))) return null;
+  if (existing && (await spacePaused(deps.prisma, existing.spaceId))) return null;
   if (existing) {
     const command = parseMessagingCommand(event.content);
     const releasesHeld = existing.outboundSinceInbound >= MESSAGING_DM_OUTBOUND_CAP;
@@ -580,7 +584,9 @@ async function settleDirectMessage(
     const unavailable = await deliverDirectMessage(deps, ids, event, text, outcome.stored, quiet);
     const lane = await writeJob(arrival, async (job) => {
       const lane = { identityId: job.payload.identityId };
+      const queueName = messagingInboundSettleQueue(lane.identityId);
       await deps.prisma.$transaction(async (tx) => {
+        await deps.jobs.lockQueueIn(tx, queueName);
         if (unavailable.length > 0) {
           await deps.delivery.recordIn(tx, lane, [
             filesNotReceivedReply(lane.identityId, event.provider, event.handle),
@@ -590,7 +596,7 @@ async function settleDirectMessage(
         // The sender's jobs that waited only for this one are due now.
         await deps.jobs.releaseFollowersIn(
           tx,
-          messagingInboundSettleQueue(lane.identityId),
+          queueName,
           messagingInboundSettleJobKey(event.provider, event.handle),
         );
       });
@@ -640,9 +646,11 @@ async function endOwnJob(
   event: MessagingInboundMessage,
 ): Promise<void> {
   const key = messagingInboundSettleJobKey(event.provider, event.handle);
+  const queueName = messagingInboundSettleQueue(identityId);
   await deps.prisma.$transaction(async (tx) => {
+    await deps.jobs.lockQueueIn(tx, queueName);
     await deps.jobs.cancelIn(tx, key);
-    await deps.jobs.releaseFollowersIn(tx, messagingInboundSettleQueue(identityId), key);
+    await deps.jobs.releaseFollowersIn(tx, queueName, key);
   });
 }
 
@@ -702,9 +710,11 @@ async function writeSettleJob(
   dueAt: number,
 ): Promise<void> {
   if (!payload.follower) return settleJobAt(deps.jobs, payload, new Date(dueAt));
+  const queueName = messagingInboundSettleQueue(payload.identityId);
   await deps.prisma.$transaction(async (tx) => {
+    await deps.jobs.lockQueueIn(tx, queueName);
     await recordSettleJob(deps.jobs, tx, payload, new Date(dueAt));
-    await deps.jobs.releaseFollowersIn(tx, messagingInboundSettleQueue(payload.identityId));
+    await deps.jobs.releaseFollowersIn(tx, queueName);
   });
 }
 
@@ -1115,7 +1125,13 @@ async function tryRedeemLinkCode(
     },
   );
   if (!redeemed) return false;
-  await deps.delivery.send([{ identityId: redeemed.identityId }]);
+  await Promise.all([
+    deps.delivery.send([{ identityId: redeemed.identityId }]),
+    deps.events.publishSpaceChange?.(
+      accountPreferencesChangesScope(redeemed.userId),
+      "preferences",
+    ),
+  ]);
   return true;
 }
 
@@ -1434,6 +1450,8 @@ async function handleChannelEvent(
       const identity = await tx.messagingIdentity.findUnique({
         where: { provider_address: { provider: event.provider, address } },
       });
+      // A paused Space's member keeps their place untouched; a roster after resume updates it.
+      if (identity && (await spacePaused(tx, identity.spaceId))) continue;
       const member = await tx.messagingChannelMember.findUnique({
         where: { channelId_address: { channelId: channel.id, address } },
       });
@@ -1558,6 +1576,7 @@ async function handleChannelEvent(
       where: { id: member.identityId! },
     });
     if (!identity || (await accountDeactivated(deps.prisma, identity.userId))) continue;
+    if (await spacePaused(deps.prisma, identity.spaceId)) continue;
     const thread = await deps.prisma.thread.findFirst({ where: { botId: identity.botId } });
     if (!thread) continue;
     const target = {

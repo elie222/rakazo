@@ -18,11 +18,14 @@ import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRo
 import { OrganizationMembersSettings } from "../../components/spaces/OrganizationMembersSettings";
 import { useQueryUserId, useSave } from "../../lib/query/query";
 import { clearSpaceSelection, rpc, selectSpace } from "../../lib/query/rpc";
+import { SpaceRpcProvider } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
 import type { Organization } from "../../lib/spaces/organizations";
 import { organizationsQuery, useOrganizations } from "../../lib/spaces/organizations";
+import { OrganizationModelsSettings } from "./OrganizationModelsSettings";
+import { OrganizationVaultSettings } from "./OrganizationVaultSettings";
 
-export type OrganizationPage = "main" | "members" | "log";
+export type OrganizationPage = "main" | "members" | "log" | "vault" | "models";
 
 /** The organization the app is showing: its name, its members and, for its owner, renaming. */
 export function OrganizationSettingsPanel({
@@ -92,6 +95,9 @@ export function OrganizationOptionsMenu({ onActivityLog }: { onActivityLog: () =
   );
 }
 
+const settingsLinkClassName =
+  "flex min-h-15 w-full items-center justify-between gap-4 px-4 py-3 text-start text-body text-foreground last:rounded-b-xl hover:bg-accent focus-visible:bg-accent focus-visible:outline-none";
+
 function OrganizationSettings({
   organization,
   page,
@@ -103,6 +109,7 @@ function OrganizationSettings({
   onPageChange: (page: OrganizationPage) => void;
   onBusyChange?: (busy: boolean) => void;
 }) {
+  const { t } = useLingui();
   const userId = useQueryUserId();
   const nameId = useId();
   const [draft, setDraft] = useState(organization.name);
@@ -111,6 +118,7 @@ function OrganizationSettings({
       rpc.organizations.rename({ organizationId: organization.id, name }),
     stale: [organizationsQuery(userId).queryKey],
     onSaved: (_renamed, name) => setDraft(name),
+    failed: t`Something went wrong. Try again.`,
   });
   const pending = rename.pending;
   useEffect(() => {
@@ -145,21 +153,28 @@ function OrganizationSettings({
       />
     );
 
+  if (page === "vault" && canManageOrganizationMembers(organization))
+    return (
+      <SpaceRpcProvider spaceId={organization.defaultSpaceId}>
+        <OrganizationVaultSettings onBack={() => onPageChange("main")} />
+      </SpaceRpcProvider>
+    );
+
+  if (page === "models" && canManageOrganizationMembers(organization))
+    return (
+      <SpaceRpcProvider spaceId={organization.defaultSpaceId}>
+        <OrganizationModelsSettings onBack={() => onPageChange("main")} />
+      </SpaceRpcProvider>
+    );
+
   // Alone in it, its owner is offered to invite someone instead of a count of one.
   const inviteFirst = organization.memberCount === 1 && canManageOrganizationMembers(organization);
   return (
     <div className="space-y-8" data-testid="organization-settings">
       <SettingsGroup>
         <SettingsRow
-          label={
-            organization.canManage ? (
-              <label htmlFor={nameId}>
-                <Trans>Name</Trans>
-              </label>
-            ) : (
-              <Trans>Name</Trans>
-            )
-          }
+          label={<Trans>Name</Trans>}
+          labelFor={organization.canManage ? nameId : undefined}
           control={
             organization.canManage ? (
               <Input
@@ -187,16 +202,10 @@ function OrganizationSettings({
               <p className="break-words text-body">{organization.name}</p>
             )
           }
-        >
-          {rename.error ? (
-            <p role="alert" className="pt-2 text-body-sm text-destructive">
-              {errorText(rename.error)}
-            </p>
-          ) : null}
-        </SettingsRow>
+        />
         <button
           type="button"
-          className="flex min-h-15 w-full items-center justify-between gap-4 rounded-b-xl px-4 py-3 text-start hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+          className={settingsLinkClassName}
           onClick={() => onPageChange("members")}
         >
           <span className="text-body text-foreground">
@@ -207,6 +216,32 @@ function OrganizationSettings({
             <ChevronRight aria-hidden="true" className="size-4 rtl:rotate-180" />
           </span>
         </button>
+        {canManageOrganizationMembers(organization) && (
+          <button
+            type="button"
+            className={settingsLinkClassName}
+            onClick={() => onPageChange("models")}
+          >
+            <Trans>Models</Trans>
+            <ChevronRight
+              aria-hidden="true"
+              className="size-4 text-muted-foreground rtl:rotate-180"
+            />
+          </button>
+        )}
+        {canManageOrganizationMembers(organization) && (
+          <button
+            type="button"
+            className={settingsLinkClassName}
+            onClick={() => onPageChange("vault")}
+          >
+            <Trans>Shared logins</Trans>
+            <ChevronRight
+              aria-hidden="true"
+              className="size-4 text-muted-foreground rtl:rotate-180"
+            />
+          </button>
+        )}
       </SettingsGroup>
     </div>
   );

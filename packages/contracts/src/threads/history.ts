@@ -13,6 +13,8 @@ const HistoryDateBoundary = z
 /** Leave room for both query attribution and a complete continuation inside a 10k result. */
 export const HISTORY_QUERIES_MAX_BYTES = 3000;
 const HISTORY_QUERIES_MAX = 5;
+export const HISTORY_SEARCH_COMPACT_PAGE_SIZE = 5;
+export const HISTORY_SEARCH_MAX_RESULTS = 8;
 
 /** Keeps the first of query variants that differ only in case or surrounding space. */
 function withoutRepeatedQueries<T>(values: T[]): T[] {

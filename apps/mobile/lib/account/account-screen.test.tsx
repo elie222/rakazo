@@ -65,12 +65,16 @@ const { element, account } = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("../devices/app-usage", () => ({ appUsageSupported: false }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../thread/send/unsent-sends", () => ({ unsentSendsRestored: vi.fn(async () => true) }));
 // The unsent-message warning reads this without a screen subscription; tests flip it per case.
 vi.mock("../thread/send/thread-feedback", async (importOriginal) => ({
   ...(await importOriginal<typeof ThreadFeedback>()),
   hasUnsentSends: vi.fn(() => false),
+}));
+vi.mock("../../components/composer/composer-keyboard", () => ({
+  supportsComposerHardwareEnter: false,
 }));
 vi.mock("expo-notifications", () => ({
   getPermissionsAsync: vi.fn(async () => ({ status: "granted" })),
@@ -313,6 +317,9 @@ vi.mock("../platform/store-update", () => ({
   openStoreListing: storeUpdate.open,
   useStoreUpdateAvailable: () => storeUpdate.available,
 }));
+vi.mock("../appearance/app-icon", () => ({
+  appIconRead: { queryKey: ["device", "app-icon"], queryFn: async () => ({ supported: false }) },
+}));
 vi.mock("../appearance/appearance", () => ({
   getCachedAppearancePreference: () => "system",
   mobileTokens: () => ({}),
@@ -538,7 +545,6 @@ it("puts the bot style back and releases it when the save fails", async () => {
   const { screen } = await renderAccount(General);
   const { saving } = holdPreferenceSave();
   await act(async () => botStyleButton(screen, "Original").click());
-  // A second choice while the first is saving is not sent.
   await act(async () => botStyleButton(screen, "Rakazo").click());
   expect(
     vi.mocked(rpc).mock.calls.filter(([method]) => method === "preferences/update"),
@@ -880,9 +886,9 @@ it.each([false, true])(
   "lists the settings in order, free of server controls (stored owner: %s)",
   async (isDeploymentOwner) => {
     account.me = { ...account.me, isDeploymentOwner };
-    const events: string[] = [];
+    const events: unknown[] = [];
     const unregister = registerSettingsSheet(() => events.push("close"));
-    account.push.mockImplementation((href: string) => events.push(href));
+    account.push.mockImplementation((href: unknown) => events.push(href));
     try {
       const view = await renderAccount();
       const titles = Array.from(
@@ -910,15 +916,14 @@ it.each([false, true])(
       expect(artifacts.getAttribute("role")).toBe("button");
       expect(artifacts.dataset.chevron).toBe("right");
 
-      // These shortcuts close the settings sheet before opening on the root stack.
-      for (const [title, href] of [
-        ["Artifacts", "/artifacts"],
-        ["Pages shared with you", "/shared-pages"],
-      ] as const) {
-        events.length = 0;
-        await view.press(title);
-        expect(events).toEqual(["close", href]);
-      }
+      await view.press("Artifacts");
+      expect(events).toEqual([
+        "close",
+        { pathname: "/artifacts", params: { fromSettings: "/account" } },
+      ]);
+      events.length = 0;
+      await view.press("Pages shared with you");
+      expect(events).toEqual(["close", "/shared-pages"]);
       for (const [title, href] of [
         ["tester@example.test", "/profile"],
         ["General", "/general"],

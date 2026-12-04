@@ -58,15 +58,19 @@ export function authErrorText(body: unknown, fallback: string): string {
   const code = errorCode(body);
   if (code === "SSO_UNAVAILABLE") return t`SSO is temporarily unavailable. Try again.`;
   if (code === "account_not_linked")
-    return t`Sign in to your account, then link this provider in settings`;
+    return t`This email already has an account. Sign in the way you did before, then link this sign-in method in settings.`;
   if (code === "email_does_not_match") return t`Use an account with the same email address`;
   if (code === "ACCOUNT_DEACTIVATED") return t`This account is deactivated`;
   if (code === "REGISTRATION_CLOSED") return t`Registration is closed`;
   if (code === "EMAIL_NOT_ALLOWED") return t`Email is not allowed to register`;
+  if (code === "EMAIL_NOT_AVAILABLE") return t`Email is not available`;
+  if (code === "INVALID_EMAIL") return credentialIssueText("email");
   if (code === "EMAIL_VERIFICATION_REQUIRED" || code === "unable_to_link_account")
     return t`Email verification required`;
   if (code === "REAUTHENTICATION_REQUIRED") return t`Sign in again`;
   if (code === "PASSWORD_AUTH_DISABLED") return t`Password sign-in is turned off on this server`;
+  if (code === "PASSWORD_COMPROMISED")
+    return t`This password appeared in a data breach. Choose another.`;
   if (code === "PASSWORD_TOO_LONG")
     return t`Password must be ${ph({ max: MAX_PASSWORD_LENGTH })} characters or fewer`;
   if (code === "EMAIL_DELETION_UNAVAILABLE") return t`Could not continue`;

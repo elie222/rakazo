@@ -1,6 +1,6 @@
 import { isServerRunError, normalizeRunError } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import type { RoutineRunRef } from "./routine-backoff.js";
 import { routineGroupThreadId } from "./routine-thread.js";
 import { postRoutineWatchMessage } from "./routine-watch.js";
@@ -89,12 +89,20 @@ export async function pauseRoutineAfterRepeatedFailures(
       if (!streak) return null;
       await tx.routine.update({
         where: { id: run.routineId },
-        data: { active: false, nextRunAt: null, failurePausedAt: now },
+        data: { active: false, nextRunAt: null, failurePausedAt: now, failurePaused: true },
       });
       return streak;
     }),
   );
   if (!paused) return;
+  const { kind, summary } = normalizeRunError(paused.error);
+  getLogger().warn("routine.paused_after_failures", {
+    "routine.id": run.routineId,
+    "space.id": run.spaceId,
+    "bot.id": run.botId,
+    "routine.failure_count": ROUTINE_FAILURE_PAUSE_AFTER,
+    "run.failure_kind": kind ?? "unclassified",
+  });
   await bestEffort(
     "routine failure pause change",
     deps.events.publishSpaceChange?.(run.spaceId, "routines"),
@@ -114,6 +122,30 @@ export async function pauseRoutineAfterRepeatedFailures(
     threadId,
     botId: run.botId,
     role: "bot",
-    text: `I paused the **${paused.name}** routine because its last ${ROUTINE_FAILURE_PAUSE_AFTER} runs failed: ${normalizeRunError(paused.error).summary}\n\nReply here and I'll help fix it.`,
+    text: `I paused the **${paused.name}** routine because its last ${ROUTINE_FAILURE_PAUSE_AFTER} runs failed: ${summary}\n\nReply here and I'll help fix it.`,
   });
+}
+
+/**
+ * How the last finished run failed, for each routine that failing runs paused and that has not
+ * been turned back on since, in the words its chat was told.
+ */
+export async function failurePausedRunErrors(
+  prisma: PrismaClient,
+  routines: { id: string; userId: string; active: boolean; failurePaused: boolean }[],
+): Promise<Map<string, string>> {
+  const errors = new Map<string, string>();
+  // One at a time: a bot can keep any number of paused routines.
+  for (const { id, userId, active, failurePaused } of routines) {
+    if (active || !failurePaused) continue;
+    const last = await prisma.run.findFirst({
+      where: { routineId: id, userId, trigger: "routine", status: { in: ["completed", "failed"] } },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { status: true, error: true },
+    });
+    if (last?.status === "failed" && last.error) {
+      errors.set(id, normalizeRunError(last.error).summary);
+    }
+  }
+  return errors;
 }

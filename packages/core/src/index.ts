@@ -7,7 +7,6 @@ export * from "./account/product-analytics.js";
 export * from "./account/signup-attribution.js";
 export * from "./account/signup-policy.js";
 export * from "./account/space-availability.js";
-export * from "./account/user-device-client.js";
 export * from "./agent-import/index.js";
 export * from "./agent-import/setup.js";
 export * from "./asks/answerable-ask.js";
@@ -18,6 +17,7 @@ export * from "./avatars/avatar-life.js";
 export * from "./avatars/avatar-shape.js";
 export * from "./avatars/bot-avatar-colors.js";
 export * from "./avatars/bot-avatar-shapes.js";
+export * from "./avatars/group-avatar-layout.js";
 export * from "./avatars/logo-avatar-activity.js";
 export * from "./avatars/logo-avatar-activity-store.js";
 export * from "./avatars/logo-avatar-art.js";
@@ -26,6 +26,7 @@ export * from "./avatars/logo-avatar-traits.js";
 export * from "./avatars/notification-avatar.js";
 export * from "./billing/spending.js";
 export * from "./billing/subscription.js";
+export * from "./bots/bot-chat-route.js";
 export * from "./bots/bot-look.js";
 export * from "./bots/bot-mentions.js";
 export * from "./bots/bot-messages.js";
@@ -64,6 +65,7 @@ export * from "./computers/screen-reconnect.js";
 export * from "./deployment/compose-update.js";
 export * from "./deployment/env-flag.js";
 export * from "./deployment/self-update.js";
+export * from "./devices/user-device-client.js";
 export * from "./integrations/app-connect.js";
 export * from "./integrations/cloud-agent.js";
 export * from "./integrations/connected-apps.js";
@@ -90,6 +92,7 @@ export * from "./messages/message-replies.js";
 export * from "./messages/message-text.js";
 export * from "./messages/message-visibility.js";
 export * from "./messages/page-links.js";
+export * from "./messages/product-text.js";
 export * from "./messages/remote-images.js";
 export * from "./messages/text-safety.js";
 export * from "./messages/time-separators.js";
@@ -128,11 +131,14 @@ export * from "./primitives/response-bytes.js";
 export * from "./primitives/retry.js";
 export * from "./primitives/retry-policy.js";
 export * from "./primitives/search.js";
+export * from "./primitives/text-hash.js";
 export {
   formatShortHistoryDate,
+  isEndOfZonedDay,
   validTimezoneOrUtc,
   wallClock,
   zonedDateTime,
+  zonedEndDateTime,
 } from "./primitives/time.js";
 export * from "./primitives/user-error.js";
 export * from "./primitives/utf8.js";
@@ -142,8 +148,9 @@ export * from "./routines/routine-draft.js";
 export * from "./routines/routine-mention-batcher.js";
 export * from "./routines/routine-runs.js";
 export * from "./routines/schedule.js";
-export * from "./runs/action-approval.js";
 export * from "./runs/activity-sections.js";
+export * from "./runs/approval/action-approval.js";
+export * from "./runs/given-arguments.js";
 export * from "./runs/run-error.js";
 export * from "./runs/run-state.js";
 export * from "./runs/stuck-work.js";

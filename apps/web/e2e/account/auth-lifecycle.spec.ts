@@ -347,7 +347,7 @@ test("changes and recovers an email password", async ({ page }, testInfo) => {
   await settings.getByLabel("New password").fill(changedPassword);
   await settings.getByLabel("Confirm password").fill(changedPassword);
   await settings.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(settings.getByText("Password updated")).toBeVisible();
+  await expect(page.getByText("Password updated")).toBeVisible();
   await expect(settings.getByLabel("Current password")).toHaveCount(0);
   await captureScreenshot(page, testInfo, "41-password-changed");
   await settings.getByRole("button", { name: "Close user settings" }).click();
