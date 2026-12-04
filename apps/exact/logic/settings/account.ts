@@ -13,8 +13,8 @@ import {
   serverBase,
 } from "../api/client.ts";
 import { capabilities, forgetSession } from "../auth/session.ts";
-import { removeCallRecord } from "../thread/call-records.ts";
-import { callRecordIdsForSession } from "../thread/voice-call.ts";
+import { callRecordIdsForOwner, removeCallRecord } from "../thread/call-records.ts";
+import { withCallLifecycle } from "../thread/voice-call.ts";
 
 const NO_SECURITY: Result<"accountSecurity"> = {
   loaded: false,
@@ -177,20 +177,22 @@ export const accountSources: Pick<
         throw new Refusal(
           security.hasPassword ? "Enter your password." : "Enter the deletion code.",
         );
-      const calls = await callRecordIdsForSession(store, storage, base, token);
+      const { userId } = await rpc(store, "me", {}, { base, token, space: null });
       if (store.get(KEPT.token) !== token || serverBase(store) !== base)
         throw new Refusal("The session changed. Confirm deletion again.");
       await auth(store, "delete-user", { method: "POST", body: proof }, { base, token });
-      await Promise.all([
-        ...calls.map((id) =>
-          bestEffort(
-            "clear a deleted Exact account's voice call record",
-            removeCallRecord(storage, id),
-          ),
-        ),
-        store.get(KEPT.token) === token && serverBase(store) === base
-          ? forgetSession(store, storage)
-          : undefined,
-      ]);
+      await bestEffort(
+        "clear the deleted Exact account's voice calls",
+        withCallLifecycle(store, async () => {
+          const ids = await callRecordIdsForOwner(storage, base, userId);
+          await Promise.all(
+            ids.map((id) =>
+              bestEffort("remove a deleted Exact account's call", removeCallRecord(storage, id)),
+            ),
+          );
+        }),
+      );
+      if (store.get(KEPT.token) === token && serverBase(store) === base)
+        await forgetSession(store, storage);
     }),
 };

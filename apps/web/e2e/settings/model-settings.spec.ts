@@ -19,7 +19,7 @@ import {
   signup,
 } from "../helpers/helpers";
 
-const LOCAL_MODEL_ID = "rakazo-e2e-local";
+const LOCAL_MODEL_ID = "rakazo-e2e-local-extended-reasoning-and-code-generation-model-preview";
 const SECOND_MODEL_ID = "rakazo-e2e-second";
 const LOCAL_MODEL_REPLY = "OpenAI-compatible endpoint verified end to end.";
 
@@ -360,6 +360,8 @@ test("connects, lists, and uses an OpenAI-compatible endpoint", async ({ page },
     // The bot follows the Space default, so its model row names and checks the endpoint's model.
     const modelRow = settings.getByRole("button", { name: /^Model/ });
     await expect(modelRow).toContainText(LOCAL_MODEL_ID);
+    await modelRow.scrollIntoViewIfNeeded();
+    await captureScreenshot(page, testInfo, "bot-settings-long-model-name");
     await modelRow.click();
     const localModel = page.getByRole("option", { name: LOCAL_MODEL_ID });
     await expect(localModel).toHaveAttribute("data-checked", "true");

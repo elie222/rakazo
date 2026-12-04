@@ -9,6 +9,7 @@ import {
   signInProviders,
 } from "@rakazo/contracts/auth";
 import { signupRequiresEmailVerification } from "@rakazo/core/signup-policy";
+import * as z from "zod";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
 import {
   ApiError,
@@ -55,18 +56,23 @@ function signedOut(store: Store): Session {
   return { signedIn: false, server: serverBase(store), ...NO_PROFILE };
 }
 
+const keptProfileSchema = z
+  .object({
+    name: z.string(),
+    email: z.string(),
+    modelPicker: z.boolean(),
+    sounds: z.boolean(),
+    billingEnabled: z.boolean(),
+    phoneCallsEnabled: z.boolean(),
+  })
+  .partial();
+
 function keptProfile(store: Store): Profile {
   try {
-    const kept = JSON.parse(store.get(KEPT.profile) ?? "{}") as Partial<Profile>;
-    return {
-      name: String(kept.name ?? ""),
-      email: String(kept.email ?? ""),
-      modelPicker: kept.modelPicker === true,
-      sounds: kept.sounds === true,
-      billingEnabled: kept.billingEnabled === true,
-      phoneCallsEnabled: kept.phoneCallsEnabled === true,
-    };
-  } catch {
+    const kept = keptProfileSchema.safeParse(JSON.parse(store.get(KEPT.profile) ?? "{}"));
+    return kept.success ? { ...NO_PROFILE, ...kept.data } : NO_PROFILE;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
     return NO_PROFILE;
   }
 }

@@ -32,6 +32,18 @@ type Call = CallRecord & {
 const sends = createCallSendTracker();
 let active: Call | undefined;
 
+/** The pinned Exact host supports this lease but omits it from its generated Store type. */
+export function withCallLifecycle(store: Store, work: () => Promise<void>): Promise<void> {
+  const leased = store as Store & {
+    exclusive(name: string, work: () => Promise<void>): Promise<void>;
+  };
+  return leased.exclusive(KEPT.callLifecycle, work);
+}
+
+function callReply(store: Store, work: () => Promise<void>) {
+  return reply(() => withCallLifecycle(store, work));
+}
+
 function belongsTo(call: Call, store: Store): boolean {
   return serverBase(store) === call.base && store.get(KEPT.token) === call.token;
 }
@@ -161,29 +173,25 @@ async function callRecordsForSession(
   );
 }
 
-export async function callRecordIdsForSession(
-  store: Store,
-  storage: Storage,
-  base: string,
-  token: string,
-): Promise<string[]> {
-  return (await callRecordsForSession(store, storage, base, token)).map((call) => call.id);
-}
-
 export async function forgetVoiceCall(
   store: Store,
   storage: Storage,
   base: string,
   token: string,
 ): Promise<void> {
-  const ownedCalls = await callRecordsForSession(store, storage, base, token);
-  await Promise.all(
-    ownedCalls.map((call) =>
-      bestEffort(
-        "close Exact voice call before clearing session",
-        finishCall(call, store, storage),
-      ),
-    ),
+  await bestEffort(
+    "coordinate Exact call cleanup across windows",
+    withCallLifecycle(store, async () => {
+      const ownedCalls = await callRecordsForSession(store, storage, base, token);
+      await Promise.all(
+        ownedCalls.map((call) =>
+          bestEffort(
+            "close Exact voice call before clearing session",
+            finishCall(call, store, storage),
+          ),
+        ),
+      );
+    }),
   );
 }
 
@@ -201,15 +209,16 @@ export const voiceCallSources: Pick<
     let id = "";
     let settings = "";
     let settled = false;
-    const { error } = await reply(async () => {
+    const { error } = await callReply(store, async () => {
       const token = store.get(KEPT.token);
       if (!token || !space || !botId) return;
       const base = serverBase(store);
       const options = { base, token, space };
-      const [voice, consent, profile] = await Promise.all([
+      const profile = await rpc(store, "me", {}, { ...options, space: null });
+      if (!profile.phoneCallsEnabled) throw new Refusal("Calls are no longer available.");
+      const [voice, consent] = await Promise.all([
         rpc(store, "voice/status", {}, options),
         rpc(store, "aiConsent/status", { uses: ["voice"] }, options),
-        rpc(store, "me", {}, { ...options, space: null }),
       ]);
       if (consent.recipients.some((recipient) => !recipient.allowed)) {
         settings = "ai-data-sharing";
@@ -380,7 +389,7 @@ export const voiceCallSources: Pick<
   },
 
   sendVoiceTurn: ([callId, speech], store, storage) =>
-    reply(async () => {
+    callReply(store, async () => {
       if (!speech.trim()) return;
       const call = await checkedCall(callId, store, storage);
       if (active !== call || call.closing || !belongsTo(call, store))
