@@ -424,7 +424,7 @@ describe("bot settings device voice menu", () => {
 
   it("does not offer Manage other bots until the bot has loaded", async () => {
     mocks.fleetManagement = false;
-    const pending = Promise.withResolvers<void>();
+    const pending = deferred();
     mocks.loadBot.mockReturnValue(pending.promise);
     await render();
     expect(container.textContent).not.toContain("Permissions");
