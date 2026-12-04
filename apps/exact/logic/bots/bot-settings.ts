@@ -177,12 +177,15 @@ export const botSettingsSources: Pick<
     return botEmailDetails(email, botName);
   },
 
-  claimBotEmail: ([botId, name], store) =>
-    reply(async () => {
+  claimBotEmail: async ([botId, name], store) => {
+    let address = "";
+    const result = await reply(async () => {
       const parsed = parseBotEmailName(name);
       if (parsed.problem) throw new Refusal(EMAIL_PROBLEMS[parsed.problem]);
-      await rpc(store, "bots/claimEmailAddress", { botId, name: parsed.name });
-    }),
+      ({ address } = await rpc(store, "bots/claimEmailAddress", { botId, name: parsed.name }));
+    });
+    return { address, ...result };
+  },
 
   exportBot: async ([botId, botName], store, storage) => {
     let path = "";

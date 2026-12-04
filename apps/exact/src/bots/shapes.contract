@@ -34,6 +34,10 @@ shape Voice
   id: string
   label: string
 
+shape ClaimedBotEmail
+  address: string
+  error: string
+
 // A bot's email address. `domain` is "" when the server receives no email; `address` is "" until
 // one is claimed, and `suggested` is the name offered for it.
 shape BotEmail

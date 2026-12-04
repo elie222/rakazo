@@ -144,7 +144,7 @@ component EmailTrigger
     column padding=12 gap=10 border-radius="radius.row" border="1px solid border" testId="routine-email-card"
       TriggerHead(symbol="symbol:mail", title="When an email arrives", removeLabel="Remove email trigger", busy=busy,
         remove=remove, testId="routine-remove-email")
-      if email.domain != ""
+      if email.domain != "" or email.address != ""
         if email.address != ""
           row gap=6 align-items="center"
             text email.address font="-exact-subheadline" color="muted-foreground" overflow-wrap="anywhere"
@@ -283,7 +283,7 @@ component TriggerMenu
             text "Slack message"
         button press=addWatch disabled=(draft.watch.on or draft.schedules.length > 0) testId="routine-add-watch"
           text "When something changes"
-        if inbound.email.domain != ""
+        if inbound.email.domain != "" or inbound.email.address != ""
           button press=addEmail disabled=(draft.email != "") testId="routine-add-email"
             text "Email"
         button press=addInbound("github") disabled=draft.github testId="routine-add-git"
