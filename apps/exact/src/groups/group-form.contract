@@ -14,16 +14,26 @@ fn nameOf(bots: GroupBot[], id: string): string = match first(bots.filter(b => b
 // More bots than this get a field that filters them.
 fn filters(bots: GroupBot[]): bool = bots.length > 6
 
+component GroupBotIdentity
+  props
+    bot: GroupBot
+  view
+    Avatar(avatar=bot.avatar, initial="", size=32)
+    text bot.name flex=1 min-width=0 line-clamp=1
+
 // The bots a group can hold, each with a switch that puts it in or takes it out. A full group's
 // other switches are off and disabled.
 component MemberRows
   props
     bots: GroupBot[]
     members: string[]
+    memberChats: string[]
     max: number
     enabled: bool
     native: bool
     toggle: action
+  inject
+    openGroupMember: action
   view
     column
       for b, i in bots key=b.id
@@ -31,8 +41,14 @@ component MemberRows
           if i > 0
             box height=1 background-color="border" margin-left=60
           row min-height="row.default" padding="6px 8px 6px 16px" gap=12 align-items="center" box-sizing="border-box"
-            Avatar(avatar=b.avatar, initial="", size=32)
-            text b.name flex=1 min-width=0 line-clamp=1
+            if memberChats.includes(b.id)
+              button press=openGroupMember(b.id) appearance="none" background-color="transparent" display="flex"
+                align-items="center" gap=12 flex=1 min-width=0 padding=0 color="foreground" text-align="start" aria-label=`Open chat with ${b.name}` testId=`group-member-chat-${b.id}`
+                GroupBotIdentity(bot=b)
+                image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
+            else
+              row align-items="center" gap=12 flex=1 min-width=0
+                GroupBotIdentity(bot=b)
             Switch(checked=members.includes(b.id), label=b.name,
               enabled=(enabled and (members.includes(b.id) or members.length < max)), native=native,
               toggle=toggle(b.id), testId=`member-${b.id}`)
@@ -93,7 +109,7 @@ component NewGroup
                 SearchBox(query=query, placeholder="Filter bots", label="Filter bots", focus=false, search=search,
                   testId="new-group-filter")
               column border="1px solid border" border-radius="radius.card" background-color="dialog" overflow="hidden"
-                MemberRows(bots=shown, members=members, max=form.max, enabled=(not busy),
+                MemberRows(bots=shown, members=members, memberChats=[], max=form.max, enabled=(not busy),
                   native=(page.platform == "ios"), toggle=toggle)
           if error != ""
             text error role="alert" color="destructive" font="-exact-subheadline" text-align="center"
@@ -105,6 +121,7 @@ component GroupSettings
   props
     entry: Entry
     groupId: string
+    openChatIds: string[]
     done: action
     // The group changed, so the chat list reads again.
     changed: action
@@ -191,7 +208,7 @@ component GroupSettings
               SearchBox(query=query, placeholder="Filter bots", label="Filter bots", focus=false, search=search,
                 testId="group-filter")
             column border="1px solid border" border-radius="radius.card" background-color="dialog" overflow="hidden"
-              MemberRows(bots=shown, members=members, max=form.max, enabled=(not busy),
+              MemberRows(bots=shown, members=members, memberChats=(dirty or busy ? [] : form.members.filter(id => openChatIds.includes(id))), max=form.max, enabled=(not busy),
                 native=(page.platform == "ios"), toggle=toggle)
           if saveError != "" and not pending(saved)
             SettingsError(message=saveError, testId="group-error")

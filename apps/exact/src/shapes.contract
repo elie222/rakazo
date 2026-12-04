@@ -18,6 +18,7 @@ shape Page
 shape Viewport
   width: number
   height: number
+  pointer: string
   prefersColorScheme: string
 
 shape Session
@@ -29,6 +30,7 @@ shape Session
   modelPicker: bool
   sounds: bool
   billingEnabled: bool
+  phoneCallsEnabled: bool
 
 // A choice a control offers: what it saves and what it reads as.
 shape LabeledChoice
