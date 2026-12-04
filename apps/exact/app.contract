@@ -859,7 +859,7 @@ component App
                             revision=routineRevision, changed=routineDidChange, back=backFromRoutinePanel)
                     else
                       RightPanel(botId=pickedChat.id, chat=pickedChat, openComputer=openBotComputer(pickedChat.id), revision=signals.seq + signals.computerUpdates, time=time,
-                        routineRevision=routineRevision, openRoutine=openRoutinePanel(pickedChat.id),
+                        routineRevision=(routineRevision + signals.runs), openRoutine=openRoutinePanel(pickedChat.id),
                         openSaved=openSavedRoutinePanel(pickedChat.id), pagesRevision=signals.pages,
                         openPage=openPage, sharePage=openPageShare)
                 Commands(inbox=inbox, picked=picked, time=time, scheme=scheme, billing=session.billingEnabled, desktop=(page.platform != "web"), mac=(page.platform == "macos"),
@@ -944,7 +944,7 @@ component App
           MeetingTranscriptScreen(entry=e, meetingId=e.params.meeting, revision=signals.seq + signals.meetings,
             back=goBack, removed=meetingTranscriptRemoved)
         if e.name == "botRoutines" and session.signedIn
-          RoutinesScreen(entry=e, botId=e.params.id, revision=routineRevision, openNew=openRoutine(e.params.id),
+          RoutinesScreen(entry=e, botId=e.params.id, revision=(routineRevision + signals.runs), openNew=openRoutine(e.params.id),
             open=openSavedRoutine(e.params.id), back=goBack)
         if e.name == "newRoutine" and session.signedIn
           RoutineScreen(entry=e, botId=e.params.id, routineId="", deviceZone=time.timeZone, revision=routineRevision,

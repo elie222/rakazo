@@ -16,6 +16,23 @@ import type {
  */
 export const MESSAGING_INBOUND_SETTLE_MAX_ATTACHMENTS = 20;
 
+const lifecycleEmailPayload = z.object({
+  kind: LifecycleEmailKind,
+  organizationId: z.string().min(1),
+  userId: z.string().min(1),
+  message: z.object({
+    subject: z.string().min(1),
+    text: z.string().min(1),
+    html: z.string().optional(),
+    headers: z.record(z.string(), z.string()).optional(),
+  }),
+});
+
+// compat-shim(after v0.20.0): delayed reminders can outlive the release that retired them.
+const retiredModelConnectionReminder = lifecycleEmailPayload.extend({
+  kind: z.literal("model-connection"),
+});
+
 const payloadSchemas = {
   "page.revise": z.object({ requestId: z.string().min(1) }),
   "page.app-unused": z.object({ appId: z.string().min(1) }),
@@ -172,17 +189,7 @@ const payloadSchemas = {
     ticketId: z.string().min(1),
     tokenDigest: z.string().min(1),
   }),
-  "email.lifecycle": z.object({
-    kind: LifecycleEmailKind,
-    organizationId: z.string().min(1),
-    userId: z.string().min(1),
-    message: z.object({
-      subject: z.string().min(1),
-      text: z.string().min(1),
-      html: z.string().optional(),
-      headers: z.record(z.string(), z.string()).optional(),
-    }),
-  }),
+  "email.lifecycle": lifecycleEmailPayload,
 } satisfies { [Name in BackgroundJobName]: z.ZodType<BackgroundJobPayloads[Name]> };
 
 export function parseBackgroundJob(name: string, payload: unknown): BackgroundJob {
@@ -199,6 +206,9 @@ export async function dispatchBackgroundJob(
   execution?: BackgroundJobExecution,
   attempt?: BackgroundJobAttempt,
 ): Promise<void> {
+  if (name === "email.lifecycle" && retiredModelConnectionReminder.safeParse(payload).success) {
+    return;
+  }
   const job = parseBackgroundJob(name, payload);
   const handler = handlers[job.name] as (
     payload: typeof job.payload,
@@ -224,6 +234,11 @@ export class RetryJobLaterError extends Error {
     super(`Retry no sooner than ${delayMs}ms`, options);
     this.held = options?.held === true;
   }
+}
+
+export function jobDeferral(error: unknown): "held" | "deferred" | undefined {
+  if (!(error instanceof RetryJobLaterError)) return undefined;
+  return error.held ? "held" : "deferred";
 }
 
 /** Failed deliveries back off between these attempts; the task is rechecked by a new job. */

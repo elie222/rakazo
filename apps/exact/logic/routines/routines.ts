@@ -229,11 +229,17 @@ export const routineSources: Pick<
   | "setRoutineActive"
   | "removeRoutine"
   | "runRoutine"
+  | "stopRoutineRun"
 > = {
   routines: async ([botId], store) => {
-    const routines = await rpc(store, "routines/list", { botId });
+    const routines = await rpc(store, "routines/list", { botId, includeActiveRuns: true });
     return routines.map(routineRow);
   },
+
+  stopRoutineRun: ([botId, routineId, runId], store) =>
+    reply(async () => {
+      await rpc(store, "routines/stopRun", { botId, routineId, runId });
+    }),
 
   routineEdit,
 
