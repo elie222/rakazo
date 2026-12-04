@@ -1,4 +1,5 @@
 import type { AutomatedSenderPolicies, AutomatedSenderPolicyMode } from "@rakazo/contracts";
+import { ExternalConversationPolicySchema } from "@rakazo/contracts";
 import { messagingProviderName } from "@rakazo/core/messaging-providers";
 import {
   AUTOMATED_SENDER_MODES,
@@ -42,7 +43,14 @@ export const messagingRoomSources: Pick<
     const senders = roomAutomatedSenders(policies, room.automatedSenders).map((sender) => {
       const policy = senderPolicy(policies, sender);
       const hours = String(policy.rollupHours ?? DEFAULT_ROLLUP_HOURS);
-      return { id: sender.id, name: sender.name, mode: policy.mode, hours, savedHours: hours };
+      return {
+        id: sender.id,
+        name: sender.name,
+        mode: policy.mode,
+        hours,
+        savedHours: hours,
+        hasPolicy: Object.hasOwn(policies, sender.id),
+      };
     });
     return {
       loaded: true,
@@ -55,12 +63,17 @@ export const messagingRoomSources: Pick<
       rules,
       botRules: bot?.teamChatRules ?? "",
       senders,
-      version: JSON.stringify([mode, rules, senders]),
+      version: JSON.stringify({
+        teamChatAmbientEnabled: room.teamChatAmbientEnabled,
+        teamChatRules: room.teamChatRules,
+        automatedSenderPolicies: policies,
+      }),
+      senderList: JSON.stringify(senders.map(({ id, name }) => [id, name])),
     };
   },
 
   saveMessagingRoom: (
-    [spaceId, id, mode, rules, senderIds, senderNames, senderModes, senderHours],
+    [spaceId, id, mode, rules, senderIds, senderNames, senderModes, senderHours, originalPolicy],
     store,
   ) =>
     reply(async () => {
@@ -68,8 +81,7 @@ export const messagingRoomSources: Pick<
       senderIds.forEach((senderId, index) => {
         const sender = { id: senderId, name: senderNames[index] ?? "" };
         const senderMode = senderModes[index] as AutomatedSenderPolicyMode;
-        // A sender with no policy is ignored, so only the others are saved.
-        if (senderMode === "ignore" || !AUTOMATED_SENDER_MODES.includes(senderMode)) return;
+        if (!AUTOMATED_SENDER_MODES.includes(senderMode)) return;
         policies =
           senderMode === "rollup"
             ? withRollupHours(policies, sender, Number(senderHours[index]))
@@ -86,6 +98,7 @@ export const messagingRoomSources: Pick<
           // An emptied field follows the bot again.
           teamChatRules: rules === "" ? null : rules,
           automatedSenderPolicies: policies,
+          previousPolicy: ExternalConversationPolicySchema.parse(JSON.parse(originalPolicy)),
         },
         { space: spaceId },
       );

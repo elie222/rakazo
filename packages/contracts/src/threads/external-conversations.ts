@@ -46,6 +46,7 @@ export type ExternalConversationPolicy = z.infer<typeof ExternalConversationPoli
 
 export const UpdateExternalConversationPolicyInput = ExternalConversationPolicySchema.extend({
   externalConversationId: Id,
+  previousPolicy: ExternalConversationPolicySchema.optional(),
 });
 export type UpdateExternalConversationPolicyInput = z.infer<
   typeof UpdateExternalConversationPolicyInput

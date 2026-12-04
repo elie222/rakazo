@@ -653,11 +653,12 @@ export function threadsRoutes(ctx: RouterContext) {
     externalConversations: {
       updatePolicy: authed.externalConversations.updatePolicy.handler(
         async ({ context, input }) => {
-          const { externalConversationId, ...policy } = input;
+          const { externalConversationId, previousPolicy, ...policy } = input;
           return createExternalConversationRepos(deps.prisma).updatePolicy(
             context.actor,
             externalConversationId,
             policy,
+            previousPolicy,
           );
         },
       ),
