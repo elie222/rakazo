@@ -171,23 +171,23 @@ export async function sentDraft(
   const key = chatKey(kind, id);
   const draft = all.get(key);
   if (!draft) return;
-  if (
-    draft.text.trim() === sent.text &&
-    draft.pageId === sent.pageId &&
-    draft.pageTitle === sent.pageTitle &&
-    sameQuotes(draft.quotes, sent.quotes)
-  ) {
-    all.delete(key);
-  } else {
-    const quotes = draft.quotes.filter(
-      (quote) =>
-        !sent.quotes.some(
-          (sentQuote) => sentQuote.id === quote.id && sentQuote.comment === quote.comment,
-        ),
-    );
-    if (quotes.length === draft.quotes.length) return;
-    all.set(key, { ...draft, quotes });
-  }
+  const quotes = draft.quotes.filter(
+    (quote) =>
+      !sent.quotes.some(
+        (sentQuote) => sentQuote.id === quote.id && sentQuote.comment === quote.comment,
+      ),
+  );
+  const sentBody = draft.text.trim() === sent.text;
+  const sentPage = draft.pageId === sent.pageId && draft.pageTitle === sent.pageTitle;
+  if (sentBody && sentPage && quotes.length === 0) all.delete(key);
+  else if (sentBody || quotes.length !== draft.quotes.length) {
+    all.set(key, {
+      ...draft,
+      ...(sentBody ? { text: "", mentioned: [], mentionedNames: [] } : {}),
+      ...(sentBody && sentPage ? { pageId: "", pageTitle: "" } : {}),
+      quotes,
+    });
+  } else return;
   writeSoon(storage, all);
 }
 

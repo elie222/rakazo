@@ -49,7 +49,7 @@ members ThreadPane
               replyPageId = ""
               replyPageTitle = ""
               quoteError = ""
-              changeDraft()
+              changeQuotes()
             else
               quoteError = `A reply can quote up to ${composer.maxQuotes} passages.`
         case none
@@ -57,9 +57,14 @@ members ThreadPane
   action removeDraftQuote(index: number)
     draftQuotes = draftQuotes.filter((_, place) => place != index)
     quoteError = ""
-    changeDraft()
+    changeQuotes()
   action editQuoteComment(index: number, comment: string)
     draftQuotes = draftQuotes.map((q, place) => place == index ? DraftQuote(id=q.id, messageId=q.messageId, text=q.text, comment=comment) : q)
+    changeQuotes()
+  // A quote edit saves a new draft without changing the message body already in flight.
+  action changeQuotes
+    if pending(sent) and sentChat == chatKey and sentRevision == draftRevision
+      sentRevision = sentRevision + 1
     changeDraft()
   action removeSentQuotes
     draftQuotes = draftQuotes.filter(q => sentQuotes.filter(s => q.id == s.id and q.comment == s.comment).length == 0)

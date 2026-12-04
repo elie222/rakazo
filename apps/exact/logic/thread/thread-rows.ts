@@ -22,6 +22,7 @@ import {
   peerExchangeLines,
   previewMessageText,
   projectMessageReactions,
+  quotableTextBlocks,
   replyAttachment,
   replyLabel,
   replyLineLabel,
@@ -142,7 +143,12 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
   const rows: Row[] = [];
   let said = false;
   const selectable =
-    bubble !== "note" && !live && !message.id.startsWith("subagent:") ? message.id : "";
+    bubble !== "note" &&
+    !live &&
+    !message.id.startsWith("subagent:") &&
+    quotableTextBlocks(blocks).length > 0
+      ? message.id
+      : "";
   const say = (index: number, kind: string, text: string, quoteSource = ""): void => {
     const last = rows.at(-1);
     // Text blocks that follow each other read as one bubble.

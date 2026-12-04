@@ -57,6 +57,7 @@ export {
   isPageOriginReply,
   messageAuthorName,
   previewMessageText,
+  quotableTextBlocks,
   replyAttachment,
   replyLabel,
   replyLineLabel,
