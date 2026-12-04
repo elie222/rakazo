@@ -508,30 +508,28 @@ export function threadView(
  * The row a jump to `messageId` lands on: the bubble that carries its actions, else its own row (a
  * note), else its first block's.
  */
-export function messageRowId(
+export function locateMessageRow(
   thread: OpenThread,
   messageId: string,
   viewerId: string,
   showToolActivity: boolean,
-  revealedToolMessage = "",
-): string {
+): { rowId: string; revealedToolMessage: string } {
   const presented = presentThread(thread);
-  const rows = threadView(
-    thread,
-    0,
-    viewerId,
-    "",
-    showToolActivity,
-    revealedToolMessage,
-    presented,
-  ).rows;
+  const rows = threadView(thread, 0, viewerId, "", showToolActivity, messageId, presented).rows;
   const rowFor = (id: string) =>
     rows.find((entry) => entry.messageId === id) ??
     rows.find((entry) => entry.id === id || entry.id.startsWith(`${id}#`));
   const direct = rowFor(messageId);
-  if (direct || !thread.snapshot) return direct?.id ?? "";
+  const revealedToolMessage =
+    !showToolActivity &&
+    rows.some(
+      (row) => row.kind === "steps" && (row.id === messageId || row.id.startsWith(`${messageId}#`)),
+    )
+      ? messageId
+      : "";
+  if (direct || !thread.snapshot) return { rowId: direct?.id ?? "", revealedToolMessage };
 
   const { folded, exchanges } = presented;
   const marker = jumpTargetId(folded, folded.markerOf.get(messageId) ?? messageId);
-  return rowFor(exchanges.lineOf.get(marker) ?? marker)?.id ?? "";
+  return { rowId: rowFor(exchanges.lineOf.get(marker) ?? marker)?.id ?? "", revealedToolMessage };
 }

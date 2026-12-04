@@ -538,7 +538,7 @@ component ThreadPane
   state marked = ""
   state markings = 0
   state jumpChat = ""
-  derive revealedToolMessage = jumpChat != chatKey ? "" : match found { case some(r) => r.revealedToolMessage, case none => "" }
+  derive revealedToolMessage = jumpChat != chatKey or pending(found) ? "" : match found { case some(r) => r.revealedToolMessage, case none => "" }
   task jumping when jump != "" and showingThread and not pending(visitOpened) key=jumpKey
     after(1, findJump)
   action findJump

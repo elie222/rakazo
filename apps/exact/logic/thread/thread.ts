@@ -25,7 +25,7 @@ import { messageMentions } from "./mentions.ts";
 import { peerChat } from "./peer-chat.ts";
 import {
   blankRow,
-  messageRowId,
+  locateMessageRow,
   missingPictures,
   replyTargetLabel,
   rowBlock,
@@ -306,22 +306,14 @@ export const threadSources: Pick<
     }),
 
   findMessage: async ([kind, id, messageId, showToolActivity], store) => {
-    let rowId = "";
-    let revealedToolMessage = "";
-    const findRow = (thread: OpenThread) => {
-      const shown = messageRowId(thread, messageId, viewer(), showToolActivity);
-      if (shown || showToolActivity) return shown;
-      const revealed = messageRowId(thread, messageId, viewer(), false, messageId);
-      if (revealed) revealedToolMessage = messageId;
-      return revealed;
-    };
+    let found = { rowId: "", revealedToolMessage: "" };
     const answer = await reply(async () => {
       const thread = openThread(kind, id);
       const epoch = ++thread.historyEpoch;
       await fresh(store, kind, id, thread);
       if (epoch !== thread.historyEpoch || !thread.snapshot) return;
-      rowId = findRow(thread);
-      if (rowId) return;
+      found = locateMessageRow(thread, messageId, viewer(), showToolActivity);
+      if (found.rowId) return;
       const before = thread.snapshot.messages;
       const page = await rpc(store, "threads/messages", {
         ...threadTarget(kind, id),
@@ -333,14 +325,14 @@ export const threadSources: Pick<
         latest,
         preserveLivePageChanges(page, before, thread.snapshot.messages),
       );
-      rowId = findRow({ ...thread, ...opened });
-      if (!rowId) throw new Refusal("This message is no longer available.");
+      found = locateMessageRow({ ...thread, ...opened }, messageId, viewer(), showToolActivity);
+      if (!found.rowId) throw new Refusal("This message is no longer available.");
       thread.snapshot = opened.snapshot;
       thread.newerCursor = opened.newerCursor;
       thread.newerProbe = undefined;
       thread.seq += 1;
     });
-    return { ...answer, rowId, revealedToolMessage };
+    return { ...answer, ...found };
   },
 
   loadNewerMessages: ([kind, id], store) =>
