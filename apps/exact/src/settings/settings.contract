@@ -100,7 +100,7 @@ component SettingsScreen
       row navigationKey=`${entry.id}` navigationBar="none" position="absolute" inset=0 background-color="background"
         testId="settings"
         WindowPlacement()
-        SectionList(panes=listed, shown=sectionOf(shown), top=52)
+        SectionList(panes=listed, shown=sectionOf(shown), top=52, width=200)
         column flex=1 min-width=0 min-height=0
           row height=52 flex-shrink=0 padding="0 32px" gap=8 align-items="center" box-sizing="border-box"
             if spaceDetail
@@ -126,15 +126,17 @@ component SettingsScreen
               text (spaceDetail ? "Back" : "Done")
           // exact-accept lower-list-beside-fixed
           row flex=1 min-height=0
-            SectionList(panes=listed, shown=sectionOf(shown), top=12)
+            SectionList(panes=listed, shown=sectionOf(shown), top=12, width=200)
             column flex=1 min-width=0 min-height=0
               PaneBody(pane=shown, inset=32, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
                 scheme=scheme, chooseScheme=chooseScheme, done=done, signOut=signOut, moved=moved, renamed=renamed,
                 revision=revision, sub=sub, subId=subId, subKey=subKey, modelsRevision=modelsRevision, preferencesRevision=preferencesRevision, usageRevision=usageRevision,
                 modelsChanged=modelsChanged, go=go, native=false, profileChanged=profileChanged, deleted=deleted)
     else if wide
+      // iOS presents a form sheet at its own size, so the content fills that instead.
       column navigationKey=`${entry.id}` navigationPresentation="modal" position="absolute" inset=0
-        width=dialogWidth height=dialogHeight background-color="background"
+        width=(page.platform == "ios" ? "100%" : dialogWidth) height=(page.platform == "ios" ? "auto" : dialogHeight)
+        background-color="background"
         testId="settings"
         header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
           text title role="heading" aria-level=2 testId="settings-title"
@@ -142,7 +144,7 @@ component SettingsScreen
             text (spaceDetail ? "Back" : "Done")
         // exact-accept lower-list-beside-fixed
         row flex=1 min-height=0
-          SectionList(panes=listed, shown=sectionOf(shown), top=12)
+          SectionList(panes=listed, shown=sectionOf(shown), top=12, width=(page.platform == "ios" ? 224 : 200))
           column flex=1 min-width=0 min-height=0
             PaneBody(pane=shown, inset=32, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
               scheme=scheme, chooseScheme=chooseScheme, done=done, signOut=signOut, moved=moved, renamed=renamed,
@@ -224,8 +226,9 @@ component SectionList
     panes: Pane[]
     shown: string
     top: number
+    width: number
   view
-    column width=200 flex-shrink=0 padding=`${top}px 12px 12px` gap=2 box-sizing="border-box"
+    column width=width flex-shrink=0 padding=`${top}px 12px 12px` gap=2 box-sizing="border-box"
       background-color="sidebar" border-right="1px solid sidebar-border" role="navigation" aria-label="Settings"
       testId="settings-sections"
       for p in panes key=p.id
