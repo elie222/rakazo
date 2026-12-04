@@ -6,6 +6,7 @@ import {
   createRemoteKeys,
   isRepeatingKey,
   REMOTE_KEYS,
+  REMOTE_SHORTCUTS,
   shiftedKeysym,
 } from "../../computer/remote-keys.js";
 import { COMPUTER_IMAGE_CONTEXT_FILES } from "./computer-image-files.js";
@@ -297,6 +298,93 @@ describe("createRemoteKeys", () => {
       for (const keysym of [LEFT, 0xff50, 0xff57, DELETE, 0xff0d, BACKSPACE, 0xffc7]) {
         expect(shiftedKeysym(keysym)).toBe(keysym);
       }
+    });
+  });
+
+  describe("shortcuts the PC browser keeps for itself", () => {
+    const F4 = 0xffc1;
+    const key = (keysym: number, code: string): SentKey[] => [
+      [keysym, code, true],
+      [keysym, code, false],
+    ];
+    const altDown: SentKey = [ALT, "AltLeft", true];
+    const altUp: SentKey = [ALT, "AltLeft", false];
+
+    it("lists the seven shortcuts of the panel's row", () => {
+      expect(Object.keys(REMOTE_SHORTCUTS)).toEqual([
+        "CloseTab",
+        "NewTab",
+        "NewWindow",
+        "ReopenTab",
+        "NextTab",
+        "SwitchWindow",
+        "CloseWindow",
+      ]);
+      expect(isRepeatingKey("CloseTab")).toBe(false);
+    });
+
+    it("sends each one as a single press with its own modifiers around it", () => {
+      const cases: Array<[string, SentKey[]]> = [
+        ["CloseTab", [ctrlDown, ...key(0x77, "KeyW"), ctrlUp]],
+        ["NewTab", [ctrlDown, ...key(0x74, "KeyT"), ctrlUp]],
+        ["NewWindow", [ctrlDown, ...key(0x6e, "KeyN"), ctrlUp]],
+        ["ReopenTab", [ctrlDown, shiftDown, ...key(0x54, "KeyT"), shiftUp, ctrlUp]],
+        ["NextTab", [ctrlDown, ...key(TAB, "Tab"), ctrlUp]],
+        ["SwitchWindow", [altDown, ...key(TAB, "Tab"), altUp]],
+        ["CloseWindow", [altDown, ...key(F4, "F4"), altUp]],
+      ];
+      for (const [name, expected] of cases) {
+        const { keys, sent } = keysFixture();
+        keys.tap(name);
+        expect(sent, name).toEqual(expected);
+      }
+    });
+
+    it("sends Shift+Alt+Tab with Shift held, as one whole press", () => {
+      const { keys, sent } = keysFixture();
+      keys.toggleModifier("Shift");
+      keys.tap("SwitchWindow");
+      expect(sent).toEqual([altDown, shiftDown, ...key(ISO_LEFT_TAB, "Tab"), shiftUp, altUp]);
+    });
+
+    it("adds a Shift the person holds on the PC keyboard, and leaves it down", () => {
+      const { keys, sent, rfb } = keysFixture();
+      Reflect.set(rfb, "_keyboard", { _keyDownList: { ShiftLeft: SHIFT } });
+      keys.tap("NextTab");
+      expect(sent).toEqual([ctrlDown, ...key(ISO_LEFT_TAB, "Tab"), ctrlUp]);
+    });
+
+    it("treats a right Shift held on the PC or the phone's keyboard like the left one", () => {
+      const onCanvas = keysFixture();
+      Reflect.set(onCanvas.rfb, "_keyboard", { _keyDownList: { ShiftRight: 0xffe2 } });
+      onCanvas.keys.tap("SwitchWindow");
+      expect(onCanvas.sent).toEqual([altDown, ...key(ISO_LEFT_TAB, "Tab"), altUp]);
+
+      const onPhone = keysFixture();
+      onPhone.keys.keyEvent(0xffe2, "ShiftRight", true);
+      onPhone.sent.length = 0;
+      onPhone.keys.tap("CloseTab");
+      expect(onPhone.sent).toEqual([ctrlDown, ...key(0x57, "KeyW"), ctrlUp]);
+    });
+
+    it("adds the person's held modifiers, pressing a shared one once", () => {
+      const { keys, sent } = keysFixture();
+      keys.toggleModifier("Shift");
+      keys.tap("NextTab");
+      expect(sent).toEqual([ctrlDown, shiftDown, ...key(ISO_LEFT_TAB, "Tab"), shiftUp, ctrlUp]);
+
+      sent.length = 0;
+      keys.toggleModifier("Shift");
+      keys.toggleModifier("Control");
+      keys.tap("CloseTab");
+      expect(sent).toEqual([ctrlDown, ...key(0x77, "KeyW"), ctrlUp]);
+      expect(keys.modifierHeld("Control")).toBe(true);
+    });
+
+    it("sends nothing in view-only mode", () => {
+      const { keys, sent } = keysFixture(true);
+      for (const name of Object.keys(REMOTE_SHORTCUTS)) keys.tap(name);
+      expect(sent).toEqual([]);
     });
   });
 
@@ -1542,6 +1630,23 @@ describe("remote keys packaging", () => {
     );
     expect(read("start.sh")).toMatch(/\$NOVNC_ROOT\/remote-keys\.js/);
     expect(COMPUTER_IMAGE_CONTEXT_FILES).toContain("remote-keys.js");
+  });
+
+  it("puts the shortcut row right after the modifiers, each key labelled", () => {
+    const bar = read("embed.html").match(/<div id="mobile-key-bar"[\s\S]*?<\/div>/)?.[0] ?? "";
+    const names = [...bar.matchAll(/data-key="([^"]+)"/g)].map((match) => match[1] ?? "");
+    for (const name of names) {
+      expect(Object.hasOwn(REMOTE_KEYS, name) || Object.hasOwn(REMOTE_SHORTCUTS, name), name).toBe(
+        true,
+      );
+    }
+    const row = ["Control", "Alt", "Shift", "Super", ...Object.keys(REMOTE_SHORTCUTS)];
+    expect(names.slice(0, row.length)).toEqual(row);
+    for (const name of Object.keys(REMOTE_SHORTCUTS)) {
+      expect(bar).toMatch(
+        new RegExp(`<button type="button" data-key="${name}" aria-label="[^"]+">`),
+      );
+    }
   });
 
   it("gives the trackpad the shared modifiers in the embed", () => {

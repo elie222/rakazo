@@ -4,6 +4,13 @@ export const REMOTE_KEYS: Readonly<Record<string, RemoteKeyDefinition>>;
 
 export const REMOTE_MODIFIERS: readonly string[];
 
+export type RemoteShortcutDefinition = RemoteKeyDefinition & {
+  modifiers: readonly string[];
+};
+
+/** Shortcuts the PC keeps for itself, each sent by one tap with its own modifiers. */
+export const REMOTE_SHORTCUTS: Readonly<Record<string, RemoteShortcutDefinition>>;
+
 export function isRepeatingKey(name: string): boolean;
 
 /**
@@ -23,7 +30,9 @@ export type RemotePointerGesture = {
 };
 
 export type RemoteKeys = {
-  /** Sends a named key with the person's modifiers. Modifier names are ignored here. */
+  /**
+   * Sends a named key or shortcut with the person's modifiers. Modifier names are ignored here.
+   */
   tap(name: string, options?: { control?: boolean }): void;
   /**
    * Sends the key now and, for arrows, Backspace and Delete, repeats it until `stopRepeat`. With

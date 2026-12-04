@@ -1003,6 +1003,57 @@ describe("graphical computer spec", () => {
   );
 
   it.skipIf(process.platform === "win32")(
+    "makes Alt+Tab go through the windows in a fixed order, on every display",
+    () => {
+      const root = path.resolve(import.meta.dirname, "../../computer");
+      const dockerfile = readFileSync(path.join(root, "Dockerfile"), "utf8");
+      const init = readFileSync(path.join(root, "fluxbox.init"), "utf8").split("\n");
+      expect(init).toContain("session.keyFile: /etc/rakazo/fluxbox/keys");
+      const run = dockerfile
+        .split(/\n(?=[A-Z#])/)
+        .find((part) => part.startsWith("RUN ") && part.includes("/etc/rakazo/fluxbox/keys"));
+      expect(run).toBeDefined();
+      const temp = mkdtempSync(path.join(tmpdir(), "fluxbox-keys-"));
+      try {
+        const defaults = path.join(temp, "defaults");
+        const keys = path.join(temp, "keys");
+        const command = (run ?? "")
+          .slice("RUN ".length)
+          .replace(/\\\n/g, " ")
+          .replaceAll("/etc/X11/fluxbox/keys", defaults)
+          .replaceAll("/etc/rakazo/fluxbox/keys", keys);
+        writeFileSync(
+          defaults,
+          [
+            "OnTitlebar Control Mouse1 :StartTabbing",
+            "Mod1 Tab :NextWindow {groups} (workspace=[current])",
+            "Mod1 Shift Tab :PrevWindow {groups} (workspace=[current])",
+            "Mod4 Tab :NextTab",
+            "",
+          ].join("\n"),
+        );
+        const result = spawnSync("sh", ["-eu", "-c", command], { encoding: "utf8" });
+        expect(result.status, result.stderr).toBe(0);
+        expect(readFileSync(keys, "utf8")).toBe(
+          [
+            "OnTitlebar Control Mouse1 :StartTabbing",
+            "Mod1 Tab :NextWindow {static groups} (workspace=[current])",
+            "Mod1 Shift Tab :PrevWindow {static groups} (workspace=[current])",
+            "Mod4 Tab :NextTab",
+            "",
+          ].join("\n"),
+        );
+
+        // A Debian update that changes these lines fails the build instead of losing the order.
+        writeFileSync(defaults, "Mod1 Tab :NextWindow (workspace=[current])\n");
+        expect(spawnSync("sh", ["-eu", "-c", command]).status).not.toBe(0);
+      } finally {
+        rmSync(temp, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
     "keeps the baked and generated desktop menus in sync",
     () => {
       const root = path.resolve(import.meta.dirname, "../../computer");

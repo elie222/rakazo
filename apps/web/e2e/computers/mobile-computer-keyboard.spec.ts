@@ -109,7 +109,7 @@ test("touch users can open and dismiss the remote computer keyboard", async ({
   await expect(page.getByRole("button", { name: "Escape" })).toHaveCount(0);
   await page.getByRole("button", { name: "Keys", exact: true }).click();
   await expect(page.getByRole("button", { name: "Escape" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Ctrl" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ctrl", exact: true })).toBeVisible();
   await expect(keyboardInput).toHaveCount(0);
 
   await expect(page.getByRole("button", { name: "Zoom in" })).toBeEnabled();
@@ -144,10 +144,13 @@ test("touch users can open and dismiss the remote computer keyboard", async ({
     Reflect.set(globalThis, "__rfbKeys", []);
   });
   await page.getByRole("button", { name: "Escape" }).click();
-  await page.getByRole("button", { name: "Tab" }).click();
+  await page.getByRole("button", { name: "Tab", exact: true }).click();
   await page.getByRole("button", { name: "Left" }).click();
-  await page.getByRole("button", { name: "Ctrl" }).click();
-  await expect(page.getByRole("button", { name: "Ctrl" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Ctrl", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Ctrl", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await keyboardInput.pressSequentially("c");
   await expect
     .poll(() => page.evaluate(() => Reflect.get(globalThis, "__rfbKeys")))
@@ -161,10 +164,16 @@ test("touch users can open and dismiss the remote computer keyboard", async ({
       [0xffe3, "ControlLeft", false],
     ]);
   // Ctrl stays held after the key it went with, until it is tapped again.
-  await expect(page.getByRole("button", { name: "Ctrl" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Ctrl", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await captureScreenshot(page, testInfo, "mobile-computer-keyboard-open");
-  await page.getByRole("button", { name: "Ctrl" }).click();
-  await expect(page.getByRole("button", { name: "Ctrl" })).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("button", { name: "Ctrl", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Ctrl", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
 
   await page.getByRole("button", { name: "Hide keyboard" }).click();
   await expect(keyboardButton).toBeVisible();
@@ -330,7 +339,7 @@ for (const { width, height, visibleHeight } of [
     // Too short for a second row, the modifiers scroll with the keys instead of covering them.
     const pinned = visibleHeight >= 200;
     expect(reach).toEqual({
-      count: 32,
+      count: 39,
       unreachable: [],
       hiddenModifiers: pinned ? [] : ["Control", "Alt", "Shift", "Super"],
     });

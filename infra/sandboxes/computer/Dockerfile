@@ -266,6 +266,11 @@ RUN ldconfig \
     /usr/local/lib/rakazo/page_secrets.py \
     /etc/rakazo/fluxbox/init /etc/rakazo/fluxbox/apps /etc/rakazo/fluxbox/menu \
     /etc/profile.d/rakazo-local-bin.sh /etc/xdg/mimeapps.list
+# Alt+Tab goes through the windows in a fixed order instead of back to the last one, so
+# one whole Alt+Tab press, as the screen page's key panel sends it, reaches every window.
+RUN sed -E 's/^(Mod1 (Shift )?Tab :(Next|Prev)Window \{)groups\}/\1static groups}/' /etc/X11/fluxbox/keys > /etc/rakazo/fluxbox/keys \
+  && test "$(grep -cE '^Mod1 (Shift )?Tab :(Next|Prev)Window \{static groups\}' /etc/rakazo/fluxbox/keys)" = 2 \
+  && chmod 644 /etc/rakazo/fluxbox/keys
 # Agent-authored scripts often use the unversioned name. Keep it on the installed Python 3.
 RUN ln -s /usr/bin/python3 /usr/local/bin/python \
   && python -c 'import sys; assert sys.version_info.major == 3'

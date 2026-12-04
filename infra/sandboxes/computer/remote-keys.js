@@ -41,6 +41,23 @@ export const REMOTE_KEYS = Object.freeze({
 /** In the order they go down. They come up in reverse. */
 export const REMOTE_MODIFIERS = Object.freeze(["Control", "Alt", "Shift", "Super"]);
 
+/**
+ * Shortcuts the PC's browser or system keeps for itself, so a key pressed on the PC never reaches
+ * the computer: Chrome takes Ctrl+W, T, N, Shift+T and Tab in a normal tab, and Windows takes
+ * Alt+Tab and Alt+F4. One tap sends the whole shortcut, with the person's held modifiers added.
+ * Alt+Tab is one whole press: the computer's window manager goes through the windows in a fixed
+ * order, so each tap still reaches the next window. The Windows key is the Super modifier above.
+ */
+export const REMOTE_SHORTCUTS = Object.freeze({
+  CloseTab: { modifiers: ["Control"], keysym: 0x77, code: "KeyW" },
+  NewTab: { modifiers: ["Control"], keysym: 0x74, code: "KeyT" },
+  NewWindow: { modifiers: ["Control"], keysym: 0x6e, code: "KeyN" },
+  ReopenTab: { modifiers: ["Control", "Shift"], keysym: 0x74, code: "KeyT" },
+  NextTab: { modifiers: ["Control"], ...REMOTE_KEYS.Tab },
+  SwitchWindow: { modifiers: ["Alt"], ...REMOTE_KEYS.Tab },
+  CloseWindow: { modifiers: ["Alt"], ...REMOTE_KEYS.F4 },
+});
+
 const REPEATING_KEYS = new Set([
   "ArrowLeft",
   "ArrowUp",
@@ -51,6 +68,8 @@ const REPEATING_KEYS = new Set([
 ]);
 
 const ISO_LEFT_TAB = 0xfe20;
+// Shift_L and Shift_R.
+const SHIFT_KEYSYMS = [0xffe1, 0xffe2];
 const UNICODE_KEYSYM_BASE = 0x1000000;
 // The image's keymap is a US one. Shift turns each of these keys into the one at its place below.
 const US_KEYS = "1234567890-=[]\\;',./`";
@@ -174,12 +193,13 @@ export function createRemoteKeys(rfb, { onChange, lookupKeysym } = {}) {
     }
   }
 
-  function sendChord(names, keysym, code) {
-    if (names.length === 0) {
+  /** `shift` sends the key as Shift gives it, for a Shift already down that is not pressed here. */
+  function sendChord(names, keysym, code, shift = names.includes("Shift")) {
+    if (names.length === 0 && !shift) {
       rfb.sendKey(keysym, code);
       return;
     }
-    const sent = names.includes("Shift") ? shiftedKeysym(keysym, lookupKeysym) : keysym;
+    const sent = shift ? shiftedKeysym(keysym, lookupKeysym) : keysym;
     const pressed = pressModifiers(names);
     rfb.sendKey(sent, code, true);
     rfb.sendKey(sent, code, false);
@@ -199,8 +219,27 @@ export function createRemoteKeys(rfb, { onChange, lookupKeysym } = {}) {
   }
 
   function tap(name, { control = false } = {}) {
+    if (Object.hasOwn(REMOTE_SHORTCUTS, name)) {
+      tapShortcut(REMOTE_SHORTCUTS[name], control);
+      return;
+    }
     const key = plainKey(name);
     if (key) applyToTap(key.keysym, key.code, { control });
+  }
+
+  const alreadyDown = (keysym) => down.has(keysym) || heldOnCanvas(rfb, keysym);
+
+  /**
+   * The shortcut's own modifiers and the held ones. A Shift already down, left or right, turns Tab
+   * into Shift+Tab and W into Shift+W; it stays the person's, neither pressed again nor let go.
+   */
+  function tapShortcut(shortcut, control) {
+    if (rfb.viewOnly) return;
+    const wanted = (name) =>
+      shortcut.modifiers.includes(name) || held.get(name) || (control && name === "Control");
+    const names = REMOTE_MODIFIERS.filter(wanted);
+    const shift = names.includes("Shift") || SHIFT_KEYSYMS.some(alreadyDown);
+    sendChord(names, shortcut.keysym, shortcut.code, shift);
   }
 
   function endRunningRepeat() {
