@@ -153,7 +153,10 @@ export function threadsRoutes(ctx: RouterContext) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input, {
           includeArchived: true,
         });
-        return threadSnapshot(deps, target, context.actor.userId);
+        return {
+          ...(await threadSnapshot(deps, target, context.actor.userId)),
+          spaceId: context.actor.spaceId,
+        };
       }),
       pins: authed.threads.pins.handler(async ({ context, input }) => {
         const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input, {

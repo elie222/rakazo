@@ -864,7 +864,10 @@ describe("run computer provisioning", () => {
 
   it("hides computer tools and prompts when the deployment uses NoneSandboxProvider", async () => {
     const { finalizeRun, runtimeRun, toolResults } = await runRoutine(
-      [{ name: "shell", args: { command: "pwd" } }],
+      [
+        { name: "shell", args: { command: "pwd" } },
+        { name: "render_plot", args: { spec: {} } },
+      ],
       { noSandbox: true, attachments: "file" },
     );
 
@@ -872,6 +875,7 @@ describe("run computer provisioning", () => {
     expect(finalizeRun).toHaveBeenCalledWith(expect.objectContaining({ outcome: "completed" }));
     expect(toolResults).toEqual([
       { error: "shell is not available because no computer is configured for this bot." },
+      { error: "render_plot is not available because no computer is configured for this bot." },
     ]);
     const request = runtimeRun.mock.calls[0]?.[0] as AgentRunRequest;
     const offeredNames = request.tools.map((tool) => tool.name);
@@ -880,6 +884,7 @@ describe("run computer provisioning", () => {
     expect(request.instructions).not.toContain("Use the computer");
     expect(request.instructions).not.toContain("private home");
     expect(request.instructions).not.toContain("request_takeover");
+    expect(request.instructions).not.toContain("render_plot");
     expect(request.instructions).not.toContain("When your shell commands need a secret value");
     expect(request.prompt).not.toContain("Attachments will be copied");
   });

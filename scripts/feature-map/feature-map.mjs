@@ -566,7 +566,7 @@ export const areas = [
         name: "Tool servers, plugins and tool sources",
         web: ["overlay:mcp", "/admin/plugins"],
         mobile: ["(settings)/mcp-server", "(settings)/plugin", "(settings)/tool-source"],
-        exact: ["route:apps"],
+        exact: ["route:apps", "route:appMcpServer"],
         status: "partial",
         gap: "An MCP sign-in finishes on the web callback, so it needs a browser signed in to the web app. No plugin install for the organization, choosing the Spaces a source or plugin reaches, or credential files for a stdio server.",
       },
@@ -595,7 +595,7 @@ export const areas = [
         mobileGap: "No import screen.",
         exact: ["route:agentImport"],
         status: "partial",
-        gap: "Imports supported assistant backups and exports, Rakazo bot exports and Markdown replies, including batches of bots. Choosing folders directly and opening a specific MCP server from the setup checklist remain.",
+        gap: "Imports supported assistant backups and exports, Rakazo bot exports and Markdown replies, including batches of bots. Choosing folders directly remains.",
       },
       {
         id: "oauth-returns",
