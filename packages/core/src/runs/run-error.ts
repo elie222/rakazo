@@ -272,6 +272,13 @@ export function isMalformedToolCallArguments(details: string): boolean {
   return typeof message === "string" && MALFORMED_TOOL_CALL_ARGUMENTS.test(message);
 }
 
+/**
+ * The unusable answers the same model often gets right on a second try. Any other one, such as a
+ * refusal, a content filter or a reason not listed here, is expected to fail the same way.
+ */
+const MODEL_GARBLED_OUTPUT =
+  /^(?:(?:Provider (?:finish_reason|stopped with)|Unhandled stop reason): (?:MALFORMED_[A-Z_]+|(?:network_)?error)\b|Provider returned an empty response\b|Failed to parse tool call arguments as JSON\b|[Tt]ool call validation failed\b|Parsing failed\. The model generated output that could not be parsed\b|Upstream request failed: \[api_error\] Upstream response was not valid JSON\b|(?:[\w.]+Error: )?unexpected tokens remaining in message header:)/;
+
 /** The provider cut off the model's reply, such as a half-written tool call, at its output limit. */
 const MODEL_OUTPUT_LIMIT_REACHED = /\bcut ?off by max_(?:completion_|output_)?tokens\b/i;
 
@@ -290,6 +297,15 @@ const MODEL_UNAVAILABLE =
 export type RunErrorRecovery = "connection" | "model" | "plan";
 
 /**
+ * Whether a failed reply the server allows to run again should offer that. A failure with a fix
+ * offers only the fix, since the same reply would fail the same way. A garbled or empty answer
+ * is the exception and offers both.
+ */
+export function runErrorOffersRetry(error: { recovery?: RunErrorRecovery; retryMayHelp?: true }) {
+  return !error.recovery || error.retryMayHelp === true;
+}
+
+/**
  * Keep provider diagnostics available without exposing them in the visible summary. `recovery`
  * is the one action that fixes the failure: "connection" opens the model connections (a
  * rejected or capped key, or no model at all) and "model" picks another model (a provider out
@@ -306,6 +322,8 @@ export function normalizeRunError(
   summary: string;
   details: string;
   recovery?: RunErrorRecovery;
+  /** The answer was garbled or empty, which the same model often gets right the second time. */
+  retryMayHelp?: true;
   resetAt?: number;
   kind?: RunErrorKind;
   period?: "none" | "daily" | "weekly" | "monthly";
@@ -434,6 +452,11 @@ export function normalizeRunError(
       details,
       recovery: "model",
       kind: "output",
+      // A reply cut at the output limit would be cut there again.
+      ...((MODEL_GARBLED_OUTPUT.test(trimmed) || MODEL_GARBLED_OUTPUT.test(message)) &&
+      !MODEL_OUTPUT_LIMIT_REACHED.test(message)
+        ? { retryMayHelp: true as const }
+        : {}),
       ...(status !== undefined ? { status } : {}),
       providerMessage: message,
     };

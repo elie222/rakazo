@@ -164,6 +164,24 @@ describe("run error recovery", () => {
 });
 
 describe("inline error card", () => {
+  it("offers a retry with the fix under it when a reply can run again", () => {
+    const pressed: string[] = [];
+    const node = mount(
+      createElement(ThreadErrorNotice, {
+        error: null,
+        summary: "The model returned an unusable response. Try again.",
+        action: { label: "Change model", onPress: () => pressed.push("fix") },
+        retry: { onPress: () => pressed.push("retry"), busy: false },
+      }),
+    );
+    const buttons = [...node.querySelectorAll("button")];
+    expect(buttons.map((button) => button.textContent)).toEqual(["Try again", "Change model"]);
+    act(() => {
+      for (const button of buttons) button.click();
+    });
+    expect(pressed).toEqual(["retry", "fix"]);
+  });
+
   it.each([
     ["403: OpenRouter weekly key limit exceeded", "Add model"],
     ["401: Unauthorized", "Replace key"],
