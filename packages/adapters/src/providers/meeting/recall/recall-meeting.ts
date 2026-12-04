@@ -81,8 +81,9 @@ const participantEvents = z.array(
 );
 const MAX_ATTENDEES = 1000;
 const MAX_INTERVALS = 100;
-const ATTENDANCE_WAIT_MS = 30_000;
-const ATTENDANCE_POLL_MS = 2_000;
+// Inside the caller's deadline, so an unfinished artifact reads as not ready instead of aborting.
+const ATTENDANCE_WAIT_MS = 6_000;
+const ATTENDANCE_POLL_MS = 1_000;
 
 // The provider reserves this speaker ID for bot output audio with perfect diarization.
 // https://docs.recall.ai/docs/transcription-faq#who-is-participant-2147483647
@@ -536,7 +537,8 @@ export function recallAttendance(
       continue;
     }
     const stays = intervals.get(person.id) ?? [];
-    if (stays.length > MAX_INTERVALS) complete = false;
+    // Without a join or leave the provider never said when they were in the call.
+    if (!stays.length || stays.length > MAX_INTERVALS) complete = false;
     attendees.push({
       name: name.slice(0, 256),
       ...(person.is_host && { host: true }),

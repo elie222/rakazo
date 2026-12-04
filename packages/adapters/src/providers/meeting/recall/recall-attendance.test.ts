@@ -45,6 +45,12 @@ describe("recall attendance", () => {
     ]);
   });
 
+  it("marks a list incomplete when the provider never said when someone was in the call", () => {
+    const result = recallAttendance([person(1, "Alex"), person(2, "Sam")], [join(1, 0)]);
+    expect(result.attendees.find(({ name }) => name === "Sam")?.intervals).toEqual([]);
+    expect(result.complete).toBe(false);
+  });
+
   it("starts a stay at the recording's start only for someone's first event", () => {
     const result = recallAttendance([person(1, "Alex")], [leave(1, 60), leave(1, 90)]);
     expect(result.attendees[0]?.intervals).toEqual([{ joinedMs: 0, leftMs: 60_000 }]);

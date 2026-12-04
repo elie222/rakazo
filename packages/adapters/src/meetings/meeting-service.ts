@@ -10,7 +10,7 @@ import type {
 import { MeetingJoinRejected } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
 import { MeetingPlatformSchema, MeetingStatusSchema } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { LeaseHeldError, runAsSystem, runAsSystemInTransaction, withLease } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -25,6 +25,8 @@ const MINUTE = 60_000;
 const DAY_MS = 24 * 60 * MINUTE;
 const WORK_TIMEOUT = 25_000;
 const BACKUP_AFTER = WORK_TIMEOUT + 5_000;
+/** Well inside WORK_TIMEOUT, so waiting on attendance never costs the transcript. */
+export const ATTENDANCE_DEADLINE = 8_000;
 export const MEETING_SESSION_DURATION = 2 * 60 * MINUTE + 5 * MINUTE;
 export const MEETING_DAILY_LIMIT = 20;
 const TRANSCRIPT_DEADLINE = 15 * MINUTE;
@@ -594,13 +596,18 @@ export class MeetingService {
     }
     const bot = await prisma.bot.findUnique({ where: { id: row.botId }, select: { name: true } });
     const turns = await provider.downloadTranscript(artifact.id, signal, { selfName: bot?.name });
-    // A transcript without attendees beats none, so a failed attendee read only leaves them out.
+    // A transcript without attendees beats none, so a failed or slow attendee read only leaves
+    // them out; only the import's own signal fails the import.
     const attendance = provider.describe().capabilities.attendees
       ? await bestEffort(
           "read meeting attendees",
-          provider.downloadAttendees?.(row.recordingId, signal, {
-            selfName: bot ? meetingBotName(bot.name) : undefined,
-          }),
+          provider.downloadAttendees?.(
+            row.recordingId,
+            deadlineSignal(ATTENDANCE_DEADLINE, signal),
+            {
+              selfName: bot ? meetingBotName(bot.name) : undefined,
+            },
+          ),
         )
       : undefined;
     signal.throwIfAborted();

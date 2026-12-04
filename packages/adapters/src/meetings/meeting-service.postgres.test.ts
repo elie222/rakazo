@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { MeetingProvider } from "@rakazo/adapter-kit";
 import { createAdapterContext } from "@rakazo/adapter-kit";
 import { createDb, createThreadEvents, runAsSystem, runAsTenant } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
@@ -6,7 +7,7 @@ import { MeetingEmulator } from "../providers/meeting/emulator/meeting-emulator.
 import { GraphileJobPublisher } from "../runs/wakeups/wakeup.js";
 import { createArtifactStore } from "../storage/artifact-store-factory.js";
 import { listChatTranscripts, readChatMeeting, recentChatMeetings } from "./meeting-chat.js";
-import { MeetingService } from "./meeting-service.js";
+import { ATTENDANCE_DEADLINE, MeetingService } from "./meeting-service.js";
 
 const databaseUrl = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
 
@@ -137,12 +138,32 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
           readChatMeeting(prisma, { ...actor, botId }, sessionId, 0),
         ).resolves.toBeNull();
       });
+      // Attendance that never becomes ready costs only the attendees, never the transcript.
+      const timeout = AbortSignal.timeout.bind(AbortSignal);
+      const deadline = vi
+        .spyOn(AbortSignal, "timeout")
+        .mockImplementation((ms) => timeout(ms === ATTENDANCE_DEADLINE ? 50 : ms));
+      const reader: Required<Pick<MeetingProvider, "downloadAttendees">> = provider;
+      const slow = vi.spyOn(reader, "downloadAttendees").mockImplementation(
+        (_, signal) =>
+          new Promise((_, reject) => {
+            signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+          }),
+      );
       const privateSession = await runAsTenant(actor, async () => {
         await service.join(actor, botId, "https://meet.google.com/abc-defg-hij");
         const { meetings } = await service.list(actor, botId);
         const id = meetings[0]!.id;
         await service.leave(actor, id);
-        expect((await service.transcript(actor, id)).artifactAvailable).toBe(false);
+        const saved = await service.transcript(actor, id);
+        expect(saved.artifactAvailable).toBe(false);
+        expect(saved.turns[0]?.speaker).toBe("Alex Rivera");
+        expect(saved.attendees).toBeUndefined();
+        await expect(
+          prisma.meetingSession.findUniqueOrThrow({ where: { id }, select: { attendees: true } }),
+        ).resolves.toEqual({ attendees: null });
+        deadline.mockRestore();
+        slow.mockRestore();
         expect(await recentChatMeetings(prisma, { ...actor, botId })).toEqual([]);
         return id;
       });
