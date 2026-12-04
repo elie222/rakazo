@@ -37,7 +37,13 @@ import type { LiveEnd } from "../api/client.ts";
 import { ApiError, KEPT, Refusal, reply, rethrowBake, rpc, rpcStream } from "../api/client.ts";
 import { readProfile } from "../auth/session.ts";
 import { DECLINE, DISMISS, secretAnswer, secretRefusal, toolQuestionAnswer } from "./ask-forms.ts";
-import { keepFile, keepPictures, releaseComposerFiles, upload } from "./attachments.ts";
+import {
+  chatSendScope,
+  keepFile,
+  keepPictures,
+  releaseComposerFiles,
+  upload,
+} from "./attachments.ts";
 import { answerCard, beginCardSignIn, checkCardSignIn } from "./card-actions.ts";
 import { computerCardBot } from "./card-rows.ts";
 import { sentDraft } from "./drafts.ts";
@@ -351,34 +357,45 @@ export const threadSources: Pick<
     storage,
   ) =>
     reply(async () => {
+      const scope = chatSendScope(store);
       const thread = openThread(kind, id);
       // Named first: a send that fails here leaves no uploaded file behind.
       const mentions = await messageMentions(store, kind, id, text, picked);
       const artifactIds: string[] = [];
       for (const [at, path] of paths.entries()) {
+        scope.requireSignedIn();
         const file = { path, name: names[at] ?? "File", type: types[at] ?? "" };
-        artifactIds.push(await upload(store, storage, kind, id, file, `${clientNonce}-${at}`));
+        artifactIds.push(
+          await upload(store, storage, kind, id, file, `${clientNonce}-${at}`, scope),
+        );
       }
+      scope.requireSignedIn();
       const page = pageId ? { id: pageId, title: pageTitle } : null;
       const composed = pageReply(text, thread.snapshot?.messages ?? [], page, replyTo);
-      const receipt = await rpc(store, "threads/send", {
-        ...threadTarget(kind, id),
-        ...composed,
-        ...(composed.replyToMessageId ? { fromPage: true } : {}),
-        ...(mentions.length > 0 ? { mentions } : {}),
-        ...(artifactIds.length > 0 ? { artifactIds } : {}),
-        ...(replyTo ? { replyToMessageId: replyTo } : {}),
-        ...(quotes.length
-          ? {
-              replyQuotes: quotes.map(({ messageId, text, comment }) => ({
-                messageId,
-                text: truncateReplyQuote(text.trim()),
-                ...(comment.trim() ? { comment: comment.trim() } : {}),
-              })),
-            }
-          : {}),
-        clientNonce,
-      });
+      const receipt = await rpc(
+        store,
+        "threads/send",
+        {
+          ...threadTarget(kind, id),
+          ...composed,
+          ...(composed.replyToMessageId ? { fromPage: true } : {}),
+          ...(mentions.length > 0 ? { mentions } : {}),
+          ...(artifactIds.length > 0 ? { artifactIds } : {}),
+          ...(replyTo ? { replyToMessageId: replyTo } : {}),
+          ...(quotes.length
+            ? {
+                replyQuotes: quotes.map(({ messageId, text, comment }) => ({
+                  messageId,
+                  text: truncateReplyQuote(text.trim()),
+                  ...(comment.trim() ? { comment: comment.trim() } : {}),
+                })),
+              }
+            : {}),
+          clientNonce,
+        },
+        scope,
+      );
+      if (!scope.signedIn()) return;
       leaveHistory(thread);
       thread.snapshot = applyThreadSendReceipt(
         thread.snapshot,
