@@ -1,3 +1,4 @@
+import { artifactPreviewKind } from "@rakazo/contracts";
 import { inferAttachmentMimeType } from "@rakazo/core/attachment-mime";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
@@ -178,6 +179,7 @@ export async function keepFile(
   id: string,
   artifactId: string,
   name: string,
+  previewVideo = false,
 ): Promise<string> {
   const folder = `${FILES}/${artifactId}`;
   const path = `${folder}/${fileName(name)}`;
@@ -188,6 +190,8 @@ export async function keepFile(
     { ...threadTarget(kind, id), artifactId },
     { timeout: TRANSFER_TIMEOUT_MS },
   );
+  if (previewVideo && artifactPreviewKind(artifact.mimeType) !== "video")
+    throw new Refusal("This attachment cannot be played as video.");
   return (await writeToCache(storage, folder, path, toBytes(artifact.contentBase64), generation))
     ? path
     : "";
@@ -234,7 +238,17 @@ export async function releaseComposerFiles(storage: Storage, paths: string[]) {
   );
 }
 
-export const attachmentSources: Pick<Sources, "stageComposerFiles" | "releaseComposerFiles"> = {
+export const attachmentSources: Pick<
+  Sources,
+  "stageComposerFiles" | "releaseComposerFiles" | "previewVideoAttachment"
+> = {
+  previewVideoAttachment: async ([kind, id, artifactId], store, storage) => {
+    let path = "";
+    const { error } = await reply(async () => {
+      path = await keepFile(store, storage, kind, id, artifactId, "Video.mp4", true);
+    });
+    return { path, error };
+  },
   releaseComposerFiles: ([paths], _store, storage) =>
     reply(() => releaseComposerFiles(storage, paths)),
   stageComposerFiles: async ([documents, slots, visit], _store, storage) => {
