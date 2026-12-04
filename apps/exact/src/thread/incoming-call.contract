@@ -2,6 +2,7 @@ use BotAvatar, Reply from "../shapes.contract"
 use IncomingCall from "../inbox/shapes.contract"
 use Avatar from "../ui/avatar.contract"
 use SettingsButton from "../ui/settings.contract"
+use Refusal from "./thread.contract"
 use CallStarted from "./voice-call.contract"
 
 shape CallDeclined
@@ -104,7 +105,7 @@ component IncomingCallOffer
           text `${call.botName} is calling` font-weight=600
           text call.reason color="muted-foreground" line-clamp=3
       if error != ""
-        text error role="alert" color="foreground" font="-exact-footnote"
+        Refusal(message=error, testId="incoming-call-error")
       if settings != ""
         link href=path("settingsPane", settings) color="link-ink"
           text "Open settings"
