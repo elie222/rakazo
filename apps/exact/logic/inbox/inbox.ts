@@ -281,6 +281,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
             seq: signals.seq + 1,
             integrations: signals.integrations + Number(opening),
             routines: signals.routines + Number(opening),
+            preferences: signals.preferences + Number(opening),
             messagePins: signals.messagePins + Number(opening),
             meetings: signals.meetings + Number(opening),
           };
