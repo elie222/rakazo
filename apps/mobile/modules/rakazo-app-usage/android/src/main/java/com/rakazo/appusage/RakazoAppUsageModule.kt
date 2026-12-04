@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Process
+import android.os.SystemClock
 import android.provider.Settings
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -73,8 +74,16 @@ class RakazoAppUsageModule : Module() {
     val events = manager.queryEvents(midnight.minusDays(LOOKBACK_DAYS).toInstant().toEpochMilli(), end)
     val event = UsageEvents.Event()
     val powerEvents = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+    // Android does not always log DEVICE_STARTUP, so this boot's start also ends what was open before it.
+    val bootedAt = System.currentTimeMillis() - SystemClock.elapsedRealtime()
+    var pastBoot = false
     while (events.hasNextEvent()) {
       events.getNextEvent(event)
+      if (!pastBoot && event.timeStamp >= bootedAt) {
+        pastBoot = true
+        openSince.clear()
+        resumed.clear()
+      }
       // Nothing is in the foreground while the phone is off. Apps open at shutdown count until
       // then; apps still open at startup missed their shutdown, so their end is unknown and dropped.
       if (powerEvents && event.eventType == UsageEvents.Event.DEVICE_SHUTDOWN) {
@@ -104,7 +113,7 @@ class RakazoAppUsageModule : Module() {
         }
       }
     }
-    for ((pkg, since) in openSince) add(totals, pkg, since, end, start)
+    if (pastBoot) for ((pkg, since) in openSince) add(totals, pkg, since, end, start)
 
     val pm = context.packageManager
     val rows =
