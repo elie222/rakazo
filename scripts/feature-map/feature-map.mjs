@@ -531,7 +531,7 @@ export const areas = [
         mobile: ["meetings", "meeting-calendar", "meeting-transcript"],
         exact: ["route:botMeetings", "route:meetingTranscript", "route:meetingCalendar"],
         status: "partial",
-        gap: "Exact can join and leave a meeting by link and read, share, or delete transcripts. Auto-join supports occurrence and series choices for already connected calendars. Calendar sign-in and disconnect remain.",
+        gap: "Exact can join and leave a meeting by link and read, share, or delete transcripts. Auto-join supports occurrence and series choices, calendar sign-in, and disconnect. The browser build uses the server’s web session for calendar sign-in.",
       },
       {
         id: "voice-settings",
