@@ -93,6 +93,7 @@ component InboundTrigger
     hide: action
     rotate: action
     copy: action
+  slot
   action flipKey
     if secret == ""
       reveal()
@@ -119,6 +120,7 @@ component InboundTrigger
               text (secret == "" ? "Show" : "Hide") font="-exact-caption1" font-weight=500
       else
         text "Available after saving" font="-exact-footnote" color="muted-foreground"
+      children
 
 // Mail to the bot's address starts it, from the owner alone or anyone at their domain.
 component EmailTrigger
@@ -129,6 +131,7 @@ component EmailTrigger
     busy: bool
     change: action
     remove: action
+  slot
   view
     column padding=12 gap=10 border-radius="radius.row" border="1px solid border" testId="routine-email-card"
       TriggerHead(symbol="symbol:mail", title="When an email arrives", removeLabel="Remove email trigger", busy=busy,
@@ -139,17 +142,20 @@ component EmailTrigger
         select value=senders change=change disabled=busy aria-label="Who can start it" testId="routine-email-senders"
           option "Only me" value="owner"
           option `Anyone at @${ownerDomain}` value="domain"
+      children
 
 component MessageTrigger
   props
     provider: string
     busy: bool
     remove: action
+  slot
   view
     column padding=12 border-radius="radius.row" border="1px solid border" testId="routine-message-card"
       TriggerHead(symbol="symbol:messages",
         title=(provider == "slack" ? "Slack message" : provider == "teams" ? "Teams message" : "Message event"),
         removeLabel="Remove message trigger", busy=busy, remove=remove, testId="routine-remove-message")
+      children
 
 // The change trigger and its kind-specific options.
 component WatchTrigger
@@ -164,6 +170,7 @@ component WatchTrigger
     busy: bool
     change: action
     remove: action
+  slot
   action kind(value: string)
     if value != watch.kind
       let crossesMcp = watch.kind == "mcp" or value == "mcp"
@@ -224,6 +231,7 @@ component WatchTrigger
           text "Report unchanged checks"
       if status != ""
         text status font="-exact-footnote" color=(statusFailed ? "destructive" : "muted-foreground") testId="routine-watch-status"
+      children
 
 // The web's Add trigger menu, with the schedule presets under "On a schedule".
 component TriggerMenu

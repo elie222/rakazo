@@ -5,6 +5,8 @@ use PrimaryButton, SmallButton from "../ui/buttons.contract"
 use Switch from "../ui/switch.contract"
 use ModelMenu from "../ui/model-menu.contract"
 use RoutineSchedule, InboundTrigger, EmailTrigger, MessageTrigger, WatchTrigger, TriggerMenu from "./routine-triggers.contract"
+use RoutineEventCondition, conditionFor, writeCondition from "./routine-event-condition.contract"
+use RoutineCondition from "./shapes.contract"
 use RoutineRunHistory from "./routine-runs.contract"
 
 fn isSavedRoutinePath(url: string): bool = url.startsWith("/bot/") and (match url.split("/").at(3) { case some(part) => part, case none => "" }) == "routine" and url.split("/").length == 5 and not url.includes("?") and not url.includes("#")
@@ -34,7 +36,7 @@ fn presetCronOf(options: RoutineScheduleOptions, s: RoutineScheduleDraft): strin
 
 fn emptyWatch(every: string): RoutineWatchDraft = RoutineWatchDraft(on=false, kind="files", paths="", command="", url="", tool="", args="{}", track="", every=every, loud=false, serverId="", eventName="", filterEdits=[])
 
-fn emptyDraft(): RoutineDraft = RoutineDraft(name="", prompt="", active=true, schedules=[], endsOn="", runAtLocal="", webhook=false, github=false, message="", email="", modelKey="", thinking="", inChat=false, useComputer=false, watch=emptyWatch("15"), timezone="")
+fn emptyDraft(): RoutineDraft = RoutineDraft(name="", prompt="", active=true, schedules=[], endsOn="", runAtLocal="", webhook=false, github=false, message="", email="", modelKey="", thinking="", inChat=false, useComputer=false, watch=emptyWatch("15"), conditions=[], timezone="")
 
 // The web's routine editor: Active, Name, Instruction, its triggers, Save, and for a saved routine
 // Run now, Delete and its run history. Another member's routine is read only, with Make a copy.
@@ -93,6 +95,12 @@ component RoutineForm
   action change(next: RoutineDraft)
     local = next
     edited = true
+  action editCondition(trigger: string, value: string)
+    let condition = conditionFor(d.conditions, trigger)
+    change(RoutineDraft(d, conditions=writeCondition(d.conditions, RoutineCondition(condition, text=value))))
+  action removeConditionField(trigger: string, name: string)
+    let condition = conditionFor(d.conditions, trigger)
+    change(RoutineDraft(d, conditions=writeCondition(d.conditions, RoutineCondition(condition, removed=condition.removed.concat([name])))))
   action editName(value: string)
     change(RoutineDraft(d, name=value))
   action editPrompt(value: string)
@@ -308,10 +316,14 @@ component RoutineForm
                 InboundTrigger(kind="webhook", saved=(savedId != ""), configured=inbound.keyConfigured, url=inbound.webhookUrl,
                   secret=secret, busy=(busy or readOnly or pending(key)), remove=removeWebhook, reveal=revealKey, hide=hideKey,
                   rotate=rotateKey, copy=copyValue)
+                  RoutineEventCondition(condition=conditionFor(d.conditions, "webhook"), busy=busy, readOnly=readOnly,
+                    edit=editCondition, removeField=removeConditionField)
               if d.github
                 InboundTrigger(kind="github", saved=(savedId != ""), configured=inbound.keyConfigured, url=inbound.githubUrl,
                   secret=secret, busy=(busy or readOnly or pending(key)), remove=removeGithub, reveal=revealKey, hide=hideKey,
                   rotate=rotateKey, copy=copyValue)
+                  RoutineEventCondition(condition=conditionFor(d.conditions, "git"), busy=busy, readOnly=readOnly,
+                    edit=editCondition, removeField=removeConditionField)
               if (d.webhook or d.github) and shownKey.confirm and keyShown
                 column gap=8 testId="routine-key-confirm"
                   FieldLabel(label="Confirm it's you")
@@ -326,11 +338,18 @@ component RoutineForm
               if d.watch.on
                 WatchTrigger(botId=botId, watch=d.watch, kinds=options.watchKinds, status=edit.status, statusFailed=edit.statusFailed, revision=revision,
                   savedMcp=(edit.draft.watch.kind == "mcp"), busy=(busy or readOnly), change=editWatch, remove=removeWatch)
+                  if timing.canNarrowWatch
+                    RoutineEventCondition(condition=conditionFor(d.conditions, "watch"), busy=busy, readOnly=readOnly,
+                      edit=editCondition, removeField=removeConditionField)
               if d.message != ""
                 MessageTrigger(provider=d.message, busy=(busy or readOnly), remove=removeMessage)
+                  RoutineEventCondition(condition=conditionFor(d.conditions, "chat"), busy=busy, readOnly=readOnly,
+                    edit=editCondition, removeField=removeConditionField)
               if d.email != ""
                 EmailTrigger(address=inbound.emailAddress, ownerDomain=inbound.ownerDomain, senders=d.email,
                   busy=(busy or readOnly), change=editEmail, remove=removeEmail)
+                  RoutineEventCondition(condition=conditionFor(d.conditions, "email"), busy=busy, readOnly=readOnly,
+                    edit=editCondition, removeField=removeConditionField)
               if timing.canEnd
                 column
                   FieldLabel(label="Ends")
