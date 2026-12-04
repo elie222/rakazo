@@ -5,9 +5,10 @@ import {
   ensureAiDataConsent,
   pageCommentActions,
   pageCommentSubmission,
+  pageOpenComments,
   pageSectionChoices,
 } from "@rakazo/core";
-import { pageCommentStatusLabel } from "@rakazo/i18n/page-review";
+import { pageCommentStatusLabel, pageCommentsChatText } from "@rakazo/i18n/page-review";
 import {
   Button,
   DropdownMenu,
@@ -36,11 +37,14 @@ export function PageReviewComments({
   sections,
   onRevision,
   onDraft,
+  onChat,
 }: {
   page: PageReview;
   sections: PageSectionAnchor[];
   onRevision: (version: number, anchor: PageSectionAnchor) => void;
   onDraft: (id: string) => void;
+  /** Absent when the page has no chat to take its comments. */
+  onChat?: (text: string) => void;
 }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
@@ -103,6 +107,7 @@ export function PageReviewComments({
   const anchor = choices.length ? selected?.anchor : { section: sectionName };
   const canPost = !save.pending && Boolean(anchor?.section.trim() && body.trim());
   const rows = comments.isError ? [] : (comments.data?.pages.flatMap(({ items }) => items) ?? []);
+  const open = onChat ? pageOpenComments(page, rows) : [];
   const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
   return (
     <div className="flex flex-col gap-3">
@@ -157,6 +162,15 @@ export function PageReviewComments({
         </p>
       ) : null}
       {comments.isPending ? <Spinner /> : null}
+      {onChat && open.length ? (
+        <Button
+          variant="outline"
+          className="self-start"
+          onClick={() => onChat(pageCommentsChatText(open))}
+        >
+          <Trans>Revise in chat</Trans>
+        </Button>
+      ) : null}
       {rows.length ? (
         <ul className="divide-y border-t border-border">
           {rows.map((comment) => {

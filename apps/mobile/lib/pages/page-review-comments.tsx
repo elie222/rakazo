@@ -2,8 +2,13 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { PageComment, PageReview, PageSectionAnchor } from "@rakazo/contracts";
 import type { PageCommentSubmission } from "@rakazo/core";
-import { pageCommentActions, pageCommentSubmission, pageSectionChoices } from "@rakazo/core";
-import { pageCommentStatusLabel } from "@rakazo/i18n/page-review";
+import {
+  pageCommentActions,
+  pageCommentSubmission,
+  pageOpenComments,
+  pageSectionChoices,
+} from "@rakazo/core";
+import { pageCommentStatusLabel, pageCommentsChatText } from "@rakazo/i18n/page-review";
 import { useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import {
@@ -29,12 +34,15 @@ export function PageReviewComments({
   onRevision,
   onLatest,
   onDraft,
+  onChat,
 }: {
   page: PageReview;
   sections: PageSectionAnchor[];
   onRevision: (version: number, anchor: PageSectionAnchor) => void;
   onLatest: () => void;
   onDraft: (commentId: string) => void;
+  /** Absent when the page has no chat to take its comments. */
+  onChat?: (text: string) => void;
 }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
@@ -90,6 +98,7 @@ export function PageReviewComments({
   const current = page.currentVersion === page.version;
   const next = comments.isError ? null : comments.data?.nextCursor;
   const rows = comments.isError ? [] : (comments.data?.items ?? []);
+  const open = onChat ? pageOpenComments(page, rows) : [];
   const failure = save.error ?? comments.error;
   const choices = pageSectionChoices(sections);
   const selected = choices.find(({ value }) => value === section);
@@ -151,6 +160,15 @@ export function PageReviewComments({
           <SettingsRow title={t`Back to latest`} onPress={onLatest} />
         </SettingsGroup>
       )}
+      {onChat && open.length ? (
+        <SettingsGroup>
+          <SettingsRow
+            title={t`Revise in chat`}
+            chevron="right"
+            onPress={() => onChat(pageCommentsChatText(open))}
+          />
+        </SettingsGroup>
+      ) : null}
       {failure ? (
         <Text accessibilityRole="alert" style={[styles.notice, { color: tokens.destructive }]}>
           {errorText(failure)}

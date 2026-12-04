@@ -15,6 +15,12 @@ export function pageRevisionDataDisclosure() {
   return t`The page and selected comment are sent to draft a revision.`;
 }
 
+/** The request "Revise in chat" puts in the page's composer, one bullet per comment. */
+export function pageCommentsChatText(comments: readonly Pick<PageComment, "section" | "body">[]) {
+  const list = comments.map(({ section, body }) => `- ${section}: ${body.replace(/\n/g, "\n  ")}`);
+  return [t`Revise this page for these comments:`, ...list].join("\n");
+}
+
 export function pageCommentStatusLabel(comment: PageComment, currentVersion: number) {
   const review = comment.revision;
   if (review?.status === "published" && typeof review.resultVersion === "number")
