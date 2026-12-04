@@ -88,23 +88,22 @@ export function toComputerStatus(
       ? computer.controlLeaseId
       : undefined;
   const kind = computer?.kind ?? "fake";
-  const state =
-    kind === "none"
-      ? "stopped"
-      : computer?.maintenanceId
-        ? "booting"
-        : computer?.state === "quarantined"
-          ? "error"
-          : computer?.state === "suspending"
-            ? "running"
-            : computer?.state === "stopped" ||
-                computer?.state === "booting" ||
-                computer?.state === "running" ||
-                computer?.state === "suspended" ||
-                computer?.state === "error"
-              ? computer.state
-              : "stopped";
   const capabilities = sandboxKindCapabilities(kind);
+  const state = capabilities.unavailable
+    ? "stopped"
+    : computer?.maintenanceId
+      ? "booting"
+      : computer?.state === "quarantined"
+        ? "error"
+        : computer?.state === "suspending"
+          ? "running"
+          : computer?.state === "stopped" ||
+              computer?.state === "booting" ||
+              computer?.state === "running" ||
+              computer?.state === "suspended" ||
+              computer?.state === "error"
+            ? computer.state
+            : "stopped";
   const diskPercent = computer ? diskUsedPercent(computer) : null;
   const diskFull =
     diskPercent !== null &&

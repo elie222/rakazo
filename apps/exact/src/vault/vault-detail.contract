@@ -14,6 +14,7 @@ fn noItem(): VaultItem = VaultItem(name="", title="", subtitle="", kind="", kind
 
 component VaultDetail
   props
+    spaceId: string
     item: VaultItem
     // What an older server dropped from the last save.
     notice: string
@@ -34,7 +35,7 @@ component VaultDetail
   state epoch = 0
   mutation revealed as shape VaultReveal then afterReveal
   mutation removal as shape Reply then afterRemove
-  resource uses = vaultActivity(item.name) as shape VaultUseRow[] else empty()
+  resource uses = vaultActivity(spaceId, item.name) as shape VaultUseRow[] else empty()
   derive answer = match revealed { case some(r) => r, case none => VaultReveal(fields=[], draft=item.draft, confirm=false, method="", error="") }
   derive code = answer.method == "code"
   derive showing = shown and answer.fields.length > 0
@@ -45,10 +46,10 @@ component VaultDetail
   action reveal
     password = ""
     confirming = true
-    send revealed = revealVaultItem(item.name)
+    send revealed = revealVaultItem(spaceId, item.name)
   action confirm
     if password != "" and not pending(revealed)
-      send revealed = confirmVaultItem(item.name, password, answer.method)
+      send revealed = confirmVaultItem(spaceId, item.name, password, answer.method)
   action editPassword(value: string)
     password = value
   action cancelConfirm
@@ -88,7 +89,7 @@ component VaultDetail
     shown = false
     showModal("vault-remove")
   action confirmRemove
-    send removal = removeVaultItem(item.name)
+    send removal = removeVaultItem(spaceId, item.name)
   action afterRemove
     if removeError == ""
       removed()

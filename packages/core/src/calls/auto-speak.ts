@@ -1,7 +1,6 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { speechFromBlocks } from "@rakazo/core";
-
-const IN_PROGRESS_RUN_STATUSES = new Set(["running", "queued", "leased"]);
+import { isRunWorking } from "../runs/run-state.js";
+import { speechFromBlocks } from "./speech-text.js";
 
 export type AutoSpeakMessage = {
   id: string;
@@ -25,10 +24,16 @@ export function nextAutoSpeakAction(input: {
   lastSpokenBotId: string | null;
   lastSpokenMessageId: string | null;
   runStatus?: string | null;
+  activeRuns?: ReadonlyArray<{ status: string }>;
   messages: ReadonlyArray<AutoSpeakMessage>;
 }): AutoSpeakDecision {
   if (!input.snapshotReady) return { action: "wait" };
-  const lastBot = [...input.messages].reverse().find((message) => message.role === "bot");
+  const lastBot = input.messages.findLast(
+    (message) =>
+      message.role === "bot" &&
+      !message.id.startsWith("progress:") &&
+      !message.id.startsWith("subagent:"),
+  );
   const lastBotId = lastBot?.id ?? null;
   if (input.lastSpokenBotId !== input.botId) {
     return { action: "seed", messageId: lastBotId };
@@ -39,7 +44,10 @@ export function nextAutoSpeakAction(input: {
     return { action: "seed", messageId: lastBotId };
   }
   if (!input.focused) return { action: "wait" };
-  if (input.runStatus && IN_PROGRESS_RUN_STATUSES.has(input.runStatus)) {
+  if (
+    isRunWorking(input.runStatus) ||
+    input.activeRuns?.some(({ status }) => isRunWorking(status))
+  ) {
     return { action: "wait" };
   }
   if (!lastBot || lastBot.id === input.lastSpokenMessageId) return { action: "wait" };
