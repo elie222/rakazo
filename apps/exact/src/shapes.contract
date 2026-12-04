@@ -18,6 +18,7 @@ shape Page
 shape Viewport
   width: number
   height: number
+  pointer: string
   prefersColorScheme: string
 
 shape Session

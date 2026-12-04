@@ -568,3 +568,43 @@ test "dropping a file attaches it without changing the draft"
   clock data
   expect text "attached-name-0" == "note.txt"
   expect text "composer" == "Read these notes."
+
+test "Enter sends on a fine pointer while Shift-Enter adds a line" on web, macos
+  prefer pointer fine
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  answer fetch "https://rakazo.test/rpc/threads/send" with 200 {"json": {"taskId": "k1", "runId": "r1", "seq": 3}}
+  type "composer" "Two lines"
+  type "composer" key "Shift+Enter"
+  expect text "composer" == "Two lines\n"
+  type "composer" key "Enter"
+  clock data
+  expect text "composer" == ""
+
+test "Turning off Send with Enter keeps the draft until Control-Enter" on web
+  prefer pointer fine
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/general"
+  clock data
+  clock settle
+  tap "send-with-enter"
+  type "home" "/"
+  clock data
+  tap "chat-b1"
+  clock data
+  answer fetch "https://rakazo.test/rpc/threads/send" with 200 {"json": {"taskId": "k1", "runId": "r1", "seq": 3}}
+  type "composer" "Keep this draft"
+  type "composer" key "Enter"
+  expect text "composer" == "Keep this draft\n"
+  type "composer" key "Control+Enter"
+  clock data
+  expect text "composer" == ""
