@@ -279,7 +279,10 @@ export const voiceCallSources: Pick<
   sendVoiceTurn: ([callId, speech], store, storage) =>
     reply(async () => {
       if (!speech.trim()) return;
-      const { botId, ...call } = await checkedCall(callId, store, storage);
+      const call = await checkedCall(callId, store, storage);
+      if (active !== call || call.closing || !belongsTo(call, store))
+        throw new Refusal("The call has ended.");
+      const { botId } = call;
       const thread = openThread("bot", botId);
       if (!thread.snapshot || thread.stale || !thread.connected)
         throw new Refusal("Wait for the conversation to reconnect.");
