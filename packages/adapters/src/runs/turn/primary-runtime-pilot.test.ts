@@ -12,6 +12,7 @@ const bot = {
   modelProvider: "anthropic",
   modelId: "claude-sonnet-4-6",
   modelCredentialId: "key-a",
+  thinkingLevel: null as string | null,
 };
 const id = pilotRuntimeForBot("bot", { PRIMARY_RUNTIME_PILOT_BOT_IDS: "bot" })!;
 const run = { ...pilotRunModel(id, bot)!, botId: "bot", trigger: "user", routineId: null };
@@ -28,6 +29,12 @@ afterEach(() => vi.unstubAllEnvs());
 it("keeps an unlisted bot on its unchanged path and refuses an unpinned pilot bot", () => {
   expect(pilotRuntimeForBot("other-bot", { PRIMARY_RUNTIME_PILOT_BOT_IDS: "bot" })).toBeUndefined();
   expect(pilotRunModel(id, { ...bot, modelCredentialId: null })).toBeUndefined();
+});
+
+it("captures the bot's selected thinking level with the pilot connection", () => {
+  expect(pilotRunModel(id, { ...bot, thinkingLevel: "off" })).toMatchObject({
+    thinkingLevel: "off",
+  });
 });
 
 it("rejects changed credentials rather than resolving another account", async () => {
@@ -191,8 +198,29 @@ it("loads scoped continuity only after the current owner message is validated", 
         seq: 17,
         blocks: [{ kind: "text", text: "Current request" }],
       }),
+      findMany: vi.fn().mockResolvedValue([
+        {
+          id: "old-answer",
+          threadId: "thread",
+          runId: "old-run",
+          seq: 15,
+          blocks: [{ kind: "text", text: "Earlier answer" }],
+        },
+      ]),
     },
-    run: { findMany: vi.fn().mockResolvedValue([]) },
+    run: {
+      findMany: vi.fn().mockResolvedValue([
+        {
+          id: "old-run",
+          sourceMessage: {
+            id: "old-question",
+            threadId: "thread",
+            seq: 14,
+            blocks: [{ kind: "text", text: "Earlier question" }],
+          },
+        },
+      ]),
+    },
   };
   const input = {
     run: {
@@ -211,15 +239,30 @@ it("loads scoped continuity only after the current owner message is validated", 
   await expect(pilotGroupRequest(prisma as never, input)).resolves.toMatchObject({ history: [] });
   expect(prisma.run.findMany).not.toHaveBeenCalled();
   vi.stubEnv("PRIMARY_RUNTIME_PILOT_GROUP_CONTINUITY_BOT_IDS", run.botId);
-  await expect(pilotGroupRequest(prisma as never, input)).resolves.toMatchObject({ history: [] });
+  await expect(pilotGroupRequest(prisma as never, input)).resolves.toMatchObject({
+    prompt: "Current request",
+    history: [
+      { id: "old-question", role: "user", content: "Earlier question" },
+      { id: "old-answer", role: "assistant", content: "Earlier answer" },
+    ],
+  });
   expect(prisma.run.findMany).toHaveBeenCalledWith(
     expect.objectContaining({
       where: expect.objectContaining({
+        botId: run.botId,
+        userId: "owner",
+        threadId: "thread",
         modelCredentialId: "key-a",
         sourceMessage: expect.objectContaining({ seq: { lt: 17 } }),
       }),
     }),
   );
+
+  // A stale queued turn might no longer resolve an authorized current message.
+  prisma.message.findFirst.mockResolvedValueOnce(null);
+  await expect(pilotGroupRequest(prisma as never, input)).rejects.toThrow("addressed text");
+  expect(prisma.run.findMany).toHaveBeenCalledTimes(1);
+  expect(prisma.message.findMany).toHaveBeenCalledTimes(1);
 });
 
 it("projects only a genuine first handoff after rechecking the live sender and origin", async () => {
