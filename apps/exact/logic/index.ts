@@ -57,6 +57,7 @@ import { mentionSources } from "./thread/mentions.ts";
 import { messagePinSources } from "./thread/message-pins.ts";
 import { readAloudSources } from "./thread/read-aloud.ts";
 import { threadOverlay, threadSources } from "./thread/thread.ts";
+import { voiceCallSources } from "./thread/voice-call.ts";
 import { usageSources } from "./usage/usage.ts";
 import { vaultSources } from "./vault/vault.ts";
 import { vaultImportSources } from "./vault/vault-import.ts";
@@ -80,10 +81,13 @@ export const grants = [
   "fs.read doc:/",
   "fs.read app:/data/composer-drafts.json",
   "fs.write app:/data/composer-drafts.json",
+  "fs.read app:/data/voice-calls",
+  "fs.write app:/data/voice-calls",
   "device.window-management",
   "net.fetch https:",
   "net.fetch loopback",
   "secret.keep session.token",
+  "secret.keep voice-call.lifecycle",
   "secret.keep session.server",
   "secret.keep session.profile",
   "secret.keep session.space",
@@ -115,6 +119,7 @@ const sources: Sources = {
   ...dictationSources,
   ...deviceDictationSources,
   ...readAloudSources,
+  ...voiceCallSources,
   ...panelSources,
   ...computersSources,
   ...routineSources,

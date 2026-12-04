@@ -1,5 +1,6 @@
 import type { SpaceNavigation } from "@rakazo/contracts";
 import { chatUserBubbleColors, groupAvatarLayout } from "@rakazo/core/avatar-art";
+import { callIsRinging } from "@rakazo/core/call-client";
 import { chatSnoozed, chatWoke, nextChatWake } from "@rakazo/core/chat-snooze";
 import { needsFirstBot } from "@rakazo/core/first-bot";
 import { isRunWorking, previewSnippet } from "@rakazo/core/thread-cards";
@@ -232,6 +233,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
         spaces: [],
         chats: [],
         bots: [],
+        incomingCalls: [],
         sections: [],
         groups: [],
         nextWake: 0,
@@ -243,6 +245,21 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
     const current = navigation.spaces.find((space) => space.id === navigation.current.id);
     const listed = current ? chats(current, Date.now()) : [];
     const bots = (current?.bots ?? []).map(({ id, name }) => ({ id, name }));
+    const incomingCalls = (navigation.current.bots ?? []).flatMap((bot) => {
+      const call = bot.incomingCall;
+      if (bot.parentBotId || !call || !callIsRinging(call)) return [];
+      return [
+        {
+          id: call.callId,
+          botId: bot.id,
+          botName: bot.name,
+          avatar: botAvatar(bot.id, bot.color),
+          reason: call.reason,
+          expiresAt: call.expiresAt,
+          deadline: Date.parse(call.expiresAt),
+        },
+      ];
+    });
     chatNames = new Map([...bots, ...listed].map((chat) => [chat.id, chat.name]));
     const sections = (current?.botSections ?? []).map(({ id, name }) => ({ id, name }));
     const kept = keptChats(store)[navigation.current.id] ?? "";
@@ -257,6 +274,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
       })),
       chats: listed,
       bots,
+      incomingCalls,
       sections,
       ...grouped,
       nextWake:

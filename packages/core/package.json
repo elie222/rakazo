@@ -190,6 +190,11 @@
       "development": "./src/account/signup-policy.ts",
       "default": "./src/account/signup-policy.ts"
     },
+    "./call-client": {
+      "types": "./src/calls/call-client.ts",
+      "development": "./src/calls/call-client.ts",
+      "default": "./src/calls/call-client.ts"
+    },
     "./speech-text": {
       "types": "./src/calls/speech-text.ts",
       "development": "./src/calls/speech-text.ts",

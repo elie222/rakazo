@@ -7,6 +7,7 @@ use TemplateCreated from "./src/templates/shapes.contract"
 use SignIn from "./src/auth/sign-in.contract"
 use ChatList, Sidebar from "./src/inbox/chat-list.contract"
 use ThreadScreen, ThreadPane from "./src/thread/thread.contract"
+use IncomingCallOffer from "./src/thread/incoming-call.contract"
 use RightPanel from "./src/panel/right-panel.contract"
 use ComputerScreen from "./src/panel/computer.contract"
 use LiveComputerControl, LiveComputerPulse, LiveComputerRelease, PendingHandback from "./src/panel/shapes.contract"
@@ -112,6 +113,7 @@ fn settingsLink(section: string, space: string, billing: bool): string = section
 // The root holds the routes: who is signed in decides between the sign-in screen and the app,
 // and the app is the chat list and what it pushes. A wide window shows the list beside the chat.
 component App
+  members "./src/auth/session-actions.contract"
   members "./src/onboarding/window-onboarding.contract"
   members "./src/meetings/meetings.contract"
   members "./src/meetings/calendar.contract"
@@ -121,11 +123,21 @@ component App
   members "./src/thread/dictation.contract"
   members "./src/thread/device-dictation.contract"
   members "./src/thread/read-aloud.contract"
+  members "./src/thread/voice-call.contract"
+  members "./src/thread/incoming-call.contract"
   members "./src/bots/bot-creation.contract"
   provide
     sendWithEnter
     setSendWithEnter
     openGroupMember
+    callsAvailable
+    voiceCall
+    dialVoiceCall
+    recordVoiceTurn
+    speakVoiceReply
+    sendHeldVoiceTurn
+    cancelCallRecording
+    endVoiceCall
     dictation
     dictate
     readAloud
@@ -180,7 +192,6 @@ component App
   mutation signedIn as shape SignInReply refreshes session then afterSignIn
   mutation resetRequested as shape Reply then afterReset
   mutation codeRequested as shape Reply then afterCode
-  mutation signedOut as shape Reply refreshes session then afterSignOut
   derive serverText = server == "" ? session.server : server
   derive authBusy = pending(signedIn) or pending(resetRequested) or pending(codeRequested)
   // A provider's sign-in returns to the app's own scheme, which a web page cannot receive.
@@ -275,11 +286,6 @@ component App
       authError = failure
       if failure == ""
         emailSent = true
-  action signOut
-    picked = ""
-    send signedOut = signOut()
-  action afterSignOut
-    sessionEpoch = sessionEpoch + 1
   action profileChanged
     sessionEpoch = sessionEpoch + 1
   // The server's word on a kept session, asked once it has opened: a revoked one signs out.
@@ -294,6 +300,7 @@ component App
   task routeSignedOut when not session.signedIn and not pending(session) key=session.signedIn
     change(returnedToSignIn)
   action returnedToSignIn
+    resetVoiceCall()
     picked = ""
     shownAlert = 0
     if settingsWindow
@@ -982,6 +989,9 @@ component App
         if e.name == "apps" and session.signedIn
           AppsScreen(entry=e, signedIn=session.signedIn, spaceId=inbox.spaceId, revision=signals.integrations,
             sized=(not nativeBar), changed=appsDidChange, back=goBack)
+      if showIncomingCall
+        IncomingCallOffer(call=incoming, busy=respondingToCall, canAnswer=(not dictation.busy and not pending(callEnded)),
+          error=(incomingErrorCurrent ? incomingError : ""), settings=(incomingErrorCurrent ? incomingSettings : ""), answer=answerIncomingCall, decline=declineIncomingCall)
       if notice != ""
         text notice role="alert" position="absolute" bottom=96 left="50%" translate="-50% 0" padding="10px 16px"
           border-radius="radius.card" background-color="foreground" color="background" font="-exact-subheadline"
