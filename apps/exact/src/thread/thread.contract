@@ -1,4 +1,5 @@
 // One chat: its transcript, kept current by the server's event stream, over a composer.
+use PageReplyOffer from "../pages/shapes.contract"
 use Reply, Time, Chat, Page, BotModel from "../shapes.contract"
 use AutomaticReply from "./auto-read-aloud.contract"
 use EmptyState from "exact:content"
@@ -49,6 +50,9 @@ component ThreadPane
   resource page = exactPage() as shape Page
   inject
     activeThreadKey: string
+    pageReplyOffer: PageReplyOffer
+    takePageReply: action
+    pageReplyScope: string
     speechRosterRevision: number
     sendWithEnter: bool
     showToolActivity: bool
@@ -65,6 +69,8 @@ component ThreadPane
     endVoiceCall: action
     consumeDictation: action
   state draft = ""
+  state replyPageId = ""
+  state replyPageTitle = ""
   derive ownDictation = dictation.chat == chatKey
   derive ownSpeech = readAloud.chat == chatKey
   derive ownCall = voiceCall.chat == chatKey
@@ -158,6 +164,7 @@ component ThreadPane
   derive replyingId = replyChat == chatKey ? replyId : ""
   resource replying = replyTarget(kind, id, replyingId, chat.name) with live.seq as shape ReplyTarget else empty()
   derive replyShown = replyingId != "" and replying.label != ""
+  derive replyLabel = replyShown ? replying.label : replyPageTitle
   mutation reacted as shape Reply refreshes thread
   mutation imageSkipped as shape Reply refreshes thread
   state skipImageChat = ""
@@ -239,12 +246,14 @@ component ThreadPane
   task keeping when draftRevision != openedRevision key=draftRevision
     change(keepDraftNow)
   action keepDraftNow
-    send draftKept = keepDraft(kind, id, draft, mentioned, mentionedNames, attachedPaths, attachedNames, attachedTypes)
+    send draftKept = keepDraft(kind, id, draft, mentioned, mentionedNames, attachedPaths, attachedNames, attachedTypes, replyPageId, replyPageTitle)
   task restoring when current(storedDraft) and storedDraft.visit == visit key=visit
     change(restoreDraft)
   action restoreDraft
     if draftRevision == openedRevision
       draft = storedDraft.text
+      replyPageId = storedDraft.pageId
+      replyPageTitle = storedDraft.pageTitle
       mentioned = storedDraft.mentioned
       mentionedNames = storedDraft.mentionedNames
       attachedPaths = storedDraft.paths
@@ -252,6 +261,17 @@ component ThreadPane
       attachedTypes = storedDraft.types
       draftRevision = draftRevision + 1
     restoredVisit = visit
+  task pageReplyReady when pageReplyOffer.chat == chatKey and pageReplyOffer.chat == activeThreadKey and pageReplyOffer.scope == pageReplyScope and draftRestored and not pending(sent) key=pageReplyOffer.revision
+    after(1, acceptPageReply)
+  action acceptPageReply
+    if pageReplyOffer.chat == chatKey and pageReplyOffer.chat == activeThreadKey and pageReplyOffer.scope == pageReplyScope and draftRestored and not pending(sent)
+      replyId = ""
+      replyPageId = pageReplyOffer.pageId
+      replyPageTitle = pageReplyOffer.title
+      draft = draft.trim() == "" ? pageReplyOffer.text : `${draft}\n\n${pageReplyOffer.text}`
+      changeDraft()
+      takePageReply(pageReplyOffer.revision)
+      focus("composer")
   action composerKey(k: string, e: KeyboardEvent)
     if k == "Enter" and not e.isComposing and not e.shiftKey and not e.altKey and (e.ctrlKey or e.metaKey or (sendWithEnter and not mentioning))
       preventDefault()
@@ -284,24 +304,29 @@ component ThreadPane
     changeDraft()
     focus("composer")
   state sentChat = ""
+  state sentRevision = -1
   derive canPost = not attaching and not holdingPrevious and composer.id != "" and (draft.trim() != "" or attachedPaths.length > 0) and not pending(sent) and not dictationBusy
   action post
     if canPost
       let target = replyShown ? replyingId : ""
       sentReplyId = target
       sentChat = chatKey
-      send sent = sendMessage(kind, id, draft.trim(), attachedPaths, attachedNames, attachedTypes, `${composer.id}:${draftRevision}`, target, mentioned)
+      sentRevision = draftRevision
+      send sent = sendMessage(kind, id, draft.trim(), attachedPaths, attachedNames, attachedTypes, `${composer.id}:${draftRevision}`, target, mentioned, replyPageId, replyPageTitle)
   // A chat opened meanwhile keeps its own draft; the data module empties the one that was sent.
   action afterSend
     if sendError == "" and sentChat == chatKey
-      draft = ""
       attachedPaths = []
       attachedNames = []
       attachedTypes = []
-      mentioned = []
-      mentionedNames = []
-      if replyId == sentReplyId
-        replyId = ""
+      if sentRevision == draftRevision
+        draft = ""
+        replyPageId = ""
+        replyPageTitle = ""
+        mentioned = []
+        mentionedNames = []
+        if replyId == sentReplyId
+          replyId = ""
       changeDraft()
       toEnd()
     focus("composer")
@@ -386,6 +411,10 @@ component ThreadPane
   action replyTo(messageId: string)
     replyId = messageId
     replyChat = chatKey
+    if replyPageId != ""
+      replyPageId = ""
+      replyPageTitle = ""
+      changeDraft()
     focus("composer")
   action replyAimed
     replyTo(aimedId)
@@ -397,6 +426,10 @@ component ThreadPane
       send reacted = reactToMessage(kind, id, aimedId, emoji)
   action cancelReply
     replyId = ""
+    if replyPageId != ""
+      replyPageId = ""
+      replyPageTitle = ""
+      changeDraft()
     focus("composer")
   action reachedTop
     if olderError == ""
@@ -413,6 +446,8 @@ component ThreadPane
     visit = visit + 1
     openedRevision = draftRevision
     draft = ""
+    replyPageId = ""
+    replyPageTitle = ""
     mentioned = []
     mentionedNames = []
     attachedPaths = []
@@ -820,10 +855,10 @@ component ThreadPane
         // One rounded field of glass over the chat, which a window outlines with a hairline.
         column width="100%" box-sizing="border-box" max-width="60rem" border-radius="radius.composer"
           backgroundMaterial="glass" border=(floatingTitle ? "1px solid border" : "none") drop=dropFiles testId="composer-bar"
-          if replyShown
+          if replyLabel != ""
             row align-items="center" gap=8 padding="10px 12px 0" color="muted-foreground" testId="reply-chip"
               image "symbol:reply" font="-exact-footnote" aria-hidden="true"
-              text replying.label font="-exact-footnote" line-clamp=1 flex=1 min-width=0 testId="reply-label"
+              text replyLabel font="-exact-footnote" line-clamp=1 flex=1 min-width=0 testId="reply-label"
               button press=cancelReply appearance="none" width=22 height=22 border-radius="radius.full" flex-shrink=0
                 display="flex" align-items="center" justify-content="center" background-color="transparent"
                 color="muted-foreground" aria-label="Cancel reply" testId="cancel-reply"

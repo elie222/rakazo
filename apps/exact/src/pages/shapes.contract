@@ -25,11 +25,54 @@ shape PageShown
   title: string
   file: string
   saves: bool
+  space: string
+  chatKind: string
+  chatId: string
+  ask: bool
+
+// An untrusted request from the current frame. The host confirms it before using the text.
+shape PageAction
+  kind: string
+  text: string
+  id: string
+  decline: string
+  nonce: string
+  frame: string
+
+shape PageReplyOffer
+  chat: string
+  scope: string
+  pageId: string
+  title: string
+  text: string
+  revision: number
+
+shape PageActionOutcome
+  frame: string
+  wire: string
+  error: string
+
+shape PageQuestionRequest
+  space: string
+  chatKind: string
+  chatId: string
+  frame: string
+  id: string
+  text: string
+  nonce: string
+
+shape PageQuestion
+  done: bool
+  sharing: bool
+  frame: string
+  wire: string
+  error: string
 
 // What the page frame said: `sections` moves when it named its sections for review.
 shape PageHeard
   error: string
   sections: bool
+  action: PageAction
 
 // One section a comment can be about: `value` is what the picker holds.
 shape PageSectionChoice

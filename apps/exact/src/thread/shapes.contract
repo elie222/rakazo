@@ -116,6 +116,8 @@ shape MentionPicker
 shape Draft
   visit: number
   text: string
+  pageId: string
+  pageTitle: string
   mentioned: string[]
   mentionedNames: string[]
   paths: string[]
