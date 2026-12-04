@@ -1,4 +1,5 @@
 import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
+import { readVoiceError } from "@rakazo/core/voice-response";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Sources, Store } from "../../app.contract.d.ts";
 import { ApiError, Refusal, reply, rpc, serverRequest } from "../api/client.ts";
@@ -8,6 +9,7 @@ import { DICTATION_CACHE, prepareDictationCache } from "./dictation-cache.ts";
 import { callRecordingContext, checkedCall } from "./voice-call.ts";
 
 const TRANSCRIPTION_PATH = "/api/voice/transcribe";
+const TRANSCRIPTION_TIMEOUT_MS = 60_000;
 
 async function transcriptionAllowed(store: Store, spaceId: string): Promise<boolean> {
   const consent = await rpc(
@@ -82,18 +84,23 @@ export const dictationSources: Pick<Sources, "prepareDictation" | "finishDictati
             method: "POST",
             body: { audioBase64: toBase64(bytes), mimeType, callId: callId || undefined },
           },
-          { ...scope, timeout: 60_000 },
+          { ...scope, timeout: TRANSCRIPTION_TIMEOUT_MS },
         );
-        const body = (await response.json()) as { text?: unknown; error?: unknown; code?: unknown };
         if (!response.ok) {
-          if (body.code === "AI_CONSENT_REQUIRED") settings = "ai-data-sharing";
-          retryable = Boolean(
-            callId && !settings && (response.status === 429 || response.status >= 500),
+          retryable = Boolean(callId && (response.status === 429 || response.status >= 500));
+          const body = await readVoiceError(
+            response,
+            AbortSignal.timeout(TRANSCRIPTION_TIMEOUT_MS),
           );
+          if (body.code === "AI_CONSENT_REQUIRED") {
+            settings = "ai-data-sharing";
+            retryable = false;
+          }
           throw new Refusal(
             typeof body.error === "string" ? body.error : "Could not transcribe the recording.",
           );
         }
+        const body = (await response.json()) as { text?: unknown };
         if (typeof body.text === "string") text = body.text.trim();
       } catch (error) {
         if (callId && error instanceof ApiError)

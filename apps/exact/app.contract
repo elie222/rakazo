@@ -55,6 +55,8 @@ routes nav
     spaceSettings "/settings/space/:id"
     spaceApprovals "/settings/space/:id/approvals"
     spaceVoice "/settings/space/:id/voice"
+    spaceModels "/settings/space/:id/models"
+    spaceVault "/settings/space/:id/vault"
     newSpace "/new-space"
     newOrganization "/new-organization"
     modelConnection "/settings/models/connection/:id"
@@ -116,6 +118,7 @@ component App
   members "./src/meetings/calendar.contract"
   members "./src/routines/routine.contract"
   members "./src/board/board.contract"
+  members "./src/thread/composer-preferences.contract"
   members "./src/thread/dictation.contract"
   members "./src/thread/device-dictation.contract"
   members "./src/thread/read-aloud.contract"
@@ -123,6 +126,8 @@ component App
   members "./src/thread/incoming-call.contract"
   members "./src/bots/bot-creation.contract"
   provide
+    sendWithEnter
+    setSendWithEnter
     openGroupMember
     callsAvailable
     voiceCall
@@ -565,11 +570,11 @@ component App
     if time.epochAtZero + performanceNow() >= inbox.nextWake
       refresh inbox
   // A window swaps the settings section shown; a phone pushes it over the list of sections.
-  derive inSettings = ["settings", "settingsPane", "spaceSettings", "spaceApprovals", "spaceVoice", "modelConnection", "modelConnect", "modelOptions"].includes(top(nav).name)
+  derive inSettings = ["settings", "settingsPane", "spaceSettings", "spaceApprovals", "spaceVoice", "spaceModels", "spaceVault", "modelConnection", "modelConnect", "modelOptions"].includes(top(nav).name)
   action follow(url: string)
     if inviteLink(url) and not session.signedIn
       heldLink = url
-    else if url.startsWith("/settings/space/") and (url.endsWith("/approvals") or url.endsWith("/voice"))
+    else if url.startsWith("/settings/space/") and (url.endsWith("/approvals") or url.endsWith("/voice") or url.endsWith("/models") or url.endsWith("/vault"))
       nav = push(nav, url)
     else
       nav = url == "/new-space" or url == "/new-organization" or url == "/shared-pages" or url == "/artifacts" or url == "/board" or url == "/new-ticket" or url.startsWith("/ticket/") or url.startsWith("/pages/") or (url.startsWith("/bot/") and (url.endsWith("/artifacts") or url.endsWith("/computer"))) ? push(nav, url) : (top(nav).name == "chat" and url.startsWith("/chat/")) or (settingsWide and inSettings and url.startsWith("/settings")) ? replace(nav, url) : go(nav, url)
@@ -872,13 +877,13 @@ component App
         if e.name == "newGroup" and session.signedIn
           NewGroup(entry=e, busy=pending(groupCreated), error=groupCreateError, sized=(not nativeBar),
             opening=newGroupOpenings, create=createGroup, back=goBack)
-        if ["settings", "settingsPane", "spaceSettings", "spaceApprovals", "spaceVoice"].includes(e.name) and session.signedIn
-          SettingsScreen(entry=e, voiceRevision=signals.preferences, usageRevision=(routineRevision + signals.organizations), sub=(e.name == "spaceApprovals" ? "approvals" : e.name == "spaceVoice" ? "voice" : ""), subId="", subKey="", modelsRevision=modelsChanged, modelsChanged=modelsDidChange, go=follow,
-            pane=(e.name == "settingsPane" ? e.params.pane : ["spaceSettings", "spaceApprovals", "spaceVoice"].includes(e.name) ? "space" : ""),
+        if ["settings", "settingsPane", "spaceSettings", "spaceApprovals", "spaceVoice", "spaceModels", "spaceVault"].includes(e.name) and session.signedIn
+          SettingsScreen(entry=e, voiceRevision=signals.preferences, usageRevision=(routineRevision + signals.organizations), sub=(e.name == "spaceApprovals" ? "approvals" : e.name == "spaceVoice" ? "voice" : e.name == "spaceModels" ? "models" : e.name == "spaceVault" ? "vault" : ""), subId="", subKey="", modelsRevision=modelsChanged, modelsChanged=modelsDidChange, go=follow,
+            pane=(e.name == "settingsPane" ? e.params.pane : ["spaceSettings", "spaceApprovals", "spaceVoice", "spaceModels", "spaceVault"].includes(e.name) ? "space" : ""),
             wide=settingsWide, windowed=settingsWindow, session=session, spaceId=inbox.spaceId, spaces=inbox.spaces,
-            subject=(["spaceSettings", "spaceApprovals", "spaceVoice"].includes(e.name) ? e.params.id : ""), scheme=scheme, chooseScheme=chooseScheme,
+            subject=(["spaceSettings", "spaceApprovals", "spaceVoice", "spaceModels", "spaceVault"].includes(e.name) ? e.params.id : ""), scheme=scheme, chooseScheme=chooseScheme,
             done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload,
-            revision=signals.seq + signals.organizations + ((e.name == "spaceApprovals" or e.name == "spaceSettings" or (e.name == "settingsPane" and ["approvals", "messaging"].includes(e.params.pane))) ? signals.preferences : 0),
+            revision=signals.seq + signals.organizations + ((["spaceModels", "spaceVault", "spaceApprovals", "spaceSettings"].includes(e.name) or (e.name == "settingsPane" and ["approvals", "messaging"].includes(e.params.pane))) ? signals.preferences : 0),
             profileChanged=profileChanged, deleted=afterSignOut)
         if e.name == "newSpace" and session.signedIn
           NewSpace(entry=e, sized=(not nativeBar), done=spaceMade, back=goBack)

@@ -98,6 +98,7 @@ component ThreadPane
     openMeetings: action
   resource page = exactPage() as shape Page
   inject
+    sendWithEnter: bool
     dictation: DictationView
     readAloud: ReadAloudState
     readMessage: action
@@ -119,9 +120,7 @@ component ThreadPane
     after(1, addDictation)
   state draftRevision = 0
   resource composer = composerIdentity(kind, id) as shape ComposerIdentity else empty()
-  // The bots the `@` word being typed could name.
   resource mention = mentionPicker(kind, id, draft) as shape MentionPicker else empty()
-  // Escape closes the picker until the draft changes.
   state dismissedRevision = -1
   derive mentioning = current(mention) and mention.options.length > 0 and not pending(sent) and dismissedRevision != draftRevision
   // The option Return or Tab picks, back on the first whenever the draft changes.
@@ -248,13 +247,11 @@ component ThreadPane
   action rememberChat
     lastShownChat = chat
 
-  // Opening a chat, and each message that lands while it is open, marks it read.
   task seen when showingThread and not holdRead and not thread.viewingHistory and not pending(visitOpened) key=`${id}:${thread.lastId}`
     change(markSeen)
   action markSeen
     send read = markRead(kind, id)
 
-  // The chat is read: open its stream now.
   task open when live.status == -1 and not pending(live) key=attempt
     after(1, again)
   // The stream ended: open it again. The data module re-reads the chat when it does.
@@ -294,9 +291,12 @@ component ThreadPane
       attachedTypes = storedDraft.types
       draftRevision = draftRevision + 1
     restoredVisit = visit
-  // Return or Tab picks the highlighted bot, the arrows move the highlight and Escape closes the list.
   action composerKey(k: string, e: KeyboardEvent)
-    if mentioning and not e.isComposing and not e.shiftKey and not e.ctrlKey and not e.metaKey and not e.altKey
+    if k == "Enter" and not e.isComposing and not e.shiftKey and not e.altKey and (e.ctrlKey or e.metaKey or (sendWithEnter and not mentioning))
+      preventDefault()
+      if not e.repeat
+        post()
+    else if mentioning and not e.isComposing and not e.shiftKey and not e.ctrlKey and not e.metaKey and not e.altKey
       if k == "ArrowDown"
         mentionIndex = (highlighted + 1) % mention.options.length
         preventDefault()

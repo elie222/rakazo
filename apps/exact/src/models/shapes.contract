@@ -51,6 +51,7 @@ shape ConnectionRow
 // provider Add provider offers.
 shape ModelsData
   loaded: bool
+  customized: bool
   first: bool
   roles: RoleList[]
   media: MediaPick[]
