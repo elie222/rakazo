@@ -1281,9 +1281,29 @@ class TypePlacedKeysTest(unittest.TestCase):
         self.addCleanup(control.PLACED_KEYS.clear)
         self.snapshots = tempfile.TemporaryDirectory()
         self.addCleanup(self.snapshots.cleanup)
-        original = patch.object(control, "KEYMAP_ORIGINAL", f"{self.snapshots.name}/keymap-original-{{}}")
-        original.start()
-        self.addCleanup(original.stop)
+        for name, file in (
+            ("KEYMAP_ORIGINAL", "keymap-original"),
+            ("KEYMAP_LOCK", "keymap-lock"),
+            ("KEYMAP_PLACED", "keymap-placed"),
+        ):
+            path = patch.object(control, name, f"{self.snapshots.name}/{file}-{{}}")
+            path.start()
+            self.addCleanup(path.stop)
+
+    def lock_is_held(self, display="1"):
+        """Whether someone holds the keymap lock, as the reclaim's flock would find it."""
+        with open(f"{self.snapshots.name}/keymap-lock-{display}", "a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            fcntl.flock(lock, fcntl.LOCK_UN)
+            return False
+
+    def write_snapshot(self, empty):
+        Path(self.snapshots.name, "keymap-original-1").write_text(
+            "keycode  38 = a A a A\n" + "".join(f"keycode {keycode:>3} =\n" for keycode in sorted(empty))
+        )
 
     def type(self, fake, text, display=":1"):
         argv = ["env", f"DISPLAY={display}", "xdotool", "type", "--clearmodifiers", "--", text]
@@ -1589,6 +1609,59 @@ class TypePlacedKeysTest(unittest.TestCase):
         ):
             with self.subTest(argv=argv):
                 self.assertFalse(control.allowed_control_argv(argv, ":1"))
+
+    def test_holds_the_keymap_lock_from_reading_the_keymap_to_the_last_press(self):
+        empty = {93, 97, 103, 120, 132, 149}
+        fake = FakeKeymap(empty=empty)
+        fake.keys[93] = [0xE9] * 4  # x11vnc's, so é is pressed by the keycode placed here
+        self.write_snapshot(empty)
+        held = []
+        original = fake.run
+
+        def run(argv, **kwargs):
+            # A control session's reclaim takes this lock, so it never empties a key between
+            # the keymap read, the placing and the presses.
+            held.append((argv[0] if argv[0] == "xmodmap" else argv[3], self.lock_is_held()))
+            return original(argv, **kwargs)
+
+        fake.run = run
+        self.type(fake, "café ש")
+        self.assertEqual(
+            held, [("xmodmap", True), ("xmodmap", True), ("type", True), ("key", True), ("type", True)]
+        )
+        self.assertFalse(self.lock_is_held())
+
+    def test_ascii_text_leaves_the_keymap_lock_free(self):
+        fake = FakeKeymap(empty={93})
+        held = []
+        original = fake.run
+        fake.run = lambda argv, **kwargs: held.append(self.lock_is_held()) or original(argv, **kwargs)
+        self.type(fake, "plain text 316")
+        self.assertEqual(held, [False])
+
+    def test_records_the_keys_it_placed_for_the_reclaim(self):
+        empty = {93, 97, 103, 120, 132, 149}
+        fake = FakeKeymap(empty=empty)
+        self.write_snapshot(empty)
+        self.type(fake, "שé")
+        record = Path(self.snapshots.name, "keymap-placed-1")
+        self.assertEqual(record.read_text(), "132 0xe9\n149 0x10005e9\n")
+        # A reclaim empties both; the record then lists only what holds its letter again.
+        fake.keys[132] = []
+        fake.keys[149] = []
+        self.type(fake, "ל")
+        self.assertEqual(record.read_text(), "149 0x10005dc\n")
+
+    def test_a_restarted_service_keeps_using_the_keys_it_recorded(self):
+        empty = {93, 97, 103, 120, 132, 149}
+        fake = FakeKeymap(empty=empty)
+        self.write_snapshot(empty)
+        self.type(fake, "שלום")
+        self.assertEqual(len(fake.changes), 1)
+        control.PLACED_KEYS.clear()
+        self.type(fake, "שלום")
+        self.assertEqual(len(fake.changes), 1)
+        self.assertEqual(fake.pressed, [])
 
 
 class XcaptureKeyTest(unittest.TestCase):

@@ -676,16 +676,25 @@ const UNICODE_KEYSYM_NAME = "/^U[0-9A-Fa-f]+$/";
 // keysym. x11vnc puts a person's letter on a key as the keysym noVNC sends, which is the old X
 // keysym for most letters beyond Latin-1 (hebrew_aleph is 0x0ce0) and the code point for Latin-1.
 const CHARACTER_KEYSYM_VALUE = `/^0x([0-9a-e][0-9a-f]|f[0-9a-c])[0-9a-f][0-9a-f]$|${UNICODE_KEYSYM_VALUE}/`;
-// Reads the keymap now (`xmodmap -pk`), then the snapshot (`xmodmap -pke`). A key is spare when the
-// snapshot shows it with nothing, media keysyms or Unicode keysyms, the last from a snapshot taken
-// after a letter was placed. A spare key is emptied only while everything on it is a character
-// keysym or one of its own media keysyms, so a function key or another media keysym bound on the
-// computer stays.
+// Reads the keymap now (`xmodmap -pk`), the control service's record of the keys it placed letters
+// on ("<keycode> <keysym>" lines), the last control x11vnc's log, then the snapshot (`xmodmap
+// -pke`); a missing record or log reads as empty. A key is spare when the snapshot shows it with
+// nothing, media keysyms or Unicode keysyms, the last from a snapshot taken after a letter was
+// placed. A spare key is emptied only while everything on it is a letter x11vnc or the control
+// service added, or one of its own media keysyms. A layout or keymap the computer sets later can
+// put any character on a key the display started without (setxkbmap jp puts backslash and
+// underscore on 97), so a character other than a Unicode keysym counts as added only on a key the
+// record names for it, or on a key x11vnc's log names with a letter it logged adding. x11vnc logs
+// a letter the first time it adds it, with its key, and once that it reuses an added key.
 const KEYMAP_SPARE_KEYS = [
-  `BEGIN { n = split("${KEYMAP_KEPT_KEYS}", k, " "); for (i = 1; i <= n; i++) kept[k[i]] = 1 }`,
+  `function bare(v) { v = tolower(v); sub(/^0x0*/, "", v); return v }`,
+  `BEGIN { n = split("${KEYMAP_KEPT_KEYS}", k, " "); for (i = 1; i <= n; i++) kept[k[i]] = 1;`,
+  `while ((getline line < ARGV[2]) > 0) if (split(line, f, " ") == 2 && f[1] ~ /^[0-9]+$/) placed[f[1] + 0] = bare(f[2]);`,
+  `while ((getline line < ARGV[3]) > 0) { if (match(line, /added missing keysym to X display: [0-9]+ 0x[0-9a-fA-F]+/)) { split(substr(line, RSTART, RLENGTH), f, " "); added[f[7] + 0] = 1; letter[bare(f[8])] = 1 } else if (match(line, /reusing added keycode [0-9]+/)) { split(substr(line, RSTART, RLENGTH), f, " "); added[f[4] + 0] = 1 } }`,
+  `ARGV[2] = ""; ARGV[3] = "" }`,
   `FILENAME == ARGV[1] { if ($1 ~ /^[0-9]+$/) for (i = 2; i < NF; i++) if ($i ~ /^0x/ && $i != "0x0000") { name = $(i + 1); gsub(/[()]/, "", name); held[$1] = held[$1] " " $i "=" name } next }`,
   `/^keycode/ { if ($2 in kept) { print; next } media = " "; for (i = 4; i <= NF; i++) { if ($i ~ /^XF86/) media = media $i " "; else if ($i != "NoSymbol" && $i !~ ${UNICODE_KEYSYM_NAME} && $i !~ /${UNICODE_KEYSYM_VALUE}/) next }`,
-  `if (!($2 in held)) next; m = split(held[$2], h, " "); for (i = 1; i <= m; i++) { split(h[i], p, "="); if (p[1] !~ ${CHARACTER_KEYSYM_VALUE} && index(media, " " p[2] " ") == 0) next } print "keycode " $2 " =" }`,
+  `if (!($2 in held)) next; m = split(held[$2], h, " "); for (i = 1; i <= m; i++) { split(h[i], p, "="); if (index(media, " " p[2] " ") || p[1] ~ /${UNICODE_KEYSYM_VALUE}/) continue; if (p[1] !~ ${CHARACTER_KEYSYM_VALUE}) next; v = bare(p[1]); if (!(($2 in placed && placed[$2] == v) || ($2 in added && v in letter))) next } print "keycode " $2 " =" }`,
 ].join(" ");
 
 // A new display starts from the layout, before x11vnc or the control service puts a letter on a
@@ -695,16 +704,26 @@ function keepOriginalKeymapCommand(layout: DesktopLayout) {
   return `if command -v xmodmap >/dev/null 2>&1 && xmodmap -display ${layout.display} -pke >${original}.next 2>/dev/null && mv -f ${original}.next ${original}; then :; else rm -f ${original}.next ${original}; fi`;
 }
 
+// How long a control session waits for the bot to finish typing before it leaves the keys as they
+// are. The control service types one step in about CONTROL_TIMEOUT_SEC (10 s) at most.
+const KEYMAP_LOCK_WAIT_SEC = 12;
+
 function reclaimKeySlotsCommand(layout: DesktopLayout) {
   const original = `/tmp/rakazo/keymap-original-${layout.displayNumber}`;
   const now = `/tmp/rakazo/keymap-now-${layout.displayNumber}`;
   const spare = `/tmp/rakazo/keymap-spare-${layout.displayNumber}`;
+  // control.py holds this lock from reading the keymap to its last key press, so the keys its
+  // letters are on are never emptied under it, and writes its record of them while holding it.
+  const lock = `/tmp/rakazo/keymap-lock-${layout.displayNumber}`;
+  const placed = `/tmp/rakazo/keymap-placed-${layout.displayNumber}`;
+  // The control x11vnc stopped just before; the next one starts a new log.
+  const log = `/tmp/rakazo/x11vnc-control-${layout.displayNumber}.log`;
   return [
     "if command -v xmodmap >/dev/null 2>&1; then",
     // start.sh keeps it as the display comes up. On an image whose start.sh does not, it is kept
     // from before the first session typed anything.
     `  [ -s ${original} ] || xmodmap -display ${layout.display} -pke >${original} 2>/dev/null || true`,
-    `  xmodmap -display ${layout.display} -pk >${now} 2>/dev/null && awk ${shellQuote(KEYMAP_SPARE_KEYS)} ${now} ${original} >${spare} 2>/dev/null && xmodmap -display ${layout.display} ${spare} 2>/dev/null || true`,
+    `  { flock -w ${KEYMAP_LOCK_WAIT_SEC} 7 2>/dev/null && xmodmap -display ${layout.display} -pk >${now} 2>/dev/null && awk ${shellQuote(KEYMAP_SPARE_KEYS)} ${now} ${placed} ${log} ${original} >${spare} 2>/dev/null && xmodmap -display ${layout.display} ${spare} 2>/dev/null; } 7>>${lock} || true`,
     "fi",
   ].join("\n");
 }

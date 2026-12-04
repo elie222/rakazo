@@ -315,6 +315,8 @@ describe("shared Linux desktop lifecycle", () => {
     );
     // What the keys hold now decides which ones are emptied.
     expect(control).toContain("xmodmap -display :1 -pk >/tmp/rakazo/keymap-now-1 ");
+    // The control service's typing holds the same lock while its letters are on keys.
+    expect(control).toMatch(/\{ flock -w 12 7 [^\n]*; \} 7>>\/tmp\/rakazo\/keymap-lock-1 /);
     expect(ensureScreenCommand(0, "bot", "view")).not.toContain("keymap-spare");
   });
 
@@ -330,16 +332,26 @@ describe("shared Linux desktop lifecycle", () => {
     expect(snapshot).toBeLessThan(command.indexOf("nohup fluxbox"));
   });
 
-  function spareKeys(original: string[], now: string[]) {
+  // `placed` is the control service's record of its keys, `log` the last control x11vnc's log.
+  function spareKeys(
+    original: string[],
+    now: string[],
+    { placed, log }: { placed?: string[]; log?: string[] } = {},
+  ) {
     const control = interactiveScreenCommand(true, "control");
     const program = control.match(
-      /awk '([^']+)' \/tmp\/rakazo\/keymap-now-1 \/tmp\/rakazo\/keymap-original-1 /,
+      /awk '([^']+)' \/tmp\/rakazo\/keymap-now-1 \/tmp\/rakazo\/keymap-placed-1 \/tmp\/rakazo\/x11vnc-control-1\.log \/tmp\/rakazo\/keymap-original-1 /,
     )?.[1];
     expect(program).toBeDefined();
     const dir = mkdtempSync(path.join(tmpdir(), "rakazo-keymap-"));
     try {
       const nowFile = path.join(dir, "now");
       const originalFile = path.join(dir, "original");
+      // A missing record or log is read as empty.
+      const placedFile = path.join(dir, "placed");
+      const logFile = path.join(dir, "x11vnc.log");
+      if (placed) writeFileSync(placedFile, [...placed, ""].join("\n"));
+      if (log) writeFileSync(logFile, [...log, ""].join("\n"));
       writeFileSync(
         nowFile,
         [
@@ -353,7 +365,7 @@ describe("shared Linux desktop lifecycle", () => {
         ].join("\n"),
       );
       writeFileSync(originalFile, [...original, ""].join("\n"));
-      const result = spawnSync("awk", [program ?? "", nowFile, originalFile], {
+      const result = spawnSync("awk", [program ?? "", nowFile, placedFile, logFile, originalFile], {
         encoding: "utf8",
       });
       expect(result.status).toBe(0);
@@ -399,7 +411,7 @@ describe("shared Linux desktop lifecycle", () => {
   );
 
   it.skipIf(process.platform !== "linux")(
-    "empties only letters and the key's own media keysym from a spare key",
+    "empties only letters x11vnc or the control service added and the key's own media keysym",
     () => {
       const original = [
         "keycode  93 =",
@@ -409,6 +421,8 @@ describe("shared Linux desktop lifecycle", () => {
         "keycode 105 =",
         "keycode 106 =",
         "keycode 107 =",
+        "keycode 108 =",
+        "keycode 109 =",
         "keycode 121 = XF86AudioMute NoSymbol XF86AudioMute",
         "keycode 122 = XF86AudioLowerVolume NoSymbol XF86AudioLowerVolume",
         "keycode 191 = XF86Tools NoSymbol XF86Tools",
@@ -420,17 +434,28 @@ describe("shared Linux desktop lifecycle", () => {
         "     93    \t0x10005e9 (U05E9)\t0x0000 (NoSymbol)\t0x10005e9 (U05E9)\t",
         "     97    \t0xffca (F13)\t",
         "    103    \t",
-        "    104    \t0x0ce0 (hebrew_aleph)\t0x0ce0 (hebrew_aleph)\t0x0ce0 (hebrew_aleph)\t",
-        "    105    \t0x00e9 (eacute)\t0x00c9 (Eacute)\t0x00e9 (eacute)\t0x00c9 (Eacute)\t",
-        "    106    \t0x06c1 (Cyrillic_a)\t0x06e1 (Cyrillic_A)\t",
+        "    104    \t0x0ce0 (hebrew_aleph)\t0x0ce0 (hebrew_aleph)\t0x0ce0 (hebrew_aleph)\t0x0ce0 (hebrew_aleph)\t",
+        "    105    \t0x00e9 (eacute)\t0x00e9 (eacute)\t0x00e9 (eacute)\t0x00e9 (eacute)\t",
+        "    106    \t0x06c1 (Cyrillic_a)\t0x06c1 (Cyrillic_a)\t0x06c1 (Cyrillic_a)\t0x06c1 (Cyrillic_a)\t",
         "    107    \t0xfe03 (ISO_Level3_Shift)\t",
+        "    108    \t0x0ce1 (hebrew_bet)\t0x0ce1 (hebrew_bet)\t0x0ce1 (hebrew_bet)\t0x0ce1 (hebrew_bet)\t",
+        "    109    \t0x00e8 (egrave)\t0x00e8 (egrave)\t0x00e8 (egrave)\t0x00e8 (egrave)\t",
         "    121   \t0x1008ff12 (XF86AudioMute)\t0x0000 (NoSymbol)\t0x1008ff12 (XF86AudioMute)\t",
         "    122    \t0x1008ff12 (XF86AudioMute)\t",
         "    191    \t0xffca (F13)\t0xffca (F13)\t0xffca (F13)\t",
         "    230    \t0x10005e9 (U05E9)\t0x0000 (NoSymbol)\t0x10005e9 (U05E9)\t",
       ];
-      // A letter added before a late snapshot is spare too, so that snapshot heals.
-      expect(spareKeys(original, now)).toEqual([
+      // x11vnc logs a letter the first time it adds it, and once that it reuses an added key.
+      const log = [
+        '04/12/2026 09:00:01 added missing keysym to X display: 104 0xce0 "hebrew_aleph"',
+        '04/12/2026 09:00:02 added missing keysym to X display: 093 0x6c1 "Cyrillic_a"',
+        "04/12/2026 09:00:03 no empty keycodes left, reusing added keycode 106",
+      ];
+      // The control service records each key it placed a letter on.
+      const placed = ["105 0xe9", "109 0xe9"];
+      // A letter added before a late snapshot is spare too, so that snapshot heals. Without a
+      // record or a log line, an old or Latin-1 keysym may be the computer's own, and stays.
+      expect(spareKeys(original, now, { placed, log })).toEqual([
         "keycode 93 =",
         "keycode 104 =",
         "keycode 105 =",
@@ -438,6 +463,103 @@ describe("shared Linux desktop lifecycle", () => {
         "keycode 121 =",
         "keycode 230 =",
       ]);
+      expect(spareKeys(original, now)).toEqual(["keycode 93 =", "keycode 121 =", "keycode 230 ="]);
+    },
+  );
+
+  it.skipIf(process.platform !== "linux")(
+    "keeps a layout or keymap the computer set later on keys the display started without",
+    () => {
+      const original = ["keycode  97 =", "keycode 103 =", "keycode 132 ="];
+      // setxkbmap jp; then a keymap the computer loads with xmodmap.
+      const jp = [
+        "     97    \t0x005c (backslash)\t0x005f (underscore)\t0x005c (backslash)\t0x005f (underscore)\t",
+        "    103    \t0x0ce0 (hebrew_aleph)\t0x0000 (NoSymbol)\t0x0ce0 (hebrew_aleph)\t",
+        "    132    \t0x005c (backslash)\t0x007c (bar)\t0x005c (backslash)\t0x007c (bar)\t",
+      ];
+      // setxkbmap br(abnt2).
+      const br = [
+        "     97    \t0x002f (slash)\t0x003f (question)\t0x00b0 (degree)\t0x00bf (questiondown)\t",
+        "    103    \t0x00e9 (eacute)\t0x00c9 (Eacute)\t0x00e9 (eacute)\t0x00c9 (Eacute)\t",
+      ];
+      // A letter the control service placed before the layout changed is no evidence for what
+      // the key holds now.
+      const placed = ["97 0x10005d0", "132 0xe9"];
+      const log = [
+        '04/12/2026 09:00:01 added missing keysym to X display: 097 0x5d0 "hebrew_aleph"',
+      ];
+      expect(spareKeys(original, jp, { placed, log })).toEqual([]);
+      expect(spareKeys(original, br, { placed, log })).toEqual([]);
+    },
+  );
+
+  // The reclaim as the control command runs it, with its files in `dir` and a fake xmodmap that
+  // reads and writes them there.
+  function runReclaim(dir: string, { held }: { held: boolean }) {
+    const control = interactiveScreenCommand(true, "control");
+    const start = control.indexOf("if command -v xmodmap");
+    const reclaim = control.slice(start, control.indexOf("\nfi", start) + 3);
+    expect(reclaim).toContain("flock -w 12 7 ");
+    const bin = path.join(dir, "bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(
+      path.join(bin, "xmodmap"),
+      [
+        "#!/bin/sh",
+        'case "$3" in',
+        '  -pk) cat "$FAKE/now" ;;',
+        '  -pke) cat "$FAKE/keymap-original-1" ;;',
+        '  *) cp "$3" "$FAKE/applied" ;;',
+        "esac",
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    // Typing holds the lock on its own open file; the reclaim's flock cannot take it then.
+    const script = [
+      ...(held ? [`exec 6>>${dir}/keymap-lock-1`, "flock 6"] : []),
+      reclaim.replaceAll("/tmp/rakazo/", `${dir}/`).replace("flock -w 12 7 ", "flock -w 0 7 "),
+    ].join("\n");
+    const result = spawnSync("sh", ["-eu", "-c", script], {
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE: dir },
+    });
+    expect(result.status).toBe(0);
+    return existsSync(path.join(dir, "applied"))
+      ? readFileSync(path.join(dir, "applied"), "utf8").split("\n").filter(Boolean)
+      : undefined;
+  }
+
+  it.skipIf(process.platform !== "linux")(
+    "never empties the bot's keys while its typing holds the keymap lock, and frees them after",
+    () => {
+      const dir = mkdtempSync(path.join(tmpdir(), "rakazo-reclaim-"));
+      try {
+        writeFileSync(
+          path.join(dir, "keymap-original-1"),
+          ["keycode 104 =", "keycode 248 =", "keycode 249 =", ""].join("\n"),
+        );
+        writeFileSync(
+          path.join(dir, "now"),
+          [
+            "There are 7 KeySyms per KeyCode; KeyCodes range from 8 to 255.",
+            "",
+            "    104    \t0x101f600 (U1F600)\t0x101f600 (U1F600)\t",
+            "    248    \t0x10005e9 (U05E9)\t0x10005e9 (U05E9)\t0x10005e9 (U05E9)\t0x10005e9 (U05E9)\t",
+            "    249    \t0x00e9 (eacute)\t0x00e9 (eacute)\t0x00e9 (eacute)\t0x00e9 (eacute)\t",
+            "",
+          ].join("\n"),
+        );
+        writeFileSync(path.join(dir, "keymap-placed-1"), "248 0x10005e9\n249 0xe9\n");
+        expect(runReclaim(dir, { held: true })).toBeUndefined();
+        expect(runReclaim(dir, { held: false })).toEqual([
+          "keycode 104 =",
+          "keycode 248 =",
+          "keycode 249 =",
+        ]);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     },
   );
 

@@ -2,7 +2,9 @@
 """Token-auth desktop control for the Rakazo supervisor."""
 
 import base64
+import contextlib
 import ctypes
+import fcntl
 import hmac
 import json
 import os
@@ -273,8 +275,9 @@ def launch_spawn_poll_sec(argv):
 # to catch up, and leaves them there, like a keyboard layout, so the next text needs nothing.
 # Only empty keys are taken, never one with a keysym. x11vnc puts what the person types on empty
 # keys or on keys it added itself, so a key placed here is never one it takes. When something
-# empties a placed key (the reclaim at the start of a control session, or x11vnc clearing a key
-# it once added there), the next text finds the letter missing and places it again.
+# empties a placed key (the reclaim at the start of a control session, which waits for a text
+# being typed to end, or x11vnc clearing a key it once added there), the next text finds the
+# letter missing and places it again.
 # A letter on a key the display started without is x11vnc's or another client's, and x11vnc
 # empties or reuses its keys at any time, even while xdotool is typing with the keymap it read at
 # its start. Such a letter is placed here too. x11vnc's keys are the lowest empty ones, so xdotool
@@ -296,6 +299,14 @@ KEYMAP_RESERVE = 2
 KEYMAP_SETTLE_SEC = 0.05
 # The keys this service put keysyms on, per display: keycode -> keysym.
 PLACED_KEYS = {}
+# Each control session's key reclaim empties a key the display started without only when it knows
+# who put the letter there, since a layout or keymap the computer sets later can put letters on
+# those keys too. This service records its keys here, one "<keycode> <keysym>" line each, and reads
+# them back after a restart.
+KEYMAP_PLACED = "/tmp/rakazo/keymap-placed-{}"
+# The reclaim takes this lock too, so it never empties a key between the keymap read, the placing
+# and the last press of a text.
+KEYMAP_LOCK = "/tmp/rakazo/keymap-lock-{}"
 
 
 def load_keysym_to_utf32():
@@ -384,6 +395,44 @@ def read_spare_keys(display):
             return spare_keys(snapshot.read())
     except (OSError, ValueError):
         return set()
+
+
+def read_placed_keys(display):
+    """The keys this service recorded for the display, or none without a readable record."""
+    try:
+        with open(KEYMAP_PLACED.format(display.removeprefix(":")), encoding="utf-8") as record:
+            return {int(keycode): int(keysym, 16) for keycode, keysym in (line.split() for line in record)}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_placed_keys(display, placed):
+    """Record the keys this service placed letters on, whole, for the reclaim and a restart."""
+    path = KEYMAP_PLACED.format(display.removeprefix(":"))
+    try:
+        with open(f"{path}.next", "w", encoding="utf-8") as record:
+            record.write("".join(f"{keycode} 0x{keysym:x}\n" for keycode, keysym in sorted(placed.items())))
+        os.replace(f"{path}.next", path)
+    except OSError:
+        # Without the record the reclaim leaves these keys as they are, which loses only room.
+        pass
+
+
+@contextlib.contextmanager
+def keymap_lock(display):
+    """Hold the display's keymap lock against the reclaim; without the lock file, go on as before."""
+    descriptor = None
+    try:
+        descriptor = os.open(KEYMAP_LOCK.format(display.removeprefix(":")), os.O_RDONLY | os.O_CREAT, 0o666)
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+    except OSError:
+        pass
+    try:
+        yield
+    finally:
+        if descriptor is not None:
+            # Closing it releases the lock.
+            os.close(descriptor)
 
 
 def held_keys(keymap, placed):
@@ -502,7 +551,7 @@ def typing_plan(text, display, env):
         if not keymap:
             return None
         spare = read_spare_keys(display)
-        placed = PLACED_KEYS.get(display, {})
+        placed = PLACED_KEYS[display] if display in PLACED_KEYS else read_placed_keys(display)
         plan = plan_typing(text, lowest, keymap, placed, spare=spare)
         if plan is None:
             return None
@@ -546,26 +595,32 @@ def run_type_argv(argv, display, env):
     def type_piece(piece):
         run_xdotool(argv if piece == text else [*argv[:6], piece])
 
-    planned = typing_plan(text, display, env)
-    plan, keys, shadowed = planned or ([(text, {})], {}, set())
-    typed = 0
-    for piece, changes in plan:
-        if changes:
-            try:
-                place_keys(changes, env)
-            except (OSError, RuntimeError, subprocess.SubprocessError):
-                # Type the rest as before, in one go; never lose a character.
-                type_piece(text[typed:])
-                return
-            PLACED_KEYS.setdefault(display, {}).update(changes)
-            keys = {**keys, **changes}
-            time.sleep(KEYMAP_SETTLE_SEC)
-        for kind, value in typing_runs(piece, keys, shadowed):
-            if kind == "key":
-                run_xdotool([argv[0], argv[1], "xdotool", "key", "--clearmodifiers", *map(str, value)])
-            else:
-                type_piece(value)
-        typed += len(piece)
+    if all(ord(char) < 0x80 for char in text):
+        # Every character is on the keyboard: the keymap is neither read nor changed.
+        type_piece(text)
+        return
+    with keymap_lock(display):
+        planned = typing_plan(text, display, env)
+        plan, keys, shadowed = planned or ([(text, {})], {}, set())
+        typed = 0
+        for piece, changes in plan:
+            if changes:
+                try:
+                    place_keys(changes, env)
+                except (OSError, RuntimeError, subprocess.SubprocessError):
+                    # Type the rest as before, in one go; never lose a character.
+                    type_piece(text[typed:])
+                    return
+                # The keys that still held their letters when the keymap was read, and the new ones.
+                keys = PLACED_KEYS[display] = {**keys, **changes}
+                write_placed_keys(display, keys)
+                time.sleep(KEYMAP_SETTLE_SEC)
+            for kind, value in typing_runs(piece, keys, shadowed):
+                if kind == "key":
+                    run_xdotool([argv[0], argv[1], "xdotool", "key", "--clearmodifiers", *map(str, value)])
+                else:
+                    type_piece(value)
+            typed += len(piece)
 
 
 def is_type_argv(argv):
