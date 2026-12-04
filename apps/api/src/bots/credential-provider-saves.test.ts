@@ -299,6 +299,19 @@ describe("saving a login to a provider", () => {
     expect(gateway.control.saves.size).toBe(0);
   });
 
+  it("sends no extra field whose label has control characters", async () => {
+    const { client, connectionId, gateway } = await setup();
+    await expect(
+      client.credentialProviders.requestSave({
+        connectionId,
+        bot: "*",
+        site: SITE,
+        fields: [...fields, { label: "PIN\u001b[2K", value: "1234", hidden: true }],
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(gateway.control.saves.size).toBe(0);
+  });
+
   it("forgets a save the provider refused", async () => {
     const { client, connectionId, gateway } = await setup();
     gateway.control.refuse = 400;

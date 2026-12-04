@@ -45,7 +45,7 @@ export const ProviderSaveTargets = z.object({
 });
 export type ProviderSaveTargets = z.infer<typeof ProviderSaveTargets>;
 
-/** The provider shows the title and values to its owner, so they carry no control characters. */
+/** The provider shows the title and fields to its owner, so they carry no control characters. */
 const withoutControl = (text: string) => !/\p{Cc}/u.test(text);
 
 export const ProviderSaveInput = settingsScopeInput
@@ -55,7 +55,9 @@ export const ProviderSaveInput = settingsScopeInput
     site: z.string().max(2048),
     title: z.string().trim().max(120).refine(withoutControl).optional(),
     fields: z
-      .array(LoginField.refine((field) => withoutControl(field.value)))
+      .array(
+        LoginField.refine((field) => withoutControl(field.label) && withoutControl(field.value)),
+      )
       .min(1)
       .max(8),
     otp: z.string().max(1024).optional(),
