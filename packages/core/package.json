@@ -339,6 +339,11 @@
       "types": "./src/account/first-bot.ts",
       "development": "./src/account/first-bot.ts",
       "default": "./src/account/first-bot.ts"
+    },
+    "./voice-call": {
+      "types": "./src/calls/voice-call.ts",
+      "development": "./src/calls/voice-call.ts",
+      "default": "./src/calls/voice-call.ts"
     }
   },
   "scripts": {

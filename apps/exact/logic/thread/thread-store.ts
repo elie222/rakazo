@@ -31,24 +31,29 @@ export function threadTarget(kind: string, id: string): { botId: string } | { gr
   return kind === "group" ? { groupId: id } : { botId: id };
 }
 
+/** A chat's state with nothing read yet, for a reader that keeps its own copy, as a call does. */
+export function blankThread(kind: string): OpenThread {
+  return {
+    kind,
+    snapshot: null,
+    seq: 0,
+    connected: false,
+    opened: false,
+    endStatus: 0,
+    stale: false,
+    cleared: 0,
+    historyEpoch: 0,
+    newerCursor: null,
+    terminalRuns: new Set(),
+    settled: new Map(),
+  };
+}
+
 export function openThread(kind: string, id: string): OpenThread {
   const key = `${kind}:${id}`;
   let thread = threads.get(key);
   if (!thread) {
-    thread = {
-      kind,
-      snapshot: null,
-      seq: 0,
-      connected: false,
-      opened: false,
-      endStatus: 0,
-      stale: false,
-      cleared: 0,
-      historyEpoch: 0,
-      newerCursor: null,
-      terminalRuns: new Set(),
-      settled: new Map(),
-    };
+    thread = blankThread(kind);
     threads.set(key, thread);
   }
   return thread;

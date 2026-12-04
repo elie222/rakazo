@@ -126,7 +126,7 @@ export async function forgetMadeFiles(storage: Storage, prefix: string): Promise
 }
 
 /** Removes what a folder holds, and what the folders in it hold: `rm` takes one file or an empty folder. */
-async function emptyFolder(storage: Storage, folder: string): Promise<void> {
+export async function emptyFolder(storage: Storage, folder: string): Promise<void> {
   await storage.fs.mkdir(folder);
   const removed = await Promise.allSettled(
     (await storage.fs.readdir(folder)).map(async (name) => {

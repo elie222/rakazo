@@ -109,7 +109,12 @@ const snapshotReads = new Map<OpenThread, { cleared: number; read: Promise<void>
  * Share the snapshot read between the transcript, stream, and picture loader. A read that started
  * before the chat was cleared is not shared: a new one asks for what the chat holds now.
  */
-async function fresh(store: Store, kind: string, id: string, thread: OpenThread): Promise<void> {
+export async function fresh(
+  store: Store,
+  kind: string,
+  id: string,
+  thread: OpenThread,
+): Promise<void> {
   if (thread.snapshot && !thread.stale) return;
   let pending = snapshotReads.get(thread);
   if (!pending || pending.cleared !== thread.cleared) {
@@ -150,6 +155,64 @@ function rowCard(store: Store, kind: string, id: string, rowId: string) {
   };
 }
 
+/**
+ * The chat's event stream as a resource's answer, folded into `thread`. The first ask reads the
+ * snapshot, which gives the stream its cursor; the view then asks again to open the stream, which
+ * replays what followed and stays open.
+ */
+export async function followThread(
+  store: Store,
+  kind: string,
+  id: string,
+  thread: OpenThread,
+  replay = 1,
+): Promise<Result<"threadLive">> {
+  if (!thread.snapshot) {
+    await fresh(store, kind, id, thread);
+    thread.endStatus = READY_TO_OPEN;
+    return live(thread);
+  }
+  // A reconnect may have missed events the server no longer replays, so the snapshot is read again.
+  if (thread.opened) {
+    thread.stale = true;
+    try {
+      await fresh(store, kind, id, thread);
+    } catch (error) {
+      rethrowBake(error);
+      thread.endStatus = error instanceof ApiError ? error.status : 0;
+      return live(thread);
+    }
+  }
+  thread.opened = true;
+  thread.connected = true;
+  thread.endStatus = 0;
+  return rpcStream(
+    store,
+    "threads/subscribe",
+    // One event before the cursor is replayed and ignored, so the stream answers as it opens
+    // rather than at the next event.
+    { ...threadTarget(kind, id), cursor: Math.max(-1, thread.snapshot.cursor - replay) },
+    {
+      onEvent: (event) => {
+        const threadEvent = event as ThreadSnapshotEvent;
+        rememberTerminalRun(thread.terminalRuns, threadEvent);
+        const before = thread.snapshot;
+        thread.snapshot = reduceThreadSnapshot(before, threadEvent);
+        if (threadEvent.type === "thread.cleared" && thread.snapshot !== before)
+          invalidateThreadHistory(thread);
+        if (needsThreadSnapshotAfterEvent(threadEvent)) thread.stale = true;
+        thread.seq += 1;
+      },
+      onEnd: (end: LiveEnd) => {
+        thread.connected = false;
+        thread.endStatus = end.status;
+        thread.seq += 1;
+      },
+      value: () => live(thread),
+    },
+  );
+}
+
 export const threadSources: Pick<
   Sources,
   | "thread"
@@ -185,55 +248,7 @@ export const threadSources: Pick<
     label: messageId ? replyTargetLabel(openThread(kind, id), messageId, botName, viewer()) : "",
   }),
 
-  // The first ask reads the snapshot, which gives the stream its cursor; the view then asks
-  // again to open the stream, which replays what followed and stays open.
-  threadLive: async ([kind, id, _attempt], store) => {
-    const thread = openThread(kind, id);
-    if (!thread.snapshot) {
-      await fresh(store, kind, id, thread);
-      thread.endStatus = READY_TO_OPEN;
-      return live(thread);
-    }
-    // A reconnect may have missed events the server no longer replays, so the snapshot is read again.
-    if (thread.opened) {
-      thread.stale = true;
-      try {
-        await fresh(store, kind, id, thread);
-      } catch (error) {
-        rethrowBake(error);
-        thread.endStatus = error instanceof ApiError ? error.status : 0;
-        return live(thread);
-      }
-    }
-    thread.opened = true;
-    thread.connected = true;
-    thread.endStatus = 0;
-    return rpcStream(
-      store,
-      "threads/subscribe",
-      // One event before the cursor is replayed and ignored, so the stream answers as it opens
-      // rather than at the next event.
-      { ...threadTarget(kind, id), cursor: Math.max(-1, thread.snapshot.cursor - 1) },
-      {
-        onEvent: (event) => {
-          const threadEvent = event as ThreadSnapshotEvent;
-          rememberTerminalRun(thread.terminalRuns, threadEvent);
-          const before = thread.snapshot;
-          thread.snapshot = reduceThreadSnapshot(before, threadEvent);
-          if (threadEvent.type === "thread.cleared" && thread.snapshot !== before)
-            invalidateThreadHistory(thread);
-          if (needsThreadSnapshotAfterEvent(threadEvent)) thread.stale = true;
-          thread.seq += 1;
-        },
-        onEnd: (end: LiveEnd) => {
-          thread.connected = false;
-          thread.endStatus = end.status;
-          thread.seq += 1;
-        },
-        value: () => live(thread),
-      },
-    );
-  },
+  threadLive: ([kind, id, _attempt], store) => followThread(store, kind, id, openThread(kind, id)),
 
   missingPictures: async ([kind, id], store) => {
     const thread = openThread(kind, id);

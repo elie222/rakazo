@@ -521,8 +521,9 @@ export const areas = [
         name: "Call a bot",
         web: ["components/call/CallWindow.tsx"],
         mobile: ["thread", "(settings)/ai-data-sharing"],
-        exact: [],
-        status: "missing",
+        exact: ["route:botCall", "src/calls/call.contract", "src/thread/thread.contract"],
+        status: "partial",
+        gap: "No incoming calls: the server rings on a second live stream and Exact holds one. Speech is recognized on the device, not by the connected voice's transcription. A reply is said once whole, not sentence by sentence as it is written, and talking over it does not cut it off. A call cannot be minimized, the bot hanging up itself is not heard, and without a connected voice the call button is left out rather than opening Voice settings, which Exact lacks.",
       },
       {
         id: "meetings",

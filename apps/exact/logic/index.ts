@@ -13,6 +13,7 @@ import { agentImportSources } from "./bots/agent-import.ts";
 import { botModelSources } from "./bots/bot-model.ts";
 import { botSettingsSources } from "./bots/bot-settings.ts";
 import { newBotSources } from "./bots/new-bot.ts";
+import { callSources } from "./calls/calls.ts";
 import { commandSources } from "./commands/commands.ts";
 import { computersSources } from "./computers/computers.ts";
 import { artifactSources } from "./files/artifacts.ts";
@@ -57,7 +58,8 @@ import { vaultImportSources } from "./vault/vault-import.ts";
 // A person names their own server at run time, so any HTTPS host is allowed, and plain HTTP only
 // to this machine (a local server in development). The kept names are KEPT's, in api/client.ts.
 // A chat's pictures are kept in the cache to show them, and a picked file is read to send it.
-// Unsent drafts are kept in the app's data.
+// Unsent drafts are kept in the app's data. A call hears the caller on the device and keeps the
+// bot's spoken replies in the cache to play them.
 // The displays are read to centre the Mac's Settings window. Alerts show as notifications.
 export const grants = [
   "device.notifications purpose.notifications",
@@ -66,6 +68,10 @@ export const grants = [
   "fs.read app:/cache/files",
   "fs.write app:/cache/files",
   "fs.read app:/tmp/picked",
+  "fs.read app:/cache/calls",
+  "fs.write app:/cache/calls",
+  "device.microphone purpose.microphone",
+  "device.speech-recognition purpose.recognition",
   "fs.read app:/data/composer-drafts.json",
   "fs.write app:/data/composer-drafts.json",
   "device.window-management",
@@ -85,6 +91,7 @@ const sources: Sources = {
   ...sessionSources,
   ...billingSources,
   ...referralSources,
+  ...callSources,
   ...inboxSources,
   ...inviteSources,
   ...organizeSources,

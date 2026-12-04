@@ -22,6 +22,7 @@ import {
   rpc,
   serverBase,
 } from "../api/client.ts";
+import { forgetCalls } from "../calls/calls.ts";
 import { forgetArtifacts } from "../files/artifacts.ts";
 import { forgetInbox } from "../inbox/inbox.ts";
 import { forgetPictures } from "../thread/attachments.ts";
@@ -96,6 +97,7 @@ export async function forgetSession(store: Store, storage: Storage): Promise<voi
   forgetArtifacts();
   await forgetPictures(storage);
   await forgetDrafts(storage);
+  await forgetCalls(storage);
 }
 
 function reportAuthFailure(message: string, error: unknown): void {

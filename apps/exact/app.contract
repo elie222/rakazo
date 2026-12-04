@@ -10,6 +10,8 @@ use ThreadScreen, ThreadPane from "./src/thread/thread.contract"
 use RightPanel from "./src/panel/right-panel.contract"
 use ComputerScreen from "./src/panel/computer.contract"
 use LiveComputerControl, LiveComputerPulse, LiveComputerRelease, PendingHandback from "./src/panel/shapes.contract"
+use CallScreen from "./src/calls/call.contract"
+use CallReady from "./src/calls/shapes.contract"
 use RoutinesScreen from "./src/routines/routine-list.contract"
 use MeetingCalendarScreen from "./src/meetings/calendar.contract"
 use MeetingsScreen from "./src/meetings/meetings.contract"
@@ -62,6 +64,7 @@ routes nav
     botNote "/bot/:id/note/:note"
     groupSettings "/group/:id"
     botComputer "/bot/:id/computer"
+    botCall "/bot/:id/call"
     botRoutines "/bot/:id/routines"
     botMeetings "/bot/:id/meetings"
     meetingTranscript "/meetings/:id/transcript"
@@ -487,6 +490,9 @@ component App
   action afterRestore
     if match restored { case some(r) => r.error, case none => "" } != ""
       refused()
+  resource calling = callReady(session.signedIn, inbox.spaceId) as shape CallReady else empty()
+  action openCall(id: string)
+    nav = push(nav, path("botCall", id))
   // A copy opens once it exists.
   mutation duplicated as shape Created refreshes inbox then afterDuplicate
   state duplicatingKind = "bot"
@@ -827,7 +833,8 @@ component App
                   ThreadPane(kind=pickedChat.kind, id=pickedChat.id, chat=pickedChat, floatingTitle=true, time=time,
                     modelPicker=session.modelPicker, revision=botsChanged, pinsRevision=signals.messagePins, holdRead=(heldUnread == pickedChat.id),
                     jump=(jumpChat == pickedChat.id ? jumpMessage : ""), jumpKey=jumps, jumped=jumpDone, openPage=openPage,
-                    invite=(referral.url != ""), openInvite=openReferral, openImport=openAgentImport, meetings=meetingsVisible, openMeetings=openMeetings(pickedChat.id))
+                    invite=(referral.url != ""), openInvite=openReferral, openImport=openAgentImport, meetings=meetingsVisible, openMeetings=openMeetings(pickedChat.id),
+                    call=calling.ready, openCall=openCall(pickedChat.id))
                   // A window too narrow for the routine panel hides it, keeping the routine being written.
                   if pickedChat.kind == "bot" and (roomForPanel or routineBot == pickedChat.id)
                     if routineBot == pickedChat.id
@@ -866,7 +873,8 @@ component App
           ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=routedChat(inbox, e.params.id), time=time,
             modelPicker=session.modelPicker, revision=botsChanged, pinsRevision=signals.messagePins, openBot=openBotSettings(e.params.id),
             openGroup=openGroupSettings(e.params.id), openPage=openPage, jump=(jumpChat == e.params.id ? jumpMessage : ""), jumpKey=jumps,
-            jumped=jumpDone, invite=(referral.url != ""), openInvite=openReferral, openImport=openAgentImport, meetings=meetingsVisible, openMeetings=openMeetings(e.params.id))
+            jumped=jumpDone, invite=(referral.url != ""), openInvite=openReferral, openImport=openAgentImport, meetings=meetingsVisible, openMeetings=openMeetings(e.params.id),
+            call=calling.ready, openCall=openCall(e.params.id))
         if e.name == "newBot" and session.signedIn
           NewBot(entry=e, busy=pending(created), error=createError, sized=(not nativeBar),
             opening=newBotOpenings, create=create, openTemplates=openTemplates, openImport=openAgentImport, back=goBack)
@@ -917,6 +925,8 @@ component App
         if e.name == "groupSettings" and session.signedIn
           GroupSettings(entry=e, groupId=e.params.id, openChatIds=inbox.chats.filter(c => c.kind == "bot").map(c => c.id),
             done=goBack, changed=groupDidChange, removed=chatRemoved)
+        if e.name == "botCall" and session.signedIn
+          CallScreen(entry=e, chat=chatOf(inbox.chats, e.params.id), back=goBack)
         if e.name == "botComputer" and session.signedIn
           ComputerScreen(entry=e, chat=chatOf(inbox.chats, e.params.id), spaceId=inbox.spaceId,
             active=(top(nav).id == e.id), revision=signals.seq + signals.computerUpdates, back=goBack,

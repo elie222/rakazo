@@ -1,0 +1,222 @@
+// A voice call with a bot: the caller speaks, the device hears it, the bot's reply is spoken back
+// in the voice connected in Voice settings, and the call listens again.
+use Reply, Chat from "../shapes.contract"
+use Live from "../thread/shapes.contract"
+use CallStart, CallTurn, CallReply, CallClip from "./shapes.contract"
+use startSpeechRecognition, abortSpeechRecognition, speechRecognitionState, SpeechRecognitionInfo, SpeechRecognitionState from "@exact/speech-recognition"
+use ChatAvatar from "../ui/avatar.contract"
+use HangUpIcon, MuteIcon, TranscriptIcon from "../ui/icons.contract"
+
+fn clock(seconds: number): string = `${floor(seconds / 60) < 10 ? "0" : ""}${floor(seconds / 60)}:${seconds % 60 < 10 ? "0" : ""}${seconds % 60}`
+
+component CallScreen
+  props
+    entry: Entry
+    chat: Chat
+    back: action
+  state attempt = 0
+  resource start = callStart(chat.id, attempt) as shape CallStart else empty()
+  mutation allowed as shape Reply then afterAllow
+  // `ringing` until the call picks up; then `listening`, `thinking` or `speaking`; `ended` once hung up.
+  state phase = "ringing"
+  state muted = false
+  state transcriptOpen = false
+  state seconds = 0
+  state caption = ""
+  // The caller said goodbye: the call hangs up once the bot's reply is said.
+  state closing = false
+  // What was said on this call, oldest first, and who said each line ("user" or "bot").
+  state lines = []
+  state speakers = []
+  state recognitionId = ""
+  mutation listened as shape SpeechRecognitionInfo then began
+  mutation stopped as shape SpeechRecognitionInfo
+  resource heard = speechRecognitionState(recognition=recognitionId, interval=100) as shape SpeechRecognitionState else empty()
+  derive finals = heard.results.map(r => r.alternatives.slice(0, 1).map(a => a.transcript).join("")).join(" ").trim()
+  derive interim = match heard.interim { case some(i) => i.alternatives.slice(0, 1).map(a => a.transcript).join(""), case none => "" }
+  mutation turned as shape CallTurn refreshes answer then afterTurn
+  // The run whose reply the call waits for, and the last reply it said.
+  state runId = ""
+  state spoken = ""
+  // The call's own copy of the chat, read and then followed; it opens again when it ends.
+  state feedAttempt = 0
+  resource live = callFeed(chat.id, start.id, feedAttempt) as shape Live else empty()
+  resource answer = callReply(chat.id, start.id, runId, spoken) with live.seq as shape CallReply else empty()
+  state replyId = ""
+  state replyText = ""
+  state clipAt = 0
+  resource clip = callClip(chat.id, start.id, replyId, replyText, clipAt) as shape CallClip else empty()
+  derive clipReady = phase == "speaking" and not pending(clip) and clip.messageId == replyId and clip.at == clipAt
+  mutation hungUp as shape Reply then afterHangUp
+
+  // Each time the call hands the turn back to the caller, the microphone opens again.
+  state listens = 0
+  task ring when phase == "ringing" and start.id != "" and start.consentKey == "" and start.error == "" key=start.id
+    after(2000, pickUp)
+  task consent when phase == "ringing" and start.consentKey != "" key=start.consentKey
+    after(1, askConsent)
+  task tick when phase != "ringing" and phase != "ended"
+    every(1000, count)
+  task openFeed when start.id != "" and live.status == -1 and not pending(live) key=feedAttempt
+    after(1, followAgain)
+  task reconnect when start.id != "" and live.seq > 0 and not live.connected and live.status != -1 and not pending(live) key=feedAttempt
+    after(1500, followAgain)
+  task hear when phase == "listening" and not muted and recognitionId == "" and not pending(listened) key=`${listens}:${muted}`
+    after(1, openMic)
+  task hearEnd when phase == "listening" and recognitionId != "" and heard.id == recognitionId and heard.state == "ended" key=recognitionId
+    after(1, onHeard)
+  task replied when phase == "thinking" and not pending(turned) and not pending(answer) and answer.run == runId and answer.finished key=`${runId}:${answer.messageId}:${answer.finished}`
+    after(1, onReply)
+  task clipEnd when clipReady and (clip.error != "" or clipAt >= clip.count) key=`${replyId}:${clipAt}:${clip.count}`
+    after(1, doneSpeaking)
+
+  action followAgain
+    feedAttempt = feedAttempt + 1
+  action askConsent
+    showModal("call-consent")
+  action allow
+    send allowed = allowAi(start.consentKey, start.consentScope, start.consentVersion)
+  action afterAllow
+    match allowed
+      case some(r)
+        if r.error == ""
+          attempt = attempt + 1
+        else
+          caption = r.error
+      case none
+        caption = ""
+  action pickUp
+    phase = "listening"
+  action count
+    seconds = seconds + 1
+  action openMic
+    send listened = startSpeechRecognition(microphone=true, interimResults=true)
+  action began
+    match listened
+      case some(r)
+        recognitionId = r.id
+      case none
+        recognitionId = ""
+        caption = "Microphone failed"
+  action onHeard
+    let said = finals
+    recognitionId = ""
+    if said == ""
+      if heard.error == some("no-speech") or heard.error == some("aborted") or heard.error == none
+        listens = listens + 1
+      else
+        caption = "Microphone failed"
+    else
+      caption = ""
+      lines = lines.concat([said])
+      speakers = speakers.concat(["user"])
+      phase = "thinking"
+      send turned = callSend(chat.id, start.id, said)
+  // Back to the caller: a goodbye hangs up instead.
+  action handBack(note: string)
+    caption = note
+    runId = ""
+    if closing
+      endCall()
+    else
+      phase = "listening"
+      listens = listens + 1
+  action afterTurn
+    match turned
+      case some(t)
+        if t.error != "" or t.runId == ""
+          handBack(t.error != "" ? t.error : t.caption)
+        else
+          caption = t.caption
+          closing = closing or t.farewell
+          runId = t.runId
+      case none
+        handBack("")
+  action onReply
+    if answer.text != ""
+      spoken = answer.messageId
+      replyId = answer.messageId
+      replyText = answer.text
+      clipAt = 0
+      lines = lines.concat([answer.text])
+      speakers = speakers.concat(["bot"])
+      phase = "speaking"
+    else
+      handBack(answer.error)
+  action nextClip
+    clipAt = clipAt + 1
+  action doneSpeaking
+    replyText = ""
+    handBack(clip.error)
+  action toggleMute
+    let next = not muted
+    muted = next
+    if next and recognitionId != ""
+      send stopped = abortSpeechRecognition(recognition=recognitionId)
+      recognitionId = ""
+  action toggleTranscript
+    transcriptOpen = not transcriptOpen
+  action endCall
+    if recognitionId != ""
+      send stopped = abortSpeechRecognition(recognition=recognitionId)
+      recognitionId = ""
+    phase = "ended"
+    if start.id != ""
+      send hungUp = hangUp(chat.id, start.id, seconds)
+    else
+      back()
+  action afterHangUp
+    back()
+
+  view
+    column navigationKey=`${entry.id}` navigationPresentation="fullscreen" navigationBar="none" position="absolute" inset=0
+      align-items="center" background-color="background" padding="16px 20px 32px" box-sizing="border-box" testId="call"
+      row width="100%" max-width="28rem" justify-content="flex-end"
+        button press=toggleTranscript appearance="none" width="control.lg" height="control.lg" border-radius="radius.full"
+          display="flex" align-items="center" justify-content="center"
+          background-color=(transcriptOpen ? "secondary" : "transparent") aria-label="Transcript"
+          aria-pressed=transcriptOpen testId="call-transcript"
+          TranscriptIcon(size=20, ink="muted-foreground")
+      column flex=1 align-items="center" justify-content="center" gap=16 min-height=0
+        ChatAvatar(chat=chat, size=96)
+        column align-items="center" gap=4
+          text chat.name font="-exact-title2" font-weight=600 text-align="center" testId="call-bot"
+          row gap=8 color="muted-foreground"
+            if phase != "ringing"
+              text clock(seconds) font-variant-numeric="tabular-nums" testId="call-clock"
+            text (phase == "ringing" ? "Calling…" : phase == "speaking" ? "Speaking" : phase == "thinking" ? "Thinking" : muted ? "Muted" : "Listening")
+              aria-live="polite" testId="call-status"
+      if transcriptOpen
+        column width="100%" max-width="28rem" gap=6 padding="10px 0 0" margin="0 0 16px" border-top="1px solid border"
+          testId="call-lines"
+          for l, i in lines.slice(max(0, lines.length - 4)) key=`${i}`
+            text l line-clamp=1 color=((match speakers.at(max(0, lines.length - 4) + i) { case some(s) => s, case none => "" }) == "bot" ? "foreground" : "muted-foreground")
+              testId=`call-line-${i}`
+          if phase == "listening" and interim != ""
+            text interim line-clamp=1 color="muted-foreground" opacity=0.7 testId="call-heard"
+      if caption != "" or start.error != ""
+        text (caption != "" ? caption : start.error) color="muted-foreground" text-align="center" max-width="28rem"
+          margin="0 0 16px" testId="call-caption"
+      if clipReady and clip.path != ""
+        for p in [clip.path] key=p
+          audio p autoplay=true ended=nextClip testId="call-audio"
+      row gap=16 justify-content="center"
+        button press=toggleMute disabled=(phase == "ringing" or phase == "ended") appearance="none" width=56 height=56
+          border-radius="radius.full" display="flex" align-items="center" justify-content="center"
+          background-color=(muted ? "primary" : "secondary") aria-label=(muted ? "Unmute" : "Mute") aria-pressed=muted
+          testId="call-mute"
+          if muted
+            MuteIcon(size=22, ink="primary-foreground")
+          else
+            image "symbol:microphone" color="foreground" font="-exact-title3"
+        button press=endCall disabled=(phase == "ended") appearance="none" width=56 height=56 border-radius="radius.full"
+          display="flex" align-items="center" justify-content="center" background-color="destructive"
+          aria-label="Hang up" testId="call-hang-up"
+          HangUpIcon(size=22, ink="destructive-foreground")
+      dialog id="call-consent" role="alertdialog" aria-label=`Share voice data with ${start.consentName}?`
+        testId="call-consent"
+        text "What the bot says is sent to generate speech."
+        button press=allow commandfor="call-consent" command="close" testId="call-consent-allow"
+          text "Allow"
+        button press=back commandfor="call-consent" command="close" testId="call-consent-cancel"
+          text "Not now"

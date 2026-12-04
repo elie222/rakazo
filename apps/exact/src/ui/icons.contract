@@ -19,6 +19,15 @@ component CardIcon
     svg width=size height=size viewBox="0 0 24 24" flex-shrink=0 aria-hidden="true"
       path d="M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2z M2 10L22 10 M6 14h2" fill="none" stroke=ink stroke-width=2 stroke-linecap="round" stroke-linejoin="round"
 
+// Lucide's "phone-off" (ISC).
+component HangUpIcon
+  props
+    size: number
+    ink: string
+  view
+    svg width=size height=size viewBox="0 0 24 24" flex-shrink=0 aria-hidden="true"
+      path d="M10.1 13.9a14 14 0 0 0 3.732 2.668 1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2 18 18 0 0 1-12.728-5.272 M22 2 2 22 M4.76 13.582A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 .244.473" fill="none" stroke=ink stroke-width=2 stroke-linecap="round" stroke-linejoin="round"
+
 // Lucide's "eye-off" (ISC).
 component HideIcon
   props
@@ -63,6 +72,15 @@ component LightIcon
   view
     svg width=size height=size viewBox="0 0 24 24" flex-shrink=0 aria-hidden="true"
       path d="M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0 M12 2v2 M12 20v2 M4.93 4.93m0 0 1.41 1.41 M17.66 17.66m0 0 1.41 1.41 M2 12h2 M20 12h2 M6.34 17.66m0 0-1.41 1.41 M19.07 4.93m0 0-1.41 1.41" fill="none" stroke=ink stroke-width=2 stroke-linecap="round" stroke-linejoin="round"
+
+// Lucide's "mic-off" (ISC).
+component MuteIcon
+  props
+    size: number
+    ink: string
+  view
+    svg width=size height=size viewBox="0 0 24 24" flex-shrink=0 aria-hidden="true"
+      path d="M12 19v3 M15 9.34V5a3 3 0 0 0-5.68-1.33 M16.95 16.95A7 7 0 0 1 5 12v-2 M18.89 13.23A7 7 0 0 0 19 12v-2 M2 2m0 0 20 20 M9 9v3a3 3 0 0 0 5.12 2.12" fill="none" stroke=ink stroke-width=2 stroke-linecap="round" stroke-linejoin="round"
 
 // Lucide's "chevron-down" (ISC).
 component NextIcon
@@ -117,6 +135,15 @@ component SystemIcon
   view
     svg width=size height=size viewBox="0 0 24 24" flex-shrink=0 aria-hidden="true"
       path d="M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2z M8 21L16 21 M12 17L12 21" fill="none" stroke=ink stroke-width=2 stroke-linecap="round" stroke-linejoin="round"
+
+// Lucide's "captions" (ISC).
+component TranscriptIcon
+  props
+    size: number
+    ink: string
+  view
+    svg width=size height=size viewBox="0 0 24 24" flex-shrink=0 aria-hidden="true"
+      path d="M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2z M7 15h4M15 15h2M7 11h2M13 11h4" fill="none" stroke=ink stroke-width=2 stroke-linecap="round" stroke-linejoin="round"
 
 // Lucide's "layout-template" (ISC).
 component TemplateIcon

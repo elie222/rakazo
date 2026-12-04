@@ -59,7 +59,8 @@
       "@rakazo/core/spending": ["./shared/spending"],
       "@rakazo/core/thread-cards": ["./shared/thread-cards"],
       "@rakazo/core/ui-locale": ["./shared/ui-locale"],
-      "@rakazo/core/vault": ["./shared/vault"]
+      "@rakazo/core/vault": ["./shared/vault"],
+      "@rakazo/core/voice-call": ["./shared/voice-call"]
     }
   }
 }

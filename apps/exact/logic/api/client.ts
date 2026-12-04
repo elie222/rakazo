@@ -95,7 +95,7 @@ type RequestOptions = {
   headers?: Record<string, string>;
 };
 
-function requestHeaders(store: Store, options: RequestOptions): Record<string, string> {
+export function requestHeaders(store: Store, options: RequestOptions = {}): Record<string, string> {
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (exactHost() === "native") headers.origin = NATIVE_ORIGIN;
   const token = options.token === undefined ? store.get(KEPT.token) : options.token;

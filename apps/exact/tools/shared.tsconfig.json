@@ -54,6 +54,7 @@
     "../../../packages/core/src/account/first-bot.ts",
     "../../../packages/contracts/src/labs.ts",
     "../../../packages/core/src/integrations/vault.ts",
+    "../../../packages/core/src/calls/voice-call.ts",
     "../../../packages/contracts/src/index.ts"
   ]
 }

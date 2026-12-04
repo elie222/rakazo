@@ -1,0 +1,103 @@
+// Calling a bot from its chat, against fixtures only. The device hears what a drive says it
+// hears; the bot's reply is spoken from the clips the voice route answers.
+size 390x844
+prefer permission.microphone granted
+prefer permission.speech-recognition granted
+answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth": true, "passwordReset": false, "resetUrl": null, "demoAccount": null}
+answer fetch "https://rakazo.test/api/auth/sign-in/email" with 200 {"token": "fixture-token.signature"}
+answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "phoneCallsEnabled": true}}
+answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": [{"id": "b1", "name": "Research", "preview": "The report is ready.", "unread": true, "status": "idle", "color": "#3EC5A8", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}, {"id": "b2", "name": "Standup", "preview": "", "unread": false, "status": "idle", "color": "#F5A03C", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T08:00:00.000Z"}]}, {"id": "s2", "name": "Work", "groups": [], "bots": []}]}}
+answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json": {"configured": true, "ready": true, "transcribe": false, "provider": "Voices", "voiceId": "v1"}}
+answer fetch "https://rakazo.test/rpc/aiConsent/status" with 200 {"json": {"scope": "account", "version": "1", "privacyUrl": "https://rakazo.test/privacy", "recipients": [{"key": "voice:voices", "use": "voice", "name": "Voices", "allowed": true}]}}
+answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Is the report done?"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "The report is ready."}]}]}}
+answer fetch "https://rakazo.test/rpc/threads/markRead" with 200 {"json": {"ok": true, "unreadAfterSeq": null}}
+answer fetch "https://rakazo.test/rpc/threads/endCall" with 200 {"json": {"ok": true}}
+answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources."}}
+
+test "a bot's chat offers a call only once a voice is connected"
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json": {"configured": false, "ready": false, "transcribe": false, "provider": null, "voiceId": ""}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  clock settle
+  expect tree missing "call-bot"
+
+test "a call hears the caller, says the bot's reply and hangs up"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  clock settle
+  tap "call-bot"
+  clock data
+  clock settle
+  expect text "call-bot" == "Research"
+  expect text "call-status" == "Calling…"
+  clock +2000
+  clock data
+  expect text "call-status" == "Listening"
+  answer fetch "https://rakazo.test/rpc/threads/send" with 200 {"json": {"taskId": "k1", "runId": "r1", "seq": 3}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 4, "olderCursor": null, "run": {"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "completed", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:01:00.000Z"}, "messages": [{"id": "m3", "threadId": "t1", "seq": 3, "role": "user", "createdAt": "2026-01-01T09:01:00.000Z", "blocks": [{"kind": "text", "text": "send it to the team"}]}, {"id": "m4", "threadId": "t1", "seq": 4, "role": "bot", "runId": "r1", "createdAt": "2026-01-01T09:01:05.000Z", "blocks": [{"kind": "text", "text": "Sent to the team."}]}]}}
+  answer fetch "https://rakazo.test/rpc/voice/prepare" with 200 {"json": {"ready": true, "utterances": ["Sent to the team."]}}
+  answer fetch "https://rakazo.test/api/voice/speak" with 200 {"clip": true}
+  prefer extension speech-recognition.heard="send it to the team"
+  clock +4000
+  clock data
+  clock settle
+  expect text "call-status" == "Speaking"
+  expect tree has "call-audio"
+  tap "call-transcript"
+  expect text "call-line-0" == "send it to the team"
+  expect text "call-line-1" == "Sent to the team."
+  tap "call-hang-up"
+  clock data
+  clock settle
+  expect tree missing "call"
+  expect text "thread-title" == "Research"
+
+test "muting a call stops it listening until it is unmuted"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  clock settle
+  tap "call-bot"
+  clock data
+  clock +2000
+  clock data
+  tap "call-mute"
+  expect text "call-status" == "Muted"
+  tap "call-mute"
+  expect text "call-status" == "Listening"
+
+test "a call asks to share voice data before it rings"
+  answer fetch "https://rakazo.test/rpc/aiConsent/status" with 200 {"json": {"scope": "account", "version": "1", "privacyUrl": "https://rakazo.test/privacy", "recipients": [{"key": "voice:voices", "use": "voice", "name": "Voices", "allowed": false}]}}
+  answer fetch "https://rakazo.test/rpc/aiConsent/allow" with 200 {"json": {"ok": true}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  clock settle
+  tap "call-bot"
+  clock data
+  clock settle
+  expect tree has "call-consent-allow"
+  answer fetch "https://rakazo.test/rpc/aiConsent/status" with 200 {"json": {"scope": "account", "version": "1", "privacyUrl": "https://rakazo.test/privacy", "recipients": [{"key": "voice:voices", "use": "voice", "name": "Voices", "allowed": true}]}}
+  tap "call-consent-allow"
+  clock data
+  clock +2000
+  clock data
+  expect text "call-status" == "Listening"

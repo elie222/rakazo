@@ -1,0 +1,39 @@
+// What a call with a bot reads.
+
+// Whether this account can call its bots: the server offers calls and a voice is connected.
+shape CallReady
+  ready: bool
+
+// A new call's id, and the voice provider the caller has yet to allow ("" when none).
+shape CallStart
+  id: string
+  error: string
+  consentKey: string
+  consentScope: string
+  consentVersion: string
+  consentName: string
+
+// A sentence the caller said: the run whose reply it waits for, or what to do instead.
+shape CallTurn
+  error: string
+  runId: string
+  caption: string
+  sent: bool
+  farewell: bool
+
+// The bot's answer to the latest turn of `run`, once its run stopped. `finished` with no `text`
+// means it ended without one, for the reason in `error`.
+shape CallReply
+  run: string
+  messageId: string
+  text: string
+  finished: bool
+  error: string
+
+// One spoken piece of a reply, as a file to play, and how many pieces it has.
+shape CallClip
+  messageId: string
+  at: number
+  path: string
+  count: number
+  error: string

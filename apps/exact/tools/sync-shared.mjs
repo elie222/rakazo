@@ -33,6 +33,7 @@
 //   signup-survey.js the signup survey's choices and answers, from `@rakazo/contracts`
 //   labs.js          the Labs features an account opts into, from `@rakazo/contracts`
 //   vault.js         the Vault's bot access, save and import rules of `@rakazo/core`, with vault.d.ts
+//   voice-call.js    what a voice call's turn does and what of a reply it says, from `@rakazo/core`
 //   network-host.js  the server address validation from `@rakazo/contracts`
 //   groups.js        a group's member limits and default name from `@rakazo/contracts`
 //   bot-email.js     how `@rakazo/contracts` suggests and checks a bot's email address name
@@ -111,6 +112,7 @@ const CODE = {
   "signup-survey": "contracts/src/account/signup-survey",
   labs: "contracts/src/labs",
   vault: "core/src/integrations/vault",
+  "voice-call": "core/src/calls/voice-call",
 };
 const ENTRIES = { ...TYPES_ONLY, ...CODE };
 

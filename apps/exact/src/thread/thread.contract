@@ -35,12 +35,18 @@ component ThreadScreen
     openImport: action
     meetings: bool
     openMeetings: action
+    // The account can call its bots.
+    call: bool
+    openCall: action
   view
     column navigationKey=`${entry.id}` navigationScroll="transcript" position="absolute" inset=0
       display="flex" flex-direction="column" background-color="background" testId="thread"
       header display="flex" align-items="center" gap=8
         text chat.name role="heading" aria-level=2 flex=1 testId="thread-title"
         // One item at the bar's end: a bot's settings, or a group's under its faces.
+        if kind == "bot" and call
+          button press=openCall aria-label="Call" testId="call-bot"
+            image "symbol:phone"
         if kind == "bot" and invite
           button press=openInvite aria-label="Invite a friend" testId="open-invite"
             image "symbol:follow"
@@ -55,7 +61,7 @@ component ThreadScreen
             ChatAvatar(chat=chat, size=30)
       ThreadPane(kind=kind, id=id, chat=chat, floatingTitle=false, time=time, modelPicker=modelPicker, revision=revision, holdRead=false,
         pinsRevision=pinsRevision, jump=jump, jumpKey=jumpKey, jumped=jumped, openPage=openPage, invite=false, openInvite=openInvite,
-        openImport=openImport, meetings=false, openMeetings=openMeetings)
+        openImport=openImport, meetings=false, openMeetings=openMeetings, call=false, openCall=openCall)
 
 // The chat itself, wherever it is placed: a route on a phone, the middle pane of a window.
 component ThreadPane
@@ -85,6 +91,9 @@ component ThreadPane
     openImport: action
     meetings: bool
     openMeetings: action
+    // The account can call its bots, which a bot's chat offers beside its title.
+    call: bool
+    openCall: action
   resource page = exactPage() as shape Page
   state draft = ""
   state draftRevision = 0
@@ -692,6 +701,8 @@ component ThreadPane
             PinnedMessages(items=pins.items, failed=failed(pins), loading=pending(pins), retry=reloadPins, jump=jumpToMessage)
           if meetings and shownChat.kind == "bot" and not holdingPrevious
             IconButton(symbol="symbol:calendar", label="Meetings", fill="transparent", press=openMeetings, testId="open-meetings")
+          if call and shownChat.kind == "bot" and not holdingPrevious
+            IconButton(symbol="symbol:phone", label="Call", fill="transparent", press=openCall, testId="call-bot")
           if invite and shownChat.kind == "bot"
             button press=openInvite appearance="none" width="control.sm" height="control.sm" border-radius="radius.full"
               display="flex" align-items="center" justify-content="center" background-color="transparent"
