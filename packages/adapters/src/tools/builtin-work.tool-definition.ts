@@ -59,7 +59,7 @@ const scheduleTimingSpecs = {
   watch: {
     type: "object",
     description:
-      'Run when something changes; quiet checks use no model. everyMinutes: 5–1440 (default 15). Do not combine watch with cron/every/startAt. files: computer paths. command: shell command in your folder, repeated without per-run approval; compare its output. tool: read-only connected tool + args; an arg {{today}} or {{today+2d}} is that date. http: public HTTPS url, GET only; no headers, auth, body or redirects. Prefer tool/http for network checks: no computer; files/command wake it. Watch one named resource, not a whole account. For JSON lists, track names the identity then changed fields: mail search ["id"], Drive folder ["id","modifiedTime"], ClickUp list ["id","date_updated"].',
+      'Run when something changes; quiet checks use no model. everyMinutes: 5–1440 (default 15). Do not combine watch with cron/every/startAt. files: computer paths. command: shell command in your folder, repeated without per-run approval; compare its output. tool: read-only connected tool + args; an arg {{today}} or {{today+2d}} is that date. http: public HTTPS url, GET only; no headers, auth, body or redirects. Prefer tool/http for network checks: no computer; files/command wake it. Watch one named resource, not a whole account. For JSON lists, track names the identity then changed fields: mail search ["id"], Drive folder ["id","modifiedTime"], ClickUp list ["id","date_updated"]. contains/where as for on, by item.',
     properties: {
       kind: { type: "string", enum: ["files", "command", "tool", "http"] },
       paths: { type: "array", items: { type: "string" } },
@@ -78,19 +78,24 @@ const scheduleTimingSpecs = {
         type: "boolean",
         description: "Also post 'No changes' in chat on quiet checks.",
       },
+      contains: { type: "array", items: { type: "string" } },
+      where: { type: "object" },
     },
     required: ["kind"],
   },
 };
 
-/** Events that start the routine besides its timing, or instead of it. */
+/**
+ * Events that start the routine besides its timing, or instead of it. Each is a bare value or an
+ * object adding what narrows it, which the description states once instead of a schema per form.
+ */
 const routineEventsSpec = {
   type: "object",
   properties: {
-    webhook: { type: "boolean" },
-    git: { type: "boolean" },
-    chat: { type: "string" },
-    email: { type: "string", enum: ["owner", "domain"] },
+    webhook: {},
+    git: {},
+    chat: {},
+    email: { anyOf: [{ type: "string", enum: ["owner", "domain"] }, { type: "object" }] },
   },
   additionalProperties: false,
 };
@@ -161,7 +166,7 @@ const scheduleCreateInputSchema = {
 };
 
 const SCHEDULE_CREATE_USE =
-  'Use for "remind me in 10 minutes" or "every morning send a joke". Repeats: cron or every/unit (min 1 minute), optionally from startAt and until endAt, when it is deleted; for a limited stretch, one routine with endAt, not one per run. One-shot: runAt, delayMinutes, or delaySeconds. A repeating job carries out the user\'s lasting request each time, not a copy of what was decided today. inChat true only when each run continues work this chat is doing, such as updating a draft or plan written here or fixing something started here; it then waits for work under way here. Otherwise false: it runs on time, seeing this chat\'s latest messages and its own earlier results. on: run on events too, or only (no timing); each run receives the event: webhook, git (a GitHub repo webhook the user adds with the routine URL and key; needs no connected app), chat (your connected chat app, by name), email (to your address from the owner or their domain).';
+  'Use for "remind me in 10 minutes" or "every morning send a joke". Repeats: cron or every/unit (min 1 minute), optionally from startAt and until endAt, when it is deleted; for a limited stretch, one routine with endAt, not one per run. One-shot: runAt, delayMinutes, or delaySeconds. A repeating job carries out the user\'s lasting request each time, not a copy of what was decided today. inChat true only when each run continues work this chat is doing, such as updating a draft or plan written here or fixing something started here; it then waits for work under way here. Otherwise false: it runs on time, seeing this chat\'s latest messages and its own earlier results. on: run on events too, or only (no timing); each run receives the event: webhook, git (a GitHub repo webhook the user adds with the routine URL and key; needs no connected app), chat (your connected chat app, by name), email (to your address from the owner or their domain). Webhook/git true; narrow any as {contains:[phrases],where:{field:[values]}}, beside app (chat) or senders (email).';
 
 function scheduleCreateTool(teammates: boolean): ConnectorTool {
   const routing = teammates
