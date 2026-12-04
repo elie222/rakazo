@@ -130,6 +130,8 @@ component App
   provide
     sendWithEnter
     setSendWithEnter
+    showToolActivity
+    setShowToolActivity
     openGroupMember
     callsAvailable
     voiceCall

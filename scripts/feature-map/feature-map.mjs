@@ -628,7 +628,7 @@ export const areas = [
         mobile: ["(settings)/general", "(settings)/language", "(settings)/app-icon"],
         exact: ["pane:general"],
         status: "partial",
-        gap: "Appearance, bot style, language, timezone and the account's chat and sound preferences. The language is saved for the account, but Exact itself shows English. No app icon, haptics, sidebar density, tool activity or web image switches, which the other clients keep per device.",
+        gap: "Appearance, bot style, language, timezone and the account's chat and sound preferences. The language is saved for the account, but Exact itself shows English. No app icon, haptics, sidebar density or web image switches, which the other clients keep per device.",
       },
       {
         id: "space-settings",

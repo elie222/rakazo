@@ -175,10 +175,10 @@ export const threadSources: Pick<
 > = {
   // After the first snapshot, only a lifecycle event or a gap needs another read. Other events
   // patch the cached snapshot in place.
-  thread: async ([kind, id, utcOffset, botName], store) => {
+  thread: async ([kind, id, utcOffset, botName, showToolActivity], store) => {
     const thread = openThread(kind, id);
     await fresh(store, kind, id, thread);
-    return threadView(thread, utcOffset, viewer(), botName);
+    return threadView(thread, utcOffset, viewer(), botName, showToolActivity);
   },
 
   replyTarget: ([kind, id, messageId, botName]) => ({
@@ -305,14 +305,14 @@ export const threadSources: Pick<
       thread.seq += 1;
     }),
 
-  findMessage: async ([kind, id, messageId], store) => {
+  findMessage: async ([kind, id, messageId, showToolActivity], store) => {
     let rowId = "";
     const answer = await reply(async () => {
       const thread = openThread(kind, id);
       const epoch = ++thread.historyEpoch;
       await fresh(store, kind, id, thread);
       if (epoch !== thread.historyEpoch || !thread.snapshot) return;
-      rowId = messageRowId(thread, messageId, viewer());
+      rowId = messageRowId(thread, messageId, viewer(), showToolActivity);
       if (rowId) return;
       const before = thread.snapshot.messages;
       const page = await rpc(store, "threads/messages", {
@@ -325,7 +325,7 @@ export const threadSources: Pick<
         latest,
         preserveLivePageChanges(page, before, thread.snapshot.messages),
       );
-      rowId = messageRowId({ ...thread, ...opened }, messageId, viewer());
+      rowId = messageRowId({ ...thread, ...opened }, messageId, viewer(), showToolActivity);
       if (!rowId) throw new Refusal("This message is no longer available.");
       thread.snapshot = opened.snapshot;
       thread.newerCursor = opened.newerCursor;
