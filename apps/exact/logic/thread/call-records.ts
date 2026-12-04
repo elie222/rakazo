@@ -14,7 +14,6 @@ const callRecordSchema = z.object({
   base: z.string(),
   space: z.string(),
   startedAt: z.number(),
-  pendingAnswer: z.object({ callId: z.uuid(), expiresAt: z.string() }).optional(),
 });
 
 export type CallRecord = z.infer<typeof callRecordSchema>;

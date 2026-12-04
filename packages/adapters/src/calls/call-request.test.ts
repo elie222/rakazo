@@ -16,6 +16,7 @@ function prismaWith(options: {
   updated?: number;
   expiresAt?: string;
   answerKey?: string;
+  answerConfirmed?: boolean;
   beside?: unknown[];
   before?: unknown[];
 }) {
@@ -29,6 +30,7 @@ function prismaWith(options: {
       status: options.status ?? "ringing",
       expiresAt: options.expiresAt ?? new Date(Date.now() + 45_000).toISOString(),
       ...(options.answerKey ? { answerKey: options.answerKey } : {}),
+      ...(options.answerConfirmed ? { answerConfirmed: true } : {}),
     },
     ...(options.beside ?? []),
   ];
@@ -269,7 +271,28 @@ describe("settleCallRequest", () => {
     );
   });
 
-  it("releases an unused pickup identified by the answering client's key", async () => {
+  it("schedules a backup in the transaction that records a pickup", async () => {
+    const answerKey = "fa223437-381a-4c08-be53-b8bc388bcf54";
+    const prisma = prismaWith({});
+    const enqueueIn = vi.fn(async () => undefined);
+    await settleCallRequest(
+      {
+        prisma,
+        jobs: { enqueueIn, cancelIn: vi.fn() },
+        events: { notify: vi.fn(async () => undefined) },
+      },
+      { threadId: "thread-1", callId: "call-1", from: ["ringing"], status: "answered", answerKey },
+    );
+    expect(enqueueIn).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.any(Object) }),
+      expect.objectContaining({
+        name: "call.expire",
+        payload: { threadId: "thread-1", callId: "call-1", releaseAnswerKey: answerKey },
+      }),
+    );
+  });
+
+  it("releases an unconfirmed pickup identified by the answering client's key", async () => {
     const answerKey = "fa223437-381a-4c08-be53-b8bc388bcf54";
     const prisma = prismaWith({ status: "answered", answerKey });
     await expect(
@@ -300,6 +323,40 @@ describe("settleCallRequest", () => {
           from: ["answered"],
           status: "missed",
           releaseAnswerKey: "c7efcdb1-a3f7-4f2b-a41d-ce40ab200819",
+        },
+      ),
+    ).resolves.toBeNull();
+    expect(prisma.message.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("cancels the backup when it records a matching confirmation", async () => {
+    const answerKey = "fa223437-381a-4c08-be53-b8bc388bcf54";
+    const prisma = prismaWith({ status: "answered", answerKey });
+    const cancelIn = vi.fn(async () => undefined);
+    await expect(
+      settleCallRequest(
+        { prisma, jobs: { cancelIn, enqueueIn: vi.fn() }, events: { notify: vi.fn() } },
+        { threadId: "thread-1", callId: "call-1", from: ["answered"], confirmAnswerKey: answerKey },
+      ),
+    ).resolves.toMatchObject({ answerConfirmed: true });
+    expect(cancelIn).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.any(Object) }),
+      `call.expire:call-1:${answerKey}`,
+    );
+  });
+
+  it("keeps a confirmed pickup when its recovery job runs", async () => {
+    const answerKey = "fa223437-381a-4c08-be53-b8bc388bcf54";
+    const prisma = prismaWith({ status: "answered", answerKey, answerConfirmed: true });
+    await expect(
+      settleCallRequest(
+        { prisma, events: { notify: vi.fn(async () => undefined) } },
+        {
+          threadId: "thread-1",
+          callId: "call-1",
+          from: ["answered"],
+          status: "missed",
+          releaseAnswerKey: answerKey,
         },
       ),
     ).resolves.toBeNull();
