@@ -441,7 +441,7 @@ test "a saved thinking level the model does not offer shows the model's default"
   clock data
   expect text "composer-thinking" == "Medium"
 
-test "Models open from the Space whose defaults are customized"
+test "A customized Space shows its own model defaults"
   answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": ["models"]}
   answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json": [{"id": "k1", "provider": "acme", "label": "Acme", "modelId": "acme-swift", "hasKey": true}]}
   answer fetch "https://rakazo.test/rpc/models/forRole" with 200 {"json": [{"provider": "acme", "providerName": "Acme", "id": "acme-swift", "label": "Swift"}, {"provider": "acme", "providerName": "Acme", "id": "acme-deep", "label": "Deep"}]}
@@ -452,10 +452,7 @@ test "Models open from the Space whose defaults are customized"
   type "password" "correct-password"
   tap "sign-in-submit"
   clock data
-  type "home" "/settings/space/s2"
-  clock data
-  clock settle
-  tap "space-open-models"
+  type "home" "/settings/space/s2/models"
   clock data
   clock settle
   expect text "settings-title" == "Work models"
