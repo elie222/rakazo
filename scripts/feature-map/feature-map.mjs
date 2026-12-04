@@ -244,6 +244,14 @@ export const areas = [
         status: "done",
       },
       {
+        id: "skip-image",
+        name: "Keep a sent image in chat while skipping it in later model turns",
+        web: ["pages/shell/chat/message-hover-actions.tsx"],
+        mobile: ["thread"],
+        exact: ["src/thread/attachments.contract"],
+        status: "done",
+      },
+      {
         id: "inline-video",
         name: "Preview and play MP4 attachments in the transcript",
         web: ["pages/shell/chat/message-view.tsx", "components/messages/ArtifactFileCard.tsx"],

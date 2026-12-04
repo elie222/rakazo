@@ -69,6 +69,7 @@ component ThreadPane
   derive ownSpeech = readAloud.chat == chatKey
   derive ownCall = voiceCall.chat == chatKey
   derive aimedSpeech = showingThread ? thread.rows.filter(r => r.messageId == aimedId and r.spoken != "") : []
+  derive aimedImages = showingThread ? match first(thread.rows.filter(r => r.messageId == aimedId)) { case some(r) => r.imageSkips, case none => [] } : []
   derive dictationBusy = ownDictation and dictation.busy
   task receiveWords when ownDictation and dictation.text != "" and draftRestored key=dictation.revision
     after(1, addDictation)
@@ -158,6 +159,9 @@ component ThreadPane
   resource replying = replyTarget(kind, id, replyingId, chat.name) with live.seq as shape ReplyTarget else empty()
   derive replyShown = replyingId != "" and replying.label != ""
   mutation reacted as shape Reply refreshes thread
+  mutation imageSkipped as shape Reply refreshes thread
+  state skipImageChat = ""
+  derive skipImageError = skipImageChat != chatKey ? "" : match imageSkipped { case some(r) => r.error, case none => "" }
   resource pins = messagePins(kind, id) with pinsRevision as shape MessagePins else empty()
   mutation pinChanged as shape Reply refreshes pins
   state pinChat = ""
@@ -366,6 +370,10 @@ component ThreadPane
     aimedId = messageId
     aimedCopy = copy
     aimedReactable = reactable
+  action skipImage(artifactId: string)
+    if not pending(imageSkipped) and aimedImages.map(i => i.artifactId).includes(artifactId)
+      skipImageChat = chatKey
+      send imageSkipped = skipThreadImage(kind, id, aimedId, artifactId)
   action toggleMessagePin
     if canPinAimed and not pending(pinChanged)
       hidePopover("message-menu")
@@ -652,6 +660,10 @@ component ThreadPane
           button press=toggleMessagePin popovertarget="message-menu" popovertargetaction="hide"
             disabled=pending(pinChanged) testId="menu-pin-message"
             text (pinIds.includes(aimedId) ? "Unpin message" : "Pin message")
+        for photo in aimedImages key=photo.artifactId
+          button press=skipImage(photo.artifactId) popovertarget="message-menu" popovertargetaction="hide"
+            disabled=pending(imageSkipped) testId=`menu-skip-image-${photo.artifactId}`
+            text `Skip ${photo.name} for the model`
         for r in aimedSpeech key=r.id
           button press=speakAimed(r.messageId, r.voiceBotId, r.spoken) popovertarget="message-menu" popovertargetaction="hide"
             disabled=((readAloud.waiting and readAloud.message != aimedId) or dictation.busy) testId="read-message-aloud"
@@ -788,6 +800,8 @@ component ThreadPane
         Refusal(message=sendError, testId="send-error")
       if reactError != "" and not pending(reacted)
         Refusal(message=reactError, testId="react-error")
+      if skipImageError != "" and not pending(imageSkipped)
+        Refusal(message=skipImageError, testId="skip-image-error")
       if fileError != "" and not pending(fetchedFile)
         Refusal(message=fileError, testId="file-error")
       if jumpError != "" and not pending(found)

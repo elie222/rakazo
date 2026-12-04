@@ -1,4 +1,5 @@
 import { artifactPreviewKind, MessageBlock } from "@rakazo/contracts";
+import { skippableMessageImages } from "@rakazo/core/attachment-mime";
 import type { LiveThreadMessage } from "@rakazo/core/live-thread";
 import { activeThreadRuns, isActive, threadWindowMessages } from "@rakazo/core/live-thread";
 import { newestPageCards, pageCardSuperseded } from "@rakazo/core/page-links";
@@ -82,6 +83,8 @@ export function blankRow(id: string, kind: string, at: number): Row {
     reply: "",
     reactions: [],
     artifactId: "",
+    skipModel: false,
+    imageSkips: [],
     video: false,
     body: "",
     link: "",
@@ -218,6 +221,7 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
           text: block.name,
           src: pictureAt(block.artifactId),
           artifactId: block.artifactId,
+          skipModel: block.skipModel === true,
           mine: message.role === "user",
         });
         break;
@@ -469,6 +473,13 @@ export function threadView(
       actionable.reactable = canReactToThreadMessage(message);
       actionable.pinnable = canPinMessage(message);
       actionable.copy = copyableMessageText({ blocks: message.blocks as MessageBlock[] });
+      const images = skippableMessageImages(
+        message,
+        Boolean(viewerId && message.author?.id === viewerId),
+      );
+      actionable.imageSkips = [
+        ...new Map(images.map(({ artifactId, name }) => [artifactId, name])),
+      ].map(([artifactId, name]) => ({ artifactId, name }));
       if (message.role === "bot") {
         const words = speechFromBlocks(message.blocks as MessageBlock[]);
         actionable.spoken = speakable(words) ? words : "";
