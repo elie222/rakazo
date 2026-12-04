@@ -23,7 +23,7 @@ import { isRetiredImportSetup } from "@rakazo/core/tool-activity";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Overlay, Result, Sources, Store } from "../../app.contract.d.ts";
 import type { LiveEnd } from "../api/client.ts";
-import { ApiError, Refusal, reply, rethrowBake, rpc, rpcStream } from "../api/client.ts";
+import { ApiError, KEPT, Refusal, reply, rethrowBake, rpc, rpcStream } from "../api/client.ts";
 import { readProfile } from "../auth/session.ts";
 import { DECLINE, DISMISS, secretAnswer, secretRefusal, toolQuestionAnswer } from "./ask-forms.ts";
 import { keepFile, keepPictures, releaseComposerFiles, upload } from "./attachments.ts";
@@ -100,13 +100,18 @@ async function readSnapshot(
   thread: OpenThread,
 ): Promise<void> {
   const cleared = thread.cleared;
+  const space = store.get(KEPT.space);
   const [next] = await Promise.all([
-    rpc(store, "threads/get", threadTarget(kind, id)),
+    rpc(store, "threads/get", threadTarget(kind, id), { space }),
     readViewer(store),
   ]);
   if (thread.cleared !== cleared) return;
   // Pages the reader already loaded stay; a snapshot older than what the events built is dropped.
-  thread.snapshot = mergeThreadSnapshot(thread.snapshot, next, true);
+  thread.snapshot = mergeThreadSnapshot(
+    thread.snapshot,
+    { ...next, spaceId: next.spaceId ?? space ?? thread.snapshot?.spaceId },
+    true,
+  );
   thread.stale = false;
   thread.seq += 1;
 }
@@ -171,7 +176,9 @@ async function readSetupMarks(store: Store, kind: string, id: string, rowId: str
 
   const state = await bestEffort(
     "import setup state",
-    rpc(store, "bots/importSetupState", importSetupStateInput(botId, block)),
+    rpc(store, "bots/importSetupState", importSetupStateInput(botId, block), {
+      space: thread.snapshot?.spaceId,
+    }),
   );
   if (!state) return empty;
   return {

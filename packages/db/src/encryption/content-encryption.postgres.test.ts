@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { MessageBlock } from "@rakazo/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { botThreadPreviews } from "../bots/bot-previews.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { runAsSystem } from "../database/row-security.js";
@@ -45,6 +46,32 @@ describePostgres("content encryption (PostgreSQL)", () => {
     clients.push(db);
     return db;
   }
+  it("previews an encrypted undelivered peer answer ahead of an older ordinary reply", () =>
+    runAsSystem("test fixture", async () => {
+      const task = await prisma.task.create({
+        data: { ...scope, prompt: "Check the date", status: "completed" },
+      });
+      const run = await prisma.run.create({
+        data: { ...scope, taskId: task.id, trigger: "bot_message", status: "completed" },
+      });
+      await createThreadMessage(prisma, {
+        threadId,
+        botId,
+        role: "bot",
+        blocks: [{ kind: "text", text: "Earlier reply" }],
+      });
+      await createThreadMessage(prisma, {
+        threadId,
+        botId,
+        runId: run.id,
+        role: "bot",
+        blocks: [{ kind: "text", text: "The date is Friday.", peerInline: true }],
+      });
+
+      const { previews } = await botThreadPreviews(prisma, [threadId]);
+      expect(previews.get(threadId)).toBe("The date is Friday.");
+    }));
+
   it("decrypts confirmed image intent after filtering only the plain image kind", () =>
     runAsSystem("test fixture", async () => {
       const image: MessageBlock = {

@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { blocksToAgentHistoryText } from "@rakazo/core";
 import sharp from "sharp";
 import { expect, it, vi } from "vitest";
 import {
@@ -84,6 +85,50 @@ const imageContext = {
   runId: "run-1",
   signal: new AbortController().signal,
 };
+
+it("keeps a skipped image out of later model turns while replaying the other attachment", async () => {
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+  );
+  const artifacts = {
+    get: vi.fn(async (_key: string) => png),
+  };
+  const findMany = vi.fn(async () => [
+    { id: "refused", storageKey: "refused.png", size: png.byteLength },
+    { id: "kept", storageKey: "kept.png", size: png.byteLength },
+  ]);
+  const deps = { prisma: { artifact: { findMany } }, artifacts } as unknown as ExecutorDeps;
+  const blocks: MessageBlock[] = [
+    { kind: "text", text: "Compare these two pictures." },
+    {
+      kind: "image",
+      artifactId: "refused",
+      mimeType: "image/png",
+      name: "refused.png",
+      skipModel: true,
+    },
+    { kind: "image", artifactId: "kept", mimeType: "image/png", name: "kept.png" },
+  ];
+  const message = {
+    id: "upload",
+    role: "user" as const,
+    content: blocksToAgentHistoryText(blocks),
+  };
+  const images = [{ name: "kept.png", mimeType: "image/png", data: png }];
+  expect(
+    await withRecentTurnImages(deps, [message], [{ id: message.id, blocks }], imageContext),
+  ).toEqual([
+    {
+      ...message,
+      content:
+        "Compare these two pictures.\n[image: refused.png (skipped by the sender)]\n[image: kept.png]",
+      images,
+    },
+  ]);
+  expect(await loadCurrentTurnImages(deps, blocks, imageContext)).toEqual(images);
+  expect(artifacts.get.mock.calls.map(([key]) => key)).toEqual(["kept.png", "kept.png"]);
+});
 
 it("scales an oversized PNG attachment on the current turn so its base64 fits the provider limit", async () => {
   const png = await oversizedPng();
