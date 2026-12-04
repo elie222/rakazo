@@ -190,21 +190,17 @@ async function renderSettings(onSave: (patch: SavePatch) => Promise<void>, curre
 }
 
 describe("BotSettings rarely changed settings", () => {
-  const rows = [
-    "-auto-speak",
-    "-daily-check-ins",
-    "-cross-space",
-    "-fleet-management",
-    "-brief-updates",
-  ];
+  const rows = ["-auto-speak", "-daily-check-ins", "-cross-space", "-brief-updates"];
 
-  it("hides them while the bot keeps the defaults", async () => {
-    await renderSettings(
-      vi.fn(async () => undefined),
-      { ...bot, disabledBuiltinTools: [] },
-    );
+  it("hides retired rows at defaults and lets the user turn off bot management", async () => {
+    const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
+    await renderSettings(onSave, { ...bot, disabledBuiltinTools: [] });
     for (const row of rows) expect(container.querySelector(`[id$="${row}"]`)).toBeNull();
     expect(container.querySelector('[data-testid="bot-settings-tools"]')).toBeNull();
+    const toggle = container.querySelector<HTMLButtonElement>('button[id$="-fleet-management"]')!;
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    await act(async () => toggle.click());
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({ fleetManagement: false });
   });
 
   it("shows each one the bot has changed, and keeps it after it is put back", async () => {

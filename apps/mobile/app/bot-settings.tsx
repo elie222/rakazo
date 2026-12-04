@@ -102,7 +102,6 @@ function BotSettings() {
     readAloud: boolean;
     dailyCheckIns: boolean;
     crossSpaceCommunication: boolean;
-    fleetManagement: boolean;
     replyMode: boolean;
   } | null>(null);
   const meQuery = useScreenQuery(rpcQuery("me"));
@@ -185,7 +184,6 @@ function BotSettings() {
           readAloud: next.autoSpeak,
           dailyCheckIns: next.dailyCheckIns === false,
           crossSpaceCommunication: next.crossSpaceCommunication === false,
-          fleetManagement: !next.fleetManagement,
           replyMode: next.replyMode === "messages",
         },
     );
@@ -628,48 +626,42 @@ function BotSettings() {
                 />
               </SettingsGroup>
             ) : null}
-            {changed?.dailyCheckIns ||
-            changed?.crossSpaceCommunication ||
-            changed?.fleetManagement ? (
-              <SettingsGroup label={t`Permissions`}>
-                {changed.dailyCheckIns ? (
-                  <SettingsSwitch
-                    label={t`Daily check-ins on unfinished work`}
-                    value={dailyCheckIns.value}
-                    disabled={saving.pending}
-                    onChange={(value) => {
-                      if (!botId) return;
-                      setError(null);
-                      dailyCheckIns.set(value);
-                    }}
-                  />
-                ) : null}
-                {changed.crossSpaceCommunication ? (
-                  <SettingsSwitch
-                    label={t`Allow cross-space bot communication`}
-                    value={crossSpace.value}
-                    disabled={saving.pending}
-                    onChange={(value) => {
-                      if (!botId) return;
-                      setError(null);
-                      crossSpace.set(value);
-                    }}
-                  />
-                ) : null}
-                {changed.fleetManagement ? (
-                  <SettingsSwitch
-                    label={t`Manage other bots`}
-                    onChange={(value) => {
-                      if (!botId) return;
-                      setError(null);
-                      fleet.set(value);
-                    }}
-                    value={fleet.value}
-                    disabled={saving.pending}
-                  />
-                ) : null}
-              </SettingsGroup>
-            ) : null}
+            <SettingsGroup label={t`Permissions`}>
+              {changed?.dailyCheckIns ? (
+                <SettingsSwitch
+                  label={t`Daily check-ins on unfinished work`}
+                  value={dailyCheckIns.value}
+                  disabled={saving.pending}
+                  onChange={(value) => {
+                    if (!botId) return;
+                    setError(null);
+                    dailyCheckIns.set(value);
+                  }}
+                />
+              ) : null}
+              {changed?.crossSpaceCommunication ? (
+                <SettingsSwitch
+                  label={t`Allow cross-space bot communication`}
+                  value={crossSpace.value}
+                  disabled={saving.pending}
+                  onChange={(value) => {
+                    if (!botId) return;
+                    setError(null);
+                    crossSpace.set(value);
+                  }}
+                />
+              ) : null}
+              <SettingsSwitch
+                label={t`Manage other bots`}
+                onChange={(value) => {
+                  if (!botId) return;
+                  setError(null);
+                  fleet.set(value);
+                }}
+                value={fleet.value}
+                disabled={saving.pending}
+              />
+            </SettingsGroup>
             {botId ? <LoginBotGroup botId={botId} /> : null}
             <View style={{ gap: 7 }}>
               <View

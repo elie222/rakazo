@@ -401,7 +401,7 @@ describe("bot settings device voice menu", () => {
   };
   const menu = () => container.querySelector('[data-menu="Device voice"]');
 
-  it("hides read aloud and permission switches for a bot on the defaults", async () => {
+  it("hides retired switches at defaults and lets the user turn off bot management", async () => {
     mocks.crossSpaceCommunication = true;
     mocks.fleetManagement = true;
     await render();
@@ -409,10 +409,16 @@ describe("bot settings device voice menu", () => {
       "Read replies aloud",
       "Daily check-ins on unfinished work",
       "Allow cross-space bot communication",
-      "Manage other bots",
     ])
       expect(container.querySelector(`[aria-label="${label}"]`)).toBeNull();
-    expect(container.textContent).not.toContain("Permissions");
+    expect(container.textContent).toContain("Permissions");
+    const toggle = container.querySelector<HTMLButtonElement>('[aria-label="Manage other bots"]')!;
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    await act(async () => toggle.click());
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("bots/update", {
+      botId: "bot-fixture",
+      fleetManagement: false,
+    });
     expect(menu()).not.toBeNull();
   });
 
