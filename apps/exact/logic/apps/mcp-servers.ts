@@ -22,7 +22,7 @@ const NO_PAGE: Page = {
   name: "",
   slug: "",
   revision: 0,
-  hasTools: false,
+  enabled: false,
   remote: true,
   transport: "streamable_http",
   endpoint: "",
@@ -182,8 +182,7 @@ export const mcpServerSources: Pick<
       name: server.name,
       slug: server.slug,
       revision: server.revision,
-      hasTools:
-        state === "connected" && server.health.status === "ok" && Boolean(server.health.toolCount),
+      enabled: server.enabled,
       remote,
       transport: server.transport,
       endpoint: server.endpoint ?? "",

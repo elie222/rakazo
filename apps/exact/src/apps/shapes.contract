@@ -181,7 +181,7 @@ shape McpServerPage
   name: string
   slug: string
   revision: number
-  hasTools: bool
+  enabled: bool
   remote: bool
   transport: string
   endpoint: string

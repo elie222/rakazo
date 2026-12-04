@@ -206,7 +206,7 @@ component McpServerView
             else if server.signedIn and server.manageable
               ActionRow(label="Disconnect", destructive=false, busy=busy, first=false, press=disconnect,
                 testId="mcp-server-sign-out")
-          if server.manageable and server.hasTools
+          if server.manageable and server.enabled
             SettingsSection(title="")
               ToolGroup(title="Tool permissions", open=toolsOpen, first=true, toggle=toggleTools,
                 testId="mcp-server-tools")
