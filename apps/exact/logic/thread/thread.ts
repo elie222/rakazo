@@ -305,16 +305,22 @@ export const threadSources: Pick<
   },
 
   quoteSelection: async ([kind, id, messageId, hint]) => {
-    const message = openThread(kind, id).snapshot?.messages.find((entry) => entry.id === messageId);
-    if (!message) return { messageId, text: "", comment: "" };
-    const { deriveMessageQuote } = await import("@rakazo/core/message-quote");
-    const blocks = message.blocks as MessageBlock[];
-    const format = message.role === "user" ? "plain-text" : "markdown";
-    const original = deriveMessageQuote(blocks, hint, format);
-    const cleaned = !original && format === "markdown" ? withoutFlattenedListMarkers(hint) : hint;
-    const text =
-      original ?? (cleaned !== hint ? deriveMessageQuote(blocks, cleaned, format) : undefined);
-    return { messageId, text: text ?? "", comment: "" };
+    let quote: string | undefined;
+    const answer = await reply(async () => {
+      const message = openThread(kind, id).snapshot?.messages.find(
+        (entry) => entry.id === messageId,
+      );
+      if (!message) throw new Refusal("That passage can’t be quoted.");
+      const { deriveMessageQuote } = await import("@rakazo/core/message-quote");
+      const blocks = message.blocks as MessageBlock[];
+      const format = message.role === "user" ? "plain-text" : "markdown";
+      const original = deriveMessageQuote(blocks, hint, format);
+      const cleaned = !original && format === "markdown" ? withoutFlattenedListMarkers(hint) : hint;
+      quote =
+        original ?? (cleaned !== hint ? deriveMessageQuote(blocks, cleaned, format) : undefined);
+      if (!quote) throw new Refusal("That passage can’t be quoted.");
+    });
+    return { ...answer, messageId, text: quote ?? "" };
   },
 
   composerIdentity: () => {
@@ -370,7 +376,7 @@ export const threadSources: Pick<
       // With the stream down the message would not arrive on its own.
       if (!thread.connected) thread.stale = true;
       thread.seq += 1;
-      await sentDraft(storage, kind, id, { text, pageId, pageTitle, quotes });
+      await sentDraft(storage, kind, id, { text, pageId, pageTitle, paths, quotes });
       await releaseComposerFiles(storage, paths);
     }),
 

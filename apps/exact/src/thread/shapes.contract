@@ -18,6 +18,11 @@ shape Quote
   text: string
   comment: string
 
+shape QuoteSelectionResult
+  messageId: string
+  text: string
+  error: string
+
 shape DraftQuote
   id: string
   messageId: string

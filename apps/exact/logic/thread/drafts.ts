@@ -165,7 +165,7 @@ export async function sentDraft(
   storage: Storage,
   kind: string,
   id: string,
-  sent: Pick<Saved, "text" | "pageId" | "pageTitle" | "quotes">,
+  sent: Pick<Saved, "text" | "pageId" | "pageTitle" | "paths" | "quotes">,
 ) {
   const all = await loaded(storage);
   const key = chatKey(kind, id);
@@ -177,14 +177,25 @@ export async function sentDraft(
         (sentQuote) => sentQuote.id === quote.id && sentQuote.comment === quote.comment,
       ),
   );
+  const keptAttachments = draft.paths
+    .map((path, index) => ({
+      path,
+      name: draft.names[index] ?? "",
+      type: draft.types[index] ?? "",
+    }))
+    .filter(({ path }) => !sent.paths.includes(path));
+  const sentAttachments = keptAttachments.length !== draft.paths.length;
   const sentBody = draft.text.trim() === sent.text;
   const sentPage = draft.pageId === sent.pageId && draft.pageTitle === sent.pageTitle;
-  if (sentBody && sentPage && quotes.length === 0) all.delete(key);
-  else if (sentBody || quotes.length !== draft.quotes.length) {
+  if (sentBody && sentPage && quotes.length === 0 && keptAttachments.length === 0) all.delete(key);
+  else if (sentBody || sentAttachments || quotes.length !== draft.quotes.length) {
     all.set(key, {
       ...draft,
       ...(sentBody ? { text: "", mentioned: [], mentionedNames: [] } : {}),
       ...(sentBody && sentPage ? { pageId: "", pageTitle: "" } : {}),
+      paths: keptAttachments.map(({ path }) => path),
+      names: keptAttachments.map(({ name }) => name),
+      types: keptAttachments.map(({ type }) => type),
       quotes,
     });
   } else return;
