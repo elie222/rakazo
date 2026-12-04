@@ -86,7 +86,11 @@ export const modelsRpc = {
           expectedUserId: Id.optional(),
           scope: SettingsScopeSchema.optional(),
           requireActiveOverride: z.literal(true).optional(),
-        }),
+        }).refine(
+          (input) =>
+            !input.replaceFallback || (input.primary === undefined && input.backups === undefined),
+          "Replace one fallback without rewriting the model list",
+        ),
       )
       .output(ModelRoleViewSchema),
     media: oc

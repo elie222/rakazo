@@ -3,6 +3,7 @@ import type {
   ModelRole,
   ModelRoleChoice,
   ModelRoleSettings,
+  ModelRoleUpdate,
   SettingsScope,
 } from "@rakazo/contracts";
 import {
@@ -148,7 +149,7 @@ export async function updateModelRole(
   prisma: PrismaClient,
   target: ModelRoleWriteTarget,
   role: StoredRole,
-  patch: Partial<ModelRoleSettings>,
+  patch: ModelRoleUpdate,
 ): Promise<ModelRoleSettings> {
   return withTransactionRetry(() =>
     prisma.$transaction(
@@ -213,11 +214,28 @@ export async function writeModelRole(
   tx: RoleClient,
   target: ModelRoleTarget,
   role: StoredRole,
-  patch: Partial<ModelRoleSettings>,
+  patch: ModelRoleUpdate,
 ): Promise<ModelRoleSettings> {
   const { table, owner } = roleRows(tx, target);
   const current = await getModelRole(tx, target, role);
   const saved = [...(current.primary ? [current.primary] : []), ...current.backups];
+  let requestedBackups = patch.backups ?? current.backups;
+  if (patch.replaceFallback) {
+    const { key, choice } = patch.replaceFallback;
+    const at = current.backups.findIndex((item) => modelRoleChoiceKey(item) === key);
+    if (at < 0) throw new ClientError("CONFLICT", "This fallback changed. Open the picker again.");
+    const choiceKey = modelRoleChoiceKey(choice);
+    const modelKey = backupChoiceKey(choice);
+    if (
+      saved.some(
+        (item) =>
+          modelRoleChoiceKey(item) === choiceKey ||
+          (!item.credentialId && !item.creditOfferingId && backupChoiceKey(item) === modelKey),
+      )
+    )
+      throw new ClientError("CONFLICT", "This model is already in the list.");
+    requestedBackups = current.backups.map((item, index) => (index === at ? choice : item));
+  }
   // The same row first, then the same model on another connection.
   const savedThinking = (choice: ModelRoleChoice) =>
     (
@@ -249,7 +267,7 @@ export async function writeModelRole(
   const primary =
     patch.primary === undefined ? current.primary : patch.primary && withThinking(patch.primary);
   // The primary already runs first, so a matching fallback would never be tried.
-  const backups = (patch.backups ?? current.backups)
+  const backups = requestedBackups
     .map(withThinking)
     .filter(
       (backup, index, list) =>

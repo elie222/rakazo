@@ -208,12 +208,14 @@ export function modelsRoutes(ctx: RouterContext) {
       setRole: authed.models.setRole.handler(async ({ context, input }) => {
         if (input.expectedUserId && input.expectedUserId !== context.actor.userId)
           throw new ORPCError("FORBIDDEN");
-        const { role, primary, backups, scope } = input;
+        const { role, primary, backups, scope, replaceFallback } = input;
         const reads: CatalogReads = new Map();
         await validateRoleChoices(
           context.actor,
           role,
-          [...(primary ? [primary] : []), ...(backups ?? [])],
+          replaceFallback
+            ? [replaceFallback.choice]
+            : [...(primary ? [primary] : []), ...(backups ?? [])],
           reads,
         );
         const deployment = await deploymentDefault(context.actor, role);
@@ -226,7 +228,7 @@ export function modelsRoutes(ctx: RouterContext) {
             requireActiveOverride: input.requireActiveOverride,
           },
           role,
-          { primary, backups },
+          { primary, backups, replaceFallback },
         );
         // The save may have replaced this Space's organization model.
         if (role === "main" && primary !== undefined)
