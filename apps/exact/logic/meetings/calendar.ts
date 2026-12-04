@@ -24,13 +24,18 @@ export const calendarSources: Pick<
       throw error;
     }
   },
-  upcomingMeetings: async ([botId, space], store) => {
+  upcomingMeetings: async ([botId, space, timeZone], store) => {
     const data = await rpc(
       store,
       "meetingCalendar/upcoming",
       { botId },
       { space, timeout: CALENDAR_READ_TIMEOUT },
     );
+    const date = new Intl.DateTimeFormat("en-US", {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: timeZone || undefined,
+    });
     return {
       loaded: true,
       available: data.available,
@@ -42,7 +47,7 @@ export const calendarSources: Pick<
         return {
           id: event.id,
           title: event.title,
-          startsAt: event.startsAt,
+          timeLabel: date.format(event.startsAt),
           platform: meetingPlatformNames[event.platform],
           status: meetingCalendarStatusMessage(event)?.message ?? "",
           canShare: actions.includes("once") || actions.includes("series"),
