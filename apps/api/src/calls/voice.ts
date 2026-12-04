@@ -50,6 +50,7 @@ import type { Context, Hono } from "hono";
 import type { isTrustedOrigin } from "../auth/trusted-origins.js";
 import { readBoundedBody } from "../http/http-body.js";
 import { crossSiteCookieRequest } from "../http/rpc-route.js";
+import { hasCredentialVoiceConsent } from "../voice/credential-consent.js";
 import type { DeploymentVoice } from "../voice/deployment-config.js";
 import { hasDeploymentVoiceConsent } from "../voice/deployment-consent.js";
 import {
@@ -59,7 +60,6 @@ import {
 } from "../voice/http-audio-input.js";
 import { voiceHttpError } from "../voice/http-errors.js";
 import { TRANSCRIBE, withSpeechCost } from "../voice/operator-cost.js";
-import { hasCredentialTranscriptionConsent } from "../voice/transcription-consent.js";
 import type { SpeechSummarizer } from "./speech-summary.js";
 import { voiceLinkOf } from "./voice-model-connection.js";
 
@@ -776,6 +776,18 @@ export async function synthesizeVoice(
   if (text.length > MAX_SPEAK_CHARS) {
     throw new ORPCError("BAD_REQUEST", { message: "That utterance is too long to speak." });
   }
+  if (
+    !target.deployment &&
+    !(await hasCredentialVoiceConsent(
+      deps.prisma,
+      actor,
+      target.cred.provider,
+      target.apiKey,
+      "synthesize",
+    ))
+  ) {
+    throw new ClientError("FORBIDDEN", AI_CONSENT_REQUIRED, "AI_CONSENT_REQUIRED");
+  }
   const provider = await voiceProviderFor(deps, target.cred.provider);
   const speech = { operation: "synthesize" as const, text };
   return withSpeechCost(deps, { ...actor, callId: input.callId }, target, speech, () =>
@@ -816,12 +828,7 @@ export async function transcribeVoice(
   if (!loaded) throw new NoVoiceConfigured("key");
   if (
     !loaded.deployment &&
-    !(await hasCredentialTranscriptionConsent(
-      deps.prisma,
-      actor,
-      loaded.cred.provider,
-      loaded.apiKey,
-    ))
+    !(await hasCredentialVoiceConsent(deps.prisma, actor, loaded.cred.provider, loaded.apiKey))
   ) {
     throw new ClientError("FORBIDDEN", AI_CONSENT_REQUIRED, "AI_CONSENT_REQUIRED");
   }
@@ -884,12 +891,7 @@ export async function transcribeInboundVoice(
     )
       return null;
   } else if (
-    !(await hasCredentialTranscriptionConsent(
-      deps.prisma,
-      owner,
-      loaded.cred.provider,
-      loaded.apiKey,
-    ))
+    !(await hasCredentialVoiceConsent(deps.prisma, owner, loaded.cred.provider, loaded.apiKey))
   ) {
     return null;
   }

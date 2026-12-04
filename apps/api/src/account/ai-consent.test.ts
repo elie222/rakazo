@@ -547,6 +547,17 @@ it("asks only for the endpoint that will transcribe audio", async () => {
   ]);
 });
 
+it("asks only for the endpoint that will synthesize speech", async () => {
+  const { deps, actor } = includedSpeechSetup();
+  const status = await aiConsentStatus(deps, actor, {
+    uses: ["voice"],
+    voiceOperation: "synthesize",
+  });
+  expect(status.recipients.map((recipient) => recipient.name)).toEqual([
+    "Self-hosted (https://speech.example)",
+  ]);
+});
+
 it("discloses only the saved personal voice when it overrides included speech", async () => {
   const { deps, actor } = includedSpeechSetup();
   vi.mocked(deps.prisma.userVoicePreference.findFirst).mockResolvedValue({

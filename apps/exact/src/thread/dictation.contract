@@ -43,8 +43,8 @@ members App
   state dictationSettings = ""
   state dictationText = ""
   state dictationRevision = 0
-  derive activeDictationChat = top(nav).name == "chat" ? `${top(nav).params.kind}:${top(nav).params.id}` : (top(nav).name == "inbox" and not nativeBar and pickedChat.id != "" ? `${pickedChat.kind}:${pickedChat.id}` : "")
-  derive currentDictation = session.signedIn and dictationChat != "" and activeDictationChat == dictationChat and inbox.spaceId == dictationSpace and page.visibilityState != "hidden"
+  derive activeThreadKey = top(nav).name == "chat" ? `${top(nav).params.kind}:${top(nav).params.id}` : (top(nav).name == "inbox" and not nativeBar and pickedChat.id != "" ? `${pickedChat.kind}:${pickedChat.id}` : "")
+  derive currentDictation = session.signedIn and dictationChat != "" and activeThreadKey == dictationChat and inbox.spaceId == dictationSpace and page.visibilityState != "hidden"
   derive dictationWaiting = deviceDictationWaiting or pending(dictationAccess) or pending(dictationMic) or pending(dictationStarted) or pending(dictationFinished) or pending(dictationReleased) or pending(dictationCleaned) or pending(dictationTranscript)
   derive recordingDictation = dictationRecorder != "" or recognitionId != ""
   derive dictation = DictationView(chat=dictationChat, busy=(dictationWaiting or recordingDictation),
@@ -64,8 +64,8 @@ members App
       cancelDictation()
     else if command == "stop"
       stopDictation()
-    else if command == "start" and not dictation.busy and activeDictationChat != "" and inbox.spaceId != "" and page.visibilityState != "hidden"
-      dictationChat = activeDictationChat
+    else if command == "start" and not dictation.busy and activeThreadKey != "" and readAloud.message == "" and inbox.spaceId != "" and page.visibilityState != "hidden"
+      dictationChat = activeThreadKey
       dictationSpace = inbox.spaceId
       dictationCanceled = false
       dictationPath = ""
@@ -89,8 +89,8 @@ members App
             dictationSettings = result.settings
           else
             dictationPath = result.path
-            if dictationOnDevice
-              startDeviceDictation(result.path)
+            if dictationOnDevice and deviceDictationDirectMic
+              startDeviceDictation(result.path, "")
             else
               send dictationMic = getUserMedia(audio=true)
         else if dictationOnDevice and result.path != ""
@@ -104,6 +104,13 @@ members App
         let track = match first(stream.tracks) { case some(item) => item.id, case none => "" }
         if dictationCanceled or not currentDictation
           releaseDictationMic(track)
+          if dictationOnDevice
+            completeDeviceDictation("")
+        else if track == ""
+          couldNotOpenDictation()
+        else if dictationOnDevice
+          dictationTrack = track
+          startDeviceDictation(dictationPath, track)
         else
           dictationTrack = track
           send dictationStarted = startMediaRecorder(stream=stream.id, path=dictationPath, maxDuration=60000)
@@ -140,8 +147,11 @@ members App
       dictationTrack = ""
     dictationRecorder = ""
   action couldNotOpenDictation
-    if currentDictation and not dictationCanceled
-      dictationError = "Could not open the microphone. Check its permission and try again."
+    let message = "Could not open the microphone. Check its permission and try again."
+    if dictationOnDevice
+      completeDeviceDictation(message)
+    else if currentDictation and not dictationCanceled
+      dictationError = message
   action couldNotRecordDictation
     if currentDictation and not dictationCanceled
       dictationError = "Could not record dictation."

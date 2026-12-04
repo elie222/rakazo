@@ -1,10 +1,4 @@
-// A chat's transcript, composer and replies, against fixtures only.
-// Tests named `on web, macos` exercise the window layout, which a phone does not have.
-// The core flow against a server that is only fixtures: no network, the same on every host.
-// Live streams have no fixture, so they fail to open here and the app shows what its reads returned.
-// Wide enough for a window's side-by-side panes. A phone keeps its own size.
 size 1100x760
-fail fetch "http://127.0.0.1"
 answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth": true, "passwordReset": false, "resetUrl": null, "demoAccount": null}
 answer fetch "https://rakazo.test/api/auth/sign-in/email" with 200 {"token": "fixture-token.signature"}
 answer fetch "https://rakazo.test/api/auth/sign-out" with 200 {}

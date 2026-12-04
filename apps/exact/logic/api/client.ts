@@ -93,6 +93,7 @@ type RequestOptions = {
   space?: string | null;
   /** For a call that carries a file, which takes longer than the rest. */
   timeout?: number;
+  signal?: AbortSignal;
   headers?: Record<string, string>;
 };
 
@@ -145,6 +146,7 @@ export async function rpc<Path extends RpcPath>(
       headers: requestHeaders(store, options),
       body: JSON.stringify({ json: input ?? {} }),
       exactTimeout: options.timeout ?? RPC_TIMEOUT_MS,
+      ...(options.signal ? { signal: options.signal } : {}),
     });
   } catch (error) {
     rethrowBake(error);
@@ -176,6 +178,7 @@ export async function serverRequest(
       headers: requestHeaders(store, options),
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
       exactTimeout: options.timeout ?? RPC_TIMEOUT_MS,
+      ...(options.signal ? { signal: options.signal } : {}),
     });
   } catch (error) {
     rethrowBake(error);
