@@ -547,7 +547,7 @@ component ThreadPane
   action jumpToMessage(messageId: string)
     jumpAttempt = jumpAttempt + 1
     jumpChat = chatKey
-    send found = findMessage(kind, id, messageId, showToolActivity)
+    send found = findMessage(kind, id, messageId)
   derive jumpError = jumpChat != chatKey ? "" : match found { case some(r) => r.error, case none => "" }
   action afterFound
     let rowId = match found { case some(r) => r.rowId, case none => "" }

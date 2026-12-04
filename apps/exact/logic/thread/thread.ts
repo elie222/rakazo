@@ -305,14 +305,14 @@ export const threadSources: Pick<
       thread.seq += 1;
     }),
 
-  findMessage: async ([kind, id, messageId, showToolActivity], store) => {
+  findMessage: async ([kind, id, messageId], store) => {
     let found = { rowId: "", revealedToolMessage: "" };
     const answer = await reply(async () => {
       const thread = openThread(kind, id);
       const epoch = ++thread.historyEpoch;
       await fresh(store, kind, id, thread);
       if (epoch !== thread.historyEpoch || !thread.snapshot) return;
-      found = locateMessageRow(thread, messageId, viewer(), showToolActivity);
+      found = locateMessageRow(thread, messageId, viewer());
       if (found.rowId) return;
       const before = thread.snapshot.messages;
       const page = await rpc(store, "threads/messages", {
@@ -325,7 +325,7 @@ export const threadSources: Pick<
         latest,
         preserveLivePageChanges(page, before, thread.snapshot.messages),
       );
-      found = locateMessageRow({ ...thread, ...opened }, messageId, viewer(), showToolActivity);
+      found = locateMessageRow({ ...thread, ...opened }, messageId, viewer());
       if (!found.rowId) throw new Refusal("This message is no longer available.");
       thread.snapshot = opened.snapshot;
       thread.newerCursor = opened.newerCursor;

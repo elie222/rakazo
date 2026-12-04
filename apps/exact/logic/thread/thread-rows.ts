@@ -512,21 +512,18 @@ export function locateMessageRow(
   thread: OpenThread,
   messageId: string,
   viewerId: string,
-  showToolActivity: boolean,
 ): { rowId: string; revealedToolMessage: string } {
   const presented = presentThread(thread);
-  const rows = threadView(thread, 0, viewerId, "", showToolActivity, messageId, presented).rows;
+  const rows = threadView(thread, 0, viewerId, "", false, messageId, presented).rows;
   const rowFor = (id: string) =>
     rows.find((entry) => entry.messageId === id) ??
     rows.find((entry) => entry.id === id || entry.id.startsWith(`${id}#`));
   const direct = rowFor(messageId);
-  const revealedToolMessage =
-    !showToolActivity &&
-    rows.some(
-      (row) => row.kind === "steps" && (row.id === messageId || row.id.startsWith(`${messageId}#`)),
-    )
-      ? messageId
-      : "";
+  const revealedToolMessage = rows.some(
+    (row) => row.kind === "steps" && (row.id === messageId || row.id.startsWith(`${messageId}#`)),
+  )
+    ? messageId
+    : "";
   if (direct || !thread.snapshot) return { rowId: direct?.id ?? "", revealedToolMessage };
 
   const { folded, exchanges } = presented;
