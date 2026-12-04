@@ -54,20 +54,22 @@ vi.mock("../../lib/query/rpc", () => {
 vi.mock("../account/ConfirmIdentityDialog", async () => {
   const { useState } = await import("react");
   const { runWithIdentityConfirmation } = await import("@rakazo/contracts");
+  const { deferred } = await import("@rakazo/core/test-async");
   return {
     useIdentityConfirmation: () => {
-      const [settle, setSettle] = useState<((confirmed: boolean) => void) | null>(null);
+      const [asked, setAsked] = useState<ReturnType<typeof deferred<boolean>> | null>(null);
       const done = (confirmed: boolean) => {
-        settle?.(confirmed);
-        setSettle(null);
+        asked?.resolve(confirmed);
+        setAsked(null);
       };
       return {
         withIdentityConfirmation: <T,>(action: () => Promise<T>) =>
-          runWithIdentityConfirmation(
-            action,
-            () => new Promise<boolean>((resolve) => setSettle(() => resolve)),
-          ),
-        identityDialog: settle ? (
+          runWithIdentityConfirmation(action, () => {
+            const ask = deferred<boolean>();
+            setAsked(ask);
+            return ask.promise;
+          }),
+        identityDialog: asked ? (
           <div data-testid="identity-dialog">
             <button type="button" data-testid="identity-confirm" onClick={() => done(true)} />
             <button type="button" data-testid="identity-cancel" onClick={() => done(false)} />
