@@ -222,6 +222,8 @@ component Commands
             ShortcutRow(label="Search", keys=formatShortcut("Mod+Shift+F"))
           ShortcutRow(label="Focus message", keys=formatShortcut("Mod+I"))
           ShortcutRow(label="Send message", keys=formatShortcut("Mod+Enter"))
+          ShortcutRow(label="Model picker", keys=formatShortcut("Mod+Shift+M"))
+          ShortcutRow(label="Cycle thinking level", keys=formatShortcut("Mod+Shift+E"))
           if desktop
             ShortcutRow(label="Connect apps", keys=formatShortcut("Mod+Shift+A"))
             ShortcutRow(label="Go to chat", keys=formatShortcut("Mod+1").replaceAll("1", "1–9"))
