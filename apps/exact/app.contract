@@ -822,7 +822,7 @@ component App
                     text "Choose a chat" color="faint-foreground" testId="no-chat"
                 else
                   ThreadPane(kind=pickedChat.kind, id=pickedChat.id, chat=pickedChat, floatingTitle=true, time=time,
-                    modelPicker=session.modelPicker, revision=botsChanged, holdRead=(heldUnread == pickedChat.id),
+                    modelPicker=session.modelPicker, revision=botsChanged, pinsRevision=signals.messagePins, holdRead=(heldUnread == pickedChat.id),
                     jump=(jumpChat == pickedChat.id ? jumpMessage : ""), jumpKey=jumps, jumped=jumpDone, openPage=openPage,
                     invite=(referral.url != ""), openInvite=openReferral, openImport=openAgentImport, meetings=meetingsVisible, openMeetings=openMeetings(pickedChat.id))
                   // A window too narrow for the routine panel hides it, keeping the routine being written.
@@ -861,7 +861,7 @@ component App
             progress aria-label="Returning to Rakazo"
         if e.name == "chat" and session.signedIn
           ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=routedChat(inbox, e.params.id), time=time,
-            modelPicker=session.modelPicker, revision=botsChanged, openBot=openBotSettings(e.params.id),
+            modelPicker=session.modelPicker, revision=botsChanged, pinsRevision=signals.messagePins, openBot=openBotSettings(e.params.id),
             openGroup=openGroupSettings(e.params.id), openPage=openPage, jump=(jumpChat == e.params.id ? jumpMessage : ""), jumpKey=jumps,
             jumped=jumpDone, invite=(referral.url != ""), openInvite=openReferral, openImport=openAgentImport, meetings=meetingsVisible, openMeetings=openMeetings(e.params.id))
         if e.name == "newBot" and session.signedIn

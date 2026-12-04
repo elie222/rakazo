@@ -73,6 +73,7 @@ shape Signals
   organizations: number
   preferences: number
   pages: number
+  messagePins: number
   artifacts: number
   board: number
 
