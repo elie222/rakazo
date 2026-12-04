@@ -7,6 +7,7 @@ use IconButton from "../ui/buttons.contract"
 use sheetSide from "../ui/sheet.contract"
 use ModelMenu from "../ui/model-menu.contract"
 use OpenWorkSection from "../knowledge/open-work.contract"
+use DeviceVoiceSettings from "../thread/device-voice.contract"
 use BotMemory from "../knowledge/memory.contract"
 
 fn versionTime(at: number, offset: number): string = `${formatDate(at, offset, "medium")} ${formatTime(at, offset, "short")}`
@@ -31,6 +32,8 @@ component BotSettings
     changed: action
     // The bot is archived or deleted: its chat closes.
     removed: action
+  inject
+    deviceVoiceSettings: DeviceVoiceSettings
   state nameDraft = ""
   state nameEdited = false
   state instructionsDraft = ""
@@ -79,6 +82,7 @@ component BotSettings
   derive exportError = match exported { case some(r) => r.error, case none => "" }
   derive clearError = match cleared { case some(r) => r.error, case none => "" }
   derive goneError = match archived { case some(r) => r.error, case none => "" } + match deleted { case some(r) => r.error, case none => "" }
+  derive canUseDeviceVoice = deviceVoiceSettings.enabled and deviceVoiceSettings.voices.length > 0
   derive shares = page.platform == "ios"
   derive showEmail = email.domain != "" and (email.address != "" or claiming)
   derive shownEmailName = emailEdited ? emailName : email.suggested
@@ -235,11 +239,11 @@ component BotSettings
               SwitchRow(label="Only brief updates while working", first=false,
                 checked=(switching == "briefUpdates" ? switchingTo : bot.briefUpdates),
                 enabled=(not switchBusy), native=shares, toggle=flip("briefUpdates"), testId="bot-brief-updates")
-            if bot.readAloud or botVoiceChoices.ready or botVoiceChoices.voices.filter(v => v.id == bot.voice).length > 0
+            if bot.readAloud or canUseDeviceVoice or botVoiceChoices.ready or botVoiceChoices.voices.filter(v => v.id == bot.voice).length > 0
               SwitchRow(label="Read replies aloud", first=false,
                 checked=(switching == "readAloud" ? switchingTo : bot.readAloud),
                 enabled=(not switchBusy), native=shares, toggle=flip("readAloud"), testId="bot-read-aloud")
-            if botVoiceChoices.voices.length > 0 and (not botVoiceChoices.ready or bot.offers.includes("readAloud"))
+            if not deviceVoiceSettings.enabled and botVoiceChoices.voices.length > 0 and (not botVoiceChoices.ready or bot.offers.includes("readAloud"))
               SettingsRow(label="Voice", first=false)
                 select value=bot.voice change=pickVoice disabled=pending(voicePicked) aria-label="Voice" testId="bot-voice"
                   option "Account default" value=""

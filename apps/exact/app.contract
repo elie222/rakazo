@@ -123,6 +123,7 @@ component App
   members "./src/thread/dictation.contract"
   members "./src/thread/device-dictation.contract"
   members "./src/thread/read-aloud.contract"
+  members "./src/thread/device-voice.contract"
   members "./src/thread/voice-call.contract"
   members "./src/thread/incoming-call.contract"
   members "./src/thread/hands-free.contract"
@@ -156,6 +157,9 @@ component App
     deviceDictationEnabled
     deviceDictationAvailable
     setDeviceDictation
+    deviceVoiceSettings
+    setDeviceVoice
+    setDeviceVoiceChoice
   state server = ""
   state name = ""
   state email = ""
@@ -172,10 +176,7 @@ component App
   state code = ""
   resource time = exactTime() as shape Time
   resource page = exactPage() as shape Page
-  // A phone gets the platform's navigation bars. A window draws its own pane headers.
   resource viewport = exactViewport() as shape Viewport
-  // A window wide enough shows its panes side by side. A phone, or a narrow window, shows one
-  // screen at a time under the platform's navigation bar.
   derive phone = page.platform == "ios" or page.platform == "android"
   derive nativeBar = phone or viewport.width < 720
   derive roomForPanel = viewport.width >= 1100
@@ -183,7 +184,6 @@ component App
   derive settingsWindow = page.name == "settings"
   derive settingsWide = settingsWindow or viewport.width >= 640
   state scheme = "system" persist
-  // The palette a page draws in, as the app's own.
   derive pageTheme = scheme == "system" ? (viewport.prefersColorScheme == "dark" ? "dark" : "light") : scheme
   state searching = false
   // The window's focused element, so the web's chat-switch chords can leave the composer alone.

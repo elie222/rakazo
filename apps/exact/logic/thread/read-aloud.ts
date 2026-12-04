@@ -40,6 +40,7 @@ export const readAloudSources: Pick<
   | "botAutomaticReading"
   | "automaticReply"
   | "prepareReadAloud"
+  | "prepareDeviceVoice"
   | "renderReadAloud"
   | "cancelReadAloud"
   | "removeReadAloud"
@@ -76,6 +77,13 @@ export const readAloudSources: Pick<
       text: decision.action === "speak" ? decision.text : "",
     };
   },
+
+  prepareDeviceVoice: ([text, version, available]) => ({
+    version,
+    utterances: available ? toUtterances(text) : [],
+    error: available ? "" : "On-device voice is unavailable.",
+    settings: available ? "" : "voice",
+  }),
 
   prepareReadAloud: async ([spaceId, botId, text, version, requestedScope], store) => {
     let utterances: string[] = [];

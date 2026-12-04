@@ -268,8 +268,7 @@ export const areas = [
         web: ["pages/shell/chat/message-hover-actions.tsx"],
         mobile: ["thread"],
         exact: ["src/thread/message.contract"],
-        status: "partial",
-        gap: "Messages can be read on request or automatically when a bot has Read replies aloud enabled. Device voices are still missing.",
+        status: "done",
       },
       {
         id: "message-pins",
@@ -546,7 +545,7 @@ export const areas = [
         mobile: ["(settings)/voice"],
         exact: ["src/settings/voice.contract", "route:spaceVoice"],
         status: "partial",
-        gap: "Account and Space provider connections, voice selection and playback previews work. Device and call settings, language filtering, provider speech-model options and advanced transcription settings remain.",
+        gap: "Account and Space provider connections, voice selection and playback previews work. A device can use its local voice. Call settings, language filtering, provider speech-model options and advanced transcription settings remain.",
       },
     ],
   },
