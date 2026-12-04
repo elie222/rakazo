@@ -16,7 +16,7 @@ component MemoryPane
   // The Space the note was opened in: another Space closes it.
   state openedIn = ""
   state revision = 0
-  resource notes = memoryNotes(spaceId != "", spaceId, "") with revision as shape NoteRow[] else empty()
+  resource notes = memoryNotes(spaceId != "", spaceId, "") with settingsRevision + revision as shape NoteRow[] else empty()
   action openNote(id: string)
     open = id
     openedIn = spaceId

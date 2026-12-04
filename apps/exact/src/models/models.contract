@@ -302,6 +302,24 @@ component RowText
         text detail font="-exact-footnote" color="muted-foreground" line-clamp=1 text-align="start"
           testId=`${testId}-detail`
 
+component SettingsChoice
+  props
+    id: string
+    optionTestId: string
+    label: string
+    choices: Choice[]
+    selected: string
+    selectedTitle: string
+    disabled: bool
+    pick: action
+  view
+    button popovertarget=`${id}-menu` disabled=disabled appearance="none" min-width=0 display="flex"
+      align-items="center" gap=6 background-color="transparent" color="muted-foreground"
+      aria-label=`${label}, ${selectedTitle}` testId=id
+      text selectedTitle line-clamp=1 min-width=0
+      image "symbol:chooser" font="-exact-caption1" aria-hidden="true"
+    ChoiceMenu(menuId=`${id}-menu`, label=label, choices=choices, selected=selected, pick=pick, testId=optionTestId)
+
 // A menu of models, the one in use checked.
 component ChoiceMenu
   props

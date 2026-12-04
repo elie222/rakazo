@@ -1,6 +1,6 @@
 use Reply, Page from "../shapes.contract"
 use Choice from "../models/shapes.contract"
-use ChoiceMenu from "../models/models.contract"
+use SettingsChoice from "../models/models.contract"
 use FormInput from "../models/connection.contract"
 use SettingsSection, SettingsRow, SettingsValue, SettingsButton, SettingsError, SwitchRow, ActionRow from "../ui/settings.contract"
 
@@ -141,8 +141,8 @@ component MemoryProviderCard
             if not editing
               SettingsRow(label="Default scope", first=false)
                 if config.canManage
-                  MemoryPicker(id="default-memory-scope", label="Default scope", choices=scopeChoices,
-                    selected=config.defaultScope, disabled=busy, pick=setScope)
+                  SettingsChoice(id="default-memory-scope", optionTestId="default-memory-scope-option", label="Default scope", choices=scopeChoices,
+                    selected=config.defaultScope, selectedTitle=memoryChoice(scopeChoices, config.defaultScope), disabled=busy, pick=setScope)
                 else
                   SettingsValue(value=memoryChoice(scopeChoices, config.defaultScope), testId="default-memory-scope")
               if config.canManage
@@ -161,8 +161,8 @@ component MemoryProviderCard
         SettingsSection(title="")
           if editor == "connect"
             SettingsRow(label="Provider", first=true)
-              MemoryPicker(id="memory-provider-picker", label="Provider", choices=choices, selected=form.id,
-                disabled=busy, pick=changeProvider)
+              SettingsChoice(id="memory-provider-picker", optionTestId="memory-provider-picker-option", label="Provider", choices=choices,
+                selected=form.id, selectedTitle=form.title, disabled=busy, pick=changeProvider)
           for f, i in fields key=f.id
             if f.kind == "toggle"
               SwitchRow(label=f.label, first=(i == 0 and editor != "connect"), checked=(memoryValue(draft, f.key, f.initial) == "true"),
@@ -170,8 +170,9 @@ component MemoryProviderCard
             else
               SettingsRow(label=f.label, first=(i == 0 and editor != "connect"))
                 if f.kind == "select"
-                  MemoryPicker(id=`memory-field-${f.key}`, label=f.label, choices=f.options,
-                    selected=memoryValue(draft, f.key, f.initial), disabled=busy, pick=editField(f.key))
+                  SettingsChoice(id=`memory-field-${f.key}`, optionTestId=`memory-field-${f.key}-option`, label=f.label, choices=f.options,
+                    selected=memoryValue(draft, f.key, f.initial), selectedTitle=memoryChoice(f.options, memoryValue(draft, f.key, f.initial)),
+                    disabled=busy, pick=editField(f.key))
                 else
                   FormInput(value=memoryValue(draft, f.key, ""), label=f.label, kind=(f.kind == "secret" ? "password" : f.kind == "url" ? "url" : "text"),
                     placeholder=f.placeholder, disabled=busy, edit=editField(f.key), submit=submit, testId=`memory-field-${f.key}`)
@@ -179,8 +180,8 @@ component MemoryProviderCard
                 text f.description color="muted-foreground" font="-exact-footnote" margin="0 16px 8px"
           if editor == "connect"
             SettingsRow(label="Default scope", first=false)
-              MemoryPicker(id="connect-memory-scope", label="Default scope", choices=scopeChoices,
-                selected=defaultScope, disabled=busy, pick=pickScope)
+              SettingsChoice(id="connect-memory-scope", optionTestId="connect-memory-scope-option", label="Default scope", choices=scopeChoices,
+                selected=defaultScope, selectedTitle=memoryChoice(scopeChoices, defaultScope), disabled=busy, pick=pickScope)
           if form.fields.filter(f => f.advanced).length > 0
             ActionRow(label=(advanced ? "Hide advanced settings" : "Advanced settings"), destructive=false, busy=busy,
               first=false, press=showAdvanced, testId="memory-provider-advanced")
@@ -196,19 +197,3 @@ component MemoryProviderCard
           text "Cancel"
         button press=disconnect destructive=true commandfor="disconnect-memory-provider" command="close" testId="memory-provider-confirm-disconnect"
           text "Disconnect"
-
-component MemoryPicker
-  props
-    id: string
-    label: string
-    choices: Choice[]
-    selected: string
-    disabled: bool
-    pick: action
-  view
-    button popovertarget=`${id}-options` disabled=disabled appearance="none" min-width=0 display="flex"
-      align-items="center" gap=6 background-color="transparent" color="muted-foreground"
-      aria-label=`${label}, ${memoryChoice(choices, selected)}` testId=id
-      text memoryChoice(choices, selected) line-clamp=1 min-width=0
-      image "symbol:chooser" font="-exact-caption1" aria-hidden="true"
-    ChoiceMenu(menuId=`${id}-options`, label=label, choices=choices, selected=selected, pick=pick, testId=`${id}-option`)

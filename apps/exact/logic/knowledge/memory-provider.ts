@@ -1,11 +1,5 @@
 import type { MemoryProviderDescriptor, SettingsScope, SpaceMemoryConfig } from "@rakazo/contracts";
-import {
-  initialSettingsValues,
-  keepsSavedSecrets,
-  settingsFieldProblem,
-  settingsSubmission,
-  visibleSettingsFields,
-} from "@rakazo/core/provider-settings-form";
+import { initialSettingsValues, settingsSubmission } from "@rakazo/core/provider-settings-form";
 import type { Sources, Store } from "../../app.contract.d.ts";
 import { ApiError, KEPT, Refusal, reply, rpc, serverBase } from "../api/client.ts";
 
@@ -81,13 +75,7 @@ export const memoryProviderSources: Pick<Sources, "memoryProviderSettings" | "sa
     saveMemoryProvider: ([spaceId, kind, providerId, revision, wantedScope, fields], store) =>
       reply(async () => {
         const { scope, options } = target(store, spaceId);
-        const saved = await rpc(store, "memory/providerConfig", { scope }, options);
-        if (
-          (saved?.updatedAt ?? "") !== revision ||
-          (kind !== "connect" && saved?.provider !== providerId)
-        )
-          throw new Refusal("The memory provider changed. Open its settings again.");
-
+        const expectedConnection = { provider: providerId, updatedAt: revision };
         const checkSession = () => {
           if (options.token !== store.get(KEPT.token) || options.base !== serverBase(store))
             throw new Refusal("Sign in again before changing the memory provider.");
@@ -95,38 +83,38 @@ export const memoryProviderSources: Pick<Sources, "memoryProviderSettings" | "sa
         checkSession();
 
         if (kind === "disconnect") {
-          await rpc(store, "memory/disconnectProvider", { scope }, options);
+          await rpc(store, "memory/disconnectProvider", { scope, expectedConnection }, options);
           return;
         }
 
         const defaultMemoryScope = wantedScope === "shared" ? "shared" : "isolated";
         if (kind === "scope") {
-          await rpc(store, "memory/setDefaultScope", { scope, defaultMemoryScope }, options);
+          await rpc(
+            store,
+            "memory/setDefaultScope",
+            { scope, defaultMemoryScope, expectedConnection },
+            options,
+          );
           return;
         }
 
         const provider = (await providers(store, options))?.find((item) => item.id === providerId);
         if (!provider) throw new Refusal("This memory provider is unavailable.");
         const values = Object.fromEntries(fields.map(({ key, value }) => [key, value]));
-        const kept = keepsSavedSecrets(provider.fields, values, saved?.settings);
-        for (const field of visibleSettingsFields(provider.fields, values)) {
-          const problem = settingsFieldProblem(field, values, kept);
-          if (problem) throw new Refusal(problem.message ?? `Check ${field.label}.`);
-        }
         const form = settingsSubmission(provider.fields, values);
         checkSession();
         if (kind === "connect") {
           await rpc(
             store,
             "memory/connectProvider",
-            { scope, provider: providerId, defaultMemoryScope, ...form },
+            { scope, provider: providerId, defaultMemoryScope, expectedEmpty: true, ...form },
             options,
           );
         } else {
           await rpc(
             store,
             "memory/updateProvider",
-            { scope, expectedConnection: { provider: providerId, updatedAt: revision }, ...form },
+            { scope, expectedConnection, ...form },
             options,
           );
         }

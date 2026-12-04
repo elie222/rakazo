@@ -56,6 +56,8 @@ import {
   ScratchpadItemTitle,
 } from "./scratchpad.js";
 
+const memoryConnectionVersion = SpaceMemoryConfigSchema.pick({ provider: true, updatedAt: true });
+
 export const botsRpc = {
   bots: {
     list: oc.output(z.array(ListedBotSchema)),
@@ -170,11 +172,17 @@ export const botsRpc = {
           settings: z.record(z.string(), z.string()),
           credentials: z.record(z.string(), z.string()),
           defaultMemoryScope: MemoryScopeSchema.default("isolated"),
+          expectedEmpty: z.literal(true).optional(),
         }),
       )
       .output(SpaceMemoryConfigSchema),
     setDefaultScope: oc
-      .input(settingsScopeInput.extend({ defaultMemoryScope: MemoryScopeSchema }))
+      .input(
+        settingsScopeInput.extend({
+          defaultMemoryScope: MemoryScopeSchema,
+          expectedConnection: memoryConnectionVersion.optional(),
+        }),
+      )
       .output(SpaceMemoryConfigSchema),
     /** Change a connected provider's settings; credentials left out keep the stored ones. */
     updateProvider: oc
@@ -182,15 +190,16 @@ export const botsRpc = {
         settingsScopeInput.extend({
           settings: z.record(z.string(), z.string()),
           credentials: z.record(z.string(), z.string()).default({}),
-          expectedConnection: SpaceMemoryConfigSchema.pick({
-            provider: true,
-            updatedAt: true,
-          }).optional(),
+          expectedConnection: memoryConnectionVersion.optional(),
         }),
       )
       .output(SpaceMemoryConfigSchema),
     disconnectProvider: oc
-      .input(settingsScopeInput.optional())
+      .input(
+        settingsScopeInput
+          .extend({ expectedConnection: memoryConnectionVersion.optional() })
+          .optional(),
+      )
       .output(z.object({ ok: z.literal(true) })),
   },
   scratchpad: {
