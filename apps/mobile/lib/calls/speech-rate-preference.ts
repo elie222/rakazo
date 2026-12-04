@@ -1,7 +1,6 @@
 import type { SpeechRate } from "@rakazo/core";
 import { DEFAULT_SPEECH_RATE, speechRatePreference } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import * as SecureStore from "expo-secure-store";
 
 let current: SpeechRate = DEFAULT_SPEECH_RATE;
 let loading: Promise<SpeechRate> | undefined;
@@ -9,6 +8,13 @@ let loading: Promise<SpeechRate> | undefined;
 let chosen = false;
 let lastWrite: Promise<void> = Promise.resolve();
 const listeners = new Set<() => void>();
+
+// Native storage loads only when a speed is read or written, as lib/voice loads speech.
+let store: Promise<typeof import("expo-secure-store")> | undefined;
+function secureStore() {
+  store ??= import("expo-secure-store");
+  return store;
+}
 
 function notify() {
   for (const listener of listeners) {
@@ -23,21 +29,23 @@ export function speechRate(): SpeechRate {
 
 /** Reads the saved speed once; later calls answer from memory. */
 export function loadSpeechRate(): Promise<SpeechRate> {
-  loading ??= SecureStore.getItemAsync(speechRatePreference.key).then(
-    (saved) => {
-      const rate = speechRatePreference.parse(saved);
-      if (!chosen && rate !== current) {
-        current = rate;
-        notify();
-      }
-      return current;
-    },
-    () => {
-      // SecureStore can be locked after a cold PushKit launch; let a later read try again.
-      loading = undefined;
-      return current;
-    },
-  );
+  loading ??= secureStore()
+    .then((SecureStore) => SecureStore.getItemAsync(speechRatePreference.key))
+    .then(
+      (saved) => {
+        const rate = speechRatePreference.parse(saved);
+        if (!chosen && rate !== current) {
+          current = rate;
+          notify();
+        }
+        return current;
+      },
+      () => {
+        // SecureStore can be locked after a cold PushKit launch; let a later read try again.
+        loading = undefined;
+        return current;
+      },
+    );
   return loading;
 }
 
@@ -49,9 +57,12 @@ export function saveSpeechRate(rate: SpeechRate): Promise<void> {
   const { key, serialize } = speechRatePreference;
   const value = serialize(rate);
   // Writes go in order, so the last speed picked is the one saved.
-  const write = lastWrite.then(() =>
-    value === null ? SecureStore.deleteItemAsync(key) : SecureStore.setItemAsync(key, value),
-  );
+  const write = lastWrite.then(async () => {
+    const SecureStore = await secureStore();
+    await (value === null
+      ? SecureStore.deleteItemAsync(key)
+      : SecureStore.setItemAsync(key, value));
+  });
   lastWrite = bestEffort("save speech rate", write);
   return lastWrite;
 }
