@@ -337,6 +337,8 @@ export interface SandboxKindCapabilities {
   offersHostComputer?: boolean;
   /** Deleting a computer's home is shown to leave nothing behind, so a strict login bot may use it. */
   homeDeletionLeavesNothing?: boolean;
+  /** No sandbox host backs this kind, so every computer operation fails closed. */
+  unavailable?: boolean;
 }
 
 export interface SandboxCapabilities {
