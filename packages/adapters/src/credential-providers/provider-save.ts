@@ -318,6 +318,8 @@ export async function startProviderSave(
     if (!(error instanceof CredentialProviderError)) throw error;
     if (error.status && REFUSALS.has(error.status))
       await deleteProviderRows(deps, owner.userId, [saveKind(save.requestId)]);
+    // The provider may hold it though its answer was lost, so it is recorded and followed.
+    else await saveEvent(owner.userId, save, "credential.created", "requested");
     throw refusal(error);
   }
   // A provider may answer with how it already ended, such as one that approves on arrival.

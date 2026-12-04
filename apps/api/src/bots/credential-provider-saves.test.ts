@@ -13,6 +13,12 @@ import { handleRpcError } from "../rpc-errors.js";
 
 // The save routes against a provider that speaks the real save protocol.
 
+const recorded = vi.hoisted(() => vi.fn(async (_event: unknown) => undefined));
+vi.mock("@rakazo/db", async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  recordSecurityEvent: recorded,
+}));
+
 const actor: Actor = {
   spaceId: "space-1",
   userId: "user_a",
@@ -24,6 +30,7 @@ const PASSWORD = "CANARY-provider-save-7731";
 const closers: Array<() => Promise<void>> = [];
 
 afterEach(async () => {
+  recorded.mockClear();
   vi.useRealTimers();
   vi.unstubAllEnvs();
   for (const close of closers.splice(0)) await close();
@@ -327,6 +334,23 @@ describe("saving a login to a provider", () => {
       }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect(gateway.control.saves.size).toBe(0);
+  });
+
+  it("records and follows a save whose answer was lost", async () => {
+    const { client, connectionId, gateway } = await setup();
+    gateway.control.down = true;
+    await expect(
+      client.credentialProviders.requestSave({ connectionId, bot: "*", site: SITE, fields }),
+    ).rejects.toThrow();
+    expect(recorded).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "credential.created",
+        metadata: expect.objectContaining({ result: "requested" }),
+      }),
+    );
+    expect((await client.credentialProviders.saves()).map((save) => save.state)).toEqual([
+      "pending",
+    ]);
   });
 
   it("forgets a save the provider refused", async () => {
