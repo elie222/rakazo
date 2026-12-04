@@ -851,7 +851,7 @@ component App
             justify-content="center" background-color="background" testId="billing-return"
             progress aria-label="Returning to Rakazo"
         if e.name == "sharePicker" and session.signedIn
-          SharePicker(entry=e, share=shareDraft.text, inbox=inbox, loading=(pending(inbox) or pending(spaceChosen)),
+          SharePicker(entry=e, share=shareDraft, inbox=inbox, loading=(pending(inbox) or pending(spaceChosen)),
             sending=pending(sharePlaced), error=sharePlacementError, selectSpace=chooseSpace, choose=chooseShareChat, cancel=cancelIncomingShare)
         if e.name == "vaultSignInReturn"
           column navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0 align-items="center"

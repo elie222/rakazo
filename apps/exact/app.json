@@ -37,8 +37,15 @@
   "share_target": {
     "action": "/share",
     "hosts": ["ios"],
-    "method": "GET",
-    "params": { "title": "title", "text": "text", "url": "url" },
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "claim": "acknowledged",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url",
+      "files": [{ "name": "files", "accept": ["application/octet-stream"] }]
+    },
     "apple": { "presentation": "confirmation" }
   },
   "display_override": ["window-controls-overlay"],

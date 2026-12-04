@@ -1,18 +1,28 @@
 import {
+  ATTACHMENT_MAX_COUNT,
   MAX_REPLY_QUOTES,
   messageTextFits,
   REPLY_QUOTE_COMMENT_MAX_LENGTH,
   truncateReplyQuote,
 } from "@rakazo/contracts";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Result, Sources, Storage } from "../../app.contract.d.ts";
 import { Refusal, reply, rethrowBake } from "../api/client.ts";
+import type { SharedAttachment } from "./shared-attachments.ts";
+import {
+  isNativeShareId,
+  isSharedAttachmentPath,
+  readSharedAttachments,
+  recoverSharedAttachments,
+  releaseSharedAttachments,
+} from "./shared-attachments.ts";
 
 type Draft = Result<"composerDraft">;
 type Saved = Omit<Draft, "visit">;
 
 /**
- * Where unsent words and the bots they picked wait, one per chat, across launches. Attached files
- * stay only in memory, as on the other clients: a picked copy is scratch the system may clear.
+ * Where unsent words and the bots they picked wait, one per chat. Incoming share copies
+ * are kept here across launches. Other picked files still live only in scratch storage.
  */
 export const DRAFTS_FILE = "app:/data/composer-drafts.json";
 
@@ -29,20 +39,47 @@ const EMPTY: Saved = {
   quotes: [],
 };
 
-type Incoming = { id: string; text: string };
-const NO_INCOMING: Incoming = { id: "", text: "" };
+type Incoming = { id: string; text: string; files: SharedAttachment[]; incomplete: boolean };
+const NO_INCOMING: Incoming = { id: "", text: "", files: [], incomplete: false };
 
 type DraftStore = {
   drafts: Map<string, Saved>;
   incoming: Incoming[];
+  lastNativeShare: string;
+  captureGeneration: number;
 };
 
-const emptyStore = (): DraftStore => ({ drafts: new Map(), incoming: [] });
+const emptyStore = (): DraftStore => ({
+  drafts: new Map(),
+  incoming: [],
+  lastNativeShare: "",
+  captureGeneration: 0,
+});
 let drafts: Promise<DraftStore> | null = null;
 let writing: Promise<void> | null = null;
 let unwritten = false;
 
 const chatKey = (kind: string, id: string) => `${kind}:${id}`;
+
+function attachmentLists(files: SharedAttachment[]): Pick<Saved, "paths" | "names" | "types"> {
+  return {
+    paths: files.map((file) => file.path),
+    names: files.map((file) => file.name),
+    types: files.map((file) => file.type),
+  };
+}
+
+function persistentAttachments({ paths, names, types }: Saved): SharedAttachment[] {
+  return paths.flatMap((path, index) =>
+    isSharedAttachmentPath(path)
+      ? [{ path, name: names[index] ?? "", type: types[index] ?? "" }]
+      : [],
+  );
+}
+
+function draftAttachmentPaths(local: DraftStore): string[] {
+  return Array.from(local.drafts.values()).flatMap((draft) => draft.paths);
+}
 
 async function readDrafts(storage: Storage): Promise<DraftStore> {
   try {
@@ -50,7 +87,9 @@ async function readDrafts(storage: Storage): Promise<DraftStore> {
     if (record?.version !== 1 || typeof record.drafts !== "object" || !record.drafts)
       return emptyStore();
     const drafts = new Map(
-      Object.entries(record.drafts as Record<string, Partial<Saved>>).flatMap(([key, saved]) =>
+      Object.entries(
+        record.drafts as Record<string, Partial<Saved> & { sharedFiles?: unknown }>,
+      ).flatMap(([key, saved]) =>
         typeof saved?.text === "string"
           ? [
               [
@@ -65,6 +104,7 @@ async function readDrafts(storage: Storage): Promise<DraftStore> {
                       ? saved.sharedRevision
                       : 0,
                   ...pickedOf(saved),
+                  ...attachmentLists(readSharedAttachments(saved.sharedFiles)),
                   quotes: restoreQuotes(saved.quotes),
                   ...(typeof saved.pageId === "string" && typeof saved.pageTitle === "string"
                     ? { pageId: saved.pageId, pageTitle: saved.pageTitle }
@@ -78,18 +118,55 @@ async function readDrafts(storage: Storage): Promise<DraftStore> {
     const incoming: unknown[] = Array.isArray(record.incoming)
       ? record.incoming
       : [record.incoming];
-    return {
+    const local: DraftStore = {
+      ...emptyStore(),
       drafts,
+      lastNativeShare:
+        typeof record.lastNativeShare === "string" && isNativeShareId(record.lastNativeShare)
+          ? record.lastNativeShare
+          : "",
       incoming: incoming.flatMap((value) => {
         if (!value || typeof value !== "object") return [];
-        const { id, text } = value as { id?: unknown; text?: unknown };
-        return typeof id === "string" && id && typeof text === "string" ? [{ id, text }] : [];
+        const { id, text, files, incomplete } = value as Partial<Incoming>;
+        const attached = readSharedAttachments(files);
+        return typeof id === "string" && id && typeof text === "string" && (text || attached.length)
+          ? [{ id, text, files: attached, incomplete: incomplete === true }]
+          : [];
       }),
     };
+    const present = await bestEffort(
+      "recover Exact shared attachments",
+      recoverSharedAttachments(storage, [
+        ...draftAttachmentPaths(local),
+        ...local.incoming.flatMap(({ files }) => files.map(({ path }) => path)),
+      ]),
+    );
+    if (present) {
+      for (const draft of local.drafts.values()) {
+        Object.assign(
+          draft,
+          attachmentLists(persistentAttachments(draft).filter(({ path }) => present.has(path))),
+        );
+      }
+      local.incoming = local.incoming.flatMap((share) => {
+        const files = share.files.filter(({ path }) => present.has(path));
+        return share.text || files.length
+          ? [
+              {
+                ...share,
+                files,
+                incomplete: share.incomplete || files.length !== share.files.length,
+              },
+            ]
+          : [];
+      });
+    }
+    return local;
   } catch (error) {
     rethrowBake(error);
-    if ((error as { code?: string } | null)?.code !== "ENOENT")
-      console.warn("Could not read saved drafts.");
+    if ((error as { code?: string } | null)?.code === "ENOENT")
+      await bestEffort("recover Exact shared attachments", recoverSharedAttachments(storage, []));
+    else console.warn("Could not read saved drafts.");
     return emptyStore();
   }
 }
@@ -161,15 +238,13 @@ function writeDrafts(storage: Storage, local: DraftStore): Promise<void> {
     while (unwritten) {
       unwritten = false;
       const kept = Object.fromEntries(
-        [...local.drafts]
-          .filter(
-            ([, saved]) => saved.text !== "" || saved.quotes.length > 0 || saved.sharedRevision > 0,
-          )
-          .map(
-            ([
-              key,
-              { text, mentioned, mentionedNames, pageId, pageTitle, quotes, sharedRevision },
-            ]) => [
+        [...local.drafts].flatMap(([key, draft]) => {
+          const { text, mentioned, mentionedNames, pageId, pageTitle, quotes, sharedRevision } =
+            draft;
+          const sharedFiles = persistentAttachments(draft);
+          if (!text && !quotes.length && !sharedRevision && !sharedFiles.length) return [];
+          return [
+            [
               key,
               {
                 text,
@@ -178,14 +253,21 @@ function writeDrafts(storage: Storage, local: DraftStore): Promise<void> {
                 sharedRevision,
                 ...(pageId ? { pageId, pageTitle } : {}),
                 ...(quotes.length ? { quotes } : {}),
+                ...(sharedFiles.length ? { sharedFiles } : {}),
               },
             ],
-          ),
+          ];
+        }),
       );
       await storage.fs.atomicWriteFile(
         DRAFTS_FILE,
         new TextEncoder().encode(
-          JSON.stringify({ version: 1, drafts: kept, incoming: local.incoming }),
+          JSON.stringify({
+            version: 1,
+            drafts: kept,
+            incoming: local.incoming,
+            lastNativeShare: local.lastNativeShare,
+          }),
         ),
       );
     }
@@ -255,10 +337,16 @@ export async function sentDraft(
 /** Signing out leaves no draft for whoever uses this device next. */
 export async function forgetDrafts(storage: Storage, keepIncoming = false): Promise<void> {
   const local = await loaded(storage);
+  const files = draftAttachmentPaths(local);
   local.drafts.clear();
-  if (!keepIncoming) local.incoming = [];
+  if (!keepIncoming) {
+    files.push(...local.incoming.flatMap(({ files }) => files.map(({ path }) => path)));
+    local.incoming = [];
+    local.captureGeneration += 1;
+  }
   try {
     await writeDrafts(storage, local);
+    await releaseSharedAttachments(storage, files);
   } catch (error) {
     rethrowBake(error);
     console.warn("Could not clear saved drafts.");
@@ -269,10 +357,38 @@ export async function incomingShare(storage: Storage): Promise<Incoming> {
   return (await loaded(storage)).incoming[0] ?? NO_INCOMING;
 }
 
-export async function saveIncomingShare(storage: Storage, share: Incoming): Promise<void> {
+export async function beginShareCapture(storage: Storage, nativeId: string) {
   const local = await loaded(storage);
-  local.incoming.push(share);
-  await writeDrafts(storage, local);
+  const generation = local.captureGeneration;
+  return {
+    alreadyCaptured: nativeId !== "" && local.lastNativeShare === nativeId,
+    stillCurrent: () => local.captureGeneration === generation,
+  };
+}
+
+export async function saveIncomingShare(
+  storage: Storage,
+  share: Incoming | null,
+  nativeId: string,
+  stillCurrent: () => boolean,
+): Promise<void> {
+  if (!share && !nativeId) return;
+  const local = await loaded(storage);
+  if (!stillCurrent()) throw new Refusal("The share was cleared when you signed out.");
+  const queue = local.incoming;
+  const previousId = local.lastNativeShare;
+  if (share) queue.push(share);
+  if (nativeId) local.lastNativeShare = nativeId;
+  try {
+    await writeDrafts(storage, local);
+  } catch (error) {
+    if (local.incoming === queue && share) {
+      const at = queue.indexOf(share);
+      if (at >= 0) queue.splice(at, 1);
+    }
+    if (local.lastNativeShare === nativeId) local.lastNativeShare = previousId;
+    throw error;
+  }
 }
 
 export async function discardIncomingShare(storage: Storage, id: string): Promise<void> {
@@ -287,9 +403,13 @@ export async function discardIncomingShare(storage: Storage, id: string): Promis
     if (local.incoming === queue) queue.unshift(incoming);
     throw error;
   }
+  await releaseSharedAttachments(
+    storage,
+    incoming.files.map(({ path }) => path),
+  );
 }
 
-export async function addSharedText(
+export async function addShareToDraft(
   storage: Storage,
   kind: string,
   id: string,
@@ -304,10 +424,22 @@ export async function addSharedText(
   const key = chatKey(kind, id);
   const previous = local.drafts.get(key);
   const saved = previous ?? EMPTY;
-  const combined = [saved.text.trimEnd(), incoming.text].filter(Boolean).join("\n\n");
+  const combined = incoming.text
+    ? [saved.text.trimEnd(), incoming.text].filter(Boolean).join("\n\n")
+    : saved.text;
   if (!messageTextFits(combined))
     throw new Refusal("The share and the existing draft exceed the message limit.");
-  const appended = { ...saved, text: combined, sharedRevision: saved.sharedRevision + 1 };
+  if (saved.paths.length + incoming.files.length > ATTACHMENT_MAX_COUNT)
+    throw new Refusal(`This chat draft can hold up to ${ATTACHMENT_MAX_COUNT} attachments.`);
+  const attached = attachmentLists(incoming.files);
+  const appended = {
+    ...saved,
+    text: combined,
+    paths: [...saved.paths, ...attached.paths],
+    names: [...saved.names, ...attached.names],
+    types: [...saved.types, ...attached.types],
+    sharedRevision: saved.sharedRevision + 1,
+  };
   local.drafts.set(key, appended);
   local.incoming.shift();
   try {
@@ -368,12 +500,13 @@ export const draftSources: Pick<Sources, "composerDraft" | "keepDraft"> = {
           quotes,
           sharedRevision,
         });
-      // Attached files live in memory.
       if (
         before.text !== text ||
         before.mentioned.join("\n") !== mentioned.join("\n") ||
         before.pageId !== pageId ||
         before.pageTitle !== pageTitle ||
+        before.paths.filter(isSharedAttachmentPath).join("\n") !==
+          paths.filter(isSharedAttachmentPath).join("\n") ||
         !sameQuotes(before.quotes, quotes)
       )
         writeSoon(storage, local);

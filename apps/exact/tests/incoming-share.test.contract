@@ -152,3 +152,22 @@ test "A share updates the already open desktop composer" on web, macos
   tap "chat-b1"
   clock data
   expect text "composer" == "A desktop draft.\n\nThe shared item. Edited."
+
+test "A file shared while signed out opens as a chat attachment" on ios
+  size 390x844
+  type "server" "rakazo.test"
+  type "home" "share:?files=fixtures%2Fnote.txt"
+  clock data
+  clock settle
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  clock settle
+  expect text "share-file-0" == "note.txt"
+  tap "share-chat-b1"
+  clock data
+  clock settle
+  expect text "composer" == ""
+  expect text "attached-name-0" == "note.txt"
+  expect tree has "send"

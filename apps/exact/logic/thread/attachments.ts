@@ -3,6 +3,7 @@ import { inferAttachmentMimeType } from "@rakazo/core/attachment-mime";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
 import { Refusal, reply, rethrowBake, rpc } from "../api/client.ts";
+import { releaseSharedAttachments } from "./shared-attachments.ts";
 import { threadTarget } from "./thread-store.ts";
 
 /** Where downloaded pictures are kept so an `image` can show them; emptied at sign-out. */
@@ -226,6 +227,7 @@ export function keepMadeFile(
 }
 
 export async function releaseComposerFiles(storage: Storage, paths: string[]) {
+  await releaseSharedAttachments(storage, paths);
   await Promise.all(
     paths.map(async (path) => {
       const match = COMPOSER_FILE.exec(path);

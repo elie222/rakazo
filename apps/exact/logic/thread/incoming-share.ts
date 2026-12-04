@@ -1,7 +1,20 @@
 import { messageTextFits } from "@rakazo/contracts";
+import { retry } from "@rakazo/core/retry";
 import type { Sources } from "../../app.contract.d.ts";
 import { KEPT, Refusal, reply } from "../api/client.ts";
-import { addSharedText, discardIncomingShare, incomingShare, saveIncomingShare } from "./drafts.ts";
+import { UPLOAD_MAX_BYTES } from "./attachments.ts";
+import {
+  addShareToDraft,
+  beginShareCapture,
+  discardIncomingShare,
+  incomingShare,
+  saveIncomingShare,
+} from "./drafts.ts";
+import {
+  isNativeShareId,
+  keepSharedAttachments,
+  releaseSharedAttachments,
+} from "./shared-attachments.ts";
 
 function webLink(value: string): string {
   if (!value) return "";
@@ -20,25 +33,57 @@ export const incomingShareSources: Pick<
   Sources,
   "incomingShare" | "captureShare" | "placeShare" | "discardShare"
 > = {
-  incomingShare: (_args, _store, storage) => incomingShare(storage),
+  incomingShare: async (_args, _store, storage) => {
+    const { id, text, files, incomplete } = await incomingShare(storage);
+    return { id, text, files: files.map(({ path, name }) => ({ id: path, name })), incomplete };
+  },
 
-  captureShare: ([title, sharedText, rawUrl], _store, storage) =>
+  captureShare: ([title, sharedText, rawUrl, nativeId, attachments, dropped], _store, storage) =>
     reply(async () => {
-      const url = webLink(rawUrl);
-      const text = sharedText.trim();
-      const heading = title.trim();
-      const parts = [text || heading, url].filter(Boolean);
-      const combined = [...new Set(parts)].join("\n\n");
-      if (!combined || (!text && !url)) throw new Refusal("No text or link was shared.");
-      if (!messageTextFits(combined)) throw new Refusal("This share exceeds the message limit.");
-      await saveIncomingShare(storage, { id: crypto.randomUUID(), text: combined });
+      const id = isNativeShareId(nativeId) ? nativeId : "";
+      const { alreadyCaptured, stillCurrent } = await beginShareCapture(storage, id);
+      let noContent = "";
+      if (!alreadyCaptured) {
+        const url = webLink(rawUrl);
+        const body = sharedText.trim();
+        const combined =
+          body || url ? [...new Set([body || title.trim(), url].filter(Boolean))].join("\n\n") : "";
+        const text = messageTextFits(combined) ? combined : "";
+        const files = await keepSharedAttachments(storage, id, attachments, UPLOAD_MAX_BYTES);
+        const incomplete = dropped > 0 || files.length < attachments.length || text !== combined;
+        const share =
+          text || files.length ? { id: id || crypto.randomUUID(), text, files, incomplete } : null;
+        try {
+          await saveIncomingShare(storage, share, id, stillCurrent);
+        } catch (error) {
+          await releaseSharedAttachments(
+            storage,
+            files.map(({ path }) => path),
+          );
+          throw error;
+        }
+        if (!share) {
+          noContent = combined
+            ? "This share exceeds the message limit."
+            : incomplete
+              ? "None of the shared attachments could be added."
+              : "No text or link was shared.";
+        }
+      }
+      if (id) {
+        await retry(() => acknowledgeShare(id), {
+          attempts: 3,
+          retryable: (error) => (error as { status?: number } | null)?.status === 502,
+        });
+      }
+      if (noContent) throw new Refusal(noContent);
     }),
 
   placeShare: ([kind, id, shareId], store, storage) =>
     reply(async () => {
       const token = store.get(KEPT.token);
       if (!token) throw new Refusal("Sign in again before sharing.");
-      await addSharedText(storage, kind, id, shareId, () => store.get(KEPT.token) === token);
+      await addShareToDraft(storage, kind, id, shareId, () => store.get(KEPT.token) === token);
     }),
 
   discardShare: ([id], _store, storage) => reply(() => discardIncomingShare(storage, id)),
