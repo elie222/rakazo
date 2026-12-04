@@ -14,6 +14,7 @@ import { messagingProviderNamed } from "../messaging/messaging-providers.js";
 import { isRecord } from "../primitives/records.js";
 import { nextCronDateAcrossStrict } from "../routines/schedule.js";
 import { buildSkillMd, parseSkillMd } from "../skills/agent-skill.js";
+import { GrokBotExportError } from "./bot-export-error.js";
 import { looksLikeCredential } from "./credentials.js";
 import type { AgentImportParse } from "./types.js";
 import {
@@ -28,16 +29,8 @@ export const GROK_BOT_EXPORT_FORMAT = "grok-bot-export";
 /** Raw pasted reply or chosen files, before one Bot is picked. */
 export const GROK_BOT_REPLY_MAX_LENGTH = AGENT_IMPORT_MAX_TOTAL_LENGTH;
 
-export type GrokBotExportErrorCode = "not_export" | "cut_off" | "too_large" | "newer_version";
-
-export class GrokBotExportError extends Error {
-  readonly code: GrokBotExportErrorCode;
-  constructor(code: GrokBotExportErrorCode) {
-    super(code);
-    this.name = "GrokBotExportError";
-    this.code = code;
-  }
-}
+export type { GrokBotExportErrorCode } from "./bot-export-error.js";
+export { GrokBotExportError } from "./bot-export-error.js";
 
 export type GrokBotSkill = { name: string; description: string; instructions: string };
 export type GrokBotRoutine = {

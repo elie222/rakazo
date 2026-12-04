@@ -1,5 +1,6 @@
 use Page, Reply, Time from "../shapes.contract"
 use SettingsButton, SettingsError, SettingsPage, SettingsRow, SettingsSection from "../ui/settings.contract"
+use MessagingRooms, MessagingRoomView from "./messaging-rooms.contract"
 
 shape MessagingBot
   id: string
@@ -8,7 +9,8 @@ shape MessagingBot
 
 shape MessagingIdentity
   id: string
-  label: string
+  title: string
+  detail: string
   botId: string
   workspaceSpaceId: string
 
@@ -57,6 +59,25 @@ shape MessagingInstall
   url: string
   error: string
 
+// A settings row: its title above a muted detail, and its buttons beside them, or below once the title would get too narrow.
+component MessagingRow
+  props
+    title: string
+    detail: string
+    first: bool
+  slot
+  view
+    column
+      if not first
+        box height=1 background-color="border"
+      row min-height="row.default" padding="8px 16px" column-gap=16 row-gap=8 flex-wrap="wrap" align-items="center" box-sizing="border-box"
+        column flex-grow=1 flex-shrink=1 flex-basis=160 min-width=0 gap=2
+          text title overflow-wrap="anywhere"
+          if detail != ""
+            text detail color="muted-foreground" font="-exact-footnote" overflow-wrap="anywhere"
+        row flex-shrink=0 margin-left="auto" gap=8 align-items="center"
+          children
+
 fn linkBots(bots: MessagingBot[], spaceId: string): MessagingBot[] = bots.filter(bot => spaceId == "" or bot.spaceId == spaceId)
 
 component MessagingPane
@@ -78,6 +99,10 @@ component MessagingPane
   state removeId = ""
   state removeKind = ""
   state removeTitle = ""
+  // A team-chat room whose settings show in place of the list, and the Space it was opened from.
+  state room = ""
+  state roomOpenedIn = ""
+  state roomsRevision = 0
   derive code = match issued { case some(r) => r, case none => MessagingCode(spaceId="", rowId="", botId="", code="", expiresAt=0, shared=false, error="") }
   derive codeReady = not pending(issued) and linkRow != "" and code.spaceId == spaceId and code.rowId == linkRow and code.code != ""
   derive redeemed = code.code != "" and overview.linkedBots.includes(code.botId)
@@ -90,6 +115,8 @@ component MessagingPane
     change(away)
   task reloadOnReturn when lostFocus and page.hasFocus
     after(1, returned)
+  task clearRoomOnSpaceChange when room != "" and roomOpenedIn != spaceId key=spaceId
+    after(1, closeRoomAfterSpaceChange)
   task expireCode when codeReady key=`${code.rowId}:${code.expiresAt}`
     after(600000, clearLink)
   task closeRedeemedCode when redeemed key=code.expiresAt
@@ -98,7 +125,11 @@ component MessagingPane
     lostFocus = true
   action returned
     lostFocus = false
+    roomsRevision = roomsRevision + 1
     refresh overview
+  action closeRoomAfterSpaceChange
+    if roomOpenedIn != spaceId
+      closeRoom()
   action reload
     refresh overview
   action clearLink
@@ -155,91 +186,98 @@ component MessagingPane
       removeKind = kind
       removeTitle = title
       showModal("remove-messaging")
+  action openRoom(id: string)
+    room = id
+    roomOpenedIn = spaceId
+  action closeRoom
+    room = ""
+  action roomSaved
+    roomsRevision = roomsRevision + 1
+    closeRoom()
   action cancel
     close("remove-messaging")
   action confirm
     close("remove-messaging")
     change(removeKind, removeId, false)
   view
-    SettingsPage(inset=inset, testId="messaging-pane")
-      if failed(overview)
-        row justify-content="center" align-items="center" gap=8 padding=16
-          text "Can’t load messaging apps." role="alert" color="muted-foreground"
-          SettingsButton(label="Retry", kind="secondary", enabled=(not pending(overview)), press=reload, testId="messaging-retry")
-      else if not overview.loaded
-        row justify-content="center" padding=16
-          progress aria-label="Loading"
-      else
-        if overview.requests.length > 0
-          SettingsSection(title="Requests")
-            for request, i in overview.requests key=request.id
-              SettingsRow(label=request.title, first=(i == 0))
-                if request.detail != ""
-                  text request.detail color="muted-foreground" font="-exact-footnote"
-                SettingsButton(label="Decline", kind="secondary", enabled=(not busy),
-                  press=change(request.kind, request.id, false), testId=`messaging-decline-${request.id}`)
-                SettingsButton(label="Allow", kind="primary", enabled=(not busy),
-                  press=change(request.kind, request.id, true), testId=`messaging-allow-${request.id}`)
-        if overview.apps.length == 0 and overview.requests.length == 0 and overview.groups.length == 0 and overview.connections.length == 0
-          text "No messaging apps are available on this server." color="muted-foreground"
-        for app in overview.apps key=app.id
-          SettingsSection(title=app.name)
-            for installedApp, i in app.installations key=installedApp.id
-              SettingsRow(label=installedApp.label, first=(i == 0))
-                if app.workspaceDms and not overview.linkedBots.includes(installedApp.botId)
-                  SettingsButton(label="Link DMs", kind="secondary", enabled=(not busy),
-                    press=linkWorkspace(installedApp.id, app.name, app.address, installedApp.botId),
-                    testId=`messaging-link-dms-${installedApp.id}`)
-                SettingsButton(label="Disconnect", kind="secondary", enabled=(not busy),
-                  press=askRemove("disconnect", installedApp.id, "Disconnect workspace?"), testId=`messaging-disconnect-${installedApp.id}`)
-            for identity, i in app.identities key=identity.id
-              SettingsRow(label=identity.label, first=(i == 0 and app.installations.length == 0))
-                if app.linkable and linkBots(overview.bots, identity.workspaceSpaceId).length > 0
-                  SettingsButton(label="Change bot", kind="secondary", enabled=(not busy),
-                    press=beginLink(identity.id, app.name, app.address, identity.workspaceSpaceId), testId=`messaging-change-${identity.id}`)
-                SettingsButton(label="Unlink", kind="secondary", enabled=(not busy),
-                  press=askRemove("unlink", identity.id, "Unlink messaging account?"), testId=`messaging-unlink-${identity.id}`)
-            if app.installable
-              SettingsRow(label="Workspace", first=(app.installations.length == 0 and app.identities.length == 0))
-                if overview.hasWorkspaceBot
-                  SettingsButton(label=(app.installations.length > 0 ? "Add workspace" : "Connect"), kind="secondary",
-                    enabled=(not busy), press=install, testId=`messaging-install-${app.id}`)
-                else
-                  text "Create a bot in this Space first." color="muted-foreground" font="-exact-footnote"
-                    testId=`messaging-install-needs-bot-${app.id}`
-            if app.linkable and (app.identities.length == 0 or app.installations.length > 0)
-              SettingsRow(label="Personal account", first=(not app.installable and app.installations.length == 0 and app.identities.length == 0))
-                SettingsButton(label="Link", kind="secondary", enabled=(not busy and linkBots(overview.bots, (app.workspaceOnly ? spaceId : "")).length > 0),
-                  press=beginLink(app.id, app.name, app.address, (app.workspaceOnly ? spaceId : "")), testId=`messaging-link-${app.id}`)
-            if (codeShown or (code.spaceId == spaceId and code.rowId == linkRow and code.error != "")) and (linkRow == app.id or app.identities.map(i => i.id).includes(linkRow) or app.installations.map(i => i.id).includes(linkRow))
-              column gap=8 padding="8px 16px 12px"
-                if codeShown
-                  text (address == "" ? `Send this code from ${linkApp} within 10 minutes.` : `Send this code to ${address} from ${linkApp} within 10 minutes.`) color="muted-foreground" font="-exact-footnote"
-                  row align-items="center" gap=8
-                    text code.code flex=1 user-select="text" testId="messaging-code"
-                    SettingsButton(label="Copy code", kind="secondary", enabled=true, press=copyCode, testId="messaging-copy-code")
-                  if code.shared
-                    text "People in the bot’s Space can read messages sent through this link." color="muted-foreground" font="-exact-footnote"
-                else if code.spaceId == spaceId and code.rowId == linkRow and code.error != ""
-                  column padding-top=12
-                    SettingsError(message=code.error, testId="messaging-link-error")
-        if overview.groups.length > 0
-          SettingsSection(title="Groups")
-            for group, i in overview.groups key=group.id
-              SettingsRow(label=group.title, first=(i == 0))
-                text group.detail color="muted-foreground" font="-exact-footnote"
-                SettingsButton(label="Leave", kind="secondary", enabled=(not busy),
-                  press=askRemove("leave", group.id, "Leave group?"), testId=`messaging-leave-${group.id}`)
-        if overview.connections.length > 0
-          SettingsSection(title="Bot connections")
-            for connection, i in overview.connections key=connection.id
-              SettingsRow(label=connection.title, first=(i == 0))
-                if connection.detail != ""
-                  text connection.detail color="muted-foreground" font="-exact-footnote"
-                SettingsButton(label="Disconnect", kind="secondary", enabled=(not busy),
-                  press=askRemove("revoke", connection.id, "Disconnect bots?"), testId=`messaging-revoke-${connection.id}`)
-        if problem != "" or installProblem != ""
-          SettingsError(message=(problem != "" ? problem : installProblem), testId="messaging-error")
+    if room != "" and roomOpenedIn == spaceId
+      MessagingRoomView(inset=inset, spaceId=spaceId, id=room, revision=(revision + roomsRevision), back=closeRoom, saved=roomSaved)
+    else
+      SettingsPage(inset=inset, testId="messaging-pane")
+        if failed(overview)
+          row justify-content="center" align-items="center" gap=8 padding=16
+            text "Can’t load messaging apps." role="alert" color="muted-foreground"
+            SettingsButton(label="Retry", kind="secondary", enabled=(not pending(overview)), press=reload, testId="messaging-retry")
+        else if not overview.loaded
+          row justify-content="center" padding=16
+            progress aria-label="Loading"
+        else
+          if overview.requests.length > 0
+            SettingsSection(title="Requests")
+              for request, i in overview.requests key=request.id
+                MessagingRow(title=request.title, detail=request.detail, first=(i == 0))
+                  SettingsButton(label="Decline", kind="secondary", enabled=(not busy),
+                    press=change(request.kind, request.id, false), testId=`messaging-decline-${request.id}`)
+                  SettingsButton(label="Allow", kind="primary", enabled=(not busy),
+                    press=change(request.kind, request.id, true), testId=`messaging-allow-${request.id}`)
+          if overview.apps.length == 0 and overview.requests.length == 0 and overview.groups.length == 0 and overview.connections.length == 0
+            text "No messaging apps are available on this server." color="muted-foreground"
+          for app in overview.apps key=app.id
+            SettingsSection(title=app.name)
+              for installedApp, i in app.installations key=installedApp.id
+                MessagingRow(title=installedApp.title, detail=installedApp.detail, first=(i == 0))
+                  if app.workspaceDms and not overview.linkedBots.includes(installedApp.botId)
+                    SettingsButton(label="Link DMs", kind="secondary", enabled=(not busy),
+                      press=linkWorkspace(installedApp.id, app.name, app.address, installedApp.botId),
+                      testId=`messaging-link-dms-${installedApp.id}`)
+                  SettingsButton(label="Disconnect", kind="secondary", enabled=(not busy),
+                    press=askRemove("disconnect", installedApp.id, "Disconnect workspace?"), testId=`messaging-disconnect-${installedApp.id}`)
+              for identity, i in app.identities key=identity.id
+                MessagingRow(title=identity.title, detail=identity.detail, first=(i == 0 and app.installations.length == 0))
+                  if app.linkable and linkBots(overview.bots, identity.workspaceSpaceId).length > 0
+                    SettingsButton(label="Change bot", kind="secondary", enabled=(not busy),
+                      press=beginLink(identity.id, app.name, app.address, identity.workspaceSpaceId), testId=`messaging-change-${identity.id}`)
+                  SettingsButton(label="Unlink", kind="secondary", enabled=(not busy),
+                    press=askRemove("unlink", identity.id, "Unlink messaging account?"), testId=`messaging-unlink-${identity.id}`)
+              if app.installable
+                SettingsRow(label="Workspace", first=(app.installations.length == 0 and app.identities.length == 0))
+                  if overview.hasWorkspaceBot
+                    SettingsButton(label=(app.installations.length > 0 ? "Add workspace" : "Connect"), kind="secondary",
+                      enabled=(not busy), press=install, testId=`messaging-install-${app.id}`)
+                  else
+                    text "Create a bot in this Space first." color="muted-foreground" font="-exact-footnote"
+                      testId=`messaging-install-needs-bot-${app.id}`
+              if app.linkable and (app.identities.length == 0 or app.installations.length > 0)
+                SettingsRow(label="Personal account", first=(not app.installable and app.installations.length == 0 and app.identities.length == 0))
+                  SettingsButton(label="Link", kind="secondary", enabled=(not busy and linkBots(overview.bots, (app.workspaceOnly ? spaceId : "")).length > 0),
+                    press=beginLink(app.id, app.name, app.address, (app.workspaceOnly ? spaceId : "")), testId=`messaging-link-${app.id}`)
+              if (codeShown or (code.spaceId == spaceId and code.rowId == linkRow and code.error != "")) and (linkRow == app.id or app.identities.map(i => i.id).includes(linkRow) or app.installations.map(i => i.id).includes(linkRow))
+                column gap=8 padding="8px 16px 12px"
+                  if codeShown
+                    text (address == "" ? `Send this code from ${linkApp} within 10 minutes.` : `Send this code to ${address} from ${linkApp} within 10 minutes.`) color="muted-foreground" font="-exact-footnote"
+                    row align-items="center" gap=8
+                      text code.code flex=1 user-select="text" testId="messaging-code"
+                      SettingsButton(label="Copy code", kind="secondary", enabled=true, press=copyCode, testId="messaging-copy-code")
+                    if code.shared
+                      text "People in the bot’s Space can read messages sent through this link." color="muted-foreground" font="-exact-footnote"
+                  else if code.spaceId == spaceId and code.rowId == linkRow and code.error != ""
+                    column padding-top=12
+                      SettingsError(message=code.error, testId="messaging-link-error")
+          if overview.groups.length > 0
+            SettingsSection(title="Groups")
+              for group, i in overview.groups key=group.id
+                MessagingRow(title=group.title, detail=group.detail, first=(i == 0))
+                  SettingsButton(label="Leave", kind="secondary", enabled=(not busy),
+                    press=askRemove("leave", group.id, "Leave group?"), testId=`messaging-leave-${group.id}`)
+          if overview.connections.length > 0
+            SettingsSection(title="Bot connections")
+              for connection, i in overview.connections key=connection.id
+                MessagingRow(title=connection.title, detail=connection.detail, first=(i == 0))
+                  SettingsButton(label="Disconnect", kind="secondary", enabled=(not busy),
+                    press=askRemove("revoke", connection.id, "Disconnect bots?"), testId=`messaging-revoke-${connection.id}`)
+          MessagingRooms(spaceId=spaceId, revision=(revision + roomsRevision), open=openRoom)
+          if problem != "" or installProblem != ""
+            SettingsError(message=(problem != "" ? problem : installProblem), testId="messaging-error")
     dialog id="messaging-choose-bot" aria-label="Choose a bot" padding=16 border-radius="radius.sheet"
       column gap=16
         text linkApp role="heading"

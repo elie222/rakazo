@@ -21,7 +21,7 @@ test "A person can choose a bot and get a messaging link code"
   expect text "settings-title" == "Messaging apps"
   tap "messaging-link-whatsapp"
   clock settle
-  type "messaging-bot-picker" "Planning · Work"
+  type "messaging-bot-picker" "Planning (Work)"
   clock data
   expect text "messaging-code" == "LINK-SAMPLE"
 

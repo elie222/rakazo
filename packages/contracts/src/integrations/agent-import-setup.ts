@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { AGENT_IMPORT_MAX_FILES } from "./agent-import-limits.js";
 
 export const AgentImportNeedSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("api_key"), provider: z.string() }),
@@ -35,8 +36,8 @@ export type AgentImportStatus = z.infer<typeof AgentImportStatusSchema>;
 export const AgentImportSetupStateInput = z.strictObject({
   botId: z.string().min(1).max(100),
   providers: z.array(z.string().max(100)).max(50),
-  serverIds: z.array(z.string().max(100)).max(200),
-  routineIds: z.array(z.string().max(100)).max(200),
+  serverIds: z.array(z.string().max(100)).max(AGENT_IMPORT_MAX_FILES),
+  routineIds: z.array(z.string().max(100)).max(AGENT_IMPORT_MAX_FILES),
 });
 export const AgentImportSetupStateSchema = z.object({
   providers: z.record(z.string(), z.boolean()),

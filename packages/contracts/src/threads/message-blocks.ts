@@ -258,6 +258,9 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     opening: z.string(),
     status: z.enum(["ringing", "answered", "declined", "missed"]),
     expiresAt: z.string(),
+    /** Lets the answering client recover if the acceptance response is lost. */
+    answerKey: z.uuid().optional(),
+    answerConfirmed: z.literal(true).optional(),
     /** Connected time the user's client measured after answering. */
     durationSeconds: z.number().int().nonnegative().optional(),
   }),

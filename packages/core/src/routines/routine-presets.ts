@@ -4,7 +4,7 @@ export {
   ROUTINE_WATCH_DEFAULT_MINUTES,
   ROUTINE_WATCH_MIN_MINUTES,
 } from "@rakazo/contracts";
-export { wallClock } from "../primitives/time.js";
+export { wallClock, zonedDateTime } from "../primitives/time.js";
 export {
   draftFromRoutine,
   formatRoutineEnd,
@@ -16,6 +16,7 @@ export {
   routineDraftEndsAt,
   routineEndUpdate,
   routineEventTriggered,
+  routineNeedsOneShotArm,
   routineRepeats,
 } from "./routine-draft.js";
 export {

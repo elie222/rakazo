@@ -372,6 +372,7 @@ export async function claimRunSteering(
   currentTurn: {
     messageId?: string;
     hasImages: boolean;
+    computerAvailable?: boolean;
     resumeAnswerReplyContexts?: ReadonlyMap<string, string>;
   },
 ): Promise<AgentSteeringMessage[]> {
@@ -380,7 +381,9 @@ export async function claimRunSteering(
     steering.map(async (item) => {
       const { images, files, unavailableInstruction } = await settleSteeringAttachmentLoads(
         loadCurrentTurnImages(deps, item.blocks, context),
-        deps.artifacts ? listCurrentTurnFiles(deps, item.blocks, context) : Promise.resolve([]),
+        deps.artifacts && currentTurn.computerAvailable !== false
+          ? listCurrentTurnFiles(deps, item.blocks, context)
+          : Promise.resolve([]),
         item.blocks,
         context.signal,
       );
