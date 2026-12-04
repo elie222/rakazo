@@ -95,7 +95,7 @@ export const TicketCommentSchema = z.object({
 export type TicketComment = z.infer<typeof TicketCommentSchema>;
 
 export const TICKET_FIELDS_MAX = 20;
-const TICKET_FIELD_NAME_MAX_LENGTH = 60;
+export const TICKET_FIELD_NAME_MAX_LENGTH = 60;
 const TICKET_FIELD_CHOICES_MAX = 50;
 const TICKET_FIELD_CHOICE_MAX_LENGTH = 100;
 
