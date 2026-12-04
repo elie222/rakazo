@@ -250,7 +250,7 @@ export function useThreadLiveSubscription({
               const shouldProject = (event.seq ?? -1) > projectionFloor;
               if (!shouldProject && !newEvent) return;
               if (shouldProject) {
-                if (event.type === "thread.cleared") {
+                if (event.type === "thread.cleared" || event.type === "thread.rewound") {
                   expandedHistoryThread.current = null;
                   pinnedAroundRef.current = null;
                   jumpScrollTarget.current = null;

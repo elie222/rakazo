@@ -655,6 +655,23 @@ describe("thread event reduction", () => {
     expect(next).toMatchObject({ cursor: 12, messages: [], olderCursor: null, run: null });
   });
 
+  it("drops the messages a rewind deleted and keeps the ones before it", () => {
+    const initial = snapshot([
+      message("message-1", [{ kind: "text", text: "kept" }], 1),
+      message("message-2", [{ kind: "text", text: "deleted" }], 2),
+      message("message-3", [{ kind: "text", text: "deleted too" }], 3),
+    ]);
+
+    const next = reduceThreadSnapshot(
+      initial,
+      event({ type: "thread.rewound", seq: 12, runId: undefined, payload: { fromSeq: 2 } }),
+    );
+
+    expect(next?.cursor).toBe(12);
+    expect(next?.messages.map((entry) => entry.id)).toEqual(["message-1"]);
+    expect(isThreadSnapshotEvent(event({ type: "thread.rewound", runId: undefined }))).toBe(true);
+  });
+
   it("routes clear and terminal events through the snapshot reducer", () => {
     expect(
       isThreadSnapshotEvent(event({ type: "thread.cleared", seq: 12, runId: undefined })),

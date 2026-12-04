@@ -80,6 +80,23 @@ export async function clearThreadReads(tx: Prisma.TransactionClient, threadId: s
 }
 
 /**
+ * A chat rewound to before `fromSeq`: nobody has read past the last message left, and whoever
+ * had read up to it has nothing unread. Snoozes stay.
+ */
+export async function rewindThreadReads(
+  tx: Prisma.TransactionClient,
+  threadId: string,
+  fromSeq: number,
+) {
+  await runAsSystemInTransaction(tx, "move read state back to a rewound chat's end", () =>
+    tx.threadRead.updateMany({
+      where: { threadId, lastReadSeq: { gte: fromSeq - 1 } },
+      data: { lastReadSeq: fromSeq - 1, unread: false },
+    }),
+  );
+}
+
+/**
  * Marks the chat read up to its latest message for one person. Returns the seq they had read up
  * to before, or null when the chat wasn't unread for them or nothing new arrived; the first
  * answer of a visit places the "New" divider. The thread row is held so a message cannot land

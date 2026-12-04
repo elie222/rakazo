@@ -2,8 +2,12 @@ import type { ThreadMessage } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useCallback } from "react";
 import { hasOpenDialog } from "../../../lib/platform/has-open-dialog";
+import type { RpcClient } from "../../../lib/query/rpc";
 
-/** Replying to, quoting and marking unread a message in the open chat's transcript. */
+/**
+ * Replying to, quoting, marking unread and clearing the chat from a message in the open chat's
+ * transcript.
+ */
 export function useMessageActions({
   activeId,
   groupId,
@@ -40,5 +44,17 @@ export function useMessageActions({
     },
     [activeId, groupId, markBotUnread, markGroupUnreadFrom],
   );
-  return { replyToMessage, quoteMessage, markMessageUnread };
+  const clearChatFrom = useCallback(
+    (message: ThreadMessage, rpc: RpcClient) =>
+      rpc.threads.rewind(
+        groupId ? { groupId, messageId: message.id } : { botId: activeId, messageId: message.id },
+      ),
+    [activeId, groupId],
+  );
+  return {
+    replyToMessage,
+    quoteMessage,
+    markMessageUnread,
+    clearChatFrom: groupId || activeId ? clearChatFrom : undefined,
+  };
 }

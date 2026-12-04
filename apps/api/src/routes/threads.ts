@@ -33,6 +33,7 @@ import {
   touchGroupUpdatedAt,
   withTransactionRetry,
 } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import { HANG_UP_PROMPT } from "../bots/hidden-turns.prompt.js";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
 import {
@@ -371,6 +372,34 @@ export function threadsRoutes(ctx: RouterContext) {
             deps.artifacts.remove(storageKey, removal).catch(() => undefined),
           ),
         );
+        await purgeClearedThreadMemory(deps, context.actor, target, historyCompactionGeneration);
+        return { ok: true as const };
+      }),
+      rewind: authed.threads.rewind.handler(async ({ context, input }) => {
+        const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+        const contextBotId = target.kind === "bot" ? target.botId : target.memberBotIds[0];
+        if (!contextBotId) throw new IsolationError();
+        const { historyCompactionGeneration, removedStorageKeys } = await deps.events.rewindThread({
+          spaceId: context.actor.spaceId,
+          threadId: target.threadId,
+          botId: contextBotId,
+          messageId: input.messageId,
+          ...(target.kind === "group" ? { groupId: target.groupId } : {}),
+        });
+        const removal = createAdapterContext(
+          context.actor,
+          contextBotId,
+          `thread-rewind:${target.threadId}`,
+        );
+        await Promise.all(
+          removedStorageKeys.map((storageKey) =>
+            bestEffort(
+              "remove a rewound reply's screenshot",
+              deps.artifacts.remove(storageKey, removal),
+            ),
+          ),
+        );
+        // Learned turns are kept per generation, not per message: the deleted ones go only with it.
         await purgeClearedThreadMemory(deps, context.actor, target, historyCompactionGeneration);
         return { ok: true as const };
       }),

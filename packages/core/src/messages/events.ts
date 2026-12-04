@@ -291,6 +291,7 @@ export function needsThreadSnapshotAfterEvent(event: {
 }): boolean {
   return (
     isRunTerminalEvent(event) ||
+    event.type === "thread.rewound" ||
     event.type === "run.waiting_input" ||
     (event.type === "thread.meta" && event.payload?.retryQueued === true)
   );

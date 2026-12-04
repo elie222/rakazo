@@ -97,6 +97,7 @@ import { ThreadMessageList } from "./thread-message-list";
 import { useThreadPins } from "./thread-pins";
 import { useLatestRowActions, useThreadRows } from "./thread-rows";
 import { useThreadRunError } from "./thread-run-error";
+import { useClearChatFrom } from "./use-clear-chat-from";
 
 function isActiveStatus(status: string | undefined): boolean {
   return isRunWorking(status) || isRunWaitingOnUser(status);
@@ -452,6 +453,8 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     activeBotId,
   });
 
+  const clearChatFrom = useClearChatFrom({ botId, groupId });
+
   const { runError, normalizedRunError, runErrorAction, retry, detailsOpen, setDetailsOpen } =
     useThreadRunError(snap?.run, { botId, groupId, userId, isCurrentTarget });
 
@@ -508,6 +511,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     speak,
     react: composer.react,
     markUnread: markUnreadFrom,
+    clearFrom: clearChatFrom,
     answer: composer.answer,
     openBot,
     openComputer,
