@@ -881,7 +881,7 @@ component App
                         openSaved=openSavedRoutinePanel(pickedChat.id), pagesRevision=signals.pages,
                         openPage=openPage, sharePage=openPageShare)
                 Commands(inbox=inbox, picked=picked, time=time, scheme=scheme, billing=session.billingEnabled, desktop=(page.platform != "web"), mac=(page.platform == "macos"),
-                  typing=(searching or focusedId == "composer"), pagesRevision=signals.pages, pick=pick, openNew=openNew, openNewGroup=openNewGroup, openNewSpace=openNewSpace, openApps=openApps,
+                  modelPicker=session.modelPicker, typing=(searching or focusedId == "composer"), pagesRevision=signals.pages, pick=pick, openNew=openNew, openNewGroup=openNewGroup, openNewSpace=openNewSpace, openApps=openApps,
                   openTemplates=openTemplatesOver, openImport=openAgentImport, openSearch=openSearch, openPage=openPage, openSettings=follow,
                   chooseSpace=chooseSpace, chooseScheme=chooseScheme)
         if e.name == "signInReturn"

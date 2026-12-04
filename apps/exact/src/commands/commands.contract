@@ -31,6 +31,7 @@ component Commands
     billing: bool
     desktop: bool
     mac: bool
+    modelPicker: bool
     // A field the person is typing in, where Mod+Shift and an arrow selects text.
     typing: bool
     pagesRevision: number
@@ -222,6 +223,10 @@ component Commands
             ShortcutRow(label="Search", keys=formatShortcut("Mod+Shift+F"))
           ShortcutRow(label="Focus message", keys=formatShortcut("Mod+I"))
           ShortcutRow(label="Send message", keys=formatShortcut("Mod+Enter"))
+          if modelPicker
+            column gap=4 testId="composer-model-shortcuts"
+              ShortcutRow(label="Model picker", keys=formatShortcut("Mod+Shift+M"))
+              ShortcutRow(label="Cycle thinking level", keys=formatShortcut("Mod+Shift+E"))
           if desktop
             ShortcutRow(label="Connect apps", keys=formatShortcut("Mod+Shift+A"))
             ShortcutRow(label="Go to chat", keys=formatShortcut("Mod+1").replaceAll("1", "1–9"))

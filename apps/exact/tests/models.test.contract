@@ -315,6 +315,33 @@ test "the model picker in chat shows the bot's model and saves a pick from its m
   clock data
   expect text "composer-thinking" == "High"
 
+test "composer model and thinking shortcuts work while typing"
+  size 402x874
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1","defaultProvider":"acme","defaultModel":"acme-deep","chatPreferences":{"composerModelPicker":true,"streamReplies":null}}}
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"acme","id":"acme-deep","label":"Acme: Deep","thinkingLevels":["low","medium","high"]}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[{"id":"k1","provider":"acme","label":"Acme","modelId":null}]}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","modelProvider":"acme","modelId":"acme-deep","thinkingLevel":"high"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "composer-thinking" == "High"
+  type "composer" "Keep this draft"
+  type "composer" key "Meta+Shift+M"
+  expect tree has "thinking-high"
+  type "thinking-high" key "Meta+Shift+M"
+  type "composer-model" key "Meta+Shift+M"
+  tap "thinking-high"
+  answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources."}}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","modelProvider":"acme","modelId":"acme-deep","thinkingLevel":"low"}}
+  type "composer" key "Meta+Shift+E"
+  clock data
+  expect text "composer-thinking" == "Low"
+  expect text "composer" == "Keep this draft"
+
 test "the model picker stays out of the composer unless it is turned on"
   answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "defaultProvider": "acme", "defaultModel": "acme-swift", "chatPreferences": {"composerModelPicker": false, "streamReplies": null}}}
   answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "acme", "id": "acme-swift", "label": "Acme: Swift"}, {"provider": "acme", "id": "acme-deep", "label": "Acme: Deep", "thinkingLevels": ["low", "medium", "high"]}]}
