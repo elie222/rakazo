@@ -60,6 +60,11 @@
       "development": "./src/agent-import/document.ts",
       "default": "./src/agent-import/document.ts"
     },
+    "./agent-import-rakazo-export": {
+      "types": "./src/agent-import/rakazo-export.ts",
+      "development": "./src/agent-import/rakazo-export.ts",
+      "default": "./src/agent-import/rakazo-export.ts"
+    },
     "./agent-import-selection": {
       "types": "./src/agent-import/selection.ts",
       "development": "./src/agent-import/selection.ts",

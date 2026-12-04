@@ -23,6 +23,8 @@ component GeneralPane
   inject
     sendWithEnter: bool
     setSendWithEnter: action
+    showToolActivity: bool
+    setShowToolActivity: action
   // The switch being saved and where to, shown until the account answers.
   state switching = ""
   state switchingTo = false
@@ -88,6 +90,8 @@ component GeneralPane
           SwitchRow(label="Stream replies", first=false,
             checked=(switching == "streamReplies" ? switchingTo : prefs.streamReplies), enabled=(not busy),
             native=(page.platform == "ios"), toggle=flip("streamReplies"), testId="chat-stream-replies")
+        SwitchRow(label="Show tool activity", first=false, checked=showToolActivity, enabled=true,
+          native=(page.platform == "ios"), toggle=setShowToolActivity, testId="show-tool-activity")
       if prefs.soundsOffered
         SettingsSection(title="Notifications")
           SwitchRow(label="Sound for alerts that need attention", first=true,

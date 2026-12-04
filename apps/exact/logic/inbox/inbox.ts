@@ -38,12 +38,13 @@ function alertOf(value: unknown, seq: number): Alert | null {
 }
 
 /**
- * What the app's one signal stream last said, for the resource that holds it open. `seq` counts
- * roster signals; every other field counts the signals of that name, so a screen
+ * What the app's one signal stream last said, for the resource that holds it open. Each field
+ * counts the signals of that name, so a screen
  * re-reads on the one it cares about without opening a stream of its own.
  */
 const QUIET = {
   seq: 0,
+  roster: 0,
   alerts: 0,
   recent: [] as Alert[],
   computerUpdates: 0,
@@ -62,7 +63,7 @@ const QUIET = {
 };
 let signals = QUIET;
 
-type SpaceChange = Exclude<keyof typeof QUIET, "seq" | "alerts" | "recent">;
+type SpaceChange = Exclude<keyof typeof QUIET, "seq" | "roster" | "alerts" | "recent">;
 
 function isSpaceChange(kind: unknown): kind is SpaceChange {
   return (
@@ -208,8 +209,7 @@ function keptChats(store: Store): Record<string, string> {
   }
 }
 
-async function readNavigation(store: Store): Promise<SpaceNavigation> {
-  const space = store.get(KEPT.space);
+async function readNavigation(store: Store, space: string | null): Promise<SpaceNavigation> {
   const token = store.get(KEPT.token);
   try {
     return await rpc(store, "spaces/list", {}, { space, token });
@@ -228,10 +228,12 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
   inbox: async ([signedIn], store) => {
     if (!signedIn)
       return {
+        requestedSpace: "",
         spaceId: "",
         spaceName: "",
         spaces: [],
         chats: [],
+        otherChats: [],
         bots: [],
         incomingCalls: [],
         sections: [],
@@ -241,7 +243,8 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
         firstBotDue: false,
         otherUnread: 0,
       };
-    const navigation = await readNavigation(store);
+    const requestedSpace = store.get(KEPT.space);
+    const navigation = await readNavigation(store, requestedSpace);
     const current = navigation.spaces.find((space) => space.id === navigation.current.id);
     const listed = current ? chats(current, Date.now()) : [];
     const bots = (current?.bots ?? []).map(({ id, name }) => ({ id, name }));
@@ -266,6 +269,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
     const grouped = chatGroups(listed, sections);
     const other = elsewhere(navigation, Date.now());
     return {
+      requestedSpace: requestedSpace ?? "",
       spaceId: navigation.current.id,
       spaceName: navigation.current.name,
       spaces: navigation.spaces.map((space) => ({
@@ -273,6 +277,25 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
         name: space.name,
       })),
       chats: listed,
+      otherChats: navigation.spaces
+        .filter((space) => space.id !== navigation.current.id)
+        .flatMap((space) =>
+          [
+            ...listedBots(space).map(({ id, name }) => ({ id, name, kind: "bot" })),
+            ...space.groups.map(({ id, name }) => ({ id, name, kind: "group" })),
+          ].map((chat) => ({
+            key: `${space.id}:${chat.kind}:${chat.id}`,
+            kind: "conversation",
+            label: space.name,
+            title: chat.name,
+            preview: "",
+            chatKind: chat.kind,
+            chatId: chat.id,
+            spaceId: space.id,
+            messageId: "",
+            routineId: "",
+          })),
+        ),
       bots,
       incomingCalls,
       sections,
@@ -301,6 +324,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
           signals = {
             ...signals,
             seq: signals.seq + 1,
+            roster: signals.roster + 1,
             integrations: signals.integrations + Number(opening),
             routines: signals.routines + Number(opening),
             runs: signals.runs + Number(opening),

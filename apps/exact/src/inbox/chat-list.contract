@@ -223,6 +223,7 @@ component ChatRows
   resource page = exactPage() as shape Page
   derive needle = query.trim().toLowerCase()
   derive shown = inbox.chats.filter(c => needle == "" or c.name.toLowerCase().includes(needle))
+  derive otherHits = needle == "" ? [] : inbox.otherChats.filter(h => h.title.toLowerCase().includes(needle))
   derive swipes = routed and page.platform == "ios"
   // The Space's search reaches past names to messages, files, links and routines once typing pauses.
   derive typed = query.trim()
@@ -234,7 +235,7 @@ component ChatRows
     asked = typed
   action retrySearch
     searchAttempt = searchAttempt + 1
-  resource found = spaceSearch(inbox.spaceId, asked, searchAttempt) as shape SearchHits else empty()
+  resource found = spaceSearch(inbox.spaceId, (typed == "" ? "" : asked), searchAttempt) as shape SearchHits else empty()
   derive answered = found.query == typed and not pending(found)
   derive shownIds = shown.map(c => c.id)
   // A chat its name already lists is not listed again.
@@ -307,11 +308,11 @@ component ChatRows
         EmptyState(symbol="symbol:alert", title="Can’t load chats", message="Check your connection.")
           button press=reload testId="retry"
             text "Try again"
-      else if inbox.chats.length == 0 and archived.length == 0 and not loading
+      else if needle == "" and inbox.chats.length == 0 and archived.length == 0 and not loading
         EmptyState(symbol="symbol:sparkles", title="No bots yet", message="Create a bot to start a chat.")
           button press=openNew testId="empty-new-bot"
             text "New bot"
-      else if needle != "" and shown.length == 0 and hits.length == 0 and not searchBusy and searchError == "" and not loading
+      else if needle != "" and shown.length == 0 and otherHits.length == 0 and hits.length == 0 and not searchBusy and searchError == "" and not loading
         EmptyState(symbol="symbol:search", title=`No results for “${typed}”`, message="Try other words.")
       else
         list id="chats" appearance="none" flex=1 min-height=0 padding=(routed ? "4px 8px" : "2px 10px 64px") testId="chats"
@@ -352,6 +353,8 @@ component ChatRows
             for c in shown key=c.id
               ChatEntry(chat=c, time=time, selected=selected, pointed=pointed, routed=routed, snoozed=false,
                 swipes=swipes, pick=pick, point=point, aim=aim, pin=pin, markUnread=markUnread, archive=archive)
+            for h, i in otherHits key=h.key
+              SearchResult(hit=h, index=i, open=openHit)
             for h, i in hits key=h.key
               SearchResult(hit=h, index=i, open=openHit)
             if searchBusy
@@ -607,15 +610,15 @@ component SearchResult
     index: number
     open: action
   view
-    button press=open(hit.chatKind, hit.chatId, hit.messageId, hit.routineId) appearance="none" display="flex"
+    button press=open(hit.chatKind, hit.chatId, hit.messageId, hit.routineId, hit.spaceId) appearance="none" display="flex"
       flex-direction="column" gap=3 width="100%" box-sizing="border-box" margin="0 0 2px" padding="8px 10px"
       border-radius="radius.row" text-align="start" background-color="transparent" color="foreground"
-      testId=`hit-${index}`
+      testId=(hit.spaceId == "" ? `hit-${index}` : `other-hit-${hit.chatId}`)
       :hover
         background-color = "accent"
       row gap=8 align-items="baseline"
-        text hit.title flex=1 min-width=0 line-clamp=1 font-weight=500 testId=`hit-title-${index}`
-        text hit.label font="-exact-footnote" color="faint-foreground" flex-shrink=0
+        text hit.title flex=1 min-width=0 line-clamp=1 font-weight=500 testId=(hit.spaceId == "" ? `hit-title-${index}` : `other-hit-title-${hit.chatId}`)
+        text hit.label font="-exact-footnote" color="faint-foreground" line-clamp=1 min-width=0 max-width="45%"
       if hit.preview != ""
         text hit.preview white-space="nowrap" overflow="hidden" text-overflow="ellipsis" font="-exact-subheadline"
           color="muted-foreground"
