@@ -98,6 +98,7 @@ export const grants = [
   "net.fetch loopback",
   "secret.keep session.token",
   "secret.keep voice-call.lifecycle",
+  "secret.keep voice-call.sounds",
   "secret.keep voice-call.greeting",
   "secret.keep voice-call.auto-language",
   "secret.keep session.server",
