@@ -490,7 +490,7 @@ msgstr "{name} (okunamadı)"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "{name} (deleted)"
-msgstr ""
+msgstr "{name} (silindi)"
 
 #: apps/mobile/lib/thread/send/thread-attachments.ts
 msgid "{name} (max {count} attachments)"
@@ -1000,7 +1000,7 @@ msgstr "Hepsi biraz"
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "A bot setting that keeps its working out of chat apart from short updates"
-msgstr ""
+msgstr "Kısa güncellemeler dışında botun çalışmasını sohbetin dışında tutan bir bot ayarı"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "A command's output"
@@ -1496,7 +1496,7 @@ msgstr "Tüm modeller"
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "All on board"
-msgstr ""
+msgstr "Panodaki tümü"
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
@@ -1640,7 +1640,7 @@ msgstr "Rutin güncellemelerine her zaman izin ver"
 
 #: packages/i18n/src/approval-action.ts
 msgid "Always allow these tools"
-msgstr ""
+msgstr "Bu araçlara her zaman izin ver"
 
 #: packages/i18n/src/approval-action.ts
 msgid "Always allow this tool"
@@ -1912,7 +1912,7 @@ msgstr "Arşivle"
 #: apps/mobile/lib/board/board-list.tsx
 #: apps/web/src/pages/space/board-views.tsx
 msgid "Archive ticket"
-msgstr ""
+msgstr "Talebi arşivle"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/pages/shell/chat/message-view.tsx
@@ -2404,7 +2404,7 @@ msgstr "Beyin etiketi"
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "Brief updates"
-msgstr ""
+msgstr "Kısa güncellemeler"
 
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
@@ -3466,7 +3466,7 @@ msgstr "Bağlandı"
 #. placeholder {0}: selected.name
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Connected {0}"
-msgstr ""
+msgstr "{0} bağlandı"
 
 #: apps/mobile/components/cards/McpApprovalCard.tsx
 msgid "Connected."
@@ -3756,7 +3756,7 @@ msgstr "Bot arşivlenemedi"
 
 #: apps/mobile/app/board.tsx
 msgid "Could not archive the ticket"
-msgstr ""
+msgstr "Talep arşivlenemedi"
 
 #: apps/mobile/lib/thread/send/thread-attachments.ts
 msgid "Could not attach files"
@@ -3969,7 +3969,7 @@ msgstr "Webhook anahtarı oluşturulamadı"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Could not create your account"
-msgstr ""
+msgstr "Hesabın oluşturulamadı"
 
 #: apps/web/src/pages/onboarding/Onboarding.tsx
 msgid "Could not create your bot"
@@ -4627,7 +4627,7 @@ msgstr "Dosyalar geri yüklenemedi"
 
 #: apps/mobile/app/board.tsx
 msgid "Could not restore the ticket"
-msgstr ""
+msgstr "Talep geri yüklenemedi"
 
 #: apps/mobile/components/integrations/use-connection-actions.ts
 #: apps/web/src/pages/plugins/use-plugin-connections.ts
@@ -5791,7 +5791,7 @@ msgstr "Hafıza sağlayıcının bağlantısı kesilsin mi?"
 
 #: apps/web/src/pages/model-settings/use-model-settings.ts
 msgid "Disconnected {disconnectName}"
-msgstr ""
+msgstr "{disconnectName} bağlantısı kesildi"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 msgid "Disconnected {provider}."
@@ -6026,7 +6026,7 @@ msgstr "Bu e-posta adresinin kaydolmasına izin verilmiyor"
 
 #: packages/i18n/src/user-error.ts
 msgid "Email is not available"
-msgstr ""
+msgstr "Bu e-posta kullanılamıyor"
 
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/web/src/components/account/ConfirmIdentityDialog.tsx
@@ -6418,7 +6418,7 @@ msgstr "Oluşturana göre filtrele"
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Filter tickets"
-msgstr ""
+msgstr "Talepleri filtrele"
 
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Filters"
@@ -6596,7 +6596,7 @@ msgstr "Yeni kod al"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Get a setup link"
-msgstr ""
+msgstr "Kurulum bağlantısı al"
 
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Get a sign-in code"
@@ -7553,7 +7553,7 @@ msgstr "Dinliyor…"
 
 #: apps/web/src/pages/space/Board.tsx
 msgid "Live board updates are unavailable."
-msgstr ""
+msgstr "Canlı pano güncellemeleri kullanılamıyor."
 
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Live update settings"
@@ -8758,7 +8758,7 @@ msgstr "Eşleşen model yok"
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "No matching tickets"
-msgstr ""
+msgstr "Eşleşen talep yok"
 
 #: apps/mobile/components/bots/bot-member-picker.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -9155,7 +9155,7 @@ msgstr "Asla sorma modunda yalnızca Engelle kuralları geçerlidir."
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Only brief updates while working"
-msgstr ""
+msgstr "Çalışırken yalnızca kısa güncellemeler"
 
 #: apps/web/src/components/messages/SecretAskCard.tsx
 msgid "Only enter a code {codeHost} sent you."
@@ -9302,12 +9302,12 @@ msgstr "Ayarları aç"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Open the setup link from your server."
-msgstr ""
+msgstr "Sunucundaki kurulum bağlantısını aç."
 
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Open tickets"
-msgstr ""
+msgstr "Açık talepler"
 
 #: apps/mobile/lib/composer/composer-dictation.ts
 #: apps/mobile/lib/thread/thread-voice.ts
@@ -9463,7 +9463,7 @@ msgstr "Kendi bilgisayarı"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Own shape"
-msgstr ""
+msgstr "Kendi şekli"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/page-share.tsx
@@ -9782,7 +9782,7 @@ msgstr "Sabitle"
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 msgid "Pin message"
-msgstr ""
+msgstr "Mesajı sabitle"
 
 #: apps/mobile/app/pages.tsx
 #: apps/mobile/lib/inbox/inbox-spaces.ts
@@ -9795,7 +9795,7 @@ msgstr "Sabitlenenler"
 #: apps/mobile/components/thread/thread-pins.ts
 #: apps/web/src/pages/shell/chat/message-pins.tsx
 msgid "Pinned messages"
-msgstr ""
+msgstr "Sabitlenmiş mesajlar"
 
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 msgid "Plain HTTP does not pair this computer. Use HTTPS, or a loopback server."
@@ -10860,7 +10860,7 @@ msgstr "Son kaydedilen çalışma alanını geri yükle. Bilgisayardaki kaydedil
 #: apps/mobile/lib/board/board-list.tsx
 #: apps/web/src/pages/space/board-views.tsx
 msgid "Restore ticket"
-msgstr ""
+msgstr "Talebi geri yükle"
 
 #: apps/mobile/components/cards/change-undo.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -11656,7 +11656,7 @@ msgstr "Ayarla"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Set up Rakazo"
-msgstr ""
+msgstr "Rakazo'yu kur"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/components/calls/CallCard.tsx
@@ -11712,7 +11712,7 @@ msgstr "Kurulum yardımı"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Setup is busy. Try again shortly."
-msgstr ""
+msgstr "Kurulum meşgul. Birazdan tekrar dene."
 
 #: apps/mobile/components/bots/bot-look-picker.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
@@ -13147,7 +13147,7 @@ msgstr "Bu sayfa hesabınla paylaşılmamış olabilir veya bağlantının süre
 
 #: packages/i18n/src/user-error.ts
 msgid "This password appeared in a data breach. Choose another."
-msgstr ""
+msgstr "Bu parola bir veri ihlalinde ortaya çıktı. Başka bir parola seç."
 
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
@@ -13225,7 +13225,7 @@ msgstr "Bu sunucunun araç sonucu modele sığmıyor. O sunucu için \"Araç son
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "This setup link is invalid or expired."
-msgstr ""
+msgstr "Bu kurulum bağlantısı geçersiz veya süresi dolmuş."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -13276,7 +13276,7 @@ msgstr "Talep"
 
 #: apps/mobile/lib/board/board-list.tsx
 msgid "Ticket actions"
-msgstr ""
+msgstr "Talep işlemleri"
 
 #: packages/i18n/src/app-icon.ts
 msgid "Tie"
@@ -13650,7 +13650,7 @@ msgstr "Sabitlemeyi kaldır"
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 msgid "Unpin message"
-msgstr ""
+msgstr "Mesajın sabitlemesini kaldır"
 
 #: apps/mobile/components/inbox/inbox-rows.tsx
 msgid "unread"
@@ -14483,7 +14483,7 @@ msgstr "Hesabın"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Your account was created."
-msgstr ""
+msgstr "Hesabın oluşturuldu."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts

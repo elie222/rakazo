@@ -490,7 +490,7 @@ msgstr "{name} (पढ़ा नहीं जा सका)"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "{name} (deleted)"
-msgstr ""
+msgstr "{name} (हटाया गया)"
 
 #: apps/mobile/lib/thread/send/thread-attachments.ts
 msgid "{name} (max {count} attachments)"
@@ -1000,7 +1000,7 @@ msgstr "थोड़ा-थोड़ा सब कुछ"
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "A bot setting that keeps its working out of chat apart from short updates"
-msgstr ""
+msgstr "बॉट की एक सेटिंग जो छोटे अपडेट के अलावा उसके काम की प्रक्रिया को चैट से बाहर रखती है"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "A command's output"
@@ -1496,7 +1496,7 @@ msgstr "सभी मॉडल"
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "All on board"
-msgstr ""
+msgstr "बोर्ड पर सभी"
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
@@ -1640,7 +1640,7 @@ msgstr "रूटीन अपडेट की हमेशा अनुमत�
 
 #: packages/i18n/src/approval-action.ts
 msgid "Always allow these tools"
-msgstr ""
+msgstr "इन टूल को हमेशा अनुमति दें"
 
 #: packages/i18n/src/approval-action.ts
 msgid "Always allow this tool"
@@ -1912,7 +1912,7 @@ msgstr "आर्काइव करें"
 #: apps/mobile/lib/board/board-list.tsx
 #: apps/web/src/pages/space/board-views.tsx
 msgid "Archive ticket"
-msgstr ""
+msgstr "टिकट आर्काइव करें"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/pages/shell/chat/message-view.tsx
@@ -2404,7 +2404,7 @@ msgstr "ब्रेन लेबल"
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "Brief updates"
-msgstr ""
+msgstr "छोटे अपडेट"
 
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
@@ -3466,7 +3466,7 @@ msgstr "कनेक्टेड"
 #. placeholder {0}: selected.name
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Connected {0}"
-msgstr ""
+msgstr "{0} कनेक्ट हो गया"
 
 #: apps/mobile/components/cards/McpApprovalCard.tsx
 msgid "Connected."
@@ -3756,7 +3756,7 @@ msgstr "बॉट आर्काइव नहीं किया जा सक�
 
 #: apps/mobile/app/board.tsx
 msgid "Could not archive the ticket"
-msgstr ""
+msgstr "टिकट आर्काइव नहीं हो सका"
 
 #: apps/mobile/lib/thread/send/thread-attachments.ts
 msgid "Could not attach files"
@@ -3969,7 +3969,7 @@ msgstr "वेबहुक कुंजी नहीं बनाई जा स�
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Could not create your account"
-msgstr ""
+msgstr "आपका खाता नहीं बनाया जा सका"
 
 #: apps/web/src/pages/onboarding/Onboarding.tsx
 msgid "Could not create your bot"
@@ -4627,7 +4627,7 @@ msgstr "फ़ाइलें बहाल नहीं हो सकीं"
 
 #: apps/mobile/app/board.tsx
 msgid "Could not restore the ticket"
-msgstr ""
+msgstr "टिकट बहाल नहीं हो सका"
 
 #: apps/mobile/components/integrations/use-connection-actions.ts
 #: apps/web/src/pages/plugins/use-plugin-connections.ts
@@ -5791,7 +5791,7 @@ msgstr "अपना मेमोरी प्रोवाइडर डिस्
 
 #: apps/web/src/pages/model-settings/use-model-settings.ts
 msgid "Disconnected {disconnectName}"
-msgstr ""
+msgstr "{disconnectName} डिस्कनेक्ट हो गया"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 msgid "Disconnected {provider}."
@@ -6026,7 +6026,7 @@ msgstr "इस ईमेल को पंजीकरण की अनुमत�
 
 #: packages/i18n/src/user-error.ts
 msgid "Email is not available"
-msgstr ""
+msgstr "यह ईमेल उपलब्ध नहीं है"
 
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/web/src/components/account/ConfirmIdentityDialog.tsx
@@ -6418,7 +6418,7 @@ msgstr "किसने बनाया, उसके अनुसार फ़�
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Filter tickets"
-msgstr ""
+msgstr "टिकट फ़िल्टर करें"
 
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Filters"
@@ -6596,7 +6596,7 @@ msgstr "नया कोड पाएँ"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Get a setup link"
-msgstr ""
+msgstr "सेटअप लिंक पाएं"
 
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Get a sign-in code"
@@ -7553,7 +7553,7 @@ msgstr "सुन रहा है…"
 
 #: apps/web/src/pages/space/Board.tsx
 msgid "Live board updates are unavailable."
-msgstr ""
+msgstr "बोर्ड के लाइव अपडेट उपलब्ध नहीं हैं।"
 
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Live update settings"
@@ -8758,7 +8758,7 @@ msgstr "कोई मेल खाता मॉडल नहीं"
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "No matching tickets"
-msgstr ""
+msgstr "कोई मेल खाता टिकट नहीं"
 
 #: apps/mobile/components/bots/bot-member-picker.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -9155,7 +9155,7 @@ msgstr "\"कभी न पूछें\" में सिर्फ़ \"ब्�
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Only brief updates while working"
-msgstr ""
+msgstr "काम करते समय सिर्फ़ छोटे अपडेट"
 
 #: apps/web/src/components/messages/SecretAskCard.tsx
 msgid "Only enter a code {codeHost} sent you."
@@ -9302,12 +9302,12 @@ msgstr "सेटिंग्स खोलें"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Open the setup link from your server."
-msgstr ""
+msgstr "अपने सर्वर से सेटअप लिंक खोलें।"
 
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Open tickets"
-msgstr ""
+msgstr "खुले टिकट"
 
 #: apps/mobile/lib/composer/composer-dictation.ts
 #: apps/mobile/lib/thread/thread-voice.ts
@@ -9463,7 +9463,7 @@ msgstr "अपना कंप्यूटर"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Own shape"
-msgstr ""
+msgstr "अपना आकार"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/page-share.tsx
@@ -9782,7 +9782,7 @@ msgstr "पिन करें"
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 msgid "Pin message"
-msgstr ""
+msgstr "संदेश पिन करें"
 
 #: apps/mobile/app/pages.tsx
 #: apps/mobile/lib/inbox/inbox-spaces.ts
@@ -9795,7 +9795,7 @@ msgstr "पिन किए गए"
 #: apps/mobile/components/thread/thread-pins.ts
 #: apps/web/src/pages/shell/chat/message-pins.tsx
 msgid "Pinned messages"
-msgstr ""
+msgstr "पिन किए गए संदेश"
 
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 msgid "Plain HTTP does not pair this computer. Use HTTPS, or a loopback server."
@@ -10860,7 +10860,7 @@ msgstr "अंतिम सहेजे गए वर्कस्पेस क�
 #: apps/mobile/lib/board/board-list.tsx
 #: apps/web/src/pages/space/board-views.tsx
 msgid "Restore ticket"
-msgstr ""
+msgstr "टिकट बहाल करें"
 
 #: apps/mobile/components/cards/change-undo.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -11656,7 +11656,7 @@ msgstr "सेट करें"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Set up Rakazo"
-msgstr ""
+msgstr "Rakazo सेट अप करें"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/components/calls/CallCard.tsx
@@ -11712,7 +11712,7 @@ msgstr "सेटअप सहायता"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Setup is busy. Try again shortly."
-msgstr ""
+msgstr "सेटअप अभी व्यस्त है। थोड़ी देर में फिर कोशिश करें।"
 
 #: apps/mobile/components/bots/bot-look-picker.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
@@ -13147,7 +13147,7 @@ msgstr "हो सकता है यह पेज आपके खाते �
 
 #: packages/i18n/src/user-error.ts
 msgid "This password appeared in a data breach. Choose another."
-msgstr ""
+msgstr "यह पासवर्ड किसी डेटा लीक में सामने आया है। कोई दूसरा चुनें।"
 
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
@@ -13225,7 +13225,7 @@ msgstr "इस सर्वर का टूल परिणाम मॉडल 
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "This setup link is invalid or expired."
-msgstr ""
+msgstr "यह सेटअप लिंक अमान्य है या इसकी अवधि समाप्त हो गई है।"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -13276,7 +13276,7 @@ msgstr "टिकट"
 
 #: apps/mobile/lib/board/board-list.tsx
 msgid "Ticket actions"
-msgstr ""
+msgstr "टिकट कार्रवाइयाँ"
 
 #: packages/i18n/src/app-icon.ts
 msgid "Tie"
@@ -13650,7 +13650,7 @@ msgstr "पिन हटाएं"
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 msgid "Unpin message"
-msgstr ""
+msgstr "संदेश से पिन हटाएं"
 
 #: apps/mobile/components/inbox/inbox-rows.tsx
 msgid "unread"
@@ -14483,7 +14483,7 @@ msgstr "आपका खाता"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Your account was created."
-msgstr ""
+msgstr "आपका खाता बन गया।"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts

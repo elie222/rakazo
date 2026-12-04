@@ -490,7 +490,7 @@ msgstr "{name} (lecture impossible)"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "{name} (deleted)"
-msgstr ""
+msgstr "{name} (supprimé)"
 
 #: apps/mobile/lib/thread/send/thread-attachments.ts
 msgid "{name} (max {count} attachments)"
@@ -1000,7 +1000,7 @@ msgstr "Un peu de tout"
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "A bot setting that keeps its working out of chat apart from short updates"
-msgstr ""
+msgstr "Un réglage de bot qui garde son travail hors de la discussion, à part de brèves mises à jour"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "A command's output"
@@ -1496,7 +1496,7 @@ msgstr "Tous les modèles"
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "All on board"
-msgstr ""
+msgstr "Tous sur le tableau"
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
@@ -1640,7 +1640,7 @@ msgstr "Toujours autoriser les modifications de routine"
 
 #: packages/i18n/src/approval-action.ts
 msgid "Always allow these tools"
-msgstr ""
+msgstr "Toujours autoriser ces outils"
 
 #: packages/i18n/src/approval-action.ts
 msgid "Always allow this tool"
@@ -1912,7 +1912,7 @@ msgstr "Archiver"
 #: apps/mobile/lib/board/board-list.tsx
 #: apps/web/src/pages/space/board-views.tsx
 msgid "Archive ticket"
-msgstr ""
+msgstr "Archiver le ticket"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/pages/shell/chat/message-view.tsx
@@ -2404,7 +2404,7 @@ msgstr "Libellé du cerveau"
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "Brief updates"
-msgstr ""
+msgstr "Mises à jour brèves"
 
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
@@ -3466,7 +3466,7 @@ msgstr "Connecté"
 #. placeholder {0}: selected.name
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Connected {0}"
-msgstr ""
+msgstr "{0} connecté"
 
 #: apps/mobile/components/cards/McpApprovalCard.tsx
 msgid "Connected."
@@ -3756,7 +3756,7 @@ msgstr "Impossible d'archiver le bot"
 
 #: apps/mobile/app/board.tsx
 msgid "Could not archive the ticket"
-msgstr ""
+msgstr "Impossible d'archiver le ticket"
 
 #: apps/mobile/lib/thread/send/thread-attachments.ts
 msgid "Could not attach files"
@@ -3969,7 +3969,7 @@ msgstr "Impossible de créer la clé de webhook"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Could not create your account"
-msgstr ""
+msgstr "Impossible de créer votre compte"
 
 #: apps/web/src/pages/onboarding/Onboarding.tsx
 msgid "Could not create your bot"
@@ -4627,7 +4627,7 @@ msgstr "Impossible de restaurer les fichiers"
 
 #: apps/mobile/app/board.tsx
 msgid "Could not restore the ticket"
-msgstr ""
+msgstr "Impossible de restaurer le ticket"
 
 #: apps/mobile/components/integrations/use-connection-actions.ts
 #: apps/web/src/pages/plugins/use-plugin-connections.ts
@@ -5791,7 +5791,7 @@ msgstr "Déconnecter votre fournisseur de mémoire ?"
 
 #: apps/web/src/pages/model-settings/use-model-settings.ts
 msgid "Disconnected {disconnectName}"
-msgstr ""
+msgstr "{disconnectName} déconnecté"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 msgid "Disconnected {provider}."
@@ -6026,7 +6026,7 @@ msgstr "Cette adresse e-mail ne peut pas s’inscrire"
 
 #: packages/i18n/src/user-error.ts
 msgid "Email is not available"
-msgstr ""
+msgstr "L'e-mail n'est pas disponible"
 
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/web/src/components/account/ConfirmIdentityDialog.tsx
@@ -6418,7 +6418,7 @@ msgstr "Filtrer par créateur"
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Filter tickets"
-msgstr ""
+msgstr "Filtrer les tickets"
 
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Filters"
@@ -6596,7 +6596,7 @@ msgstr "Obtenir un nouveau code"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Get a setup link"
-msgstr ""
+msgstr "Obtenir un lien de configuration"
 
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Get a sign-in code"
@@ -7553,7 +7553,7 @@ msgstr "À l’écoute…"
 
 #: apps/web/src/pages/space/Board.tsx
 msgid "Live board updates are unavailable."
-msgstr ""
+msgstr "Les mises à jour en direct du tableau sont indisponibles."
 
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Live update settings"
@@ -8758,7 +8758,7 @@ msgstr "Aucun modèle correspondant"
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "No matching tickets"
-msgstr ""
+msgstr "Aucun ticket correspondant"
 
 #: apps/mobile/components/bots/bot-member-picker.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -9155,7 +9155,7 @@ msgstr "Seules les règles Bloquer s'appliquent en mode Ne jamais demander."
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Only brief updates while working"
-msgstr ""
+msgstr "Seulement de brèves mises à jour pendant le travail"
 
 #: apps/web/src/components/messages/SecretAskCard.tsx
 msgid "Only enter a code {codeHost} sent you."
@@ -9302,12 +9302,12 @@ msgstr "Ouvrir les paramètres"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Open the setup link from your server."
-msgstr ""
+msgstr "Ouvrez le lien de configuration fourni par votre serveur."
 
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Open tickets"
-msgstr ""
+msgstr "Tickets ouverts"
 
 #: apps/mobile/lib/composer/composer-dictation.ts
 #: apps/mobile/lib/thread/thread-voice.ts
@@ -9463,7 +9463,7 @@ msgstr "Ordinateur dédié"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Own shape"
-msgstr ""
+msgstr "Forme propre"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/page-share.tsx
@@ -9782,7 +9782,7 @@ msgstr "Épingler"
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 msgid "Pin message"
-msgstr ""
+msgstr "Épingler le message"
 
 #: apps/mobile/app/pages.tsx
 #: apps/mobile/lib/inbox/inbox-spaces.ts
@@ -9795,7 +9795,7 @@ msgstr "Épinglés"
 #: apps/mobile/components/thread/thread-pins.ts
 #: apps/web/src/pages/shell/chat/message-pins.tsx
 msgid "Pinned messages"
-msgstr ""
+msgstr "Messages épinglés"
 
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 msgid "Plain HTTP does not pair this computer. Use HTTPS, or a loopback server."
@@ -10860,7 +10860,7 @@ msgstr "Restaurez le dernier espace de travail enregistré. Les travaux non enre
 #: apps/mobile/lib/board/board-list.tsx
 #: apps/web/src/pages/space/board-views.tsx
 msgid "Restore ticket"
-msgstr ""
+msgstr "Restaurer le ticket"
 
 #: apps/mobile/components/cards/change-undo.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -11656,7 +11656,7 @@ msgstr "Définir"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Set up Rakazo"
-msgstr ""
+msgstr "Configurer Rakazo"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/components/calls/CallCard.tsx
@@ -11712,7 +11712,7 @@ msgstr "Aide à la configuration"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Setup is busy. Try again shortly."
-msgstr ""
+msgstr "La configuration est occupée. Réessayez dans un instant."
 
 #: apps/mobile/components/bots/bot-look-picker.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
@@ -13147,7 +13147,7 @@ msgstr "Cette page n'est peut-être pas partagée avec votre compte, ou le lien 
 
 #: packages/i18n/src/user-error.ts
 msgid "This password appeared in a data breach. Choose another."
-msgstr ""
+msgstr "Ce mot de passe est apparu dans une fuite de données. Choisissez-en un autre."
 
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
@@ -13225,7 +13225,7 @@ msgstr "Le résultat d'outil de ce serveur ne tient pas dans le modèle. Désact
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "This setup link is invalid or expired."
-msgstr ""
+msgstr "Ce lien de configuration est invalide ou a expiré."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -13276,7 +13276,7 @@ msgstr "Ticket"
 
 #: apps/mobile/lib/board/board-list.tsx
 msgid "Ticket actions"
-msgstr ""
+msgstr "Actions du ticket"
 
 #: packages/i18n/src/app-icon.ts
 msgid "Tie"
@@ -13650,7 +13650,7 @@ msgstr "Désépingler"
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 msgid "Unpin message"
-msgstr ""
+msgstr "Désépingler le message"
 
 #: apps/mobile/components/inbox/inbox-rows.tsx
 msgid "unread"
@@ -14483,7 +14483,7 @@ msgstr "Votre compte"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Your account was created."
-msgstr ""
+msgstr "Votre compte a été créé."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
