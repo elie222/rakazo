@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { PlanLimitWindow } from "@rakazo/contracts";
 import { modelCreditsUsd, planUsagePercent } from "@rakazo/contracts";
-import { formatTimeUntil } from "@rakazo/core";
+import { formatTimeUntil } from "@rakazo/i18n/time-until";
 import { Progress } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useSpaceQueries } from "../../lib/query/query";
@@ -35,10 +35,10 @@ export function useUsageHint(): string | null {
 }
 
 function WindowUsage({ window }: { window: PlanLimitWindow }) {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const label = { session: t`Session`, week: t`Weekly`, month: t`Monthly` }[window.period];
   const used = Math.round(window.usedPercent);
-  const reset = formatTimeUntil(window.resetsAt, i18n.locale);
+  const reset = formatTimeUntil(window.resetsAt);
   return (
     <div className="min-w-0">
       <div className="flex items-baseline justify-between gap-2 text-body-sm">

@@ -119,7 +119,6 @@ export * from "./primitives/async.js";
 export * from "./primitives/client-error.js";
 export * from "./primitives/client-id.js";
 export * from "./primitives/format-file-size.js";
-export * from "./primitives/format-time-until.js";
 export * from "./primitives/http-response.js";
 export * from "./primitives/keyed-listeners.js";
 export * from "./primitives/list-search.js";

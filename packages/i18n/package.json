@@ -24,6 +24,7 @@
     "./run-error": "./src/run-error.ts",
     "./search": "./src/search.ts",
     "./thinking-level": "./src/thinking-level.ts",
+    "./time-until": "./src/time-until.ts",
     "./user-error": "./src/user-error.ts",
     "./vault": "./src/vault.ts",
     "./locales/*": "./locales/*"

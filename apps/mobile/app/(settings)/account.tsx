@@ -2,7 +2,8 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { BillingStatus, PlanLimits, UsageSummary } from "@rakazo/contracts";
 import { hasLab, modelCreditsUsd } from "@rakazo/contracts";
-import { accountDisplay, formatTimeUntil } from "@rakazo/core";
+import { accountDisplay } from "@rakazo/core";
+import { formatTimeUntil } from "@rakazo/i18n/time-until";
 import type { Href } from "expo-router";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import type { ComponentProps } from "react";
@@ -198,7 +199,7 @@ export default function Account() {
       label={plan.label === plan.name ? plan.name : `${plan.name} · ${plan.label}`}
     >
       {plan.windows.map((window) => {
-        const reset = formatTimeUntil(window.resetsAt, dateLocaleForUi(locale));
+        const reset = formatTimeUntil(window.resetsAt);
         return (
           <SettingsRow
             key={window.period}
