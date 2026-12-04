@@ -94,19 +94,26 @@ export function keptToolArguments(args: unknown, secrets: string[]): ToolStepCal
 /** Tools whose results carry secret values or their names are not kept. */
 const SECRET_TOOL = /secret/i;
 
+// Re-read meeting transcripts through their access policy, including after deletion.
+const resultNeverKept = (completion: AgentToolCompletion) =>
+  Boolean(completion.paused) ||
+  SECRET_TOOL.test(completion.name) ||
+  completion.name === READ_MEETING_TRANSCRIPT;
+
+/** Whether a call whose result may be kept returned an image. */
+function returnedImage(completion: AgentToolCompletion): boolean {
+  if (resultNeverKept(completion) || completion.error !== undefined) return false;
+  const content = (completion.result as { content?: unknown } | undefined)?.content;
+  return Array.isArray(content) && content.some((part) => part?.type === "image");
+}
+
 /** What the model read back from a call (or its error), redacted and bounded to `max`. */
 export function keptToolResult(
   completion: AgentToolCompletion,
   secrets: string[],
   max = TOOL_CALL_TEXT_MAX_CHARS,
 ): string | undefined {
-  // Re-read meeting transcripts through their access policy, including after deletion.
-  if (
-    completion.paused ||
-    SECRET_TOOL.test(completion.name) ||
-    completion.name === READ_MEETING_TRANSCRIPT
-  )
-    return undefined;
+  if (resultNeverKept(completion)) return undefined;
   let text: string;
   if (completion.error !== undefined) text = sanitizeConnectorError(completion.error, secrets);
   else {
@@ -198,11 +205,15 @@ export function keepToolStepResult(
   // An error, an error result or a non-zero exit, as the step's outcome counts it.
   const failed = toolCompletionOutcome(completion) === "failed" ? ({ failed: true } as const) : {};
   const left = TOOL_REPLY_RESULTS_MAX_CHARS - reply.keptResultChars;
-  // Once the reply's budget is spent, later calls keep how they ended but not what they returned.
+  // Once the reply's budget is spent, later calls keep how they ended but not what they returned,
+  // except that one returned an image: without that, a later turn reads a picture the bot looked
+  // at as one that never came back.
   const result =
     left >= TOOL_RESULT_MIN_CHARS
       ? keptToolResult(completion, secrets, Math.min(TOOL_CALL_TEXT_MAX_CHARS, left))
-      : undefined;
+      : returnedImage(completion)
+        ? IMAGE_NOT_KEPT
+        : undefined;
   if (result !== undefined) reply.keptResultChars += result.length;
   const image = screenshotOf(completion);
   if (image) reply.latestScreenshot = { executionId: completion.executionId, ...image };

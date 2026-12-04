@@ -1,5 +1,4 @@
-import type { MessageBlock } from "@rakazo/contracts";
-import { artifactPreviewKind } from "@rakazo/contracts";
+import { artifactPreviewKind, MessageBlock } from "@rakazo/contracts";
 import type { LiveThreadMessage } from "@rakazo/core/live-thread";
 import { activeThreadRuns, isActive, threadWindowMessages } from "@rakazo/core/live-thread";
 import { newestPageCards, pageCardSuperseded } from "@rakazo/core/page-links";
@@ -26,6 +25,7 @@ import {
   replyLineLabel,
   separateAskAnswers,
 } from "@rakazo/core/thread-cards";
+import { isRetiredImportSetup } from "@rakazo/core/tool-activity";
 import type { Result } from "../../app.contract.d.ts";
 import { botAvatar, NO_AVATAR } from "../bots/avatar.ts";
 import { toolQuestionRow } from "./ask-forms.ts";
@@ -42,6 +42,7 @@ import {
   helperStoppable,
   peerRow,
   serverRow,
+  setupRow,
   undoRow,
 } from "./card-rows.ts";
 import { flattenLists } from "./markdown-lists.ts";
@@ -88,7 +89,7 @@ export function blankRow(id: string, kind: string, at: number): Row {
 }
 
 /** A block's row id, which also says where its block is: `<message id>#<block index>`. */
-function blockRowId(messageId: string, index: number): string {
+export function blockRowId(messageId: string, index: number): string {
   return `${messageId}#${index}`;
 }
 
@@ -112,6 +113,9 @@ type Reading = {
   revealedToolMessage: string;
   /** "bot" or "group": a helper is stopped only from its bot's own chat. */
   chatKind: string;
+  /** The bot whose chat this is, "" in a group. */
+  chatId: string;
+  spaceId: string | undefined;
   memberName: (botId: string) => string;
   /** The chip each bot-to-bot exchange opens with, by its first message; later ones draw none. */
   peerLines: ReadonlyMap<
@@ -250,6 +254,16 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
       case "cloud_agent":
         card(index, cloudRow(block));
         break;
+      case "import_setup": {
+        const parsed = MessageBlock.safeParse(block);
+        if (
+          parsed.success &&
+          parsed.data.kind === "import_setup" &&
+          !isRetiredImportSetup(parsed.data)
+        )
+          card(index, setupRow(parsed.data, message.botId ?? reading.chatId, reading.spaceId));
+        break;
+      }
       case "app_connect":
         card(index, connectRow(block, reading.settled.get(id)));
         break;
@@ -427,6 +441,8 @@ export function threadView(
     showToolActivity,
     revealedToolMessage,
     chatKind: thread.kind,
+    chatId: thread.kind === "bot" ? thread.id : "",
+    spaceId: snapshot.spaceId,
     memberName: (botId) => members.get(botId)?.name ?? "Bot",
     peerLines: exchanges.lines,
   };

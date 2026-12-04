@@ -12,7 +12,6 @@ use ApprovalsPane from "./approvals.contract"
 use VoicePane from "./voice.contract"
 use SkillsPane from "../knowledge/skills.contract"
 use MemoryPane from "../knowledge/memory.contract"
-use MemoryProviderCard from "../knowledge/memory-provider.contract"
 use ModelsPane from "../models/models.contract"
 use ConnectionRoute, ConnectionBody from "../models/connection.contract"
 use ModelOptionsRoute, OptionsBody from "../models/model-options.contract"
@@ -242,9 +241,6 @@ component PaneBody
     native: bool
     profileChanged: action
     deleted: action
-  state memoryRevision = 0
-  action memoryChanged
-    memoryRevision = memoryRevision + 1
   action toModels
     go(path("settingsPane", "models"))
   view
@@ -273,10 +269,9 @@ component PaneBody
     else if pane == "skills"
       SkillsPane(inset=inset, spaceId=spaceId)
     else if pane == "memory"
-      MemoryPane(inset=inset, spaceId=spaceId, settingsRevision=revision)
+      MemoryPane(inset=inset, spaceId=spaceId, providerSpaceId="", settingsRevision=revision)
     else if pane == "space" and sub == "memory"
-      SettingsPage(inset=inset, testId="space-memory-pane")
-        MemoryProviderCard(spaceId=subject, revision=(revision + memoryRevision), changed=memoryChanged)
+      MemoryPane(inset=inset, spaceId=subject, providerSpaceId=subject, settingsRevision=revision)
     else if pane == "spaces"
       SpacesPane(inset=inset, spaces=spaces, go=go)
     else if pane == "vault" or (pane == "space" and sub == "vault")

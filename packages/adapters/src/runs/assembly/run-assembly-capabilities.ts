@@ -308,6 +308,7 @@ export async function prepareRunComputer(
   );
   const computerKind =
     (await deps.sandbox.provisionKind?.(storedComputer.homeKey)) ?? storedComputer.kind;
+  const computerAvailable = !sandboxKindCapabilities(computerKind).unavailable;
   const workspaceCheckpoint = createRunWorkspaceCheckpoint(
     async () => {
       if (!runComputer.ready) return;
@@ -316,7 +317,7 @@ export async function prepareRunComputer(
     { id: storedComputer.id, kind: computerKind },
     context.signal,
   );
-  const pendingTurnFiles: MessageBlock[][] = [turnBlocks ?? []];
+  const pendingTurnFiles: MessageBlock[][] = computerAvailable ? [turnBlocks ?? []] : [];
   let copyingTurnFiles = Promise.resolve();
   // Serialize copies before each tool, including attachments received while a boot is in flight.
   const getRunComputer = async (reason: "tool" | "takeover" | "script", tool?: string) => {
@@ -373,7 +374,7 @@ export async function prepareRunComputer(
   let currentTurnFiles: Awaited<ReturnType<typeof listCurrentTurnFiles>> = [];
   let recentThreadFiles: Awaited<ReturnType<typeof listRecentThreadFiles>> = [];
   try {
-    if (artifacts) {
+    if (artifacts && computerAvailable) {
       currentTurnFiles = await listCurrentTurnFiles(deps, turnBlocks, context);
       recentThreadFiles = await listRecentThreadFiles(
         deps,
@@ -393,6 +394,7 @@ export async function prepareRunComputer(
     .filter(Boolean)
     .join("\n\n");
   const graphical =
+    computerAvailable &&
     !sandboxKindCapabilities(computerKind).runsOnUserMachine &&
     deps.sandbox.describe().capabilities.graphical;
   // Gate on the pair written to the run row above; re-deriving it would drop the
@@ -408,6 +410,7 @@ export async function prepareRunComputer(
     earlierFiles,
     runComputer,
     computerKind,
+    computerAvailable,
     workspaceCheckpoint,
     pendingTurnFiles,
     getRunComputer,
@@ -446,7 +449,7 @@ export async function resolveRunCapabilities(
   const { people } = parts.thread;
   const { credential, resolved, runModelId, runModelProvider, scripted, thinkingLevel } =
     parts.model;
-  const { graphical, modelSeesImages } = parts.computer;
+  const { computerAvailable, graphical, modelSeesImages } = parts.computer;
   const groupContext = conversationThread.groupId
     ? await loadGroupContext(
         deps.prisma,
@@ -655,6 +658,7 @@ export async function resolveRunCapabilities(
     callClientNonceForRun,
     voiceCall,
     acceptsImages,
+    computerAvailable,
     graphicalToolsAllowed,
     computerScreenshotAllowed: graphical && !heldForTakeover,
     pageBrowserAllowed,
@@ -709,6 +713,7 @@ export async function selectRunTools(
   const {
     cloudAgent,
     cloudAgentCleanupEnabled,
+    computerAvailable,
     computerScreenshotAllowed,
     disabledBuiltinTools,
     emailInbox,
@@ -787,6 +792,7 @@ export async function selectRunTools(
       historyMyChats: myChatsAllowed,
       ownPromptOnly: ownerComputerRoutine,
       meetingTranscriptsAvailable: parts.meetingTranscriptsAvailable,
+      computerAvailable,
       graphicalToolsAllowed,
       computerScreenshotAllowed:
         computerScreenshotAllowed &&
@@ -896,6 +902,7 @@ export async function selectRunTools(
       groupId: conversationThread.groupId,
       trigger: run.trigger,
       disabledBuiltinTools: bot.disabledBuiltinTools,
+      computerAvailable,
     },
     tools,
   );
@@ -942,7 +949,10 @@ export async function loadComputerInstructions(
   const { heldForTakeover } = hold.takeover;
   const { bot } = parts.records;
   const { context } = parts.connected;
-  const { computerKind, computerMode, graphical, storedComputer } = parts.computer;
+  const { computerAvailable, computerKind, computerMode, graphical, storedComputer } =
+    parts.computer;
+  if (!computerAvailable)
+    return { hostEnvironment: undefined, computerInstruction: "", workspaceInstruction: "" };
   const { disabledBuiltinTools, graphicalToolsAllowed } = parts.capabilities;
   const { tools } = parts.tools;
   const baseComputerInstruction = persistentComputerInstruction({

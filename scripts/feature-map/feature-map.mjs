@@ -136,7 +136,7 @@ export const areas = [
         mobile: ["search"],
         exact: ["route:inbox", "src/inbox/chat-list.contract", "src/thread/thread.contract"],
         status: "partial",
-        gap: "Finds chats by name across Spaces and searches messages, files, links and routines in the current Space. Find in chat is on the window only and marks the whole message rather than the words. No Activity view of runs.",
+        gap: "Finds chats by name across Spaces and searches messages, files, links and routines in the current Space. Find in chat is on the window only and marks the whole message rather than the words. Activity shows active and recent runs. Advanced run filters remain.",
       },
       {
         id: "command-menu",
@@ -260,7 +260,7 @@ export const areas = [
         mobile: ["thread"],
         exact: ["src/thread/cards.contract", "src/thread/rich-cards.contract"],
         status: "partial",
-        gap: "Drafts, helpers, cloud agents, undo, app and MCP server connections, routine and onboarding rows are drawn. Charts, MCP app views, computer cards, the import checklist and a webhook routine's key are not, and a page card shows no live preview.",
+        gap: "Drafts, helpers, cloud agents, undo, app and MCP server connections, routine and onboarding rows are drawn. Charts, MCP app views, computer cards and a webhook routine's key are not, and a page card shows no live preview.",
       },
       {
         id: "message-actions",
@@ -306,7 +306,7 @@ export const areas = [
         mobile: ["new-bot"],
         exact: ["route:newBot", "route:templates"],
         status: "partial",
-        gap: "Can start from another assistant’s Markdown reply or a Rakazo bot export. Other structured exports, folders and archives are still missing.",
+        gap: "Can start from an assistant’s supported backup, export or Markdown reply, or a Rakazo bot export. Choosing a folder directly and creating several bots at once remain.",
       },
       {
         id: "bot-profile",
@@ -348,7 +348,7 @@ export const areas = [
         mobile: ["bot-settings"],
         exact: ["route:botSettings", "route:botNote"],
         status: "partial",
-        gap: "No tools. Memory shows no note of what did not fit the prompt.",
+        gap: "No tools.",
       },
       {
         id: "bot-archive",
@@ -566,7 +566,7 @@ export const areas = [
         name: "Tool servers, plugins and tool sources",
         web: ["overlay:mcp", "/admin/plugins"],
         mobile: ["(settings)/mcp-server", "(settings)/plugin", "(settings)/tool-source"],
-        exact: ["route:apps"],
+        exact: ["route:apps", "route:appMcpServer"],
         status: "partial",
         gap: "An MCP sign-in finishes on the web callback, so it needs a browser signed in to the web app. No plugin install for the organization, choosing the Spaces a source or plugin reaches, or credential files for a stdio server.",
       },
@@ -595,7 +595,7 @@ export const areas = [
         mobileGap: "No import screen.",
         exact: ["route:agentImport"],
         status: "partial",
-        gap: "Imports an assistant’s Markdown reply or a single Rakazo bot export. Other structured exports, folders and archives, batch imports, and the setup checklist are still missing.",
+        gap: "Imports supported assistant backups and exports, Rakazo bot exports and Markdown replies. Choosing folders directly and creating several bots at once remain.",
       },
       {
         id: "oauth-returns",
@@ -664,8 +664,7 @@ export const areas = [
         web: ["settings:memory"],
         mobile: ["(settings)/memory", "(settings)/memory-note"],
         exact: ["pane:memory"],
-        status: "partial",
-        gap: "Account memory provider settings and shared notes for the selected Space. No shared notes of other Spaces.",
+        status: "done",
       },
       {
         id: "approvals",
@@ -722,7 +721,7 @@ export const areas = [
         mobileGap: "Shown on the account screen.",
         exact: ["pane:usage"],
         status: "partial",
-        gap: "Totals, filters and breakdowns are in Usage. Exact shows history as a list and still needs model subscription allowances.",
+        gap: "Totals, filters, breakdowns and model subscription allowances are in Usage. Exact shows history as a list.",
       },
       {
         id: "billing",

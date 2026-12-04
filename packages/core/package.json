@@ -30,6 +30,11 @@
       "development": "./src/messaging/messaging-providers.ts",
       "default": "./src/messaging/messaging-providers.ts"
     },
+    "./activity-sections": {
+      "types": "./src/runs/activity-sections.ts",
+      "development": "./src/runs/activity-sections.ts",
+      "default": "./src/runs/activity-sections.ts"
+    },
     "./room-settings": {
       "types": "./src/bots/room-settings.ts",
       "development": "./src/bots/room-settings.ts",
@@ -55,6 +60,11 @@
       "development": "./src/runs/approval/action-approval.ts",
       "default": "./src/runs/approval/action-approval.ts"
     },
+    "./agent-import": {
+      "types": "./src/agent-import/index.ts",
+      "development": "./src/agent-import/index.ts",
+      "default": "./src/agent-import/index.ts"
+    },
     "./agent-import-document": {
       "types": "./src/agent-import/document.ts",
       "development": "./src/agent-import/document.ts",
@@ -64,6 +74,16 @@
       "types": "./src/agent-import/rakazo-export.ts",
       "development": "./src/agent-import/rakazo-export.ts",
       "default": "./src/agent-import/rakazo-export.ts"
+    },
+    "./import-setup": {
+      "types": "./src/agent-import/setup.ts",
+      "development": "./src/agent-import/setup.ts",
+      "default": "./src/agent-import/setup.ts"
+    },
+    "./tool-activity": {
+      "types": "./src/runs/tool-activity.ts",
+      "development": "./src/runs/tool-activity.ts",
+      "default": "./src/runs/tool-activity.ts"
     },
     "./agent-import-selection": {
       "types": "./src/agent-import/selection.ts",

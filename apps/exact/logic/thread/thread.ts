@@ -1,4 +1,10 @@
 import type { MessageReaction, RpcOutput } from "@rakazo/contracts";
+import { MessageBlock } from "@rakazo/contracts";
+import {
+  importSetupStateInput,
+  isImportSetupComplete,
+  isImportSetupDone,
+} from "@rakazo/core/import-setup";
 import type { LiveThreadMessage, ThreadSnapshotEvent } from "@rakazo/core/live-thread";
 import {
   appendNewerThreadPage,
@@ -13,9 +19,11 @@ import {
   rememberTerminalRun,
 } from "@rakazo/core/live-thread";
 import { isSecretAskBlock, MESSAGE_REACTIONS } from "@rakazo/core/thread-cards";
+import { isRetiredImportSetup } from "@rakazo/core/tool-activity";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Overlay, Result, Sources, Store } from "../../app.contract.d.ts";
 import type { LiveEnd } from "../api/client.ts";
-import { ApiError, Refusal, reply, rethrowBake, rpc, rpcStream } from "../api/client.ts";
+import { ApiError, KEPT, Refusal, reply, rethrowBake, rpc, rpcStream } from "../api/client.ts";
 import { readProfile } from "../auth/session.ts";
 import { DECLINE, DISMISS, secretAnswer, secretRefusal, toolQuestionAnswer } from "./ask-forms.ts";
 import { keepFile, keepPictures, releaseComposerFiles, upload } from "./attachments.ts";
@@ -92,13 +100,18 @@ async function readSnapshot(
   thread: OpenThread,
 ): Promise<void> {
   const cleared = thread.cleared;
+  const space = store.get(KEPT.space);
   const [next] = await Promise.all([
-    rpc(store, "threads/get", threadTarget(kind, id)),
+    rpc(store, "threads/get", threadTarget(kind, id), { space }),
     readViewer(store),
   ]);
   if (thread.cleared !== cleared) return;
   // Pages the reader already loaded stay; a snapshot older than what the events built is dropped.
-  thread.snapshot = mergeThreadSnapshot(thread.snapshot, next, true);
+  thread.snapshot = mergeThreadSnapshot(
+    thread.snapshot,
+    { ...next, spaceId: next.spaceId ?? space ?? thread.snapshot?.spaceId },
+    true,
+  );
   thread.stale = false;
   thread.seq += 1;
 }
@@ -150,6 +163,31 @@ function rowCard(store: Store, kind: string, id: string, rowId: string) {
   };
 }
 
+async function readSetupMarks(store: Store, kind: string, id: string, rowId: string) {
+  const thread = openThread(kind, id);
+  const { messageId, index } = rowBlock(rowId);
+  const message = thread.snapshot?.messages.find((entry) => entry.id === messageId);
+  const parsed = MessageBlock.safeParse(message?.blocks[index]);
+  const botId = message?.botId ?? (kind === "bot" ? id : "");
+  const empty = { rowId, complete: false, done: [] };
+  if (!parsed.success || parsed.data.kind !== "import_setup" || !botId) return empty;
+  const block = parsed.data;
+  if (isRetiredImportSetup(block)) return empty;
+
+  const state = await bestEffort(
+    "import setup state",
+    rpc(store, "bots/importSetupState", importSetupStateInput(botId, block), {
+      space: thread.snapshot?.spaceId,
+    }),
+  );
+  if (!state) return empty;
+  return {
+    rowId,
+    complete: isImportSetupComplete(block, state),
+    done: block.items.flatMap((item, i) => (isImportSetupDone(item, state) ? [i] : [])),
+  };
+}
+
 export const threadSources: Pick<
   Sources,
   | "thread"
@@ -168,6 +206,7 @@ export const threadSources: Pick<
   | "retryRun"
   | "missingPictures"
   | "keptPictures"
+  | "importSetupRead"
   | "keptFile"
   | "cardSignIn"
   | "cardSignedIn"
@@ -240,6 +279,9 @@ export const threadSources: Pick<
     await fresh(store, kind, id, thread);
     return missingPictures(thread);
   },
+
+  importSetupRead: async ([kind, id, rowIds], store) =>
+    Promise.all(rowIds.map((rowId) => readSetupMarks(store, kind, id, rowId))),
 
   keptPictures: ([kind, id, artifactIds], store, storage) =>
     keepPictures(store, storage, kind, id, artifactIds),

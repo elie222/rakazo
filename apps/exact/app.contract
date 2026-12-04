@@ -5,8 +5,10 @@ use Inbox, Signals, ArchivedChats, Alert from "./src/inbox/shapes.contract"
 use Created from "./src/bots/shapes.contract"
 use TemplateCreated from "./src/templates/shapes.contract"
 use SignIn from "./src/auth/sign-in.contract"
+use ActivityScreen from "./src/inbox/activity.contract"
 use ChatList, Sidebar from "./src/inbox/chat-list.contract"
-use ThreadScreen, ThreadPane from "./src/thread/thread.contract"
+use ThreadPane from "./src/thread/thread.contract"
+use ThreadScreen from "./src/thread/thread-screen.contract"
 use IncomingCallOffer from "./src/thread/incoming-call.contract"
 use RightPanel from "./src/panel/right-panel.contract"
 use ComputerScreen from "./src/panel/computer.contract"
@@ -15,7 +17,7 @@ use RoutinesScreen from "./src/routines/routine-list.contract"
 use MeetingCalendarScreen from "./src/meetings/calendar.contract"
 use MeetingsScreen from "./src/meetings/meetings.contract"
 use MeetingTranscriptScreen from "./src/meetings/transcript.contract"
-use RoutineScreen, RoutineForm from "./src/routines/routine.contract"
+use RoutineScreen, RoutineForm, isSavedRoutinePath from "./src/routines/routine.contract"
 use SettingsScreen, visiblePanes from "./src/settings/settings.contract"
 use BotSettings from "./src/bots/bot-settings.contract"
 use NewBot from "./src/bots/new-bot.contract"
@@ -51,6 +53,8 @@ routes nav
     templates "/templates"
     settings "/settings"
     apps "/apps"
+    appMcpServer "/apps/mcp/:id"
+    activity "/activity"
     settingsPane "/settings/:pane"
     spaceSettings "/settings/space/:id"
     spaceApprovals "/settings/space/:id/approvals"
@@ -130,6 +134,8 @@ component App
   members "./src/thread/hands-free.contract"
   members "./src/bots/bot-creation.contract"
   provide
+    runRevision = signals.runs
+    memoryNotesRevision = signals.memory
     activeThreadKey
     speechRosterRevision = signals.roster
     sendWithEnter
@@ -167,7 +173,6 @@ component App
   state name = ""
   state email = ""
   state password = ""
-  // The sign-in form's mode ("in", "up" or "forgot"), and whether it sent an email.
   state authMode = "in"
   state emailSent = false
   state formEpoch = 0
@@ -328,9 +333,7 @@ component App
     picked = ""
     send spaceChosen = chooseSpace(id)
     nav = go(nav, "/")
-  // Each alert shows as the system's notification unless its chat is open in front, one at a
-  // time when several arrive together. Only the main window shows them, and one older than a
-  // minute is a kept answer from an earlier launch.
+  // Only the main window shows recent alerts for chats that are not open in front.
   state shownAlert = 0
   task notifyAlert when page.name == "main" and session.signedIn and signals.alerts > shownAlert key=`${shownAlert}:${signals.alerts}`
     after(1, showNextAlert)
@@ -443,7 +446,6 @@ component App
   action restoreKept
     if linkedChat == "" and pickedChat.name == "" and inbox.lastChat != ""
       picked = inbox.lastChat
-  // A search result opens its chat at the message it found, or its routine, and puts the search away.
   state jumpChat = ""
   state jumpMessage = ""
   state jumps = 0
@@ -575,8 +577,12 @@ component App
       refresh inbox
   derive inSettings = ["settings", "settingsPane", "spaceSettings", "spaceApprovals", "spaceVoice", "spaceModels", "spaceVault", "spaceMemory", "modelConnection", "modelConnect", "modelOptions"].includes(top(nav).name)
   action follow(url: string)
-    if inviteLink(url) and not session.signedIn
+    if isSavedRoutinePath(url)
+      openRoutineLink(url)
+    else if inviteLink(url) and not session.signedIn
       heldLink = url
+    else if url.startsWith("/apps/mcp/")
+      nav = push(nav, url)
     else if url.startsWith("/settings/space/") and (url.endsWith("/approvals") or url.endsWith("/voice") or url.endsWith("/models") or url.endsWith("/vault") or url.endsWith("/memory"))
       nav = push(nav, url)
     else
@@ -826,7 +832,7 @@ component App
                 else
                   ThreadPane(kind=pickedChat.kind, id=pickedChat.id, chat=pickedChat, floatingTitle=true, time=time,
                     modelPicker=session.modelPicker, revision=botsChanged, pinsRevision=signals.messagePins, holdRead=(heldUnread == pickedChat.id),
-                    jump=(jumpChat == pickedChat.id ? jumpMessage : ""), jumpKey=jumps, jumped=jumpDone, openPage=openPage,
+                    jump=(jumpChat == pickedChat.id ? jumpMessage : ""), jumpKey=jumps, jumped=jumpDone, openPage=openPage, setupRevision=(signals.routines + signals.integrations + signals.preferences + modelsChanged),
                     invite=(referral.url != ""), openInvite=openReferral, openImport=openAgentImport, meetings=meetingsVisible, openMeetings=openMeetings(pickedChat.id))
                   // A window too narrow for the routine panel hides it, keeping the routine being written.
                   if pickedChat.kind == "bot" and (roomForPanel or routineBot == pickedChat.id)
@@ -861,7 +867,7 @@ component App
         if e.name == "chat" and session.signedIn
           ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=routedChat(inbox, e.params.id), time=time,
             modelPicker=session.modelPicker, revision=botsChanged, pinsRevision=signals.messagePins, openBot=openBotSettings(e.params.id),
-            openGroup=openGroupSettings(e.params.id), openPage=openPage, jump=(jumpChat == e.params.id ? jumpMessage : ""), jumpKey=jumps,
+            openGroup=openGroupSettings(e.params.id), openPage=openPage, setupRevision=(signals.routines + signals.integrations + signals.preferences + modelsChanged), jump=(jumpChat == e.params.id ? jumpMessage : ""), jumpKey=jumps,
             jumped=jumpDone, invite=(referral.url != ""), openInvite=openReferral, openImport=openAgentImport, meetings=meetingsVisible, openMeetings=openMeetings(e.params.id))
         if e.name == "newBot" and session.signedIn
           NewBot(entry=e, busy=pending(created), error=createError, sized=(not nativeBar),
@@ -983,9 +989,12 @@ component App
         if e.name == "newTicket" and session.signedIn
           TicketScreen(entry=e, ticketId="", bots=inbox.bots, botNames=botNames, revision=boardRevision,
             time=time, sized=(not nativeBar), changed=boardDidChange, chat=openOwnerChat, back=goBack)
-        if e.name == "apps" and session.signedIn
-          AppsScreen(entry=e, signedIn=session.signedIn, spaceId=inbox.spaceId, revision=signals.integrations,
-            sized=(not nativeBar), changed=appsDidChange, back=goBack)
+        if e.name == "activity" and session.signedIn
+          ActivityScreen(entry=e, spaceId=inbox.spaceId, chats=inbox.chats, time=time, revision=signals.runs + signals.roster, open=openLinked, back=goBack)
+        if (e.name == "apps" or (e.name == "appMcpServer" and inbox.spaceId != "")) and session.signedIn
+          AppsScreen(entry=e, signedIn=session.signedIn, revision=signals.integrations,
+            spaceId=(e.name == "appMcpServer" and searchParam(e, "space") != "" ? searchParam(e, "space") : inbox.spaceId),
+            initialServer=(e.name == "appMcpServer" ? e.params.id : ""), sized=(not nativeBar), changed=appsDidChange, back=goBack)
       if showIncomingCall
         IncomingCallOffer(call=incoming, busy=respondingToCall, canAnswer=(not dictation.busy and not pending(callEnded)),
           error=(incomingErrorCurrent ? incomingError : ""), settings=(incomingErrorCurrent ? incomingSettings : ""), answer=answerIncomingCall, decline=declineIncomingCall)
