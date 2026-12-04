@@ -279,6 +279,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
             seq: signals.seq + 1,
             integrations: signals.integrations + Number(opening),
             routines: signals.routines + Number(opening),
+            meetings: signals.meetings + Number(opening),
           };
           opening = false;
         } else if (event.type === "alert") {

@@ -839,7 +839,7 @@ component App
                   ThreadPane(kind=pickedChat.kind, id=pickedChat.id, chat=pickedChat, floatingTitle=true, time=time,
                     modelPicker=session.modelPicker, revision=botsChanged, holdRead=(heldUnread == pickedChat.id),
                     jump=(jumpChat == pickedChat.id ? jumpMessage : ""), jumpKey=jumps, jumped=jumpDone, openPage=openPage,
-                    invite=(referral.url != ""), openInvite=openReferral, openImport=openAgentImport, meetings=session.meetingsEnabled, openMeetings=openMeetings(pickedChat.id))
+                    invite=(referral.url != ""), openInvite=openReferral, openImport=openAgentImport, meetings=meetingsVisible, openMeetings=openMeetings(pickedChat.id))
                   // A window too narrow for the routine panel hides it, keeping the routine being written.
                   if pickedChat.kind == "bot" and (roomForPanel or routineBot == pickedChat.id)
                     if routineBot == pickedChat.id
@@ -878,7 +878,7 @@ component App
           ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=chatOf(inbox.chats, e.params.id), time=time,
             modelPicker=session.modelPicker, revision=botsChanged, openBot=openBotSettings(e.params.id),
             openGroup=openGroupSettings(e.params.id), openPage=openPage, jump=(jumpChat == e.params.id ? jumpMessage : ""), jumpKey=jumps,
-            jumped=jumpDone, invite=(referral.url != ""), openInvite=openReferral, openImport=openAgentImport, meetings=session.meetingsEnabled, openMeetings=openMeetings(e.params.id))
+            jumped=jumpDone, invite=(referral.url != ""), openInvite=openReferral, openImport=openAgentImport, meetings=meetingsVisible, openMeetings=openMeetings(e.params.id))
         if e.name == "newBot" and session.signedIn
           NewBot(entry=e, busy=pending(created), error=createError, sized=(not nativeBar),
             opening=newBotOpenings, create=create, openTemplates=openTemplates, openImport=openAgentImport, back=goBack)
@@ -938,10 +938,10 @@ component App
             controlError=(top(nav).id == e.id and currentHandback.error != "" ? currentHandback.error : (takeRoute == `${e.id}` and liveTakeError != "") ? liveTakeError : controlRoute == `${e.id}` ? liveControlError : ""),
             takeControl=takeLiveControl, handBack=handBackLiveControl)
         if e.name == "botMeetings" and session.signedIn
-          MeetingsScreen(entry=e, botId=e.params.id, revision=signals.seq + signals.meetings + transcriptsRemoved,
+          MeetingsScreen(entry=e, botId=e.params.id, revision=signals.meetings + transcriptsRemoved,
             time=time, back=goBack, openTranscript=openMeetingTranscript)
         if e.name == "meetingTranscript" and session.signedIn
-          MeetingTranscriptScreen(entry=e, meetingId=e.params.id, revision=signals.seq + signals.meetings,
+          MeetingTranscriptScreen(entry=e, meetingId=e.params.id, revision=signals.meetings,
             back=goBack, removed=meetingTranscriptRemoved)
         if e.name == "botRoutines" and session.signedIn
           RoutinesScreen(entry=e, botId=e.params.id, revision=(routineRevision + signals.runs), openNew=openRoutine(e.params.id),

@@ -29,7 +29,6 @@ shape Session
   modelPicker: bool
   sounds: bool
   billingEnabled: bool
-  meetingsEnabled: bool
 
 // A choice a control offers: what it saves and what it reads as.
 shape LabeledChoice

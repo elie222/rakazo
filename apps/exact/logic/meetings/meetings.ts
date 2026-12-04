@@ -8,6 +8,7 @@ const MEETING_ACTION_TIMEOUT = 30_000;
 
 export const meetingSources: Pick<
   Sources,
+  | "meetingsAvailability"
   | "botMeetings"
   | "joinBotMeeting"
   | "leaveBotMeeting"
@@ -15,6 +16,9 @@ export const meetingSources: Pick<
   | "shareMeetingTranscript"
   | "deleteMeetingTranscript"
 > = {
+  meetingsAvailability: async ([spaceId], store) => ({
+    visible: spaceId !== "" && (await rpc(store, "me", {}, { space: spaceId })).meetingsEnabled === true,
+  }),
   botMeetings: async ([botId], store) => {
     const list = await rpc(store, "meetings/list", { botId });
     return {

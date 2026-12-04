@@ -109,7 +109,12 @@ component MeetingsScreen
           if leaveError != "" and not pending(left)
             SettingsError(message=leaveError, testId="meeting-leave-error")
 
+shape MeetingsAvailability
+  visible: bool
+
 members App
+  resource meetingAccess = meetingsAvailability(inbox.spaceId) with signals.meetings as shape MeetingsAvailability else empty()
+  derive meetingsVisible = current(meetingAccess) and meetingAccess.visible
   state transcriptsRemoved = 0
   action openMeetings(id: string)
     nav = push(nav, path("botMeetings", id))

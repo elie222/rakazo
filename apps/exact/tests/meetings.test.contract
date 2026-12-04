@@ -84,3 +84,23 @@ test "Deleting a meeting transcript returns to the updated meeting list"
   clock settle
   expect tree has "meeting-meeting-ready"
   expect tree missing "meeting-transcript-meeting-ready"
+
+test "The chat meeting menu follows the selected Space" on web
+  size 1100x760
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect tree has "open-meetings"
+  tap "spaces"
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s2","meetingsEnabled":false}}
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{"id":"s2","name":"Work"},"spaces":[{"id":"s1","name":"Personal","groups":[],"bots":[]},{"id":"s2","name":"Work","groups":[],"bots":[{"id":"b3","name":"Scout","preview":"","unread":false,"status":"idle","color":"#F5A03C","pinned":false,"parentBotId":null,"runErrorId":null,"updatedAt":"2026-01-01T09:00:00.000Z"}]}]}}
+  tap "space-s2"
+  clock data
+  clock settle
+  tap "chat-b3"
+  clock data
+  expect tree missing "open-meetings"
