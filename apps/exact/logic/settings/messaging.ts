@@ -48,7 +48,7 @@ export const messagingSources: Pick<
       .map((bot) => ({
         id: bot.id,
         spaceId: bot.spaceId,
-        name: showSpaces ? `${bot.name} · ${bot.spaceName}` : bot.name,
+        name: showSpaces ? `${bot.name} (${bot.spaceName})` : bot.name,
       }));
     const apps = [
       ...new Set([
@@ -82,15 +82,15 @@ export const messagingSources: Pick<
             .filter((row) => row.provider === provider)
             .map((row) => ({
               id: row.id,
-              label: [row.address, row.botName].filter(Boolean).join(" · "),
+              title: row.address || row.botName,
+              detail: row.address ? row.botName : "",
               botId: row.botId,
               workspaceSpaceId: row.workspaceSpaceId ?? (workspaceOnly ? spaceId : ""),
             })),
           installations: installations.map((row) => ({
             id: row.id,
-            label: [row.workspaceName, row.botName ?? names.get(row.botId)]
-              .filter(Boolean)
-              .join(" · "),
+            title: row.workspaceName,
+            detail: row.botName ?? names.get(row.botId) ?? "",
             botId: row.botId,
             workspaceSpaceId: spaceId,
           })),
@@ -101,13 +101,13 @@ export const messagingSources: Pick<
           id: channel.id,
           kind: "channel",
           title: channel.name || "Group invitation",
-          detail: [appName(channel.provider), agent].filter(Boolean).join(" · "),
+          detail: [appName(channel.provider), agent].filter(Boolean).join(", "),
         })),
         ...connectionRequests.map(({ connection, agent }) => ({
           id: connection.id,
           kind: "connection",
           title: connection.peerBotName || "Bot connection",
-          detail: [connection.peerOwnerLabel, agent].filter(Boolean).join(" · "),
+          detail: [connection.peerOwnerLabel, agent].filter(Boolean).join(", "),
         })),
       ],
       groups: channels
@@ -128,7 +128,7 @@ export const messagingSources: Pick<
           title: connection.peerBotName || "Bot connection",
           detail: [connection.peerOwnerLabel, connection.status === "pending" ? "Pending" : ""]
             .filter(Boolean)
-            .join(" · "),
+            .join(", "),
         })),
     };
   },

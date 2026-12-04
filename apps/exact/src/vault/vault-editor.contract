@@ -18,6 +18,7 @@ fn botChoices(): LabeledChoice[] = [LabeledChoice(key="all", label="All bots"), 
 
 component VaultEditor
   props
+    spaceId: string
     start: VaultDraft
     // Saved contacts a card can be billed to.
     contacts: LabeledChoice[]
@@ -31,7 +32,7 @@ component VaultEditor
   state local: VaultDraft = noDraft()
   state edited = false
   resource page = exactPage() as shape Page
-  resource bots = vaultBots(start.allBots ? [] : start.botIds) as shape VaultBots else empty()
+  resource bots = vaultBots(spaceId, start.allBots ? [] : start.botIds) as shape VaultBots else empty()
   derive d = edited ? local : start
   resource access = vaultAccess(d.kind, d.policy, d.allBots, d.botIds, bots) as shape VaultAccess else empty()
   mutation saving as shape VaultSaved then afterSave
@@ -113,7 +114,7 @@ component VaultEditor
   action save
     if not busy
       hold(true)
-      send saving = saveVaultItem(d, bots.choosable)
+      send saving = saveVaultItem(spaceId, d, bots.choosable)
   action afterSave
     hold(false)
     if saveError == ""

@@ -43,6 +43,7 @@ import {
   importedInstructions,
   isRecord,
   looksLikeCredential,
+  mapConcurrent,
   messagingProviderName,
   parseAgentImport,
   readAgentImportFolder,
@@ -916,7 +917,7 @@ export async function agentImportSetupState(
   };
   const serverIds = [...new Set(input.serverIds)];
   const serverStates = Object.fromEntries(
-    await Promise.all(serverIds.map(async (id) => [id, await serverState(id)] as const)),
+    await mapConcurrent(serverIds, 8, async (id) => [id, await serverState(id)] as const),
   );
   const providers = [...new Set(input.providers)];
   const connected = await services.connectedProviders(actor, providers);

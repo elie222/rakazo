@@ -50,6 +50,9 @@ export const routineRunSources: Pick<Sources, "routineRuns"> = {
     return {
       runs: mergeRoutineRunPages(loaded).map((run) => ({
         id: run.id,
+        messageId: run.messageId ?? "",
+        chatKind: run.groupId ? "group" : "bot",
+        chatId: run.groupId ?? run.botId,
         at: formatRoutineRunAt(run, "en"),
         late: lateLabel(run),
         status: statusLabel(run),

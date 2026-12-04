@@ -8,6 +8,7 @@ import {
 } from "../../media/tool-result-image.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import {
+  claimRunSteering,
   loadCurrentTurnImages,
   withLatestStepScreenshot,
   withRecentTurnImages,
@@ -223,4 +224,53 @@ it("drops an oversized unreadable image on the current turn and marks it unavail
   );
   expect(hydrated[0]?.images).toBeUndefined();
   expect(hydrated[0]?.content).toBe("[image: corrupt.png (unavailable)]");
+});
+
+it("skips workspace file queueing and instructions in claimRunSteering when no computer is configured", async () => {
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+  );
+  const blocks: MessageBlock[] = [
+    {
+      kind: "file",
+      artifactId: "art-doc",
+      mimeType: "application/pdf",
+      name: "spec.pdf",
+      size: 1024,
+    },
+    { kind: "image", artifactId: "art-img", mimeType: "image/png", name: "shot.png" },
+  ];
+  const deps = {
+    events: {
+      claimSteering: vi.fn(async () => [
+        { id: "steer-1", messageId: "msg-steer", origin: "user", text: "See attached", blocks },
+      ]),
+    },
+    prisma: {
+      message: { findFirst: vi.fn(async () => null) },
+      artifact: {
+        findMany: vi.fn(async () => [
+          { id: "art-img", storageKey: "img.png", size: png.byteLength },
+        ]),
+      },
+    },
+    artifacts: { get: vi.fn(async () => png) },
+  } as unknown as ExecutorDeps;
+  const pendingTurnFiles: MessageBlock[][] = [];
+
+  const claimed = await claimRunSteering(
+    deps,
+    { threadId: "thread-1", botId: "bot-1", runId: "run-1", leaseOwner: "w-1", leaseFence: 1 },
+    [],
+    imageContext,
+    pendingTurnFiles,
+    { hasImages: false, computerAvailable: false },
+  );
+
+  expect(pendingTurnFiles).toEqual([]);
+  expect(claimed).toHaveLength(1);
+  expect(claimed[0]?.text).toBe("See attached");
+  expect(claimed[0]?.images).toEqual([{ name: "shot.png", mimeType: "image/png", data: png }]);
+  expect(claimed[0]?.imageFileFallback).toBe(false);
 });

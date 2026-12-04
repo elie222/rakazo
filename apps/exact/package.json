@@ -12,6 +12,7 @@
     "@orpc/contract": "1.16.2",
     "@rakazo/contracts": "workspace:*",
     "@rakazo/core": "workspace:*",
+    "@rakazo/i18n": "workspace:*",
     "@rakazo/logging": "workspace:*",
     "@rakazo/ui-tokens": "workspace:*",
     "zod": "4.6.7"
