@@ -286,7 +286,7 @@ component PaneBody
       OptionsBody(routed=false, inset=inset, credentialId=subId, modelRef=subKey, native=native, changed=modelsChanged,
         done=toModels)
     else if pane == "models"
-      ModelsPane(inset=inset, spaceId="", revision=modelsRevision, go=go)
+      ModelsPane(inset=inset, spaceId="", revision=(preferencesRevision + modelsRevision), go=go)
     else if pane == "voice"
       VoicePane(inset=inset, revision=(preferencesRevision + modelsRevision), spaceId="", go=go)
     else if pane == "general"

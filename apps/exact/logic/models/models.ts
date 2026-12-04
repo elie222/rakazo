@@ -13,6 +13,7 @@ import type {
 import type { ConnectedBackupOption } from "@rakazo/contracts/model-backups";
 import {
   backupChoiceKey,
+  canAddModelRoleChoice,
   connectedBackupOptions,
   modelConnectionNames,
   modelRoleChoiceKey,
@@ -154,12 +155,6 @@ function roleList(
         ? "Same as main model"
         : "Choose a model that can see the screen"
       : "Choose a model";
-  // A row that names no connection runs on its provider's, so its model is taken too.
-  const taken = new Set(
-    rows.map((row) =>
-      row.credentialId || row.creditOfferingId ? modelRoleChoiceKey(row) : backupChoiceKey(row),
-    ),
-  );
   const choice = (option: ConnectedBackupOption) => ({
     key: modelRoleChoiceKey(option),
     title: withConnectionName(option.label, option.connectionName),
@@ -173,8 +168,10 @@ function roleList(
     rows: rows.map((row, index) => {
       const connection = connectionFor(row);
       const level = index === 0 && primary && thinking && levels.length ? thinking : "";
+      const key = modelRoleChoiceKey(row);
+      const others = rows.filter((_, position) => position !== index);
       return {
-        key: modelRoleChoiceKey(row),
+        key,
         model: modelLabel(row),
         detail: [
           connectionName(row),
@@ -185,6 +182,15 @@ function roleList(
           connection && modelSettingsEditable(connection, entryFor(row), row.modelId)
             ? modelRef(row.modelId)
             : "",
+        replacements:
+          index === 0 && primary
+            ? []
+            : options
+                .filter(
+                  (option) =>
+                    modelRoleChoiceKey(option) !== key && canAddModelRoleChoice(option, others),
+                )
+                .map(choice),
       };
     }),
     options: [
@@ -198,11 +204,7 @@ function roleList(
         : []),
       ...options.map(choice),
     ],
-    fallbacks: options
-      .filter(
-        (option) => !taken.has(modelRoleChoiceKey(option)) && !taken.has(backupChoiceKey(option)),
-      )
-      .map(choice),
+    fallbacks: options.filter((option) => canAddModelRoleChoice(option, rows)).map(choice),
     canAdd: Boolean(primary || deployment) && view.backups.length < MAX_MODEL_BACKUPS,
     thinking,
     levels: levels.length
@@ -353,7 +355,7 @@ export const modelsSources: Pick<
 
   // One change to a purpose's list, made on the list as the server holds it now. `index` is the
   // row acted on; `key` the model picked, or the thinking level.
-  setModelRole: ([spaceId, role, op, index, key], store) =>
+  setModelRole: ([spaceId, role, op, index, key, fallbackKey], store) =>
     reply(async () => {
       const target = modelSettingsTarget(store, spaceId);
       const credentials = await rpc(store, "models/credentials", undefined, target.request);
@@ -361,6 +363,21 @@ export const modelsSources: Pick<
       const rows = listOf(view);
       const option = options.find((entry) => modelRoleChoiceKey(entry) === key);
       const picked = option ? choiceOf(option) : null;
+      const settingsScope = {
+        role: role as ModelRole,
+        scope: target.scope,
+        requireActiveOverride: target.scope === "space" ? (true as const) : undefined,
+      };
+      if (op === "replace") {
+        if (!picked) throw new Refusal("This model is no longer offered.");
+        await rpc(
+          store,
+          "models/replaceFallback",
+          { ...settingsScope, key: fallbackKey, choice: picked },
+          target.request,
+        );
+        return;
+      }
       let patch: Partial<ModelRoleSettings>;
       if (op === "primary") {
         if (key !== DEFAULT_KEY && !picked) throw new Refusal("This model is no longer offered.");
@@ -394,17 +411,7 @@ export const modelsSources: Pick<
           primary: { ...view.primary, thinkingLevel: (key || null) as ThinkingLevel | null },
         };
       }
-      await rpc(
-        store,
-        "models/setRole",
-        {
-          role: role as ModelRole,
-          scope: target.scope,
-          requireActiveOverride: target.scope === "space" ? true : undefined,
-          ...patch,
-        },
-        target.request,
-      );
+      await rpc(store, "models/setRole", { ...settingsScope, ...patch }, target.request);
     }),
 
   setMediaModel: ([spaceId, role, key], store) =>
