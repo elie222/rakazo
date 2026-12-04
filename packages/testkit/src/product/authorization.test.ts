@@ -509,6 +509,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
         "threads/sendWithRoutines",
         { botId: "missing-bot", clientNonce: "nope", routineIds: ["missing-routine"] },
       ],
+      [
+        "threads/skipImage",
+        { botId: "missing-bot", messageId: "missing-message", artifactId: "missing-artifact" },
+      ],
       ["threads/stop", { botId: "missing-bot" }],
       ["threads/stopHelper", { botId: "missing-bot", messageId: "missing-message" }],
       ["threads/retry", { botId: "missing-bot", runId: "missing-run" }],
