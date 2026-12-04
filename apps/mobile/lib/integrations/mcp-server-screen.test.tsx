@@ -331,6 +331,17 @@ it("lists the server's tools for their approvals only once they are opened", asy
   expect(container.textContent).toContain("create_issue");
 });
 
+it("lets the server's startup deadline govern the tools request", async () => {
+  await render();
+  await tap("3 tools");
+  await act(flush);
+  expect(vi.mocked(rpc)).toHaveBeenCalledWith(
+    "mcp/servers/tools",
+    { id: "srv-1" },
+    expect.objectContaining({ timeoutMs: null }),
+  );
+});
+
 const updates = () =>
   writes()
     .filter(([path]) => path === "mcp/servers/update")

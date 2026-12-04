@@ -72,8 +72,8 @@ function McpServerScreen({ id }: { id: string }) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const toolCount = manageable && server?.health.status === "ok" ? server.health.toolCount : null;
-  // Listing launches the server, so it waits until someone opens its tools and reads once.
-  const toolsRead = rpcQuery("mcp/servers/tools", { id });
+  // Listing can start a server. Use the server's probe deadline and fetch only on demand.
+  const toolsRead = rpcQuery("mcp/servers/tools", { id }, undefined, { timeoutMs: null });
   const tools = useScreenQuery(
     { ...toolsRead, queryKey: [...toolsRead.queryKey, server?.revision] },
     { enabled: toolsOpen && Boolean(toolCount), onFocus: false, onForeground: false },
