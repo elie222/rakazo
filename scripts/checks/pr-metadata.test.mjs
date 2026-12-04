@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { bodyProblems, privacyProblems, scopeProblems, titleProblems } from "./pr-metadata.mjs";
+
+const body =
+  "## What\n\nDoes a thing.\n\n## Why\n\nIt was missing.\n\n## Changes\n\n- One.\n\n## Risk\n\nNone.\n\n## Tested\n\nUnit tests.\n";
+
+test("accepts a plain title and the standard sections", () => {
+  assert.deepEqual(titleProblems("Let a bot archive itself"), []);
+  assert.deepEqual(bodyProblems(body), []);
+});
+
+test("rejects a type prefix in the title", () => {
+  assert.equal(titleProblems("feat(web): add pins").length, 1);
+  assert.equal(titleProblems("[Bug] Pins vanish").length, 1);
+});
+
+test("rejects a description without the sections, out of order or left empty", () => {
+  assert.match(bodyProblems("Fixes the thing.").join(), /add the ## What, ## Why/);
+  assert.match(
+    bodyProblems(
+      body
+        .replace("## Why", "## Tmp")
+        .replace("## Tested", "## Why")
+        .replace("## Tmp", "## Tested"),
+    ).join(),
+    /order/,
+  );
+  assert.match(bodyProblems(body.replace("Unit tests.", "")).join(), /fill in the ## Tested/);
+});
+
+test("rejects local paths and real email addresses but not placeholders", () => {
+  assert.equal(privacyProblems("see /Users/someone/project/file.ts").length, 1);
+  assert.equal(privacyProblems("mail someone@company.io").length, 1);
+  assert.deepEqual(privacyProblems("the computer's /home/rakazo, user@example.com"), []);
+});
+
+test("keeps CHANGELOG.md to release pull requests", () => {
+  const files = [{ status: "M", path: "CHANGELOG.md" }];
+  assert.equal(scopeProblems("Let a bot archive itself", files).length, 1);
+  assert.deepEqual(scopeProblems("Release v1.2.3", files), []);
+});
+
+test("keeps catalog edits out of feature pull requests unless a language is added", () => {
+  const catalog = { status: "M", path: "packages/i18n/locales/de/messages.po" };
+  const code = { status: "M", path: "apps/web/src/App.tsx" };
+  assert.equal(scopeProblems("Show pins", [catalog, code]).length, 1);
+  assert.deepEqual(scopeProblems("Translate new strings", [catalog]), []);
+  assert.deepEqual(
+    scopeProblems("Add Polish", [
+      code,
+      catalog,
+      { status: "A", path: "packages/i18n/locales/pl/messages.po" },
+    ]),
+    [],
+  );
+});
