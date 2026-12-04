@@ -551,45 +551,61 @@ describe("attachHostBar", () => {
       parent.postMessage.mock.calls.filter(
         ([data]) => (data as { rakazoPointerMouse?: unknown }).rakazoPointerMouse,
       );
-    const pointer = (pointerType: string) => ({ pointerType, preventDefault: vi.fn() });
+    const pointer = (pointerType: string, type = "pointermove", buttons = 0) => ({
+      type,
+      pointerType,
+      buttons,
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+    });
 
-    it("tells the app once, at the first mouse or touchpad move or press", () => {
+    it("tells the app once, at the first mouse or touchpad move with no button held", () => {
       const { listeners, parent } = barFixture();
       listeners.get("pointermove")?.(pointer("mouse"));
-      listeners.get("pointerdown")?.(pointer("mouse"));
+      listeners.get("pointerup")?.(pointer("mouse", "pointerup"));
       expect(told(parent)).toEqual([[{ rakazoPointerMouse: true }, "*"]]);
       // Once told, the page stops watching.
       expect(listeners.has("pointermove")).toBe(false);
-      expect(listeners.has("pointerdown")).toBe(false);
+      expect(listeners.has("pointerup")).toBe(false);
     });
 
-    it("tells it at a press too", () => {
+    it("waits for a press to end, so the app's new layout never splits it into a drag", () => {
       const { listeners, parent } = barFixture();
-      listeners.get("pointerdown")?.(pointer("mouse"));
+      // A press is never watched at all.
+      expect(listeners.has("pointerdown")).toBe(false);
+      // A move with a button held is part of the press, or a drag.
+      listeners.get("pointermove")?.(pointer("mouse", "pointermove", 1));
+      expect(told(parent)).toEqual([]);
+      listeners.get("pointerup")?.(pointer("mouse", "pointerup"));
       expect(told(parent)).toHaveLength(1);
     });
 
     it("never tells it for a finger or a pen", () => {
       const { listeners, parent } = barFixture();
-      for (const type of ["pointermove", "pointerdown"]) {
-        listeners.get(type)?.(pointer("touch"));
-        listeners.get(type)?.(pointer("pen"));
+      for (const type of ["pointermove", "pointerup"]) {
+        listeners.get(type)?.(pointer("touch", type));
+        listeners.get(type)?.(pointer("pen", type));
       }
       expect(told(parent)).toEqual([]);
       expect(listeners.has("pointermove")).toBe(true);
+      expect(listeners.has("pointerup")).toBe(true);
     });
 
     it("only watches, ahead of the screen's own handlers, and changes nothing", () => {
       const { listenerOptions, listeners } = barFixture();
-      for (const type of ["pointermove", "pointerdown"]) {
+      for (const type of ["pointermove", "pointerup"]) {
         expect(listenerOptions.get(type)).toEqual({ capture: true, passive: true });
       }
-      const move = pointer("mouse");
-      const press = pointer("touch");
-      listeners.get("pointerdown")?.(press);
+      const press = pointer("touch", "pointerup");
+      const move = pointer("mouse", "pointermove", 1);
+      const lift = pointer("mouse", "pointerup");
+      listeners.get("pointerup")?.(press);
       listeners.get("pointermove")?.(move);
-      expect(move.preventDefault).not.toHaveBeenCalled();
-      expect(press.preventDefault).not.toHaveBeenCalled();
+      listeners.get("pointerup")?.(lift);
+      for (const event of [press, move, lift]) {
+        expect(event.preventDefault).not.toHaveBeenCalled();
+        expect(event.stopPropagation).not.toHaveBeenCalled();
+      }
     });
   });
 

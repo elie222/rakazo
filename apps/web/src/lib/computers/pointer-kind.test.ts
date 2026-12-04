@@ -3,11 +3,13 @@
 import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   noteMousePointer,
+  readPhoneDevice,
   readTouchLayout,
   resetPointerKindForTests,
+  usePhoneDevice,
   useTouchLayout,
 } from "./pointer-kind";
 
@@ -17,15 +19,49 @@ const mediaListeners = new Set<() => void>();
 let coarse = true;
 
 function Layout() {
-  return createElement("output", { "data-touch": String(useTouchLayout()) });
+  return createElement("output", {
+    "data-touch": String(useTouchLayout()),
+    "data-phone": String(usePhoneDevice()),
+  });
 }
 
 const shown = () => container.querySelector("output")?.getAttribute("data-touch");
+const phoneShown = () => container.querySelector("output")?.getAttribute("data-phone");
 
-const point = (pointerType: string, type = "pointermove") =>
+const point = (pointerType: string, type = "pointermove", buttons = 0) =>
   act(async () => {
-    window.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType }));
+    window.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType, buttons }));
   });
+
+const SYSTEM = ["userAgent", "maxTouchPoints", "userAgentData"] as const;
+
+/** The system the browser says it runs on. */
+function runOn(system: { userAgent?: string; maxTouchPoints?: number; mobile?: boolean }) {
+  if (system.userAgent !== undefined) {
+    Object.defineProperty(navigator, "userAgent", { value: system.userAgent, configurable: true });
+  }
+  if (system.maxTouchPoints !== undefined) {
+    Object.defineProperty(navigator, "maxTouchPoints", {
+      value: system.maxTouchPoints,
+      configurable: true,
+    });
+  }
+  if (system.mobile !== undefined) {
+    Object.defineProperty(navigator, "userAgentData", {
+      value: { mobile: system.mobile },
+      configurable: true,
+    });
+  }
+}
+
+const ANDROID_PHONE =
+  "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36";
+const IPHONE =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
+const IPAD_AS_MAC =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15";
+const WINDOWS_LAPTOP =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0";
 
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -47,6 +83,8 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
+  for (const name of SYSTEM) Reflect.deleteProperty(navigator, name);
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -76,8 +114,24 @@ it("leaves touch for good once a mouse moves, whatever touches and the browser s
   expect(readTouchLayout()).toBe(false);
 });
 
-it("leaves touch at a mouse press too", async () => {
-  await point("mouse", "pointerdown");
+it("waits for a mouse press to end and its click to land before leaving touch", async () => {
+  vi.useFakeTimers();
+  // The press starts on the layout it was aimed at, and holds it while a button is down.
+  await point("mouse", "pointerdown", 1);
+  expect(shown()).toBe("true");
+  await point("mouse", "pointermove", 1);
+  expect(shown()).toBe("true");
+  // The click comes right after the press ends, in the same turn, on the same layout.
+  await point("mouse", "pointerup");
+  expect(shown()).toBe("true");
+  expect(readTouchLayout()).toBe(true);
+  await act(async () => vi.advanceTimersByTime(0));
+  expect(shown()).toBe("false");
+  expect(readTouchLayout()).toBe(false);
+});
+
+it("leaves touch at once for a mouse move with no button held", async () => {
+  await point("mouse", "pointermove", 0);
   expect(shown()).toBe("false");
 });
 
@@ -122,4 +176,50 @@ it("keeps nothing, so the next page load starts from the browser's guess again",
     for (const listener of [...mediaListeners]) listener();
   });
   expect(shown()).toBe("true");
+});
+
+describe("a phone's own system", () => {
+  it("counts a touchscreen laptop as a phone only until a mouse moves", async () => {
+    runOn({ userAgent: WINDOWS_LAPTOP, maxTouchPoints: 10, mobile: false });
+    await act(async () => resetPointerKindForTests());
+    expect(phoneShown()).toBe("true");
+    expect(readPhoneDevice()).toBe(true);
+    await point("mouse");
+    expect(phoneShown()).toBe("false");
+    expect(readPhoneDevice()).toBe(false);
+  });
+
+  it("keeps a phone a phone with a mouse plugged in, though it is laid out for the mouse", async () => {
+    for (const system of [
+      { userAgent: ANDROID_PHONE },
+      { userAgent: IPHONE },
+      { userAgent: IPAD_AS_MAC, maxTouchPoints: 5 },
+      { userAgent: WINDOWS_LAPTOP, mobile: true },
+    ]) {
+      for (const name of SYSTEM) Reflect.deleteProperty(navigator, name);
+      runOn(system);
+      await act(async () => resetPointerKindForTests());
+      await point("mouse");
+      expect(shown()).toBe("false");
+      expect(phoneShown()).toBe("true");
+      expect(readPhoneDevice()).toBe(true);
+    }
+  });
+
+  it("goes by the browser's guess first, as before", async () => {
+    runOn({ userAgent: ANDROID_PHONE });
+    coarse = false;
+    await act(async () => {
+      for (const listener of [...mediaListeners]) listener();
+    });
+    expect(phoneShown()).toBe("false");
+    expect(readPhoneDevice()).toBe(false);
+  });
+
+  it("takes a Mac with no touch screen for no phone", async () => {
+    runOn({ userAgent: IPAD_AS_MAC, maxTouchPoints: 0 });
+    await act(async () => resetPointerKindForTests());
+    await point("mouse");
+    expect(readPhoneDevice()).toBe(false);
+  });
 });

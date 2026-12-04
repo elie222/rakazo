@@ -23,7 +23,7 @@ import {
   recallOpenComputer,
   rememberOpenComputer,
 } from "../../../lib/computers/computer-session";
-import { readTouchLayout } from "../../../lib/computers/pointer-kind";
+import { readPhoneDevice } from "../../../lib/computers/pointer-kind";
 import { desktopBridge } from "../../../lib/platform/desktop";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import {
@@ -345,7 +345,8 @@ export function useComputerControls({
   // A phone's browser can throw away a page that has sat in the background. That is not the person
   // leaving: the lease lapses by itself if they stay away, and the computer reopens if they come
   // back. A tab closed on a desktop, or a page closed as it hides, still hands back at once. A
-  // touchscreen laptop counts as a desktop once its touchpad or mouse moved.
+  // touchscreen laptop counts as a desktop once its touchpad or mouse moved; a phone with a mouse
+  // plugged in is still a phone.
   const hiddenSince = useRef<number | null>(null);
   useEventListener(document, "visibilitychange", () => {
     hiddenSince.current = document.visibilityState === "hidden" ? Date.now() : null;
@@ -353,7 +354,7 @@ export function useComputerControls({
   const discardedInBackground = () => {
     const hidden = hiddenSince.current;
     if (hidden === null || Date.now() - hidden <= DISCARD_HIDDEN_MS) return false;
-    return readTouchLayout() && !desktopBridge();
+    return readPhoneDevice() && !desktopBridge();
   };
   useEventListener(computerOpen ? window : null, "pagehide", () => {
     if (discardedInBackground()) return;

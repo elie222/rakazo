@@ -1116,6 +1116,34 @@ describe("a touchscreen laptop the browser takes for a phone", () => {
     expect([localStorage.length, sessionStorage.length]).toEqual(kept);
   });
 
+  it("gives the screen the keyboard when a mouse moves while in control", async () => {
+    await inControl();
+    (document.activeElement as HTMLElement | null)?.blur();
+    const post = vi.spyOn(frame()?.contentWindow as Window, "postMessage");
+    await point("mouse");
+    expect(document.activeElement).toBe(frame());
+    expect(post).toHaveBeenCalledWith({ rakazoScreenFocus: true }, "*");
+  });
+
+  it("holds the header still through a first touchpad press, so its click lands", async () => {
+    vi.useFakeTimers();
+    try {
+      await render("running", vi.fn(), { screen: true });
+      const take = button("Take control");
+      expect(take?.dataset.size).toBe("xl");
+      await point("mouse", "pointerdown");
+      expect(button("Take control")).toBe(take);
+      expect(take?.dataset.size).toBe("xl");
+      await point("mouse", "pointerup");
+      expect(button("Take control")).toBe(take);
+      expect(take?.dataset.size).toBe("xl");
+      await act(async () => vi.advanceTimersByTime(0));
+      expect(button("Take control")?.dataset.size).toBe("sm");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("gives the header a mouse's sizes and room once a mouse moves", async () => {
     await render("running", vi.fn(), { screen: true });
     expect(button("Take control")?.dataset.size).toBe("xl");

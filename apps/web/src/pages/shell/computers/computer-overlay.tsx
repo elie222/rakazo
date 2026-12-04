@@ -182,9 +182,11 @@ export function ComputerOverlay({
   const takeKeyboard = useEffectEvent(() => {
     if (takesKeyboard(frameRef.current?.getAttribute("src") ?? undefined)) focusScreen();
   });
+  // So does one laid out for a mouse while in control, as a touchscreen laptop is from the first
+  // move of its touchpad, though it took control by touch.
   useEffect(() => {
-    if (inControl) takeKeyboard();
-  }, [inControl]);
+    if (inControl && !touch) takeKeyboard();
+  }, [inControl, touch]);
   // With a keyboard and mouse, what the person copied here goes to the computer whenever they come
   // back to the screen, so their own paste keys paste it there; no key is changed on the way. A
   // phone's screen page reads its clipboard itself.

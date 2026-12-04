@@ -276,6 +276,35 @@ describe("useScreenWakeLock", () => {
     expect(wakeLock.request).toHaveBeenCalledOnce();
   });
 
+  it("keeps the lock on a phone with a mouse plugged in, so its screen does not sleep", async () => {
+    Object.defineProperty(navigator, "userAgent", {
+      value: "Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/131.0 Mobile Safari/537.36",
+      configurable: true,
+    });
+    try {
+      const first = sentinel();
+      const wakeLock = stubWakeLock(
+        vi
+          .fn<() => Promise<WakeLockSentinel>>()
+          .mockResolvedValueOnce(first)
+          .mockResolvedValue(sentinel()),
+      );
+      await show(Wake, true);
+      await act(async () =>
+        window.dispatchEvent(new PointerEvent("pointermove", { pointerType: "mouse" })),
+      );
+      expect(first.release).not.toHaveBeenCalled();
+      (first as { released: boolean }).released = true;
+      setVisibility("hidden");
+      await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+      setVisibility("visible");
+      await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+      expect(wakeLock.request).toHaveBeenCalledTimes(2);
+    } finally {
+      Reflect.deleteProperty(navigator, "userAgent");
+    }
+  });
+
   it("keeps the lock for a finger or a pen", async () => {
     const held = sentinel();
     const wakeLock = stubWakeLock(async () => held);

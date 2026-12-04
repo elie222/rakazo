@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useTouchLayout } from "../../../lib/computers/pointer-kind";
+import { usePhoneDevice } from "../../../lib/computers/pointer-kind";
 import { useMedia } from "../../../lib/pages/pages";
 import { desktopBridge } from "../../../lib/platform/desktop";
 import { useEventListener } from "../../../lib/use-event-listener";
@@ -123,10 +123,11 @@ export function useControlPageLock(active: boolean): void {
  * On a phone's browser, keeps the screen on while `control`. Browsers drop the lock on a hidden
  * page, so it is retaken. A computer with a mouse keeps its own display sleep and idle lock, which
  * hide the page, so control lapses when the person walks away. A touchscreen laptop counts as one
- * from the first move of its touchpad or mouse, which lets go of a lock already taken.
+ * from the first move of its touchpad or mouse, which lets go of a lock already taken. A phone with
+ * a mouse plugged in keeps the lock, since its screen still sleeps by itself.
  */
 export function useScreenWakeLock(control: boolean): void {
-  const phone = useTouchLayout() && !desktopBridge();
+  const phone = usePhoneDevice() && !desktopBridge();
   const active = control && phone;
   const held = useRef<WakeLockSentinel | null>(null);
   const session = useRef(0);

@@ -1039,6 +1039,27 @@ describe("leaving the page", () => {
     expect(recallOpenComputer()).toBeNull();
   });
 
+  it("keeps control when a phone with a mouse plugged in throws away a background page", async () => {
+    onPhone();
+    Object.defineProperty(navigator, "userAgent", {
+      value: "Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/131.0 Mobile Safari/537.36",
+      configurable: true,
+    });
+    try {
+      const { release } = await holdControl();
+      await act(async () =>
+        window.dispatchEvent(new PointerEvent("pointermove", { pointerType: "mouse" })),
+      );
+      await visibility("hidden");
+      await stayAway(30_000);
+      await leave();
+      expect(release).not.toHaveBeenCalled();
+      expect(recallOpenComputer()).toBe("bot-1");
+    } finally {
+      Reflect.deleteProperty(navigator, "userAgent");
+    }
+  });
+
   it("keeps control and the open computer when a phone throws away a background page", async () => {
     onPhone();
     const { release } = await holdControl();
