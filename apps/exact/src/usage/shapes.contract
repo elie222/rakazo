@@ -47,4 +47,5 @@ shape AllowanceWindow
 shape ModelAllowance
   key: string
   title: string
+  label: string
   windows: AllowanceWindow[]
