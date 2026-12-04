@@ -977,6 +977,7 @@ model Space {
   pausedAt                    DateTime?
   /// The size this Space's computers start at, over their owners' own size. Null follows them.
   computerSize                String?
+  lastSharedMemoryShortId     Int                          @default(0)
   memberships                 SpaceMember[]
   invites                     SpaceInvite[]
   bots                        Bot[]
@@ -995,6 +996,7 @@ model Space {
   connections                 Connection[]
   capabilities                CapabilityInstall[]
   memoryDocuments             MemoryDocument[]
+  memoryEntries               MemoryEntry[]
   agentHomes                  AgentHome[]
   browserProfiles             BrowserProfile[]
   artifacts                   Artifact[]
@@ -1321,6 +1323,7 @@ model Bot {
   parentBotId       String?
   spawnKey          String?
   memoryScope       String?
+  lastMemoryShortId Int               @default(0)
   parent            Bot?              @relation("BotChildren", fields: [parentBotId], references: [id], onDelete: SetNull)
   children          Bot[]             @relation("BotChildren")
   createdAt         DateTime          @default(now())
@@ -1347,6 +1350,7 @@ model Bot {
   scratchpadItems   ScratchpadItem[]
   taughtSkills      TaughtSkill[]
   memoryDocuments   MemoryDocument[]
+  memoryEntries     MemoryEntry[]
   agentHome         AgentHome?
   browserProfile    BrowserProfile?
   artifacts         Artifact[]
@@ -2177,19 +2181,20 @@ model CapabilityInstall {
 }
 
 model MemoryDocument {
-  id        String           @id @default(cuid())
-  spaceId   String
-  space     Space            @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  userId    String
-  botId     String?
-  bot       Bot?             @relation(fields: [botId], references: [id], onDelete: Cascade)
-  scope     String
-  path      String
-  content   String
-  revision  Int              @default(1)
-  createdAt DateTime         @default(now())
-  updatedAt DateTime         @updatedAt
-  revisions MemoryRevision[]
+  id              String           @id @default(cuid())
+  spaceId         String
+  space           Space            @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  userId          String
+  botId           String?
+  bot             Bot?             @relation(fields: [botId], references: [id], onDelete: Cascade)
+  scope           String
+  path            String
+  content         String
+  revision        Int              @default(1)
+  entriesSyncedAt DateTime?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  revisions       MemoryRevision[]
 
   @@unique([spaceId, scope, botId, path])
   @@index([spaceId, userId])
@@ -2208,6 +2213,44 @@ model MemoryRevision {
 
   @@unique([documentId, revision])
   @@map("memory_revisions")
+}
+
+model MemoryEntry {
+  id             String        @id @default(cuid())
+  spaceId        String
+  space          Space         @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  userId         String
+  botId          String?
+  bot            Bot?          @relation(fields: [botId], references: [id], onDelete: Cascade)
+  scope          String
+  documentPath   String        @default("MEMORY.md")
+  authorBotId    String?
+  kind           String        @default("profile")
+  tier           String        @default("hot")
+  shortId        String
+  topic          String        @default("General")
+  content        String
+  savedDate      String?
+  expiresAt      String?
+  endsWhen       String?
+  importance     Int           @default(60)
+  hitCount       Int           @default(0)
+  lastUsedAt     DateTime?
+  supersededById String?
+  supersededBy   MemoryEntry?  @relation("MemoryEntrySupersedes", fields: [supersededById], references: [id], onDelete: Cascade)
+  supersedes     MemoryEntry[] @relation("MemoryEntrySupersedes")
+  sourceRunId    String?
+  sourceThreadId String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([spaceId, scope, botId, tier, kind], map: "memory_entries_lookup_idx")
+  @@index([spaceId, userId], map: "memory_entries_space_user_idx")
+  @@index([supersededById], map: "memory_entries_superseded_idx")
+  // Partial unique indexes memory_entries_bot_short_id_key and
+  // memory_entries_shared_short_id_key are created in SQL because
+  // NULL botId values are not equal under standard PostgreSQL unique constraints.
+  @@map("memory_entries")
 }
 
 model AgentHome {

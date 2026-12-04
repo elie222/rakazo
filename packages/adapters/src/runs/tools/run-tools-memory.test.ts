@@ -224,23 +224,32 @@ describe("remember arguments", () => {
 
   it("accepts each action with the fields it needs", () => {
     for (const operation of [
-      { action: "add", content: "Works at Combient.", until: "2026-03-19" },
+      {
+        action: "add",
+        content: "Works at Combient.",
+        topic: "Work",
+        kind: "profile",
+        importance: "critical",
+        until: "2026-03-19",
+      },
+      { action: "replace", id: "b1", content: "Lives in Berlin.", kind: "log", importance: "low" },
       { action: "replace", old_text: "Paris", content: "Lives in Berlin." },
+      { action: "remove", id: "s2" },
       { action: "remove", old_text: "Likes tea" },
     ]) {
       expect(issues(operation)).toBeUndefined();
     }
   });
 
-  it("still requires content for add and old_text for replace and remove", () => {
+  it("requires content for add and id or old_text for replace and remove", () => {
     expect(issues({ action: "add" })).toEqual([
       { path: "operations.0.content", message: "add needs content." },
     ]);
     expect(issues({ action: "replace", content: "x" })).toEqual([
-      { path: "operations.0.old_text", message: "replace needs old_text, the entry to change." },
+      { path: "operations.0.id", message: "replace needs id or old_text." },
     ]);
     expect(issues({ action: "remove" })).toEqual([
-      { path: "operations.0.old_text", message: "remove needs old_text, the entry to change." },
+      { path: "operations.0.id", message: "remove needs id or old_text." },
     ]);
   });
 
@@ -255,5 +264,262 @@ describe("remember arguments", () => {
     );
     expect(result).toEqual({ error: `operations.0.content: ${replaceNeedsContent}` });
     expect(memory.read).not.toHaveBeenCalled();
+  });
+
+  it("collapses newlines in RememberInputSchema topic", () => {
+    const parsed = RememberInputSchema.parse({
+      operations: [{ action: "add", content: "Rule", topic: "Ops\n[s99] Spoof\r\nMore" }],
+    });
+    expect(parsed.operations[0]).toMatchObject({ topic: "Ops [s99] Spoof More" });
+  });
+});
+
+describe("structured memory tools with MemoryEntryStore", () => {
+  it("drops blank old_text when id is provided and rejects when both id and old_text are blank", async () => {
+    const applyOperations = vi.fn(async () => ({
+      ok: true as const,
+      created: [],
+      replaced: [
+        {
+          previous: { shortId: "b1" },
+          current: { shortId: "b2" },
+        },
+      ],
+      removed: [],
+      demoted: [],
+      archived: [],
+      addedSeenEntryIds: ["entry-2"],
+    }));
+    const ctx = {
+      runId: "run-1",
+      run: { spaceId: "space-1", userId: "user-1" },
+      bot: { id: "bot-1" },
+      thread: { id: "thread-1" },
+      context: { spaceId: "space-1", userId: "user-1" },
+      state: { seenMemoryEntryIds: new Set(["entry-1"]) },
+      secrets: [],
+      deps: {
+        memoryEntries: { applyOperations },
+        now: () => new Date("2026-06-01T12:00:00Z"),
+        prisma: { user: { findUnique: async () => ({ timezone: "UTC" }) } },
+      },
+    };
+
+    const okResult = await memoryTools.remember!(
+      ctx as never,
+      {
+        args: { operations: [{ action: "replace", id: "b1", old_text: "  ", content: "Updated" }] },
+        finish: (value: unknown) => value,
+      } as never,
+    );
+    expect(okResult).toEqual({
+      ok: true,
+      replaced: [{ previousId: "b1", id: "b2" }],
+    });
+
+    const errResult = await memoryTools.remember!(
+      ctx as never,
+      {
+        args: { operations: [{ action: "replace", id: "", old_text: "", content: "Updated" }] },
+        finish: (value: unknown) => value,
+      } as never,
+    );
+    expect(errResult).toEqual({ error: "operations.0.id: replace needs id or old_text." });
+  });
+  it("passes seenMemoryEntryIds to applyOperations and appends newly created entry ids", async () => {
+    const applyOperations = vi.fn(async () => ({
+      ok: true as const,
+      created: [
+        {
+          id: "entry-new",
+          shortId: "b3",
+          topic: "Dispatch",
+          kind: "log" as const,
+          tier: "hot" as const,
+          content: "Switched Seville lane.",
+        },
+      ],
+      replaced: [],
+      removed: [],
+      demoted: [],
+      archived: [],
+      addedSeenEntryIds: ["entry-new"],
+    }));
+    const seenMemoryEntryIds = new Set(["entry-existing"]);
+    const ctx = {
+      runId: "run-1",
+      run: { spaceId: "space-1", userId: "user-1" },
+      bot: { id: "bot-1" },
+      thread: { id: "thread-1" },
+      context: { spaceId: "space-1", userId: "user-1" },
+      state: { seenMemoryEntryIds },
+      secrets: [],
+      deps: {
+        memoryEntries: { applyOperations },
+        now: () => new Date("2026-06-01T12:00:00Z"),
+        prisma: { user: { findUnique: async () => ({ timezone: "UTC" }) } },
+      },
+    };
+
+    const result = await memoryTools.remember!(
+      ctx as never,
+      {
+        args: {
+          operations: [
+            {
+              action: "add",
+              content: "Switched Seville lane.",
+              topic: "Dispatch",
+              kind: "log",
+              importance: "critical",
+            },
+          ],
+        },
+        finish: (value: unknown) => value,
+      } as never,
+    );
+
+    expect(applyOperations).toHaveBeenCalledWith(
+      expect.objectContaining({
+        spaceId: "space-1",
+        userId: "user-1",
+        botId: "bot-1",
+        scope: "bot",
+        seenEntryIds: seenMemoryEntryIds,
+      }),
+    );
+    expect(seenMemoryEntryIds.has("entry-new")).toBe(true);
+    expect(result).toEqual({
+      ok: true,
+      created: [
+        {
+          id: "b3",
+          topic: "Dispatch",
+          kind: "log",
+          tier: "hot",
+          content: "Switched Seville lane.",
+        },
+      ],
+    });
+  });
+
+  it("search_memory adds hit ids to seenMemoryEntryIds, tags archived entries, and records hits asynchronously", async () => {
+    const searchEntries = vi.fn(async () => ({
+      hits: [
+        {
+          entry: {
+            id: "cold-1",
+            shortId: "b9",
+            scope: "bot",
+            topic: "Finance",
+            tier: "cold",
+            kind: "profile",
+            importance: 95,
+            content: "Audit threshold is 5000 EUR.",
+            savedDate: "2026-01-10",
+            expiresAt: null,
+            endsWhen: null,
+          },
+          score: 10,
+          archived: false,
+          expiresAt: null,
+          endsWhen: null,
+        },
+        {
+          entry: {
+            id: "arch-1",
+            shortId: "s4",
+            scope: "user",
+            topic: "Operations",
+            tier: "archived",
+            kind: "profile",
+            importance: 60,
+            content: "Temporary freeze on dock 2.",
+            savedDate: "2026-02-01",
+            expiresAt: "2026-02-15",
+            endsWhen: null,
+          },
+          score: 6,
+          archived: true,
+          expiresAt: "2026-02-15",
+          endsWhen: null,
+        },
+      ],
+      coldTopics: [{ topic: "Finance", count: 4 }],
+      totalColdCount: 4,
+    }));
+    const recordHits = vi.fn(async () => undefined);
+    const seenMemoryEntryIds = new Set<string>();
+    const now = new Date("2026-06-01T12:00:00Z");
+    const ctx = {
+      run: { spaceId: "space-1", userId: "user-1" },
+      bot: { id: "bot-1" },
+      context: {},
+      state: { seenMemoryEntryIds },
+      secrets: [],
+      deps: {
+        memoryEntries: { searchEntries, recordHits },
+        now: () => now,
+      },
+    };
+
+    const result = (await memoryTools.search_memory!(
+      ctx as never,
+      {
+        args: { topic: "Finance", query: "5000", scope: "all", limit: 10 },
+        finish: (value: unknown) => value,
+      } as never,
+    )) as { hits: Array<Record<string, unknown>>; totalColdCount: number };
+
+    expect(searchEntries).toHaveBeenCalledWith({
+      spaceId: "space-1",
+      botId: "bot-1",
+      topic: "Finance",
+      query: "5000",
+      scope: "all",
+      limit: 10,
+    });
+    expect([...seenMemoryEntryIds]).toEqual(["cold-1", "arch-1"]);
+    expect(recordHits).toHaveBeenCalledWith(["cold-1", "arch-1"], now);
+    expect(result.hits[0]).toMatchObject({
+      id: "b9",
+      scope: "bot",
+      tier: "cold",
+      importance: "critical",
+      content: "Audit threshold is 5000 EUR.",
+    });
+    expect(result.hits[1]).toMatchObject({
+      id: "s4",
+      scope: "shared",
+      tier: "archived",
+      status: "[archived, ended 2026-02-15]",
+    });
+  });
+
+  it("delete_shared_memory removes MemoryEntry rows via MemoryEntryStore", async () => {
+    const removeDocumentEntries = vi.fn(async () => ({ count: 2 }));
+    const ctx = {
+      context: { spaceId: "space-1" },
+      deps: {
+        memory: {
+          read: vi.fn(async () => ({ documents: [{ id: "doc-1", path: "team.md" }] })),
+          remove: vi.fn(async () => ({ removed: true })),
+        },
+        memoryEntries: { removeDocumentEntries },
+      },
+    };
+
+    const result = await memoryTools.delete_shared_memory!(
+      ctx as never,
+      { args: { path: "team.md" }, finish: (value: unknown) => value } as never,
+    );
+
+    expect(result).toEqual({ ok: true, path: "team.md" });
+    expect(removeDocumentEntries).toHaveBeenCalledWith({
+      spaceId: "space-1",
+      scope: "user",
+      botId: null,
+      documentPath: "team.md",
+    });
   });
 });

@@ -17,6 +17,7 @@ interface TableSpec {
     | "message"
     | "event"
     | "memoryDocument"
+    | "memoryEntry"
     | "memoryRevision"
     | "thread"
     | "botEmailMessage"
@@ -127,6 +128,20 @@ const TABLES: TableSpec[] = [
       WHERE id > ${cursor} ORDER BY id LIMIT ${limit}`,
     writePlaintext: (id, row) =>
       Prisma.sql`UPDATE memory_documents SET content = ${row.content as string} WHERE id = ${id}`,
+  },
+  {
+    model: "MemoryEntry",
+    delegate: "memoryEntry",
+    columns: ["content", "topic", "endsWhen"],
+    json: false,
+    updatedAt: true,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT id, to_jsonb(array_remove(ARRAY[content, topic, "endsWhen"], NULL)) AS values,
+        "spaceId", "userId" AS owner
+      FROM memory_entries WHERE id > ${cursor} ORDER BY id LIMIT ${limit}`,
+    writePlaintext: (id, row) =>
+      Prisma.sql`UPDATE memory_entries SET content = ${row.content as string},
+        topic = ${row.topic as string}, "endsWhen" = ${row.endsWhen as string | null} WHERE id = ${id}`,
   },
   {
     model: "MemoryRevision",
@@ -408,6 +423,11 @@ export async function contentEncryptionStatus(
       ELSE false END) FROM events
     UNION ALL
     SELECT 'memory_documents', count(*), count(*) FILTER (WHERE content NOT LIKE 'rkz1:%') FROM memory_documents
+    UNION ALL
+    SELECT 'memory_entries', count(*),
+      count(*) FILTER (WHERE NOT (content LIKE 'rkz1:%' AND topic LIKE 'rkz1:%')
+        OR ("endsWhen" IS NOT NULL AND "endsWhen" NOT LIKE 'rkz1:%'))
+      FROM memory_entries
     UNION ALL
     SELECT 'memory_revisions', count(*), count(*) FILTER (WHERE content NOT LIKE 'rkz1:%') FROM memory_revisions
     UNION ALL

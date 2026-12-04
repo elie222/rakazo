@@ -53,6 +53,7 @@ export const BUILTIN_TOOL_NAMES = [
   "add_mcp_server",
   "remove_mcp_server",
   "remember",
+  "search_memory",
   "delete_shared_memory",
   "web_search",
   "web_fetch",

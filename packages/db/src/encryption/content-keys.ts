@@ -158,6 +158,7 @@ export type SpaceSource =
   | "messages"
   | "events"
   | "memory_documents"
+  | "memory_entries"
   | "memory_revisions"
   | "bot_email_messages"
   | "meeting_sessions"
@@ -191,6 +192,7 @@ export const ROW_OWNER: Record<SpaceSource, string> = {
   messages: "threadId",
   events: "threadId",
   memory_documents: "userId",
+  memory_entries: "userId",
   memory_revisions: "documentId",
   bot_email_messages: "botId",
   meeting_sessions: "userId",
@@ -216,6 +218,7 @@ const ROW_CONTEXT: Record<SpaceSource, string> = {
   threads: `SELECT "spaceId", "userId" AS owner FROM threads WHERE id = $1`,
   events: `SELECT "spaceId", "threadId" AS owner FROM events WHERE id = $1`,
   memory_documents: `SELECT "spaceId", "userId" AS owner FROM memory_documents WHERE id = $1`,
+  memory_entries: `SELECT "spaceId", "userId" AS owner FROM memory_entries WHERE id = $1`,
   messages: `SELECT t."spaceId", m."threadId" AS owner FROM messages m JOIN threads t ON t.id = m."threadId" WHERE m.id = $1`,
   memory_revisions: `SELECT d."spaceId", r."documentId" AS owner FROM memory_revisions r JOIN memory_documents d ON d.id = r."documentId" WHERE r.id = $1`,
   native_calendar_requests: `SELECT "spaceId", "userId" AS owner FROM native_calendar_requests WHERE id = $1`,

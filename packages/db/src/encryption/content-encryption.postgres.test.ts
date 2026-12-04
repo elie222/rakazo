@@ -493,6 +493,89 @@ describePostgres("content encryption (PostgreSQL)", () => {
       ).toBe("They discussed the wombat budget");
     }));
 
+  it("encrypts memory entries, ignores null endsWhen during status checks, and migrates plaintext both ways", () =>
+    runAsSystem("test fixture", async () => {
+      const stored = async (id: string) =>
+        (
+          await raw.query<{ content: string; topic: string; endsWhen: string | null }>(
+            `SELECT content, topic, "endsWhen" FROM memory_entries WHERE id = $1`,
+            [id],
+          )
+        ).rows[0]!;
+      const entry = await prisma.memoryEntry.create({
+        data: {
+          spaceId,
+          userId,
+          botId,
+          scope: "bot",
+          shortId: `b-enc-${suffix}`,
+          topic: "Allergies",
+          content: "Allergic to kiwi",
+          endsWhen: "Doctor clears kiwi",
+        },
+      });
+      expect(entry).toMatchObject({
+        topic: "Allergies",
+        content: "Allergic to kiwi",
+        endsWhen: "Doctor clears kiwi",
+      });
+      const sealed = await stored(entry.id);
+      expect(sealed.content).toMatch(/^rkz1:/);
+      expect(sealed.topic).toMatch(/^rkz1:/);
+      expect(sealed.endsWhen).toMatch(/^rkz1:/);
+      expect(JSON.stringify(sealed)).not.toMatch(/kiwi|Allergies|Doctor/);
+
+      const updated = await prisma.memoryEntry.update({
+        where: { id: entry.id },
+        data: { content: "Allergic to kiwi and mango" },
+      });
+      expect(updated.content).toBe("Allergic to kiwi and mango");
+      expect((await stored(entry.id)).content).not.toContain("mango");
+
+      const legacy = `enc-entry-plain-${suffix}`;
+      await raw.query(
+        `INSERT INTO memory_entries (id, "spaceId", "userId", "botId", scope, "shortId", topic, content, "updatedAt")
+         VALUES ($1, $2, $3, $4, 'bot', $5, 'General', 'Legacy plain entry', now())`,
+        [legacy, spaceId, userId, botId, `b-legacy-${suffix}`],
+      );
+      const plaintext = async () =>
+        (await contentEncryptionStatus(prisma)).tables.find((t) => t.table === "memory_entries")!
+          .plaintext;
+      expect(await plaintext()).toBeGreaterThan(0);
+      expect(await prisma.memoryEntry.findUnique({ where: { id: legacy } })).toMatchObject({
+        topic: "General",
+        content: "Legacy plain entry",
+        endsWhen: null,
+      });
+
+      await migrateContent(prisma, { mode: "encrypt" });
+      const migrated = await stored(legacy);
+      expect(migrated.content).toMatch(/^rkz1:/);
+      expect(migrated.topic).toMatch(/^rkz1:/);
+      expect(migrated.endsWhen).toBeNull();
+      expect(await plaintext()).toBe(0);
+      expect(await prisma.memoryEntry.findUnique({ where: { id: legacy } })).toMatchObject({
+        topic: "General",
+        content: "Legacy plain entry",
+        endsWhen: null,
+      });
+
+      await migrateContent(prisma, { mode: "decrypt" });
+      expect(await stored(legacy)).toEqual({
+        content: "Legacy plain entry",
+        topic: "General",
+        endsWhen: null,
+      });
+      expect(await stored(entry.id)).toEqual({
+        content: "Allergic to kiwi and mango",
+        topic: "Allergies",
+        endsWhen: "Doctor clears kiwi",
+      });
+
+      await migrateContent(prisma, { mode: "encrypt" });
+      await prisma.memoryEntry.deleteMany({ where: { id: { in: [entry.id, legacy] } } });
+    }));
+
   it("creates a thread and its first message in one transaction", () =>
     runAsSystem("test fixture", async () => {
       const otherBot = `enc-bot-2-${suffix}`;

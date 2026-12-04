@@ -130,9 +130,17 @@ export * from "./meetings/meeting-service.js";
 export { MEETING_TRANSCRIPT_STORAGE_PREFIX } from "./meetings/meeting-transcript.js";
 export * from "./memory/account-memory-provider.js";
 export { purgeClearedConversationMemory } from "./memory/conversation-memory-cleanup.js";
-export { readAgentMemory } from "./memory/memory-context.js";
-export { agentMemoryMaxBytes, buildAgentMemoryPrompt } from "./memory/memory-context.prompt.js";
-export { latestEndedDate } from "./memory/memory-expiry.js";
+export {
+  loadAgentMemoryContextWithState,
+  readAgentMemory,
+  resolveMemoryEntryStore,
+} from "./memory/memory-context.js";
+export {
+  agentMemoryMaxBytes,
+  buildAgentMemoryPrompt,
+  buildAgentMemoryPromptFromSnapshot,
+} from "./memory/memory-context.prompt.js";
+export { latestEndedDate, userMemoryDate } from "./memory/memory-expiry.js";
 export * from "./memory/memory-provider-factory.js";
 export * from "./messaging/bot-messages.js";
 export * from "./messaging/chat-sdk-surface.js";

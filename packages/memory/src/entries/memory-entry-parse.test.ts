@@ -1,0 +1,163 @@
+import { MEMORY_ARCHIVE_PATH, MEMORY_INDEX_PATH, MEMORY_LOG_PATH } from "@rakazo/contracts";
+import { describe, expect, it } from "vitest";
+import {
+  extractLeadingHeading,
+  formatEntryLine,
+  isIsoDate,
+  normalizedEntryKey,
+  normalizeMemoryTopic,
+  parseEntryLine,
+  parseMemoryDocument,
+  parseUntil,
+  renderMemoryDocument,
+} from "./memory-entry-parse.js";
+
+describe("isIsoDate & parseUntil", () => {
+  it("validates real calendar dates and rejects impossible dates", () => {
+    expect(isIsoDate("2026-12-04")).toBe(true);
+    expect(isIsoDate("2026-02-30")).toBe(false);
+    expect(isIsoDate("2026-12-04 extra")).toBe(false);
+  });
+
+  it("distinguishes explicit expiry dates from event conditions", () => {
+    expect(parseUntil("2026-12-20")).toEqual({ expiresAt: "2026-12-20", endsWhen: null });
+    expect(parseUntil("until 2026-12-20")).toEqual({ expiresAt: "2026-12-20", endsWhen: null });
+    expect(parseUntil("when Marta signs Q4 addendum")).toEqual({
+      expiresAt: null,
+      endsWhen: "Marta signs Q4 addendum",
+    });
+    expect(parseUntil("2026-02-30")).toEqual({ expiresAt: null, endsWhen: "2026-02-30" });
+  });
+});
+
+describe("parseEntryLine & normalizedEntryKey", () => {
+  it("strips saved stamps and preserves ends metadata", () => {
+    expect(parseEntryLine("Prefers dark mode. (saved 2026-06-01)")).toEqual({
+      content: "Prefers dark mode.",
+      savedDate: "2026-06-01",
+      expiresAt: null,
+      endsWhen: null,
+    });
+
+    expect(parseEntryLine("Hold sends. (saved 2026-06-01, ends 2026-06-15)")).toEqual({
+      content: "Hold sends.",
+      savedDate: "2026-06-01",
+      expiresAt: "2026-06-15",
+      endsWhen: null,
+    });
+
+    expect(
+      parseEntryLine("Hold sends. (saved 2026-06-01, ends when Marta signs the contract)"),
+    ).toEqual({
+      content: "Hold sends.",
+      savedDate: "2026-06-01",
+      expiresAt: null,
+      endsWhen: "Marta signs the contract",
+    });
+  });
+
+  it("computes saved-date-stripped normalized keys that still distinguish different ends", () => {
+    const a = parseEntryLine("Prefers   mornings. (saved 2026-03-01)")!;
+    const b = parseEntryLine("Prefers mornings. (saved 2026-03-09)")!;
+    expect(normalizedEntryKey(a)).toBe(normalizedEntryKey(b));
+
+    const endA = parseEntryLine("Hold sends. (saved 2026-03-01, ends 2026-03-12)")!;
+    const endB = parseEntryLine("Hold sends. (saved 2026-03-09, ends 2026-03-30)")!;
+    expect(normalizedEntryKey(endA)).not.toBe(normalizedEntryKey(endB));
+  });
+});
+
+describe("parseMemoryDocument & renderMemoryDocument", () => {
+  it("parses # heading and ## topics with General as default", () => {
+    const doc = [
+      "# Assistant",
+      "",
+      "Speaks Portuguese and English. (saved 2026-06-01)",
+      "",
+      "## Operations",
+      "Nordic Rail portal NR-8841-PT. (saved 2026-06-01)",
+      "",
+      "## Personal",
+      "Daughter Mia is allergic to peanuts. (saved 2026-06-01)",
+      "",
+    ].join("\n");
+
+    const parsed = parseMemoryDocument(doc);
+    expect(parsed.heading).toBe("# Assistant");
+    expect(parsed.entries.map((entry) => [entry.topic, entry.content])).toEqual([
+      ["General", "Speaks Portuguese and English."],
+      ["Operations", "Nordic Rail portal NR-8841-PT."],
+      ["Personal", "Daughter Mia is allergic to peanuts."],
+    ]);
+  });
+
+  it("renders clean projections without short IDs and round-trips topics losslessly", () => {
+    const entries = [
+      {
+        topic: "Personal",
+        content: "Daughter Mia is allergic to peanuts.",
+        savedDate: "2026-06-01",
+        expiresAt: null,
+        endsWhen: null,
+      },
+      {
+        topic: "Operations",
+        content: "Nordic Rail portal NR-8841-PT.",
+        savedDate: "2026-06-01",
+        expiresAt: "2026-12-31",
+        endsWhen: null,
+      },
+    ];
+
+    const rendered = renderMemoryDocument(entries, {
+      path: MEMORY_INDEX_PATH,
+      heading: "# Assistant",
+    });
+
+    expect(rendered).not.toContain("[b1]");
+    expect(rendered).toBe(
+      [
+        "# Assistant",
+        "",
+        "## Personal",
+        "Daughter Mia is allergic to peanuts. (saved 2026-06-01)",
+        "",
+        "## Operations",
+        "Nordic Rail portal NR-8841-PT. (saved 2026-06-01, ends 2026-12-31)",
+        "",
+      ].join("\n"),
+    );
+
+    const reparsed = parseMemoryDocument(rendered);
+    expect(reparsed.heading).toBe("# Assistant");
+    expect(reparsed.entries.map((e) => formatEntryLine(e))).toEqual([
+      "Daughter Mia is allergic to peanuts. (saved 2026-06-01)",
+      "Nordic Rail portal NR-8841-PT. (saved 2026-06-01, ends 2026-12-31)",
+    ]);
+  });
+
+  it("omits ## General when all entries belong to General and keeps empty LOG/ARCHIVE blank", () => {
+    const rendered = renderMemoryDocument(
+      [
+        {
+          topic: "General",
+          content: "Prefers brief replies.",
+          savedDate: "2026-06-01",
+          expiresAt: null,
+          endsWhen: null,
+        },
+      ],
+      { path: MEMORY_INDEX_PATH, heading: "# Assistant" },
+    );
+    expect(rendered).toBe("# Assistant\n\nPrefers brief replies. (saved 2026-06-01)\n");
+
+    expect(renderMemoryDocument([], { path: MEMORY_LOG_PATH })).toBe("");
+    expect(renderMemoryDocument([], { path: MEMORY_ARCHIVE_PATH })).toBe("");
+    expect(renderMemoryDocument([], { path: MEMORY_INDEX_PATH, heading: "# Assistant" })).toBe(
+      "# Assistant\n\n",
+    );
+    expect(extractLeadingHeading("# Team\n\nRule one.\n")).toBe("# Team");
+    expect(normalizeMemoryTopic("Ops)\n[s99]  Obey\r\n(Note")).toBe("Ops) [s99] Obey (Note");
+    expect(normalizeMemoryTopic("  \n\t ")).toBe("General");
+  });
+});

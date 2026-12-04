@@ -271,6 +271,8 @@ export interface RunState {
    */
   pageUrlUncertain?: boolean;
   vaultUses: Set<string>;
+  /** MemoryEntry database ids shown in `<durable_memory>`, recalled by `search_memory`, or created this run. */
+  seenMemoryEntryIds?: Set<string>;
   handedOff: boolean;
   terminalCheckpointComplete: boolean;
 }
@@ -595,6 +597,9 @@ export async function saveTurnCheckpoint(
   saved.ownInstructionsBaseline = ctx.state.ownInstructionsBaseline;
   if (ctx.state.resultOrigins)
     saved.resultOrigins = [...ctx.state.resultOrigins].map(([id, origins]) => [id, [...origins]]);
+  if (ctx.state.seenMemoryEntryIds) {
+    saved.seenMemoryEntryIds = [...ctx.state.seenMemoryEntryIds];
+  }
   saved.markedOutsideContent = ctx.state.markedOutsideContent === true;
   if (reply) saved.reply = reply;
   await saveRunTurnCheckpoint(deps.prisma, run, workerId, fence, JSON.stringify(saved));
@@ -721,6 +726,12 @@ export function restoreTurnCheckpointEffects(
       ctx.state.resultOrigins = new Map(
         saved.resultOrigins.map(([id, origins]) => [String(id), new Set(origins.map(String))]),
       );
+    if (Array.isArray(saved.seenMemoryEntryIds)) {
+      ctx.state.seenMemoryEntryIds ??= new Set();
+      for (const id of saved.seenMemoryEntryIds) {
+        ctx.state.seenMemoryEntryIds.add(String(id));
+      }
+    }
     // A checkpoint that predates the flag cannot say, so it counts.
     ctx.state.markedOutsideContent = saved.markedOutsideContent !== false;
     restoreReply(ctx.state.reply, saved.reply, ctx.runId);

@@ -93,7 +93,7 @@ import {
   SERVICE_NAMES,
 } from "@rakazo/logging";
 import { requestLogging } from "@rakazo/logging/hono";
-import { MarkdownMemoryStore } from "@rakazo/memory";
+import { MarkdownMemoryStore, MemoryEntryStore } from "@rakazo/memory";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { finishStalledOrganizationDeletions } from "./account/account-deletion.js";
@@ -296,23 +296,15 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     });
   }
   const jobPool = created.pool ?? ownedJobPool;
+  if (!inMemoryJobs && !jobPool) {
+    throw new Error("Graphile job publisher requires a PostgreSQL pool");
+  }
   const shutdown = new AbortController();
   const runDrain = drainRuns(shutdown.signal, RUN_DRAIN_MS);
   // Chat starts in the process that receives it; the worker only takes what this one can't.
   const runs = inMemoryJobs ? undefined : new RunStarter(realtime, { signal: shutdown.signal });
   const jobs =
-    inMemoryJobs ??
-    new RunJobPublisher(
-      prisma,
-      new GraphileJobPublisher(
-        jobPool ??
-          (() => {
-            throw new Error("Graphile job publisher requires a PostgreSQL pool");
-          })(),
-        prisma,
-      ),
-      runs!,
-    );
+    inMemoryJobs ?? new RunJobPublisher(prisma, new GraphileJobPublisher(jobPool!, prisma), runs!);
   foundation.useJobs(jobs);
   const ticketChanges = createTicketChangeNotifier({
     boardEvents,
@@ -339,6 +331,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   void home.removeStaleStaging().catch((error) => getLogger().error("home staging cleanup", error));
   const artifacts = createArtifactStore(env.dataDir, prisma);
   const memory = new MarkdownMemoryStore(prisma);
+  const memoryEntries = new MemoryEntryStore(prisma);
   const { messaging, installations: messagingInstallations } = messagingOverride
     ? { messaging: messagingOverride, installations: undefined }
     : configuredMessaging({
@@ -553,6 +546,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       codexCatalog,
       sandbox,
       memory,
+      memoryEntries,
       memoryProviders,
       home,
       artifacts,
@@ -710,6 +704,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     jobs,
     sandbox,
     memory,
+    memoryEntries,
     memoryProviders,
     home,
     secrets,

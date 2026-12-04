@@ -92,6 +92,12 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
     space: { column: "spaceId" },
     ownerRelation: "user",
   },
+  MemoryEntry: {
+    table: "memory_entries",
+    fields: { content: {}, topic: {}, endsWhen: {} },
+    space: { column: "spaceId" },
+    ownerRelation: "user",
+  },
   MemoryRevision: {
     table: "memory_revisions",
     fields: { content: {} },

@@ -5,6 +5,28 @@ import {
   HISTORY_SEARCH_KINDS,
   HISTORY_SEARCH_MAX_RESULTS,
 } from "@rakazo/contracts";
+import { z } from "zod";
+
+export const SearchMemoryInputSchema = z.object({
+  query: z.string().trim().max(500).optional().describe("Keywords, codes, emails, or names."),
+  topic: z
+    .string()
+    .trim()
+    .max(120)
+    .transform((value) =>
+      value
+        .replace(/[\r\n]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim(),
+    )
+    .optional()
+    .describe("Topic from Cold memory for full-topic recall."),
+  scope: z
+    .enum(["bot", "shared", "all"])
+    .optional()
+    .describe('Search "bot", "shared", or "all" (default).'),
+  limit: z.number().int().min(1).max(50).optional(),
+});
 
 /** my_chats is offered only to runs historyMyChatsAllowed lets use it. */
 function searchHistoryTool(myChats: boolean): ConnectorTool {
@@ -83,6 +105,12 @@ export const searchHistoryThisChat = searchHistoryTool(false);
 
 /** History, email and memory tools. */
 export const memoryTools: ConnectorTool[] = [
+  {
+    name: "search_memory",
+    description:
+      "Search cold and archived durable memory when hot memory is not enough. Pass topic for full-topic recall, query for specific facts or codes, or both. Archived entries are tagged as ended history. Before updating or removing a cold-memory fact with remember, search it first to inspect its short id.",
+    inputSchema: z.toJSONSchema(SearchMemoryInputSchema, { io: "input" }),
+  },
   searchHistoryTool(true),
   {
     name: "claim_email_address",

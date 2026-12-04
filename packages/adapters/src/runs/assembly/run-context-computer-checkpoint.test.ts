@@ -205,3 +205,17 @@ it("keeps across a pause that a tool marked outside content, and counts it on an
   restoreTurnCheckpointEffects(older, checkpoint("browser_act"), model);
   expect(older.state.markedOutsideContent).toBe(true);
 });
+
+it("keeps seenMemoryEntryIds across a turn checkpoint pause and resume", async () => {
+  const paused = Object.assign(fixture([tool("browser_act")]), { deps: {}, run: {} });
+  paused.state.seenMemoryEntryIds = new Set(["entry-hot-1", "entry-cold-recalled-2"]);
+  await saveTurnCheckpoint(paused, checkpoint("browser_act"));
+  const resumed = fixture([tool("browser_act")]);
+  resumed.state.seenMemoryEntryIds = new Set(["entry-hot-1", "entry-hot-3"]);
+  expect(restoreTurnCheckpointEffects(resumed, saved.blob, model)).toBe(saved.blob);
+  expect([...(resumed.state.seenMemoryEntryIds ?? [])].sort()).toEqual([
+    "entry-cold-recalled-2",
+    "entry-hot-1",
+    "entry-hot-3",
+  ]);
+});

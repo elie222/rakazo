@@ -52,6 +52,7 @@ describe("built-in tool bridge", () => {
       "schedule_create",
       "schedule_list",
       "search_history",
+      "search_memory",
       "shell",
       "skill_read",
       "update_bot",
@@ -78,8 +79,9 @@ describe("built-in tool bridge", () => {
     // without abbreviating; shell says to open the bot's screen when a graphical program
     // finds no display; schedule_create takes an end date for a repeat or watch, so a limited
     // stretch is one routine; find_tool also finds apps and paid services; attach_file says to
-    // read a file the bot did not make before sending it.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(39_100);
+    // read a file the bot did not make before sending it; search_memory is core for cold-memory
+    // recall, and remember carries id/topic/kind/importance for structured entries.
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(41_000);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining(["render_plot", "create_space", "generate_secret", "scratchpad_add"]),
     );
