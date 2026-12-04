@@ -1,5 +1,6 @@
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import type { BoardEvent } from "@rakazo/contracts";
+import { bestEffort } from "@rakazo/logging";
 import { publishSpaceChange } from "../spaces/space-changes.js";
 
 /** A transient "this board changed" signal. Clients refetch the list on any frame. */
@@ -16,17 +17,19 @@ export function boardEventTopic(spaceId: string): string {
 export function createBoardEvents(realtime?: RealtimeFanout): BoardEvents {
   return {
     async notify(spaceId, change) {
+      await publishSpaceChange(realtime, spaceId, "board");
+      // compat-shim(after v0.20.0): already-open web clients still follow the dedicated board stream.
       const payload: BoardEvent = {
         spaceId,
         ...(change?.boardId ? { boardId: change.boardId } : {}),
         ...(change?.ticketId ? { ticketId: change.ticketId } : {}),
         createdAt: new Date().toISOString(),
       };
-      await realtime
-        ?.publish(boardEventTopic(spaceId), JSON.stringify(payload))
-        .catch(() => undefined);
-      // Apps that follow only the app-wide signal stream re-read the board on this one.
-      await publishSpaceChange(realtime, spaceId, "board");
+      if (realtime)
+        await bestEffort(
+          "legacy board signal",
+          realtime.publish(boardEventTopic(spaceId), JSON.stringify(payload)),
+        );
     },
     async *follow(spaceId, signal) {
       const queue: BoardEvent[] = [];

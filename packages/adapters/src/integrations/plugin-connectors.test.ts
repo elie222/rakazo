@@ -400,17 +400,17 @@ describe("portable plugin parser", () => {
       expect.objectContaining({ kind: "unsupported_field", name: "custom" }),
     );
   });
-  it("disables only MCP on schema mismatch or unknown top-level fields", () => {
+  it("installs servers from a loosely shaped MCP config", () => {
+    const remote = { url: "https://example.test/mcp", extra: true };
     for (const config of [
-      { $schema: "unknown", mcpServers: {} },
-      { $schema: schema.replace("plugin.schema", "mcp.schema"), mcpServers: {}, extra: true },
+      { $schema: "unknown", mcpServers: { remote }, extra: true },
+      { remote },
     ]) {
       const preview = parse(
         files().map((f) => (f.path === "mcp.json" ? { ...f, content: JSON.stringify(config) } : f)),
       );
-      expect(preview.skills).toHaveLength(1);
-      expect(preview.mcpServers).toEqual([]);
-      expect(preview.skipped[0]?.kind).toBe("mcp_invalid");
+      expect(preview.mcpServers.map((server) => server.endpoint)).toEqual([remote.url]);
+      expect(preview.skipped.filter((part) => part.kind.startsWith("mcp"))).toEqual([]);
     }
   });
   it("keeps text reference files with their skill", () => {
@@ -454,7 +454,7 @@ describe("portable plugin parser", () => {
       expect(() => parse([{ path, content: "{}" }])).toThrow(/paths/);
     },
   );
-  it("bounds file count and file size, rejects duplicate paths/names", () => {
+  it("bounds file count and file size, rejects duplicate paths", () => {
     expect(() =>
       parse(Array.from({ length: 5001 }, (_, i) => ({ path: `${i}`, content: "" }))),
     ).toThrow(/too many/);
@@ -462,9 +462,11 @@ describe("portable plugin parser", () => {
       /too large/,
     );
     expect(() => parse([...files(), files()[0]!])).toThrow(/duplicate file/);
-    expect(() => parse([...files(), { path: "skills/second/SKILL.md", content: skill }])).toThrow(
-      /duplicate skill/,
-    );
+  });
+  it("installs one skill of a duplicated name and skips the other", () => {
+    const preview = parse([...files(), { path: "skills/second/SKILL.md", content: skill }]);
+    expect(preview.skills).toHaveLength(1);
+    expect(preview.skipped.map((part) => part.kind)).toContain("skill_invalid");
   });
   it("digests all manifest and component content independent of listing order", () => {
     const original = parse();

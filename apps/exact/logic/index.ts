@@ -25,6 +25,7 @@ import { inviteSources } from "./invites/invites.ts";
 import { memorySources } from "./knowledge/memory.ts";
 import { openWorkSources } from "./knowledge/open-work.ts";
 import { skillSources } from "./knowledge/skills.ts";
+import { meetingSources } from "./meetings/meetings.ts";
 import { connectionSources } from "./models/connection.ts";
 import { modelOptionsSources } from "./models/model-options.ts";
 import { modelsSources } from "./models/models.ts";
@@ -46,6 +47,7 @@ import { templateSources } from "./templates/templates.ts";
 import { dictationSources } from "./thread/dictation.ts";
 import { draftSources } from "./thread/drafts.ts";
 import { mentionSources } from "./thread/mentions.ts";
+import { messagePinSources } from "./thread/message-pins.ts";
 import { threadOverlay, threadSources } from "./thread/thread.ts";
 import { usageSources } from "./usage/usage.ts";
 import { vaultSources } from "./vault/vault.ts";
@@ -95,6 +97,7 @@ const sources: Sources = {
   ...agentImportSources,
   ...groupSources,
   ...threadSources,
+  ...messagePinSources,
   ...mentionSources,
   ...draftSources,
   ...dictationSources,
@@ -110,6 +113,7 @@ const sources: Sources = {
   ...pluginSources,
   ...settingsSources,
   ...messagingSources,
+  ...meetingSources,
   ...spaceSources,
   ...organizationSources,
   ...onboardingSources,

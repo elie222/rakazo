@@ -151,6 +151,7 @@ export const SpaceChangeKind = z.enum([
   "pages",
   "nativeCalendar",
   "preferences",
+  "messagePins",
   "integrations",
   "vault",
   /** Work is waiting for one of the user's paired phones. */

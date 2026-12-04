@@ -35,15 +35,20 @@
       "development": "./src/messaging/messaging-requests.ts",
       "default": "./src/messaging/messaging-requests.ts"
     },
+    "./meeting-display": {
+      "types": "./src/meetings/meeting-display.ts",
+      "development": "./src/meetings/meeting-display.ts",
+      "default": "./src/meetings/meeting-display.ts"
+    },
     "./avatar-art": {
       "types": "./src/avatars/avatar-art.ts",
       "development": "./src/avatars/avatar-art.ts",
       "default": "./src/avatars/avatar-art.ts"
     },
     "./action-approval": {
-      "types": "./src/runs/action-approval.ts",
-      "development": "./src/runs/action-approval.ts",
-      "default": "./src/runs/action-approval.ts"
+      "types": "./src/runs/approval/action-approval.ts",
+      "development": "./src/runs/approval/action-approval.ts",
+      "default": "./src/runs/approval/action-approval.ts"
     },
     "./agent-import-document": {
       "types": "./src/agent-import/document.ts",
