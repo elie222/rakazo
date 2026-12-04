@@ -38,6 +38,7 @@ test "an agent document is reviewed and becomes a bot, which opens" on web, maco
   expect text "agent-import-count-skills" == "0 of 1"
   expect text "agent-import-count-model" == "0 of 1"
   expect text "agent-import-note-mo1" == "API key for Acme"
+  tap "agent-import-section-toggle-memory"
   expect tree has "agent-import-memory-m1"
   tap "agent-import-item-s1"
   expect text "agent-import-count-skills" == "1"
