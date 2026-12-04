@@ -4,7 +4,6 @@ import {
   createCallSendTracker,
   latestSpokenCallReply,
   newClientId,
-  pendingCallSecretAsk,
 } from "@rakazo/core/call-client";
 import { speechFromBlocks } from "@rakazo/core/speech-text";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -15,6 +14,7 @@ import { openThread } from "./thread-store.ts";
 type Call = {
   id: string;
   botId: string;
+  userId: string;
   base: string;
   space: string;
   token: string;
@@ -35,8 +35,29 @@ export function callRecordingContext(callId: string, store: Store) {
   const thread = openThread("bot", call.botId);
   if (!thread.snapshot || thread.stale)
     throw new Refusal("Wait for the conversation to reconnect.");
-  if (pendingCallSecretAsk(thread.snapshot)) throw new Refusal("Enter the code in chat.");
+  const refusal = callPromptRefusal(thread.snapshot);
+  if (refusal) throw new Refusal(refusal);
   return { base: call.base, space: call.space, token: call.token };
+}
+
+function callPromptRefusal(snapshot: Parameters<typeof callTurn>[0]): string {
+  const { kind } = callTurn(snapshot, "");
+  if (kind === "enter_code") return "Enter the code in chat.";
+  if (kind === "approve_on_screen") return "Review the request in chat.";
+  return "";
+}
+
+async function callClosingToken(call: Call, store: Store): Promise<string> {
+  const base = serverBase(store);
+  const token = store.get(KEPT.token);
+  if (!token || base !== call.base) throw new Refusal("Sign in again to end the call.");
+  if (token === call.token) return token;
+  // Account settings may rotate the session in another Exact window.
+  const { userId } = await rpc(store, "me", {}, { base, token, space: null });
+  if (userId !== call.userId || store.get(KEPT.token) !== token || serverBase(store) !== base)
+    throw new Refusal("Sign in again to end the call.");
+  call.token = token;
+  return token;
 }
 
 function finishCall(call: Call, store: Store): Promise<void> {
@@ -44,8 +65,8 @@ function finishCall(call: Call, store: Store): Promise<void> {
   let failure: unknown;
   call.closing = sends
     .closeAfterSends(call.id, async () => {
-      if (!belongsTo(call, store)) return;
       try {
+        const token = await callClosingToken(call, store);
         await rpc(
           store,
           "threads/endCall",
@@ -54,7 +75,7 @@ function finishCall(call: Call, store: Store): Promise<void> {
             callId: call.id,
             durationSeconds: Math.max(0, Math.floor((Date.now() - call.startedAt) / 1000)),
           },
-          call,
+          { base: call.base, space: call.space, token },
         );
       } catch (error) {
         if (!(error instanceof ApiError && error.status === 404)) failure = error;
@@ -89,9 +110,10 @@ export const voiceCallSources: Pick<
       if (!token || !space || !botId) return;
       const base = serverBase(store);
       const options = { base, token, space };
-      const [voice, consent] = await Promise.all([
+      const [voice, consent, profile] = await Promise.all([
         rpc(store, "voice/status", {}, options),
         rpc(store, "aiConsent/status", { uses: ["voice"] }, options),
+        rpc(store, "me", {}, { ...options, space: null }),
       ]);
       if (consent.recipients.some((recipient) => !recipient.allowed)) {
         settings = "ai-data-sharing";
@@ -101,7 +123,13 @@ export const voiceCallSources: Pick<
         settings = "voice";
         throw new Refusal("Connect speech and transcription in Voice settings to make a call.");
       }
-      const call = { ...options, botId, id: newClientId(), startedAt: Date.now() };
+      const call = {
+        ...options,
+        botId,
+        userId: profile.userId,
+        id: newClientId(),
+        startedAt: Date.now(),
+      };
       if (!belongsTo(call, store)) return;
       active = call;
       id = call.id;
@@ -123,7 +151,7 @@ export const voiceCallSources: Pick<
       message.blocks.some((block) => block.kind === "voice_call" && block.callId === callId),
     );
     return {
-      canSpeak: !thread.stale && !pendingCallSecretAsk(snapshot),
+      canSpeak: !thread.stale && !callPromptRefusal(snapshot),
       replyId: lastReply?.id ?? "",
       speech: lastReply ? speechFromBlocks(lastReply.blocks) : "",
       ended,

@@ -64,6 +64,8 @@ members App
           callError = result.error
           callSettings = result.settings
         else if result.id != ""
+          callId = result.id
+          callClosing = true
           send callEnded = hangUpVoiceCall(result.id)
       case none
         if liveCall

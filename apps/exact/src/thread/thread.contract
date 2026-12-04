@@ -845,9 +845,9 @@ component ThreadPane
                     background-color = "accent"
                   Avatar(avatar=o.avatar, initial=o.initial, size=22)
                   text o.name line-clamp=1 min-width=0
-          if ownCall and (voiceCall.starting or voiceCall.id != "")
+          if (ownCall or voiceCall.closing) and (voiceCall.starting or voiceCall.id != "")
             VoiceCallControls(call=voiceCall, canSpeak=(current(callProgress) and callProgress.canSpeak))
-          if ownCall and voiceCall.error != ""
+          if (ownCall or voiceCall.closing) and voiceCall.error != ""
             row align-items="center" gap=8 padding="0 12px"
               Refusal(message=voiceCall.error, testId="voice-call-error")
               if voiceCall.settings != ""

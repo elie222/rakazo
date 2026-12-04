@@ -284,6 +284,8 @@ component App
   task routeSignedOut when not session.signedIn and not pending(session) key=session.signedIn
     change(returnedToSignIn)
   action returnedToSignIn
+    callId = ""
+    callClosing = false
     picked = ""
     shownAlert = 0
     if settingsWindow

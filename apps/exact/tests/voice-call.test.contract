@@ -39,3 +39,20 @@ test "A voice call checks consent before offering the microphone"
   expect text "voice-call-error" == "Review AI data sharing in Account settings before starting a call."
   expect tree has "voice-call-settings"
   expect tree missing "record-voice-turn"
+
+test "An on-screen approval holds the call microphone closed"
+  size 390x844
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"voice-fixture","voiceId":"warm"}}
+  answer fetch "https://rakazo.test/rpc/aiConsent/status" with 200 {"json":{"scope":"space","version":"fixture-version","recipients":[]}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": {"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "waiting_input", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}, "activeRuns": [{"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "waiting_input", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}], "messages": [{"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "ask", "text": "Rename and archive these notes?", "detail": "Notes Personal\ntools.notes.renameNote\ntools.notes.archiveNote", "status": "pending", "approvalEffectId": "effect-1", "actions": [{"id": "allow", "label": "Allow once"}, {"id": "always", "label": "Always allow these tools"}, {"id": "deny", "label": "Deny"}]}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "start-voice-call"
+  clock data
+  expect disabled "record-voice-turn"
+  expect tree has "end-voice-call"
