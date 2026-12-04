@@ -20,6 +20,7 @@ use CallProgress, VoiceCallControls, VoiceCallView from "./voice-call.contract"
 component ThreadPane
   members "./video-attachment.contract"
   members "./auto-read-aloud.contract"
+  members "./composer-dictation.contract"
   props
     kind: string
     id: string
@@ -59,6 +60,8 @@ component ThreadPane
     sendWithEnter: bool
     showToolActivity: bool
     dictation: DictationView
+    dictate: action
+    canDictateWithKeyboard: bool
     readAloud: ReadAloudState
     readMessage: action
     callsAvailable: bool
@@ -79,8 +82,6 @@ component ThreadPane
   derive aimedSpeech = showingThread ? thread.rows.filter(r => r.messageId == aimedId and r.spoken != "") : []
   derive aimedImages = showingThread ? match first(thread.rows.filter(r => r.messageId == aimedId)) { case some(r) => r.imageSkips, case none => [] } : []
   derive dictationBusy = ownDictation and dictation.busy
-  task receiveWords when ownDictation and dictation.text != "" and draftRestored key=dictation.revision
-    after(1, addDictation)
   state draftRevision = 0
   resource composer = composerIdentity(kind, id) as shape ComposerIdentity else empty()
   resource mention = mentionPicker(kind, id, draft) as shape MentionPicker else empty()
@@ -237,10 +238,6 @@ component ThreadPane
       mentionedNames = mentionedNames.filter(n => v.includes(`@${n}`))
       draft = v
       changeDraft()
-  action addDictation
-    if ownDictation and dictation.text != "" and draftRestored
-      edit(draft.trim() == "" ? dictation.text : `${draft} ${dictation.text}`)
-      consumeDictation(dictation.revision)
   action changeDraft
     draftRevision = draftRevision + 1
     mentionIndex = 0
@@ -938,7 +935,9 @@ component ThreadPane
                   background-color = "accent"
                 image "symbol:add" font="-exact-subheadline"
             input type="file" id="attach" multiple=true display="none" change=attached testId="attach"
-            textarea id="composer" disabled=pending(sent) value=draft input=edit key=composerKey paste=pasteFiles drop=dropFiles rows=1 field-sizing="content" max-height=140
+            if dictationShortcut
+              button position="absolute" width=1 height=1 tabindex=-1 aria-hidden=true press=pressDictationShortcut aria-label="Dictate" aria-keyshortcuts="Mod+D" -exact-menu="none"
+            textarea id="composer" focus=dictationFieldFocus(true) blur=dictationFieldFocus(false) disabled=pending(sent) value=draft input=edit key=composerKey paste=pasteFiles drop=dropFiles rows=1 field-sizing="content" max-height=140
               placeholder=`Message ${shownChat.name}` aria-label="Message" testId="composer" flex=1 min-width=0
               padding=(page.platform == "macos" ? "9px 8px 15px" : "12px 8px") border="none" outline="none" background-color="transparent" color="foreground"
             if kind == "bot" and modelPicker
