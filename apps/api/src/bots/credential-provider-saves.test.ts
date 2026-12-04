@@ -228,6 +228,24 @@ describe("saving a login to a provider", () => {
     expect(JSON.parse(await secrets.load(row!.ciphertext, row!.id)).state).toBe("pending");
   });
 
+  it("stops asking a provider the deployment no longer allows", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { client, connectionId, gateway } = await setup();
+    const sent = await client.credentialProviders.requestSave({
+      connectionId,
+      bot: "*",
+      site: SITE,
+      fields,
+    });
+    vi.stubEnv("RAKAZO_CREDENTIAL_PROVIDER_ORIGINS", "http://other.example.test@user_a");
+    const asked = gateway.control.requests.length;
+    later();
+    expect((await client.credentialProviders.saveStatus({ requestId: sent.requestId })).state).toBe(
+      "expired",
+    );
+    expect(gateway.control.requests.length).toBe(asked);
+  });
+
   it("ends on a rejection or an expiry", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const { client, connectionId, gateway } = await setup();

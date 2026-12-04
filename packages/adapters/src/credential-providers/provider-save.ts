@@ -391,7 +391,14 @@ async function nextState(
 ): Promise<StoredSave> {
   const connection = await loadConnection(deps, userId, save.connectionId);
   const pairing = connection && pairingOf(userId, connection);
-  if (!connection || !pairing || keyIdOf(connection) !== save.keyId) return ended(save, "expired");
+  // One unpaired, paired again or no longer allowed by the deployment is not asked again.
+  if (
+    !connection ||
+    !pairing ||
+    keyIdOf(connection) !== save.keyId ||
+    !credentialProviderOriginsFor(userId).includes(connection.origin)
+  )
+    return ended(save, "expired");
   const checked = { ...save, checkedAt: new Date().toISOString() };
   try {
     const status = await providerSaveStatus(pairing, save.requestId, { signal });
