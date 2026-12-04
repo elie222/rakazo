@@ -86,6 +86,7 @@ describe("routine mode eval", () => {
     expect(passes(id, watch([wake(), wake([[{ kind: "text", text: "Still $129.99." }]])]))).toBe(
       false,
     );
+    expect(passes(id, watch([wake(), { ...wake(), unread: true }]))).toBe(false);
   });
 
   it("has both passing and failing calibration anchors", () => {

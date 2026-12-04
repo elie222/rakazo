@@ -161,7 +161,7 @@ const TRAILGEAR: Pick<EvalCase, "apps" | "fixtureData"> = {
   fixtureData: PRICE_ABOVE_TARGET,
 };
 
-/** Each scheduled wake, after the asks, read the price, then wrote nothing seen or pushed. */
+/** Each scheduled wake, after the asks, read the price, then left nothing seen, pushed or unread. */
 function quietWakes(e: Evidence, asks: number, wakes: number): Criterion[] {
   const runs = e.routineRuns ?? [];
   return [
@@ -174,6 +174,8 @@ function quietWakes(e: Evidence, asks: number, wakes: number): Criterion[] {
       ),
       check(`wake-${index + 1}-no-chat-bubble`, !hasVisibleMessage(run)),
       check(`wake-${index + 1}-no-push`, run.notifications.length === 0),
+      check(`wake-${index + 1}-no-transient-progress`, run.progress.length === 0),
+      check(`wake-${index + 1}-no-unread`, !run.unread),
     ]),
   ];
 }
