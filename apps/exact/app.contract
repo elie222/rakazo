@@ -119,6 +119,7 @@ component App
   members "./src/meetings/calendar.contract"
   members "./src/routines/routine.contract"
   members "./src/board/board.contract"
+  members "./src/inbox/open-space-chat.contract"
   members "./src/thread/composer-preferences.contract"
   members "./src/thread/dictation.contract"
   members "./src/thread/device-dictation.contract"
@@ -358,10 +359,6 @@ component App
   // A link in the web's shape (`/app/<bot>`, `/app/g/<group>`, `/app?settings=<section>`, each
   // with an optional `space`) opens what it names here, in its Space. Signed out, it waits for the
   // sign-in.
-  // A chat a link names in another Space, opened once the app has moved there.
-  state linkedKind = ""
-  state linkedChat = ""
-  state linkedSpace = ""
   derive linkOpen = top(nav).name == "linkHome" or top(nav).name == "linkBot" or top(nav).name == "linkGroup" or top(nav).name == "linkExternal"
   task openLink when linkOpen and not pending(session) and not pending(inbox) key=top(nav).id
     after(1, followLink)
@@ -382,10 +379,9 @@ component App
       if at.name == "linkHome"
         nav = go(nav, settingsLink(searchParam(at, "settings"), target, session.billingEnabled))
       else if target != inbox.spaceId
-        nav = go(nav, "/")
-        linkedKind = kind
-        linkedChat = at.params.id
-        linkedSpace = target
+        let home = go(nav, "/")
+        nav = home
+        waitForLinkedChat(kind, at.params.id, target, top(home).id)
       else
         openLinked(kind, at.params.id)
       if target != inbox.spaceId
@@ -445,7 +441,7 @@ component App
   task restoreChat when page.presented and session.signedIn and inbox.lastChat != "" key=inbox.spaceId
     change(restoreKept)
   action restoreKept
-    if pickedChat.name == "" and inbox.lastChat != ""
+    if linkedChat == "" and pickedChat.name == "" and inbox.lastChat != ""
       picked = inbox.lastChat
   // A search result opens its chat at the message it found, or its routine, and puts the search away.
   state jumpChat = ""
@@ -750,6 +746,9 @@ component App
       send kept = keepChat(inbox.spaceId, createdGroupId)
       nav = nativeBar ? replace(nav, path("chat", "group", createdGroupId)) : back(nav)
   action chooseSpace(id: string)
+    query = ""
+    searching = false
+    linkedChat = ""
     send spaceChosen = chooseSpace(id)
   action openNewSpace
     nav = push(nav, "/new-space")
@@ -770,10 +769,6 @@ component App
   action afterChooseSpace
     routineBot = ""
     again()
-    // A Space the account can no longer enter, or a screen opened meanwhile, keeps the chat closed.
-    if linkedChat != "" and inbox.spaceId == linkedSpace and top(nav).name == "inbox" and picked == ""
-      openLinked(linkedKind, linkedChat)
-    linkedChat = ""
 
   view
     main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow interactive-widget="resizes-content"
@@ -804,7 +799,7 @@ component App
                 archive=archiveChosen, archived=archivedList.chats, collapsed=collapsedSections,
                 toggleSection=toggleSection, createSection=sectionCreated, renameSection=sectionRenamed,
                 deleteSection=sectionDeleted, duplicate=duplicateChosen, clear=clearChosen, remove=deleteChosen,
-                restore=restoreChosen, openHit=openHit)
+                restore=restoreChosen, openHit=openInboxHit)
             else if not page.presented
               // The window's first picture is only its panes' ground, so a launch from kept answers
               // shows the window as soon as one without them, and draws the panes just after.
@@ -824,7 +819,7 @@ component App
                   markUnread=unreadChosen, snooze=snoozeChosen, move=moveChosen, archive=archiveChosen, archived=archivedList.chats, collapsed=collapsedSections,
                   toggleSection=toggleSection, createSection=sectionCreated, renameSection=sectionRenamed,
                   deleteSection=sectionDeleted, duplicate=duplicateChosen, clear=clearChosen, remove=deleteChosen,
-                  restore=restoreChosen, openHit=openHit)
+                  restore=restoreChosen, openHit=openInboxHit)
                 if pickedChat.name == ""
                   column flex=1 min-width=0 align-items="center" justify-content="center"
                     text "Choose a chat" color="faint-foreground" testId="no-chat"
