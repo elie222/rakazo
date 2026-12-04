@@ -109,6 +109,7 @@ type Reading = {
   /** What a card's own press settled, by row. */
   settled: ReadonlyMap<string, string>;
   showToolActivity: boolean;
+  revealedToolMessage: string;
   /** "bot" or "group": a helper is stopped only from its bot's own chat. */
   chatKind: string;
   memberName: (botId: string) => string;
@@ -237,7 +238,10 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
         });
         break;
       case "steps":
-        if (reading.showToolActivity && block.steps.length > 0)
+        if (
+          (reading.showToolActivity || reading.revealedToolMessage === message.id) &&
+          block.steps.length > 0
+        )
           rows.push({ ...blankRow(id, "steps", at), ...stepsRow(block, live) });
         break;
       case "subagent":
@@ -402,6 +406,7 @@ export function threadView(
   viewerId: string,
   botName: string,
   showToolActivity: boolean,
+  revealedToolMessage: string,
   presented = presentThread(thread),
 ): Thread {
   const snapshot = thread.snapshot;
@@ -419,6 +424,7 @@ export function threadView(
     ),
     settled: thread.settled,
     showToolActivity,
+    revealedToolMessage,
     chatKind: thread.kind,
     memberName: (botId) => members.get(botId)?.name ?? "Bot",
     peerLines: exchanges.lines,
@@ -507,9 +513,18 @@ export function messageRowId(
   messageId: string,
   viewerId: string,
   showToolActivity: boolean,
+  revealedToolMessage = "",
 ): string {
   const presented = presentThread(thread);
-  const rows = threadView(thread, 0, viewerId, "", showToolActivity, presented).rows;
+  const rows = threadView(
+    thread,
+    0,
+    viewerId,
+    "",
+    showToolActivity,
+    revealedToolMessage,
+    presented,
+  ).rows;
   const rowFor = (id: string) =>
     rows.find((entry) => entry.messageId === id) ??
     rows.find((entry) => entry.id === id || entry.id.startsWith(`${id}#`));

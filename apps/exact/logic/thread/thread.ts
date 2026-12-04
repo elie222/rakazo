@@ -175,10 +175,10 @@ export const threadSources: Pick<
 > = {
   // After the first snapshot, only a lifecycle event or a gap needs another read. Other events
   // patch the cached snapshot in place.
-  thread: async ([kind, id, utcOffset, botName, showToolActivity], store) => {
+  thread: async ([kind, id, utcOffset, botName, showToolActivity, revealedToolMessage], store) => {
     const thread = openThread(kind, id);
     await fresh(store, kind, id, thread);
-    return threadView(thread, utcOffset, viewer(), botName, showToolActivity);
+    return threadView(thread, utcOffset, viewer(), botName, showToolActivity, revealedToolMessage);
   },
 
   replyTarget: ([kind, id, messageId, botName]) => ({
@@ -307,12 +307,20 @@ export const threadSources: Pick<
 
   findMessage: async ([kind, id, messageId, showToolActivity], store) => {
     let rowId = "";
+    let revealedToolMessage = "";
+    const findRow = (thread: OpenThread) => {
+      const shown = messageRowId(thread, messageId, viewer(), showToolActivity);
+      if (shown || showToolActivity) return shown;
+      const revealed = messageRowId(thread, messageId, viewer(), false, messageId);
+      if (revealed) revealedToolMessage = messageId;
+      return revealed;
+    };
     const answer = await reply(async () => {
       const thread = openThread(kind, id);
       const epoch = ++thread.historyEpoch;
       await fresh(store, kind, id, thread);
       if (epoch !== thread.historyEpoch || !thread.snapshot) return;
-      rowId = messageRowId(thread, messageId, viewer(), showToolActivity);
+      rowId = findRow(thread);
       if (rowId) return;
       const before = thread.snapshot.messages;
       const page = await rpc(store, "threads/messages", {
@@ -325,14 +333,14 @@ export const threadSources: Pick<
         latest,
         preserveLivePageChanges(page, before, thread.snapshot.messages),
       );
-      rowId = messageRowId({ ...thread, ...opened }, messageId, viewer(), showToolActivity);
+      rowId = findRow({ ...thread, ...opened });
       if (!rowId) throw new Refusal("This message is no longer available.");
       thread.snapshot = opened.snapshot;
       thread.newerCursor = opened.newerCursor;
       thread.newerProbe = undefined;
       thread.seq += 1;
     });
-    return { ...answer, rowId };
+    return { ...answer, rowId, revealedToolMessage };
   },
 
   loadNewerMessages: ([kind, id], store) =>

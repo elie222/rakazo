@@ -154,3 +154,4 @@ shape CardCheck
 shape Found
   error: string
   rowId: string
+  revealedToolMessage: string

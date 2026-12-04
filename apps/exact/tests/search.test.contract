@@ -186,3 +186,29 @@ test "a search result whose message cannot be read says why" on web, macos
   clock settle
   expect tree has "jump-error"
   expect tree missing "marked-row"
+
+test "Opening a search hit reveals only its hidden tool activity"
+  size 390x844
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t1","botId":"b1","cursor":2,"olderCursor":null,"run":null,"messages":[{"id":"m1","threadId":"t1","seq":1,"role":"bot","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"steps","steps":[{"label":"Read sample notes","count":1}]}]},{"id":"m2","threadId":"t1","seq":2,"role":"bot","createdAt":"2026-01-01T09:01:00.000Z","blocks":[{"kind":"steps","steps":[{"label":"Summarize the notes","count":1}]}]}]}}
+  answer fetch "https://rakazo.test/rpc/search/query" with 200 {"json":{"hits":[{"kind":"message","botId":"b1","botName":"Research","title":"Research","snippet":"Read sample notes","messageId":"m1","seq":1}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/general"
+  clock settle
+  clock data
+  tap "show-tool-activity"
+  type "home" "/"
+  clock settle
+  clock data
+  tap "toggle-search"
+  type "search" "Read sample notes"
+  clock +300
+  clock data
+  tap "hit-0"
+  clock data
+  clock settle
+  expect tree has "steps-summary-m1#0"
+  expect tree missing "steps-summary-m2#0"
