@@ -40,6 +40,7 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: Artifac
   const box = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
   const [height, setHeight] = useState(0);
+  const [width, setWidth] = useState(0);
   const [started, setStarted] = useState(false);
   const [failed, setFailed] = useState(false);
   const html = useQuery({
@@ -63,13 +64,15 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: Artifac
       theme,
       displayMode: "inline",
       availableDisplayModes: ["inline"],
-      containerDimensions: { maxHeight: MCP_APP_MAX_HEIGHT },
+      containerDimensions: width
+        ? { maxHeight: MCP_APP_MAX_HEIGHT, maxWidth: width }
+        : { maxHeight: MCP_APP_MAX_HEIGHT },
       locale: i18n.locale,
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       platform: "web",
       deviceCapabilities: { touch, hover: !touch },
     }),
-    [theme, i18n.locale, touch],
+    [theme, i18n.locale, touch, width],
   );
   // The view's session lasts as long as its document; these change without restarting it.
   const contextRef = useRef(hostContext);
@@ -78,6 +81,17 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: Artifac
   openRef.current = open;
   const draftKey = useRef(composerDraftKey(target));
   draftKey.current = composerDraftKey(target);
+
+  // The card fills the message column, so the app is told the room it has and can lay itself out.
+  useEffect(() => {
+    const element = box.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setWidth(Math.floor(entry.contentRect.width));
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   // Drawn only near the screen: a long chat of apps should not run them all at once.
   useEffect(() => {
@@ -105,7 +119,7 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: Artifac
     const created = createMcpAppHost({
       input: latest.current.toolArguments,
       result: latest.current.toolResult,
-      hostContext: contextRef.current,
+      hostContext: () => contextRef.current,
       csp,
       send: (message) =>
         frame.current?.contentWindow?.postMessage({ type: "rakazo-app:host", message }, "*"),
@@ -143,6 +157,7 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: Artifac
         theme: hostContext.theme,
         locale: hostContext.locale,
         deviceCapabilities: hostContext.deviceCapabilities,
+        containerDimensions: hostContext.containerDimensions,
       }),
     [host, hostContext],
   );
@@ -152,7 +167,7 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: Artifac
   if (html.isError || failed) return null;
   const bordered = block.prefersBorder !== false;
   return (
-    <div ref={box} className="w-[552px] max-w-full" data-testid="mcp-app">
+    <div ref={box} className="w-full" data-testid="mcp-app">
       <div className="mb-1.5 px-1 text-label text-muted-foreground" dir="auto">
         {block.server}
       </div>
@@ -173,8 +188,12 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: Artifac
               )
             }
             style={{ height: started && height ? height : MIN_HEIGHT * 2 }}
-            // The shell declares no colour scheme; matching it keeps the frame see-through.
-            className="block w-full border-0 [color-scheme:light]"
+            // A frame whose colour scheme differs from its document's gets an opaque backdrop;
+            // following the app's theme keeps it see-through in both.
+            className={cn(
+              "block w-full border-0",
+              theme === "dark" ? "[color-scheme:dark]" : "[color-scheme:light]",
+            )}
           />
         ) : (
           <div style={{ height: MIN_HEIGHT * 2 }} />

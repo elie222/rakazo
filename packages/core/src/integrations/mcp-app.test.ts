@@ -105,6 +105,8 @@ describe("MCP app shell", () => {
     expect(MCP_APP_SHELL_HTML).toContain("<!--rakazo-app-boot-->");
     expect(MCP_APP_SHELL_HTML).toContain('sandbox="allow-scripts allow-forms"');
     expect(MCP_APP_SHELL_HTML).not.toContain("allow-same-origin");
+    // Follows the embedding frame's scheme, so a dark app sits on a see-through backdrop, not a light one.
+    expect(MCP_APP_SHELL_HTML).toContain('<meta name="color-scheme" content="light dark">');
   });
 });
 
@@ -128,6 +130,37 @@ describe("MCP app host", () => {
     });
     return { session, sent, openLink, offerMessage, onHeight, allowAction };
   }
+
+  it("gives the view the context as it is when it asks, and a later change right after it is ready", () => {
+    const sent: Array<Record<string, unknown>> = [];
+    let context: Record<string, unknown> = { theme: "dark" };
+    const session = createMcpAppHost({
+      input: {},
+      result: {},
+      hostContext: () => context,
+      send: (message) => sent.push(message as Record<string, unknown>),
+      allowAction: () => true,
+      openLink: vi.fn(),
+      offerMessage: vi.fn(),
+      onHeight: vi.fn(),
+    });
+    // Measured after the host was created, before the view started.
+    context = { theme: "dark", containerDimensions: { maxWidth: 300 } };
+    session.updateContext(context);
+    session.receive({ jsonrpc: "2.0", id: 1, method: "ui/initialize", params: {} });
+    expect(sent[0]).toMatchObject({ result: { hostContext: context } });
+
+    // Changed between the reply and the view's ready notification.
+    context = { theme: "light", containerDimensions: { maxWidth: 200 } };
+    session.updateContext(context);
+    session.receive({ jsonrpc: "2.0", method: "ui/notifications/initialized" });
+    expect(sent[1]).toEqual({
+      jsonrpc: "2.0",
+      method: "ui/notifications/host-context-changed",
+      params: context,
+    });
+    expect(sent).toHaveLength(4);
+  });
 
   it("answers initialize, then sends the call's input and result only once the view is ready", () => {
     const { session, sent } = host();

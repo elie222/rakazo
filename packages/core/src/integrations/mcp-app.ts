@@ -124,7 +124,7 @@ const SHELL_CSP =
  * The shell passes JSON-RPC both ways and marks a view's message with the latest gesture, if
  * it is still fresh.
  */
-export const MCP_APP_SHELL_HTML = `<!DOCTYPE html><meta http-equiv="Content-Security-Policy" content="${SHELL_CSP}"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body{margin:0;background:transparent}iframe{display:block;width:100%;height:100%;border:0;background:transparent}html,body{height:100%}</style><iframe id="app" title="App" sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer"></iframe><!--rakazo-app-boot--><script>
+export const MCP_APP_SHELL_HTML = `<!DOCTYPE html><meta http-equiv="Content-Security-Policy" content="${SHELL_CSP}"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><style>html,body{margin:0;background:transparent}iframe{display:block;width:100%;height:100%;border:0;background:transparent}html,body{height:100%}</style><iframe id="app" title="App" sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer"></iframe><!--rakazo-app-boot--><script>
 (() => {
   const frame = document.getElementById("app");
   const native = Boolean(window.ReactNativeWebView);
@@ -205,8 +205,11 @@ type ViewMessage = { id?: JsonRpcId; method?: string; params?: unknown };
 export interface McpAppHostOptions {
   input: Record<string, unknown>;
   result: Record<string, unknown>;
-  /** The `hostContext` a view gets at initialize: theme, locale, sizes. */
-  hostContext: Record<string, unknown>;
+  /**
+   * The `hostContext` a view gets at initialize: theme, locale, sizes. A function is read when the
+   * view asks, so a change between creating the host and the view's start is not lost.
+   */
+  hostContext: Record<string, unknown> | (() => Record<string, unknown>);
   /** The domains this host let the app reach, echoed to it as granted. */
   csp?: McpAppCsp;
   /** Posts a JSON-RPC message down to the view. */
@@ -230,6 +233,9 @@ const MAX_VIEW_MESSAGE_LENGTH = 64_000;
 export function createMcpAppHost(options: McpAppHostOptions) {
   let initialized = false;
   let teardowns = 0;
+  let given: string | null = null;
+  const currentContext = () =>
+    typeof options.hostContext === "function" ? options.hostContext() : options.hostContext;
   const reply = (id: JsonRpcId, result: object) => options.send({ jsonrpc: "2.0", id, result });
   const refuse = (id: JsonRpcId, code: number, message: string) =>
     options.send({ jsonrpc: "2.0", id, error: { code, message } });
@@ -238,7 +244,9 @@ export function createMcpAppHost(options: McpAppHostOptions) {
 
   function request(id: JsonRpcId, method: string, params: unknown) {
     switch (method) {
-      case "ui/initialize":
+      case "ui/initialize": {
+        const hostContext = currentContext();
+        given = JSON.stringify(hostContext);
         return reply(id, {
           protocolVersion: MCP_APP_PROTOCOL_VERSION,
           hostInfo: { name: "rakazo", version: "1.0.0" },
@@ -247,8 +255,9 @@ export function createMcpAppHost(options: McpAppHostOptions) {
             message: { text: {} },
             sandbox: { csp: options.csp ?? {} },
           },
-          hostContext: options.hostContext,
+          hostContext,
         });
+      }
       case "ping":
         return reply(id, {});
       case "ui/request-display-mode":
@@ -277,6 +286,11 @@ export function createMcpAppHost(options: McpAppHostOptions) {
     if (method === "ui/notifications/initialized") {
       if (initialized) return;
       initialized = true;
+      // The context may have changed after the view got it, while updates were held back.
+      const latest = currentContext();
+      if (given !== null && JSON.stringify(latest) !== given) {
+        notify("ui/notifications/host-context-changed", latest);
+      }
       notify("ui/notifications/tool-input", { arguments: options.input });
       notify("ui/notifications/tool-result", options.result);
       return;
