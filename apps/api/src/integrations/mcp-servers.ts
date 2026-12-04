@@ -79,6 +79,7 @@ export function mcpServerDto(
     value && typeof value === "object" && !Array.isArray(value) ? Object.keys(value) : [];
   const envKeys = keysOf(row.env);
   const headerKeys = keysOf(row.headers);
+  const manageable = organizationId === null || organizationId === viewer.managedOrganizationId;
   return {
     id: row.id,
     // An organization's server is in no one Space; it reads as in the viewer's.
@@ -105,7 +106,8 @@ export function mcpServerDto(
         ? "none"
         : oauth.status,
     oauthClientId: oauth.clientId,
-    oauthAuthorizationServer: oauth.authorizationServer,
+    // Only someone who can edit the server needs its issuer, whose query may carry a value.
+    oauthAuthorizationServer: manageable ? oauth.authorizationServer : null,
     enabled: row.enabled,
     verbatimResults: row.verbatimResults ?? false,
     revision: row.revision,
@@ -117,7 +119,7 @@ export function mcpServerDto(
     }),
     allBots: row.allBots ?? false,
     organization: organizationId !== null,
-    manageable: organizationId === null || organizationId === viewer.managedOrganizationId,
+    manageable,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

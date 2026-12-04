@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { mcpHeaderEditValid, mcpOAuthClientInput, mcpServerHeaders } from "./mcp-server-update.js";
+import {
+  mcpEndpointMoved,
+  mcpHeaderEditValid,
+  mcpOAuthClientInput,
+  mcpServerHeaders,
+} from "./mcp-server-update.js";
 
 const stored = ["X-Api-Key", "X-Team"];
 const headers = (name: string, value: string) =>
@@ -70,5 +75,30 @@ describe("mcpOAuthClientInput", () => {
       clientSecret: "new",
     });
     expect(mcpOAuthClientInput({ ...edit, clientId: " " })).toBe(null);
+  });
+
+  it("resends a client not yet bound to an authorization server when the server moves", () => {
+    const edit = { clientId: "id", clientSecret: "", scope: "", params: "", moved: true };
+    expect(
+      mcpOAuthClientInput({
+        ...edit,
+        stored: { oauthClientId: "id", oauthAuthorizationServer: null },
+      }),
+    ).toMatchObject({ clientId: "id" });
+    expect(
+      mcpOAuthClientInput({
+        ...edit,
+        stored: { oauthClientId: "id", oauthAuthorizationServer: "https://issuer.example.test/" },
+      }),
+    ).toBe(undefined);
+  });
+});
+
+describe("mcpEndpointMoved", () => {
+  it("treats spellings of one URL as one endpoint and a switch to stdio as a move", () => {
+    expect(mcpEndpointMoved("https://mcp.example.test", "https://mcp.example.test/")).toBe(false);
+    expect(mcpEndpointMoved("https://mcp.example.test/a", "https://mcp.example.test/b")).toBe(true);
+    expect(mcpEndpointMoved("https://mcp.example.test/", null)).toBe(true);
+    expect(mcpEndpointMoved(null, null)).toBe(false);
   });
 });

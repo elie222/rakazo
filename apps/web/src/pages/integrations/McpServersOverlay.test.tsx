@@ -638,6 +638,49 @@ it("keeps a stored OAuth client it shows when the edit leaves it alone", async (
   }
 });
 
+it("asks for a stdio client's authorization server instead of sending it blank", async () => {
+  const server = {
+    id: "srv_4",
+    slug: "mail",
+    name: "mail",
+    description: "",
+    transport: "stdio",
+    endpoint: null,
+    command: "npx",
+    hasArgs: false,
+    envKeys: [],
+    fileKeys: [],
+    headerKeys: [],
+    oauthStatus: "connected",
+    oauthClientId: "client-placeholder",
+    oauthAuthorizationServer: "https://issuer.example.test/",
+    hasSecret: true,
+    health: { status: "unknown" },
+    enabled: true,
+  } as unknown as McpServer;
+  mocks.list.mockReset().mockResolvedValue([server]);
+  mocks.update.mockReset().mockResolvedValue(server);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const button = (label: string) =>
+    Array.from(host.querySelectorAll("button")).find((item) => item.textContent === label);
+  try {
+    await act(async () => root.render(overlay("srv_4")));
+    await vi.waitFor(() => expect(button("Advanced")).toBeDefined());
+    await act(async () => button("Advanced")?.click());
+    await act(async () => {
+      const input = host.querySelector<HTMLInputElement>("#mcp-oauth-authorization-server")!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => button("Save")?.click());
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Add the OAuth client's authorization server.");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("reopens with cached servers and refreshes them in the background", async () => {
   mocks.list.mockReset().mockResolvedValue([server("cached")]);
   const host = document.createElement("div");

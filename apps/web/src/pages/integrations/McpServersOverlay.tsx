@@ -233,6 +233,16 @@ export function McpServersOverlay({
       setError(errorDetails(t`Add a stdio command.`));
       return;
     }
+    // A stdio server has no URL to discover its OAuth provider from.
+    if (
+      draft.transport === "stdio" &&
+      draft.oauthClientId.trim() &&
+      !draft.oauthAuthorizationServer.trim()
+    ) {
+      setDraft((current) => ({ ...current, advancedOpen: true }));
+      setError(errorDetails(t`Add the OAuth client's authorization server.`));
+      return;
+    }
     setSaving(true);
     try {
       const config = mcpServerConfig(draft, editing);
