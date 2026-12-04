@@ -143,21 +143,40 @@ async function ownedVoiceCalls(
     .map((call) => (active?.id === call.id ? active : { ...call, token }));
 }
 
-export async function forgetVoiceCall(
+async function callRecordsForSession(
+  store: Store,
+  storage: Storage,
+  base: string,
+  token: string,
+): Promise<Call[]> {
+  const pending =
+    (await bestEffort("read pending Exact voice calls", listCallRecords(storage))) ?? [];
+  const calls = new Map(pending.map((saved) => [saved.id, saved]));
+  if (active) calls.set(active.id, active);
+  return (
+    (await bestEffort(
+      "check the Exact voice calls owned by this session",
+      ownedVoiceCalls([...calls.values()], store, base, token),
+    )) ?? []
+  );
+}
+
+export async function callRecordIdsForSession(
   store: Store,
   storage: Storage,
   base: string,
   token: string,
 ): Promise<string[]> {
-  const pending =
-    (await bestEffort("read pending Exact voice calls", listCallRecords(storage))) ?? [];
-  const calls = new Map(pending.map((saved) => [saved.id, saved]));
-  if (active) calls.set(active.id, active);
-  const owned = await bestEffort(
-    "check the Exact voice calls owned by this session",
-    ownedVoiceCalls([...calls.values()], store, base, token),
-  );
-  const ownedCalls = owned ?? [];
+  return (await callRecordsForSession(store, storage, base, token)).map((call) => call.id);
+}
+
+export async function forgetVoiceCall(
+  store: Store,
+  storage: Storage,
+  base: string,
+  token: string,
+): Promise<void> {
+  const ownedCalls = await callRecordsForSession(store, storage, base, token);
   await Promise.all(
     ownedCalls.map((call) =>
       bestEffort(
@@ -166,7 +185,6 @@ export async function forgetVoiceCall(
       ),
     ),
   );
-  return ownedCalls.map((call) => call.id);
 }
 
 export const voiceCallSources: Pick<

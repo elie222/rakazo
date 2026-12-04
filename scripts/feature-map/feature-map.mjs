@@ -249,9 +249,9 @@ export const areas = [
         name: "Preview and play MP4 attachments in the transcript",
         web: ["pages/shell/chat/message-view.tsx", "components/messages/ArtifactFileCard.tsx"],
         mobile: ["thread"],
-        exact: ["src/thread/attachments.contract"],
+        exact: ["src/thread/video-attachment.contract"],
         status: "partial",
-        gap: "Exact saves or shares the file because its UI has no video player.",
+        gap: "Exact plays an MP4 in its chat after a press. Native previews still use the attachment download size limit.",
       },
       {
         id: "rich-cards",
@@ -682,8 +682,7 @@ export const areas = [
         web: ["settings:messaging"],
         mobile: ["(settings)/messaging"],
         exact: ["pane:messaging"],
-        status: "partial",
-        gap: "Manages links, workspace installs, requests, and connections. The external conversation list and policies are still missing.",
+        status: "done",
       },
       {
         id: "labs",

@@ -27,6 +27,7 @@
       "@rakazo/core/meeting-display": ["./shared/meeting-display"],
       "@rakazo/i18n/meeting-status": ["./shared/meeting-status"],
       "@rakazo/core/messaging-requests": ["./shared/messaging-requests"],
+      "@rakazo/core/room-settings": ["./shared/room-settings"],
       "@rakazo/core/avatar-art": ["./shared/avatar-art"],
       "@rakazo/core/bot-model": ["./shared/bot-model"],
       "@rakazo/core/bot-sections": ["./shared/bot-sections"],
