@@ -14,63 +14,6 @@ use DictationButton, DictationView from "./dictation.contract"
 use ReadAloudState, SpokenMessagePlayer from "./read-aloud.contract"
 use CallProgress, VoiceCallControls, VoiceCallView from "./voice-call.contract"
 
-// The chat as a route of its own, under the platform's navigation bar (a phone).
-component ThreadScreen
-  props
-    entry: Entry
-    kind: string
-    id: string
-    chat: Chat
-    time: Time
-    // Whether the person turned on the model picker in chat.
-    modelPicker: bool
-    // Moves when a bot's settings changed here, so its model reads again.
-    revision: number
-    pinsRevision: number
-    openBot: action
-    openGroup: action
-    openPage: action
-    // An imported agent's checklist opens where an item is finished, and reads again as `setupRevision` moves.
-    openSetup: action
-    setupRevision: number
-    jump: string
-    jumpKey: number
-    jumped: action
-    // The account can invite a friend, which a bot's chat offers.
-    invite: bool
-    openInvite: action
-    openImport: action
-    meetings: bool
-    openMeetings: action
-  inject
-    callsAvailable: bool
-    voiceCall: VoiceCallView
-    dialVoiceCall: action
-  view
-    column navigationKey=`${entry.id}` navigationScroll="transcript" position="absolute" inset=0
-      display="flex" flex-direction="column" background-color="background" testId="thread"
-      header display="flex" align-items="center" gap=8
-        text chat.name role="heading" aria-level=2 flex=1 testId="thread-title"
-        if kind == "bot" and callsAvailable and voiceCall.id == "" and not voiceCall.starting
-          button press=dialVoiceCall(id) aria-label="Call" testId="start-voice-call"
-            text "Call"
-        // One item at the bar's end: a bot's settings, or a group's under its faces.
-        if kind == "bot" and invite
-          button press=openInvite aria-label="Invite a friend" testId="open-invite"
-            image "symbol:follow"
-        if kind == "bot" and meetings
-          button press=openMeetings aria-label="Meetings" testId="open-meetings"
-            image "symbol:calendar"
-        if kind == "bot"
-          button press=openBot aria-label="Bot settings" testId="open-bot-settings"
-            image "symbol:more"
-        else
-          button press=openGroup aria-label="Group settings" testId="open-group-settings"
-            ChatAvatar(chat=chat, size=30)
-      ThreadPane(kind=kind, id=id, chat=chat, floatingTitle=false, time=time, modelPicker=modelPicker, revision=revision, holdRead=false,
-        pinsRevision=pinsRevision, jump=jump, jumpKey=jumpKey, jumped=jumped, openPage=openPage, openSetup=openSetup, setupRevision=setupRevision, invite=false, openInvite=openInvite,
-        openImport=openImport, meetings=false, openMeetings=openMeetings)
-
 // The chat itself, wherever it is placed: a route on a phone, the middle pane of a window.
 component ThreadPane
   members "./video-attachment.contract"
@@ -93,7 +36,6 @@ component ThreadPane
     jumpKey: number
     jumped: action
     openPage: action
-    openSetup: action
     // Moves when what a checklist item waits on may have changed, so its done marks read again.
     setupRevision: number
     // The account can invite a friend, which a bot's chat offers beside its title.
@@ -690,7 +632,7 @@ component ThreadPane
             answer=answer, toggle=toggleSteps, hovered=(r.messageId != "" and (r.messageId == hoveredId or r.messageId == focusedId)),
             pointer=(page.platform != "ios" and (floatingTitle or page.platform == "macos")),
             marked=(r.id == marked), hoverMessage=hoverMessage, focusMessage=focusMessage, aimMessage=aimMessage, replyTo=replyTo, viewPicture=viewPicture,
-            openFile=openFile, openPage=openPage, openSetup=openSetup, video=videoPreview, showVideo=showVideo, failVideo=failVideo, shares=shares, nativeSwitch=(page.platform == "ios"), filesBusy=pending(fetchedFile), fetchingFile=fetchingFile,
+            openFile=openFile, openPage=openPage, video=videoPreview, showVideo=showVideo, failVideo=failVideo, shares=shares, nativeSwitch=(page.platform == "ios"), filesBusy=pending(fetchedFile), fetchingFile=fetchingFile,
             signing=(signingKind == kind and signingId == id and (pending(cardStarted) or signingConnection != "") ? signingRow : ""),
             signIn=signIn, openPeer=openPeer)
       // One menu for every message: a right click or long press on a bubble, or its More button.
