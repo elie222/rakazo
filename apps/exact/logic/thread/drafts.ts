@@ -1,4 +1,9 @@
-import { messageTextFits } from "@rakazo/contracts";
+import {
+  MAX_REPLY_QUOTES,
+  messageTextFits,
+  REPLY_QUOTE_COMMENT_MAX_LENGTH,
+  truncateReplyQuote,
+} from "@rakazo/contracts";
 import type { Result, Sources, Storage } from "../../app.contract.d.ts";
 import { Refusal, reply, rethrowBake } from "../api/client.ts";
 
@@ -14,11 +19,14 @@ export const DRAFTS_FILE = "app:/data/composer-drafts.json";
 const EMPTY: Saved = {
   sharedRevision: 0,
   text: "",
+  pageId: "",
+  pageTitle: "",
   mentioned: [],
   mentionedNames: [],
   paths: [],
   names: [],
   types: [],
+  quotes: [],
 };
 
 type Incoming = { id: string; text: string };
@@ -57,6 +65,10 @@ async function readDrafts(storage: Storage): Promise<DraftStore> {
                       ? saved.sharedRevision
                       : 0,
                   ...pickedOf(saved),
+                  quotes: restoreQuotes(saved.quotes),
+                  ...(typeof saved.pageId === "string" && typeof saved.pageTitle === "string"
+                    ? { pageId: saved.pageId, pageTitle: saved.pageTitle }
+                    : {}),
                 },
               ],
             ]
@@ -92,6 +104,44 @@ function pickedOf(saved: Partial<Saved>): Pick<Saved, "mentioned" | "mentionedNa
     : { mentioned: [], mentionedNames: [] };
 }
 
+function restoreQuotes(value: unknown): Saved["quotes"] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, MAX_REPLY_QUOTES).flatMap((quote, index) => {
+    if (
+      typeof quote?.messageId !== "string" ||
+      typeof quote.text !== "string" ||
+      typeof quote.comment !== "string"
+    )
+      return [];
+    const text = truncateReplyQuote(quote.text.trim());
+    return text
+      ? [
+          {
+            id: typeof quote.id === "string" && quote.id ? quote.id : `stored:${index}`,
+            messageId: quote.messageId,
+            text,
+            comment: quote.comment.slice(0, REPLY_QUOTE_COMMENT_MAX_LENGTH),
+          },
+        ]
+      : [];
+  });
+}
+
+function sameQuotes(left: Saved["quotes"], right: Saved["quotes"]): boolean {
+  return (
+    left.length === right.length &&
+    left.every((quote, index) => {
+      const other = right[index];
+      return (
+        quote.id === other?.id &&
+        quote.messageId === other.messageId &&
+        quote.text === other.text &&
+        quote.comment === other.comment
+      );
+    })
+  );
+}
+
 function loaded(storage: Storage): Promise<DraftStore> {
   if (!drafts) {
     const read = readDrafts(storage);
@@ -112,11 +162,25 @@ function writeDrafts(storage: Storage, local: DraftStore): Promise<void> {
       unwritten = false;
       const kept = Object.fromEntries(
         [...local.drafts]
-          .filter(([, saved]) => saved.text !== "" || saved.sharedRevision > 0)
-          .map(([key, { text, mentioned, mentionedNames, sharedRevision }]) => [
-            key,
-            { text, mentioned, mentionedNames, sharedRevision },
-          ]),
+          .filter(
+            ([, saved]) => saved.text !== "" || saved.quotes.length > 0 || saved.sharedRevision > 0,
+          )
+          .map(
+            ([
+              key,
+              { text, mentioned, mentionedNames, pageId, pageTitle, quotes, sharedRevision },
+            ]) => [
+              key,
+              {
+                text,
+                mentioned,
+                mentionedNames,
+                sharedRevision,
+                ...(pageId ? { pageId, pageTitle } : {}),
+                ...(quotes.length ? { quotes } : {}),
+              },
+            ],
+          ),
       );
       await storage.fs.atomicWriteFile(
         DRAFTS_FILE,
@@ -139,14 +203,52 @@ function writeSoon(storage: Storage, local: DraftStore): void {
 }
 
 /** A message that went out leaves its chat's draft empty, unless it was changed meanwhile. */
-export async function sentDraft(storage: Storage, kind: string, id: string, text: string) {
+export async function sentDraft(
+  storage: Storage,
+  kind: string,
+  id: string,
+  sent: Pick<Saved, "text" | "pageId" | "pageTitle" | "paths" | "quotes">,
+) {
   const local = await loaded(storage);
+  const all = local.drafts;
   const key = chatKey(kind, id);
-  const current = local.drafts.get(key);
-  if (!current || current.text.trim() !== text) return;
-  if (current.sharedRevision > 0)
-    local.drafts.set(key, { ...EMPTY, sharedRevision: current.sharedRevision });
-  else local.drafts.delete(key);
+  const draft = all.get(key);
+  if (!draft) return;
+  const quotes = draft.quotes.filter(
+    (quote) =>
+      !sent.quotes.some(
+        (sentQuote) => sentQuote.id === quote.id && sentQuote.comment === quote.comment,
+      ),
+  );
+  const keptAttachments = draft.paths
+    .map((path, index) => ({
+      path,
+      name: draft.names[index] ?? "",
+      type: draft.types[index] ?? "",
+    }))
+    .filter(({ path }) => !sent.paths.includes(path));
+  const sentAttachments = keptAttachments.length !== draft.paths.length;
+  const sentBody = draft.text.trim() === sent.text;
+  const sentPage = draft.pageId === sent.pageId && draft.pageTitle === sent.pageTitle;
+  if (
+    sentBody &&
+    sentPage &&
+    quotes.length === 0 &&
+    keptAttachments.length === 0 &&
+    draft.sharedRevision === 0
+  ) {
+    all.delete(key);
+  } else if (sentBody || sentAttachments || quotes.length !== draft.quotes.length) {
+    all.set(key, {
+      ...draft,
+      ...(sentBody ? { text: "", mentioned: [], mentionedNames: [] } : {}),
+      ...(sentBody && sentPage ? { pageId: "", pageTitle: "" } : {}),
+      paths: keptAttachments.map(({ path }) => path),
+      names: keptAttachments.map(({ name }) => name),
+      types: keptAttachments.map(({ type }) => type),
+      quotes,
+    });
+  } else return;
   writeSoon(storage, local);
 }
 
@@ -228,7 +330,20 @@ export const draftSources: Pick<Sources, "composerDraft" | "keepDraft"> = {
   }),
 
   keepDraft: (
-    [kind, id, text, mentioned, mentionedNames, paths, names, types, sharedRevision],
+    [
+      kind,
+      id,
+      text,
+      mentioned,
+      mentionedNames,
+      paths,
+      names,
+      types,
+      pageId,
+      pageTitle,
+      quotes,
+      sharedRevision,
+    ],
     _store,
     storage,
   ) =>
@@ -238,10 +353,29 @@ export const draftSources: Pick<Sources, "composerDraft" | "keepDraft"> = {
       const key = chatKey(kind, id);
       const before = all.get(key) ?? EMPTY;
       if (before.sharedRevision !== sharedRevision) return;
-      if (text === "" && paths.length === 0 && sharedRevision === 0) all.delete(key);
-      else all.set(key, { text, mentioned, mentionedNames, paths, names, types, sharedRevision });
-      // Only the words and the bots picked are written: attachments live in memory.
-      if (before.text !== text || before.mentioned.join("\n") !== mentioned.join("\n"))
+      if (text === "" && paths.length === 0 && quotes.length === 0 && sharedRevision === 0)
+        all.delete(key);
+      else
+        all.set(key, {
+          text,
+          mentioned,
+          mentionedNames,
+          paths,
+          names,
+          types,
+          pageId,
+          pageTitle,
+          quotes,
+          sharedRevision,
+        });
+      // Attached files live in memory.
+      if (
+        before.text !== text ||
+        before.mentioned.join("\n") !== mentioned.join("\n") ||
+        before.pageId !== pageId ||
+        before.pageTitle !== pageTitle ||
+        !sameQuotes(before.quotes, quotes)
+      )
         writeSoon(storage, local);
     }),
 };

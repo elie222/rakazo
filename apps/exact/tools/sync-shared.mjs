@@ -19,6 +19,7 @@
 //   bot-sections.js  how `@rakazo/core` groups a chat list into pinned chats and sections, with bot-sections.d.ts
 //   organizations.js who may manage an organization, and who an address typed into a Space's invite is, from `@rakazo/core`
 //   action-approval.js the approval rule labels, choices and effects of `@rakazo/core`, with action-approval.d.ts
+//   room-settings.js how `@rakazo/core` reads and changes a team-chat room's listening and automated senders
 //   spending.js      how `@rakazo/core` reads and shows a spending limit's amount, with spending.d.ts
 //   search.js        how `@rakazo/core` keys, dedupes and previews Space search results, with search.d.ts
 //   bot-templates.js the apps a bot template works with, from `@rakazo/core`, with bot-templates.d.ts
@@ -33,6 +34,9 @@
 //   signup-survey.js the signup survey's choices and answers, from `@rakazo/contracts`
 //   labs.js          the Labs features an account opts into, from `@rakazo/contracts`
 //   vault.js         the Vault's bot access, save and import rules of `@rakazo/core`, with vault.d.ts
+//   agent-import-reader.js how `@rakazo/core` reads an agent's backup or export on this device
+//   bot.js           a bot's name and description limits from `@rakazo/contracts`
+//   import-setup.js, tool-activity.js  the checklist an imported agent's chat keeps, and when it is retired
 //   network-host.js  the server address validation from `@rakazo/contracts`
 //   groups.js        a group's member limits and default name from `@rakazo/contracts`
 //   bot-email.js     how `@rakazo/contracts` suggests and checks a bot's email address name
@@ -42,7 +46,16 @@
 // Every declaration points into types.d.ts, where each source module is one ambient module.
 // Run it with `bun run shared` after a change under packages/contracts or packages/core.
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, globSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  globSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -57,27 +70,46 @@ const CODE = {
   computer: "contracts/src/computers/computer",
   "user-device-client": "core/src/devices/user-device-client",
   groups: "contracts/src/spaces/groups",
+  bot: "contracts/src/bots/bot",
+  "bot-access": "contracts/src/bot-access/bot-access",
   "bot-email": "contracts/src/bots/bot-email",
   "bot-memory": "contracts/src/bots/bot-memory",
   "bot-secrets": "contracts/src/bots/bot-secrets",
   "vault-items": "contracts/src/integrations/vault-items",
   "vault-import": "contracts/src/integrations/vault-import",
   "agent-import": "contracts/src/integrations/agent-import",
+  "agent-import-reader": "core/src/agent-import/index",
   "agent-import-document": "core/src/agent-import/document",
+  "agent-import-rakazo-export": "core/src/agent-import/rakazo-export",
   "agent-import-selection": "core/src/agent-import/selection",
+  "import-setup": "core/src/agent-import/setup",
+  "tool-activity": "core/src/runs/tool-activity",
   "live-thread": "core/src/threads/live-thread",
+  "attachment-mime": "core/src/messages/attachments",
   "avatar-art": "core/src/avatars/avatar-art",
   "app-catalog": "core/src/integrations/app-catalog",
   "messaging-providers": "core/src/messaging/messaging-providers",
   "meeting-display": "core/src/meetings/meeting-display",
   "meeting-status": "i18n/src/meeting-status",
+  "run-status": "i18n/src/run-status",
+  "activity-preview": "i18n/src/activity-preview",
+  "routine-event-messages": "i18n/src/routine-event-messages",
+  "import-need": "i18n/src/import-need",
+  "activity-sections": "core/src/runs/activity-sections",
+  "activity-filters": "core/src/runs/activity-filters",
   "messaging-requests": "core/src/messaging/messaging-requests",
+  "room-settings": "core/src/bots/room-settings",
   "thread-cards": "core/src/threads/thread-cards",
+  "message-quote": "core/src/messages/message-quote",
+  "call-client": "core/src/calls/call-client",
+  "speech-text": "core/src/calls/speech-text",
+  "voice-response": "core/src/calls/voice-response",
   "routine-presets": "core/src/routines/routine-presets",
   "bot-model": "core/src/bots/bot-model",
   "model-providers": "core/src/models/model-providers",
   "model-connection-form": "core/src/models/model-connection-form",
   "model-settings-form": "core/src/models/model-settings-form",
+  "provider-settings-form": "core/src/models/provider-settings-form",
   "model-role-settings": "core/src/models/model-role-settings",
   "model-probe": "core/src/models/model-probe",
   "model-oauth": "core/src/models/model-oauth",
@@ -165,6 +197,28 @@ for (const [name, entry] of Object.entries(ENTRIES)) {
   );
 }
 
+// json5's browser build carries a polyfill that builds code from a string, which native hosts
+// refuse; its ES module build has none.
+const json5Module = {
+  name: "json5-module",
+  setup(build) {
+    const entry = createRequire(join(packages, "core/package.json")).resolve("json5");
+    build.onResolve({ filter: /^json5$/ }, () => ({
+      path: join(dirname(entry), "../dist/index.mjs"),
+    }));
+  },
+};
+
+// The Markdown parser must also run in the native data module, where there is no document.
+const markdownEntities = {
+  name: "markdown-entities",
+  setup(build) {
+    build.onResolve({ filter: /^decode-named-character-reference$/ }, ({ importer, path }) => ({
+      path: createRequire(importer).resolve(path),
+    }));
+  },
+};
+
 // One bundle per entry, with what they share (the contracts' schemas) in a chunk loaded once.
 const bundle = await Bun.build({
   entrypoints: Object.values(CODE).map((entry) => join(packages, `${entry}.ts`)),
@@ -174,8 +228,13 @@ const bundle = await Bun.build({
   splitting: true,
   naming: { entry: "[name].js", chunk: "chunk-[hash].js" },
   external: ["zod", "@orpc/contract"],
+  plugins: [json5Module, markdownEntities],
 });
 if (!bundle.success) {
   for (const log of bundle.logs) console.error(log);
   process.exit(1);
+}
+// An entry that is a folder's `index` is bundled under that name, so it takes its own.
+for (const [name, entry] of Object.entries(CODE)) {
+  if (posix.basename(entry) === "index") renameSync(join(out, "index.js"), join(out, `${name}.js`));
 }

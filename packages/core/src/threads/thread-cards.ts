@@ -25,7 +25,7 @@ export {
   dismissableAskMessageIds,
   resolveAskChoice,
 } from "../asks/answerable-ask.js";
-export { askOptionLetter, isSecretAskBlock } from "../asks/ask-kind.js";
+export { askOptionLetter, isQuestionAskBlock, isSecretAskBlock } from "../asks/ask-kind.js";
 export { separateAskAnswers } from "../asks/ask-replies.js";
 export {
   buildComposerMentionOptions,
@@ -52,10 +52,12 @@ export {
 export { previewSnippet } from "../messages/markdown-plain.js";
 export { projectMessageReactions } from "../messages/message-reactions.js";
 export {
+  blocksWithoutQuoteComments,
   channelMessageSender,
   isPageOriginReply,
   messageAuthorName,
   previewMessageText,
+  quotableTextBlocks,
   replyAttachment,
   replyLabel,
   replyLineLabel,

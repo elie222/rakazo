@@ -13,6 +13,7 @@ import {
   ROUTINE_MENTION_BATCH_MAX,
   ROUTINE_TRIGGER_REQUIRED,
   RoutineEmailSendersSchema,
+  RoutineEventFiltersSchema,
   RoutineSchema,
 } from "./routine.js";
 import { McpRoutineEventTypeSchema, RoutineWatchSchema } from "./routine-watch.js";
@@ -70,6 +71,8 @@ export const routinesRpc = {
               .optional(),
             /** Null removes the email trigger. */
             emailSenders: RoutineEmailSendersSchema.nullable().optional(),
+            /** Replaces every trigger's condition; `{}` lets every event start it again. */
+            eventFilters: RoutineEventFiltersSchema.optional(),
             /** Null clears the routine's own model and runs it on the bot's. */
             modelProvider: z.string().trim().min(1).max(80).nullable().optional(),
             modelId: z.string().trim().min(1).max(200).nullable().optional(),

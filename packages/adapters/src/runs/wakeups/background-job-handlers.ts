@@ -412,9 +412,17 @@ export function createBackgroundJobHandlers(deps: {
         await expireDeviceInvocation(deps, invocationId, { cancelBackup: false });
       },
     ),
-    "call.expire": spaceWork(thread, async (payload) => {
-      await settleCallRequest(deps, { ...payload, from: ["ringing"], status: "missed" });
-    }),
+    "call.expire": asOwner(
+      thread,
+      async (payload: BackgroundJobPayloads["call.expire"], _execution, tenant) => {
+        if (!payload.releaseAnswerKey) await holdWhilePaused(tenant.spaceId);
+        await settleCallRequest(deps, {
+          ...payload,
+          from: [payload.releaseAnswerKey ? "answered" : "ringing"],
+          status: "missed",
+        });
+      },
+    ),
     "cloud_agent.poll": spaceWork(cloudAgent, async (payload) => {
       await pollCloudAgent(
         {

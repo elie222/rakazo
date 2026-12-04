@@ -37,3 +37,15 @@ shape UsageReport
   models: UsageModelLine[]
   routines: UsageLine[]
   history: UsageLine[]
+
+shape AllowanceWindow
+  key: string
+  label: string
+  percent: number
+  resets: string
+
+shape ModelAllowance
+  key: string
+  title: string
+  label: string
+  windows: AllowanceWindow[]

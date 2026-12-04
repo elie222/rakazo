@@ -7,7 +7,7 @@ use LinkRow from "../models/models.contract"
 use ConnectionBody from "../models/connection.contract"
 use BillingSummary from "../billing/shapes.contract"
 use CreditChoice, CreditStep from "./credits.contract"
-use SettingsPage, SettingsSection, SettingsRow, SettingsError, ActionRow from "../ui/settings.contract"
+use SettingsPage, SettingsSection, SettingsError, ActionRow from "../ui/settings.contract"
 use PrimaryButton, TextButton from "../ui/buttons.contract"
 
 component WelcomeScreen
@@ -65,18 +65,22 @@ component SignupSurvey
       answered()
   view
     SettingsPage(inset=16, testId="signup-survey")
-      SettingsSection(title="")
-        SettingsRow(label="How will you use Rakazo?", first=true)
-          select value=use change=pickUse aria-label="How will you use Rakazo?" min-width=0 testId="survey-use"
-            option "" value=""
-            for c in choices.uses key=c.key
+      // Each question is labelled above its own control, and a dropdown says to choose until it has an answer.
+      SettingsSection(title="How will you use Rakazo?")
+        select value=use change=pickUse aria-label="How will you use Rakazo?" min-height="row.default"
+          padding="0 16px" border="none" outline="none" background-color="transparent" color="foreground"
+          testId="survey-use"
+          option "Choose" value=""
+          for c in choices.uses key=c.key
+            option c.title value=c.key
+      if choices.teamFor.includes(use)
+        SettingsSection(title="How big is your team?")
+          select value=teamSize change=pickTeam aria-label="How big is your team?" min-height="row.default"
+            padding="0 16px" border="none" outline="none" background-color="transparent" color="foreground"
+            testId="survey-team"
+            option "Choose" value=""
+            for c in choices.teamSizes key=c.key
               option c.title value=c.key
-        if choices.teamFor.includes(use)
-          SettingsRow(label="How big is your team?", first=false)
-            select value=teamSize change=pickTeam aria-label="How big is your team?" min-width=0 testId="survey-team"
-              option "" value=""
-              for c in choices.teamSizes key=c.key
-                option c.title value=c.key
       SettingsSection(title="How did you hear about us?")
         input value=source input=editSource aria-label="How did you hear about us?" maxlength=500
           min-height="row.default" padding="0 16px" border="none" outline="none" background-color="transparent"
@@ -102,7 +106,7 @@ component ModelStep
     go: action
     changed: action
     signOut: action
-  resource data = models(true) with revision as shape ModelsData else empty()
+  resource data = models(true, "") with revision as shape ModelsData else empty()
   state provider = ""
   state creditPlan: option<BillingSummary> = none
   derive activePlan = match creditPlan { case some(p) => p.spaceId == spaceId and billingEnabled ? some(p) : none, case none => none }

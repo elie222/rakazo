@@ -1963,6 +1963,8 @@ model Routine {
   githubEnabled  Boolean   @default(false)
   messageProvider String?
   emailSenders   String?
+  /// Conditions by trigger (`RoutineEventFiltersSchema`); a trigger without one starts on every event.
+  eventFilters   Json      @default("{}")
   modelProvider  String?
   modelId        String?
   thinkingLevel  String?

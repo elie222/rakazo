@@ -1,8 +1,11 @@
-// A bot's open work in its settings: what it is still doing, which can be added to, completed or reopened.
-use Reply from "../shapes.contract"
+// A bot's open work in its settings: what it is still doing, which can be added, completed, reopened or removed.
 use OpenWork from "./shapes.contract"
 use SettingsSection, SettingsInput, SettingsButton, SettingsError, ActionRow from "../ui/settings.contract"
 use IconButton from "../ui/buttons.contract"
+
+shape WorkChange
+  error: string
+  kind: string
 
 component OpenWorkSection
   props
@@ -11,7 +14,9 @@ component OpenWorkSection
   state adding = false
   state title = ""
   resource work = openWork(botId, all) as shape OpenWork else empty()
-  mutation changed as shape Reply refreshes work then afterChange
+  mutation changed as shape WorkChange refreshes work then afterChange
+  state removingId = ""
+  state removingTitle = ""
   derive busy = pending(changed)
   derive error = match changed { case some(r) => r.error, case none => "" }
   action toggleAdd
@@ -22,7 +27,7 @@ component OpenWorkSection
     if title.trim() != "" and not busy
       send changed = changeWork(botId, "add", "", title)
   action afterChange
-    if error == "" and adding
+    if adding and match changed { case some(r) => r.kind == "add" and r.error == "", case none => false }
       title = ""
       adding = false
   action complete(id: string)
@@ -31,10 +36,18 @@ component OpenWorkSection
   action reopen(id: string)
     if not busy
       send changed = changeWork(botId, "reopen", id, "")
+  action askRemove(id: string, title: string)
+    if not busy
+      removingId = id
+      removingTitle = title
+      showModal("remove-open-work")
+  action removeItem
+    if not busy and work.items.map(item => item.id).includes(removingId)
+      send changed = changeWork(botId, "remove", removingId, "")
   action showAll
     all = true
   view
-    if work.items.length > 0 or work.more or adding
+    if work.items.length > 0 or work.more or adding or error != ""
       column gap=8 testId="bot-open-work"
         row align-items="center" gap=8 margin="0 16px" min-height="control.sm"
           text "Open work" font-size="1rem" font-weight=500 flex=1
@@ -63,8 +76,15 @@ component OpenWorkSection
                 if w.parked
                   IconButton(symbol="symbol:reply", label=`Reopen ${w.title}`, fill="transparent", press=reopen(w.id),
                     testId=`open-work-reopen-${w.id}`)
+                IconButton(symbol="symbol:close", label=`Remove ${w.title}`, fill="transparent", press=askRemove(w.id, w.title),
+                  testId=`open-work-remove-${w.id}`)
           if work.more
             ActionRow(label="Show more", destructive=false, busy=false, first=(work.items.length == 0 and not adding),
               press=showAll, testId="open-work-more")
         if error != "" and not busy
           SettingsError(message=error, testId="open-work-error")
+        dialog id="remove-open-work" role="alertdialog" aria-label=`Remove “${removingTitle}”?`
+          button press=removeItem destructive=true commandfor="remove-open-work" command="close" testId="open-work-remove-confirm"
+            text "Remove"
+          button commandfor="remove-open-work" command="close" testId="open-work-remove-cancel"
+            text "Cancel"

@@ -10,6 +10,22 @@ import { isDeliveryMessage, isPeerReceiptBlocks } from "./message-visibility.js"
 /** Bound the source considered when deriving a reply excerpt. */
 export const MAX_QUOTABLE_SOURCE_LENGTH = 100_000;
 
+/** Text the server can check against a quoted selection, limited before parsing Markdown. */
+export function quotableTextBlocks(
+  blocks: readonly MessageBlock[],
+): Extract<MessageBlock, { kind: "text" }>[] {
+  if (isDeliveryMessage(blocks)) return [];
+  const text: Extract<MessageBlock, { kind: "text" }>[] = [];
+  let length = 0;
+  for (const block of blocks) {
+    if (block.kind !== "text") continue;
+    length += block.text.length;
+    if (length > MAX_QUOTABLE_SOURCE_LENGTH) return [];
+    text.push(block);
+  }
+  return text;
+}
+
 const REPLY_LINE_BREAK = /\r\n?|\n/u;
 
 /** The first nonblank reply line, capped without splitting a surrogate pair. */

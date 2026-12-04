@@ -10,6 +10,24 @@ shape Live
 
 shape ComposerIdentity
   id: string
+  maxQuotes: number
+  maxQuoteComment: number
+
+shape Quote
+  messageId: string
+  text: string
+  comment: string
+
+shape QuoteSelectionResult
+  messageId: string
+  text: string
+  error: string
+
+shape DraftQuote
+  id: string
+  messageId: string
+  text: string
+  comment: string
 
 // One choice of a question or approval. `letter` is "" for an approval's plain buttons.
 shape RowOption
@@ -34,6 +52,10 @@ shape RowField
 shape RowStep
   label: string
   state: string
+
+shape ImageSkip
+  artifactId: string
+  name: string
 
 // One block of a message. `kind` is "mine", "bot", "note", "working", "day", "ask", "form" (a tool's question),
 // "steps", "image", "file", "table", "page" (a page card: its title, `note` and the page in `artifactId`) or "author", which names the bot the rows under it are from, in a group.
@@ -67,10 +89,17 @@ shape Row
   messageId: string
   reactable: bool
   pinnable: bool
+  spoken: string
+  voiceBotId: string
   copy: string
   reply: string
+  quoteSource: string
+  quotes: Quote[]
   reactions: string[]
   artifactId: string
+  skipModel: bool
+  imageSkips: ImageSkip[]
+  video: bool
   body: string
   link: string
 
@@ -88,6 +117,7 @@ shape Thread
   hasOlder: bool
   viewingHistory: bool
   lastId: string
+  latestMessageSeq: number
 
 // A bot the composer can name: the `@` word being typed spans `start` to `end` of the draft.
 shape MentionOption
@@ -107,11 +137,19 @@ shape Draft
   visit: number
   sharedRevision: number
   text: string
+  pageId: string
+  pageTitle: string
   mentioned: string[]
   mentionedNames: string[]
   paths: string[]
   names: string[]
   types: string[]
+  quotes: DraftQuote[]
+
+shape StagedAttachments
+  visit: number
+  files: Picked[]
+  error: string
 
 // Who and what a reply in the composer answers: "" when it names no message here.
 shape ReplyTarget
@@ -147,3 +185,9 @@ shape CardCheck
 shape Found
   error: string
   rowId: string
+  revealedToolMessage: string
+
+shape SetupMarks
+  rowId: string
+  complete: bool
+  done: number[]

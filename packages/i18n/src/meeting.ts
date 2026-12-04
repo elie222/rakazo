@@ -1,9 +1,15 @@
 import { i18n } from "@lingui/core";
 import type { MeetingPlatform, MeetingStatus } from "@rakazo/contracts";
+import type { MeetingCalendarAction } from "@rakazo/core";
 import { meetingPlatformNames } from "@rakazo/core";
-import { meetingStatusMessages } from "./meeting-status.js";
+import {
+  meetingCalendarActionMessages,
+  meetingCalendarStatusMessage,
+  meetingStatusMessages,
+} from "./meeting-status.js";
 
-export { transcriptTime } from "@rakazo/core";
+export type { MeetingCalendarAction } from "@rakazo/core";
+export { meetingCalendarActions, transcriptTime } from "@rakazo/core";
 
 export function meetingPlatformLabel(platform: MeetingPlatform): string {
   return meetingPlatformNames[platform];
@@ -22,33 +28,11 @@ export function meetingTime(utcMs: number, locale = i18n.locale || "en"): string
   });
 }
 
-type CalendarEventState = {
-  selection: "none" | "once" | "series" | "skipped" | "another_bot";
-  recurring: boolean;
-  scheduled: boolean;
-  quotaReached?: boolean;
-};
-
-export type MeetingCalendarAction = "once" | "series" | "skip" | "removeSeries";
-
-export function meetingCalendarStatusLabel({
-  selection,
-  scheduled,
-  quotaReached,
-}: CalendarEventState) {
-  if (selection === "another_bot") return i18n._({ id: "Another bot", message: "Another bot" });
-  if (selection === "skipped") return i18n._({ id: "Skipped", message: "Skipped" });
-  if (scheduled) return meetingStatusLabel("scheduled");
-  if (quotaReached) return i18n._({ id: "Space limit reached", message: "Space limit reached" });
-  return selection === "none" ? undefined : i18n._({ id: "Selected", message: "Selected" });
-}
-
-export function meetingCalendarActions(event: CalendarEventState): MeetingCalendarAction[] {
-  // Choosing the already selected scope is a no-op, including choosing this
-  // occurrence when the whole series is already selected.
-  if (event.selection === "series") return ["skip", "removeSeries"];
-  if (event.selection === "once") return event.recurring ? ["series", "skip"] : ["skip"];
-  return event.recurring ? ["once", "series"] : ["once"];
+export function meetingCalendarStatusLabel(
+  event: Parameters<typeof meetingCalendarStatusMessage>[0],
+) {
+  const message = meetingCalendarStatusMessage(event);
+  return message && i18n._(message);
 }
 
 export function meetingCalendarSharingNotice(actions: readonly MeetingCalendarAction[]) {
@@ -60,14 +44,5 @@ export function meetingCalendarSharingNotice(actions: readonly MeetingCalendarAc
 }
 
 export function meetingCalendarActionLabel(action: MeetingCalendarAction) {
-  switch (action) {
-    case "once":
-      return i18n._({ id: "Join this meeting", message: "Join this meeting" });
-    case "series":
-      return i18n._({ id: "Join this series", message: "Join this series" });
-    case "skip":
-      return i18n._({ id: "Skip this meeting", message: "Skip this meeting" });
-    case "removeSeries":
-      return i18n._({ id: "Stop joining this series", message: "Stop joining this series" });
-  }
+  return i18n._(meetingCalendarActionMessages[action]);
 }

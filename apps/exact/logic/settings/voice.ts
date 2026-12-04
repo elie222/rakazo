@@ -1,18 +1,28 @@
-import type { VoiceCatalogEntry } from "@rakazo/contracts";
+import type { SettingsScope, VoiceCatalogEntry } from "@rakazo/contracts";
 import { voiceConnectionForm } from "@rakazo/contracts";
 import type { Sources } from "../../app.contract.d.ts";
 import { reply, rpc } from "../api/client.ts";
 import { modelRef } from "../models/providers.ts";
 
+const voiceScope = (spaceId: string): SettingsScope => (spaceId ? "space" : "account");
+
 export const voiceSources: Pick<
   Sources,
   "voiceSettings" | "voiceChoices" | "connectVoice" | "disconnectVoice" | "saveVoice"
 > = {
-  voiceSettings: async (_args, store) => {
+  voiceSettings: async ([spaceId], store) => {
+    const input = { scope: voiceScope(spaceId) };
+    const options = { space: spaceId || undefined };
+    if (
+      spaceId &&
+      !(await rpc(store, "spaceSettings/overrides", undefined, options)).includes("voice")
+    ) {
+      return { loaded: true, customized: false, ready: false, defaultProvider: "", providers: [] };
+    }
     const [catalog, credentials, status] = await Promise.all([
-      rpc(store, "voice/catalog", undefined),
-      rpc(store, "voice/credentials", { scope: "account" }),
-      rpc(store, "voice/status", { scope: "account" }),
+      rpc(store, "voice/catalog", undefined, options),
+      rpc(store, "voice/credentials", input, options),
+      rpc(store, "voice/status", input, options),
     ]);
     const known = new Set(catalog.map((entry) => entry.id));
     const hidden = new Map(
@@ -30,6 +40,8 @@ export const voiceSources: Pick<
     }));
     return {
       loaded: true,
+      customized: true,
+      ready: status.ready,
       defaultProvider: status.provider ?? "",
       providers: [...catalog, ...unavailable].map((entry) => {
         const credential = credentials.find((item) => item.provider === entry.id);
@@ -62,36 +74,53 @@ export const voiceSources: Pick<
       }),
     };
   },
-  voiceChoices: async ([provider, connected], store) => ({
+  voiceChoices: async ([spaceId, provider, connected], store) => ({
     items: connected
-      ? (await rpc(store, "voice/voices", { provider, scope: "account" })).map((voice) => ({
+      ? (
+          await rpc(
+            store,
+            "voice/voices",
+            { provider, scope: voiceScope(spaceId) },
+            { space: spaceId || undefined },
+          )
+        ).map((voice) => ({
           key: voice.id,
           label: voice.label,
         }))
       : [],
   }),
   connectVoice: (
-    [provider, apiKey, modelCredentialId, baseUrl, ttsModel, sttModel, voiceId],
+    [spaceId, provider, apiKey, modelCredentialId, baseUrl, ttsModel, sttModel, voiceId],
     store,
   ) =>
     reply(async () => {
-      await rpc(store, "voice/connect", {
-        provider,
-        apiKey,
-        modelCredentialId: modelCredentialId || undefined,
-        baseUrl: baseUrl || undefined,
-        ttsModel: baseUrl ? ttsModel : undefined,
-        sttModel: baseUrl ? sttModel : undefined,
-        voiceId: voiceId || undefined,
-        scope: "account",
-      });
+      await rpc(
+        store,
+        "voice/connect",
+        {
+          provider,
+          apiKey,
+          modelCredentialId: modelCredentialId || undefined,
+          baseUrl: baseUrl || undefined,
+          ttsModel: baseUrl ? ttsModel : undefined,
+          sttModel: baseUrl ? sttModel : undefined,
+          voiceId: voiceId || undefined,
+          scope: voiceScope(spaceId),
+        },
+        { space: spaceId || undefined },
+      );
     }),
-  disconnectVoice: ([provider], store) =>
+  disconnectVoice: ([spaceId, provider], store) =>
     reply(async () => {
-      await rpc(store, "voice/disconnect", { provider });
+      await rpc(store, "voice/disconnect", { provider }, { space: spaceId || undefined });
     }),
-  saveVoice: ([provider, voiceId], store) =>
+  saveVoice: ([spaceId, provider, voiceId], store) =>
     reply(async () => {
-      await rpc(store, "voice/setVoice", { provider, voiceId, scope: "account" });
+      await rpc(
+        store,
+        "voice/setVoice",
+        { provider, voiceId, scope: voiceScope(spaceId) },
+        { space: spaceId || undefined },
+      );
     }),
 };

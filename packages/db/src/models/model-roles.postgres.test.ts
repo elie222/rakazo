@@ -1,7 +1,9 @@
+import { modelRoleChoiceKey } from "@rakazo/contracts";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem } from "../database/row-security.js";
+import { setSpaceSettingOverride } from "../spaces/space-settings.js";
 import { getModelRole, updateModelRole } from "./model-roles.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -157,6 +159,18 @@ describePostgres("model roles (PostgreSQL)", () => {
     expect(await mainRows(otherSpaceId)).toEqual([]);
   });
 
+  it("rejects an explicit Space save after the override was turned off", async () => {
+    await setSpaceSettingOverride(prisma, scope, "models", true);
+    await setSpaceSettingOverride(prisma, scope, "models", false);
+
+    await expect(
+      updateModelRole(prisma, { ...scope, requireActiveOverride: true }, "main", {
+        primary: { provider: "azure", modelId: "gpt-5" },
+      }),
+    ).rejects.toMatchObject({ kind: "CONFLICT" });
+    expect(await mainRows()).toEqual([]);
+  });
+
   it("keeps a model's effort when the list is reordered", async () => {
     await updateModelRole(prisma, scope, "main", {
       primary: { provider: "azure", modelId: "gpt-5", thinkingLevel: "high" },
@@ -171,5 +185,49 @@ describePostgres("model roles (PostgreSQL)", () => {
       primary: { provider: "openai-compatible", modelId: "llama" },
       backups: [{ provider: "azure", modelId: "gpt-5", thinkingLevel: "high" }],
     });
+  });
+
+  it("replaces a fallback in its current position after a reorder", async () => {
+    const first = { provider: "azure", modelId: "first" };
+    const second = { provider: "azure", modelId: "second" };
+    const choice = { provider: "azure", modelId: "replacement" };
+    await updateModelRole(prisma, scope, "main", { backups: [first, second] });
+    const key = modelRoleChoiceKey(first);
+    await updateModelRole(prisma, scope, "main", { backups: [second, first] });
+
+    await expect(
+      updateModelRole(prisma, scope, "main", { replaceFallback: { key, choice } }),
+    ).resolves.toMatchObject({ backups: [second, choice] });
+  });
+
+  it("refuses a replacement already added as a fallback", async () => {
+    const original = { provider: "azure", modelId: "original" };
+    const choice = { provider: "azure", modelId: "replacement" };
+    await updateModelRole(prisma, scope, "main", { backups: [original, choice] });
+
+    await expect(
+      updateModelRole(prisma, scope, "main", {
+        replaceFallback: { key: modelRoleChoiceKey(original), choice },
+      }),
+    ).rejects.toMatchObject({ kind: "CONFLICT" });
+    await expect(getModelRole(prisma, scope, "main")).resolves.toMatchObject({
+      backups: [original, choice],
+    });
+  });
+
+  it("replaces a provider-default fallback with its connected model", async () => {
+    const original = { provider: "azure", modelId: "gpt-5", thinkingLevel: "high" as const };
+    const connected = {
+      provider: original.provider,
+      modelId: original.modelId,
+      credentialId: anthropic,
+    };
+    await updateModelRole(prisma, scope, "main", { backups: [original] });
+
+    await expect(
+      updateModelRole(prisma, scope, "main", {
+        replaceFallback: { key: modelRoleChoiceKey(original), choice: connected },
+      }),
+    ).resolves.toMatchObject({ backups: [{ ...connected, thinkingLevel: "high" }] });
   });
 });

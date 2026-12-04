@@ -73,6 +73,35 @@ test "fallbacks with no first model chosen stay below the model that runs instea
   expect text "role-main-0-title" == "Deep"
   expect tree missing "role-main-pick"
 
+test "choosing a replacement keeps the fallback in the same position"
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"acme","providerName":"Acme","id":"acme-swift","label":"Swift"},{"provider":"acme","providerName":"Acme","id":"acme-deep","label":"Deep"},{"provider":"acme","providerName":"Acme","id":"acme-focus","label":"Focus"},{"provider":"acme","providerName":"Acme","id":"acme-long","label":"Long"}]}
+  answer fetch "https://rakazo.test/rpc/models/forRole" with 200 {"json":[{"provider":"acme","providerName":"Acme","id":"acme-swift","label":"Swift"},{"provider":"acme","providerName":"Acme","id":"acme-deep","label":"Deep"},{"provider":"acme","providerName":"Acme","id":"acme-focus","label":"Focus"},{"provider":"acme","providerName":"Acme","id":"acme-long","label":"Long"}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[{"id":"k1","provider":"acme","label":"Acme","modelId":null,"hasKey":true}]}
+  answer fetch "https://rakazo.test/rpc/models/role" with 200 {"json":{"primary":{"provider":"acme","modelId":"acme-swift","credentialId":"k1"},"backups":[{"provider":"acme","modelId":"acme-deep"},{"provider":"acme","modelId":"acme-focus","credentialId":"k1"}]}}
+  answer fetch "https://rakazo.test/rpc/models/media" with 200 {"json":{"image":{"options":[],"selected":null},"video":{"options":[],"selected":null}}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/models"
+  clock data
+  clock settle
+  expect text "role-main-1-title" == "Deep"
+  tap "role-main-replace-1"
+  expect text "replace-main-1-0" == "Deep (Acme)"
+  expect text "replace-main-1-1" == "Long (Acme)"
+  answer fetch "https://rakazo.test/rpc/models/replaceFallback" with 200 {"json":{"ok":true}} after 2000
+  tap "replace-main-1-1"
+  clock data
+  expect disabled "role-main-replace-1"
+  answer fetch "https://rakazo.test/rpc/models/role" with 200 {"json":{"primary":{"provider":"acme","modelId":"acme-swift","credentialId":"k1"},"backups":[{"provider":"acme","modelId":"acme-long","credentialId":"k1"},{"provider":"acme","modelId":"acme-focus","credentialId":"k1"}]}}
+  clock +2000
+  clock data
+  expect text "role-main-0-title" == "Swift"
+  expect text "role-main-1-title" == "Long"
+  expect text "role-main-2-title" == "Focus"
+
 test "an account with no model is offered the providers, and an API key connects one" on web, macos
   answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "needsModel": true}}
   answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "acme", "providerName": "Acme", "id": "acme-swift", "label": "Swift", "recommended": true}, {"provider": "acme", "providerName": "Acme", "id": "acme-deep", "label": "Deep"}]}
@@ -315,6 +344,33 @@ test "the model picker in chat shows the bot's model and saves a pick from its m
   clock data
   expect text "composer-thinking" == "High"
 
+test "composer model and thinking shortcuts work while typing"
+  size 402x874
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1","defaultProvider":"acme","defaultModel":"acme-deep","chatPreferences":{"composerModelPicker":true,"streamReplies":null}}}
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"acme","id":"acme-deep","label":"Acme: Deep","thinkingLevels":["low","medium","high"]}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[{"id":"k1","provider":"acme","label":"Acme","modelId":null}]}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","modelProvider":"acme","modelId":"acme-deep","thinkingLevel":"high"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "composer-thinking" == "High"
+  type "composer" "Keep this draft"
+  type "composer" key "Meta+Shift+M"
+  expect tree has "thinking-high"
+  type "thinking-high" key "Meta+Shift+M"
+  type "composer-model" key "Meta+Shift+M"
+  tap "thinking-high"
+  answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources."}}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","modelProvider":"acme","modelId":"acme-deep","thinkingLevel":"low"}}
+  type "composer" key "Meta+Shift+E"
+  clock data
+  expect text "composer-thinking" == "Low"
+  expect text "composer" == "Keep this draft"
+
 test "the model picker stays out of the composer unless it is turned on"
   answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "defaultProvider": "acme", "defaultModel": "acme-swift", "chatPreferences": {"composerModelPicker": false, "streamReplies": null}}}
   answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "acme", "id": "acme-swift", "label": "Acme: Swift"}, {"provider": "acme", "id": "acme-deep", "label": "Acme: Deep", "thinkingLevels": ["low", "medium", "high"]}]}
@@ -440,3 +496,34 @@ test "a saved thinking level the model does not offer shows the model's default"
   tap "chat-b1"
   clock data
   expect text "composer-thinking" == "Medium"
+
+test "A customized Space shows its own model defaults"
+  answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": ["models"]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json": [{"id": "k1", "provider": "acme", "label": "Acme", "modelId": "acme-swift", "hasKey": true}]}
+  answer fetch "https://rakazo.test/rpc/models/forRole" with 200 {"json": [{"provider": "acme", "providerName": "Acme", "id": "acme-swift", "label": "Swift"}, {"provider": "acme", "providerName": "Acme", "id": "acme-deep", "label": "Deep"}]}
+  answer fetch "https://rakazo.test/rpc/models/role" with 200 {"json": {"primary": {"provider": "acme", "modelId": "acme-swift", "credentialId": "k1"}, "backups": []}}
+  answer fetch "https://rakazo.test/rpc/models/media" with 200 {"json": {"image": {"options": [{"credentialId": "k1", "modelId": "acme-paint", "label": "Paint", "provider": "acme", "connectionLabel": "Acme"}], "selected": {"credentialId": "k1", "modelId": "acme-paint"}}, "video": {"options": [], "selected": null}}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s2/models"
+  clock data
+  clock settle
+  expect text "settings-title" == "Work models"
+  expect text "role-main-0-title" == "Swift"
+  expect text "media-image-title" == "Paint (Acme)"
+  expect tree missing "add-provider"
+
+test "An inherited Space Models link still explains which settings apply"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s2/models"
+  clock data
+  clock settle
+  expect text "space-models-inherited" == "Uses account model settings."
+  expect tree missing "role-main-empty"
