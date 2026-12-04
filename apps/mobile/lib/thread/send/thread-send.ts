@@ -276,6 +276,10 @@ export function useThreadSend({
         replyTargetId: pageCard?.id ?? (sentQuotes.length ? undefined : replyTarget?.id),
         ...(sentQuotes.length ? { replyQuotes: sentQuotes } : {}),
         fromPage: pageCard ? true : undefined,
+        expectedThreadId:
+          botTarget && history.snapRef.current?.botId === botTarget
+            ? history.snapRef.current.threadId
+            : undefined,
       });
     } catch (error) {
       Alert.alert(t`Failed to send message`, errorText(error));

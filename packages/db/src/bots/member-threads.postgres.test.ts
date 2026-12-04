@@ -4,7 +4,9 @@ import { withResolvedArtifactVersion } from "../artifacts/artifact-versions.js";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem, runAsTenant } from "../database/row-security.js";
-import { ensureMemberThread } from "./member-threads.js";
+import { appendEventInTransaction } from "../threads/events.js";
+import { createThreadMessageInTransaction } from "../threads/messages.js";
+import { ensureMemberThread, isSpaceOwner } from "./member-threads.js";
 
 // Needs DATABASE_URL as the runtime login and DATABASE_MIGRATION_URL as the owner, as
 // `pnpm test:integration` provides after `pnpm db:migrate`.
@@ -164,5 +166,88 @@ describePostgres("private member chats (PostgreSQL)", () => {
 
     expect([aliceFirst.version, bobFirst.version, shared.version]).toEqual([1, 1, 1]);
     expect(aliceSecond).toMatchObject({ version: 2, rootArtifactId: aliceFirst.id });
+  });
+  it("takes a Space owner from the Space's own role, not the organization's", async () => {
+    const createdAt = new Date();
+    for (const [userId, orgRole, spaceRole] of [
+      [alice, "owner", "member"],
+      [bob, "member", "owner"],
+    ] as const) {
+      await system.member.create({
+        data: { id: `${userId}-org`, organizationId, userId, role: orgRole, createdAt },
+      });
+      await system.spaceMember.upsert({
+        where: { spaceId_userId: { spaceId, userId } },
+        create: {
+          id: `${userId}-space`,
+          spaceId,
+          organizationId,
+          userId,
+          role: spaceRole,
+          createdAt,
+        },
+        update: { role: spaceRole },
+      });
+    }
+    await expect(isSpaceOwner(system, { spaceId, userId: alice })).resolves.toBe(false);
+    await expect(isSpaceOwner(system, { spaceId, userId: bob })).resolves.toBe(true);
+    await system.spaceMember.deleteMany({ where: { spaceId } });
+    await system.member.deleteMany({ where: { organizationId } });
+  });
+
+  it("shows a member's private chat, its messages, events and files to no other member", async () => {
+    const threadId = await ensureMemberThread(system, { spaceId, userId: alice, botId });
+    await system.$transaction(async (tx) => {
+      const message = await createThreadMessageInTransaction(tx, {
+        threadId,
+        role: "user",
+        authorUserId: alice,
+        blocks: [{ kind: "text", text: "private" }],
+      });
+      await appendEventInTransaction(tx, {
+        spaceId,
+        threadId,
+        botId,
+        type: "thread.message.created",
+        payload: { messageId: message.id, role: "user", blocks: [] },
+      });
+    });
+    await system.artifact.create({
+      data: {
+        spaceId,
+        botId,
+        userId: alice,
+        memberUserId: alice,
+        name: "rls.txt",
+        mimeType: "text/plain",
+        size: 1,
+        hash: "fake-hash",
+        storageKey: `fake/${suffix}/rls.txt`,
+      },
+    });
+    const counts = (userId: string) =>
+      runAsTenant({ spaceId, userId }, () =>
+        db.$transaction(async (tx) => {
+          const [row] = await tx.$queryRaw<Array<Record<string, number>>>`
+            SELECT
+              (SELECT count(*)::int FROM threads WHERE id = ${threadId}) AS threads,
+              (SELECT count(*)::int FROM messages WHERE "threadId" = ${threadId}) AS messages,
+              (SELECT count(*)::int FROM events WHERE "threadId" = ${threadId}) AS events,
+              (SELECT count(*)::int FROM artifacts WHERE "storageKey" = ${`fake/${suffix}/rls.txt`}) AS artifacts`;
+          return row;
+        }),
+      );
+    await expect(counts(alice)).resolves.toEqual({
+      threads: 1,
+      messages: 1,
+      events: 1,
+      artifacts: 1,
+    });
+    await expect(counts(bob)).resolves.toEqual({
+      threads: 0,
+      messages: 0,
+      events: 0,
+      artifacts: 0,
+    });
   });
 });

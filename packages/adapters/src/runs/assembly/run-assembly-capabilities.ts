@@ -705,6 +705,7 @@ export async function selectRunTools(
     ticketBoardEnabled,
     unknownChannelSourceId,
     ownerComputerRoutine,
+    privateMemberUserId,
   } = parts.records;
   const { connectedPlugins, semanticMemory } = parts.connected;
   const { discovered, groupReplyOptional, history, semanticMemoryEnabled } = parts.turnContext;
@@ -768,11 +769,11 @@ export async function selectRunTools(
   const builtins = [
     ...selectBuiltinToolsForRun({
       ticketBoardEnabled,
-      // A call rings the bot's own person in its own app chat, and only once they set up a voice
-      // provider; other members of a shared Space reach it by message for now.
+      // A call rings the bot's own person in its own app chat, or a member in their private chat,
+      // once they set up a voice provider; other members of a shared Space reach it by message.
       phoneCallsEnabled:
         deps.phoneCallsEnabled &&
-        run.userId === bot.userId &&
+        (run.userId === bot.userId || privateMemberUserId === run.userId) &&
         !conversationThread.externalConversationId &&
         Boolean(
           await deps.prisma.userVoiceCredential.findFirst({
@@ -813,6 +814,7 @@ export async function selectRunTools(
       fleetManagement: bot.fleetManagement,
       hasTeammates: teammates.length > 0,
       hasGroups: otherGroups.length > 0,
+      privateChat: Boolean(privateMemberUserId),
       followUpFromUser: sourceMessage?.role === "user",
       userComputer: userComputerShell,
       userComputerScreen,
@@ -828,6 +830,7 @@ export async function selectRunTools(
     // open, approve or use one.
     ...(run.userId === bot.userId &&
     !ownerComputerRoutine &&
+    !privateMemberUserId &&
     offersAgentConnectionTools({
       hasMessagingIdentity,
       crossSpaceCommunication: bot.crossSpaceCommunication === true,

@@ -773,6 +773,22 @@ describe("run tool selection", () => {
     expect(names("routine", true)).toContain("post_to_group");
   });
 
+  it("offers a member's private chat no way to post to a group or hand off to a group's bot", () => {
+    const names = (privateChat: boolean) =>
+      selectBuiltinToolsForRun({
+        graphicalToolsAllowed: false,
+        groupId: null,
+        trigger: "user",
+        semanticMemoryEnabled: false,
+        messagingChannelRun: false,
+        hasGroups: true,
+        privateChat,
+      }).map((tool) => tool.name);
+    expect(names(false)).toEqual(expect.arrayContaining(["post_to_group", "handoff_to_bot"]));
+    expect(names(true)).not.toContain("post_to_group");
+    expect(names(true)).not.toContain("handoff_to_bot");
+  });
+
   it("keeps schedule tools in group chats and offers creation to routines", () => {
     expect(toolNames("user", "group-1")).toEqual(
       expect.arrayContaining(["schedule_create", "schedule_list", "schedule_cancel"]),

@@ -28,6 +28,7 @@ import {
 import { querySpaceSearch } from "../content/search.js";
 import { listSpaceRuns } from "../threads/runs.js";
 import { loadAllMessages } from "../threads/thread-message-pages.js";
+import { assertShownThread } from "../threads/thread-target.js";
 import type { RouterContext } from "./context.js";
 
 const EXPORT_MESSAGE_PAGE_SIZE = 500;
@@ -68,10 +69,12 @@ export function contentRoutes(ctx: RouterContext) {
         return listArtifactVersions(deps, context.actor, input);
       }),
       create: authed.artifacts.create.handler(async ({ context, input }) => {
-        const botId = input.botId
-          ? (await repos.getBot(context.actor, input.botId)).id
-          : (await groupRepos.getGroupTarget(context.actor, input.groupId!)).members[0]?.bot.id;
+        const target = input.botId
+          ? await repos.getBot(context.actor, input.botId)
+          : await groupRepos.getGroupTarget(context.actor, input.groupId!);
+        const botId = "members" in target ? target.members[0]?.bot.id : target.id;
         if (!botId) throw new IsolationError();
+        assertShownThread({ threadId: target.thread?.id ?? "" }, input.expectedThreadId);
         try {
           return await createOwnedArtifact(
             { ...deps, maxUploadSizeBytes: attachmentMaxBytes(deps.env) },

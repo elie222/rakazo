@@ -242,6 +242,9 @@ function deliveredMessage(
   return { message: `${text.trim()}${list}` };
 }
 
+const PRIVATE_CHAT_STAYS =
+  "This is a member's private chat, so nothing from it goes to a group, another bot in a group, or a connected agent. Nothing was sent.";
+
 /** Messages to the user, other bots and connected agents, and calls. */
 export const messagingTools: ToolHandlers = {
   async call_user(ctx, call) {
@@ -410,6 +413,7 @@ export const messagingTools: ToolHandlers = {
     return call.finish(result);
   },
   async message_agent(ctx, call) {
+    if (ctx.privateMemberUserId) return call.finish({ error: PRIVATE_CHAT_STAYS });
     const { deps, run, bot } = ctx;
     const { args, effectKey } = call;
     const result = await messageConnectedAgent(
@@ -426,6 +430,7 @@ export const messagingTools: ToolHandlers = {
     return call.finish(result);
   },
   async handoff_to_bot(ctx, call) {
+    if (ctx.privateMemberUserId) return call.finish({ error: PRIVATE_CHAT_STAYS });
     const { deps, run, thread } = ctx;
     const { args, effectKey } = call;
     const groupId = args.group_id ? String(args.group_id).trim() : thread.groupId;
@@ -455,6 +460,7 @@ export const messagingTools: ToolHandlers = {
     return call.finish(result);
   },
   async post_to_group(ctx, call) {
+    if (ctx.privateMemberUserId) return call.finish({ error: PRIVATE_CHAT_STAYS });
     const { deps, run } = ctx;
     const { args, effectKey } = call;
     const invalid = messageError(ctx, args.message);

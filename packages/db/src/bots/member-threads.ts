@@ -147,7 +147,7 @@ export function routineActorVisibleWhere(userId: string): Prisma.RoutineWhereInp
 
 /** Who may switch a bot between one shared chat and private chats: its creator or a Space owner. */
 export async function canManageBotConversationMode(
-  prisma: Pick<PrismaClient, "space" | "member">,
+  prisma: Pick<PrismaClient, "spaceMember">,
   actor: Pick<Actor, "spaceId" | "userId">,
   bot: { userId: string },
 ): Promise<boolean> {
@@ -155,20 +155,14 @@ export async function canManageBotConversationMode(
   return isSpaceOwner(prisma, actor);
 }
 
+/** The Space's own role decides, as for removing members: an organization role does not. */
 export async function isSpaceOwner(
-  prisma: Pick<PrismaClient, "space" | "member">,
+  prisma: Pick<PrismaClient, "spaceMember">,
   actor: Pick<Actor, "spaceId" | "userId">,
 ): Promise<boolean> {
-  const space = await prisma.space.findUnique({
-    where: { id: actor.spaceId },
-    select: { organizationId: true },
-  });
-  if (!space) return false;
-  const member = await prisma.member.findUnique({
-    where: {
-      organizationId_userId: { organizationId: space.organizationId, userId: actor.userId },
-    },
+  const membership = await prisma.spaceMember.findUnique({
+    where: { spaceId_userId: { spaceId: actor.spaceId, userId: actor.userId } },
     select: { role: true },
   });
-  return member ? isOwnerRole(member.role) : false;
+  return membership ? isOwnerRole(membership.role) : false;
 }

@@ -480,6 +480,9 @@ export function useComposerActions({
       );
       const groupTarget = plan.rerouteGroupId ?? initialGroupTarget;
       const botTarget = reroutedToGroup ? undefined : initialBotTarget;
+      // The chat on screen: a bot that has since switched between shared and private chats refuses it.
+      const expectedThreadId =
+        botTarget && activeSnapshot?.botId === botTarget ? activeSnapshot.threadId : undefined;
       if (
         plan.shouldSend &&
         (groupTarget || botsRef.current.find((bot) => bot.id === botTarget)?.notifyOnFinish)
@@ -620,6 +623,7 @@ export function useComposerActions({
                   mimeType,
                   contentBase64,
                   clientNonce: uploadNonce,
+                  expectedThreadId,
                 },
           );
           uploaded.set(pending.file, artifact.id);
@@ -638,6 +642,7 @@ export function useComposerActions({
               : (replyToMessageId ?? replyAtSend?.id),
           replyQuotes: sentQuotes.length ? sentQuotes : undefined,
           fromPage: !reroutedToGroup && replyToMessageId ? true : undefined,
+          expectedThreadId,
         } as const;
         // The routines run in the same server operation as the message: both or neither.
         const sent = plan.shouldRunRoutines
@@ -701,6 +706,8 @@ export function useComposerActions({
     },
     [
       activeSnapshot?.messages,
+      activeSnapshot?.botId,
+      activeSnapshot?.threadId,
       pageSession,
       clearSentReply,
       flushPendingBrowserNotifications,

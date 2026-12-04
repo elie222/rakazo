@@ -34,6 +34,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
   let system: PrismaClient;
   let db: PrismaClient;
   let sharedThreadId: string;
+  const memoryProviders = { resolve: vi.fn(async () => null) };
 
   const actor = (userId: string): Actor => ({
     spaceId,
@@ -48,6 +49,9 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
         env: {},
         events: createThreadEvents(db),
         memory: new MarkdownMemoryStore(db),
+        jobs: { cancel: vi.fn(async () => undefined) },
+        artifacts: { remove: vi.fn(async () => undefined) },
+        memoryProviders,
       } as unknown as RouterDeps),
       { context: { actor: actor(userId) } },
     );
@@ -187,6 +191,59 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     expect(landed.threadId).toBe(await chatOf(alice));
     expect(await finds(bob, "webhookcargo")).toBe(false);
     await setMode(alice, "shared");
+  });
+
+  it("lists a member's private files only to that member", async () => {
+    await system.artifact.create({
+      data: {
+        spaceId,
+        botId,
+        userId: bob,
+        memberUserId: bob,
+        name: "bob-report.pdf",
+        mimeType: "application/pdf",
+        size: 1,
+        hash: "fake-hash",
+        storageKey: `fake/${suffix}/bob-report.pdf`,
+      },
+    });
+    const names = async (userId: string) =>
+      (await as(userId).artifacts.listSpace({})).items.map((item) => item.name);
+    expect(await names(bob)).toContain("bob-report.pdf");
+    expect(await names(alice)).not.toContain("bob-report.pdf");
+  });
+
+  it("clears one member's private chat alone, leaving the bot's semantic history", async () => {
+    await setMode(alice, "private");
+    await say((await chatOf(alice))!, alice, "aliceclears this");
+    await say((await chatOf(bob))!, bob, "bobkeeps this");
+    memoryProviders.resolve.mockClear();
+    await as(alice).threads.clear({ botId });
+    expect(await texts(alice)).toEqual([]);
+    expect(await texts(bob)).toContain("bobkeeps this");
+    expect(memoryProviders.resolve).not.toHaveBeenCalled();
+    await setMode(alice, "shared");
+    expect(await texts(alice)).toContain("shared kickoff");
+  });
+
+  it("refuses a send or upload from a private chat the bot has since left for shared", async () => {
+    await setMode(alice, "private");
+    const privateChat = (await chatOf(bob))!;
+    await setMode(alice, "shared");
+    const moved = { code: "CONFLICT", message: "This chat changed. Open it again to send." };
+    await expect(
+      as(bob).threads.send({ botId, text: "meant privately", expectedThreadId: privateChat }),
+    ).rejects.toMatchObject(moved);
+    await expect(
+      as(bob).artifacts.create({
+        botId,
+        name: "private.txt",
+        mimeType: "text/plain",
+        contentBase64: "aGk=",
+        expectedThreadId: privateChat,
+      }),
+    ).rejects.toMatchObject(moved);
+    expect(await texts(bob)).not.toContain("meant privately");
   });
 
   it("hands none of a removed member's private chat or memory to the owner", async () => {

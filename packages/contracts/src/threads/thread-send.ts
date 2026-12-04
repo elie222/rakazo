@@ -58,6 +58,8 @@ const threadSendFields = threadTarget.safeExtend({
   /** Sent from the open page: a reply to its card that quotes nothing. */
   fromPage: z.literal(true).optional(),
   clientNonce: z.string().min(1).max(200).optional(),
+  /** The chat the client shows; the send is refused when the bot's chat for this person moved. */
+  expectedThreadId: Id.optional(),
 });
 
 /** A send carries something: its own words, an attachment, or a quote it picked. */
