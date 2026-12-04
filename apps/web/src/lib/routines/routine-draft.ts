@@ -9,8 +9,8 @@ import type { RoutineDraft } from "@rakazo/core";
 import {
   draftFromRoutine,
   emptyRoutineDraft,
-  isOneShotRoutineCrons,
   routineEventTriggered,
+  routineNeedsOneShotArm,
 } from "@rakazo/core";
 import { modelOptionKey } from "../models/model-catalog";
 
@@ -28,12 +28,7 @@ function defaultArmRunAtLocal(): string {
   return toDatetimeLocalValue(new Date(Date.now() + 60 * 60 * 1000));
 }
 
-export function routineNeedsOneShotArm(
-  routine: Pick<Routine, "nextRunAt" | "lastRunAt">,
-  crons: string[],
-) {
-  return isOneShotRoutineCrons(crons) && !routine.nextRunAt && !routine.lastRunAt;
-}
+export { routineNeedsOneShotArm };
 
 export type RoutineDraftState = RoutineDraft & {
   webhookEnabled: boolean;

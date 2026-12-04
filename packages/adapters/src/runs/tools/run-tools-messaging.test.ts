@@ -299,6 +299,16 @@ describe("sending files to another bot", () => {
     expect(mocks.messageBot).not.toHaveBeenCalled();
   });
 
+  it("refuses file sharing without touching the computer when no computer is configured", async () => {
+    const { ctx } = context("computer-team");
+    ctx.computer.available = false;
+    await expect(
+      messagingTools.message_bot!(ctx, callWith("message_bot", { files: ["site"] })),
+    ).resolves.toEqual({ error: "no computer is configured for this bot. Nothing was sent." });
+    expect(ctx.computer.get).not.toHaveBeenCalled();
+    expect(mocks.messageBot).not.toHaveBeenCalled();
+  });
+
   it("refuses a blank message even when shared paths would fill it", async () => {
     const { ctx, listFiles } = context("computer-team");
     for (const tool of ["message_bot", "handoff_to_bot"] as const) {

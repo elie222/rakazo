@@ -19,6 +19,7 @@
 //   bot-sections.js  how `@rakazo/core` groups a chat list into pinned chats and sections, with bot-sections.d.ts
 //   organizations.js who may manage an organization, and who an address typed into a Space's invite is, from `@rakazo/core`
 //   action-approval.js the approval rule labels, choices and effects of `@rakazo/core`, with action-approval.d.ts
+//   room-settings.js how `@rakazo/core` reads and changes a team-chat room's listening and automated senders
 //   spending.js      how `@rakazo/core` reads and shows a spending limit's amount, with spending.d.ts
 //   search.js        how `@rakazo/core` keys, dedupes and previews Space search results, with search.d.ts
 //   bot-templates.js the apps a bot template works with, from `@rakazo/core`, with bot-templates.d.ts
@@ -33,6 +34,7 @@
 //   signup-survey.js the signup survey's choices and answers, from `@rakazo/contracts`
 //   labs.js          the Labs features an account opts into, from `@rakazo/contracts`
 //   vault.js         the Vault's bot access, save and import rules of `@rakazo/core`, with vault.d.ts
+//   import-setup.js, tool-activity.js  the checklist an imported agent's chat keeps, and when it is retired
 //   network-host.js  the server address validation from `@rakazo/contracts`
 //   groups.js        a group's member limits and default name from `@rakazo/contracts`
 //   bot-email.js     how `@rakazo/contracts` suggests and checks a bot's email address name
@@ -64,18 +66,32 @@ const CODE = {
   "vault-import": "contracts/src/integrations/vault-import",
   "agent-import": "contracts/src/integrations/agent-import",
   "agent-import-document": "core/src/agent-import/document",
+  "agent-import-rakazo-export": "core/src/agent-import/rakazo-export",
   "agent-import-selection": "core/src/agent-import/selection",
+  "import-setup": "core/src/agent-import/setup",
+  "tool-activity": "core/src/runs/tool-activity",
   "live-thread": "core/src/threads/live-thread",
+  "attachment-mime": "core/src/messages/attachments",
   "avatar-art": "core/src/avatars/avatar-art",
   "app-catalog": "core/src/integrations/app-catalog",
   "messaging-providers": "core/src/messaging/messaging-providers",
+  "meeting-display": "core/src/meetings/meeting-display",
+  "meeting-status": "i18n/src/meeting-status",
+  "run-status": "i18n/src/run-status",
+  "import-need": "i18n/src/import-need",
+  "activity-sections": "core/src/runs/activity-sections",
   "messaging-requests": "core/src/messaging/messaging-requests",
+  "room-settings": "core/src/bots/room-settings",
   "thread-cards": "core/src/threads/thread-cards",
+  "call-client": "core/src/calls/call-client",
+  "speech-text": "core/src/calls/speech-text",
+  "voice-response": "core/src/calls/voice-response",
   "routine-presets": "core/src/routines/routine-presets",
   "bot-model": "core/src/bots/bot-model",
   "model-providers": "core/src/models/model-providers",
   "model-connection-form": "core/src/models/model-connection-form",
   "model-settings-form": "core/src/models/model-settings-form",
+  "provider-settings-form": "core/src/models/provider-settings-form",
   "model-role-settings": "core/src/models/model-role-settings",
   "model-probe": "core/src/models/model-probe",
   "model-oauth": "core/src/models/model-oauth",

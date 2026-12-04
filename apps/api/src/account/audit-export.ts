@@ -3,6 +3,8 @@ import { AuditEventFilterSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { auditLogAccess, auditLogScope, exportAuditEvents, recordAuditEvent } from "@rakazo/db";
 import type { Hono } from "hono";
+import type { isTrustedOrigin } from "../auth/trusted-origins.js";
+import { cookieAuthenticated, crossSiteCookieGet } from "../http/rpc-route.js";
 
 /**
  * `GET /api/audit-events/export`: the organization's audit log as JSON Lines, newest first. A
@@ -10,10 +12,23 @@ import type { Hono } from "hono";
  */
 export function mountAuditExportRoute(
   app: Hono,
-  deps: { prisma: PrismaClient; sessionActor: (request: Request) => Promise<Actor | null> },
+  deps: {
+    prisma: PrismaClient;
+    sessionActor: (request: Request) => Promise<Actor | null>;
+    env: Parameters<typeof isTrustedOrigin>[1];
+  },
 ): void {
   app.get("/api/audit-events/export", async (c) => {
     const headers = { "cache-control": "no-store" };
+    // A page on another site can start this download with the browser's cookies, which would
+    // record an export, so it is refused before the session is read. Requiring `x-rakazo-space-id`
+    // also blocks plain-HTTP LAN navigations where browsers omit Fetch Metadata headers.
+    if (
+      crossSiteCookieGet(c.req.raw, deps.env) ||
+      (cookieAuthenticated(c.req.raw) && !c.req.raw.headers.get("x-rakazo-space-id")?.trim())
+    ) {
+      return c.text("Forbidden", 403, headers);
+    }
     const actor = await deps.sessionActor(c.req.raw);
     if (!actor) return c.text("Unauthorized", 401, headers);
     const access = await auditLogAccess(deps.prisma, actor);
