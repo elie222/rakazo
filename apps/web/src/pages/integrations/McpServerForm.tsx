@@ -2,7 +2,6 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot, McpServer, McpTransport } from "@rakazo/contracts";
 import {
   deriveMcpSlug,
-  mcpEndpointMoved,
   mcpHeaderEditValid,
   mcpOAuthClientInput,
   mcpServerHeaders,
@@ -154,7 +153,6 @@ export function mcpServerConfig(draft: McpServerDraft, editing: McpServer | null
     scope: draft.oauthScope,
     params: draft.oauthParams,
     stored: editing,
-    moved: editing !== null && mcpEndpointMoved(editing, draft),
   };
   const envEntries = (file: boolean) =>
     Object.fromEntries(

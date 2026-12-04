@@ -56,8 +56,6 @@ type McpOAuthClientEdit = {
   scope: string;
   params: string;
   stored?: Pick<McpServer, "oauthClientId" | "oauthAuthorizationServer"> | null;
-  /** The save moves the server to another endpoint (see `mcpEndpointMoved`). */
-  moved?: boolean;
 };
 type McpOAuthClientSave = {
   clientId: string;
@@ -69,8 +67,7 @@ type McpOAuthClientSave = {
 /**
  * The OAuth client a form saves, or undefined to keep the stored one. A cleared ID removes the
  * stored client. The stored secret, scope and parameters are never read back, so an unchanged
- * client is not resent: on a new URL a resent client starts afresh without them. A move drops a
- * client not yet bound to an authorization server unless it is resent, so then it is.
+ * client is not resent: on a new URL a resent client starts afresh without them.
  */
 export function mcpOAuthClientInput(
   input: McpOAuthClientEdit & { authorizationServer: string },
@@ -97,25 +94,9 @@ export function mcpOAuthClientInput(
     !client.scope &&
     !client.authorizationParams &&
     (authorizationServer === undefined ||
-      authorizationServer === (input.stored?.oauthAuthorizationServer ?? "")) &&
-    !(input.moved && !input.stored?.oauthAuthorizationServer);
+      authorizationServer === (input.stored?.oauthAuthorizationServer ?? ""));
   if (unchanged) return undefined;
   return authorizationServer === undefined ? client : { ...client, authorizationServer };
-}
-
-/**
- * Whether a save moves a server to another endpoint, as the API judges it: spellings of one URL
- * are one endpoint, and a switch to stdio leaves the URL behind.
- */
-export function mcpEndpointMoved(
-  server: Pick<McpServer, "endpoint">,
-  edit: { transport: string; endpoint: string },
-): boolean {
-  const stored = server.endpoint;
-  const next = edit.transport === "stdio" ? null : edit.endpoint.trim();
-  return stored && next && URL.canParse(stored) && URL.canParse(next)
-    ? new URL(stored).href !== new URL(next).href
-    : stored !== next;
 }
 
 /** What the edit screen can change on a remote server; secrets start blank and blank keeps them. */
@@ -205,6 +186,5 @@ function remoteMcpOAuthClient(server: McpServer, edit: RemoteMcpServerEdit) {
     scope: edit.oauthScope,
     params: edit.oauthParams,
     stored: server,
-    moved: mcpEndpointMoved(server, edit),
   });
 }
