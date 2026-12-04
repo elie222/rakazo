@@ -15,19 +15,29 @@
  *
  * A read the screen asked for is always answered, even with no text to offer: the screen keeps a
  * computer copy this clipboard refused until it learns what this clipboard holds. A clipboard with
- * no text is answered { rakazoClipboardEmpty: true }, and a read that was turned down or refused
- * { rakazoClipboardUnread: true }, and the screen then writes the copy here itself.
+ * no text is answered { rakazoClipboardEmpty: true }, and a read that cannot be made
+ * { rakazoClipboardUnread: true }, and the screen then writes the copy here itself, over whatever
+ * this clipboard holds.
  *
  * Reading can be refused, by a permission the person turned down or a window without focus; the
  * person sees nothing of it. A read is never started while one is still out, so a permission
  * prompt is asked at most once per return, and a refused read is not retried until a moment later,
  * so a prompt's own focus changes cannot ask again.
+ *
+ * Only a refusal that lasts is answered { rakazoClipboardUnread: true }: reading turned down, a
+ * prompt turned away, or a browser that cannot say whether it may read. A read refused while
+ * reading is allowed was refused only because this window had no focus yet, as when the person
+ * comes back from another tab, and this clipboard may hold text they copied there, which must not
+ * be written over. That read the screen asked for is answered by one more read a moment later, or
+ * else by the read at the person's next return.
  */
 
 /** How long a refused read keeps the next return from asking again. */
 export const REFUSED_READ_PAUSE_MS = 1000;
 
 type ClipboardReader = { readText: () => Promise<string> };
+/** A read's text, or how lasting the refusal that kept it from being made is. */
+type ReadResult = { text: string } | { refused: "lasting" | "passing" };
 type PermissionsReader = {
   query: (descriptor: PermissionDescriptor) => Promise<{ state: string }>;
 };
@@ -98,28 +108,46 @@ export function attachHostClipboard({
   let generation = 0;
   // The screen asked for a read that has not been answered yet.
   let asked = false;
+  // Whether the last refused read was refused for good, not only for want of focus.
+  let refusalLasts = false;
+  // The one more read set for after a read refused for want of focus.
+  let retry: ReturnType<typeof setTimeout> | null = null;
 
-  /** Whether the person turned clipboard reading down for this site, so no read can ask. */
-  async function turnedDown() {
+  /** The site's clipboard-read permission, or null when the browser cannot say. */
+  async function readPermission() {
     try {
       // Not every browser's list of permission names has this one.
       const status = await permissions?.query({ name: "clipboard-read" as PermissionName });
-      return status?.state === "denied";
+      return status?.state ?? null;
     } catch {
-      // A browser that cannot say still gets to answer the read itself.
-      return false;
+      return null;
     }
   }
 
-  /** The clipboard's text, or null when it could not be read. */
-  async function readClipboard() {
-    if (await turnedDown()) return null;
+  async function readClipboard(): Promise<ReadResult> {
+    // Turned down, no read can ask. A browser that cannot say still gets to answer the read itself.
+    if ((await readPermission()) === "denied") return { refused: "lasting" };
     try {
-      return await reader.readText();
+      return { text: await reader.readText() };
     } catch {
+      // With reading allowed, only a window without focus refuses it, which passes once the person
+      // is back. A prompt turned away, or a browser that cannot say, stays so for this return.
+      refusalLasts = (await readPermission()) !== "granted";
       refusedAt = now();
-      return null;
+      return { refused: refusalLasts ? "lasting" : "passing" };
     }
+  }
+
+  /** Reads once more after a moment, for a read the screen asked for that is still unanswered. */
+  function readAgainAfter(delay: number) {
+    if (retry !== null) return;
+    retry = setTimeout(
+      () => {
+        retry = null;
+        if (asked) void check(true);
+      },
+      Math.max(0, delay),
+    );
   }
 
   /** Tells the screen how the read it asked for went, when there is no text to offer it. */
@@ -129,24 +157,29 @@ export function attachHostClipboard({
     page.postMessage(message, "*");
   }
 
-  async function check() {
+  /** Reads the clipboard; `again` is the one more read after a read refused for want of focus. */
+  async function check(again = false) {
     if (stopped || reading || documentTarget.visibilityState === "hidden") return;
     const screen = frame()?.contentWindow;
     if (!screen) return;
-    if (refusedAt !== null && now() - refusedAt < REFUSED_READ_PAUSE_MS) {
-      answer(screen, { rakazoClipboardUnread: true });
+    if (!again && refusedAt !== null && now() - refusedAt < REFUSED_READ_PAUSE_MS) {
+      if (refusalLasts) answer(screen, { rakazoClipboardUnread: true });
+      else if (asked) readAgainAfter(refusedAt + REFUSED_READ_PAUSE_MS - now());
       return;
     }
     reading = true;
     const started = generation;
-    const text = await readClipboard();
+    const read = await readClipboard();
     reading = false;
     const page = frame()?.contentWindow;
     if (stopped || !page) return;
-    if (text === null) {
-      answer(page, { rakazoClipboardUnread: true });
+    if ("refused" in read) {
+      if (read.refused === "lasting") answer(page, { rakazoClipboardUnread: true });
+      // The one more read does not set another, so a window left without focus is not polled.
+      else if (asked && !again) readAgainAfter(REFUSED_READ_PAUSE_MS);
       return;
     }
+    const { text } = read;
     refusedAt = null;
     // The computer's clipboard changed while this read was out, so the text may be one a computer
     // copy replaced since, which must not go over that copy. It is read again.
@@ -204,6 +237,7 @@ export function attachHostClipboard({
     },
     stop() {
       stopped = true;
+      if (retry !== null) clearTimeout(retry);
       windowTarget.removeEventListener("focus", onFocus);
       windowTarget.removeEventListener("message", onMessage);
       documentTarget.removeEventListener("visibilitychange", onVisibility);

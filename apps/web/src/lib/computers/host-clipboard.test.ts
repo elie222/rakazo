@@ -13,6 +13,7 @@ afterEach(() => {
   for (const undo of cleanup) undo();
   cleanup = [];
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 function setup({
@@ -265,8 +266,9 @@ describe("carrying the PC clipboard to the screen in control", () => {
       expect(post.mock.calls).toEqual([[{ rakazoClipboardUnread: true }, "*"]]);
     });
 
-    it("says the clipboard could not be read when the read is refused", async () => {
-      const { clipboard, frame, post } = setup();
+    it("says the clipboard could not be read when the read is refused and reading is not allowed", async () => {
+      // The person turned the prompt away, so reading is still only "prompt".
+      const { clipboard, frame, post } = setup({ state: "prompt" });
       await settle();
       post.mockClear();
       clipboard.readText.mockRejectedValueOnce(new Error("Document is not focused"));
@@ -275,8 +277,8 @@ describe("carrying the PC clipboard to the screen in control", () => {
       expect(post.mock.calls).toEqual([[{ rakazoClipboardUnread: true }, "*"]]);
     });
 
-    it("says the clipboard could not be read while a refused read keeps it from asking", async () => {
-      const { clipboard, clock, frame, post } = setup();
+    it("says the clipboard could not be read while a read refused for good keeps it from asking", async () => {
+      const { clipboard, clock, frame, post } = setup({ state: "prompt" });
       clipboard.readText.mockRejectedValueOnce(new Error("Document is not focused"));
       await settle();
       clock.now = REFUSED_READ_PAUSE_MS - 1;
@@ -287,7 +289,7 @@ describe("carrying the PC clipboard to the screen in control", () => {
     });
 
     it("answers with the read still out when the screen asked", async () => {
-      const { clipboard, frame, post } = setup();
+      const { clipboard, frame, post } = setup({ state: "prompt" });
       const pending = deferred<string>();
       clipboard.readText.mockImplementationOnce(() => pending.promise);
       await settle();
@@ -297,6 +299,92 @@ describe("carrying the PC clipboard to the screen in control", () => {
       pending.reject(new Error("Document is not focused"));
       await settle();
       expect(post.mock.calls).toEqual([[{ rakazoClipboardUnread: true }, "*"]]);
+    });
+
+    it("says the clipboard could not be read when the browser cannot say whether it may", async () => {
+      const { clipboard, frame, permissions, post } = setup();
+      await settle();
+      post.mockClear();
+      permissions.query.mockRejectedValue(new TypeError("unknown permission"));
+      clipboard.readText.mockRejectedValueOnce(new Error("Document is not focused"));
+      askFrom(frame);
+      await settle();
+      expect(post.mock.calls).toEqual([[{ rakazoClipboardUnread: true }, "*"]]);
+    });
+
+    it("waits out a read refused only for want of focus, and offers the PC's newer text after it", async () => {
+      vi.useFakeTimers();
+      const { clipboard, clock, frame, post, visibility } = setup({ text: "older" });
+      await settle();
+      post.mockClear();
+      // The computer copied X while another tab was in front, so the PC refused it.
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: { rakazoClipboardChanged: true },
+          source: frame.contentWindow,
+        }),
+      );
+      // In that tab the person copied Y, then came back before this window had focus.
+      clipboard.text = "Y";
+      clock.now = 5000;
+      clipboard.readText.mockRejectedValueOnce(new Error("Document is not focused"));
+      visibility("hidden");
+      visibility("visible");
+      await settle();
+      // The screen got focus a moment later and asked.
+      clock.now += 200;
+      askFrom(frame);
+      await settle();
+      expect(post).not.toHaveBeenCalled();
+      clock.now += REFUSED_READ_PAUSE_MS;
+      vi.advanceTimersByTime(REFUSED_READ_PAUSE_MS);
+      await settle();
+      expect(post.mock.calls).toEqual([[{ rakazoClipboard: "Y" }, "*"]]);
+    });
+
+    it("waits out a read still out when the screen asked that is refused for want of focus", async () => {
+      vi.useFakeTimers();
+      const { clipboard, clock, frame, post } = setup();
+      await settle();
+      post.mockClear();
+      const pending = deferred<string>();
+      clipboard.readText.mockImplementationOnce(() => pending.promise);
+      clipboard.text = "Y";
+      window.dispatchEvent(new Event("focus"));
+      await settle();
+      askFrom(frame);
+      pending.reject(new Error("Document is not focused"));
+      await settle();
+      expect(post).not.toHaveBeenCalled();
+      clock.now += REFUSED_READ_PAUSE_MS;
+      vi.advanceTimersByTime(REFUSED_READ_PAUSE_MS);
+      await settle();
+      expect(post.mock.calls).toEqual([[{ rakazoClipboard: "Y" }, "*"]]);
+    });
+
+    it("reads once more after a read refused for want of focus, then waits for the next return", async () => {
+      vi.useFakeTimers();
+      const { clipboard, clock, frame, post } = setup();
+      await settle();
+      post.mockClear();
+      clipboard.readText.mockRejectedValueOnce(new Error("Document is not focused"));
+      clipboard.readText.mockRejectedValueOnce(new Error("Document is not focused"));
+      clipboard.text = "Y";
+      askFrom(frame);
+      await settle();
+      clock.now += REFUSED_READ_PAUSE_MS;
+      vi.advanceTimersByTime(REFUSED_READ_PAUSE_MS);
+      await settle();
+      expect(clipboard.readText).toHaveBeenCalledTimes(3);
+      clock.now += 10 * REFUSED_READ_PAUSE_MS;
+      vi.advanceTimersByTime(10 * REFUSED_READ_PAUSE_MS);
+      await settle();
+      expect(clipboard.readText).toHaveBeenCalledTimes(3);
+      expect(post).not.toHaveBeenCalled();
+      // The next return answers the read the screen asked for.
+      window.dispatchEvent(new Event("focus"));
+      await settle();
+      expect(post.mock.calls).toEqual([[{ rakazoClipboard: "Y" }, "*"]]);
     });
 
     it("still offers text the screen asked for as before", async () => {
