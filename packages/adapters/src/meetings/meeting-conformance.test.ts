@@ -59,6 +59,19 @@ describe.each<{ name: string; create(): MeetingProvider }>([
     });
     await provider.leave(joined.externalId, signal);
   });
+
+  it("names who attended, someone who never spoke included, and leaves out the bot", async () => {
+    const provider = create();
+    expect(provider.describe().capabilities.attendees).toBe(true);
+    const { attendees, complete } = await provider.downloadAttendees!(RECORDING_ID, signal, {
+      selfName: input.botName,
+    });
+    expect(complete).toBe(true);
+    expect(attendees.map(({ name }) => name)).toEqual(["Alex Rivera", "Sam Chen", "Jordan Lee"]);
+    expect(attendees.find(({ name }) => name === "Jordan Lee")?.intervals).toEqual([
+      { joinedMs: 312_000, leftMs: 1_140_000 },
+    ]);
+  });
 });
 
 describe("Recall transcripts and delivery over the wire emulator", () => {
@@ -92,6 +105,33 @@ describe("Recall transcripts and delivery over the wire emulator", () => {
         ({ method, path }) => method === "POST" && path.includes("create_transcript"),
       ),
     ).toHaveLength(1);
+  });
+
+  it("keeps a rejoin as two stays and reads only what attendance needs", async () => {
+    const emulator = new RecallMeetingEmulator();
+    const { attendees } = await real(emulator).downloadAttendees(RECORDING_ID, signal, {
+      selfName: input.botName,
+    });
+    expect(attendees.slice(0, 2)).toEqual([
+      { name: "Alex Rivera", host: true, intervals: [{ joinedMs: 0 }] },
+      {
+        name: "Sam Chen",
+        intervals: [{ joinedMs: 400, leftMs: 600_000 }, { joinedMs: 640_250 }],
+      },
+    ]);
+  });
+
+  it("reports a partial list rather than inventing a name or waiting on the provider", async () => {
+    const emulator = new RecallMeetingEmulator();
+    emulator.participants.push({ id: 104, name: null, is_host: false });
+    expect(await real(emulator).downloadAttendees(RECORDING_ID, signal)).toMatchObject({
+      complete: false,
+    });
+    emulator.participantEventsStatus = "processing";
+    expect(await real(emulator).downloadAttendees(RECORDING_ID, signal)).toEqual({
+      attendees: [],
+      complete: false,
+    });
   });
 
   it.each(["webhook", "svix"] as const)(

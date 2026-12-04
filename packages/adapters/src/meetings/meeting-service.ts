@@ -15,7 +15,11 @@ import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { LeaseHeldError, runAsSystem, runAsSystemInTransaction, withLease } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { parseMeetingUrl } from "./meeting-link.js";
-import { meetingTranscriptArtifact, readMeetingTurns } from "./meeting-transcript.js";
+import {
+  meetingTranscriptArtifact,
+  readMeetingAttendance,
+  readMeetingTurns,
+} from "./meeting-transcript.js";
 
 const MINUTE = 60_000;
 const DAY_MS = 24 * 60 * MINUTE;
@@ -215,9 +219,14 @@ export class MeetingService {
     if (row.status !== "ready" || row.transcript === null) {
       throw new ClientError("NOT_FOUND", "The meeting transcript is unavailable.");
     }
+    const attendance = readMeetingAttendance(row.id, row.attendees);
     return {
       botId: row.botId,
       turns: readMeetingTurns(row.id, row.transcript),
+      ...(attendance && {
+        attendees: attendance.attendees,
+        attendeesComplete: attendance.complete,
+      }),
       artifactAvailable:
         row.shareTranscript &&
         Boolean(
@@ -252,7 +261,7 @@ export class MeetingService {
     const artifactDeleted = await this.deps.prisma.$transaction(async (tx) => {
       const { count } = await tx.meetingSession.updateMany({
         where: { id: sessionId, status: "ready" },
-        data: { transcript: null, status: "ended" },
+        data: { transcript: null, attendees: null, status: "ended" },
       });
       if (!count) return false;
       const deleted = await tx.artifact.deleteMany({
@@ -456,7 +465,7 @@ export class MeetingService {
       sessionId: row.id,
       meetingUrl: row.meetingUrl,
       platform: MeetingPlatformSchema.parse(row.platform),
-      botName: `${bot.name.slice(0, 88)} · Rakazo`,
+      botName: meetingBotName(bot.name),
       expiresAt: row.expiresAt,
     };
     const { count } = await prisma.meetingSession.updateMany({
@@ -585,12 +594,23 @@ export class MeetingService {
     }
     const bot = await prisma.bot.findUnique({ where: { id: row.botId }, select: { name: true } });
     const turns = await provider.downloadTranscript(artifact.id, signal, { selfName: bot?.name });
+    // A transcript without attendees beats none, so a failed attendee read only leaves them out.
+    const attendance = provider.describe().capabilities.attendees
+      ? await bestEffort(
+          "read meeting attendees",
+          provider.downloadAttendees?.(row.recordingId, signal, {
+            selfName: bot ? meetingBotName(bot.name) : undefined,
+          }),
+        )
+      : undefined;
+    signal.throwIfAborted();
     const artifactAdded = await prisma.$transaction(async (tx) => {
       const { count } = await tx.meetingSession.updateMany({
         where: { id: row.id, status: "processing", recordingId: row.recordingId },
         data: {
           status: "ready",
           transcript: JSON.stringify(turns),
+          attendees: attendance ? JSON.stringify(attendance) : null,
           transcriptId: artifact.id,
           error: null,
         },
@@ -693,7 +713,7 @@ export class MeetingService {
   private async session(actor: Actor, id: string, includeTranscript = false) {
     const row = await this.deps.prisma.meetingSession.findFirst({
       where: { id, spaceId: actor.spaceId, userId: actor.userId },
-      omit: { transcript: !includeTranscript },
+      omit: { transcript: !includeTranscript, attendees: !includeTranscript },
     });
     if (!row) throw new ClientError("NOT_FOUND", "Meeting not found.");
     return row;
@@ -854,4 +874,9 @@ export async function keepDeletedBotMeetingsCounted(
       })),
     });
   });
+}
+
+/** The name the bot shows in a call, so its own seat can be told apart from the people in it. */
+function meetingBotName(name: string) {
+  return `${name.slice(0, 88)} · Rakazo`;
 }

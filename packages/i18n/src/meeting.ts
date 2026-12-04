@@ -46,3 +46,20 @@ export function meetingCalendarSharingNotice(actions: readonly MeetingCalendarAc
 export function meetingCalendarActionLabel(action: MeetingCalendarAction) {
   return i18n._(meetingCalendarActionMessages[action]);
 }
+
+export function meetingAttendeesLabel(
+  attendance: { attendees?: readonly { name: string }[]; attendeesComplete?: boolean },
+  locale = i18n.locale || "en",
+): string | undefined {
+  if (!attendance.attendees?.length) return;
+  const names = new Intl.ListFormat(locale, { type: "conjunction" }).format(
+    attendance.attendees.map(({ name }) => name),
+  );
+  return attendance.attendeesComplete
+    ? i18n._({ id: "Attended by {names}", message: "Attended by {names}", values: { names } })
+    : i18n._({
+        id: "Attended by {names} and possibly others",
+        message: "Attended by {names} and possibly others",
+        values: { names },
+      });
+}

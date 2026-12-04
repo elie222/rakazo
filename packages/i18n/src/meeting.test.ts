@@ -1,5 +1,10 @@
-import { expect, it } from "vitest";
-import { transcriptTime } from "./meeting";
+import { i18n } from "@lingui/core";
+import { beforeAll, expect, it } from "vitest";
+import { meetingAttendeesLabel, transcriptTime } from "./meeting";
+
+beforeAll(() => {
+  i18n.activate("en");
+});
 
 it.each([
   [0, "0:00"],
@@ -11,4 +16,15 @@ it.each([
   [36_005_000, "10:00:05"],
 ])("shows %i ms into a meeting as %s", (offsetMs, expected) => {
   expect(transcriptTime(offsetMs)).toBe(expected);
+});
+
+it("names attendees and says when the list may be partial", () => {
+  const attendees = [{ name: "Alex" }, { name: "Sam" }, { name: "Jordan" }];
+  expect(meetingAttendeesLabel({ attendees, attendeesComplete: true }, "en")).toBe(
+    "Attended by Alex, Sam, and Jordan",
+  );
+  expect(meetingAttendeesLabel({ attendees, attendeesComplete: false }, "en")).toBe(
+    "Attended by Alex, Sam, and Jordan and possibly others",
+  );
+  expect(meetingAttendeesLabel({ attendees: [], attendeesComplete: false })).toBeUndefined();
 });

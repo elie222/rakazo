@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { MeetingJoinRequest, MeetingObservation, MeetingProvider } from "@rakazo/adapter-kit";
 import { MeetingJoinRejected } from "@rakazo/adapter-kit";
-import type { MeetingTurn } from "@rakazo/contracts";
+import type { MeetingAttendance, MeetingAttendee, MeetingTurn } from "@rakazo/contracts";
 import {
   cancelResponseBody,
   parseRetryAfter,
@@ -53,6 +53,33 @@ const download = z.array(
     ),
   }),
 );
+
+const participantArtifacts = z.object({
+  results: z.array(
+    z.object({
+      status: z.object({ code: z.string() }).optional(),
+      data: z
+        .object({
+          participants_download_url: z.url().nullish(),
+          participant_events_download_url: z.url().nullish(),
+        })
+        .nullish(),
+    }),
+  ),
+});
+// Only what attendance needs: the provider's emails and platform extras are never read.
+const participants = z.array(
+  z.object({ id: z.number().int(), name: z.string().nullish(), is_host: z.boolean().nullish() }),
+);
+const participantEvents = z.array(
+  z.object({
+    action: z.string(),
+    participant: z.object({ id: z.number().int() }),
+    timestamp: z.object({ relative: z.number() }),
+  }),
+);
+const MAX_ATTENDEES = 1000;
+const MAX_INTERVALS = 100;
 
 // The provider reserves this speaker ID for bot output audio with perfect diarization.
 // https://docs.recall.ai/docs/transcription-faq#who-is-participant-2147483647
@@ -112,7 +139,10 @@ export class RecallMeetingProvider implements MeetingProvider {
       id: "recall",
       contractVersion: "1",
       adapterVersion: "1",
-      capabilities: { platforms: ["zoom", "google_meet", "microsoft_teams"] as const },
+      capabilities: {
+        platforms: ["zoom", "google_meet", "microsoft_teams"] as const,
+        attendees: true,
+      },
     };
   }
 
@@ -225,17 +255,7 @@ export class RecallMeetingProvider implements MeetingProvider {
       signal,
     );
     if (!result.data?.download_url) throw new Error("Meeting transcript is unavailable");
-    const url = new URL(result.data.download_url);
-    if (
-      url.protocol !== "https:" ||
-      url.username ||
-      url.password ||
-      !(url.hostname.endsWith(".amazonaws.com") || url.hostname.endsWith(".recall.ai"))
-    ) {
-      throw new Error("Meeting transcript download origin is invalid");
-    }
-    const response = await (this.config.fetch ?? fetch)(url, { signal, redirect: "error" });
-    const rows = await this.read(response, download, signal, MAX_DOWNLOAD_BYTES);
+    const rows = await this.download(result.data.download_url, download, signal);
     return rows
       .flatMap(({ participant, words }) => {
         const text = words
@@ -256,6 +276,30 @@ export class RecallMeetingProvider implements MeetingProvider {
         ];
       })
       .sort((a, b) => a.startMs - b.startMs);
+  }
+
+  async downloadAttendees(
+    recordingId: string,
+    signal: AbortSignal,
+    options?: { selfName?: string },
+  ): Promise<MeetingAttendance> {
+    const query = new URLSearchParams({ recording_id: id.parse(recordingId) });
+    const { results } = await this.read(
+      await this.call(`participant_events/?${query}`, signal),
+      participantArtifacts,
+      signal,
+    );
+    const data = results.find((item) => item.status?.code === "done")?.data;
+    if (!data?.participants_download_url || !data.participant_events_download_url) {
+      return { attendees: [], complete: false };
+    }
+    const people = await this.download(data.participants_download_url, participants, signal);
+    const events = await this.download(
+      data.participant_events_download_url,
+      participantEvents,
+      signal,
+    );
+    return recallAttendance(people, events, options?.selfName);
   }
 
   async deleteRecording(recordingId: string, signal: AbortSignal) {
@@ -337,6 +381,21 @@ export class RecallMeetingProvider implements MeetingProvider {
       redirect: "error",
       ...(body !== undefined && { body: JSON.stringify(body) }),
     });
+  }
+
+  /** Fetches one of the provider's signed download links, which carry their own authorization. */
+  private async download<T>(href: string, schema: z.ZodType<T>, signal: AbortSignal) {
+    const url = new URL(href);
+    if (
+      url.protocol !== "https:" ||
+      url.username ||
+      url.password ||
+      !(url.hostname.endsWith(".amazonaws.com") || url.hostname.endsWith(".recall.ai"))
+    ) {
+      throw new Error("Meeting download origin is invalid");
+    }
+    const response = await (this.config.fetch ?? fetch)(url, { signal, redirect: "error" });
+    return this.read(response, schema, signal, MAX_DOWNLOAD_BYTES);
   }
 
   private async read<T>(
@@ -424,4 +483,49 @@ export function verifyRecallSignature(
     const candidate = Buffer.from(signature.slice(3), "base64");
     return candidate.length === digest.length && timingSafeEqual(digest, candidate);
   });
+}
+
+/**
+ * Joins and leaves per participant id, so two people with one display name, or one person who
+ * rejoined, stay apart. A leave with no join means they were there before the recording began.
+ */
+export function recallAttendance(
+  people: z.infer<typeof participants>,
+  events: z.infer<typeof participantEvents>,
+  selfName?: string,
+): MeetingAttendance {
+  const intervals = new Map<number, MeetingAttendee["intervals"]>();
+  const ordered = [...events].sort((a, b) => a.timestamp.relative - b.timestamp.relative);
+  for (const { action, participant, timestamp } of ordered) {
+    if (action !== "join" && action !== "leave") continue;
+    const at = Math.max(0, Math.round(timestamp.relative * SECOND));
+    const list = intervals.get(participant.id) ?? [];
+    intervals.set(participant.id, list);
+    const open = list.at(-1);
+    if (action === "join") {
+      if (!open || open.leftMs !== undefined) list.push({ joinedMs: at });
+    } else if (open && open.leftMs === undefined) open.leftMs = at;
+    else list.push({ joinedMs: 0, leftMs: at });
+  }
+  let complete = true;
+  const attendees: MeetingAttendee[] = [];
+  for (const person of people) {
+    if (person.id === BOT_OUTPUT_SPEAKER_ID) continue;
+    const name = person.name?.trim();
+    if (!name) {
+      complete = false;
+      continue;
+    }
+    if (name === selfName) continue;
+    attendees.push({
+      name: name.slice(0, 256),
+      ...(person.is_host && { host: true }),
+      intervals: (intervals.get(person.id) ?? []).slice(0, MAX_INTERVALS),
+    });
+  }
+  attendees.sort(
+    (a, b) => (a.intervals[0]?.joinedMs ?? Infinity) - (b.intervals[0]?.joinedMs ?? Infinity),
+  );
+  if (attendees.length > MAX_ATTENDEES) complete = false;
+  return { attendees: attendees.slice(0, MAX_ATTENDEES), complete };
 }

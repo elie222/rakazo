@@ -82,6 +82,9 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
         expect(publish).toHaveBeenCalledWith(spaceId, "artifacts");
         const result = await service.transcript(actor, sessionId);
         expect(result.turns[0]?.speaker).toBe("Alex Rivera");
+        // Jordan never speaks, so only the provider's attendance names them.
+        expect(result.attendees?.map(({ name }) => name)).toContain("Jordan Lee");
+        expect(result.attendeesComplete).toBe(true);
         return sessionId;
       });
       await runAsTenant(teammate, async () => {
@@ -93,6 +96,7 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
           listChatTranscripts(prisma, { ...teammate, botId }, catalog.meetings[0]),
         ).resolves.toEqual({ meetings: [], next_before: null });
         const result = await readChatMeeting(prisma, { ...teammate, botId }, sessionId, 0);
+        expect(result?.attendees).toContainEqual({ name: "Jordan Lee", in_call: ["5:12-19:00"] });
         const artifact = await prisma.artifact.findUniqueOrThrow({
           where: { meetingSessionId: sessionId },
         });
@@ -123,6 +127,12 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
         await expect(
           prisma.artifact.findUnique({ where: { meetingSessionId: sessionId } }),
         ).resolves.toBeNull();
+        await expect(
+          prisma.meetingSession.findUniqueOrThrow({
+            where: { id: sessionId },
+            select: { attendees: true },
+          }),
+        ).resolves.toEqual({ attendees: null });
         await expect(
           readChatMeeting(prisma, { ...actor, botId }, sessionId, 0),
         ).resolves.toBeNull();
