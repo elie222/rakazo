@@ -84,6 +84,8 @@ import { mcpToolAllowed } from "./mcp-tool-permissions.js";
 import { McpSession, mcpStdioRefusal } from "./mcp-transport.js";
 import type { RemoteTransportDependencies } from "./remote-mcp.js";
 import { ConnectorRedirectError, isMcpSessionGoneError, mcpToolFields } from "./remote-mcp.js";
+import type { SharedOperation } from "./shared-operation.js";
+import { awaitSharedOperation, startSharedOperation } from "./shared-operation.js";
 
 type SessionEntry = {
   session: McpSession;
@@ -111,7 +113,7 @@ class McpSecretChangedError extends Error {
 
 type PendingSession = {
   revision: number;
-  promise: Promise<McpSession>;
+  op: SharedOperation<McpSession>;
   invalidated?: boolean;
   ref?: string;
 };
@@ -940,7 +942,7 @@ export class McpConnector implements ConnectorProvider {
     if (this.reaper) clearInterval(this.reaper);
     this.reaper = undefined;
     await Promise.allSettled([...this.probes.values()]);
-    await Promise.allSettled([...this.connecting.values()].map(({ promise }) => promise));
+    await Promise.allSettled([...this.connecting.values()].map(({ op }) => op.promise));
     await Promise.all([...this.sessions.values()].map((entry) => closeEntry(entry)));
     this.sessions.clear();
     this.connecting.clear();
@@ -1086,6 +1088,7 @@ export class McpConnector implements ConnectorProvider {
   }
 
   private async sessionFor(server: McpServer, context: AdapterContext): Promise<McpSession> {
+    context.signal.throwIfAborted();
     const sessionKey = this.sessionKey(server, context);
     const existing = this.sessions.get(sessionKey);
     if (existing && existing.revision === server.revision) {
@@ -1124,69 +1127,73 @@ export class McpConnector implements ConnectorProvider {
       return this.sessionFor(server, context);
     }
     const pending = this.connecting.get(sessionKey);
-    if (pending?.revision === server.revision) return pending.promise;
+    if (pending?.revision === server.revision) {
+      return awaitSharedOperation(pending.op, context.signal);
+    }
     if (pending) {
-      await pending.promise.catch(() => undefined);
+      await pending.op.promise.catch(() => undefined);
       await this.evict(sessionKey);
       return this.sessionFor(server, context);
     }
     if (existing) await this.evict(sessionKey);
 
     let connected: SessionEntry | undefined;
-    const promise = this.connectSession(server, context, (ref, recordId, digest) => {
-      const entry = this.connecting.get(sessionKey);
-      if (entry?.promise === promise) entry.ref = ref;
-      const live = this.sessions.get(sessionKey);
-      if (live && live === connected) {
-        live.ref = ref;
-        live.recordId = recordId;
-        live.digest = digest;
-      }
-    }).then(
-      async ({
-        session,
-        material,
-        ref,
-        digest,
-        recordId,
-        accessTokenExpiresAt,
-        credentialDir,
-        launchSecrets,
-      }) => {
-        if (this.connecting.get(sessionKey)?.invalidated) {
-          await closeEntry({ session, credentialDir });
-          throw new McpSecretChangedError();
-        }
-        connected = {
-          session,
-          revision: server.revision,
-          material,
-          ref,
-          digest,
-          recordId,
-          accessTokenExpiresAt,
-          credentialDir,
-          stdio: server.transport === "stdio",
-          lastUsedAt: Date.now(),
-          launchSecrets,
-        };
-        this.sessions.set(sessionKey, connected);
-        if (connected.stdio) this.startReaper();
-        return session;
-      },
-      (error: unknown) => {
-        // connectSession has already closed the failed connection and sanitized its error.
-        // Share the rotation result with every caller waiting on this connection.
-        if (this.connecting.get(sessionKey)?.invalidated) throw new McpSecretChangedError();
-        throw error;
+    const op = startSharedOperation(
+      (signal) =>
+        this.connectSession(server, { ...context, signal }, (ref, recordId, digest) => {
+          const entry = this.connecting.get(sessionKey);
+          if (entry?.op === op) entry.ref = ref;
+          const live = this.sessions.get(sessionKey);
+          if (live && live === connected) {
+            live.ref = ref;
+            live.recordId = recordId;
+            live.digest = digest;
+          }
+        }).then(
+          async ({
+            session,
+            material,
+            ref,
+            digest,
+            recordId,
+            accessTokenExpiresAt,
+            credentialDir,
+            launchSecrets,
+          }) => {
+            if (this.connecting.get(sessionKey)?.invalidated) {
+              await closeEntry({ session, credentialDir });
+              throw new McpSecretChangedError();
+            }
+            connected = {
+              session,
+              revision: server.revision,
+              material,
+              ref,
+              digest,
+              recordId,
+              accessTokenExpiresAt,
+              credentialDir,
+              stdio: server.transport === "stdio",
+              lastUsedAt: Date.now(),
+              launchSecrets,
+            };
+            this.sessions.set(sessionKey, connected);
+            if (connected.stdio) this.startReaper();
+            return session;
+          },
+          (error: unknown) => {
+            // connectSession has already closed the failed connection and sanitized its error.
+            // Share the rotation result with every caller waiting on this connection.
+            if (this.connecting.get(sessionKey)?.invalidated) throw new McpSecretChangedError();
+            throw error;
+          },
+        ),
+      () => {
+        if (this.connecting.get(sessionKey)?.op === op) this.connecting.delete(sessionKey);
       },
     );
-    this.connecting.set(sessionKey, { revision: server.revision, promise });
-    try {
-      return await promise;
-    } finally {
-      if (this.connecting.get(sessionKey)?.promise === promise) this.connecting.delete(sessionKey);
-    }
+    this.connecting.set(sessionKey, { revision: server.revision, op });
+    return await awaitSharedOperation(op, context.signal);
   }
 
   private async connectSession(

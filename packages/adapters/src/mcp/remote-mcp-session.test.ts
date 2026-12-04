@@ -598,4 +598,31 @@ describe("run-scoped remote MCP sessions", () => {
     expect(server.initializations()).toBe(3);
     await pool.close();
   });
+
+  it("keeps a shared session connect alive when one concurrent caller aborts", async () => {
+    const base = statefulServer();
+    const initStarted = deferred<void>();
+    const initRelease = deferred<void>();
+    const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const body = request.method === "POST" ? await request.clone().text() : "";
+      if (body.includes('"initialize"')) {
+        initStarted.resolve();
+        await initRelease.promise;
+      }
+      return base.fetch(input, init);
+    });
+    const pool = new RemoteMcpSessionCache();
+    const first = new AbortController();
+    const second = new AbortController();
+    const firstCall = scopedCall(pool, "run-1 srv", { ...base, fetch }, first.signal);
+    await initStarted.promise;
+    const secondCall = scopedCall(pool, "run-1 srv", { ...base, fetch }, second.signal);
+    first.abort(new DOMException("Aborted", "AbortError"));
+    await expect(firstCall).rejects.toThrow(/Aborted/);
+    initRelease.resolve();
+    await expect(secondCall).resolves.toMatchObject({ content: [{ text: "ok:session-1" }] });
+    expect(base.initializations()).toBe(1);
+    await pool.close();
+  });
 });

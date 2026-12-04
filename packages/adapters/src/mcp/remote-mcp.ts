@@ -46,6 +46,8 @@ import {
 } from "./mcp-elicitation.js";
 import { limitMcpResponseBody } from "./mcp-response-limit.js";
 import { withoutDuplicatedStructuredText } from "./mcp-structured-text.js";
+import type { SharedOperation } from "./shared-operation.js";
+import { awaitSharedOperation, startSharedOperation } from "./shared-operation.js";
 
 const DEFAULT_MAX_MCP_TOOLS = 250;
 const DEFAULT_MAX_MCP_PAGES = 20;
@@ -341,7 +343,7 @@ type ScopedMcpSession = {
  * belongs to the process: a run that resumes elsewhere just opens a new session. */
 export class RemoteMcpSessionCache {
   private readonly sessions = new Map<string, ScopedMcpSession>();
-  private readonly connecting = new Map<string, Promise<ScopedMcpSession>>();
+  private readonly connecting = new Map<string, SharedOperation<ScopedMcpSession>>();
   /** Sessions already dropped from reuse whose last call is still running; the
    * last of those calls closes them, so a sibling failure never cuts off a
    * response that may belong to a committed write. */
@@ -418,7 +420,7 @@ export class RemoteMcpSessionCache {
   async close(): Promise<void> {
     if (this.reaper) clearInterval(this.reaper);
     this.reaper = undefined;
-    await Promise.allSettled([...this.connecting.values()]);
+    await Promise.allSettled([...this.connecting.values()].map((op) => op.promise));
     for (let pass = 0; pass < 2; pass += 1) {
       // A second sweep catches a session whose connect resolved during the first.
       const sessions = [...this.sessions.values(), ...this.retiring];
@@ -450,6 +452,7 @@ export class RemoteMcpSessionCache {
   }
 
   private async sessionFor(key: string, options: RemoteMcpOptions): Promise<ScopedMcpSession> {
+    options.signal?.throwIfAborted();
     const existing = this.sessions.get(key);
     if (existing && !existing.closed) {
       existing.lastUsedAt = this.now();
@@ -458,13 +461,17 @@ export class RemoteMcpSessionCache {
     if (existing) this.sessions.delete(key);
     let pending = this.connecting.get(key);
     if (!pending) {
-      pending = this.connectSession(key, options).finally(() => {
-        if (this.connecting.get(key) === pending) this.connecting.delete(key);
-      });
-      this.connecting.set(key, pending);
+      const op = startSharedOperation(
+        (signal) => this.connectSession(key, { ...options, signal }),
+        () => {
+          if (this.connecting.get(key) === op) this.connecting.delete(key);
+        },
+      );
+      pending = op;
+      this.connecting.set(key, op);
       this.startReaper();
     }
-    const session = await pending;
+    const session = await awaitSharedOperation(pending, options.signal);
     // Another caller's failure may have closed this session between the shared
     // connect resolving and this caller resuming; connect again instead of
     // handing out a closed client.

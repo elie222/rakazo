@@ -2426,6 +2426,63 @@ describe("MCP connector session cache", () => {
     },
   );
 
+  it("keeps a shared server connect alive when one concurrent caller aborts", async () => {
+    const state = { failNext: false, initializations: 0 };
+    const baseFetch = mcpFetch(state);
+    const initStarted = deferred<void>();
+    const initRelease = deferred<void>();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const request = input instanceof Request ? input.clone() : new Request(input, init);
+        const body = request.method === "POST" ? await request.text() : "";
+        if (body.includes('"initialize"')) {
+          initStarted.resolve();
+          await initRelease.promise;
+        }
+        return baseFetch(input, init);
+      }),
+    );
+    const prisma = {
+      mcpServer: NO_SHARED_SERVERS,
+      botMcpServer: {
+        findMany: vi.fn().mockResolvedValue([ASSIGNMENT]),
+        findFirst: vi.fn().mockResolvedValue(ASSIGNMENT),
+      },
+    };
+    const connector = new McpConnector(prisma as never, {} as never, { network: TEST_NETWORK });
+    const contextWith = (signal: AbortSignal) =>
+      ({ spaceId: "w1", userId: "u1", botId: "bot-1", signal }) as never;
+    const call = {
+      tool: "mcp__demo__echo",
+      args: {},
+      route: { connectorId: "mcp", resourceId: "server-1", toolName: "echo" },
+    } as never;
+
+    const first = new AbortController();
+    const second = new AbortController();
+    const firstEvents: unknown[] = [];
+    const secondEvents: unknown[] = [];
+    const firstRun = (async () => {
+      for await (const event of connector.execute(call, contextWith(first.signal)))
+        firstEvents.push(event);
+    })();
+    await initStarted.promise;
+    const secondRun = (async () => {
+      for await (const event of connector.execute(call, contextWith(second.signal)))
+        secondEvents.push(event);
+    })();
+    await flush();
+    first.abort(new Error("First caller cancelled"));
+    await firstRun;
+    expect(firstEvents).toMatchObject([{ type: "error" }]);
+    initRelease.resolve();
+    await secondRun;
+    expect(secondEvents).toMatchObject([{ type: "result" }]);
+    expect(state.initializations).toBe(1);
+    await connector.close();
+  });
+
   it("restarts a server silent for the whole tool timeout, but not one a later call replaced", async () => {
     vi.useFakeTimers();
     const state = { failNext: false, initializations: 0, holdCalls: true, calls: [] as string[] };
