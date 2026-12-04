@@ -266,6 +266,25 @@ export async function sameAudienceWhere(
 }
 
 /**
+ * The Space's other bots a bot may reach in a person's run: ones that person can see, shared
+ * with the same people as the bot.
+ */
+export async function reachableBotsWhere(
+  prisma: Pick<PrismaClient, "bot" | "spaceMember">,
+  bot: { id: string; access: string },
+  userId: string,
+): Promise<Prisma.BotWhereInput> {
+  return {
+    ...botVisibleWhere(userId),
+    AND: [
+      bot.access === BOT_ACCESS_SELECTED
+        ? await sameAudienceWhere(prisma, bot.id)
+        : { access: BOT_ACCESS_SPACE },
+    ],
+  };
+}
+
+/**
  * Keeps the recipients who can see the chat (a bot or a group), evaluated through the single
  * visibility predicate.
  */
