@@ -48,12 +48,15 @@ export interface MeetingProvider {
     signal: AbortSignal,
     options?: { selfName?: string },
   ): Promise<MeetingTurn[]>;
-  /** Who was in the recorded call. Never invents a name: anyone it cannot name makes it incomplete. */
+  /**
+   * Who was in the recorded call, or null when the provider has nothing ready to read. Never
+   * invents a name: anyone it cannot name makes it incomplete.
+   */
   downloadAttendees?(
     recordingId: string,
     signal: AbortSignal,
     options?: { selfName?: string },
-  ): Promise<MeetingAttendance>;
+  ): Promise<MeetingAttendance | null>;
   deleteRecording(recordingId: string, signal: AbortSignal): Promise<void>;
   verifyWebhook(body: string, headers: Headers): MeetingObservation | "ignored" | "invalid";
 }

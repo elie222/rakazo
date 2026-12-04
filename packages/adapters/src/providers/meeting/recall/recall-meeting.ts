@@ -5,6 +5,7 @@ import type { MeetingAttendance, MeetingAttendee, MeetingTurn } from "@rakazo/co
 import {
   cancelResponseBody,
   parseRetryAfter,
+  pollUntil,
   ResponseBodyTooLargeError,
   readBoundedJsonResponse,
 } from "@rakazo/core";
@@ -80,6 +81,8 @@ const participantEvents = z.array(
 );
 const MAX_ATTENDEES = 1000;
 const MAX_INTERVALS = 100;
+const ATTENDANCE_WAIT_MS = 30_000;
+const ATTENDANCE_POLL_MS = 2_000;
 
 // The provider reserves this speaker ID for bot output audio with perfect diarization.
 // https://docs.recall.ai/docs/transcription-faq#who-is-participant-2147483647
@@ -282,17 +285,26 @@ export class RecallMeetingProvider implements MeetingProvider {
     recordingId: string,
     signal: AbortSignal,
     options?: { selfName?: string },
-  ): Promise<MeetingAttendance> {
+  ): Promise<MeetingAttendance | null> {
     const query = new URLSearchParams({ recording_id: id.parse(recordingId) });
-    const { results } = await this.read(
-      await this.call(`participant_events/?${query}`, signal),
-      participantArtifacts,
-      signal,
+    // The recording is deleted right after import, so this is the only chance to read attendance.
+    const data = await pollUntil(
+      async () => {
+        const { results } = await this.read(
+          await this.call(`participant_events/?${query}`, signal),
+          participantArtifacts,
+          signal,
+        );
+        return results.find((item) => item.status?.code === "done")?.data ?? null;
+      },
+      {
+        intervalMs: ATTENDANCE_POLL_MS,
+        timeoutMs: ATTENDANCE_WAIT_MS,
+        signal,
+        onTimeout: () => null,
+      },
     );
-    const data = results.find((item) => item.status?.code === "done")?.data;
-    if (!data?.participants_download_url || !data.participant_events_download_url) {
-      return { attendees: [], complete: false };
-    }
+    if (!data?.participants_download_url || !data.participant_events_download_url) return null;
     const people = await this.download(data.participants_download_url, participants, signal);
     const events = await this.download(
       data.participant_events_download_url,
@@ -487,17 +499,24 @@ export function verifyRecallSignature(
 
 /**
  * Joins and leaves per participant id, so two people with one display name, or one person who
- * rejoined, stay apart. A leave with no join means they were there before the recording began.
+ * rejoined, stay apart. A leave as someone's first event means they were there before the
+ * recording began.
  */
 export function recallAttendance(
   people: z.infer<typeof participants>,
   events: z.infer<typeof participantEvents>,
   selfName?: string,
 ): MeetingAttendance {
+  let complete = true;
+  const roster = new Set(people.map(({ id }) => id));
   const intervals = new Map<number, MeetingAttendee["intervals"]>();
   const ordered = [...events].sort((a, b) => a.timestamp.relative - b.timestamp.relative);
   for (const { action, participant, timestamp } of ordered) {
     if (action !== "join" && action !== "leave") continue;
+    if (!roster.has(participant.id)) {
+      complete = false;
+      continue;
+    }
     const at = Math.max(0, Math.round(timestamp.relative * SECOND));
     const list = intervals.get(participant.id) ?? [];
     intervals.set(participant.id, list);
@@ -505,22 +524,23 @@ export function recallAttendance(
     if (action === "join") {
       if (!open || open.leftMs !== undefined) list.push({ joinedMs: at });
     } else if (open && open.leftMs === undefined) open.leftMs = at;
-    else list.push({ joinedMs: 0, leftMs: at });
+    else if (!open) list.push({ joinedMs: 0, leftMs: at });
   }
-  let complete = true;
+  const self = selfName && botSeat(people, intervals, selfName);
   const attendees: MeetingAttendee[] = [];
   for (const person of people) {
-    if (person.id === BOT_OUTPUT_SPEAKER_ID) continue;
+    if (person.id === BOT_OUTPUT_SPEAKER_ID || person.id === self) continue;
     const name = person.name?.trim();
     if (!name) {
       complete = false;
       continue;
     }
-    if (name === selfName) continue;
+    const stays = intervals.get(person.id) ?? [];
+    if (stays.length > MAX_INTERVALS) complete = false;
     attendees.push({
       name: name.slice(0, 256),
       ...(person.is_host && { host: true }),
-      intervals: (intervals.get(person.id) ?? []).slice(0, MAX_INTERVALS),
+      intervals: stays.slice(0, MAX_INTERVALS),
     });
   }
   attendees.sort(
@@ -528,4 +548,23 @@ export function recallAttendance(
   );
   if (attendees.length > MAX_ATTENDEES) complete = false;
   return { attendees: attendees.slice(0, MAX_ATTENDEES), complete };
+}
+
+/**
+ * The provider marks no participant as a bot, so the bot is the earliest to join under its own
+ * name; anyone else with that name is a person and stays.
+ */
+function botSeat(
+  people: z.infer<typeof participants>,
+  intervals: Map<number, MeetingAttendee["intervals"]>,
+  selfName: string,
+) {
+  const joined = (id: number) => intervals.get(id)?.[0]?.joinedMs ?? Infinity;
+  return people
+    .filter(({ name }) => name?.trim() === selfName)
+    .reduce<number | undefined>(
+      (earliest, { id }) =>
+        earliest === undefined || joined(id) < joined(earliest) ? id : earliest,
+      undefined,
+    );
 }

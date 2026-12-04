@@ -62,17 +62,25 @@ export function meetingTranscriptText(turns: readonly MeetingTurn[]) {
 }
 
 /** Attendees as the model reads them, with the same clock as the transcript lines. */
+const MODEL_ATTENDEES = 50;
+const MODEL_STAYS = 10;
+
 export function meetingAttendeesForModel({ attendees, complete }: MeetingAttendance) {
+  const cut =
+    attendees.length > MODEL_ATTENDEES ||
+    attendees.some(({ intervals }) => intervals.length > MODEL_STAYS);
   return {
-    attendees: attendees.map(({ name, host, intervals }) => ({
+    attendees: attendees.slice(0, MODEL_ATTENDEES).map(({ name, host, intervals }) => ({
       name,
       ...(host && { host }),
-      in_call: intervals.map(
-        ({ joinedMs, leftMs }) =>
-          `${clock(joinedMs)}-${leftMs === undefined ? "end" : clock(leftMs)}`,
-      ),
+      in_call: intervals
+        .slice(0, MODEL_STAYS)
+        .map(
+          ({ joinedMs, leftMs }) =>
+            `${clock(joinedMs)}-${leftMs === undefined ? "end" : clock(leftMs)}`,
+        ),
     })),
-    attendees_complete: complete,
+    attendees_complete: complete && !cut,
   };
 }
 

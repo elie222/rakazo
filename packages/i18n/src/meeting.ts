@@ -52,8 +52,9 @@ export function meetingAttendeesLabel(
   locale = i18n.locale || "en",
 ): string | undefined {
   if (!attendance.attendees?.length) return;
-  const names = new Intl.ListFormat(locale, { type: "conjunction" }).format(
+  const names = nameList(
     attendance.attendees.map(({ name }) => name),
+    locale,
   );
   return attendance.attendeesComplete
     ? i18n._({ id: "Attended by {names}", message: "Attended by {names}", values: { names } })
@@ -62,4 +63,18 @@ export function meetingAttendeesLabel(
         message: "Attended by {names} and possibly others",
         values: { names },
       });
+}
+
+function nameList(names: string[], locale: string) {
+  // Not every mobile engine has ListFormat; a plain list still reads.
+  if (typeof Intl.ListFormat === "function") {
+    return new Intl.ListFormat(locale, { type: "conjunction" }).format(names);
+  }
+  const last = names.at(-1) ?? "";
+  if (names.length < 2) return last;
+  return i18n._({
+    id: "{names} and {last}",
+    message: "{names} and {last}",
+    values: { names: names.slice(0, -1).join(", "), last },
+  });
 }

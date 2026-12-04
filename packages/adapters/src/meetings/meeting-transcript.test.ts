@@ -25,4 +25,21 @@ describe("meeting attendance", () => {
       attendees_complete: false,
     });
   });
+
+  it("keeps the first page small and says when it left anyone or any stay out", () => {
+    const stays = Array.from({ length: 11 }, (_, index) => ({ joinedMs: index * 1_000 }));
+    const many = Array.from({ length: 51 }, (_, index) => ({
+      name: `Person ${index}`,
+      intervals: [],
+    }));
+    const tooManyPeople = meetingAttendeesForModel({ attendees: many, complete: true });
+    expect(tooManyPeople.attendees).toHaveLength(50);
+    expect(tooManyPeople.attendees_complete).toBe(false);
+    const tooManyStays = meetingAttendeesForModel({
+      attendees: [{ name: "Alex", intervals: stays }],
+      complete: true,
+    });
+    expect(tooManyStays.attendees[0]?.in_call).toHaveLength(10);
+    expect(tooManyStays.attendees_complete).toBe(false);
+  });
 });
