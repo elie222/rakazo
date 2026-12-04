@@ -153,10 +153,10 @@ component EmailTrigger
               testId="routine-email-copy")
         else
           BotEmailClaim(email=email, disabled=busy, claiming=claiming, error=claimError, claim=claim, place="routine")
-        if ownerDomain != ""
-          select value=senders change=change disabled=busy aria-label="Who can start it" testId="routine-email-senders"
-            option "Only me" value="owner"
-            option `Anyone at @${ownerDomain}` value="domain"
+      if ownerDomain != ""
+        select value=senders change=change disabled=busy aria-label="Who can start it" testId="routine-email-senders"
+          option "Only me" value="owner"
+          option `Anyone at @${ownerDomain}` value="domain"
       children
 
 component MessageTrigger
