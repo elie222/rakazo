@@ -108,6 +108,8 @@ type Reading = {
   newestPages: ReadonlyMap<string, string>;
   /** What a card's own press settled, by row. */
   settled: ReadonlyMap<string, string>;
+  showToolActivity: boolean;
+  revealedToolMessage: string;
   /** "bot" or "group": a helper is stopped only from its bot's own chat. */
   chatKind: string;
   memberName: (botId: string) => string;
@@ -236,7 +238,10 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
         });
         break;
       case "steps":
-        if (block.steps.length > 0)
+        if (
+          (reading.showToolActivity || reading.revealedToolMessage === message.id) &&
+          block.steps.length > 0
+        )
           rows.push({ ...blankRow(id, "steps", at), ...stepsRow(block, live) });
         break;
       case "subagent":
@@ -308,6 +313,7 @@ function emptyThread(): Thread {
     hasOlder: false,
     viewingHistory: false,
     lastId: "",
+    latestMessageSeq: -1,
   };
 }
 
@@ -400,6 +406,8 @@ export function threadView(
   utcOffset: number,
   viewerId: string,
   botName: string,
+  showToolActivity: boolean,
+  revealedToolMessage: string,
   presented = presentThread(thread),
 ): Thread {
   const snapshot = thread.snapshot;
@@ -416,6 +424,8 @@ export function threadView(
       messages.map(({ id, blocks }) => ({ id, blocks: blocks as MessageBlock[] })),
     ),
     settled: thread.settled,
+    showToolActivity,
+    revealedToolMessage,
     chatKind: thread.kind,
     memberName: (botId) => members.get(botId)?.name ?? "Bot",
     peerLines: exchanges.lines,
@@ -478,7 +488,10 @@ export function threadView(
   const showsWork = last?.kind === "steps" && last.state === "live";
   // A run waiting on the person is not at work: its question is what shows.
   if (thread.newerCursor === null && runs.some((run) => isRunWorking(run.status)) && !showsWork)
-    rows.push({ ...blankRow("working", "working", at || Date.now()), text: liveActivity(thread) });
+    rows.push({
+      ...blankRow("working", "working", at || Date.now()),
+      text: showToolActivity ? liveActivity(thread) : "",
+    });
   const failed = !working && snapshot.run?.status === "failed" ? snapshot.run : null;
   return {
     loaded: true,
@@ -489,6 +502,10 @@ export function threadView(
     hasOlder: snapshot.olderCursor != null,
     viewingHistory: thread.newerCursor !== null,
     lastId: rows.at(-1)?.id ?? "",
+    latestMessageSeq:
+      snapshot.messages.findLast(
+        (message) => !message.id.startsWith("progress:") && !message.id.startsWith("subagent:"),
+      )?.seq ?? -1,
   };
 }
 
@@ -496,16 +513,25 @@ export function threadView(
  * The row a jump to `messageId` lands on: the bubble that carries its actions, else its own row (a
  * note), else its first block's.
  */
-export function messageRowId(thread: OpenThread, messageId: string, viewerId: string): string {
+export function locateMessageRow(
+  thread: OpenThread,
+  messageId: string,
+  viewerId: string,
+): { rowId: string; revealedToolMessage: string } {
   const presented = presentThread(thread);
-  const rows = threadView(thread, 0, viewerId, "", presented).rows;
+  const rows = threadView(thread, 0, viewerId, "", false, messageId, presented).rows;
   const rowFor = (id: string) =>
     rows.find((entry) => entry.messageId === id) ??
     rows.find((entry) => entry.id === id || entry.id.startsWith(`${id}#`));
   const direct = rowFor(messageId);
-  if (direct || !thread.snapshot) return direct?.id ?? "";
+  const revealedToolMessage = rows.some(
+    (row) => row.kind === "steps" && (row.id === messageId || row.id.startsWith(`${messageId}#`)),
+  )
+    ? messageId
+    : "";
+  if (direct || !thread.snapshot) return { rowId: direct?.id ?? "", revealedToolMessage };
 
   const { folded, exchanges } = presented;
   const marker = jumpTargetId(folded, folded.markerOf.get(messageId) ?? messageId);
-  return rowFor(exchanges.lineOf.get(marker) ?? marker)?.id ?? "";
+  return { rowId: rowFor(exchanges.lineOf.get(marker) ?? marker)?.id ?? "", revealedToolMessage };
 }

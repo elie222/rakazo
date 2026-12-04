@@ -133,6 +133,8 @@ component App
     speechRosterRevision = signals.roster
     sendWithEnter
     setSendWithEnter
+    showToolActivity
+    setShowToolActivity
     openGroupMember
     callsAvailable
     voiceCall
