@@ -199,6 +199,32 @@ describe("useScreenWakeLock", () => {
     expect(wakeLock.request).toHaveBeenCalledOnce();
   });
 
+  it("takes no lock on a computer with a mouse, which keeps its own sleep and idle lock", async () => {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: false,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    const wakeLock = stubWakeLock(async () => sentinel());
+    await show(Wake, true);
+    setVisibility("hidden");
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    setVisibility("visible");
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    expect(wakeLock.request).not.toHaveBeenCalled();
+  });
+
+  it("takes no lock in the desktop app on a touch screen", async () => {
+    window.rakazoDesktop = {} as NonNullable<Window["rakazoDesktop"]>;
+    try {
+      const wakeLock = stubWakeLock(async () => sentinel());
+      await show(Wake, true);
+      expect(wakeLock.request).not.toHaveBeenCalled();
+    } finally {
+      delete window.rakazoDesktop;
+    }
+  });
+
   it("releases a lock granted after control already ended", async () => {
     const late = sentinel();
     const grant = deferred<WakeLockSentinel>();

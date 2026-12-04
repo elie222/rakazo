@@ -97,8 +97,14 @@ export function useControlPageLock(active: boolean): void {
   useEventListener(page, "gesturestart", (event) => event.preventDefault(), { passive: false });
 }
 
-/** Keeps the screen on while `active`. Browsers drop the lock on a hidden page, so it is retaken. */
-export function useScreenWakeLock(active: boolean): void {
+/**
+ * On a phone's browser, keeps the screen on while `control`. Browsers drop the lock on a hidden
+ * page, so it is retaken. A computer with a mouse keeps its own display sleep and idle lock, which
+ * hide the page, so control lapses when the person walks away.
+ */
+export function useScreenWakeLock(control: boolean): void {
+  const phone = useMedia("(pointer: coarse)") && !desktopBridge();
+  const active = control && phone;
   const held = useRef<WakeLockSentinel | null>(null);
   const session = useRef(0);
 
