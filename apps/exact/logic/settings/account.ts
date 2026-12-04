@@ -71,6 +71,8 @@ export const accountSources: Pick<
   | "deletePasskey"
   | "trustedSites"
   | "removeTrustedSite"
+  | "mcpClients"
+  | "disconnectMcpClient"
   | "requestDeletionCode"
   | "deleteAccount"
 > = {
@@ -165,6 +167,21 @@ export const accountSources: Pick<
   removeTrustedSite: ([site], store) =>
     reply(async () => {
       await rpc(store, "trustedLinkSites/remove", { site }, { space: null });
+    }),
+
+  mcpClients: async (_args, store) => {
+    try {
+      const clients = await rpc(store, "mcpClients/list", undefined, { space: null });
+      return { items: clients.map(({ id, label }) => ({ key: id, title: label || "MCP client" })) };
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return { items: [] };
+      throw error;
+    }
+  },
+
+  disconnectMcpClient: ([id], store) =>
+    reply(async () => {
+      await rpc(store, "mcpClients/disconnect", { id }, { space: null });
     }),
 
   requestDeletionCode: (_args, store) =>
