@@ -61,6 +61,9 @@ component MeetingCalendarScreen
   action connect
     if not busy
       send started = beginCalendarSignIn(botId, space, page.platform != "web")
+  action continueCalendarInBrowser
+    if browserSignIn != "" and not busy
+      openURL(browserSignIn)
   action openCalendarSignIn
     let url = match started { case some(result) => result.url, case none => "" }
     if url != "" and page.platform != "web"
@@ -121,10 +124,8 @@ component MeetingCalendarScreen
         else if not upcoming.connected
           if browserSignIn != "" and not busy
             column gap=8
-              link href=browserSignIn target="_blank" rel="noopener noreferrer" display="flex" align-items="center" justify-content="center"
-                height="control.default" padding="0 12px" border-radius="radius.control" box-sizing="border-box"
-                background-color="primary" color="primary-foreground" text-decoration="none" testId="calendar-sign-in-browser"
-                text "Continue in browser" font-weight=500
+              SettingsButton(label="Continue in browser", kind="primary", enabled=true, press=continueCalendarInBrowser,
+                testId="calendar-sign-in-browser")
               SettingsButton(label="Start sign-in again", kind="secondary", enabled=true, press=connect, testId="calendar-sign-in-restart")
           else
             SettingsButton(label=(upcoming.calendarLabel == "" ? "Connect calendar" : `Connect ${upcoming.calendarLabel}`),
