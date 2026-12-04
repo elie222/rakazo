@@ -302,9 +302,16 @@ export async function setBotSharing(
         data: { access: input.mode, screenGeneration: { increment: 1 } },
       });
 
+      const savedBot = {
+        id: current.id,
+        spaceId: current.spaceId,
+        userId: current.userId,
+        computer: current.computer,
+      };
       if (input.mode !== SELECTED) {
         await tx.botMember.deleteMany({ where: { botId: current.id } });
         return {
+          bot: savedBot,
           cancelledRunIds: [] as string[],
           continuationRunIds: [] as string[],
           computers: [] as RunTeardownTarget[],
@@ -436,6 +443,7 @@ export async function setBotSharing(
       }
 
       return {
+        bot: savedBot,
         cancelledRunIds,
         continuationRunIds,
         computers,
@@ -445,8 +453,9 @@ export async function setBotSharing(
     }),
   );
 
-  const sharing = await sharingOf(prisma, { ...bot, access: input.mode }, true);
-  return { sharing, ...teardown };
+  const { bot: savedBot, ...effects } = teardown;
+  const sharing = await sharingOf(prisma, { ...savedBot, access: input.mode }, true);
+  return { sharing, ...effects };
 }
 
 export async function applyBotSharing(

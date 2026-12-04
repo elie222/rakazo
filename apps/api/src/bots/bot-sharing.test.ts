@@ -1,3 +1,4 @@
+import type * as Adapters from "@rakazo/adapters";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { switchBotComputer, expireComputerControl, stopCancelledGroupRuns, wakeRun } = vi.hoisted(
@@ -10,7 +11,7 @@ const { switchBotComputer, expireComputerControl, stopCancelledGroupRuns, wakeRu
 );
 
 vi.mock("@rakazo/adapters", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@rakazo/adapters")>();
+  const actual = await importOriginal<typeof Adapters>();
   return {
     ...actual,
     switchBotComputer,

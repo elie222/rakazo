@@ -587,7 +587,7 @@ export function createGroupRepos(prisma: PrismaClient) {
               expected.size !== active.length ||
               active.some((member) => !expected.has(member.botId))
             ) {
-              throw new IsolationError("Group members changed. Refresh and try again.");
+              throw new ClientError("CONFLICT", "Group members changed. Refresh and try again.");
             }
           }
           if (

@@ -8,6 +8,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type * as QueryModule from "../../../lib/query/query";
 
 const { sharing, setSharing, listMembers } = vi.hoisted(() => ({
   sharing: vi.fn(),
@@ -29,7 +30,7 @@ vi.mock("../../../lib/query/rpc", () => {
 });
 
 vi.mock("../../../lib/query/query", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../lib/query/query")>();
+  const actual = await importOriginal<typeof QueryModule>();
   return {
     ...actual,
     useQueryUserId: () => "user-creator",

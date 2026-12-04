@@ -63,7 +63,10 @@ describe("membership replacement precondition", () => {
         botIds: ["a", "b", "c"],
         expectedBotIds: ["a", "b"],
       }),
-    ).rejects.toThrow("Group members changed");
+    ).rejects.toMatchObject({
+      kind: "CONFLICT",
+      message: "Group members changed. Refresh and try again.",
+    });
     expect(f.remove).not.toHaveBeenCalled();
     expect(f.create).not.toHaveBeenCalled();
     expect(f.write).not.toHaveBeenCalled();

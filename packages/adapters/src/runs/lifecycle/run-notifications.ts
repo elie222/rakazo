@@ -11,7 +11,7 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { countUnreadInboxChats, membersSnoozing, visibleChatRecipients } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { notificationIdentity } from "../../notifications/notification-identity.js";
 import { messageBlocksText } from "../assembly/run-replies.prompt.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
@@ -187,15 +187,16 @@ export async function notifyMemberMessage(
   const botId = thread?.bot?.id ?? thread?.group?.members[0]?.botId;
   if (!thread || !botId || (!thread.groupId && !thread.bot?.notifyOnFinish)) return;
   if (thread.groupId || thread.bot?.access === "selected") {
-    recipients = await visibleChatRecipients(
-      deps.prisma,
-      input.spaceId,
-      { groupId: thread.groupId, botId },
-      recipients,
-    ).catch((error) => {
-      getLogger().error("member message audience", error);
-      return [];
-    });
+    recipients =
+      (await bestEffort(
+        "member message audience",
+        visibleChatRecipients(
+          deps.prisma,
+          input.spaceId,
+          { groupId: thread.groupId, botId },
+          recipients,
+        ),
+      )) ?? [];
   }
   if (!recipients.length) return;
   const chatName = thread.group?.name ?? thread.bot?.name ?? "";

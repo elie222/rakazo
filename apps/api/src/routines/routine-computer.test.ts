@@ -78,6 +78,7 @@ function harness({
   });
   const prisma = {
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
+    $queryRaw: vi.fn(async () => [{ id: "bot-1" }]),
     $executeRaw: vi.fn(async (sql: TemplateStringsArray) => {
       steps.push(sql.join("").includes("computerPromptHash") ? "clear" : "lock");
       return 1;

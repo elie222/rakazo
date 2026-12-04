@@ -51,6 +51,7 @@ function client(saved: Record<string, unknown> = routine) {
             bot: { findFirst: vi.fn(async () => ({ id: "bot-1" })) },
             routine: {
               findFirst: vi.fn(async () => saved),
+              create: write,
               delete: vi.fn(async () => saved),
             },
           }),

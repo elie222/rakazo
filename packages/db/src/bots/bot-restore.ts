@@ -31,8 +31,19 @@ export async function restoreArchivedBot(
       await tx.$queryRaw(
         Prisma.sql`SELECT id FROM "bots" WHERE id IN (${Prisma.join([...locked].sort())}) ORDER BY id FOR NO KEY UPDATE`,
       );
-      // The caller's read ran before the lock: sharing may have hidden the bot since.
+      // The caller's read ran before the lock: sharing or the bot's computer may have changed since.
       if (!(await canSeeBot(tx, actor, bot.id))) throw new IsolationError();
+      const current = await tx.bot.findUnique({
+        where: { id: bot.id },
+        select: { archivedAt: true, computer: { select: { id: true, userId: true } } },
+      });
+      if (!current?.archivedAt) return;
+      if (
+        current.computer?.id !== bot.computer?.id ||
+        current.computer?.userId !== bot.computer?.userId
+      ) {
+        throw new ClientError("CONFLICT", "This bot's computer changed. Try again.");
+      }
 
       const groups = await tx.chatGroup.findMany({
         where: inActiveGroups.group,

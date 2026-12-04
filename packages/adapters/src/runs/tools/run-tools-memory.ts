@@ -118,6 +118,22 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
   return call.finish(redacted);
 }
 
+/**
+ * Re-evaluate whether this chat is restricted to chosen people before calling a semantic memory
+ * provider, so a bot narrowed mid-run cannot read or write Space-wide shared memory.
+ */
+async function currentMemoryScope(ctx: RunContext) {
+  const scope = ctx.memory.scope!;
+  if (scope === "isolated") return scope;
+  if (
+    ctx.bot &&
+    (await chatSharedWithChosenPeople(ctx.deps.prisma, ctx.bot.id, ctx.thread?.groupId))
+  ) {
+    return "isolated" as const;
+  }
+  return scope;
+}
+
 /** Memory documents, semantic memory and thread history. */
 export const memoryTools: ToolHandlers = {
   async remember(ctx, call) {
@@ -211,10 +227,11 @@ export const memoryTools: ToolHandlers = {
   async recall_memory(ctx, call) {
     const { bot, thread, context } = ctx;
     const { args } = call;
+    const scope = await currentMemoryScope(ctx);
     const response = await ctx.memory.semantic!.recall(
       {
         query: String(args.query ?? ""),
-        scope: ctx.memory.scope!,
+        scope,
         botId: bot.id,
         ...(thread.historyCompactedUpToSeq == null
           ? {}
@@ -236,8 +253,9 @@ export const memoryTools: ToolHandlers = {
     if (!ctx.memory.semantic?.reflect) {
       return { error: "This memory provider cannot answer questions from memory." };
     }
+    const scope = await currentMemoryScope(ctx);
     const response = await ctx.memory.semantic.reflect(
-      { query: String(args.query ?? ""), botId: bot.id, scope: ctx.memory.scope! },
+      { query: String(args.query ?? ""), botId: bot.id, scope },
       context,
     );
     if (!response.ok) return response;
@@ -251,11 +269,12 @@ export const memoryTools: ToolHandlers = {
   async save_memory(ctx, call) {
     const { bot, context } = ctx;
     const { args } = call;
+    const scope = await currentMemoryScope(ctx);
     return call.finish(
       await ctx.memory.semantic!.save(
         {
           content: String(args.content ?? ""),
-          scope: ctx.memory.scope!,
+          scope,
           botId: bot.id,
           source: { kind: "durable" },
         },
@@ -271,11 +290,12 @@ export const memoryTools: ToolHandlers = {
         error: "This memory provider does not support forgetting individual facts.",
       });
     }
+    const scope = await currentMemoryScope(ctx);
     return call.finish(
       await ctx.memory.semantic.forget(
         {
           id: String(args.id ?? ""),
-          scope: ctx.memory.scope!,
+          scope,
           botId: bot.id,
           ...(typeof args.entity === "string" && args.entity.trim()
             ? { entity: args.entity.trim() }

@@ -264,7 +264,16 @@ export function routinesRoutes(ctx: RouterContext) {
           { end: true, nextRun: true },
         );
         if (endError) throw new ClientError("BAD_REQUEST", endError);
-        const row = await deps.prisma.routine.create({ data });
+        // Lock the bot row so a concurrent sharing change cannot revoke access between check and insert.
+        const row = await deps.prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT id FROM "bots" WHERE id = ${bot.id} FOR SHARE`;
+          const stillVisible = await tx.bot.findFirst({
+            where: { id: bot.id, archivedAt: null, ...visibleBotsWhere(context.actor) },
+            select: { id: true },
+          });
+          if (!stillVisible) throw new IsolationError();
+          return tx.routine.create({ data });
+        });
         await announceRoutine(context.actor, bot, row);
         await postRoutineNotice(deps, {
           spaceId: context.actor.spaceId,
