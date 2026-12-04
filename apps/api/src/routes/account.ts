@@ -264,7 +264,7 @@ export function accountRoutes(ctx: RouterContext) {
             data,
           });
         }
-        if (input.chatPreferences !== undefined) await preferencesChanged(userId);
+        await preferencesChanged(userId);
         if (botAvatarSet !== undefined) {
           // Every bot of this user not pinned to another set follows the new default, in every
           // space they own bots in, announced like any edit so other devices redraw it.
@@ -309,10 +309,11 @@ export function accountRoutes(ctx: RouterContext) {
       adoptTimezone: authed.preferences.adoptTimezone.handler(
         async ({ context, input }): Promise<Me> => {
           // Conditional in one statement: a concurrent explicit save always wins.
-          await deps.prisma.user.updateMany({
+          const updated = await deps.prisma.user.updateMany({
             where: { id: context.actor.userId, timezone: null },
             data: { timezone: input.timezone },
           });
+          if (updated.count > 0) await preferencesChanged(context.actor.userId);
           return meDto(deps, context.actor);
         },
       ),
