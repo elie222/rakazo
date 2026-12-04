@@ -53,6 +53,7 @@ const QUIET = {
   organizations: 0,
   preferences: 0,
   pages: 0,
+  messagePins: 0,
   artifacts: 0,
   board: 0,
 };
@@ -70,6 +71,7 @@ function isSpaceChange(kind: unknown): kind is SpaceChange {
     kind === "organizations" ||
     kind === "preferences" ||
     kind === "pages" ||
+    kind === "messagePins" ||
     kind === "artifacts" ||
     kind === "board"
   );
@@ -280,6 +282,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
             integrations: signals.integrations + Number(opening),
             routines: signals.routines + Number(opening),
             preferences: signals.preferences + Number(opening),
+            messagePins: signals.messagePins + Number(opening),
             meetings: signals.meetings + Number(opening),
           };
           opening = false;
