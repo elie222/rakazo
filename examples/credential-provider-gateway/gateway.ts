@@ -165,18 +165,23 @@ function readLogins(): LoginsFile {
 
 const siteOrigin = (url: string) => (URL.canParse(url) ? new URL(url).origin : "");
 
-/** Saves sent from Rakazo; pending ones past their time are expired, ended ones forgotten. */
+/**
+ * Saves sent from Rakazo; pending ones past their time are expired, ended ones forgotten. Either
+ * change is written back at once, so an expired request's values leave the file.
+ */
 function readSaves(): Save[] {
   if (!existsSync(options.saves)) return [];
   const now = Date.now();
-  const saves = JSON.parse(readFileSync(options.saves, "utf8")) as Save[];
-  return saves
+  const stored = JSON.parse(readFileSync(options.saves, "utf8")) as Save[];
+  const saves = stored
     .map((save) =>
       save.state === "pending" && save.expiresAt <= now
         ? { ...save, state: "expired" as const, plaintext: "", endedAt: now }
         : save,
     )
     .filter((save) => !save.endedAt || save.endedAt > now - SAVE_KEPT_MS);
+  if (JSON.stringify(saves) !== JSON.stringify(stored)) writeSaves(saves);
+  return saves;
 }
 
 function writeSaves(saves: Save[]) {

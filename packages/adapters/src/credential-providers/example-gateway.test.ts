@@ -2,7 +2,7 @@ import type { ChildProcess } from "node:child_process";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -255,5 +255,23 @@ describe("example credential provider gateway", () => {
         }),
       ).rejects.toEqual(new CredentialProviderError("unavailable", 400));
     }
+  });
+
+  it("wipes an expired request's values from its file", async () => {
+    const saves = path.join(dir, "saves.json");
+    const value = "CANARY-example-expired-0001";
+    const plaintext = JSON.stringify({
+      ...saveRequest,
+      fields: [{ ...saveRequest.fields[1]!, value }],
+    });
+    writeFileSync(
+      saves,
+      JSON.stringify([
+        { requestId: "save_old", saveId: "aaaaaaaa", plaintext, state: "pending", expiresAt: 1 },
+      ]),
+    );
+    await command(["pending"]);
+    expect(readFileSync(saves, "utf8")).not.toContain(value);
+    expect(JSON.parse(readFileSync(saves, "utf8"))).toMatchObject([{ state: "expired" }]);
   });
 });
