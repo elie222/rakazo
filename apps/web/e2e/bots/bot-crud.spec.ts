@@ -188,6 +188,10 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
     await expect(settings.getByRole("switch", { name, exact: true })).toHaveCount(0);
   await expect(settings.getByLabel("Disable a tool")).toHaveCount(0);
   await captureScreenshot(page, testInfo, "bot-settings-sections-advanced");
+  await settings
+    .getByRole("switch", { name: "Manage other bots", exact: true })
+    .scrollIntoViewIfNeeded();
+  await captureScreenshot(page, testInfo, "bot-settings-manage-other-bots");
   await rpc(page, "scratchpad/create", {
     botId: deletedBotPath.split("/").at(-1),
     title: "First fixture task",
