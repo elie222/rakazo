@@ -60,6 +60,7 @@ component ThreadPane
     pageReplyOffer: PageReplyOffer
     takePageReply: action
     openBotComputer: action
+    computerUpdates: number
     pageReplyScope: string
     speechRosterRevision: number
     sendWithEnter: bool
@@ -144,8 +145,8 @@ component ThreadPane
   state lastShownChat = chat
   derive holdingPrevious = floatingTitle and not showingThread and thread.loaded and lastShownChat.id != id and not loadFailed
   derive shownChat = holdingPrevious ? lastShownChat : chat
-  derive requestRows = showingThread ? thread.rows.filter(r => r.kind == "computer" and r.options.length > 0).map(r => r.id) : []
-  resource requestPreviews = computerRequestPreviews(kind, id, requestRows) as shape ComputerRequestPreview[] else empty()
+  derive requestRows = showingThread and activeThreadKey == chatKey and page.visibilityState != "hidden" ? thread.rows.filter(r => r.kind == "computer" and r.state == "pending" and r.computerBotId != "").map(r => r.id) : []
+  resource requestPreviews = computerRequestPreviews(kind, id, requestRows) with `${computerUpdates}:${page.hasFocus}` as shape ComputerRequestPreview[] else empty()
   derive shownRows = showingThread and current(requestPreviews) ? thread.rows.map(r => r.kind == "computer" ? Row(r, src=(match first(requestPreviews.filter(p => p.rowId == r.id)) { case some(p) => p.image, case none => "" })) : r) : showingThread or holdingPrevious ? thread.rows : []
   state attachedPaths = []
   state attachedNames = []

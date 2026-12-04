@@ -111,6 +111,7 @@ export function rowBlock(rowId: string): { messageId: string; index: number } {
 
 type Reading = {
   answerable: ReadonlySet<string>;
+  answerableComputerRuns: ReadonlySet<string>;
   /** Messages whose request for something protected this person may turn down. */
   dismissable: ReadonlySet<string>;
   /** Asks whose typed answer is already in the transcript as the person's own message. */
@@ -283,7 +284,7 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
           computerRow(
             block,
             computerCardBot(message, reading.chatKind, reading.chatId),
-            message.runId,
+            reading.answerableComputerRuns.has(message.runId ?? ""),
             reading.settled.get(id),
           ),
         );
@@ -466,6 +467,11 @@ export function threadView(
   const reading: Reading = {
     // Until it is known who is signed in, no question is theirs to answer.
     answerable: viewerId ? answerableAskMessageIds(snapshot, viewerId) : new Set(),
+    answerableComputerRuns: new Set(
+      activeThreadRuns(snapshot)
+        .filter((run) => run.status === "waiting_takeover" && viewerId && run.userId === viewerId)
+        .map((run) => run.id),
+    ),
     dismissable: viewerId ? dismissableAskMessageIds(snapshot, viewerId) : new Set(),
     answerShown: separateAskAnswers(messages as Parameters<typeof separateAskAnswers>[0]),
     newestPages: newestPageCards(

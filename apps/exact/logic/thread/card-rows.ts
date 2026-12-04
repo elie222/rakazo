@@ -39,7 +39,7 @@ export function computerCardBot(message: LiveThreadMessage, kind: string, id: st
 export function computerRow(
   block: Extract<MessageBlock, { kind: "computer" }>,
   botId: string,
-  runId: string | undefined,
+  canAnswer: boolean,
   settled: string | undefined,
 ): CardRow {
   const pending = isPendingTakeoverComputer(block) && !settled;
@@ -50,7 +50,7 @@ export function computerRow(
     note: settled ?? block.state,
     computerBotId: botId,
     options:
-      pending && botId && runId ? [option("skipped", "Skip"), option("done", "I’m done")] : [],
+      pending && botId && canAnswer ? [option("skipped", "Skip"), option("done", "I’m done")] : [],
   };
 }
 

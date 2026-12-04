@@ -19,7 +19,7 @@ component ComputerRequestCard
       padding="12px 14px" gap=8 border="1px solid border" border-radius="radius.card"
       background-color="card" color="card-foreground" testId=`computer-request-${row.id}`
       if waiting
-        text "Computer needs you" font-weight=500
+        text (row.options.length > 0 ? "Computer needs you" : "Computer request") font-weight=500
       else
         button press=toggle(row.id) aria-expanded=open appearance="none" padding=0 display="flex" align-items="center"
           gap=8 text-align="start" background-color="transparent" color="card-foreground" testId=`computer-request-toggle-${row.id}`

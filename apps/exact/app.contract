@@ -160,6 +160,7 @@ component App
     setShowToolActivity
     openGroupMember
     openBotComputer
+    computerUpdates = signals.computerUpdates
     sharedDraftChanged
     callsAvailable
     voiceCall
@@ -634,7 +635,6 @@ component App
     if match controlPulse { case some(pulse) => pulse.ended and pulse.leaseId == liveLease, case none => false }
       liveLease = ""
       liveControlError = "Computer control ended."
-
   action openBotComputer(id: string)
     nav = push(nav, path("botComputer", id))
   action openBotSettings(id: string)
