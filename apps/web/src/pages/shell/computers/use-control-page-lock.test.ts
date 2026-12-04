@@ -142,6 +142,48 @@ describe("useControlPageLock", () => {
     expect(after.defaultPrevented).toBe(false);
   });
 
+  it("lets the wheel scroll a panel that overflows, but never zoom it", async () => {
+    const panel = document.createElement("div");
+    panel.style.overflowY = "auto";
+    Object.defineProperty(panel, "scrollHeight", { value: 600, configurable: true });
+    Object.defineProperty(panel, "clientHeight", { value: 300, configurable: true });
+    const row = document.createElement("button");
+    panel.append(row);
+    document.body.append(panel);
+    try {
+      await show(Lock, true);
+      const wheel = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 });
+      row.dispatchEvent(wheel);
+      expect(wheel.defaultPrevented).toBe(false);
+      const zoom = new WheelEvent("wheel", {
+        bubbles: true,
+        cancelable: true,
+        deltaY: 40,
+        ctrlKey: true,
+      });
+      row.dispatchEvent(zoom);
+      expect(zoom.defaultPrevented).toBe(true);
+      // Sideways there is nothing to scroll.
+      const sideways = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaX: 40 });
+      row.dispatchEvent(sideways);
+      expect(sideways.defaultPrevented).toBe(true);
+    } finally {
+      panel.remove();
+    }
+  });
+
+  it("stops the wheel over a panel whose rows all fit", async () => {
+    const panel = document.createElement("div");
+    panel.style.overflowY = "auto";
+    Object.defineProperty(panel, "scrollHeight", { value: 300, configurable: true });
+    Object.defineProperty(panel, "clientHeight", { value: 300, configurable: true });
+    await show(Lock, true);
+    container.append(panel);
+    const wheel = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 });
+    panel.dispatchEvent(wheel);
+    expect(wheel.defaultPrevented).toBe(true);
+  });
+
   it("cancels the iOS pinch gesture, which ignores the viewport meta", async () => {
     await show(Lock, true);
     const gesture = new Event("gesturestart", { bubbles: true, cancelable: true });

@@ -71,10 +71,31 @@ function lockViewportZoom() {
   };
 }
 
-/** The goal box may scroll its own text; any other wheel or zoom over the controls does nothing. */
+const SCROLLING_OVERFLOW = /^(auto|scroll|overlay)$/;
+
+/** Whether `target` sits in a box with more content than room along the wheel's axis. */
+function inScrollingBox(target: Element, wheel: WheelEvent) {
+  const across = Math.abs(wheel.deltaX) > Math.abs(wheel.deltaY);
+  for (let box: Element | null = target; box && box !== document.body; box = box.parentElement) {
+    const style = getComputedStyle(box);
+    const scrolls = across
+      ? SCROLLING_OVERFLOW.test(style.overflowX) && box.scrollWidth > box.clientWidth
+      : SCROLLING_OVERFLOW.test(style.overflowY) && box.scrollHeight > box.clientHeight;
+    if (scrolls) return true;
+  }
+  return false;
+}
+
+/**
+ * The goal box, and a panel too short for its rows such as More in a short window, scroll their
+ * own content. Any other wheel, and any zoom, over the controls does nothing.
+ */
 function stopPageWheel(event: Event) {
-  const zooming = (event as WheelEvent).ctrlKey;
-  if (!zooming && event.target instanceof Element && event.target.closest("textarea")) return;
+  const wheel = event as WheelEvent;
+  const { target } = wheel;
+  const scrollsOwnContent =
+    target instanceof Element && (target.closest("textarea") || inScrollingBox(target, wheel));
+  if (!wheel.ctrlKey && scrollsOwnContent) return;
   event.preventDefault();
 }
 
