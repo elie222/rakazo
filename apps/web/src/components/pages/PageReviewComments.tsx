@@ -19,6 +19,9 @@ import {
   OptionSelect,
   Spinner,
   Textarea,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
 } from "@rakazo/ui-web";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Ellipsis } from "lucide-react";
@@ -163,13 +166,19 @@ export function PageReviewComments({
       ) : null}
       {comments.isPending ? <Spinner /> : null}
       {onChat && open.length ? (
-        <Button
-          variant="outline"
-          className="self-start"
-          onClick={() => onChat(pageCommentsChatText(open))}
-        >
-          <Trans>Revise in chat</Trans>
-        </Button>
+        <Tooltip>
+          <TooltipTrigger
+            render={<Button variant="outline" className="self-start" />}
+            onClick={() => onChat(pageCommentsChatText(open))}
+          >
+            <Trans>Revise all in chat</Trans>
+          </TooltipTrigger>
+          <TooltipContent>
+            <Trans>
+              Drafts a message to the bot with the open comments, for you to edit and send.
+            </Trans>
+          </TooltipContent>
+        </Tooltip>
       ) : null}
       {rows.length ? (
         <ul className="divide-y border-t border-border">

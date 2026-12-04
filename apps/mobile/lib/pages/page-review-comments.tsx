@@ -164,7 +164,7 @@ export function PageReviewComments({
       {onChat && open.length ? (
         <SettingsGroup>
           <SettingsRow
-            title={t`Revise in chat`}
+            title={t`Revise all in chat`}
             chevron="right"
             onPress={() => onChat(pageCommentsChatText(open))}
           />
