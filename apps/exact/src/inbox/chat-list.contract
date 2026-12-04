@@ -56,6 +56,8 @@ component ChatList
           contextPopover="space-menu" testId="space-name"
         button press=toggleSearch aria-label="Search" testId="toggle-search"
           image "symbol:search"
+        link href="/activity" aria-label="Activity" testId="open-activity"
+          image "symbol:activity"
         button popovertarget="create-menu" aria-label="New" testId="create"
           image "symbol:add"
         // iOS shows its own search field only once asked for, and its Cancel puts it away.
@@ -119,6 +121,10 @@ component Sidebar
       row height="env(titlebar-area-height, 52px)" flex-shrink=0 align-items="center" justify-content="flex-end" gap=6
         box-sizing="border-box" padding="0 12px 0 env(titlebar-area-x, 12px)"
         IconButton(symbol="symbol:search", label="Search", fill="sidebar-accent", press=toggleSearch, testId="toggle-search")
+        link href="/activity" aria-label="Activity" testId="open-activity" width="control.sm" height="control.sm"
+          border-radius="radius.full" display="flex" align-items="center" justify-content="center" color="foreground"
+          background-color="sidebar-accent" box-shadow="0 0 0 1px border" text-decoration="none"
+          image "symbol:activity" font="-exact-subheadline"
         button popovertarget="create-menu" appearance="none" width="control.sm" height="control.sm" border-radius="radius.full"
           flex-shrink=0 display="flex" align-items="center" justify-content="center" background-color="sidebar-accent"
           color="foreground" box-shadow="0 0 0 1px border" aria-label="New" aria-keyshortcuts="Mod+N" testId="create"

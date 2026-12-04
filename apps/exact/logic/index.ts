@@ -17,6 +17,7 @@ import { commandSources } from "./commands/commands.ts";
 import { computersSources } from "./computers/computers.ts";
 import { artifactSources } from "./files/artifacts.ts";
 import { groupSources } from "./groups/groups.ts";
+import { activitySources } from "./inbox/activity.ts";
 import { archivedSources } from "./inbox/archived.ts";
 import { inboxSources } from "./inbox/inbox.ts";
 import { archivedOverlay, inboxOverlay, organizeSources } from "./inbox/organize.ts";
@@ -107,6 +108,7 @@ const sources: Sources = {
   ...organizeSources,
   ...archivedSources,
   ...searchSources,
+  ...activitySources,
   ...commandSources,
   ...newBotSources,
   ...agentImportSources,

@@ -136,7 +136,7 @@ export const areas = [
         mobile: ["search"],
         exact: ["route:inbox", "src/inbox/chat-list.contract", "src/thread/thread.contract"],
         status: "partial",
-        gap: "Finds chats by name across Spaces and searches messages, files, links and routines in the current Space. Find in chat is on the window only and marks the whole message rather than the words. No Activity view of runs.",
+        gap: "Finds chats by name across Spaces and searches messages, files, links and routines in the current Space. Find in chat is on the window only and marks the whole message rather than the words. Activity shows active and recent runs. Advanced run filters remain.",
       },
       {
         id: "command-menu",
@@ -664,8 +664,7 @@ export const areas = [
         web: ["settings:memory"],
         mobile: ["(settings)/memory", "(settings)/memory-note"],
         exact: ["pane:memory"],
-        status: "partial",
-        gap: "Account and Space memory provider settings and shared notes in any Space. Downloading a note remains.",
+        status: "done",
       },
       {
         id: "approvals",
@@ -722,7 +721,7 @@ export const areas = [
         mobileGap: "Shown on the account screen.",
         exact: ["pane:usage"],
         status: "partial",
-        gap: "Totals, filters and breakdowns are in Usage. Exact shows history as a list and still needs model subscription allowances.",
+        gap: "Totals, filters, breakdowns and model subscription allowances are in Usage. Exact shows history as a list.",
       },
       {
         id: "billing",
