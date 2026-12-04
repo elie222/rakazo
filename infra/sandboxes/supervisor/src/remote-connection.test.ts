@@ -326,6 +326,41 @@ describe("createResilientRfb", () => {
     expect(target.style.backgroundImage).toBe(held);
   });
 
+  it("keeps the last picture when a new connection drops before it has drawn", () => {
+    const { latest, target } = fixture();
+    latest().connected();
+    vi.advanceTimersByTime(1500);
+    latest().dropped();
+    const held = target.style.backgroundImage;
+    vi.advanceTimersByTime(0);
+    latest().connected();
+    vi.advanceTimersByTime(1000);
+    latest().dropped();
+    vi.advanceTimersByTime(0);
+    vi.advanceTimersByTime(1000);
+    expect(target.style.backgroundImage).toBe(held);
+    latest().connected();
+    vi.advanceTimersByTime(1500);
+    expect(target.style.backgroundImage).toBe("");
+  });
+
+  it("keeps the last picture when a connection that has not drawn yet is replaced", () => {
+    const { latest, setVisible, target } = fixture();
+    latest().connected();
+    vi.advanceTimersByTime(1500);
+    latest().dropped();
+    const held = target.style.backgroundImage;
+    vi.advanceTimersByTime(0);
+    latest().connected();
+    // A frozen page runs no timers while it is away.
+    setVisible(false);
+    vi.setSystemTime(Date.now() + 5000);
+    setVisible(true);
+    expect(FakeRfb.made).toHaveLength(3);
+    vi.advanceTimersByTime(1500);
+    expect(target.style.backgroundImage).toBe(held);
+  });
+
   it("gives the keyboard back to a new connection when the screen had it", () => {
     const { latest, page } = fixture();
     const first = latest();

@@ -66,9 +66,10 @@ export function createResilientRfb({
   }
 
   function holdPicture(instance) {
+    // A connection that goes before its first full frame must not release a picture held for it.
+    clearTimeout(releaseTimer);
     const canvas = instance._canvas;
     if (instance !== drawn || !canvas?.width || !canvas.height) return;
-    clearTimeout(releaseTimer);
     try {
       const picture = canvas.toDataURL("image/jpeg", HELD_IMAGE_QUALITY);
       target.style.backgroundImage = `url("${picture}")`;
