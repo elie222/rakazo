@@ -109,6 +109,7 @@ function OrganizationSettings({
   onPageChange: (page: OrganizationPage) => void;
   onBusyChange?: (busy: boolean) => void;
 }) {
+  const { t } = useLingui();
   const userId = useQueryUserId();
   const nameId = useId();
   const [draft, setDraft] = useState(organization.name);
@@ -117,6 +118,7 @@ function OrganizationSettings({
       rpc.organizations.rename({ organizationId: organization.id, name }),
     stale: [organizationsQuery(userId).queryKey],
     onSaved: (_renamed, name) => setDraft(name),
+    failed: t`Something went wrong. Try again.`,
   });
   const pending = rename.pending;
   useEffect(() => {
@@ -171,15 +173,8 @@ function OrganizationSettings({
     <div className="space-y-8" data-testid="organization-settings">
       <SettingsGroup>
         <SettingsRow
-          label={
-            organization.canManage ? (
-              <label htmlFor={nameId}>
-                <Trans>Name</Trans>
-              </label>
-            ) : (
-              <Trans>Name</Trans>
-            )
-          }
+          label={<Trans>Name</Trans>}
+          labelFor={organization.canManage ? nameId : undefined}
           control={
             organization.canManage ? (
               <Input
@@ -207,13 +202,7 @@ function OrganizationSettings({
               <p className="break-words text-body">{organization.name}</p>
             )
           }
-        >
-          {rename.error ? (
-            <p role="alert" className="pt-2 text-body-sm text-destructive">
-              {errorText(rename.error)}
-            </p>
-          ) : null}
-        </SettingsRow>
+        />
         <button
           type="button"
           className={settingsLinkClassName}

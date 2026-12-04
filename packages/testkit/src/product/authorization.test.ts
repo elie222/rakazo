@@ -84,6 +84,63 @@ describeWithDatabase("API authorization and resource isolation", () => {
     }
   });
 
+  it("settles a routine run, its task and its attempt when stopped", async () => {
+    const cookie = await signup(app, `routine-stop-${stamp}@rakazo.test`, "Owner");
+    const actor = await rpc<Actor>(app, cookie, "me");
+    const bot = await rpc<Bot>(app, cookie, "bots/create", botInput("Research"), actor.spaceId);
+    const routine = await rpc<{ id: string }>(
+      app,
+      cookie,
+      "routines/create",
+      routineInput(bot.id),
+      actor.spaceId,
+    );
+    const thread = await db.thread.findUniqueOrThrow({ where: { botId: bot.id } });
+    const target = {
+      spaceId: actor.spaceId,
+      botId: bot.id,
+      threadId: thread.id,
+      userId: actor.userId,
+    };
+    const task = await db.task.create({
+      data: { ...target, status: "running", prompt: "Prepare the report." },
+    });
+    const run = await db.run.create({
+      data: {
+        ...target,
+        taskId: task.id,
+        routineId: routine.id,
+        trigger: "routine",
+        status: "running",
+        leaseFence: 1,
+        startedAt: new Date(),
+      },
+    });
+    const attempt = await db.attempt.create({
+      data: { runId: run.id, fence: 1, status: "running" },
+    });
+
+    await rpc(
+      app,
+      cookie,
+      "routines/stopRun",
+      { botId: bot.id, routineId: routine.id, runId: run.id },
+      actor.spaceId,
+    );
+
+    await expect(db.run.findUnique({ where: { id: run.id } })).resolves.toMatchObject({
+      status: "cancelled",
+      completedAt: expect.any(Date),
+    });
+    await expect(db.task.findUnique({ where: { id: task.id } })).resolves.toMatchObject({
+      status: "cancelled",
+    });
+    await expect(db.attempt.findUnique({ where: { id: attempt.id } })).resolves.toMatchObject({
+      status: "cancelled",
+      finishedAt: expect.any(Date),
+    });
+  });
+
   it("keeps another member's routine test run keys apart from a send's", async () => {
     const owner = await signup(app, `routine-keys-owner-${stamp}@rakazo.test`, "Owner");
     const peer = await signup(app, `routine-keys-peer-${stamp}@rakazo.test`, "Peer");
@@ -294,6 +351,13 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["spaces/list"],
       ["meetingCalendar/status", { botId: "missing-bot" }],
       ["meetingCalendar/upcoming", { botId: "missing-bot" }],
+      ["devices/phone", { deviceToken: "missing-device" }],
+      [
+        "devices/grant",
+        { deviceToken: "missing-device", action: "app_usage.today", granted: true },
+      ],
+      ["devices/claim", { deviceToken: "missing-device" }],
+      ["devices/result", { deviceToken: "missing-device", invocationId: "missing", result: {} }],
       ["meetingCalendar/begin", { botId: "missing-bot", client: "web" }],
       ["meetingCalendar/complete", { code: "fake-code", state: "fake-state" }],
       ["meetingCalendar/select", { botId: "missing-bot", eventId: "missing-event", scope: "once" }],
@@ -413,6 +477,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/get", { botId: "missing-bot" }],
       ["threads/get", { groupId: "missing-group" }],
       ["threads/messages", { botId: "missing-bot", before: 1 }],
+      ["threads/pins", { botId: "missing-bot" }],
+      ["threads/setPin", { botId: "missing-bot", messageId: "missing-message", pinned: true }],
       ["threads/subscribe", { botId: "missing-bot", cursor: -1 }],
       ["threads/send", { botId: "missing-bot", text: "Nope" }],
       [
@@ -512,6 +578,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["memory/setDefaultScope"],
       ["memory/disconnectProvider"],
       ["routines/list", { botId: "missing-bot" }],
+      [
+        "routines/stopRun",
+        { botId: "missing-bot", routineId: "missing-routine", runId: "missing-run" },
+      ],
       ["routines/mcpEventServers", { botId: "missing-bot" }],
       ["routines/mcpEventTypes", { botId: "missing-bot", serverId: "missing-server" }],
       ["routines/listForMentions", { botIds: ["missing-bot"] }],
@@ -741,7 +811,11 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["credentialProviders/saveLogin"],
       ["credentialProviders/loginBot"],
       ["credentialProviders/makeLoginBot"],
+      ["botAvatars/generation"],
+      ["botAvatars/createDesigner"],
       ["externalConversations/updatePolicy"],
+      ["externalConversations/asks", { externalConversationId: "missing-conversation" }],
+      ["externalConversations/answer"],
       ["agentSecrets/list"],
       ["agentSecrets/put"],
       ["agentSecrets/remove"],
@@ -879,6 +953,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["bots/claimEmailAddress", { botId: ownerBot.id, name: "intruder-claim" }],
       ["threads/get", { botId: ownerBot.id }],
       ["threads/messages", { botId: ownerBot.id, before: 1 }],
+      ["threads/pins", { botId: ownerBot.id }],
+      ["threads/setPin", { botId: ownerBot.id, messageId: "missing-message", pinned: true }],
       ["threads/subscribe", { botId: ownerBot.id, cursor: -1 }],
       ["threads/send", { botId: ownerBot.id, text: "intruder message" }],
       ["threads/send", { botId: ownerBot.id, artifactIds: [ownerArtifact.id] }],
@@ -915,6 +991,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["computer/preview", { botId: ownerBot.id }],
       ["computer/heartbeat", { botId: ownerBot.id }],
       ["routines/list", { botId: ownerBot.id }],
+      [
+        "routines/stopRun",
+        { botId: ownerBot.id, routineId: "missing-routine", runId: "missing-run" },
+      ],
       ["routines/mcpEventServers", { botId: ownerBot.id }],
       ["routines/mcpEventTypes", { botId: ownerBot.id, serverId: "missing-server" }],
       ["routines/create", routineInput(ownerBot.id)],

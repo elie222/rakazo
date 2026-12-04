@@ -1,15 +1,17 @@
 import type { MessageAuthor, ThreadMessage, ThreadMessagePage } from "@rakazo/contracts";
 import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
 import {
+  BACKGROUND_HELPER_TRIGGER,
   BACKGROUND_RUN_TRIGGERS,
   callIdFromClientNonce,
   isBackgroundInputBlock,
   isBackgroundRunTrigger,
   isPeerReceiptBlocks,
+  isPeerReplyBlock,
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { loadMessageAuthors, storedMessageBlocks } from "@rakazo/db";
+import { loadMessageAuthors, storedMessageBlocks, storedReplyQuotes } from "@rakazo/db";
 
 type MessageDb = PrismaClient | Prisma.TransactionClient;
 
@@ -101,6 +103,33 @@ export async function loadMessagePage(
   }
 }
 
+/** The thread's messages with a card a waiting run still needs answered, oldest first. */
+export async function loadWaitingAskMessages(
+  prisma: PrismaClient,
+  threadId: string,
+): Promise<ThreadMessage[]> {
+  // A background helper's card sits under the message that started it, as the snapshot finds it.
+  const runs = await prisma.run.findMany({
+    where: {
+      status: "waiting_input",
+      OR: [{ threadId }, { trigger: BACKGROUND_HELPER_TRIGGER, sourceMessage: { threadId } }],
+    },
+    select: { id: true },
+  });
+  if (runs.length === 0) return [];
+  const rows = await prisma.message.findMany({
+    where: { threadId, role: "bot", runId: { in: runs.map((run) => run.id) } },
+    orderBy: { seq: "asc" },
+    include: { replyTo: { select: replySelection } },
+  });
+  return toThreadMessages(
+    prisma,
+    rows.filter((row) =>
+      storedMessageBlocks(row).some((block) => block.kind === "ask" && block.status !== "answered"),
+    ),
+  );
+}
+
 export async function loadAllMessages(
   prisma: PrismaClient,
   threadId: string,
@@ -116,7 +145,7 @@ export async function loadAllMessages(
   return pages.reverse().flat();
 }
 
-async function withoutPeerRunMessages<
+export async function withoutPeerRunMessages<
   T extends {
     id: string;
     runId: string | null;
@@ -146,18 +175,14 @@ async function withoutPeerRunMessages<
       return blocks.some(isBackgroundInputBlock);
     }
     if (!peerRunIds.has(row.runId)) return true;
-    // Keep peer receipts (chips), ask cards, and the bot's text, chart, page or attachment reply.
+    // Keep peer receipts (chips), ask cards, and the bot's reply content.
     return blocks.some(
       (block) =>
         block.kind === "bot_message_sent" ||
         block.kind === "bot_message_received" ||
         block.kind === "ask" ||
-        block.kind === "text" ||
-        block.kind === "chart" ||
-        block.kind === "app" ||
-        block.kind === "file" ||
-        block.kind === "image" ||
-        block.kind === "page",
+        isPeerReplyBlock(block) ||
+        block.kind === "app",
     );
   });
 }
@@ -210,12 +235,8 @@ export function shouldForwardPeerThreadEvent(event: {
         (block.kind === "bot_message_received" ||
           block.kind === "bot_message_sent" ||
           block.kind === "ask" ||
-          block.kind === "text" ||
-          block.kind === "chart" ||
-          block.kind === "app" ||
-          block.kind === "file" ||
-          block.kind === "image" ||
-          block.kind === "page"),
+          isPeerReplyBlock(block) ||
+          block.kind === "app"),
     )
   );
 }
@@ -256,6 +277,7 @@ type MessageRow = {
   authorUserId?: string | null;
   replyToMessageId: string | null;
   replyQuote: string | null;
+  replyQuotes?: Prisma.JsonValue;
   replyTo?: {
     threadId: string;
     role: string;
@@ -291,6 +313,7 @@ function toThreadMessage(row: MessageRow, authors: Map<string, MessageAuthor>): 
         ? null
         : undefined;
   const author = row.authorUserId ? authors.get(row.authorUserId) : undefined;
+  const replyQuotes = storedReplyQuotes(row);
   return {
     id: row.id,
     threadId: row.threadId,
@@ -301,6 +324,7 @@ function toThreadMessage(row: MessageRow, authors: Map<string, MessageAuthor>): 
     ...(author ? { author } : {}),
     replyToMessageId: row.replyToMessageId ?? undefined,
     replyQuote: row.replyQuote ?? undefined,
+    ...(replyQuotes.length ? { replyQuotes } : {}),
     replyPreview,
     runId: row.runId ?? undefined,
     callId: callIdFromClientNonce(row.clientNonce),

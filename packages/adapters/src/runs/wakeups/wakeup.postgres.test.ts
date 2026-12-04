@@ -54,6 +54,7 @@ function handlers(overrides: Partial<BackgroundJobHandlers> = {}): BackgroundJob
     "skill.teaching-expire": vi.fn(async () => undefined),
     "run.forget-secrets": vi.fn(async () => undefined),
     "approval.expire": vi.fn(async () => undefined),
+    "device.invocation-expire": vi.fn(async () => undefined),
     "call.expire": vi.fn(async () => undefined),
     "history.compact": vi.fn(async () => undefined),
     "memory.retain-turn": vi.fn(async () => undefined),
@@ -458,7 +459,7 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
     const host = new GraphileJobWorkerHost(testPool(), { concurrency: 4, pollInterval: 25 });
     const userId = `lifecycle-user-${Date.now()}`;
     const payload = {
-      kind: "model-connection",
+      kind: "model-credit",
       organizationId: "lifecycle-organization",
       userId,
       message: { subject: "Subject", text: "Text" },

@@ -1,4 +1,5 @@
 export { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
+export * from "./analytics/experiments.js";
 export * from "./analytics/product-analytics.js";
 export * from "./approvals/auto-review.js";
 export {
@@ -84,6 +85,12 @@ export * from "./credential-providers/external-login-use.js";
 export * from "./credential-providers/external-login-value.js";
 export * from "./credential-providers/provider-logins-sync.js";
 export * from "./credential-providers/strict-login-bot.js";
+export {
+  claimDeviceWork,
+  deviceWorkScope,
+  submitDeviceResult,
+} from "./devices/execution/device-invocations.js";
+export * from "./devices/registry/paired-phones.js";
 export * from "./email/email-emulator.js";
 export * from "./email/email-provider.js";
 export * from "./email/inbound-email.js";

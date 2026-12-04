@@ -715,6 +715,53 @@ describe("team chat engagement judge", () => {
     },
   );
 
+  it("judges on the connection the bot's model is set to", async () => {
+    const run = vi.fn(async function* (_request: unknown) {
+      yield { type: "done", text: '{"act":false}' };
+    });
+    const connection = (id: string) => ({
+      id,
+      provider: "openrouter",
+      secretId: id,
+      userPreferences: [],
+    });
+    const judge = new ModelTeamChatEngagementJudge({
+      prisma: {
+        deploymentSettings: { findUnique: async () => null },
+        userModelPreference: { findFirst: async () => null },
+        userModelCredential: {
+          findFirst: async ({ where }: { where: { id?: string } }) =>
+            connection(where.id ?? "usual"),
+        },
+        secret: {
+          findFirst: async ({ where }: { where: { id: string } }) => ({
+            id: where.id,
+            ciphertext: `${where.id}-key`,
+          }),
+        },
+      } as never,
+      runtime: { run } as never,
+      secrets: { load: async (ciphertext: string) => ciphertext } as never,
+      deploymentProvider: "openrouter",
+      deploymentModel: "fixture-model",
+    });
+    await judge.decide({
+      bot: {
+        id: "bot",
+        spaceId: "space",
+        userId: "user",
+        name: "Fixture",
+        modelProvider: "openrouter",
+        modelId: "fixture-model",
+        modelCredentialId: "chosen",
+      },
+      channelId: "channel",
+      rules: "",
+      messages: [],
+    });
+    expect(run.mock.calls[0]?.[0]).toHaveProperty("model.apiKey", "chosen-key");
+  });
+
   it("blocks a hosted judge without credit access before running the model", async () => {
     const run = vi.fn(async function* () {
       yield { type: "done", text: '{"act":true}' };
@@ -881,6 +928,7 @@ it.each(["personal-main", "legacy-main", "missing-personal-pin", "withdrawn-cred
         member: { findUnique: async () => ({ role: "owner" }) },
         billingAccount: { findUnique: async () => null },
         modelCreditAccount: { upsert: async () => ({ mode: "credits" }) },
+        modelCreditLot: { findFirst: async () => null },
       } as never,
       runtime: { run } as never,
       secrets: {

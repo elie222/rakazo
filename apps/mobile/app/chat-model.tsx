@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ThinkingLevel } from "@rakazo/contracts";
-import { botModelPick, botModelState, modelOptionKey } from "@rakazo/core";
+import { botModelKey, botModelPick, botModelState } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -37,10 +37,7 @@ export default function ChatModelScreen() {
   });
 
   const ready = bot.data && me.data && catalog.data && credentials.data;
-  const savedKey =
-    bot.data?.modelProvider && bot.data.modelId
-      ? modelOptionKey(bot.data.modelProvider, bot.data.modelId)
-      : "";
+  const savedKey = bot.data ? botModelKey(bot.data) : "";
   const pendingKey = save.pending ? save.input?.modelKey : undefined;
   const state = ready
     ? botModelState({

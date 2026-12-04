@@ -3,6 +3,8 @@ import type { LiveThreadSnapshot } from "@rakazo/core/live-thread";
 
 /** One open chat: its snapshot as live events have patched it, and the state of its stream. */
 export type OpenThread = {
+  /** "bot" or "group". */
+  kind: string;
   snapshot: (ThreadSnapshot & LiveThreadSnapshot) | null;
   /** Counts applied changes, so the view re-reads when it moves. */
   seq: number;
@@ -16,6 +18,8 @@ export type OpenThread = {
   /** Counts clears, so a read that started before one is dropped. */
   cleared: number;
   terminalRuns: Set<string>;
+  /** What a card's own press settled that its block does not record (an undo, a connection). */
+  settled: Map<string, string>;
 };
 
 const threads = new Map<string, OpenThread>();
@@ -29,6 +33,7 @@ export function openThread(kind: string, id: string): OpenThread {
   let thread = threads.get(key);
   if (!thread) {
     thread = {
+      kind,
       snapshot: null,
       seq: 0,
       connected: false,
@@ -37,6 +42,7 @@ export function openThread(kind: string, id: string): OpenThread {
       stale: false,
       cleared: 0,
       terminalRuns: new Set(),
+      settled: new Map(),
     };
     threads.set(key, thread);
   }

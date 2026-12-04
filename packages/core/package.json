@@ -10,6 +10,11 @@
       "development": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./user-device-client": {
+      "types": "./src/devices/user-device-client.ts",
+      "development": "./src/devices/user-device-client.ts",
+      "default": "./src/devices/user-device-client.ts"
+    },
     "./user-error": {
       "types": "./src/primitives/user-error.ts",
       "development": "./src/primitives/user-error.ts",
@@ -20,15 +25,45 @@
       "development": "./src/integrations/app-catalog.ts",
       "default": "./src/integrations/app-catalog.ts"
     },
+    "./messaging-providers": {
+      "types": "./src/messaging/messaging-providers.ts",
+      "development": "./src/messaging/messaging-providers.ts",
+      "default": "./src/messaging/messaging-providers.ts"
+    },
+    "./messaging-requests": {
+      "types": "./src/messaging/messaging-requests.ts",
+      "development": "./src/messaging/messaging-requests.ts",
+      "default": "./src/messaging/messaging-requests.ts"
+    },
     "./avatar-art": {
       "types": "./src/avatars/avatar-art.ts",
       "development": "./src/avatars/avatar-art.ts",
       "default": "./src/avatars/avatar-art.ts"
     },
     "./action-approval": {
-      "types": "./src/runs/action-approval.ts",
-      "development": "./src/runs/action-approval.ts",
-      "default": "./src/runs/action-approval.ts"
+      "types": "./src/runs/approval/action-approval.ts",
+      "development": "./src/runs/approval/action-approval.ts",
+      "default": "./src/runs/approval/action-approval.ts"
+    },
+    "./agent-import-document": {
+      "types": "./src/agent-import/document.ts",
+      "development": "./src/agent-import/document.ts",
+      "default": "./src/agent-import/document.ts"
+    },
+    "./agent-import-selection": {
+      "types": "./src/agent-import/selection.ts",
+      "development": "./src/agent-import/selection.ts",
+      "default": "./src/agent-import/selection.ts"
+    },
+    "./usage-model-labels": {
+      "types": "./src/billing/usage-model-labels.ts",
+      "development": "./src/billing/usage-model-labels.ts",
+      "default": "./src/billing/usage-model-labels.ts"
+    },
+    "./subscription": {
+      "types": "./src/billing/subscription.ts",
+      "development": "./src/billing/subscription.ts",
+      "default": "./src/billing/subscription.ts"
     },
     "./spending": {
       "types": "./src/billing/spending.ts",
@@ -289,6 +324,16 @@
       "types": "./src/node/desktop-stack-identity.ts",
       "development": "./src/node/desktop-stack-identity.ts",
       "default": "./src/node/desktop-stack-identity.ts"
+    },
+    "./vault": {
+      "types": "./src/integrations/vault.ts",
+      "development": "./src/integrations/vault.ts",
+      "default": "./src/integrations/vault.ts"
+    },
+    "./first-bot": {
+      "types": "./src/account/first-bot.ts",
+      "development": "./src/account/first-bot.ts",
+      "default": "./src/account/first-bot.ts"
     }
   },
   "scripts": {

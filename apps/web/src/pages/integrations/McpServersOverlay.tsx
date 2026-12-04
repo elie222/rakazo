@@ -38,6 +38,7 @@ import {
   reachesOtherSpaces,
   useOwnSpaces,
 } from "../../components/integrations/space-availability";
+import { Notice } from "../../components/Notice";
 import { connectMcpOauth, MCP_OAUTH_CHANNEL } from "../../lib/integrations/mcp-connect";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
@@ -572,10 +573,12 @@ function McpServerTools({ server, toolCount }: { server: McpServer; toolCount: n
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const [opened, setOpened] = useState(false);
+  const read = queries.mcp.servers.tools.queryOptions({ input: { id: server.id } });
   const tools = useQuery({
-    ...queries.mcp.servers.tools.queryOptions({ input: { id: server.id } }),
+    ...read,
+    queryKey: [...read.queryKey, server.revision],
     enabled: opened,
-    // An edit can change the server's tools, so each opening of the list reads them again.
+    // A remote server can change its tools without a local edit.
     staleTime: 0,
     // A failure is the server's own, and asking again would launch it a second time.
     retry: false,
@@ -586,14 +589,10 @@ function McpServerTools({ server, toolCount }: { server: McpServer; toolCount: n
       summary={<Plural value={toolCount} one="# tool" other="# tools" />}
       summaryClassName="text-label text-muted-foreground"
       contentClassName="pt-2"
-      onOpenChange={(open) => {
-        if (open) setOpened(true);
-      }}
+      onOpenChange={setOpened}
     >
       {tools.isError ? (
-        <p role="alert" className="text-body-sm text-destructive">
-          {errorText(tools.error, t`Could not load permissions`)}
-        </p>
+        <Notice tone="error">{errorText(tools.error, t`Could not load permissions`)}</Notice>
       ) : tools.data ? (
         tools.data.length > 0 ? (
           <ToolPermissions tools={tools.data} slug={server.slug} />

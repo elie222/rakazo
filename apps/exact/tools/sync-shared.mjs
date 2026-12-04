@@ -28,11 +28,16 @@
 //   ui-locale.js     the app languages `@rakazo/core` names for language pickers, with ui-locale.d.ts
 //   device-timezone.js how `@rakazo/core` reads and compares the device's timezone, with device-timezone.d.ts
 //   password-policy.js the password length limits of `@rakazo/core`, with password-policy.d.ts
+//   first-bot.js     when `@rakazo/core` asks the server for a new account's first bot, with first-bot.d.ts
+//   auth.js          the sign-in buttons a server lists, from `@rakazo/contracts`
+//   signup-survey.js the signup survey's choices and answers, from `@rakazo/contracts`
 //   labs.js          the Labs features an account opts into, from `@rakazo/contracts`
+//   vault.js         the Vault's bot access, save and import rules of `@rakazo/core`, with vault.d.ts
 //   network-host.js  the server address validation from `@rakazo/contracts`
 //   groups.js        a group's member limits and default name from `@rakazo/contracts`
 //   bot-email.js     how `@rakazo/contracts` suggests and checks a bot's email address name
 //   bot-memory.js    which of a bot's memory notes `@rakazo/contracts` counts as empty or deletable
+//   vault-items.js, vault-import.js, bot-secrets.js  the Vault's kinds, CSV import and saved values from `@rakazo/contracts`
 //   contracts.d.ts    the types of `@rakazo/contracts` (types only: import them with `import type`)
 // Every declaration points into types.d.ts, where each source module is one ambient module.
 // Run it with `bun run shared` after a change under packages/contracts or packages/core.
@@ -49,12 +54,22 @@ const SCOPE = "rakazo-shared";
 const TYPES_ONLY = { contracts: "contracts/src/index" };
 const CODE = {
   "network-host": "contracts/src/clients/network-host",
+  computer: "contracts/src/computers/computer",
+  "user-device-client": "core/src/devices/user-device-client",
   groups: "contracts/src/spaces/groups",
   "bot-email": "contracts/src/bots/bot-email",
   "bot-memory": "contracts/src/bots/bot-memory",
+  "bot-secrets": "contracts/src/bots/bot-secrets",
+  "vault-items": "contracts/src/integrations/vault-items",
+  "vault-import": "contracts/src/integrations/vault-import",
+  "agent-import": "contracts/src/integrations/agent-import",
+  "agent-import-document": "core/src/agent-import/document",
+  "agent-import-selection": "core/src/agent-import/selection",
   "live-thread": "core/src/threads/live-thread",
   "avatar-art": "core/src/avatars/avatar-art",
   "app-catalog": "core/src/integrations/app-catalog",
+  "messaging-providers": "core/src/messaging/messaging-providers",
+  "messaging-requests": "core/src/messaging/messaging-requests",
   "thread-cards": "core/src/threads/thread-cards",
   "routine-presets": "core/src/routines/routine-presets",
   "bot-model": "core/src/bots/bot-model",
@@ -73,8 +88,13 @@ const CODE = {
   "chat-snooze": "core/src/threads/chat-snooze",
   "bot-sections": "core/src/bots/bot-sections",
   organizations: "core/src/account/organizations",
-  "action-approval": "core/src/runs/action-approval",
+  "action-approval": "core/src/runs/approval/action-approval",
   spending: "core/src/billing/spending",
+  "usage-model-labels": "core/src/billing/usage-model-labels",
+  "best-effort": "logging/src/best-effort",
+  "console-logger": "logging/src/console-logger",
+  subscription: "core/src/billing/subscription",
+  billing: "contracts/src/billing/billing",
   search: "core/src/primitives/search",
   "bot-templates": "core/src/bots/bot-templates",
   "open-work-list": "core/src/bots/open-work-list",
@@ -84,7 +104,11 @@ const CODE = {
   "ui-locale": "core/src/locale/ui-locale",
   "device-timezone": "core/src/locale/device-timezone",
   "password-policy": "core/src/account/password-policy",
+  "first-bot": "core/src/account/first-bot",
+  auth: "contracts/src/account/auth",
+  "signup-survey": "contracts/src/account/signup-survey",
   labs: "contracts/src/labs",
+  vault: "core/src/integrations/vault",
 };
 const ENTRIES = { ...TYPES_ONLY, ...CODE };
 

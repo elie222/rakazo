@@ -245,6 +245,8 @@ export async function loadRunRecords(
       run.trigger === "routine" && run.routineId
         ? {
             routineId: run.routineId,
+            // Keep recent owner decisions visible even when scheduled reports fill the window.
+            ownerMessages: historyReach === "recent" ? ROUTINE_RECENT_MESSAGES : 0,
             earlierResults: historyReach === "recent" ? ROUTINE_EARLIER_RESULTS : 0,
           }
         : undefined,
@@ -344,6 +346,7 @@ export async function loadRunRecords(
           run,
           modelChoice.modelProvider,
           modelChoice.modelId,
+          { preferredCredentialId: modelChoice.modelCredentialId },
         )
       : null;
   return {

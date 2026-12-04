@@ -35,12 +35,18 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
   ],
   routines: [["routines", "list"]],
   nativeCalendar: [],
+  deviceWork: [],
   meetingCalendar: [["meetingCalendar", "upcoming"]],
   meetings: [
     ["meetings", "list"],
     ["meetings", "transcript"],
   ],
   artifacts: [["artifacts", "listSpace"]],
+  messagePins: [["threads", "pins"]],
+  board: [
+    ["tickets", "list"],
+    ["tickets", "comments"],
+  ],
   vault: [["vault", "list"]],
   pages: [
     ["pages", "get"],

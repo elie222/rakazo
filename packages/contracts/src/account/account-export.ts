@@ -4,7 +4,7 @@ import { BotSchema } from "../bots/bot.js";
 import { BotAvatarSetSchema } from "../bots/bot-avatar.js";
 import { Id, IsoDate, ReplyModeSchema } from "../ids.js";
 import { RoutineSchema } from "../routines/routine.js";
-import { ThreadMessageSchema } from "../threads/thread-message.js";
+import { ReplyQuotesSchema, ThreadMessageSchema } from "../threads/thread-message.js";
 
 /**
  * A whole account as one zip, to move between Rakazo installs (Cloud to self-hosted and back).
@@ -121,6 +121,9 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     botId: Id.nullable(),
     replyToMessageId: Id.nullable(),
     replyQuote: z.string().nullable(),
+    pinnedAt: IsoDate.optional(),
+    /** Absent from archives made before a reply could quote several passages. */
+    replyQuotes: ReplyQuotesSchema.optional(),
     createdAt: IsoDate,
   }),
   /** A page arrives private: its link stays with the source install. */
@@ -246,6 +249,7 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     createdAt: IsoDate,
     updatedAt: IsoDate,
     completedAt: IsoDate.nullable(),
+    archivedAt: IsoDate.nullable().optional(),
   }),
   z.object({
     type: z.literal("ticket_comment"),

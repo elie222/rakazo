@@ -6,13 +6,20 @@ type ReactionMessage = {
   role: string;
   blocks: MessageBlock[];
   replyToMessageId?: string | null;
+  /** A reply with quotes is a message even when its saved text is one emoji. */
+  replyQuotes?: unknown;
 };
 
 /** Emoji-only user replies are conversation messages displayed compactly beneath their target. */
 export function messageReaction(
-  message: Pick<ReactionMessage, "role" | "blocks" | "replyToMessageId">,
+  message: Pick<ReactionMessage, "role" | "blocks" | "replyToMessageId" | "replyQuotes">,
 ): MessageReaction | null {
-  if (message.role !== "user" || !message.replyToMessageId || message.blocks.length !== 1)
+  if (
+    message.role !== "user" ||
+    !message.replyToMessageId ||
+    message.blocks.length !== 1 ||
+    (Array.isArray(message.replyQuotes) && message.replyQuotes.length > 0)
+  )
     return null;
   const block = message.blocks[0];
   return block?.kind === "text" ? (MessageReactionSchema.safeParse(block.text).data ?? null) : null;

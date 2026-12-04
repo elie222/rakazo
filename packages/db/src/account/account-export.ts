@@ -1,9 +1,27 @@
 import type { AccountExportManifest, AccountExportRecord } from "@rakazo/contracts";
-import { PageIconColorSchema } from "@rakazo/contracts";
+import { PageIconColorSchema, ReplyQuotesSchema } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "../database/client.js";
+import {
+  JsonColumnMismatchError,
+  readJsonColumn,
+  reportJsonColumnOnce,
+} from "../database/json-column.js";
 import { runAsTenant } from "../database/row-security.js";
 
 const PAGE = 200;
+
+/** An unreadable value is reported and left out of the archive rather than guessed. */
+function exportedReplyQuotes(id: string, stored: Prisma.JsonValue) {
+  if (stored === null) return {};
+  try {
+    const row = { table: "messages", column: "replyQuotes", id };
+    return { replyQuotes: readJsonColumn(ReplyQuotesSchema, stored, row, "reject") };
+  } catch (error) {
+    if (!(error instanceof JsonColumnMismatchError)) throw error;
+    reportJsonColumnOnce("A reply's quotes cannot be read; the archive leaves them out", error.row);
+    return {};
+  }
+}
 
 type Tenant = { spaceId: string; userId: string };
 
@@ -271,13 +289,17 @@ async function* spaceRecords(
             botId: true,
             replyToMessageId: true,
             replyQuote: true,
+            replyQuotes: true,
+            pinnedAt: true,
             createdAt: true,
           },
         });
-        for (const message of messages)
+        for (const { replyQuotes, pinnedAt, ...message } of messages)
           yield {
             type: "message",
             ...message,
+            ...exportedReplyQuotes(message.id, replyQuotes),
+            ...(pinnedAt ? { pinnedAt: iso(pinnedAt) } : {}),
             blocks: json(message.blocks),
             threadId: thread.id,
             botId: ownBot(message.botId),
@@ -474,6 +496,7 @@ async function* spaceRecords(
         createdAt: iso(ticket.createdAt),
         updatedAt: iso(ticket.updatedAt),
         completedAt: isoOrNull(ticket.completedAt),
+        archivedAt: isoOrNull(ticket.archivedAt),
       };
       for (let cursor: { createdAt: Date; id: string } | null = null; ; ) {
         const comments: Awaited<ReturnType<typeof prisma.ticketComment.findMany>> =

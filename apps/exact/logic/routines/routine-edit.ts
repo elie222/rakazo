@@ -62,6 +62,7 @@ export function routineRow(routine: Routine): Result<"routines">[number] {
     owner: ownerName(routine),
     model: routine.modelProvider && routine.modelId ? routine.modelId : "",
     canToggle: !finishedOneShot(routine),
+    activeRunId: routine.activeRunId ?? "",
   };
 }
 

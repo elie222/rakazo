@@ -32,7 +32,7 @@ import { useSideInsets } from "../../lib/layout/side-insets";
 import { announceToScreenReader } from "../../lib/native/announce";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
-import { formRead, queryClient, rpcQuery, useSave } from "../../lib/query/query";
+import { formRead, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 
 type Draft = RemoteMcpServerEdit & { access: McpServerAccess };
@@ -57,6 +57,8 @@ function McpServerScreen({ id }: { id: string }) {
   const botsQuery = useScreenQuery(botsRead, { onForeground: false });
   const assignments = useScreenQuery(assignmentsRead, { onForeground: false });
   const server = servers.data?.find((item) => item.id === id) ?? null;
+  // An older API leaves `manageable` out, and every server it lists is the member's own.
+  const manageable = server?.manageable !== false;
   const bots = (botsQuery.data ?? []).filter((bot) => !bot.archivedAt);
   const savedAccess: McpServerAccess = {
     allBots: server?.allBots ?? false,
@@ -69,13 +71,13 @@ function McpServerScreen({ id }: { id: string }) {
   const [edits, setEdits] = useState<Partial<Draft>>({});
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const toolCount = manageable && server?.health.status === "ok" ? server.health.toolCount : null;
   // Listing launches the server, so it waits until someone opens its tools and reads once.
   const toolsRead = rpcQuery("mcp/servers/tools", { id });
-  const tools = useScreenQuery(toolsRead, {
-    enabled: toolsOpen,
-    onFocus: false,
-    onForeground: false,
-  });
+  const tools = useScreenQuery(
+    { ...toolsRead, queryKey: [...toolsRead.queryKey, server?.revision] },
+    { enabled: toolsOpen && Boolean(toolCount), onFocus: false, onForeground: false },
+  );
   const saved = server ? remoteMcpServerEdit(server) : null;
   const draft: Draft = {
     name: "",
@@ -94,8 +96,6 @@ function McpServerScreen({ id }: { id: string }) {
     ...edits,
   };
   const remote = server ? server.transport !== "stdio" : false;
-  // An older API leaves `manageable` out, and every server it lists is the member's own.
-  const manageable = server?.manageable !== false;
   const configChanged = Boolean(server && remote && remoteMcpServerChanged(server, draft));
   const accessChanged = !sameMcpServerAccess(draft.access, savedAccess);
 
@@ -111,11 +111,7 @@ function McpServerScreen({ id }: { id: string }) {
       else if (access) await send("mcp/servers/agents", { id, ...access });
     },
     stale: [serversRead.queryKey, assignmentsRead.queryKey],
-    onSaved: () => {
-      // A settings change can change the server's tools; which bots use it cannot.
-      if (configChanged) void queryClient.resetQueries({ queryKey: toolsRead.queryKey });
-      setEdits({});
-    },
+    onSaved: () => setEdits({}),
     onFailed: (failure) => announceToScreenReader(saveFailure(failure)),
   });
   const test = useSave({
@@ -193,7 +189,6 @@ function McpServerScreen({ id }: { id: string }) {
   }
 
   const state = server ? mcpServerConnection(server) : null;
-  const toolCount = manageable && server?.health.status === "ok" ? server.health.toolCount : null;
   return (
     <ScrollView
       style={[styles.screen, sideInsets]}

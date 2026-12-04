@@ -77,6 +77,27 @@ test "routines are reachable from narrow bot settings" on web
   expect tree has "routine-screen"
   expect tree has "routine-add-trigger"
 
+test "stopping a running routine restores its schedule" on web, macos, ios
+  size 390x844
+  answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json":[{"id":"routine-1","botId":"b1","name":"Morning digest","prompt":"Summarize the report.","crons":["0 9 * * *"],"timezone":"UTC","active":true,"notify":true,"inChat":false,"webhookEnabled":false,"githubEnabled":false,"messageProvider":null,"emailSenders":null,"modelProvider":null,"modelId":null,"thinkingLevel":null,"watch":null,"watchState":null,"lastRunAt":null,"nextRunAt":"2026-01-02T09:00:00.000Z","endsAt":null,"createdAt":"2026-01-01T09:00:00.000Z","activeRunId":"run-1"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1"
+  clock data
+  clock settle
+  tap "bot-routines"
+  clock data
+  clock settle
+  expect text "routine-summary-routine-1" == "Running"
+  answer fetch "https://rakazo.test/rpc/routines/stopRun" with 200 {"json":{"ok":true}}
+  answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json":[{"id":"routine-1","botId":"b1","name":"Morning digest","prompt":"Summarize the report.","crons":["0 9 * * *"],"timezone":"UTC","active":true,"notify":true,"inChat":false,"webhookEnabled":false,"githubEnabled":false,"messageProvider":null,"emailSenders":null,"modelProvider":null,"modelId":null,"thinkingLevel":null,"watch":null,"watchState":null,"lastRunAt":null,"nextRunAt":"2026-01-02T09:00:00.000Z","endsAt":null,"createdAt":"2026-01-01T09:00:00.000Z"}]}
+  tap "routine-stop-routine-1"
+  clock data
+  expect tree missing "routine-stop-routine-1"
+
 test "a routine schedule keeps its interval across units and starts Advanced from it" on web, macos
   answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "timezone": "UTC"}}
   answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json": []}

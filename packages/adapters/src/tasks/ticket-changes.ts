@@ -19,12 +19,10 @@ export function createTicketChangeNotifier(deps: {
   deploymentLabs?: readonly LabFeature[];
 }): TicketChangeNotifier {
   return async (change) => {
-    await deps.boardEvents
-      .notify(change.spaceId, {
-        boardId: change.boardId,
-        ticketId: change.ticketId,
-      })
-      .catch(() => undefined);
+    await deps.boardEvents.notify(change.spaceId, {
+      boardId: change.boardId,
+      ticketId: change.ticketId,
+    });
     if (change.wakeAssignee && change.assigneeBotId) {
       await wakeTicketAssignee(deps, {
         spaceId: change.spaceId,

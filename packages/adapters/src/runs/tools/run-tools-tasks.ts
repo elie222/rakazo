@@ -1,4 +1,4 @@
-import { redactSecrets } from "@rakazo/core";
+import { redactSecrets, textEditsGiven } from "@rakazo/core";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../../approvals/approval-ask.js";
 import {
@@ -150,6 +150,7 @@ export const taskTools: ToolHandlers = {
       await listBoardTickets(deps, {
         spaceId: run.spaceId,
         status: args.status !== undefined ? String(args.status) : undefined,
+        archived: args.archived === true,
         assigneeBotId: args.ownerBotId !== undefined ? String(args.ownerBotId) : undefined,
         cursor: args.cursor !== undefined ? String(args.cursor) : undefined,
       }),
@@ -193,6 +194,7 @@ export const taskTools: ToolHandlers = {
         description: args.description !== undefined ? String(args.description) : undefined,
         priority: args.priority !== undefined ? String(args.priority) : undefined,
         status: args.status !== undefined ? String(args.status) : undefined,
+        archived: typeof args.archived === "boolean" ? args.archived : undefined,
         ownerBotId: args.ownerBotId !== undefined ? String(args.ownerBotId) : undefined,
       }),
     );
@@ -225,11 +227,18 @@ export const taskTools: ToolHandlers = {
     return call.finish(created);
   },
   async schedule_update(ctx, call) {
-    return call.finish(
-      await onScheduleUpdateCall(ctx, call.args, (deps, input) =>
-        updateScheduleFromTool(deps, input),
-      ),
+    const saved = await onScheduleUpdateCall(ctx, call.args, (deps, input) =>
+      updateScheduleFromTool(deps, input),
     );
+    if ("error" in saved) return call.finish(saved);
+    const prompt = saved.changes.prompt?.after;
+    if (textEditsGiven(call.args.promptEdits) && typeof prompt === "string") {
+      return call.finish({
+        ...saved,
+        changes: { ...saved.changes, prompt: { promptLength: prompt.length } },
+      });
+    }
+    return call.finish(saved);
   },
   async schedule_list(ctx, call) {
     const { deps, run } = ctx;
@@ -345,6 +354,7 @@ function scheduleUpdateInput(args: Record<string, unknown>) {
     routineId: String(args.routineId ?? ""),
     name: isScheduleValueProvided(args.name) ? String(args.name) : undefined,
     prompt: isScheduleValueProvided(args.prompt) ? String(args.prompt) : undefined,
+    promptEdits: textEditsGiven(args.promptEdits) ? args.promptEdits : undefined,
     inChat: typeof args.inChat === "boolean" ? args.inChat : undefined,
     active: typeof args.active === "boolean" ? args.active : undefined,
     timezone: isScheduleValueProvided(args.timezone) ? String(args.timezone) : undefined,
@@ -438,14 +448,11 @@ export async function scheduleUpdatePreview(
   const storedName = typeof changes.name?.before === "string" ? changes.name.before : planned.name;
   const pinned: RoutineBaseline = {
     ...(isScheduleValueProvided(args.name) ? { name: storedName } : {}),
-    ...(isScheduleValueProvided(args.prompt)
-      ? {
-          prompt:
-            typeof changes.prompt?.before === "string"
-              ? changes.prompt.before
-              : String(args.prompt).trim(),
-        }
-      : {}),
+    ...(typeof changes.prompt?.before === "string"
+      ? { prompt: changes.prompt.before }
+      : isScheduleValueProvided(args.prompt)
+        ? { prompt: String(args.prompt).trim() }
+        : {}),
   };
   const plain = Object.keys(pinned).length ? { pinned } : {};
   if (PLAIN_CARD_FIELDS.some((field) => isScheduleValueProvided(args[field]))) return plain;

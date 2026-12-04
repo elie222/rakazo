@@ -1,23 +1,26 @@
 // Approvals: how much bots ask before acting, the spending limit, and the rules that allow, ask
 // about or block a tool, app or site.
-use Reply from "../shapes.contract"
-use Approvals, ApprovalGroup, Choice, Spending from "./shapes.contract"
+use Reply, LabeledChoice from "../shapes.contract"
+use Approvals, ApprovalGroup, Spending from "./shapes.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsButton, SettingsError from "../ui/settings.contract"
 use IconButton from "../ui/buttons.contract"
+use Segments from "../ui/segments.contract"
 
-fn modes(): Choice[] = [Choice(key="never", label="Never ask"), Choice(key="auto", label="Auto"), Choice(key="ask", label="Ask")]
+fn modes(): LabeledChoice[] = [LabeledChoice(key="never", label="Never ask"), LabeledChoice(key="auto", label="Auto"), LabeledChoice(key="ask", label="Ask")]
 
-fn periods(): Choice[] = [Choice(key="day", label="Daily"), Choice(key="week", label="Weekly"), Choice(key="month", label="Monthly"), Choice(key="none", label="No reset")]
+fn periods(): LabeledChoice[] = [LabeledChoice(key="day", label="Daily"), LabeledChoice(key="week", label="Weekly"), LabeledChoice(key="month", label="Monthly"), LabeledChoice(key="none", label="No reset")]
 
-fn currencies(): Choice[] = [Choice(key="usd", label="USD"), Choice(key="eur", label="EUR"), Choice(key="gbp", label="GBP"), Choice(key="ils", label="ILS")]
+fn currencies(): LabeledChoice[] = [LabeledChoice(key="usd", label="USD"), LabeledChoice(key="eur", label="EUR"), LabeledChoice(key="gbp", label="GBP"), LabeledChoice(key="ils", label="ILS")]
 
 fn replyError(r: option<Reply>): string = match r { case some(x) => x.error, case none => "" }
 
 component ApprovalsPane
   props
     inset: number
+    spaceId: string
+    revision: number
   state query = ""
-  resource approvals = approvalSettings() as shape Approvals else empty()
+  resource approvals = approvalSettings(spaceId) with revision as shape Approvals else empty()
   mutation modeSaved as shape Reply refreshes approvals
   // Setting, adding and removing a rule share one slot, so what it shows is the latest outcome.
   mutation ruleSaved as shape Reply refreshes approvals
@@ -30,13 +33,13 @@ component ApprovalsPane
   derive offMode = approvals.autoAvailable or approvals.mode == "auto" ? [] : ["auto"]
   action pickMode(mode: string)
     if not busy and mode != approvals.mode
-      send modeSaved = setApprovalMode(mode)
+      send modeSaved = setApprovalMode(spaceId, mode)
   action pickEffect(current: string, kind: string, value: string, effect: string)
     if not busy and effect != current
-      send ruleSaved = setApprovalRule(effect, kind, value)
+      send ruleSaved = setApprovalRule(spaceId, effect, kind, value)
   action remove(id: string)
     if not busy
-      send ruleSaved = removeApprovalRule(id)
+      send ruleSaved = removeApprovalRule(spaceId, id)
   action openAdd
     query = ""
     showModal("approval-rule-add")
@@ -48,7 +51,7 @@ component ApprovalsPane
     close("approval-rule-add")
     query = ""
     if not busy
-      send ruleSaved = addApprovalRule(value)
+      send ruleSaved = addApprovalRule(spaceId, value)
   view
     SettingsPage(inset=inset, testId="approvals-pane")
       if failed(approvals)
@@ -57,6 +60,9 @@ component ApprovalsPane
       else if not approvals.loaded
         row justify-content="center" padding="48px 0"
           progress aria-label="Loading"
+      else if approvals.spaceInherited
+        row justify-content="center" padding="48px 0"
+          text "Same as your account" color="muted-foreground" testId="space-approvals-inherited"
       else
         SettingsSection(title="")
           SettingsRow(label="Mode", first=true)
@@ -66,7 +72,8 @@ component ApprovalsPane
             testId="approval-mode-detail"
         if modeError != "" and not pending(modeSaved)
           SettingsError(message=modeError, testId="approval-mode-error")
-        SpendingLimit()
+        if spaceId == ""
+          SpendingLimit()
         column gap=8
           row align-items="center" gap=8 margin="0 16px" min-height="control.sm"
             text "Rules" font-size="1rem" font-weight=500 flex=1
@@ -117,7 +124,11 @@ component RuleGroup
               box height=1 background-color="border"
             row min-height="row.default" padding="8px 8px 8px 16px" gap=8 align-items="center" box-sizing="border-box"
               testId=`approval-rule-${r.id}`
-              text r.label flex=1 min-width=0 line-clamp=1
+              column flex=1 min-width=0
+                text r.label line-clamp=1
+                if r.path != ""
+                  text r.path color="muted-foreground" font="-exact-footnote" overflow-wrap="break-word"
+                    testId=`approval-rule-path-${r.id}`
               if r.effects.length > 0
                 select value=r.effect change=pickEffect(r.effect, r.matchKind, r.matchValue) disabled=(not enabled)
                   aria-label=r.label flex-shrink=0 testId=`approval-rule-effect-${r.id}`
@@ -130,28 +141,6 @@ component RuleGroup
                 :hover
                   color = "destructive"
                 image "symbol:delete" font="-exact-subheadline"
-
-// One choice of a few, side by side. `off` names choices that cannot be picked.
-component Segments
-  props
-    choices: Choice[]
-    value: string
-    label: string
-    enabled: bool
-    off: string[]
-    pick: action
-    testId: string
-  view
-    row role="radiogroup" aria-label=label padding=2 gap=2 border-radius="radius.control" background-color="secondary"
-      flex-shrink=0 testId=testId
-      for c in choices key=c.key
-        button role="radio" aria-checked=(c.key == value) press=pick(c.key)
-          disabled=(not enabled or off.includes(c.key)) appearance="none" height="control.sm" padding="0 10px"
-          box-sizing="border-box" border-radius="radius.inset"
-          background-color=(c.key == value ? "background" : "transparent")
-          color=(c.key == value ? "foreground" : "muted-foreground") opacity=(off.includes(c.key) ? 0.4 : 1)
-          testId=`${testId}-${c.key}`
-          text c.label font="-exact-footnote" font-weight=500
 
 // The most the person's bots may spend, across every bot and Space, and what they paid lately.
 component SpendingLimit

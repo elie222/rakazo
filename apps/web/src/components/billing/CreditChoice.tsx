@@ -7,7 +7,15 @@ import {
 } from "@rakazo/contracts";
 import { formatBillingAmount, formatMonthlyPrice } from "@rakazo/i18n/billing";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import { Button, Card, CardContent, CardFooter, CardHeader } from "@rakazo/ui-web";
+import {
+  Button,
+  Card,
+  CardContent,
+  CardFooter,
+  CardHeader,
+  SectionHeading,
+  toast,
+} from "@rakazo/ui-web";
 import { Check } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
@@ -45,7 +53,9 @@ function PlanCard({
   return (
     <Card className={highlighted ? "ring-2 ring-primary" : undefined}>
       <CardHeader className="flex min-h-9 flex-wrap items-center justify-between gap-3">
-        <h2 className="text-heading3 font-medium">{title}</h2>
+        <SectionHeading as="h2" variant="heading">
+          {title}
+        </SectionHeading>
         {titleAction}
       </CardHeader>
       <CardContent className="flex flex-1 flex-col gap-4">
@@ -118,8 +128,7 @@ export function CreditChoice({
   const interval = annualCents ? chosenInterval : "month";
   const credit = formatBillingAmount(amount, "usd", i18n.locale);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const { logOut, signingOut } = useSignOut("/sign-in", setError);
+  const { logOut, signingOut } = useSignOut("/sign-in", toast.error);
   // A choice that answers after the plans were closed must not leave the app.
   const closed = useRef(false);
   useEffect(() => {
@@ -147,7 +156,6 @@ export function CreditChoice({
   }, []);
   async function choose(ownKey: boolean) {
     setPending(true);
-    setError(null);
     const terms = { interval, ...(offer ? { tier } : {}) };
     try {
       if (ownKey && status.byokFreeUntil) {
@@ -163,7 +171,7 @@ export function CreditChoice({
         go(url);
       }
     } catch {
-      setError(t`Could not open billing`);
+      toast.error(t`Could not open billing`);
     } finally {
       // Desktop opens the URL in the system browser and this page stays, so re-enable.
       setPending(false);
@@ -287,11 +295,6 @@ export function CreditChoice({
           }
         />
       </div>
-      {error ? (
-        <p role="alert" className="text-body text-destructive">
-          {error}
-        </p>
-      ) : null}
     </div>
   );
 }

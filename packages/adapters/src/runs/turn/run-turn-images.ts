@@ -5,7 +5,7 @@ import {
   isAttachmentImageMimeType,
   storedImageMimeType,
 } from "@rakazo/contracts";
-import { blocksToAgentHistoryText } from "@rakazo/core";
+import { blocksToAgentHistoryText, textWithoutQuoteComments } from "@rakazo/core";
 import { MODEL_IMAGE_MAX_RAW_BYTES, prepareImageForModel } from "../../media/tool-result-image.js";
 import { listCurrentTurnFiles } from "../../storage/thread-artifacts.js";
 import { currentTurnFilesInstruction } from "../../storage/thread-artifacts.prompt.js";
@@ -390,15 +390,20 @@ export async function claimRunSteering(
       if (files.length) pendingTurnFiles.push(item.blocks);
       const filesInstruction = currentTurnFilesInstruction(files);
       const answerReplyContext = currentTurn.resumeAnswerReplyContexts?.get(item.messageId);
+      const reply =
+        answerReplyContext === undefined
+          ? await loadReplyContext(deps.prisma, lease.threadId, item.messageId)
+          : undefined;
       return {
         id: item.id,
         messageId: item.messageId,
         origin: item.origin,
         historyText: item.text,
         text: [
-          answerReplyContext ??
-            (await loadReplyContext(deps.prisma, lease.threadId, item.messageId)),
-          answerReplyContext === undefined ? item.text : undefined,
+          answerReplyContext ?? reply?.note,
+          answerReplyContext === undefined
+            ? textWithoutQuoteComments(item.text, reply?.quotes)
+            : undefined,
           filesInstruction,
           unavailableInstruction,
         ]

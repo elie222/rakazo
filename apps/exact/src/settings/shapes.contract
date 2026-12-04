@@ -1,4 +1,5 @@
 // What the settings sections read.
+use LabeledChoice from "../shapes.contract"
 
 shape Account
   name: string
@@ -8,25 +9,22 @@ shape Server
   address: string
   version: string
 
-// One settings section, as the list of sections names it.
+// One settings section, as the list of sections names it. A `symbol` of "" draws the Vault's icon,
+// which Exact's symbols lack.
 shape Pane
   id: string
   title: string
   symbol: string
 
-// A choice a control offers: what it saves and what it reads as.
-shape Choice
-  key: string
-  label: string
-
 // A saved approval rule, with the effects it can be switched to.
 shape ApprovalRule
   id: string
   label: string
+  path: string
   effect: string
   matchKind: string
   matchValue: string
-  effects: Choice[]
+  effects: LabeledChoice[]
 
 // The rules of one effect. `applies` is false when the mode ignores them.
 shape ApprovalGroup
@@ -43,6 +41,7 @@ shape RuleChoice
 
 shape Approvals
   loaded: bool
+  spaceInherited: bool
   mode: string
   // Auto needs an approval model.
   autoAvailable: bool
@@ -98,11 +97,11 @@ shape Preferences
   loaded: bool
   botStyle: string
   locale: string
-  locales: Choice[]
+  locales: LabeledChoice[]
   timezone: string
   // Nothing is saved, or the saved zone is not the device's, even as an alias of it.
   deviceZoneDiffers: bool
-  zones: Choice[]
+  zones: LabeledChoice[]
   chatSaved: bool
   modelPicker: bool
   streamReplies: bool
