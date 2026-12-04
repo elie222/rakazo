@@ -84,7 +84,8 @@ component SettingsScreen
   // Settings links from before General replaced Appearance still open it.
   derive shown = pane == "" or (pane == "billing" and not session.billingEnabled) ? "account" : pane == "appearance" ? "general" : pane
   derive spaceTitle = spaceNamed(spaces, subject)
-  derive title = shown == "space" ? (sub == "approvals" ? `${spaceTitle} approvals` : spaceTitle) : paneTitle(shown)
+  derive spaceDetail = shown == "space" and sub != ""
+  derive title = shown == "space" ? (sub == "approvals" ? `${spaceTitle} approvals` : sub == "voice" ? `${spaceTitle} voice` : spaceTitle) : paneTitle(shown)
   derive sheetWidth = sheetSide(page.platform, viewport.width, 480)
   derive sheetHeight = sheetSide(page.platform, viewport.width, 560)
   view
@@ -96,8 +97,8 @@ component SettingsScreen
         SectionList(panes=listed, shown=sectionOf(shown), top=52)
         column flex=1 min-width=0 min-height=0
           row height=52 flex-shrink=0 padding="0 32px" gap=8 align-items="center" box-sizing="border-box"
-            if sub == "approvals"
-              IconButton(symbol="symbol:back", label="Back", fill="transparent", press=done, testId="space-approvals-back")
+            if spaceDetail
+              IconButton(symbol="symbol:back", label="Back", fill="transparent", press=done, testId=`space-${sub}-back`)
             text title font="-exact-title3" font-weight=600 role="heading" aria-level=2
               testId="settings-title"
           PaneBody(pane=shown, inset=32, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
@@ -112,7 +113,7 @@ component SettingsScreen
         header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
           text title role="heading" aria-level=2 testId="settings-title"
           button id="back" press=done testId="settings-done"
-            text (sub == "approvals" ? "Back" : "Done")
+            text (spaceDetail ? "Back" : "Done")
         // exact-accept lower-list-beside-fixed
         row flex=1 min-height=0
           SectionList(panes=listed, shown=sectionOf(shown), top=12)
@@ -252,11 +253,13 @@ component PaneBody
     else if pane == "models"
       ModelsPane(inset=inset, revision=modelsRevision, go=go)
     else if pane == "voice"
-      VoicePane(inset=inset, revision=(voiceRevision + modelsRevision), go=go)
+      VoicePane(inset=inset, revision=(voiceRevision + modelsRevision), spaceId="", go=go)
     else if pane == "general"
       GeneralPane(inset=inset, scheme=scheme, chooseScheme=chooseScheme, profileChanged=profileChanged)
     else if pane == "approvals"
       ApprovalsPane(inset=inset, spaceId="", revision=revision)
+    else if pane == "space" and sub == "voice"
+      VoicePane(inset=inset, revision=(voiceRevision + modelsRevision), spaceId=subject, go=go)
     else if pane == "space" and sub == "approvals"
       ApprovalsPane(inset=inset, spaceId=subject, revision=revision)
     else if pane == "messaging"

@@ -39,6 +39,7 @@
       "@rakazo/core/chat-snooze": ["./shared/chat-snooze"],
       "@rakazo/core/device-timezone": ["./shared/device-timezone"],
       "@rakazo/core/live-thread": ["./shared/live-thread"],
+      "@rakazo/core/attachment-mime": ["./shared/attachment-mime"],
       "@rakazo/core/model-connection-error": ["./shared/model-connection-error"],
       "@rakazo/core/model-connection-form": ["./shared/model-connection-form"],
       "@rakazo/core/model-oauth": ["./shared/model-oauth"],
@@ -58,6 +59,8 @@
       "@rakazo/core/subscription": ["./shared/subscription"],
       "@rakazo/core/spending": ["./shared/spending"],
       "@rakazo/core/thread-cards": ["./shared/thread-cards"],
+      "@rakazo/core/speech-text": ["./shared/speech-text"],
+      "@rakazo/core/voice-response": ["./shared/voice-response"],
       "@rakazo/core/ui-locale": ["./shared/ui-locale"],
       "@rakazo/core/vault": ["./shared/vault"]
     }

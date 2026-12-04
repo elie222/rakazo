@@ -85,6 +85,7 @@ describe("synthesizeVoice through a model connection", () => {
     },
   };
   const voicePrisma = {
+    aiDataConsent: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
     spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
     userVoicePreference: { findFirst: vi.fn().mockResolvedValue(linkedPreference) },
   };
