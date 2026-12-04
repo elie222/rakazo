@@ -12,9 +12,9 @@ const MAX_SAVED_RESULTS = 16;
 const MAX_SAVED_RESULT_CHARS = 1_000_000;
 const MAX_SAVED_TOTAL_CHARS = 4_000_000;
 const MAX_PAUSED_RUN_STORES = 64;
-
-const activeStoresByRun = new Map<string, SavedToolResultStore>();
-const pausedStoresByRun = new Map<string, SavedToolResultStore>();
+// Counts UTF-16 code units across parked paused stores (~32 MB worst-case).
+const MAX_PAUSED_TOTAL_CHARS = 16_000_000;
+const PAUSED_STORE_TTL_MS = 30 * 60_000;
 
 export type SavedToolResult = {
   id: string;
@@ -25,7 +25,7 @@ export type SavedToolResult = {
 export function createSavedToolResultStore() {
   const runPrefix = globalThis.crypto.randomUUID().slice(0, 8);
   let seq = 0;
-  let totalChars = 0;
+  let storedChars = 0;
   const entries = new Map<string, SavedToolResult>();
 
   return {
@@ -33,61 +33,106 @@ export function createSavedToolResultStore() {
       if (text.length > MAX_SAVED_RESULT_CHARS) return undefined;
       while (
         entries.size >= MAX_SAVED_RESULTS ||
-        (entries.size > 0 && totalChars + text.length > MAX_SAVED_TOTAL_CHARS)
+        (entries.size > 0 && storedChars + text.length > MAX_SAVED_TOTAL_CHARS)
       ) {
         const oldestKey = entries.keys().next().value;
         if (oldestKey === undefined) break;
         const oldest = entries.get(oldestKey);
         entries.delete(oldestKey);
-        if (oldest) totalChars -= oldest.text.length;
+        if (oldest) storedChars -= oldest.text.length;
       }
       const id = `tr-${runPrefix}-${++seq}`;
       const entry = { id, toolName, text };
       entries.set(id, entry);
-      totalChars += text.length;
+      storedChars += text.length;
       return entry;
     },
     get(id: string): SavedToolResult | undefined {
       return entries.get(id);
+    },
+    totalChars(): number {
+      return storedChars;
     },
   };
 }
 
 export type SavedToolResultStore = ReturnType<typeof createSavedToolResultStore>;
 
-/** Acquire the active run's saved-output store, resuming from the paused LRU when present. */
-export function savedToolResultStoreForRun(runId: string): SavedToolResultStore {
-  const active = activeStoresByRun.get(runId);
-  if (active) return active;
+type ActiveStoreEntry = { store: SavedToolResultStore; leases: number };
+type PausedStoreEntry = { store: SavedToolResultStore; chars: number; pausedAt: number };
 
-  const paused = pausedStoresByRun.get(runId);
-  if (paused) {
-    pausedStoresByRun.delete(runId);
-    activeStoresByRun.set(runId, paused);
-    return paused;
-  }
+const activeStoresByRun = new Map<string, ActiveStoreEntry>();
+const pausedStoresByRun = new Map<string, PausedStoreEntry>();
+let pausedTotalChars = 0;
 
-  const store = createSavedToolResultStore();
-  activeStoresByRun.set(runId, store);
-  return store;
+function removePausedStore(runId: string): PausedStoreEntry | undefined {
+  const existing = pausedStoresByRun.get(runId);
+  if (!existing) return undefined;
+  pausedStoresByRun.delete(runId);
+  pausedTotalChars = Math.max(0, pausedTotalChars - existing.chars);
+  return existing;
 }
 
-/** Move a paused run's store into the bounded paused LRU, or release it when finished/cancelled. */
-export function releaseSavedToolResultStore(runId: string, keepForResume: boolean): void {
-  const active = activeStoresByRun.get(runId);
-  activeStoresByRun.delete(runId);
-  const paused = pausedStoresByRun.get(runId);
-  pausedStoresByRun.delete(runId);
-
-  if (!keepForResume) return;
-  const store = active ?? paused;
-  if (!store) return;
-  while (pausedStoresByRun.size >= MAX_PAUSED_RUN_STORES) {
+function prunePausedStores(now: number, reserveChars = 0): void {
+  for (const [runId, entry] of [...pausedStoresByRun.entries()]) {
+    if (now - entry.pausedAt >= PAUSED_STORE_TTL_MS) removePausedStore(runId);
+  }
+  while (
+    pausedStoresByRun.size >= MAX_PAUSED_RUN_STORES ||
+    (pausedStoresByRun.size > 0 && pausedTotalChars + reserveChars > MAX_PAUSED_TOTAL_CHARS)
+  ) {
     const oldest = pausedStoresByRun.keys().next().value;
     if (oldest === undefined) break;
-    pausedStoresByRun.delete(oldest);
+    removePausedStore(oldest);
   }
-  pausedStoresByRun.set(runId, store);
+}
+
+/** Acquire a leased saved-output store for a run invocation without evicting active peers. */
+export function acquireRunSavedToolResultStore(runId: string, now = Date.now()) {
+  prunePausedStores(now);
+  let active = activeStoresByRun.get(runId);
+  if (!active) {
+    const paused = removePausedStore(runId);
+    active = { store: paused?.store ?? createSavedToolResultStore(), leases: 0 };
+    activeStoresByRun.set(runId, active);
+  }
+  active.leases += 1;
+  const ownedEntry = active;
+  let released = false;
+
+  return {
+    store: ownedEntry.store,
+    release(keepForResume: boolean, releaseNow = Date.now()): void {
+      if (released) return;
+      released = true;
+      const current = activeStoresByRun.get(runId);
+      if (current !== ownedEntry) return;
+      ownedEntry.leases -= 1;
+      if (ownedEntry.leases > 0) return;
+      activeStoresByRun.delete(runId);
+      if (!keepForResume) {
+        removePausedStore(runId);
+        return;
+      }
+      const chars = ownedEntry.store.totalChars();
+      if (chars === 0 || chars > MAX_PAUSED_TOTAL_CHARS) return;
+      prunePausedStores(releaseNow, chars);
+      if (pausedStoresByRun.size >= MAX_PAUSED_RUN_STORES) return;
+      pausedStoresByRun.set(runId, { store: ownedEntry.store, chars, pausedAt: releaseNow });
+      pausedTotalChars += chars;
+    },
+  };
+}
+
+/** Parse arguments passed directly or through `use_tool` for `read_tool_result`. */
+export function prepareReadToolResultArgs(raw: Record<string, unknown>) {
+  const offset = integerArg(raw.offset, 0);
+  const limit = positiveIntegerArg(raw.limit);
+  return {
+    id: String(raw.id ?? "").trim(),
+    ...(offset !== undefined ? { offset } : {}),
+    ...(limit !== undefined ? { limit } : {}),
+  };
 }
 
 export function readSavedToolResult(
@@ -101,7 +146,7 @@ export function readSavedToolResult(
   const saved = store?.get(id);
   if (!saved) {
     return {
-      error: `Tool result "${id}" is not saved in this run's memory. Call the external tool with narrower filters, or stop if full evidence is required.`,
+      error: `Tool result "${id}" is not saved in this process's run memory (saved outputs are kept in process memory for active and same-process paused runs, so a process restart or eviction drops them). Call the external tool with narrower filters, or stop if full evidence is required.`,
     };
   }
   const totalChars = saved.text.length;

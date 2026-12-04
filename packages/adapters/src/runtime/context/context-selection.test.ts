@@ -881,10 +881,19 @@ describe("bounded context selection", () => {
       content: [{ type: "text", text: "x ".repeat(400) }],
     });
     const source = `${body}\n\n[Tool result truncated by Rakazo (12000 chars) to fit context; the external call succeeded and omitted evidence is unavailable inline. Read chunks via use_tool with name "read_tool_result" and arguments { "id": "tr-abc-1", "offset": 0 } without re-calling the external tool.]`;
-    const out = shortenToolResultText(source, 256);
-    expect(out).toContain("tr-abc-1");
-    expect(out).toContain("read_tool_result");
-    expect(out.length).toBeLessThan(source.length);
+    const first = shortenToolResultText(source, 256);
+    expect(first).toContain("tr-abc-1");
+    expect(first).toContain("read_tool_result");
+    expect(first.length).toBeLessThan(source.length);
+
+    const tight = shortenToolResultText(first, 128);
+    expect(tight).toContain("tr-abc-1");
+    expect(tight).toContain("read_tool_result");
+    expect(tight.length).toBeLessThanOrEqual(128);
+
+    const repeated = shortenToolResultText(tight, 128);
+    expect(repeated).toContain("tr-abc-1");
+    expect(repeated.length).toBeLessThanOrEqual(128);
   });
   it("keeps ids in a JSON text part when the MCP envelope also has other content", () => {
     const names = ["Ada", "Ben", "Cleo"];

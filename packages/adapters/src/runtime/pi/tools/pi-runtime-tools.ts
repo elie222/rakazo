@@ -33,7 +33,7 @@ import { FIND_TOOL, USE_TOOL } from "../../../tools/builtin.tool-definition.js";
 import { findTools, partitionTools } from "../../../tools/builtin-tool-bridge.js";
 import { CATALOG_EXECUTE } from "../../../tools/lazy-tool-catalog.js";
 import { SCHEDULE_TOOL_NAMES } from "../../../tools/schedule-tools.js";
-import { integerArg, positiveIntegerArg } from "../../../tools/workspace-file-tools.js";
+import { positiveIntegerArg } from "../../../tools/workspace-file-tools.js";
 import { VERBATIM_TOOL_RESULTS } from "../../context/runtime-context.js";
 import type { PiAgentRuntimeOptions } from "../pi-runtime.js";
 import { sanitizeSensitiveText } from "../pi-runtime-errors.js";
@@ -44,6 +44,7 @@ import { COMPUTER_MODE_TOOLS } from "./pi-runtime-computer-mode.js";
 import type { SavedToolResultStore } from "./pi-runtime-saved-results.js";
 import {
   createSavedToolResultStore,
+  prepareReadToolResultArgs,
   readSavedToolResult,
   serializeToolResult,
 } from "./pi-runtime-saved-results.js";
@@ -445,15 +446,7 @@ function toAgentTool(
           ...(limit !== undefined ? { limit } : {}),
         };
       }
-      if (tool.name === "read_tool_result") {
-        const offset = integerArg(raw.offset, 0);
-        const limit = positiveIntegerArg(raw.limit);
-        return {
-          id: String(raw.id ?? "").trim(),
-          ...(offset !== undefined ? { offset } : {}),
-          ...(limit !== undefined ? { limit } : {}),
-        };
-      }
+      if (tool.name === "read_tool_result") return prepareReadToolResultArgs(raw);
       if (tool.name === "open_path") {
         return { path: String(raw.path ?? "") };
       }

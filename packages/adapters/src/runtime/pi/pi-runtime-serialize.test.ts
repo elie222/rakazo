@@ -3,10 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import { selectBuiltinToolsForRun } from "../../runs/tools/run-tool-selection.js";
 import { createRuntimeModels } from "./pi-runtime-models.js";
 import {
+  acquireRunSavedToolResultStore,
   createSavedToolResultStore,
   readSavedToolResult,
-  releaseSavedToolResultStore,
-  savedToolResultStoreForRun,
 } from "./tools/pi-runtime-saved-results.js";
 import { createQueue, serializeToolResult, toAgentTools } from "./tools/pi-runtime-tools.js";
 
@@ -493,26 +492,76 @@ describe("serializeToolResult", () => {
   });
 
   it("reuses a run's saved store across pauses without evicting busy active runs", () => {
-    const firstActiveId = "active-busy-0";
-    const firstStore = savedToolResultStoreForRun(firstActiveId);
-    const saved = firstStore.save("mcp__test__op", "full-payload")!;
-    const concurrentIds: string[] = [];
+    const first = acquireRunSavedToolResultStore("active-busy-0");
+    const saved = first.store.save("mcp__test__op", "full-payload")!;
+    const concurrentLeases: Array<{ release: (keep: boolean) => void }> = [];
     for (let i = 0; i < 70; i += 1) {
-      const id = `active-concurrent-${i}`;
-      concurrentIds.push(id);
-      savedToolResultStoreForRun(id).save("mcp__test__op", `other-${i}`);
+      const lease = acquireRunSavedToolResultStore(`active-concurrent-${i}`);
+      lease.store.save("mcp__test__op", `other-${i}`);
+      concurrentLeases.push(lease);
     }
     try {
-      expect(savedToolResultStoreForRun(firstActiveId).get(saved.id)?.text).toBe("full-payload");
+      const second = acquireRunSavedToolResultStore("active-busy-0");
+      expect(second.store.get(saved.id)?.text).toBe("full-payload");
+      second.release(true);
+      first.release(true);
 
-      releaseSavedToolResultStore(firstActiveId, true);
-      expect(savedToolResultStoreForRun(firstActiveId).get(saved.id)?.text).toBe("full-payload");
+      const resumed = acquireRunSavedToolResultStore("active-busy-0");
+      expect(resumed.store.get(saved.id)?.text).toBe("full-payload");
+      resumed.release(false);
 
-      releaseSavedToolResultStore(firstActiveId, false);
-      expect(savedToolResultStoreForRun(firstActiveId).get(saved.id)).toBeUndefined();
+      const postFinish = acquireRunSavedToolResultStore("active-busy-0");
+      expect(postFinish.store.get(saved.id)).toBeUndefined();
+      postFinish.release(false);
     } finally {
-      releaseSavedToolResultStore(firstActiveId, false);
-      for (const id of concurrentIds) releaseSavedToolResultStore(id, false);
+      first.release(false);
+      for (const lease of concurrentLeases) lease.release(false);
+    }
+  });
+
+  it("ignores an older overlapping attempt's release while a newer attempt owns the run", () => {
+    const attempt1 = acquireRunSavedToolResultStore("overlap-run");
+    const saved = attempt1.store.save("mcp__test__op", "overlap-payload")!;
+    const attempt2 = acquireRunSavedToolResultStore("overlap-run");
+
+    // Older attempt unwinding cleanly must not drop the store while attempt2 still runs.
+    attempt1.release(false);
+    expect(attempt2.store.get(saved.id)?.text).toBe("overlap-payload");
+
+    attempt2.release(true);
+    const resumed = acquireRunSavedToolResultStore("overlap-run");
+    expect(resumed.store.get(saved.id)?.text).toBe("overlap-payload");
+    resumed.release(false);
+  });
+
+  it("expires idle paused stores after 30 minutes and bounds total paused characters", () => {
+    const startMs = 1_000_000;
+    const ttlLease = acquireRunSavedToolResultStore("paused-ttl", startMs);
+    const ttlId = ttlLease.store.save("mcp__test__op", "expires-soon")!.id;
+    ttlLease.release(true, startMs);
+
+    const afterTtl = acquireRunSavedToolResultStore("paused-ttl", startMs + 30 * 60_000 + 1);
+    expect(afterTtl.store.get(ttlId)).toBeUndefined();
+    afterTtl.release(false);
+
+    // 6 paused runs x 3M chars exceeds the 16M process paused-char cap and evicts oldest paused stores.
+    const ids: Array<{ runId: string; id: string }> = [];
+    const chunk = "a".repeat(1_000_000);
+    for (let i = 0; i < 6; i += 1) {
+      const runId = `paused-cap-${i}`;
+      const lease = acquireRunSavedToolResultStore(runId, startMs);
+      let savedId = "";
+      for (let k = 0; k < 3; k += 1) savedId = lease.store.save("mcp__test__op", chunk)!.id;
+      lease.release(true, startMs + i);
+      ids.push({ runId, id: savedId });
+    }
+    const oldest = acquireRunSavedToolResultStore(ids[0]!.runId, startMs + 10);
+    expect(oldest.store.get(ids[0]!.id)).toBeUndefined();
+    oldest.release(false);
+    for (const item of ids.slice(1)) {
+      const check = acquireRunSavedToolResultStore(item.runId, startMs + 10);
+      if (item.runId === ids[5]!.runId) expect(check.store.get(item.id)?.text).toBe(chunk);
+      check.release(false);
     }
   });
 });

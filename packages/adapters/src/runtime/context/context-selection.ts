@@ -520,6 +520,7 @@ function shortenMcpEnvelope(source: string, size: number, marker: string): strin
 }
 
 const SAVED_RESULT_TRAILER_PREFIX = "\n\n[Tool result truncated by Rakazo (";
+const COMPACT_SAVED_RESULT_MARKER = '[Saved id "';
 
 function shortenToolResultBody(
   source: string,
@@ -536,24 +537,48 @@ function shortenToolResultBody(
   );
 }
 
+function findSavedResultTrailer(source: string): { index: number; id: string } | undefined {
+  const fullIndex = source.lastIndexOf(SAVED_RESULT_TRAILER_PREFIX);
+  if (fullIndex !== -1) {
+    const match = /"id":\s*"([^"]+)"/.exec(source.slice(fullIndex));
+    if (match?.[1]) return { index: fullIndex, id: match[1] };
+  }
+  const compactIndex = source.lastIndexOf(`\n\n${COMPACT_SAVED_RESULT_MARKER}`);
+  const markerIndex =
+    compactIndex !== -1 ? compactIndex : source.startsWith(COMPACT_SAVED_RESULT_MARKER) ? 0 : -1;
+  if (markerIndex !== -1) {
+    const match = /\[Saved id "([^"]+)"; use read_tool_result\.\]/.exec(source.slice(markerIndex));
+    if (match?.[1]) return { index: markerIndex, id: match[1] };
+  }
+  return undefined;
+}
+
 function shortenTrailerBearingResult(
   source: string,
   size: number,
   tool: { name?: string; arguments?: unknown },
   afterUse: boolean,
 ): string | undefined {
-  const trailerIndex = source.lastIndexOf(SAVED_RESULT_TRAILER_PREFIX);
-  if (trailerIndex === -1) return undefined;
-  const trailer = source.slice(trailerIndex);
-  const idMatch = /"id":\s*"([^"]+)"/.exec(trailer);
-  if (!idMatch) return undefined;
-  const body = source.slice(0, trailerIndex);
-  const compactTrailer = `\n\n[Saved full output id "${idMatch[1]}"; read with read_tool_result.]`;
-  const keptTrailer = size >= trailer.length + 64 ? trailer : compactTrailer;
-  const bodyBudget = Math.max(64, size - keptTrailer.length);
-  const shortenedBody =
-    bodyBudget >= body.length ? body : shortenToolResultBody(body, bodyBudget, tool, afterUse);
-  return `${shortenedBody}${keptTrailer}`;
+  const found = findSavedResultTrailer(source);
+  if (!found) return undefined;
+  const trailer = source.slice(found.index);
+  const body = source.slice(0, found.index);
+  const compactRef = `${COMPACT_SAVED_RESULT_MARKER}${found.id}"; use read_tool_result.]`;
+  const compactTrailer = `\n\n${compactRef}`;
+  if (size >= trailer.length + 64) {
+    const bodyBudget = size - trailer.length;
+    const shortenedBody =
+      bodyBudget >= body.length ? body : shortenToolResultBody(body, bodyBudget, tool, afterUse);
+    if (shortenedBody.length + trailer.length <= size) return `${shortenedBody}${trailer}`;
+  }
+  if (body.length > 0 && size >= compactTrailer.length + 16) {
+    const bodyBudget = size - compactTrailer.length;
+    const shortenedBody =
+      bodyBudget >= body.length ? body : shortenToolResultBody(body, bodyBudget, tool, afterUse);
+    if (shortenedBody.length + compactTrailer.length <= size)
+      return `${shortenedBody}${compactTrailer}`;
+  }
+  return compactRef;
 }
 
 /**
