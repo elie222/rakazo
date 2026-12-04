@@ -11,9 +11,11 @@ members ThreadPane
   state draftQuotes: DraftQuote[] = []
   state sentQuotes: DraftQuote[] = []
   state quoteError = ""
+  state quotingVisit = -1
+  mutation pickedQuote as shape Quote then addPickedQuote
   derive quoteChord = page.platform == "macos" ? "Mod+L" : page.platform == "web" ? "Mod+Shift+L" : ""
   derive pickedExcerpt = match selectedExcerpts.at(0) { case some(excerpt) => excerpt, case none => SelectedExcerpt(rowId="", messageId="", text="") }
-  derive canQuoteSelection = activeThreadKey == chatKey and showingThread and draftRestored and composer.id != "" and selectedExcerpts.length == 1 and pickedExcerpt.messageId != "" and shownRows.map(r => r.id == pickedExcerpt.rowId and r.quoteSource == pickedExcerpt.messageId).includes(true)
+  derive canQuoteSelection = activeThreadKey == chatKey and showingThread and draftRestored and not pending(pickedQuote) and composer.id != "" and selectedExcerpts.length == 1 and pickedExcerpt.messageId != "" and shownRows.map(r => r.id == pickedExcerpt.rowId and r.quoteSource == pickedExcerpt.messageId).includes(true)
   action selectQuote(chat: string, rowId: string, messageId: string, selection: Selection)
     if chat == chatKey and showingThread
       let text = selection.text.trim()
@@ -30,20 +32,28 @@ members ThreadPane
     removeAllRanges()
   action addSelectionQuote
     if canQuoteSelection
-      let excerpt = pickedExcerpt
-      let text = excerpt.text.slice(0, composer.maxQuoteText)
-      if draftQuotes.filter(q => q.messageId == excerpt.messageId and q.text == text).length == 0
-        if draftQuotes.length < composer.maxQuotes
-          draftQuotes = draftQuotes.concat([DraftQuote(id=`${composer.id}:${draftRevision}`, messageId=excerpt.messageId, text=text, comment="")])
-          replyId = ""
-          replyPageId = ""
-          replyPageTitle = ""
-          quoteError = ""
-          changeDraft()
-        else
-          quoteError = `A reply can quote up to ${composer.maxQuotes} passages.`
+      quotingVisit = visit
+      send pickedQuote = quoteSelection(kind, id, pickedExcerpt.messageId, pickedExcerpt.text)
       clearQuoteSelection()
       focus("composer")
+  action addPickedQuote
+    if quotingVisit == visit and activeThreadKey == chatKey and draftRestored
+      match pickedQuote
+        case some(quote)
+          if quote.text == ""
+            quoteError = "That passage can’t be quoted."
+          else if draftQuotes.filter(q => q.messageId == quote.messageId and q.text == quote.text).length == 0
+            if draftQuotes.length < composer.maxQuotes
+              draftQuotes = draftQuotes.concat([DraftQuote(id=`${composer.id}:${draftRevision}`, messageId=quote.messageId, text=quote.text, comment="")])
+              replyId = ""
+              replyPageId = ""
+              replyPageTitle = ""
+              quoteError = ""
+              changeDraft()
+            else
+              quoteError = `A reply can quote up to ${composer.maxQuotes} passages.`
+        case none
+          quoteError = "That passage can’t be quoted."
   action removeDraftQuote(index: number)
     draftQuotes = draftQuotes.filter((_, place) => place != index)
     quoteError = ""

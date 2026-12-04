@@ -3,7 +3,6 @@ import {
   MAX_REPLY_QUOTES,
   MessageBlock,
   REPLY_QUOTE_COMMENT_MAX_LENGTH,
-  REPLY_QUOTE_MAX_LENGTH,
   truncateReplyQuote,
 } from "@rakazo/contracts";
 import {
@@ -37,6 +36,7 @@ import { DECLINE, DISMISS, secretAnswer, secretRefusal, toolQuestionAnswer } fro
 import { keepFile, keepPictures, releaseComposerFiles, upload } from "./attachments.ts";
 import { answerCard, beginCardSignIn, checkCardSignIn } from "./card-actions.ts";
 import { sentDraft } from "./drafts.ts";
+import { withoutFlattenedListMarkers } from "./markdown-lists.ts";
 import { messageMentions } from "./mentions.ts";
 import { peerChat } from "./peer-chat.ts";
 import {
@@ -201,6 +201,7 @@ export const threadSources: Pick<
   | "thread"
   | "threadLive"
   | "composerIdentity"
+  | "quoteSelection"
   | "sendMessage"
   | "replyTarget"
   | "reactToMessage"
@@ -303,12 +304,24 @@ export const threadSources: Pick<
     return { ...answer, path };
   },
 
+  quoteSelection: async ([kind, id, messageId, hint]) => {
+    const message = openThread(kind, id).snapshot?.messages.find((entry) => entry.id === messageId);
+    if (!message) return { messageId, text: "", comment: "" };
+    const { deriveMessageQuote } = await import("@rakazo/core/message-quote");
+    const blocks = message.blocks as MessageBlock[];
+    const format = message.role === "user" ? "plain-text" : "markdown";
+    const original = deriveMessageQuote(blocks, hint, format);
+    const cleaned = !original && format === "markdown" ? withoutFlattenedListMarkers(hint) : hint;
+    const text =
+      original ?? (cleaned !== hint ? deriveMessageQuote(blocks, cleaned, format) : undefined);
+    return { messageId, text: text ?? "", comment: "" };
+  },
+
   composerIdentity: () => {
     composers += 1;
     return {
       id: `${Date.now().toString(36)}-${composers}-${Math.random().toString(36).slice(2)}`,
       maxQuotes: MAX_REPLY_QUOTES,
-      maxQuoteText: REPLY_QUOTE_MAX_LENGTH,
       maxQuoteComment: REPLY_QUOTE_COMMENT_MAX_LENGTH,
     };
   },

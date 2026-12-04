@@ -11,7 +11,6 @@ shape Live
 shape ComposerIdentity
   id: string
   maxQuotes: number
-  maxQuoteText: number
   maxQuoteComment: number
 
 shape Quote

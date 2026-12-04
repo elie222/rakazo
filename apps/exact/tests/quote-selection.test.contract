@@ -118,3 +118,34 @@ test "The Mac quote shortcut takes the selected passage" on macos
   expect tree has "quote-selection"
   type "home" key "Meta+l"
   expect text "draft-quote-0" == "First"
+
+test "A selected list item quotes its words without the display marker" on web
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "1. Seven"}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "message-m2" drag 62 0 from 0 8 mouse
+  expect tree has "quote-selection"
+  tap "quote-selection"
+  clock data
+  expect text "draft-quote-0" == "Seven"
+
+test "A selected channel message still offers a whole-message reply" on web
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m2", "threadId": "t1", "seq": 2, "role": "user", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "channel_message", "provider": "chat", "channelId": "ch1", "fromAddress": "lin@example.test", "fromLabel": "Lin", "text": "Imported"}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "message-m2" dblclick
+  expect tree missing "quote-selection"
+  tap "message-m2" contextmenu
+  tap "menu-reply"
+  clock data
+  expect tree has "reply-chip"

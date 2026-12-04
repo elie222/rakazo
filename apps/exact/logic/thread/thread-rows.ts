@@ -141,17 +141,20 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
   const bubble = message.role === "user" ? "mine" : message.role === "system" ? "note" : "bot";
   const rows: Row[] = [];
   let said = false;
-  const say = (index: number, kind: string, text: string): void => {
+  const selectable =
+    bubble !== "note" && !live && !message.id.startsWith("subagent:") ? message.id : "";
+  const say = (index: number, kind: string, text: string, quoteSource = ""): void => {
     const last = rows.at(-1);
     // Text blocks that follow each other read as one bubble.
     if (last?.kind === kind && kind !== "note") {
       last.text = `${last.text}\n\n${text}`;
+      last.quoteSource ||= quoteSource;
       return;
     }
     // The first bubble keeps the message's own id, which is what anchors the transcript.
     const id = said ? `${blockRowId(message.id, index)}:${rows.length}` : message.id;
     said = true;
-    rows.push({ ...blankRow(id, kind, at), text });
+    rows.push({ ...blankRow(id, kind, at), text, quoteSource });
   };
   const card = (index: number, row: CardRow | null) => {
     if (row) rows.push({ ...blankRow(blockRowId(message.id, index), row.kind, at), ...row });
@@ -167,11 +170,11 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
       case "text":
         // A bot's tables are drawn as tables; what a person typed stays as they typed it.
         if (bubble !== "bot") {
-          if (block.text.trim()) say(index, bubble, block.text.trim());
+          if (block.text.trim()) say(index, bubble, block.text.trim(), selectable);
           break;
         }
         splitTables(block.text).forEach((segment, part) => {
-          if ("text" in segment) say(index, bubble, flattenLists(segment.text));
+          if ("text" in segment) say(index, bubble, flattenLists(segment.text), selectable);
           else
             rows.push({
               ...blankRow(`${blockRowId(message.id, index)}:table${part}`, "table", at),
@@ -491,11 +494,6 @@ export function threadView(
       }
     }
     if (actionable && !message.id.startsWith("progress:") && !message.id.startsWith("subagent:")) {
-      for (const row of next) {
-        if ((row.kind === "bot" || row.kind === "mine") && row.text !== "") {
-          row.quoteSource = message.id;
-        }
-      }
       actionable.messageId = message.id;
       actionable.reactable = canReactToThreadMessage(message);
       actionable.pinnable = canPinMessage(message);

@@ -100,6 +100,7 @@ const CODE = {
   "messaging-requests": "core/src/messaging/messaging-requests",
   "room-settings": "core/src/bots/room-settings",
   "thread-cards": "core/src/threads/thread-cards",
+  "message-quote": "core/src/messages/message-quote",
   "call-client": "core/src/calls/call-client",
   "speech-text": "core/src/calls/speech-text",
   "voice-response": "core/src/calls/voice-response",
@@ -208,6 +209,16 @@ const json5Module = {
   },
 };
 
+// The Markdown parser must also run in the native data module, where there is no document.
+const markdownEntities = {
+  name: "markdown-entities",
+  setup(build) {
+    build.onResolve({ filter: /^decode-named-character-reference$/ }, ({ importer, path }) => ({
+      path: createRequire(importer).resolve(path),
+    }));
+  },
+};
+
 // One bundle per entry, with what they share (the contracts' schemas) in a chunk loaded once.
 const bundle = await Bun.build({
   entrypoints: Object.values(CODE).map((entry) => join(packages, `${entry}.ts`)),
@@ -217,7 +228,7 @@ const bundle = await Bun.build({
   splitting: true,
   naming: { entry: "[name].js", chunk: "chunk-[hash].js" },
   external: ["zod", "@orpc/contract"],
-  plugins: [json5Module],
+  plugins: [json5Module, markdownEntities],
 });
 if (!bundle.success) {
   for (const log of bundle.logs) console.error(log);
