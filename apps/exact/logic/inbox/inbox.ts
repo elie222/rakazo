@@ -48,6 +48,8 @@ const QUIET = {
   computerUpdates: 0,
   integrations: 0,
   routines: 0,
+  runs: 0,
+  meetings: 0,
   organizations: 0,
   preferences: 0,
   pages: 0,
@@ -64,6 +66,8 @@ function isSpaceChange(kind: unknown): kind is SpaceChange {
     kind === "computerUpdates" ||
     kind === "integrations" ||
     kind === "routines" ||
+    kind === "runs" ||
+    kind === "meetings" ||
     kind === "organizations" ||
     kind === "preferences" ||
     kind === "pages" ||
@@ -278,6 +282,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
             integrations: signals.integrations + Number(opening),
             routines: signals.routines + Number(opening),
             messagePins: signals.messagePins + Number(opening),
+            meetings: signals.meetings + Number(opening),
           };
           opening = false;
         } else if (event.type === "alert") {

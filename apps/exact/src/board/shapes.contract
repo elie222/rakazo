@@ -9,6 +9,7 @@ shape TicketCard
   status: string
   priority: string
   owner: string
+  canArchive: bool
 
 // Every ticket on the board, most recently changed first.
 shape BoardTickets
@@ -26,6 +27,8 @@ shape TicketNote
 shape TicketShown
   read: bool
   gone: bool
+  canArchive: bool
+  archived: bool
   id: string
   ref: string
   title: string

@@ -33,6 +33,8 @@ component ThreadScreen
     invite: bool
     openInvite: action
     openImport: action
+    meetings: bool
+    openMeetings: action
   view
     column navigationKey=`${entry.id}` navigationScroll="transcript" position="absolute" inset=0
       display="flex" flex-direction="column" background-color="background" testId="thread"
@@ -42,6 +44,9 @@ component ThreadScreen
         if kind == "bot" and invite
           button press=openInvite aria-label="Invite a friend" testId="open-invite"
             image "symbol:follow"
+        if kind == "bot" and meetings
+          button press=openMeetings aria-label="Meetings" testId="open-meetings"
+            image "symbol:calendar"
         if kind == "bot"
           button press=openBot aria-label="Bot settings" testId="open-bot-settings"
             image "symbol:more"
@@ -50,7 +55,7 @@ component ThreadScreen
             ChatAvatar(chat=chat, size=30)
       ThreadPane(kind=kind, id=id, chat=chat, floatingTitle=false, time=time, modelPicker=modelPicker, revision=revision, holdRead=false,
         pinsRevision=pinsRevision, jump=jump, jumpKey=jumpKey, jumped=jumped, openPage=openPage, invite=false, openInvite=openInvite,
-        openImport=openImport)
+        openImport=openImport, meetings=false, openMeetings=openMeetings)
 
 // The chat itself, wherever it is placed: a route on a phone, the middle pane of a window.
 component ThreadPane
@@ -78,6 +83,8 @@ component ThreadPane
     invite: bool
     openInvite: action
     openImport: action
+    meetings: bool
+    openMeetings: action
   resource page = exactPage() as shape Page
   state draft = ""
   state draftRevision = 0
@@ -683,6 +690,8 @@ component ThreadPane
         row position="absolute" top=0 right=12 height="env(titlebar-area-height, 52px)" align-items="center" z-index=1
           if pinsVisible and not holdingPrevious
             PinnedMessages(items=pins.items, failed=failed(pins), loading=pending(pins), retry=reloadPins, jump=jumpToMessage)
+          if meetings and shownChat.kind == "bot" and not holdingPrevious
+            IconButton(symbol="symbol:calendar", label="Meetings", fill="transparent", press=openMeetings, testId="open-meetings")
           if invite and shownChat.kind == "bot"
             button press=openInvite appearance="none" width="control.sm" height="control.sm" border-radius="radius.full"
               display="flex" align-items="center" justify-content="center" background-color="transparent"
