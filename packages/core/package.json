@@ -110,6 +110,11 @@
       "development": "./src/models/model-settings-form.ts",
       "default": "./src/models/model-settings-form.ts"
     },
+    "./provider-settings-form": {
+      "types": "./src/models/provider-settings-form.ts",
+      "development": "./src/models/provider-settings-form.ts",
+      "default": "./src/models/provider-settings-form.ts"
+    },
     "./model-role-settings": {
       "types": "./src/models/model-role-settings.ts",
       "development": "./src/models/model-role-settings.ts",
