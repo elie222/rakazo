@@ -691,9 +691,9 @@ export const areas = [
         name: "Vault",
         web: ["settings:vault"],
         mobile: ["(settings)/vault"],
-        exact: ["pane:vault", "route:spaceVault"],
+        exact: ["pane:vault", "route:spaceVault", "route:vaultSignInReturn"],
         status: "partial",
-        gap: "Account and Space vaults can be edited. For an account item, bots are chosen across the Spaces that use the account vault. Signing in again to confirm identity from the Vault remains unavailable.",
+        gap: "Account and Space vaults can be edited. For an account item, bots are chosen across the Spaces that use the account vault. Native Exact can confirm identity for the Vault with SSO. Fresh SSO confirmation remains unavailable on its browser host.",
       },
       {
         id: "messaging",
