@@ -262,18 +262,18 @@ test("board fields group tickets into swimlanes", async ({ page }, testInfo) => 
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/lanes=[^&]+,[^&]+$/);
   const lane = (name: string) => page.getByRole("region", { name: new RegExp(`^${name}`) });
-  await expect(lane("Apollo, Acme")).toBeVisible();
-  await expect(lane("Apollo, Globex")).toBeVisible();
-  await expect(lane("Zephyr, Acme")).toBeVisible();
-  await expect(lane("No Project, No Customer")).toBeVisible();
+  await expect(lane("Apollo / Acme")).toBeVisible();
+  await expect(lane("Apollo / Globex")).toBeVisible();
+  await expect(lane("Zephyr / Acme")).toBeVisible();
+  await expect(lane("No Project / No Customer")).toBeVisible();
   await captureScreenshot(page, testInfo, "board-kanban-lanes");
 
   const card = page.locator("[data-testid^='board-card-']").filter({ hasText: "Ship docs" });
-  await card.dragTo(lane("Apollo, Acme").getByRole("region", { name: "In progress" }), {
+  await card.dragTo(lane("Apollo / Acme").getByRole("region", { name: "In progress" }), {
     targetPosition: { x: 20, y: 40 },
   });
   await expect(
-    lane("Apollo, Acme").getByRole("region", { name: "In progress" }).getByText("Ship docs"),
+    lane("Apollo / Acme").getByRole("region", { name: "In progress" }).getByText("Ship docs"),
   ).toBeVisible();
-  await expect(lane("Zephyr, Acme")).toHaveCount(0);
+  await expect(lane("Zephyr / Acme")).toHaveCount(0);
 });
