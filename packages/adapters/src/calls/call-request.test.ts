@@ -15,6 +15,7 @@ function prismaWith(options: {
   status?: string;
   updated?: number;
   expiresAt?: string;
+  answerKey?: string;
   beside?: unknown[];
   before?: unknown[];
 }) {
@@ -27,6 +28,7 @@ function prismaWith(options: {
       opening: "Hi, it's about the report.",
       status: options.status ?? "ringing",
       expiresAt: options.expiresAt ?? new Date(Date.now() + 45_000).toISOString(),
+      ...(options.answerKey ? { answerKey: options.answerKey } : {}),
     },
     ...(options.beside ?? []),
   ];
@@ -265,6 +267,43 @@ describe("settleCallRequest", () => {
         data: { blocks: [expect.objectContaining({ status: "answered", durationSeconds: 42 })] },
       }),
     );
+  });
+
+  it("releases an unused pickup identified by the answering client's key", async () => {
+    const answerKey = "fa223437-381a-4c08-be53-b8bc388bcf54";
+    const prisma = prismaWith({ status: "answered", answerKey });
+    await expect(
+      settleCallRequest(
+        { prisma, events: { notify: vi.fn(async () => undefined) } },
+        {
+          threadId: "thread-1",
+          callId: "call-1",
+          from: ["answered"],
+          status: "missed",
+          releaseAnswerKey: answerKey,
+        },
+      ),
+    ).resolves.toMatchObject({ status: "missed" });
+  });
+
+  it("leaves a pickup alone when another client tries to release it", async () => {
+    const prisma = prismaWith({
+      status: "answered",
+      answerKey: "fa223437-381a-4c08-be53-b8bc388bcf54",
+    });
+    await expect(
+      settleCallRequest(
+        { prisma, events: { notify: vi.fn(async () => undefined) } },
+        {
+          threadId: "thread-1",
+          callId: "call-1",
+          from: ["answered"],
+          status: "missed",
+          releaseAnswerKey: "c7efcdb1-a3f7-4f2b-a41d-ce40ab200819",
+        },
+      ),
+    ).resolves.toBeNull();
+    expect(prisma.message.updateMany).not.toHaveBeenCalled();
   });
 });
 

@@ -115,6 +115,8 @@ export async function settleCallRequest(
     from: CallRequestStatus[];
     status?: CallRequestStatus;
     durationSeconds?: number;
+    answerKey?: string;
+    releaseAnswerKey?: string;
   },
 ): Promise<CallRequestBlock | null> {
   const result = await deps.prisma.$transaction(async (tx) => {
@@ -137,10 +139,23 @@ export async function settleCallRequest(
     if (!message?.botId) return null;
     const block = callRequestBlock(storedMessageBlocks(message));
     if (!block || !input.from.includes(block.status)) return null;
+    if (input.releaseAnswerKey !== undefined) {
+      if (block.answerKey !== input.releaseAnswerKey) return null;
+      const spoken = await tx.message.findFirst({
+        where: {
+          threadId: input.threadId,
+          role: "user",
+          clientNonce: { startsWith: `${CALL_CLIENT_NONCE_PREFIX}${input.callId}:` },
+        },
+        select: { id: true },
+      });
+      if (spoken) return null;
+    }
     const expired = block.status === "ringing" && !callIsRinging(block);
     const next: CallRequestBlock = {
       ...block,
       ...(input.status ? { status: expired ? "missed" : input.status } : {}),
+      ...(!expired && input.answerKey ? { answerKey: input.answerKey } : {}),
       ...(input.durationSeconds === undefined ? {} : { durationSeconds: input.durationSeconds }),
     };
     const changed = changeMessageBlocks(message, (entry) => (entry === block ? next : entry));

@@ -63,8 +63,12 @@ members App
         if result.settled
           handledCalls = handledCalls.concat([respondingCall.id])
         if result.id == ""
-          incomingError = result.error
-          incomingSettings = result.settings
+          if result.settled and result.error != "" and answerSession == sessionEpoch
+            notice = result.error
+            noticed = noticed + 1
+          else
+            incomingError = result.error
+            incomingSettings = result.settings
         else if session.signedIn and sessionEpoch == answerSession and inbox.spaceId == answerSpace and top(nav).url == answerRoute and activeThreadKey == answerChat and page.visibilityState != "hidden"
           if activeThreadKey != `bot:${respondingCall.botId}`
             openLinked("bot", respondingCall.botId)
