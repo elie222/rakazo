@@ -305,8 +305,11 @@ export const threadSources: Pick<
     const thread = openThread(kind, id);
     if (!thread.snapshot) return { count: thread.setupReads };
     const { cleared } = thread;
+    const asked = ++thread.setupAsked;
     const setup = await readImportSetup(store, thread, thread.snapshot.messages);
-    if (thread.cleared !== cleared) return { count: thread.setupReads };
+    // A read asked later already landed, or is still on its way with newer marks.
+    if (thread.cleared !== cleared || asked !== thread.setupAsked)
+      return { count: thread.setupReads };
     applyImportSetup(thread, setup);
     thread.setupReads += 1;
     return { count: thread.setupReads };
@@ -422,6 +425,7 @@ export const threadSources: Pick<
         ...threadTarget(kind, id),
         around: { seq: probe },
       });
+      const setup = await readImportSetup(store, thread, page.messages);
       if (epoch !== thread.historyEpoch || thread.newerCursor !== cursor || !thread.snapshot)
         return;
       const next = appendNewerThreadPage(
@@ -440,6 +444,7 @@ export const threadSources: Pick<
       thread.snapshot = next.snapshot;
       thread.newerCursor = next.newerCursor;
       thread.newerProbe = progress.probe;
+      applyImportSetup(thread, setup);
       thread.seq += 1;
     }),
 
