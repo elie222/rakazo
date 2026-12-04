@@ -7,6 +7,22 @@ shape Computer
   running: bool
   screen: string
   screenAvailable: bool
+  repair: string
+  repairBlocked: bool
+
+shape ComputerRecovery
+  state: string
+  stage: string
+
+shape ComputerRepairReceipt
+  updateId: string
+  error: string
+
+shape ComputerRepairTarget
+  botId: string
+  spaceId: string
+  action: string
+  state: string
 
 shape LiveComputerScreen
   loaded: bool
