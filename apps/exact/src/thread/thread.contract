@@ -185,7 +185,6 @@ component ThreadPane
   mutation stopped as shape Reply refreshes thread
   mutation answered as shape Reply refreshes thread
   mutation retried as shape Reply refreshes thread
-  // The tool summaries the reader opened.
   state openSteps = []
   // The message under the pointer, the one holding keyboard focus, the one a menu was opened on (with
   // its text to copy), and the one the next message replies to, in the chat it was chosen in.
