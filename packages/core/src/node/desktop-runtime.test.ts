@@ -313,15 +313,59 @@ describe("shared Linux desktop lifecycle", () => {
     expect(control).toContain(
       "[ -s /tmp/rakazo/keymap-original-1 ] || xmodmap -display :1 -pke >/tmp/rakazo/keymap-original-1",
     );
+    // What the keys hold now decides which ones are emptied.
+    expect(control).toContain("xmodmap -display :1 -pk >/tmp/rakazo/keymap-now-1 ");
     expect(ensureScreenCommand(0, "bot", "view")).not.toContain("keymap-spare");
   });
+
+  it("keeps a new display's keymap before anything can put a letter on it", () => {
+    const command = ensureScreenCommand(1, "bot", "view");
+    const display = command.match(/nohup Xvfb (:\d+) /)?.[1];
+    expect(display).toBeDefined();
+    const number = display?.slice(1);
+    const snapshot = command.indexOf(
+      `xmodmap -display ${display} -pke >/tmp/rakazo/keymap-original-${number}.next 2>/dev/null && mv -f /tmp/rakazo/keymap-original-${number}.next /tmp/rakazo/keymap-original-${number}; then :; else rm -f`,
+    );
+    expect(snapshot).toBeGreaterThan(command.indexOf("computer display did not start"));
+    expect(snapshot).toBeLessThan(command.indexOf("nohup fluxbox"));
+  });
+
+  function spareKeys(original: string[], now: string[]) {
+    const control = interactiveScreenCommand(true, "control");
+    const program = control.match(
+      /awk '([^']+)' \/tmp\/rakazo\/keymap-now-1 \/tmp\/rakazo\/keymap-original-1 /,
+    )?.[1];
+    expect(program).toBeDefined();
+    const dir = mkdtempSync(path.join(tmpdir(), "rakazo-keymap-"));
+    try {
+      const nowFile = path.join(dir, "now");
+      const originalFile = path.join(dir, "original");
+      writeFileSync(
+        nowFile,
+        [
+          "There are 7 KeySyms per KeyCode; KeyCodes range from 8 to 255.",
+          "",
+          "    KeyCode\tKeysym (Keysym)\t...",
+          "    Value  \tValue   (Name) \t...",
+          "",
+          ...now,
+          "",
+        ].join("\n"),
+      );
+      writeFileSync(originalFile, [...original, ""].join("\n"));
+      const result = spawnSync("awk", [program ?? "", nowFile, originalFile], {
+        encoding: "utf8",
+      });
+      expect(result.status).toBe(0);
+      return result.stdout.split("\n").filter(Boolean);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
 
   it.skipIf(process.platform !== "linux")(
     "gives Chromium's browser-command keys their own symbols back instead of freeing them",
     () => {
-      const control = interactiveScreenCommand(true, "control");
-      const program = control.match(/awk '([^']+)' \/tmp\/rakazo\/keymap-original-1 /)?.[1];
-      expect(program).toBeDefined();
       const original = [
         "keycode  38 = a A a A",
         "keycode  93 =",
@@ -331,11 +375,18 @@ describe("shared Linux desktop lifecycle", () => {
         "keycode 180 = XF86HomePage NoSymbol XF86HomePage",
         "keycode 225 = XF86Search NoSymbol XF86Search",
         "keycode 226 = XF86Go NoSymbol XF86Go",
-        "",
-      ].join("\n");
-      const result = spawnSync("awk", [program ?? ""], { input: original, encoding: "utf8" });
-      expect(result.status).toBe(0);
-      expect(result.stdout.split("\n").filter(Boolean)).toEqual([
+      ];
+      const now = [
+        "     38    \t0x0061 (a)\t0x0041 (A)\t0x0061 (a)\t0x0041 (A)\t",
+        "     93    \t0x10005e9 (U05E9)\t0x0000 (NoSymbol)\t0x10005e9 (U05E9)\t",
+        "    121    \t0x1008ff12 (XF86AudioMute)\t0x0000 (NoSymbol)\t0x1008ff12 (XF86AudioMute)\t",
+        "    166    \t0x10005d0 (U05D0)\t",
+        "    174    \t",
+        "    180    \t0x1008ff18 (XF86HomePage)\t0x0000 (NoSymbol)\t0x1008ff18 (XF86HomePage)\t",
+        "    225    \t0x1008ff1b (XF86Search)\t0x0000 (NoSymbol)\t0x1008ff1b (XF86Search)\t",
+        "    226    \t0x101f600 (U1F600)\t",
+      ];
+      expect(spareKeys(original, now)).toEqual([
         "keycode 93 =",
         "keycode 121 =",
         "keycode 166 = XF86Back NoSymbol XF86Back",
@@ -344,6 +395,32 @@ describe("shared Linux desktop lifecycle", () => {
         "keycode 225 = XF86Search NoSymbol XF86Search",
         "keycode 226 =",
       ]);
+    },
+  );
+
+  it.skipIf(process.platform !== "linux")(
+    "empties only what x11vnc or the control service put on a spare key",
+    () => {
+      const original = [
+        "keycode  93 =",
+        "keycode  97 =",
+        "keycode 103 =",
+        "keycode 121 = XF86AudioMute NoSymbol XF86AudioMute",
+        "keycode 122 = XF86AudioLowerVolume NoSymbol XF86AudioLowerVolume",
+        "keycode 191 = XF86Tools NoSymbol XF86Tools",
+        "keycode 230 = U05E9 NoSymbol U05E9",
+      ];
+      const now = [
+        "     93    \t0x10005e9 (U05E9)\t0x0000 (NoSymbol)\t0x10005e9 (U05E9)\t",
+        "     97    \t0xffca (F13)\t",
+        "    103    \t",
+        "    121    \t0x1008ff12 (XF86AudioMute)\t0x0000 (NoSymbol)\t0x1008ff12 (XF86AudioMute)\t",
+        "    122    \t0x1008ff12 (XF86AudioMute)\t",
+        "    191    \t0xffca (F13)\t0xffca (F13)\t0xffca (F13)\t",
+        "    230    \t0x10005e9 (U05E9)\t0x0000 (NoSymbol)\t0x10005e9 (U05E9)\t",
+      ];
+      // A letter added before a late snapshot is spare too, so that snapshot heals.
+      expect(spareKeys(original, now)).toEqual(["keycode 93 =", "keycode 121 =", "keycode 230 ="]);
     },
   );
 

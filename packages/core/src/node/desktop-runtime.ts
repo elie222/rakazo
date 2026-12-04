@@ -661,22 +661,45 @@ function clipboardWatcherPattern(layout: DesktopLayout) {
 // x11vnc types a character the keyboard lacks by putting it on an empty key, and keeps it there.
 // The display starts with only 19 empty keys, so one session could type 18 new letters, emoji or
 // signs, and later ones were dropped. Keys for media and power buttons mean nothing on a remote
-// desktop, so each control session empties them and whatever earlier sessions added: about 100.
+// desktop, so each control session empties them and the letters earlier sessions added: about 100.
 // Chromium reads some keys by their place on the keyboard whatever they hold: on the computer image
 // Copy, Paste, Cut, Favorites, Back, Forward, Home, Reload and Search act as browser commands, and
 // Screen Saver, Stop and Rewind never reach the page. Those keys get their own symbols back, so
 // x11vnc never puts a letter on them, even one an earlier session left there.
 const KEYMAP_KEPT_KEYS = "141 143 145 160 164 166 167 174 176 180 181 225";
-const KEYMAP_SPARE_KEYS = `BEGIN { n = split("${KEYMAP_KEPT_KEYS}", k, " "); for (i = 1; i <= n; i++) kept[k[i]] = 1 } /^keycode/ { if ($2 in kept) { print; next } spare = 1; for (i = 4; i <= NF; i++) if ($i !~ /^XF86/ && $i != "NoSymbol") spare = 0; if (spare) print "keycode " $2 " =" }`;
+// A Unicode keysym, 0x1000000 to 0x110ffff, by its value in `xmodmap -pk` and by its name or value
+// in `xmodmap -pke`. x11vnc and the control service put a letter on a key as one.
+const UNICODE_KEYSYM_VALUE =
+  "/^0x10[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]$|^0x110[0-9a-f][0-9a-f][0-9a-f][0-9a-f]$/";
+const UNICODE_KEYSYM_NAME = "/^U[0-9A-Fa-f]+$/";
+// Reads the keymap now (`xmodmap -pk`), then the snapshot (`xmodmap -pke`). A key is spare when the
+// snapshot shows it with nothing, media keysyms or Unicode keysyms, the last from a snapshot taken
+// after a letter was placed. A spare key is emptied only while everything on it is a Unicode keysym
+// or one of its own media keysyms, so a binding set up on the computer stays.
+const KEYMAP_SPARE_KEYS = [
+  `BEGIN { n = split("${KEYMAP_KEPT_KEYS}", k, " "); for (i = 1; i <= n; i++) kept[k[i]] = 1 }`,
+  `FILENAME == ARGV[1] { if ($1 ~ /^[0-9]+$/) for (i = 2; i < NF; i++) if ($i ~ /^0x/ && $i != "0x0000") { name = $(i + 1); gsub(/[()]/, "", name); held[$1] = held[$1] " " $i "=" name } next }`,
+  `/^keycode/ { if ($2 in kept) { print; next } media = " "; for (i = 4; i <= NF; i++) { if ($i ~ /^XF86/) media = media $i " "; else if ($i != "NoSymbol" && $i !~ ${UNICODE_KEYSYM_NAME} && $i !~ ${UNICODE_KEYSYM_VALUE}) next }`,
+  `if (!($2 in held)) next; m = split(held[$2], h, " "); for (i = 1; i <= m; i++) { split(h[i], p, "="); if (p[1] !~ ${UNICODE_KEYSYM_VALUE} && index(media, " " p[2] " ") == 0) next } print "keycode " $2 " =" }`,
+].join(" ");
+
+// A new display starts from the layout, before x11vnc or the control service puts a letter on a
+// key, and an earlier display's snapshot no longer describes it. start.sh does the same for :1.
+function keepOriginalKeymapCommand(layout: DesktopLayout) {
+  const original = `/tmp/rakazo/keymap-original-${layout.displayNumber}`;
+  return `if command -v xmodmap >/dev/null 2>&1 && xmodmap -display ${layout.display} -pke >${original}.next 2>/dev/null && mv -f ${original}.next ${original}; then :; else rm -f ${original}.next ${original}; fi`;
+}
 
 function reclaimKeySlotsCommand(layout: DesktopLayout) {
   const original = `/tmp/rakazo/keymap-original-${layout.displayNumber}`;
+  const now = `/tmp/rakazo/keymap-now-${layout.displayNumber}`;
   const spare = `/tmp/rakazo/keymap-spare-${layout.displayNumber}`;
   return [
     "if command -v xmodmap >/dev/null 2>&1; then",
-    // Kept from before the first session typed anything, so added keys are told from real ones.
+    // start.sh keeps it as the display comes up. On an image whose start.sh does not, it is kept
+    // from before the first session typed anything.
     `  [ -s ${original} ] || xmodmap -display ${layout.display} -pke >${original} 2>/dev/null || true`,
-    `  awk ${shellQuote(KEYMAP_SPARE_KEYS)} ${original} >${spare} 2>/dev/null && xmodmap -display ${layout.display} ${spare} 2>/dev/null || true`,
+    `  xmodmap -display ${layout.display} -pk >${now} 2>/dev/null && awk ${shellQuote(KEYMAP_SPARE_KEYS)} ${now} ${original} >${spare} 2>/dev/null && xmodmap -display ${layout.display} ${spare} 2>/dev/null || true`,
     "fi",
   ].join("\n");
 }
@@ -880,6 +903,7 @@ function renderEnsureScreenCommand(
           `  nohup Xvfb ${layout.display} -screen 0 1280x800x24 -ac +extension RANDR +render -noreset -nolisten tcp 8>&- 9>&- </dev/null >${log}-xvfb.log 2>&1 &`,
           `  for i in $(seq 1 100); do xdpyinfo -display ${layout.display} >/dev/null 2>&1 && break; sleep 0.1; done`,
           `  if ! xdpyinfo -display ${layout.display} >/dev/null 2>&1; then echo 'computer display did not start' >&2; tail -c 2000 ${log}-xvfb.log >&2 || true; exit ${SCREEN_NOT_READY_EXIT}; fi`,
+          `  ${keepOriginalKeymapCommand(layout)}`,
           `  if [ -f /etc/rakazo/fluxbox/init ]; then cp /etc/rakazo/fluxbox/init ${fluxHome}/.fluxbox/init; else printf "session.screen0.toolbar.visible: false\\n" >${fluxHome}/.fluxbox/init; fi`,
           `  cp /etc/rakazo/fluxbox/apps ${fluxHome}/.fluxbox/apps 2>/dev/null || true`,
           `  printf '\\nsession.menuFile: %s\\n' ${fluxHome}/.fluxbox/menu >>${fluxHome}/.fluxbox/init`,

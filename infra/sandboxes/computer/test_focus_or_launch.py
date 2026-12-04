@@ -1210,6 +1210,7 @@ class FakeKeymap:
         self.keys[11] = [ord("1"), ord("!")]
         self.keys[12] = [ord("6"), ord("^")]
         self.typed = []
+        self.pressed = []
         self.changes = []
         self.fail_change = False
 
@@ -1250,6 +1251,10 @@ class FakeKeymap:
             scratch = [char for char in argv[6] if (control.xdotool_keysym(char) or 0x20) not in present]
             self.typed.append((argv, scratch))
             return subprocess.CompletedProcess(argv, 0)
+        if argv[2:5] == ["xdotool", "key", "--clearmodifiers"]:
+            # A number is a keycode to xdotool; what the key holds right now is what it types.
+            self.pressed.append([self.keys[int(keycode)][0] for keycode in argv[5:]])
+            return subprocess.CompletedProcess(argv, 0)
         raise AssertionError(f"unexpected command {argv}")
 
 
@@ -1260,6 +1265,11 @@ class TypePlacedKeysTest(unittest.TestCase):
     def setUp(self):
         control.PLACED_KEYS.clear()
         self.addCleanup(control.PLACED_KEYS.clear)
+        self.snapshots = tempfile.TemporaryDirectory()
+        self.addCleanup(self.snapshots.cleanup)
+        original = patch.object(control, "KEYMAP_ORIGINAL", f"{self.snapshots.name}/keymap-original-{{}}")
+        original.start()
+        self.addCleanup(original.stop)
 
     def type(self, fake, text, display=":1"):
         argv = ["env", f"DISPLAY={display}", "xdotool", "type", "--clearmodifiers", "--", text]
@@ -1355,6 +1365,62 @@ class TypePlacedKeysTest(unittest.TestCase):
         plan = control.plan_typing("שלא", 8, keymap, placed, reserve=0)
         # ש is still there, א is on x11vnc's key, ל goes to the highest empty key.
         self.assertEqual(plan, [("שלא", {120: 0x10005DC})])
+
+    def test_reads_the_keys_the_display_started_without(self):
+        snapshot = (
+            "keycode   8 =\n"
+            "keycode  38 = a A a A\n"
+            "keycode  93 =\n"
+            "keycode 121 = XF86AudioMute NoSymbol XF86AudioMute\n"
+            "keycode 166 = XF86Back NoSymbol XF86Back\n"
+            "keycode 191 = F13 F13 F13\n"
+            "keycode 230 = U05E9 NoSymbol U05E9\n"
+            "keycode 231 = 0x10005e9\n"
+            "keycode 232 = hebrew_shin\n"
+            "keycode 233 = Undo NoSymbol Undo\n"
+        )
+        # Unicode keysyms in a snapshot are letters x11vnc or this service put there before it.
+        self.assertEqual(control.spare_keys(snapshot), {8, 93, 121, 166, 230, 231})
+
+    def test_letters_on_keys_the_display_started_without_are_placed_again(self):
+        fake = FakeKeymap(empty={93, 97, 103, 120})
+        fake.keys[93] = [0xE9, 0xC9]  # x11vnc's, for a person's é
+        fake.keys[121] = [0x10005E9, 0, 0x10005E9]  # x11vnc's, on a media key a reclaim emptied
+        _lowest, keymap = control.parse_keymap(fake.pk())
+        self.assertEqual(control.plan_typing("éש", 8, keymap, {}, reserve=0), [("éש", {})])
+        plan = control.plan_typing("éש", 8, keymap, {}, reserve=0, spare={93, 97, 103, 120, 121})
+        self.assertEqual(plan, [("éש", {120: 0xE9, 103: 0x10005E9})])
+
+    def test_a_letter_x11vnc_also_holds_is_pressed_on_the_key_placed_here(self):
+        fake = FakeKeymap(empty={93, 97, 103, 120, 132, 149})
+        fake.keys[93] = [0xE9, 0xC9]  # x11vnc's, lower than any key placed here
+        Path(self.snapshots.name, "keymap-original-1").write_text(
+            "keycode  38 = a A a A\n"
+            + "".join(f"keycode {keycode:>3} =\n" for keycode in (93, 97, 103, 120, 132, 149))
+        )
+        self.type(fake, "café ש")
+        self.assertEqual(fake.changes, [{149: 0xE9, 132: 0x10005E9}])
+        # xdotool presses the lowest key with a keysym, which here is x11vnc's.
+        self.assertEqual([argv[6] for argv, _ in fake.typed], ["caf", " ש"])
+        self.assertEqual(fake.pressed, [[0xE9]])
+        for argv, scratch in fake.typed:
+            self.assertEqual(scratch, [], argv[6])
+
+    def test_without_a_snapshot_every_key_counts(self):
+        fake = FakeKeymap(empty={93, 97, 103, 120, 132, 149})
+        fake.keys[93] = [0xE9, 0xC9]
+        argv, _run, _sleep = self.type(fake, "café")
+        self.assertEqual(fake.changes, [])
+        self.assertEqual(fake.typed, [(argv, [])])
+        self.assertEqual(fake.pressed, [])
+
+    def test_the_display_keymap_is_kept_as_soon_as_the_display_is_up(self):
+        start = Path(__file__).with_name("start.sh").read_text()
+        snapshot = start.index("xmodmap -display :1 -pke >/tmp/rakazo/keymap-original-1")
+        self.assertGreater(snapshot, start.index("Xvfb failed to start"))
+        # Before the window manager, the browser handlers and x11vnc can change it.
+        self.assertLess(snapshot, start.index("dbus-daemon --session"))
+        self.assertLess(snapshot, start.index("x11vnc -display :1"))
 
     def test_types_the_original_argv_after_placing_once(self):
         fake = FakeKeymap(empty=set(range(150, 200)))
