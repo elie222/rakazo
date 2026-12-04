@@ -44,6 +44,7 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: MobileA
   const [failed, setFailed] = useState(false);
   const [started, setStarted] = useState(false);
   const [height, setHeight] = useState(0);
+  const [empty, setEmpty] = useState(false);
   const tapStart = useRef<ReturnType<typeof pageTapStart>>(null);
   const tappedAt = useRef<number | null>(null);
   const answer = useRef<((message: object) => void) | null>(null);
@@ -97,7 +98,12 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: MobileA
         },
         openLink,
         offerMessage: (text) => offerComposerText(threadKey, text),
-        onHeight: (next) => setHeight(Math.min(Math.max(Math.ceil(next), MIN_HEIGHT), MAX_HEIGHT)),
+        // An app with nothing to show asks for no height: its card folds away but keeps running,
+        // in case the app grows again.
+        onHeight: (next) => {
+          setEmpty(next === 0);
+          if (next > 0) setHeight(Math.min(Math.max(Math.ceil(next), MIN_HEIGHT), MAX_HEIGHT));
+        },
       }),
     // A new session only for a new document; theme changes reach it as context updates.
     [shell],
@@ -109,7 +115,12 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: MobileA
   if (failed) return null;
   const bordered = block.prefersBorder !== false;
   return (
-    <View style={styles.card} testID="mcp-app">
+    <View
+      style={[styles.card, empty && styles.empty]}
+      accessibilityElementsHidden={empty}
+      importantForAccessibility={empty ? "no-hide-descendants" : "auto"}
+      testID="mcp-app"
+    >
       <Text style={[styles.server, { color: tokens.mutedForeground }]} numberOfLines={1}>
         {block.server}
       </Text>
@@ -158,6 +169,7 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: MobileA
 
 const styles = StyleSheet.create({
   card: { width: "100%", gap: 6 },
+  empty: { height: 0, overflow: "hidden" },
   server: { fontSize: 12, paddingHorizontal: 4 },
   frame: { overflow: "hidden", borderRadius: 20 },
 });
