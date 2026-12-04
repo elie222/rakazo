@@ -25,9 +25,11 @@ shape VoiceCallView
   recording: bool
   clipWaiting: bool
   clipRetry: bool
+  clipConfirm: bool
   playing: bool
   handsFree: bool
   listenReady: bool
+  replyId: string
   retryReply: string
   error: string
   settings: string
@@ -50,14 +52,15 @@ members App
   state callClipPath = ""
   state callClipType = ""
   state callClipFailed = false
+  state callClipConfirm = false
   state callReply = ""
   state callSpeechVersion = 0
   derive callsAvailable = session.phoneCallsEnabled
   derive liveCall = session.signedIn and callChat != "" and callChat == activeThreadKey and callSpace == inbox.spaceId and page.visibilityState != "hidden"
   derive retryCallReply = callId != "" and not callClosing and readingError != "" and readingSettings == "" and readingVersion == callSpeechVersion
   derive voiceCall = VoiceCallView(id=callId, chat=callChat, starting=pending(calling), closing=callClosing, ending=pending(callEnded), sending=pending(callSent),
-    recording=(callRecording == callId and callId != ""), clipWaiting=(callClipPath != "" and not pending(dictationTranscript)), clipRetry=callClipFailed, playing=(readWaiting or readingMessage != ""),
-    handsFree=callHandsFree, listenReady=callListenReady, retryReply=(retryCallReply ? callReply : ""),
+    recording=(callRecording == callId and callId != ""), clipWaiting=(callClipPath != "" and not pending(dictationTranscript)), clipRetry=callClipFailed, clipConfirm=callClipConfirm, playing=(readWaiting or readingMessage != ""),
+    handsFree=callHandsFree, listenReady=callListenReady, replyId=callReply, retryReply=(retryCallReply ? callReply : ""),
     error=callError, settings=callSettings)
   task leaveVoiceCall when callId != "" and not liveCall key=callId
     after(1, leaveCallIfNeeded)
@@ -112,11 +115,13 @@ members App
   action sendHeldVoiceTurn
     if liveCall and callId == callRecording and not callClosing and callClipPath != "" and not pending(dictationTranscript)
       callClipFailed = false
+      callClipConfirm = false
       send dictationTranscript = finishDictation(callSpace, callClipPath, callClipType, false, callId)
   action clearHeldVoiceTurn
     callClipPath = ""
     callClipType = ""
     callClipFailed = false
+    callClipConfirm = false
   action afterCallTurn
     if liveCall and callId != "" and not callClosing
       callError = match callSent { case some(result) => result.error, case none => "Could not send the voice turn." }
@@ -180,8 +185,9 @@ component VoiceCallControls
       if call.clipWaiting and not canSpeak
         text "Waiting for chat" role="status" color="muted-foreground" font="-exact-footnote"
         SettingsButton(label="Discard", kind="secondary", enabled=true, press=cancelCallRecording, testId="discard-voice-turn")
-      else if call.clipRetry
-        SettingsButton(label="Retry voice turn", kind="secondary", enabled=canSpeak, press=sendHeldVoiceTurn, testId="retry-voice-turn")
+      else if call.clipRetry or (call.clipWaiting and call.clipConfirm)
+        SettingsButton(label=(call.clipRetry ? "Retry voice turn" : "Send voice turn"), kind="secondary", enabled=canSpeak,
+          press=sendHeldVoiceTurn, testId=(call.clipRetry ? "retry-voice-turn" : "send-voice-turn"))
         SettingsButton(label="Discard", kind="secondary", enabled=true, press=cancelCallRecording, testId="discard-voice-turn")
       else if call.starting or call.ending or call.sending or (call.recording and dictation.waiting)
         progress aria-label=(call.starting ? "Starting call" : call.ending ? "Ending call" : "Sending voice turn")

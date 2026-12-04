@@ -40,12 +40,9 @@ members App
   action watchCallInput
     if callHandsFree and handsFreeTrack != "" and dictation.recording and not dictation.waiting
       let now = performanceNow()
-      if now - callMeterStarted >= 30000
-        if callLastSpeech > 0
-          dictate("stop")
-        else
-          discardCallTurn()
-          callListenReady = true
+      if now - callMeterStarted >= 30000 and callLastSpeech == 0
+        discardCallTurn()
+        callListenReady = true
       else if current(callInputLevel) and callInputLevel.audioLevel > 0.035
         let samples = callLoudSamples + 1
         callLoudSamples = samples

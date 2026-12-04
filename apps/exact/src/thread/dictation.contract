@@ -64,7 +64,13 @@ members App
   task dictationFinishFailure when failed(dictationFinished) key=true
     after(1, couldNotRecordDictation)
   task dictationLimit when recordingDictation and not pending(dictationFinished) and not pending(deviceFinished) key=`${dictationRecorder}:${recognitionId}`
-    after(60000, stopDictation)
+    after(60000, reachedRecordingLimit)
+  action reachedRecordingLimit
+    if callHandsFree and callRecording == callId and callId != ""
+      callHandsFree = false
+      callListenReady = false
+      callClipConfirm = true
+    stopDictation()
   action dictate(command: string)
     if command == "discard"
       cancelDictation()

@@ -141,17 +141,21 @@ component ThreadPane
   resource pictures = keptPictures(kind, id, missing) with live.seq as shape Kept else empty()
   resource thread = thread(kind, id, time.utcOffset, chat.name) with live.seq + pictures.count + revision as shape Thread else empty()
   resource callProgress = readVoiceCall(ownCall ? voiceCall.id : "") with live.seq as shape CallProgress else empty()
-  task callBotSpoke when ownCall and voiceCall.id != "" and current(callProgress) and not voiceCall.playing and not dictation.busy and callProgress.speech != "" key=callProgress.replyId
+  derive callSpeechWaiting = callProgress.speech != "" and callProgress.replyId != voiceCall.replyId
+  task callBotSpoke when ownCall and voiceCall.id != "" and current(callProgress) and not voiceCall.playing and not dictation.busy and callSpeechWaiting key=callProgress.replyId
     after(1, readCallReply)
   action readCallReply
     speakVoiceReply(callProgress.replyId, callProgress.speech, false)
-  task callTurnReady when ownCall and current(callProgress) and callProgress.canSpeak and ((voiceCall.clipWaiting and not voiceCall.clipRetry) or (voiceCall.listenReady and not voiceCall.playing and not dictation.busy)) key=voiceCall.id
+  derive canContinueCall = ownCall and current(callProgress) and callProgress.canSpeak
+  derive callClipReady = voiceCall.clipWaiting and not voiceCall.clipRetry and not voiceCall.clipConfirm
+  derive canResumeListening = voiceCall.listenReady and not voiceCall.playing and not callSpeechWaiting and not dictation.busy
+  task callTurnReady when canContinueCall and (callClipReady or canResumeListening) key=voiceCall.id
     after(1, proceedCallTurn)
   action proceedCallTurn
-    if ownCall and current(callProgress) and callProgress.canSpeak
-      if voiceCall.clipWaiting and not voiceCall.clipRetry
+    if canContinueCall
+      if callClipReady
         sendHeldVoiceTurn()
-      else
+      else if canResumeListening
         resumeHandsFreeCall()
   task callBotEnded when ownCall and voiceCall.id != "" and callProgress.ended key=voiceCall.id
     after(1, readCallEnd)
@@ -248,13 +252,11 @@ component ThreadPane
   action rememberChat
     lastShownChat = chat
 
-  // Opening a chat, and each message that lands while it is open, marks it read.
   task seen when showingThread and not holdRead and not thread.viewingHistory and not pending(visitOpened) key=`${id}:${thread.lastId}`
     change(markSeen)
   action markSeen
     send read = markRead(kind, id)
 
-  // The chat is read: open its stream now.
   task open when live.status == -1 and not pending(live) key=attempt
     after(1, again)
   // The stream ended: open it again. The data module re-reads the chat when it does.
@@ -294,7 +296,6 @@ component ThreadPane
       attachedTypes = storedDraft.types
       draftRevision = draftRevision + 1
     restoredVisit = visit
-  // Return or Tab picks the highlighted bot, the arrows move the highlight and Escape closes the list.
   action composerKey(k: string, e: KeyboardEvent)
     if mentioning and not e.isComposing and not e.shiftKey and not e.ctrlKey and not e.metaKey and not e.altKey
       if k == "ArrowDown"
@@ -642,7 +643,6 @@ component ThreadPane
       signingConnection = ""
       signingRow = ""
 
-  // A bot-to-bot exchange, opened from its chip to read.
   state peerId = ""
   state peerName = ""
   // Counts openings, so each one reads the exchange as it stands now.
