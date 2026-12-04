@@ -348,7 +348,7 @@ export const areas = [
         mobile: ["bot-settings"],
         exact: ["route:botSettings", "route:botNote"],
         status: "partial",
-        gap: "No tools. Memory shows no note of what did not fit the prompt.",
+        gap: "No tools.",
       },
       {
         id: "bot-archive",

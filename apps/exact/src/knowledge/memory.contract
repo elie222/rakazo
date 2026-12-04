@@ -1,7 +1,7 @@
 // Memory notes: the ones every bot in the Space shares, a bot's own, and one note's editor.
 use Page, Viewport, Reply from "../shapes.contract"
 use MemoryProviderCard from "./memory-provider.contract"
-use NoteRow, Note, NoteSaved from "./shapes.contract"
+use BotMemoryBudget, NoteRow, Note, NoteSaved from "./shapes.contract"
 use SettingsPage, SettingsSection, SettingsButton, SettingsError, NavRow, ActionRow from "../ui/settings.contract"
 use IconButton from "../ui/buttons.contract"
 use sheetSide from "../ui/sheet.contract"
@@ -58,14 +58,21 @@ component BotMemory
     botId: string
     // Moves when a note was saved or deleted here.
     revision: number
+  inject
+    memoryNotesRevision: number
   state all = false
-  resource notes = memoryNotes(true, "", botId) with revision as shape NoteRow[] else empty()
+  resource notes = memoryNotes(true, "", botId) with revision + memoryNotesRevision as shape NoteRow[] else empty()
+  resource budget = botMemoryBudget(botId) with revision + memoryNotesRevision as shape BotMemoryBudget else empty()
   derive shown = all ? notes : notes.slice(0, 5)
+  derive omitted = current(budget) ? budget.omittedKilobytes : 0
   action showAll
     all = true
   view
-    if notes.length > 0
+    if notes.length > 0 or omitted > 0
       SettingsSection(title="Memory")
+        if omitted > 0
+          text `About ${omitted} KB of memory no longer reaches the bot.` padding="8px 16px"
+            color="muted-foreground" font="-exact-footnote" testId="memory-budget-note"
         for n, i in shown key=n.id
           column
             if i > 0
