@@ -28,6 +28,7 @@ shape RoutineFrequency
   timed: bool
 
 shape RoutineTiming
+  canNarrowWatch: bool
   canEnd: bool
   needsRunTime: bool
 
@@ -128,6 +129,18 @@ shape RoutineMcpJson
   args: string
   error: string
 
+shape RoutineConditionField
+  name: string
+  values: string[]
+  label: string
+
+shape RoutineCondition
+  trigger: string
+  text: string
+  phrases: string[]
+  fields: RoutineConditionField[]
+  removed: string[]
+
 // Everything the editor changes. `message` is the chat app whose messages start it, "" for none;
 // `email` whose mail starts it ("owner" or "domain"), "" for none; `modelKey` "" runs it on the
 // bot's model. `timezone` is the one a copy keeps, "" for a new routine, which takes its creator's.
@@ -147,6 +160,7 @@ shape RoutineDraft
   inChat: bool
   useComputer: bool
   watch: RoutineWatchDraft
+  conditions: RoutineCondition[]
   timezone: string
 
 // A routine opened in the editor, or a blank one when `id` is "". `editable` is false for another

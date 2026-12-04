@@ -20,6 +20,7 @@
     "../../../packages/core/src/meetings/meeting-display.ts",
     "../../../packages/i18n/src/meeting-status.ts",
     "../../../packages/i18n/src/run-status.ts",
+    "../../../packages/i18n/src/routine-event-messages.ts",
     "../../../packages/i18n/src/import-need.ts",
     "../../../packages/core/src/runs/activity-sections.ts",
     "../../../packages/core/src/messaging/messaging-requests.ts",

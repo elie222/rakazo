@@ -7,6 +7,7 @@ shape ActivityRun
   kind: string
   chatId: string
   title: string
+  group: string
   preview: string
   status: string
   at: number
@@ -66,7 +67,10 @@ component ActivitySection
             :hover
               background-color = "accent"
             row align-items="baseline" gap=8
-              text run.title flex=1 min-width=0 line-clamp=1 font-weight=500
+              row flex=1 min-width=0 gap=8 align-items="baseline"
+                text run.title min-width=0 line-clamp=1 font-weight=500
+                if run.group != ""
+                  text run.group min-width=0 line-clamp=1 font-weight=500 color="muted-foreground"
               text run.status flex-shrink=0 font="-exact-footnote" color="muted-foreground"
             if run.preview != ""
               text run.preview line-clamp=2 color="muted-foreground" font="-exact-footnote"

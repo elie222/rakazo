@@ -96,6 +96,7 @@ component InboundTrigger
     hide: action
     rotate: action
     copy: action
+  slot
   action flipKey
     if secret == ""
       reveal()
@@ -122,6 +123,7 @@ component InboundTrigger
               text (secret == "" ? "Show" : "Hide") font="-exact-caption1" font-weight=500
       else
         text "Available after saving" font="-exact-footnote" color="muted-foreground"
+      children
 
 // Mail to the bot's address starts it, from the owner alone or anyone at their domain.
 component EmailTrigger
@@ -135,6 +137,7 @@ component EmailTrigger
     claim: action
     change: action
     remove: action
+  slot
   action copyAddress
     copyText(email.address)
   view
@@ -154,17 +157,20 @@ component EmailTrigger
           select value=senders change=change disabled=busy aria-label="Who can start it" testId="routine-email-senders"
             option "Only me" value="owner"
             option `Anyone at @${ownerDomain}` value="domain"
+      children
 
 component MessageTrigger
   props
     provider: string
     busy: bool
     remove: action
+  slot
   view
     column padding=12 border-radius="radius.row" border="1px solid border" testId="routine-message-card"
       TriggerHead(symbol="symbol:messages",
         title=(provider == "slack" ? "Slack message" : provider == "teams" ? "Teams message" : "Message event"),
         removeLabel="Remove message trigger", busy=busy, remove=remove, testId="routine-remove-message")
+      children
 
 // The change trigger and its kind-specific options.
 component WatchTrigger
@@ -179,6 +185,7 @@ component WatchTrigger
     busy: bool
     change: action
     remove: action
+  slot
   action kind(value: string)
     if value != watch.kind
       let crossesMcp = watch.kind == "mcp" or value == "mcp"
@@ -239,6 +246,7 @@ component WatchTrigger
           text "Report unchanged checks"
       if status != ""
         text status font="-exact-footnote" color=(statusFailed ? "destructive" : "muted-foreground") testId="routine-watch-status"
+      children
 
 // The web's Add trigger menu, with the schedule presets under "On a schedule".
 component TriggerMenu
@@ -267,24 +275,18 @@ component TriggerMenu
         column role="group" aria-labelledby=`routine-schedule-heading-${place}`
           text "On a schedule" id=`routine-schedule-heading-${place}`
           for f, i in options.frequencies key=f.value
-            button press=addSchedule(f.value, f.timed, options.defaultCron) popovertarget=`routine-trigger-menu-${place}`
-              popovertargetaction="hide" testId=`routine-add-${i}`
+            button press=addSchedule(f.value, f.timed, options.defaultCron) testId=`routine-add-${i}`
               text (f.value == "Advanced" ? "Advanced..." : f.label)
       column role="group"
         if inbound.slack
-          button press=addMessage("slack") disabled=(draft.message == "slack") popovertarget=`routine-trigger-menu-${place}`
-            popovertargetaction="hide" testId="routine-add-slack"
+          button press=addMessage("slack") disabled=(draft.message == "slack") testId="routine-add-slack"
             text "Slack message"
-        button press=addWatch disabled=(draft.watch.on or draft.schedules.length > 0) popovertarget=`routine-trigger-menu-${place}`
-          popovertargetaction="hide" testId="routine-add-watch"
+        button press=addWatch disabled=(draft.watch.on or draft.schedules.length > 0) testId="routine-add-watch"
           text "When something changes"
         if inbound.email.domain != ""
-          button press=addEmail disabled=(draft.email != "") popovertarget=`routine-trigger-menu-${place}`
-            popovertargetaction="hide" testId="routine-add-email"
+          button press=addEmail disabled=(draft.email != "") testId="routine-add-email"
             text "Email"
-        button press=addInbound("github") disabled=draft.github popovertarget=`routine-trigger-menu-${place}`
-          popovertargetaction="hide" testId="routine-add-git"
+        button press=addInbound("github") disabled=draft.github testId="routine-add-git"
           text "Git event"
-        button press=addInbound("webhook") disabled=draft.webhook popovertarget=`routine-trigger-menu-${place}`
-          popovertargetaction="hide" testId="routine-add-webhook"
+        button press=addInbound("webhook") disabled=draft.webhook testId="routine-add-webhook"
           text "Webhook"

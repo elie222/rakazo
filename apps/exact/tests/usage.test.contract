@@ -114,6 +114,8 @@ test "Usage shows each model subscription allowance and any reset time"
   type "home" "/settings/usage"
   clock data
   clock settle
+  expect text "allowance-plan-0" == "Studio Plan"
+  expect text "allowance-plan-0-label" == "Research connection"
   expect text "allowance-session-percent" == "63% used"
   expect tree has "allowance-session-reset"
   expect text "allowance-week-percent" == "15% used"

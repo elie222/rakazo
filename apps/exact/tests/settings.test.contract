@@ -47,6 +47,23 @@ test "settings rename the account, and say why when the server refuses" on web, 
   expect text "account-name" == "Ada Lovelace"
   expect disabled "account-save"
 
+test "the settings dialog grows with the window up to the web's size" on web
+  size 1600x1000
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock data
+  clock settle
+  expect layout "settings" width == 936
+  expect layout "settings" height == 760
+  expect layout "settings-sections" width == 200
+  type "settings" key "Escape"
+  clock settle
+  expect tree missing "settings"
+
 test "the appearance chosen is kept across launches" on web, macos
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"

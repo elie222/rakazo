@@ -535,3 +535,75 @@ test "a saved routine can reopen and reselect its MCP event"
   clock data
   expect tree has "routine-mcp-filter-project"
   expect tree missing "routine-mcp-edit"
+
+test "a routine event condition can limit a new email trigger"
+  size 402x874
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "timezone": "UTC"}}
+  answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json": []}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "webhookConfigured": false}}
+  answer fetch "https://rakazo.test/rpc/messaging/status" with 200 {"json": {"enabled": false, "providers": []}}
+  answer fetch "https://rakazo.test/rpc/bots/emailAddress" with 200 {"json": {"address": "research@mail.rakazo.test", "domain": "rakazo.test"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1/routines/new"
+  clock data
+  clock settle
+  tap "routine-add-trigger"
+  tap "routine-add-email"
+  clock data
+  clock settle
+  scroll "routine-condition-add-email"
+  tap "routine-condition-add-email"
+  type "routine-condition-words-email" "invoice, past due"
+  expect tree missing "routine-condition-words-git"
+  scroll "routine-save"
+  answer fetch "https://rakazo.test/rpc/routines/create" with 200 {"json": {"id": "routine-mail"}}
+  tap "routine-save"
+  clock data
+  expect tree missing "routine-screen"
+
+test "a saved routine event condition shows and can remove a field set in chat"
+  size 402x874
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "timezone": "UTC"}}
+  answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json": [{"id": "routine-mail", "botId": "b1", "name": "Invoice digest", "prompt": "Summarize invoices.", "crons": [], "timezone": "UTC", "active": true, "notify": true, "inChat": false, "webhookEnabled": false, "githubEnabled": false, "messageProvider": null, "emailSenders": "owner", "eventFilters": {"email": {"contains": ["invoice, past due"], "where": {"subject": ["Billing"]}}}, "modelProvider": null, "modelId": null, "thinkingLevel": null, "watch": null, "watchState": null, "lastRunAt": null, "nextRunAt": null, "endsAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "webhookConfigured": false}}
+  answer fetch "https://rakazo.test/rpc/messaging/status" with 200 {"json": {"enabled": false, "providers": []}}
+  answer fetch "https://rakazo.test/rpc/bots/emailAddress" with 200 {"json": {"address": "research@mail.rakazo.test", "domain": "rakazo.test"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1/routine/routine-mail"
+  clock data
+  clock settle
+  expect text "routine-condition-words-email" == "invoice, past due"
+  scroll "routine-condition-remove-email-subject"
+  tap "routine-condition-remove-email-subject"
+  expect tree missing "routine-condition-field-email-subject"
+  expect text "routine-condition-words-email" == "invoice, past due"
+  scroll "routine-save"
+  answer fetch "https://rakazo.test/rpc/routines/update" with 200 {"json": {"ok": true}}
+  tap "routine-save"
+  clock data
+  expect tree missing "routine-screen"
+
+test "replacing a saved routine event condition keeps the editor open"
+  size 402x874
+  answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json": [{"id": "routine-mail", "botId": "b1", "name": "Invoice digest", "prompt": "Summarize invoices.", "crons": [], "timezone": "UTC", "active": true, "notify": true, "inChat": false, "webhookEnabled": false, "githubEnabled": false, "messageProvider": null, "emailSenders": "owner", "eventFilters": {"email": {"contains": ["invoice"]}}, "modelProvider": null, "modelId": null, "thinkingLevel": null, "watch": null, "watchState": null, "lastRunAt": null, "nextRunAt": null, "endsAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1/routine/routine-mail"
+  clock data
+  clock settle
+  scroll "routine-condition-words-email"
+  type "routine-condition-words-email" ""
+  expect tree has "routine-condition-words-email"
+  type "routine-condition-words-email" "refund"
+  expect text "routine-condition-words-email" == "refund"
