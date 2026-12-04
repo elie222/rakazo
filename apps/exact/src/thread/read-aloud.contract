@@ -38,16 +38,17 @@ members App
   state loadingSpeech = false
   state readingError = ""
   state readingSettings = ""
-  derive readingCurrent = session.signedIn and (sampleRoute != "" ? sampleRoute == `${top(nav).id}` : readingChat == activeThreadKey and readingSpace == inbox.spaceId)
+  derive readingCurrent = session.signedIn and (sampleRoute != "" ? sampleRoute == top(nav).url : readingChat == activeThreadKey and readingSpace == inbox.spaceId)
   derive samplePlayback = sampleRoute != "" and readingCurrent
   derive readWaiting = readingMessage != "" and loadingSpeech
   derive readAloud = ReadAloudState(chat=readingChat, message=readingMessage, path=readingPath, waiting=readWaiting, error=readingError, settings=readingSettings)
-  task leaveReading when not readingCurrent key=readingCurrent
+  task leaveReading when sampleRoute == "" and not readingCurrent key=readingCurrent
     after(1, stopInactiveReading)
+  task leaveSample when sampleRoute != "" and not readingCurrent key=top(nav).url
+    change(stopReading)
   action stopInactiveReading
-    if not readingCurrent
+    if sampleRoute == "" and not readingCurrent
       stopReading()
-      sampleRoute = ""
   action readMessage(messageId: string, botId: string, text: string)
     if sampleRoute == "" and messageId == readingMessage
       stopReading()
@@ -67,7 +68,7 @@ members App
       stopReading()
     else if not dictation.busy
       stopReading()
-      sampleRoute = `${top(nav).id}`
+      sampleRoute = top(nav).url
       readingChat = ""
       readingSpace = spaceId
       readingBot = ""
