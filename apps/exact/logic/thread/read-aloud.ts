@@ -1,3 +1,4 @@
+import { toUtterances } from "@rakazo/core/speech-text";
 import {
   readVoiceAudio,
   readVoiceError,
@@ -16,13 +17,17 @@ const EXTENSIONS: Record<string, string> = {
   "audio/mp4": "m4a",
   "audio/ogg": "ogg",
 };
+const PREPARE_LIMIT = 20_000;
 const CONSENT_MESSAGE = "Review AI data sharing in Account settings before continuing.";
+
+let latestVersion = 0;
 
 export const readAloudSources: Pick<
   Sources,
   "prepareReadAloud" | "renderReadAloud" | "removeReadAloud"
 > = {
-  prepareReadAloud: async ([spaceId, botId, text], store) => {
+  prepareReadAloud: async ([spaceId, botId, text, version], store) => {
+    latestVersion = Math.max(latestVersion, version);
     let utterances: string[] = [];
     let settings = "";
     const { error } = await reply(async () => {
@@ -37,17 +42,18 @@ export const readAloudSources: Pick<
           settings = "ai-data-sharing";
           throw new Refusal(CONSENT_MESSAGE);
         }
+        const fullText = text.length > PREPARE_LIMIT;
         const plan = await rpc(
           store,
           "voice/prepare",
-          { text: text.slice(0, 20_000), botId: botId || undefined },
+          { text: fullText ? "" : text, botId: botId || undefined },
           { space: spaceId, timeout: VOICE_RESPONSE_TIMEOUT_MS },
         );
         if (!plan.ready) {
           settings = "voice";
           throw new Refusal("Connect a provider in Voice settings to read messages aloud.");
         }
-        utterances = plan.utterances;
+        utterances = fullText ? toUtterances(text) : plan.utterances;
       } catch (reason) {
         if (reason instanceof ApiError && reason.code === "AI_CONSENT_REQUIRED") {
           settings = "ai-data-sharing";
@@ -56,9 +62,9 @@ export const readAloudSources: Pick<
         throw reason;
       }
     });
-    return { utterances, error, settings };
+    return { utterances, error, settings, version };
   },
-  renderReadAloud: async ([spaceId, botId, text], store, storage) => {
+  renderReadAloud: async ([spaceId, botId, text, version], store, storage) => {
     let path = "";
     let settings = "";
     const { error } = await reply(async () => {
@@ -81,11 +87,18 @@ export const readAloudSources: Pick<
       const mimeType = response.headers.get("content-type")?.split(";")[0]?.trim() ?? "";
       const extension = EXTENSIONS[mimeType];
       if (!extension) throw new Refusal("Could not play the voice recording.");
-      if (token !== store.get(KEPT.token)) return;
+      if (version !== latestVersion || token !== store.get(KEPT.token)) return;
       const name = `${crypto.randomUUID()}.${extension}`;
-      path = await keepMadeBytes(storage, CLIPS, name, () => readVoiceAudio(response, deadline));
+      const file = await keepMadeBytes(storage, CLIPS, name, () =>
+        readVoiceAudio(response, deadline),
+      );
+      if (file && version !== latestVersion) {
+        await bestEffort("remove replaced Exact spoken clip", storage.fs.rm(file));
+        return;
+      }
+      path = file;
     });
-    return { path, error, settings };
+    return { path, error, settings, version };
   },
   removeReadAloud: async ([path], _store, storage) => {
     if (CLIP_PATH.test(path)) await bestEffort("remove Exact spoken clip", storage.fs.rm(path));

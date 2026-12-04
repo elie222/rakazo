@@ -2,11 +2,13 @@ use Reply from "../shapes.contract"
 use IconButton from "../ui/buttons.contract"
 
 shape ReadAloudPlan
+  version: number
   utterances: string[]
   error: string
   settings: string
 
 shape SpokenClip
+  version: number
   path: string
   error: string
   settings: string
@@ -30,10 +32,12 @@ members App
   state readingMessage = ""
   state readingParts: string[] = []
   state readingPath = ""
+  state readingVersion = 0
+  state loadingSpeech = false
   state readingError = ""
   state readingSettings = ""
-  derive readingCurrent = session.signedIn and readingChat == activeThreadKey and readingSpace == inbox.spaceId and page.visibilityState != "hidden"
-  derive readWaiting = pending(readPlan) or pending(readClip)
+  derive readingCurrent = session.signedIn and readingChat == activeThreadKey and readingSpace == inbox.spaceId
+  derive readWaiting = readingMessage != "" and loadingSpeech
   derive readAloud = ReadAloudState(chat=readingChat, message=readingMessage, path=readingPath, waiting=readWaiting, error=readingError, settings=readingSettings)
   task leaveReading when not readingCurrent key=readingCurrent
     change(stopReading)
@@ -48,17 +52,17 @@ members App
       readingMessage = messageId
       readingError = ""
       readingSettings = ""
-      send readPlan = prepareReadAloud(inbox.spaceId, botId, text)
+      let version = readingVersion + 1
+      readingVersion = version
+      loadingSpeech = true
+      send readPlan = prepareReadAloud(inbox.spaceId, botId, text, version)
   action useReadPlan
-    if readingCurrent and readingMessage != ""
-      match readPlan
-        case some(plan)
-          if plan.error != ""
-            readingFailed(plan.error, plan.settings)
-          else
-            readPart(plan.utterances)
-        case none
-          readingFailed("Could not read the message aloud.", "")
+    let plan = match readPlan { case some(result) => result, case none => ReadAloudPlan(version=-1, utterances=[], error="", settings="") }
+    if readingCurrent and readingMessage != "" and plan.version == readingVersion
+      if plan.error != ""
+        readingFailed(plan.error, plan.settings)
+      else
+        readPart(plan.utterances)
   action readNext
     if readingCurrent and readingMessage != ""
       clearReadingClip()
@@ -69,26 +73,26 @@ members App
     match first(parts)
       case some(text)
         readingParts = parts.slice(1)
-        send readClip = renderReadAloud(readingSpace, readingBot, text)
+        loadingSpeech = true
+        send readClip = renderReadAloud(readingSpace, readingBot, text, readingVersion)
       case none
         readingMessage = ""
         readingParts = []
+        loadingSpeech = false
   action useReadClip
-    match readClip
-      case some(clip)
-        if readingCurrent and readingMessage != ""
-          if clip.path != ""
-            readingPath = clip.path
-          else
-            readingFailed(clip.error == "" ? "Could not play the voice recording." : clip.error, clip.settings)
-        else if clip.path != ""
-          send removedClip = removeReadAloud(clip.path)
-      case none
-        if readingCurrent and readingMessage != ""
-          readingFailed("Could not play the voice recording.", "")
+    let clip = match readClip { case some(result) => result, case none => SpokenClip(version=-1, path="", error="", settings="") }
+    if readingCurrent and readingMessage != "" and clip.version == readingVersion
+      loadingSpeech = false
+      if clip.path != ""
+        readingPath = clip.path
+      else
+        readingFailed(clip.error == "" ? "Could not play the voice recording." : clip.error, clip.settings)
+    else if clip.path != ""
+      send removedClip = removeReadAloud(clip.path)
   action stopReading
     readingMessage = ""
     readingParts = []
+    loadingSpeech = false
     clearReadingClip()
   action clearReadingClip
     if readingPath != ""
