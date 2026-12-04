@@ -169,13 +169,18 @@ describe("bot intro run", () => {
 describe("group restore with archived bots", () => {
   function fixture(archivedBots: Array<{ id: string; computerId: string | null }>, inUse = 0) {
     const bot = { update: vi.fn(async () => ({})) };
-    const chatGroup = { update: vi.fn(async () => ({})) };
+    // Visible to the restoring member, so the restore's check under the bots lock passes.
+    const chatGroup = {
+      findFirst: vi.fn(async () => ({ id: "group-1" })),
+      update: vi.fn(async () => ({})),
+    };
     const tx = {
       bot,
       chatGroup,
       chatGroupMember: {
         findMany: vi.fn(async () =>
           archivedBots.map(({ id, computerId }) => ({
+            botId: id,
             bot: { id, computer: computerId ? { id: computerId, userId: "user-1" } : null },
           })),
         ),
@@ -183,7 +188,8 @@ describe("group restore with archived bots", () => {
       computer: {
         count: vi.fn(async (args: { where: { id?: string } }) => (args.where.id ? 0 : inUse)),
       },
-      $queryRaw: vi.fn(async () => [{ id: "group-1", lock: "1" }]),
+      // Row locks, and the bots-share-one-audience check, which they all pass.
+      $queryRaw: vi.fn(async () => [{ id: "group-1", lock: "1", ok: true }]),
     };
     const routine = { findMany: vi.fn(async () => []) };
     const prisma = {
