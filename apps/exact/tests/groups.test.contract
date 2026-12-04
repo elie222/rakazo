@@ -129,3 +129,34 @@ test "deleting a group from its settings closes its chat"
   clock settle
   expect tree missing "group-settings"
   expect tree missing "chat-g1"
+
+test "An available group member opens its own chat"
+  size 390x844
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{"id":"s1","name":"Personal"},"spaces":[{"id":"s1","name":"Personal","bots":[{"id":"b1","name":"Research","preview":"","unread":false,"status":"idle","color":"#3EC5A8","pinned":false,"parentBotId":null,"runErrorId":null,"updatedAt":"2026-01-01T09:00:00.000Z"},{"id":"b3","name":"Helper","preview":"","unread":false,"status":"idle","color":"#3EC5A8","pinned":false,"parentBotId":"b1","runErrorId":null,"updatedAt":"2026-01-01T09:00:00.000Z"}],"groups":[{"id":"g1","spaceId":"s1","name":"Launch team","pinned":false,"sectionId":null,"archivedAt":null,"threadId":"t9","preview":"","unread":false,"updatedAt":"2026-01-01T09:00:00.000Z","createdAt":"2026-01-01T09:00:00.000Z","members":[{"botId":"b1","name":"Research","color":"#3EC5A8"},{"botId":"b2","name":"Standup","color":"#F5A03C"},{"botId":"b3","name":"Helper","color":"#F5A03C"}]}]}]}}
+  answer fetch "https://rakazo.test/rpc/groups/list" with 200 {"json":[{"id":"g1","spaceId":"s1","name":"Launch team","pinned":false,"sectionId":null,"archivedAt":null,"threadId":"t9","preview":"","unread":false,"updatedAt":"2026-01-01T09:00:00.000Z","createdAt":"2026-01-01T09:00:00.000Z","members":[{"botId":"b1","name":"Research","color":"#3EC5A8"},{"botId":"b2","name":"Standup","color":"#F5A03C"},{"botId":"b3","name":"Helper","color":"#F5A03C"}]}]}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t9","groupId":"g1","groupName":"Launch team","cursor":1,"olderCursor":null,"run":null,"members":[{"botId":"b1","name":"Research","color":"#3EC5A8"},{"botId":"b2","name":"Standup","color":"#F5A03C"}],"messages":[{"id":"m1","threadId":"t9","seq":1,"role":"bot","botId":"b1","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"text","text":"Ready."}]}]}}
+  answer fetch "https://rakazo.test/rpc/bots/list" with 200 {"json":[{"id":"b1","name":"Research","color":"#3EC5A8"},{"id":"b2","name":"Standup","color":"#F5A03C","archivedAt":"2026-01-01T09:00:00Z"},{"id":"b3","name":"Helper","color":"#F5A03C","parentBotId":"b1"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-g1"
+  clock data
+  tap "open-group-settings"
+  clock data
+  clock settle
+  expect tree has "group-member-chat-b1"
+  expect tree missing "group-member-chat-b2"
+  expect tree has "member-b3"
+  expect tree missing "group-member-chat-b3"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"solo","botId":"b1","cursor":1,"olderCursor":null,"run":null,"messages":[{"id":"solo-message","threadId":"solo","seq":1,"role":"bot","createdAt":"2026-01-01T09:00:00Z","blocks":[{"kind":"text","text":"Private chat fixture."}]}]}}
+  tap "group-member-chat-b1"
+  clock settle
+  clock data
+  clock +20
+  expect text "thread-title" == "Research"
+  expect tree has "message-solo-message"
+  back
+  clock settle
+  expect tree has "group-settings"

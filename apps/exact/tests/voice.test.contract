@@ -1,0 +1,146 @@
+size 390x844
+fail fetch "http://127.0.0.1"
+answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth":true,"passwordReset":false,"resetUrl":null,"demoAccount":null}
+answer fetch "https://rakazo.test/api/auth/sign-in/email" with 200 {"token":"fixture-token.signature"}
+answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1"}}
+answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{"id":"s1","name":"Personal","groups":[],"bots":[]},"spaces":[{"id":"s1","name":"Personal","groups":[],"bots":[]}]}}
+answer fetch "https://rakazo.test/rpc/voice/catalog" with 200 {"json":[{"id":"speech-fixture","name":"Studio Speech","description":"Fixture speech service","transcribe":true,"modelConnection":true,"modelConnections":[{"id":"existing-model","label":"Work model"}]}]}
+answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[]}
+answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":false,"ready":false,"transcribe":false,"provider":null,"voiceId":""}}
+
+test "A person can use an existing Models connection for voice"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock data
+  clock settle
+  expect tree has "voice-use-connection-existing-model"
+  answer fetch "https://rakazo.test/rpc/voice/connect" with 200 {"json":{"id":"v1","provider":"speech-fixture","hasKey":false,"modelCredentialId":"existing-model","isDefault":true,"voiceId":"warm","speechModel":"","transcribe":true}}
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[{"id":"v1","provider":"speech-fixture","hasKey":false,"modelCredentialId":"existing-model","isDefault":true,"voiceId":"warm","speechModel":"","transcribe":true}]}
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"speech-fixture","voiceId":"warm"}}
+  answer fetch "https://rakazo.test/rpc/voice/voices" with 200 {"json":[{"id":"warm","label":"Warm"},{"id":"bright","label":"Bright"}]}
+  tap "voice-use-connection-existing-model"
+  clock data
+  expect text "voice-choice" == "warm"
+  expect tree missing "voice-use-connection-existing-model"
+
+test "Another provider's saved voice can become the account default"
+  answer fetch "https://rakazo.test/rpc/voice/catalog" with 200 {"json":[{"id":"speech-fixture","name":"Studio Speech","description":"","transcribe":true},{"id":"alternate-fixture","name":"Alternate Speech","description":"","transcribe":true}]}
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[{"id":"v1","provider":"speech-fixture","hasKey":true,"isDefault":true,"voiceId":"warm","speechModel":"","transcribe":true},{"id":"v2","provider":"alternate-fixture","hasKey":true,"isDefault":false,"voiceId":"clear","speechModel":"","transcribe":true}]}
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"speech-fixture","voiceId":"warm"}}
+  answer fetch "https://rakazo.test/rpc/voice/voices" with 200 {"json":[{"id":"warm","label":"Warm"},{"id":"clear","label":"Clear"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock data
+  clock settle
+  type "voice-provider" "alternate-fixture"
+  clock data
+  expect text "voice-choice" == "clear"
+  expect text "voice-use-saved" == "Make default"
+  answer fetch "https://rakazo.test/rpc/voice/setVoice" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"alternate-fixture","voiceId":"clear"}}
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"alternate-fixture","voiceId":"clear"}}
+  tap "voice-use-saved"
+  clock data
+  expect tree missing "voice-use-saved"
+
+test "Cancel clears an unsuccessful voice connection edit"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock settle
+  clock data
+  tap "voice-edit-connection"
+  type "voice-key" "fixture-invalid-key"
+  answer fetch "https://rakazo.test/rpc/voice/connect" with 400 {"json":{"message":"Could not use that key."}}
+  tap "voice-connect"
+  clock data
+  expect text "voice-save-error" == "Could not use that key."
+  tap "voice-cancel"
+  expect tree missing "voice-save-error"
+  tap "voice-edit-connection"
+  expect tree missing "voice-save-error"
+  expect text "voice-key" == ""
+
+test "A connection can be removed after its provider becomes unavailable"
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[{"id":"v2","provider":"retired-fixture","providerName":"Earlier Speech","hasKey":true,"isDefault":true,"voiceId":"clear","speechModel":"","transcribe":true}]}
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"retired-fixture","voiceId":"clear"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock data
+  clock settle
+  expect text "voice-provider" == "retired-fixture"
+  expect tree missing "voice-choice"
+  expect tree missing "voice-edit-connection"
+  tap "voice-disconnect"
+  clock settle
+  answer fetch "https://rakazo.test/rpc/voice/disconnect" with 200 {"json":{"ok":true}}
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":false,"ready":false,"transcribe":false,"provider":null,"voiceId":""}}
+  tap "voice-disconnect-confirm"
+  clock data
+  expect tree missing "voice-disconnect"
+
+test "A voice provider can open Models sign-in before it has a connection"
+  answer fetch "https://rakazo.test/rpc/voice/catalog" with 200 {"json":[{"id":"orbit","name":"Orbit","description":"","transcribe":true,"modelSignIn":"Sign in to Orbit"}]}
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"orbit","providerName":"Orbit","id":"orbit-one","label":"One","auth":"oauth","signIn":"pkce","oauthLabel":"Sign in to Orbit"}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock data
+  clock settle
+  expect text "voice-model-sign-in" == "Sign in to Orbit"
+  tap "voice-model-sign-in"
+  clock data
+  clock settle
+  expect tree has "connection-form"
+
+test "A voice sample explains when the synthesis provider needs consent"
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[{"id":"v1","provider":"speech-fixture","hasKey":true,"isDefault":true,"voiceId":"warm","speechModel":"","transcribe":true}]}
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"speech-fixture","voiceId":"warm"}}
+  answer fetch "https://rakazo.test/rpc/voice/voices" with 200 {"json":[{"id":"warm","label":"Warm"}]}
+  answer fetch "https://rakazo.test/rpc/voice/prepare" with 200 {"json":{"ready":true,"utterances":[]}}
+  answer fetch "https://rakazo.test/api/voice/speak" with 403 {"error":"Consent required","code":"AI_CONSENT_REQUIRED"}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock data
+  clock settle
+  tap "voice-sample"
+  clock data
+  clock settle
+  expect tree has "sample-data-sharing"
+  expect tree missing "voice-sample-audio"
+
+test "The included voice offers a sample without a saved connection"
+  answer fetch "https://rakazo.test/rpc/voice/catalog" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"speech-fixture","voiceId":"warm"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock data
+  clock settle
+  expect tree has "voice-sample"

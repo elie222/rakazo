@@ -20,6 +20,7 @@ shape Pane
 shape ApprovalRule
   id: string
   label: string
+  path: string
   effect: string
   matchKind: string
   matchValue: string
@@ -40,6 +41,7 @@ shape RuleChoice
 
 shape Approvals
   loaded: bool
+  spaceInherited: bool
   mode: string
   // Auto needs an approval model.
   autoAvailable: bool

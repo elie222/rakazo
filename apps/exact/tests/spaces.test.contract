@@ -156,6 +156,72 @@ test "a Space customizes account settings, and going back to the account's vault
   clock data
   expect tree has "space-setting-credentials-same"
 
+test "A Space can customize its approvals without showing account spending"
+  size 390x844
+  answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": ["confirmations"]}
+  answer fetch "https://rakazo.test/rpc/autoReview/get" with 200 {"json": {"mode": "ask", "enabled": false, "checkerAvailable": false, "skipApprovals": false}}
+  answer fetch "https://rakazo.test/rpc/approvalRules/effective" with 200 {"json": {"target": {"scope": "space", "spaceId": "s2"}, "mode": "ask", "rules": [{"id": "space-rule", "effect": "deny", "matchKind": "tool", "matchValue": "web_search"}]}}
+  answer fetch "https://rakazo.test/rpc/spendingLimit/get" with 200 {"json": {"limit": null, "spent": 0, "shown": true}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s2"
+  clock data
+  clock settle
+  tap "space-open-approvals"
+  clock data
+  clock settle
+  expect text "settings-title" == "Work approvals"
+  expect tree has "approval-rule-space-rule"
+  expect tree missing "spending-summary"
+  answer fetch "https://rakazo.test/rpc/autoReview/set" with 200 {"json": {"mode": "never", "enabled": false, "checkerAvailable": false, "skipApprovals": true}}
+  answer fetch "https://rakazo.test/rpc/autoReview/get" with 200 {"json": {"mode": "never", "enabled": false, "checkerAvailable": false, "skipApprovals": true}}
+  answer fetch "https://rakazo.test/rpc/approvalRules/effective" with 200 {"json": {"target": {"scope": "space", "spaceId": "s2"}, "mode": "never", "rules": [{"id": "space-rule", "effect": "deny", "matchKind": "tool", "matchValue": "web_search"}]}}
+  tap "approval-mode-never"
+  clock data
+  expect text "approval-mode-detail" == "Asks only before purchases and the first use of your computer. Only Block rules apply."
+
+test "The editor follows the effective approval target when a Space stops customizing"
+  size 390x844
+  answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": ["confirmations"]}
+  answer fetch "https://rakazo.test/rpc/autoReview/get" with 200 {"json": {"mode": "ask", "enabled": false, "checkerAvailable": false, "skipApprovals": false}}
+  answer fetch "https://rakazo.test/rpc/approvalRules/effective" with 200 {"json": {"target": {"scope": "account", "spaceId": "s2"}, "mode": "never", "rules": []}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s2"
+  clock data
+  clock settle
+  tap "space-open-approvals"
+  clock data
+  clock settle
+  expect tree has "space-approvals-inherited"
+  expect tree missing "approval-mode-ask"
+
+test "The wide Space approvals pane returns to Space settings" on web, macos
+  answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": ["confirmations"]}
+  answer fetch "https://rakazo.test/rpc/autoReview/get" with 200 {"json": {"mode": "ask", "enabled": false, "checkerAvailable": false, "skipApprovals": false}}
+  answer fetch "https://rakazo.test/rpc/approvalRules/effective" with 200 {"json": {"target": {"scope": "space", "spaceId": "s2"}, "mode": "ask", "rules": []}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s2"
+  clock data
+  clock settle
+  tap "space-open-approvals"
+  clock data
+  clock settle
+  expect text "settings-title" == "Work approvals"
+  tap "settings-done"
+  clock settle
+  expect text "settings-title" == "Work"
+
 test "the only Space shows its own settings only once one is customized" on web, macos
   answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "canRename": true, "groups": [], "bots": []}]}}
   type "server" "rakazo.test"
@@ -392,3 +458,29 @@ test "a new space whose choices fail to save can open as it is" on web, macos
   clock settle
   expect tree missing "new-space-screen"
   expect text "space-name" == "Support"
+
+test "A Space with custom voice opens its own provider and voice picker"
+  size 390x844
+  answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json":["voice"]}
+  answer fetch "https://rakazo.test/rpc/voice/catalog" with 200 {"json":[{"id":"speech-fixture","name":"Studio Speech","description":"","transcribe":true}]}
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[{"id":"v1","provider":"speech-fixture","hasKey":true,"isDefault":true,"voiceId":"warm","speechModel":"","transcribe":true}]}
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"speech-fixture","voiceId":"warm"}}
+  answer fetch "https://rakazo.test/rpc/voice/voices" with 200 {"json":[{"id":"warm","label":"Warm"},{"id":"clear","label":"Clear"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s2"
+  clock data
+  clock settle
+  tap "space-open-voice"
+  clock data
+  clock settle
+  expect text "settings-title" == "Work voice"
+  expect text "voice-choice" == "warm"
+  answer fetch "https://rakazo.test/rpc/voice/setVoice" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"speech-fixture","voiceId":"clear"}}
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[{"id":"v1","provider":"speech-fixture","hasKey":true,"isDefault":true,"voiceId":"clear","speechModel":"","transcribe":true}]}
+  type "voice-choice" "clear"
+  clock data
+  expect text "voice-choice" == "clear"

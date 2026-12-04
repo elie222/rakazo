@@ -51,6 +51,8 @@ export const RoutineSchema = z.object({
   crons: z.array(z.string()),
   timezone: z.string(),
   active: z.boolean(),
+  /** The current active run when requested by the routine list. */
+  activeRunId: Id.optional(),
   notify: z.boolean(),
   /** Runs as a turn in its chat instead of alongside it. Absent on older servers. */
   inChat: z.boolean().default(false),

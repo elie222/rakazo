@@ -25,6 +25,7 @@ import {
 } from "@rakazo/core";
 import { normalizedHttpUrl, urlSite } from "@rakazo/core/egress";
 import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
+import type { Prisma } from "@rakazo/db";
 import { readJsonColumn, runSecretKind } from "@rakazo/db";
 import { z } from "zod";
 import type { ApprovalCardOptions } from "../../approvals/approval-ask.js";
@@ -34,6 +35,8 @@ import {
   MAX_FETCH_URL_LENGTH,
 } from "../../approvals/approval-ask.js";
 import {
+  approvalRequestRoute,
+  approvalRoutesMatch,
   boundDirectApprovalDetails,
   DENIED_ACTION_ERROR,
   resolveDuplicateEffectGate,
@@ -120,7 +123,10 @@ export interface ToolCall {
   /** This call moved its effect to executing. request_secret can hand the claim back. */
   claimedEffect: boolean;
   /** Store the result on the effect; false when it could not be stored. */
-  readonly persistEffectResult: (result: unknown) => Promise<boolean>;
+  readonly persistEffectResult: (
+    result: unknown,
+    tx?: Prisma.TransactionClient,
+  ) => Promise<boolean>;
   /** Store the result and return it, or an uncertain-effect result when storing failed. */
   readonly finish: (result: unknown) => Promise<unknown>;
   /** Claim the effect to execute it, or return what an earlier attempt already settled. */
@@ -142,8 +148,8 @@ export async function gateToolCall(
   observer: AgentToolExecutionObserver | undefined,
 ): Promise<GateOutcome> {
   const { deps, run, runId, context } = ctx;
-  const { name, executionId, connectorCall, resolvedTool, nextApprovedTool, approvedEffectKey } =
-    request;
+  const { name, executionId, resolvedTool, nextApprovedTool, approvedEffectKey } = request;
+  let { connectorCall } = request;
   const { replayEffectToolName } = request;
   let { args, effectRequest } = request;
   const viaConnector = !BUILTIN_AGENT_TOOL_NAMES.has(name);
@@ -155,12 +161,31 @@ export async function gateToolCall(
   // A batch tool names the actions it runs in its arguments, so rules and the read/write
   // check look at each action, never the batch tool. An entry naming no action asks.
   const batch = connectorTool?.batch ? batchActions(connectorTool.batch, args) : undefined;
+  const approvalScope = connectorTool?.batch?.approvalScope;
+  if (approvalScope) {
+    const binding = batch?.complete
+      ? await approvalScope.resolve(batch.actions, context.signal)
+      : undefined;
+    if (context.signal.aborted) return { result: pauseForApproval(ctx) };
+    if (!binding) {
+      return {
+        result: refusal(
+          "connector_actions_unresolved",
+          "Could not verify every action on this connection.",
+        ),
+      };
+    }
+    connectorCall = { ...connectorCall, approvalBinding: binding };
+  }
   const unidentifiedAction = Boolean(batch && !batch.complete);
   const { name: approvalName, aliases: approvalAliases } = connectorToolApprovalIdentity(
     name,
     connectorCall.route,
   );
-  const approvalToolNames = batch?.actions.length ? batch.actions : [approvalName];
+  const attachesScreenshot = name === "attach_file" && args.screenshot === true;
+  const approvalToolNames = batch?.actions.length
+    ? batch.actions
+    : [approvalName, ...(attachesScreenshot ? ["computer_observe"] : [])];
   const explicitApproval =
     toolRequiresExplicitApproval(name) || connectorTool?.explicitApproval === true;
   // Search and load return a list or a schema. They never call the connector.
@@ -171,9 +196,11 @@ export async function gateToolCall(
       connectorCall.route?.toolName === CATALOG_LOAD);
   // A batch tool declared as a write makes each of its actions one.
   const declaredReadOnlyFor = (toolName: string) =>
-    toolName === approvalName || toolName === name || declaredReadOnly === false
-      ? declaredReadOnly
-      : ctx.tools.connector.get(toolName)?.readOnly;
+    approvalScope
+      ? false
+      : toolName === approvalName || toolName === name || declaredReadOnly === false
+        ? declaredReadOnly
+        : ctx.tools.connector.get(toolName)?.readOnly;
   const connectorProviders = ctx.tools.connectedPlugins.map((plugin) => plugin.provider);
   const connectorKind = connectorKindFromToolName(approvalName, connectorProviders);
   const watch = name === "schedule_create" ? watchFromTool(args.watch) : undefined;
@@ -342,8 +369,8 @@ export async function gateToolCall(
   const asksEveryTime =
     (unattendedWatch || scheduleNamesNewSite || routineAddsEvents || ignoresAllowRules) &&
     !toolRequiresApproval(name, viaConnector);
-  // Never ask runs everything else: only another owner's connection could have been steered into it.
-  const guardedInNeverAsk = name === "respond_agent_connection";
+  // Never ask refuses a capture that outside content could have requested.
+  const outsideScreenshot = attachesScreenshot && request.heldForApproval;
   const resolvedRules = resolveActionApprovalForTools({
     tools: approvalToolNames.map((toolName) => ({
       name: toolName,
@@ -353,8 +380,17 @@ export async function gateToolCall(
           ? connectorKind
           : connectorKindFromToolName(toolName, connectorProviders),
       readOnly: declaredReadOnlyFor(toolName),
+      connectionId: approvalScope?.connectionId,
+      connectionRevision: approvalScope?.connectionRevision,
     })),
-    wrapper: batch ? { name, connectorKind } : undefined,
+    wrapper: batch
+      ? {
+          name,
+          connectorKind,
+          aliases: approvalName === name ? undefined : [approvalName],
+          forceAsk: Boolean(approvalScope),
+        }
+      : undefined,
     site: fetchSite,
     rules: await ctx.trust.loadApprovalRules(),
   });
@@ -404,9 +440,10 @@ export async function gateToolCall(
         mode,
         mandatory: mandatoryInAnyRun,
         steerable:
-          guardedInNeverAsk && mode === "never"
-            ? !ctx.source.ownerStartedRun || (await isRunTainted(ctx))
-            : undefined,
+          mode === "never" &&
+          (outsideScreenshot ||
+            (name === "respond_agent_connection" &&
+              (!ctx.source.ownerStartedRun || (await isRunTainted(ctx))))),
         consequential: requiresApprovalByDefault,
         reviewOnly,
         checkerConfigured,
@@ -422,7 +459,9 @@ export async function gateToolCall(
         "approval_denied",
         approvalResolved.decision === "deny"
           ? `${name} is blocked in this space${blockingRuleSuffix(approvalResolved)}. Don't try it another way; tell the user it's blocked.`
-          : `${name} needs the owner's approval because it could have been asked for by someone else, and this space never asks. Don't retry; tell the user.`,
+          : approvalResolved.source === "stale_connection"
+            ? "The MCP connection changed and needs fresh approval. This space is set to Never ask."
+            : `${name} needs the owner's approval because it could have been asked for by someone else, and this space never asks. Don't retry; tell the user.`,
       ),
     };
   }
@@ -469,9 +508,14 @@ export async function gateToolCall(
     if (refused) return { result: refused };
     effectRequest = request.effectRequest;
   }
-  // A resumed approval keeps its key even if "Always allow" changed the policy.
+  // An approved replay keeps its key if the policy changed. A capture also needs a
+  // stable key when a retry treats the run as tainted and starts requiring approval.
   const usesApprovalKey =
-    nextApprovedTool || name === "request_secret" || needsApprovalEarly || gated;
+    nextApprovedTool ||
+    attachesScreenshot ||
+    name === "request_secret" ||
+    needsApprovalEarly ||
+    gated;
   // Count before choosing a key so an approved replay (occurrence 0 / base
   // key) cannot collide with a later identical-args call in this attempt.
   // request_secret stays single-use: retries must reuse the same card. A code is the exception:
@@ -511,8 +555,41 @@ export async function gateToolCall(
           effectRequest,
           executionId,
           ctx.state.effects.consumedIds,
-          batch && (batch.complete ? batch.actions : []),
+          batch &&
+            (batch.complete
+              ? batch.actions.map((action) =>
+                  approvalScope
+                    ? {
+                        connectionId: approvalScope.connectionId,
+                        path: action,
+                        connectionName: approvalScope.connectionName,
+                        ...(approvalScope.connectionRevision === undefined
+                          ? {}
+                          : {
+                              connectionRevision: approvalScope.connectionRevision,
+                            }),
+                      }
+                    : action,
+                )
+              : []),
         );
+
+  if (
+    approvalScope?.connectionRevision !== undefined &&
+    applied?.duplicate &&
+    (applied.effect.status === "intended" || applied.effect.status === "approved") &&
+    !approvalRoutesMatch(
+      approvalRequestRoute(applied.effect.request, CATALOG_APPROVAL_TOOL),
+      approvalRequestRoute(effectRequest, CATALOG_APPROVAL_TOOL),
+    )
+  ) {
+    return {
+      result: refusal(
+        "connector_connection_changed",
+        "The MCP connection changed before the call could run.",
+      ),
+    };
+  }
 
   // Refuse a repeat of a tool the user denied earlier in this run. Refusals carry a result,
   // so only real denies match. A stored row is checked only while it still waits for an
@@ -631,7 +708,8 @@ export async function gateToolCall(
     reviewReason,
     summary: request.fleetSummary,
     batch: connectorTool?.batch,
-    onceOnly: asksEveryTime || explicitApproval,
+    // A standing rule from this card would allow attachments without changing screen permissions.
+    onceOnly: asksEveryTime || explicitApproval || attachesScreenshot,
     outgoingDraft: connectorTool?.outgoingDraft,
     allowOutgoingDraft:
       Boolean(connectorTool?.outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&
@@ -707,7 +785,7 @@ export async function gateToolCall(
     }
   } else if (needsApproval && applied) {
     return { result: await requestApproval(ctx, call, card) };
-  } else if (call.bypassApproval && applied) {
+  } else if ((call.bypassApproval || attachesScreenshot) && applied) {
     const early = await call.claimOrReturn("intended");
     if (early !== undefined) return { result: early, replayed: true };
   }
@@ -729,7 +807,11 @@ export async function gateToolCall(
 function blockingRuleSuffix(resolved: ReturnType<typeof resolveActionApprovalForTools>): string {
   const labels = decisiveActionApprovalRules(resolved).map((rule) => {
     const value = rule.matchValue.trim().replace(/\s+/g, " ");
-    return JSON.stringify(approvalRuleLabel({ ...rule, matchValue: value }));
+    return JSON.stringify(
+      approvalRuleLabel(
+        rule.matchKind === "connection_tool" ? rule : { ...rule, matchValue: value },
+      ),
+    );
   });
   if (labels.length === 0) return "";
   return ` by the saved ${labels.length === 1 ? "rule" : "rules"} ${labels.join(", ")}`;
@@ -744,10 +826,10 @@ function createToolCall(
   const call: ToolCall = {
     ...fields,
     claimedEffect: false,
-    persistEffectResult: (result) =>
+    persistEffectResult: (result, tx) =>
       applied
         ? completeEffect(
-            deps,
+            tx ?? deps.prisma,
             applied.effect.id,
             call.claimedEffect ? "executing" : "intended",
             result,
@@ -786,7 +868,7 @@ async function settleToolUncertainty(
     const recovered = await callMediaTool(ctx, call, true);
     if (
       recovered !== undefined &&
-      (await completeEffect(ctx.deps, effectId, "executing", recovered))
+      (await completeEffect(ctx.deps.prisma, effectId, "executing", recovered))
     )
       return recovered;
   }
@@ -801,7 +883,7 @@ async function settleToolUncertainty(
     if (
       recovered &&
       "cost_usd" in recovered &&
-      (await completeEffect(ctx.deps, effectId, "executing", recovered))
+      (await completeEffect(ctx.deps.prisma, effectId, "executing", recovered))
     )
       return recovered;
   }

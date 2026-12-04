@@ -442,6 +442,7 @@ export function accountRoutes(ctx: RouterContext) {
               : { enabled: input.enabled, skipApprovals: input.skipApprovals },
             defaultAutoReviewPreference,
             input.scope,
+            input.expectedTarget,
           ),
         );
         await preferencesChanged(context.actor.userId);
@@ -706,8 +707,8 @@ export function accountRoutes(ctx: RouterContext) {
           }),
         );
       }),
-      connect: authed.voice.connect.handler(async ({ context, input }) =>
-        persistVoiceCredential(deps, context.actor, {
+      connect: authed.voice.connect.handler(async ({ context, input }) => {
+        const credential = await persistVoiceCredential(deps, context.actor, {
           provider: input.provider,
           plaintext: input.apiKey,
           modelCredentialId: input.modelCredentialId,
@@ -721,11 +722,17 @@ export function accountRoutes(ctx: RouterContext) {
           transcriptionVocabulary: input.transcriptionVocabulary,
           scope: input.scope,
           signal: context.signal,
-        }),
-      ),
-      disconnect: authed.voice.disconnect.handler(async ({ context, input }) =>
-        disconnectVoiceCredential(deps, context.actor, { provider: input.provider }),
-      ),
+        });
+        await preferencesChanged(context.actor.userId);
+        return credential;
+      }),
+      disconnect: authed.voice.disconnect.handler(async ({ context, input }) => {
+        const result = await disconnectVoiceCredential(deps, context.actor, {
+          provider: input.provider,
+        });
+        await preferencesChanged(context.actor.userId);
+        return result;
+      }),
       setVoice: authed.voice.setVoice.handler(async ({ context, input }) => {
         const cred = await withTransactionRetry(() =>
           deps.prisma.$transaction(
@@ -748,11 +755,17 @@ export function accountRoutes(ctx: RouterContext) {
             { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
           ),
         );
+        await preferencesChanged(context.actor.userId);
         return toVoiceStatus(cred);
       }),
-      setSpeechModel: authed.voice.setSpeechModel.handler(async ({ context, input }) =>
-        updateVoiceSpeechModel(deps, context.actor, { ...input, signal: context.signal }),
-      ),
+      setSpeechModel: authed.voice.setSpeechModel.handler(async ({ context, input }) => {
+        const credential = await updateVoiceSpeechModel(deps, context.actor, {
+          ...input,
+          signal: context.signal,
+        });
+        await preferencesChanged(context.actor.userId);
+        return credential;
+      }),
       voices: authed.voice.voices.handler(async ({ context, input }) => {
         // A named provider lists its voices even before the copy has a default voice.
         const row = input.provider

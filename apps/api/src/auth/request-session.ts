@@ -3,7 +3,16 @@ import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { IsolationError, requireMembership, SpacePausedError, spacePaused } from "@rakazo/db";
 import { enrichLogContext, warnExpectedFailure } from "@rakazo/logging";
-import type { MiddlewareHandler } from "hono";
+import type { Hono, MiddlewareHandler } from "hono";
+
+export function preventSessionResponseCaching(app: Hono) {
+  for (const path of ["/api/auth/*", "/rpc/*"]) {
+    app.use(path, async (c, next) => {
+      await next();
+      c.header("cache-control", "no-store");
+    });
+  }
+}
 
 /**
  * No membership is no actor, which the RPC layer answers as 401. A database

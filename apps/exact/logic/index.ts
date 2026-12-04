@@ -9,6 +9,7 @@ import { sessionSources } from "./auth/session.ts";
 import { billingSources } from "./billing/billing.ts";
 import { referralSources } from "./billing/referral.ts";
 import { boardSources } from "./board/board.ts";
+import { agentImportSources } from "./bots/agent-import.ts";
 import { botModelSources } from "./bots/bot-model.ts";
 import { botSettingsSources } from "./bots/bot-settings.ts";
 import { newBotSources } from "./bots/new-bot.ts";
@@ -24,6 +25,9 @@ import { inviteSources } from "./invites/invites.ts";
 import { memorySources } from "./knowledge/memory.ts";
 import { openWorkSources } from "./knowledge/open-work.ts";
 import { skillSources } from "./knowledge/skills.ts";
+import { calendarSources } from "./meetings/calendar.ts";
+import { calendarSignInSources } from "./meetings/calendar-sign-in.ts";
+import { meetingSources } from "./meetings/meetings.ts";
 import { connectionSources } from "./models/connection.ts";
 import { modelOptionsSources } from "./models/model-options.ts";
 import { modelsSources } from "./models/models.ts";
@@ -38,11 +42,19 @@ import { routineSources } from "./routines/routines.ts";
 import { accountSources } from "./settings/account.ts";
 import { approvalSources } from "./settings/approvals.ts";
 import { generalSources } from "./settings/general.ts";
+import { messagingSources } from "./settings/messaging.ts";
+import { messagingRoomSources } from "./settings/messaging-rooms.ts";
 import { settingsSources } from "./settings/settings.ts";
+import { voiceSources } from "./settings/voice.ts";
 import { spaceSources } from "./spaces/spaces.ts";
 import { templateSources } from "./templates/templates.ts";
+import { attachmentSources } from "./thread/attachments.ts";
+import { deviceDictationSources } from "./thread/device-dictation.ts";
+import { dictationSources } from "./thread/dictation.ts";
 import { draftSources } from "./thread/drafts.ts";
 import { mentionSources } from "./thread/mentions.ts";
+import { messagePinSources } from "./thread/message-pins.ts";
+import { readAloudSources } from "./thread/read-aloud.ts";
 import { threadOverlay, threadSources } from "./thread/thread.ts";
 import { usageSources } from "./usage/usage.ts";
 import { vaultSources } from "./vault/vault.ts";
@@ -55,11 +67,16 @@ import { vaultImportSources } from "./vault/vault-import.ts";
 // The displays are read to centre the Mac's Settings window. Alerts show as notifications.
 export const grants = [
   "device.notifications purpose.notifications",
+  "device.microphone purpose.dictation",
+  "device.speech-recognition purpose.deviceRecognition",
   "fs.read app:/cache/artifacts",
   "fs.write app:/cache/artifacts",
   "fs.read app:/cache/files",
   "fs.write app:/cache/files",
+  "fs.read app:/cache/dictation",
+  "fs.write app:/cache/dictation",
   "fs.read app:/tmp/picked",
+  "fs.read doc:/",
   "fs.read app:/data/composer-drafts.json",
   "fs.write app:/data/composer-drafts.json",
   "device.window-management",
@@ -71,6 +88,7 @@ export const grants = [
   "secret.keep session.space",
   "secret.keep session.chats",
   "secret.keep session.provider-sign-in",
+  "secret.keep session.calendar-sign-in",
 ].join("\n");
 
 installConsoleLogger("exact");
@@ -86,10 +104,16 @@ const sources: Sources = {
   ...searchSources,
   ...commandSources,
   ...newBotSources,
+  ...agentImportSources,
   ...groupSources,
   ...threadSources,
+  ...messagePinSources,
   ...mentionSources,
   ...draftSources,
+  ...attachmentSources,
+  ...dictationSources,
+  ...deviceDictationSources,
+  ...readAloudSources,
   ...panelSources,
   ...computersSources,
   ...routineSources,
@@ -101,6 +125,12 @@ const sources: Sources = {
   ...mcpServerSources,
   ...pluginSources,
   ...settingsSources,
+  ...messagingSources,
+  ...voiceSources,
+  ...meetingSources,
+  ...calendarSources,
+  ...messagingRoomSources,
+  ...calendarSignInSources,
   ...spaceSources,
   ...organizationSources,
   ...onboardingSources,

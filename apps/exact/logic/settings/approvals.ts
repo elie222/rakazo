@@ -1,6 +1,7 @@
 import type {
   ActionApprovalRule,
   ApprovalMode,
+  SettingsScope,
   SpendingCurrency,
   SpendingLimit,
   SpendingPayment,
@@ -12,6 +13,7 @@ import {
   approvalRuleChoices,
   approvalRuleEffectChoices,
   approvalRuleLabel,
+  approvalRulePath,
 } from "@rakazo/core/action-approval";
 import { formatMinorAmount, parseLimitInput } from "@rakazo/core/spending";
 import type { Result, Sources } from "../../app.contract.d.ts";
@@ -19,9 +21,14 @@ import { Refusal, reply, rethrowBake, rpc } from "../api/client.ts";
 
 type Effect = ActionApprovalRule["effect"];
 
-// The Exact client has no Space overrides yet, so it edits the account's copy, as account
-// settings do on the other clients.
-const scope = "account";
+function approvalTarget(spaceId: string) {
+  const scope: SettingsScope = spaceId ? "space" : "account";
+  return {
+    scope,
+    options: { space: spaceId || undefined },
+    expectedTarget: spaceId ? { scope, spaceId } : undefined,
+  };
+}
 
 const GROUP_TITLES: Record<Effect, string> = {
   always_allow: "Always allow",
@@ -99,25 +106,42 @@ export const approvalSources: Pick<
   | "saveSpendingLimit"
   | "removeSpendingLimit"
 > = {
-  approvalSettings: async (_args, store) => {
-    const [settings, rules] = await Promise.all([
-      rpc(store, "autoReview/get", { scope }),
-      rpc(store, "approvalRules/list", { scope }),
+  approvalSettings: async ([spaceId], store) => {
+    const { scope, options } = approvalTarget(spaceId);
+    const [settings, effective, accountRules] = await Promise.all([
+      rpc(store, "autoReview/get", { scope }, options),
+      spaceId ? rpc(store, "approvalRules/effective", {}, options) : null,
+      spaceId ? null : rpc(store, "approvalRules/list", { scope }, options),
     ]);
+    if (effective?.target.scope === "account") {
+      return {
+        loaded: true,
+        spaceInherited: true,
+        mode: "",
+        autoAvailable: false,
+        detail: "",
+        groups: [],
+        choices: [],
+      };
+    }
+    const rules = effective?.rules ?? accountRules ?? [];
+    const mode = effective?.mode ?? settings.mode;
     return {
       loaded: true,
-      mode: settings.mode,
+      spaceInherited: false,
+      mode,
       autoAvailable: settings.checkerAvailable,
-      detail: modeDetail(settings.mode, settings.checkerAvailable),
+      detail: modeDetail(mode, settings.checkerAvailable),
       groups: APPROVAL_RULE_EFFECTS.map((effect) => ({
         effect,
         title: GROUP_TITLES[effect],
-        applies: approvalRuleApplies(settings.mode, effect),
+        applies: approvalRuleApplies(mode, effect),
         rules: rules
           .filter((rule) => rule.effect === effect)
           .map((rule) => ({
             id: rule.id,
             label: approvalRuleLabel(rule),
+            path: approvalRulePath(rule) ?? "",
             effect: rule.effect,
             matchKind: rule.matchKind,
             matchValue: rule.matchValue,
@@ -135,36 +159,51 @@ export const approvalSources: Pick<
     };
   },
 
-  setApprovalMode: ([mode], store) =>
+  setApprovalMode: ([spaceId, mode], store) =>
     reply(async () => {
       const next = MODES.find((candidate) => candidate === mode);
       if (!next) return;
-      await rpc(store, "autoReview/set", { scope, mode: next });
+      const { scope, options, expectedTarget } = approvalTarget(spaceId);
+      await rpc(store, "autoReview/set", { scope, expectedTarget, mode: next }, options);
     }),
 
   // Saving replaces any other rule on the same match, so the list is read again after it.
-  setApprovalRule: ([effect, matchKind, matchValue], store) =>
+  setApprovalRule: ([spaceId, effect, matchKind, matchValue], store) =>
     reply(async () => {
       const next = APPROVAL_RULE_EFFECTS.find((candidate) => candidate === effect);
-      if (!next || (matchKind !== "tool" && matchKind !== "connector" && matchKind !== "site"))
+      if (
+        !next ||
+        (matchKind !== "tool" &&
+          matchKind !== "connector" &&
+          matchKind !== "site" &&
+          matchKind !== "connection_tool")
+      )
         return;
-      await rpc(store, "approvalRules/set", { scope, effect: next, matchKind, matchValue });
+      const { scope, options, expectedTarget } = approvalTarget(spaceId);
+      await rpc(
+        store,
+        "approvalRules/set",
+        { scope, expectedTarget, effect: next, matchKind, matchValue },
+        options,
+      );
     }),
 
   // A new rule starts as Always ask, as on the other clients; its row then moves it.
-  addApprovalRule: ([matchValue], store) =>
+  addApprovalRule: ([spaceId, matchValue], store) =>
     reply(async () => {
-      await rpc(store, "approvalRules/set", {
-        scope,
-        effect: "require_approval",
-        matchKind: "tool",
-        matchValue,
-      });
+      const { scope, options, expectedTarget } = approvalTarget(spaceId);
+      await rpc(
+        store,
+        "approvalRules/set",
+        { scope, expectedTarget, effect: "require_approval", matchKind: "tool", matchValue },
+        options,
+      );
     }),
 
-  removeApprovalRule: ([id], store) =>
+  removeApprovalRule: ([spaceId, id], store) =>
     reply(async () => {
-      await rpc(store, "approvalRules/remove", { scope, id });
+      const { scope, options, expectedTarget } = approvalTarget(spaceId);
+      await rpc(store, "approvalRules/remove", { scope, expectedTarget, id }, options);
     }),
 
   spendingLimit: async (_args, store) => {

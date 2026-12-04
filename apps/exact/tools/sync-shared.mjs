@@ -19,6 +19,7 @@
 //   bot-sections.js  how `@rakazo/core` groups a chat list into pinned chats and sections, with bot-sections.d.ts
 //   organizations.js who may manage an organization, and who an address typed into a Space's invite is, from `@rakazo/core`
 //   action-approval.js the approval rule labels, choices and effects of `@rakazo/core`, with action-approval.d.ts
+//   room-settings.js how `@rakazo/core` reads and changes a team-chat room's listening and automated senders
 //   spending.js      how `@rakazo/core` reads and shows a spending limit's amount, with spending.d.ts
 //   search.js        how `@rakazo/core` keys, dedupes and previews Space search results, with search.d.ts
 //   bot-templates.js the apps a bot template works with, from `@rakazo/core`, with bot-templates.d.ts
@@ -62,10 +63,21 @@ const CODE = {
   "bot-secrets": "contracts/src/bots/bot-secrets",
   "vault-items": "contracts/src/integrations/vault-items",
   "vault-import": "contracts/src/integrations/vault-import",
+  "agent-import": "contracts/src/integrations/agent-import",
+  "agent-import-document": "core/src/agent-import/document",
+  "agent-import-selection": "core/src/agent-import/selection",
   "live-thread": "core/src/threads/live-thread",
+  "attachment-mime": "core/src/messages/attachments",
   "avatar-art": "core/src/avatars/avatar-art",
   "app-catalog": "core/src/integrations/app-catalog",
+  "messaging-providers": "core/src/messaging/messaging-providers",
+  "meeting-display": "core/src/meetings/meeting-display",
+  "meeting-status": "i18n/src/meeting-status",
+  "messaging-requests": "core/src/messaging/messaging-requests",
+  "room-settings": "core/src/bots/room-settings",
   "thread-cards": "core/src/threads/thread-cards",
+  "speech-text": "core/src/calls/speech-text",
+  "voice-response": "core/src/calls/voice-response",
   "routine-presets": "core/src/routines/routine-presets",
   "bot-model": "core/src/bots/bot-model",
   "model-providers": "core/src/models/model-providers",
@@ -83,7 +95,7 @@ const CODE = {
   "chat-snooze": "core/src/threads/chat-snooze",
   "bot-sections": "core/src/bots/bot-sections",
   organizations: "core/src/account/organizations",
-  "action-approval": "core/src/runs/action-approval",
+  "action-approval": "core/src/runs/approval/action-approval",
   spending: "core/src/billing/spending",
   "usage-model-labels": "core/src/billing/usage-model-labels",
   "best-effort": "logging/src/best-effort",

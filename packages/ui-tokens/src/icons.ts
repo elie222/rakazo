@@ -23,6 +23,7 @@ export const iconRoles = {
   close: { lucide: "x", sf: "xmark", exact: "close" },
   contact: { lucide: "map-pin", sf: "mappin.and.ellipse", exact: "location" },
   copy: { lucide: "copy", sf: "doc.on.doc", exact: "copy" },
+  dictate: { lucide: "mic", sf: "mic" },
   document: { lucide: "file-text", sf: "doc", exact: "document" },
   download: { lucide: "download", sf: "arrow.down.to.line", exact: "download" },
   edit: { lucide: "pencil", sf: "pencil", exact: "pencil" },
@@ -49,6 +50,8 @@ export const iconRoles = {
   people: { lucide: "users", sf: "person.2", exact: "people" },
   person: { lucide: "circle-user", sf: "person.crop.circle", exact: "person" },
   photo: { lucide: "image", sf: "photo", exact: "photo" },
+  play: { lucide: "play", sf: "play.fill", exact: "play" },
+  messagePin: { lucide: "pin", sf: "pin" },
   /** No SF Symbol draws this plug, so every client draws Lucide's. */
   plug: { lucide: "plug" },
   previous: { lucide: "chevron-up", sf: "chevron.up" },

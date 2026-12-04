@@ -105,6 +105,31 @@ describe("createExternalConversationRepos", () => {
     });
   });
 
+  it("rejects a changed policy using the previous policy in the atomic update", async () => {
+    const owner = { id: "ext-1", spaceId: actor.spaceId, userId: actor.userId };
+    const previousPolicy = {
+      teamChatAmbientEnabled: null,
+      teamChatRules: "Reply after lunch.",
+      automatedSenderPolicies: {},
+    };
+    const policy = { ...previousPolicy, teamChatRules: "Reply before lunch." };
+    const updateMany = vi.fn(async () => ({ count: 0 }));
+    const findFirst = vi.fn(async () => ({ id: owner.id }));
+    const repos = createExternalConversationRepos({
+      externalConversation: { updateMany, findFirst },
+    } as never);
+    await expect(repos.updatePolicy(actor, owner.id, policy, previousPolicy)).rejects.toMatchObject(
+      {
+        kind: "CONFLICT",
+      },
+    );
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { ...owner, ...previousPolicy, automatedSenderPolicies: { equals: {} } },
+      data: policy,
+    });
+    expect(findFirst).toHaveBeenCalledWith({ where: owner, select: { id: true } });
+  });
+
   it("throws IsolationError when the policy row is missing", async () => {
     const repos = createExternalConversationRepos({
       externalConversation: { updateMany: vi.fn(async () => ({ count: 0 })) },

@@ -69,7 +69,7 @@ component SpacePane
     shownSpaceId: string
     billing: bool
     go: action
-    // The only Space follows the account, so its own settings show only once one was customized.
+    // Keep the account defaults in a lone Space, with the option to customize its approvals.
     lone: bool
     // The Space was renamed, so the names listed elsewhere read again.
     nameChanged: action
@@ -99,7 +99,7 @@ component SpacePane
   derive changedName = editing and draft.trim() != "" and draft.trim() != space.name
   derive busy = pending(renamed) or pending(changed) or pending(invited) or pending(left)
   derive deleteTitle = space.botCount == 1 ? `Delete ${space.name} and its 1 bot?` : space.botCount > 1 ? `Delete ${space.name} and its ${space.botCount} bots?` : `Delete ${space.name}?`
-  derive showOverrides = space.overridesKnown and (not lone or space.overrides.length > 0)
+  derive showAllOverrides = not lone or space.overrides.length > 0
   derive shownProblem = failed(space) ? "Can’t load this Space." : problem
   action edit(v: string)
     draft = v
@@ -253,18 +253,24 @@ component SpacePane
               testId="space-overrides-error"
             SettingsButton(label="Retry", kind="secondary", enabled=(not pending(space)), press=reload,
               testId="space-overrides-retry")
-        if showOverrides
+        if space.overridesKnown
           SettingsSection(title="Settings for this Space")
-            for o, i in space.settings key=o.id
+            for o, i in space.settings.filter(o => showAllOverrides or o.id == "confirmations") key=o.id
               column
                 if i > 0
                   box height=1 background-color="border"
                 row min-height="row.default" padding="8px 16px" gap=16 align-items="center" box-sizing="border-box"
-                  column flex=1 min-width=0 gap=1
-                    text o.label
-                    if not space.overrides.includes(o.id)
-                      text "Same as your account" color="muted-foreground" font="-exact-footnote"
-                        testId=`space-setting-${o.id}-same`
+                  if ["confirmations", "voice"].includes(o.id) and space.overrides.includes(o.id)
+                    link href=(o.id == "voice" ? path("spaceVoice", spaceId) : path("spaceApprovals", spaceId)) flex=1 min-width=0 display="flex" align-items="center"
+                      gap=8 color="foreground" text-decoration="none" testId=(o.id == "voice" ? "space-open-voice" : "space-open-approvals")
+                      text o.label flex=1
+                      image "symbol:forward-chevron" color="faint-foreground" font="-exact-footnote" aria-hidden="true"
+                  else
+                    column flex=1 min-width=0 gap=1
+                      text o.label
+                      if not space.overrides.includes(o.id)
+                        text "Same as your account" color="muted-foreground" font="-exact-footnote"
+                          testId=`space-setting-${o.id}-same`
                   Switch(checked=space.overrides.includes(o.id), label=`Customize ${o.label}`, enabled=(not busy),
                     native=(page.platform == "ios"), toggle=toggleSetting(o.id), testId=`space-setting-${o.id}`)
         if loaded and billing

@@ -1,4 +1,5 @@
 export { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
+export * from "./analytics/experiments.js";
 export * from "./analytics/product-analytics.js";
 export * from "./approvals/auto-review.js";
 export {

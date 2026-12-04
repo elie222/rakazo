@@ -1,9 +1,13 @@
-import type { MessageReaction } from "@rakazo/contracts";
-import type { ThreadSnapshotEvent } from "@rakazo/core/live-thread";
+import type { MessageReaction, RpcOutput } from "@rakazo/contracts";
+import type { LiveThreadMessage, ThreadSnapshotEvent } from "@rakazo/core/live-thread";
 import {
+  appendNewerThreadPage,
   applyThreadSendReceipt,
+  forwardProbeAfterPage,
+  leaveThreadWindow,
   mergeThreadSnapshot,
   needsThreadSnapshotAfterEvent,
+  openThreadWindow,
   prependThreadHistoryPage,
   reduceThreadSnapshot,
   rememberTerminalRun,
@@ -14,7 +18,7 @@ import type { LiveEnd } from "../api/client.ts";
 import { ApiError, Refusal, reply, rethrowBake, rpc, rpcStream } from "../api/client.ts";
 import { readProfile } from "../auth/session.ts";
 import { DECLINE, DISMISS, secretAnswer, secretRefusal, toolQuestionAnswer } from "./ask-forms.ts";
-import { keepFile, keepPictures, upload } from "./attachments.ts";
+import { keepFile, keepPictures, releaseComposerFiles, upload } from "./attachments.ts";
 import { answerCard, beginCardSignIn, checkCardSignIn } from "./card-actions.ts";
 import { sentDraft } from "./drafts.ts";
 import { messageMentions } from "./mentions.ts";
@@ -28,7 +32,13 @@ import {
   threadView,
 } from "./thread-rows.ts";
 import type { OpenThread } from "./thread-store.ts";
-import { openThread, rememberViewer, threadTarget, viewer } from "./thread-store.ts";
+import {
+  invalidateThreadHistory,
+  openThread,
+  rememberViewer,
+  threadTarget,
+  viewer,
+} from "./thread-store.ts";
 
 type Thread = Result<"thread">;
 
@@ -37,7 +47,33 @@ let composers = 0;
 /** `Live.status` once the snapshot is read and the stream can open. */
 const READY_TO_OPEN = -1;
 
-const MAX_JUMP_PAGES = 20;
+function leaveHistory(thread: OpenThread): void {
+  thread.historyEpoch += 1;
+  if (!thread.snapshot || thread.newerCursor === null) return;
+  thread.snapshot = leaveThreadWindow(thread.snapshot, thread.newerCursor);
+  thread.newerCursor = null;
+  thread.newerProbe = undefined;
+  thread.seq += 1;
+}
+
+/** Preserve messages changed by the live stream while a page was in flight. */
+function preserveLivePageChanges(
+  page: RpcOutput<"threads/messages">,
+  before: readonly LiveThreadMessage[],
+  current: readonly LiveThreadMessage[],
+): RpcOutput<"threads/messages"> {
+  if (before === current) return page;
+  const previous = new Map(before.map((message) => [message.id, message]));
+  const latest = new Map(current.map((message) => [message.id, message]));
+  return {
+    ...page,
+    messages: page.messages.map((message) => {
+      const live = latest.get(message.id);
+      if (!live || live === previous.get(message.id)) return message;
+      return { ...message, ...live, threadId: message.threadId, seq: message.seq };
+    }),
+  };
+}
 
 /** Without it the transcript still reads; only a retry, which needs to be yours, is not offered. */
 async function readViewer(store: Store): Promise<void> {
@@ -124,6 +160,8 @@ export const threadSources: Pick<
   | "reactToMessage"
   | "loadOlder"
   | "findMessage"
+  | "showLatestMessages"
+  | "loadNewerMessages"
   | "markRead"
   | "stopRun"
   | "answerAsk"
@@ -180,7 +218,10 @@ export const threadSources: Pick<
         onEvent: (event) => {
           const threadEvent = event as ThreadSnapshotEvent;
           rememberTerminalRun(thread.terminalRuns, threadEvent);
-          thread.snapshot = reduceThreadSnapshot(thread.snapshot, threadEvent);
+          const before = thread.snapshot;
+          thread.snapshot = reduceThreadSnapshot(before, threadEvent);
+          if (threadEvent.type === "thread.cleared" && thread.snapshot !== before)
+            invalidateThreadHistory(thread);
           if (needsThreadSnapshotAfterEvent(threadEvent)) thread.stale = true;
           thread.seq += 1;
         },
@@ -239,6 +280,7 @@ export const threadSources: Pick<
         ...(replyTo ? { replyToMessageId: replyTo } : {}),
         clientNonce,
       });
+      leaveHistory(thread);
       thread.snapshot = applyThreadSendReceipt(
         thread.snapshot,
         { botId: id, runId: receipt.runId, taskId: receipt.taskId },
@@ -248,6 +290,7 @@ export const threadSources: Pick<
       if (!thread.connected) thread.stale = true;
       thread.seq += 1;
       await sentDraft(storage, kind, id, text);
+      await releaseComposerFiles(storage, paths);
     }),
 
   loadOlder: ([kind, id], store) =>
@@ -255,31 +298,79 @@ export const threadSources: Pick<
       const thread = openThread(kind, id);
       const before = thread.snapshot?.olderCursor;
       if (before == null) return;
+      const epoch = thread.historyEpoch;
       const page = await rpc(store, "threads/messages", { ...threadTarget(kind, id), before });
+      if (epoch !== thread.historyEpoch || before !== thread.snapshot?.olderCursor) return;
       thread.snapshot = prependThreadHistoryPage(thread.snapshot, page);
       thread.seq += 1;
     }),
 
-  // A message further back than the pages read is reached by reading earlier pages, as far as a
-  // search can sensibly reach.
   findMessage: async ([kind, id, messageId], store) => {
     let rowId = "";
     const answer = await reply(async () => {
       const thread = openThread(kind, id);
+      const epoch = ++thread.historyEpoch;
       await fresh(store, kind, id, thread);
-      const cleared = thread.cleared;
-      for (let pages = 0; ; pages += 1) {
-        rowId = messageRowId(thread, messageId, viewer());
-        const before = thread.snapshot?.olderCursor;
-        if (rowId || before == null || pages >= MAX_JUMP_PAGES) return;
-        const page = await rpc(store, "threads/messages", { ...threadTarget(kind, id), before });
-        // A chat cleared meanwhile no longer holds the message.
-        if (thread.cleared !== cleared) return;
-        thread.snapshot = prependThreadHistoryPage(thread.snapshot, page);
-        thread.seq += 1;
-      }
+      if (epoch !== thread.historyEpoch || !thread.snapshot) return;
+      rowId = messageRowId(thread, messageId, viewer());
+      if (rowId) return;
+      const before = thread.snapshot.messages;
+      const page = await rpc(store, "threads/messages", {
+        ...threadTarget(kind, id),
+        around: { messageId },
+      });
+      if (epoch !== thread.historyEpoch || !thread.snapshot) return;
+      const latest = leaveThreadWindow(thread.snapshot, thread.newerCursor);
+      const opened = openThreadWindow(
+        latest,
+        preserveLivePageChanges(page, before, thread.snapshot.messages),
+      );
+      rowId = messageRowId({ ...thread, ...opened }, messageId, viewer());
+      if (!rowId) throw new Refusal("This message is no longer available.");
+      thread.snapshot = opened.snapshot;
+      thread.newerCursor = opened.newerCursor;
+      thread.newerProbe = undefined;
+      thread.seq += 1;
     });
     return { ...answer, rowId };
+  },
+
+  loadNewerMessages: ([kind, id], store) =>
+    reply(async () => {
+      const thread = openThread(kind, id);
+      const cursor = thread.newerCursor;
+      if (cursor === null || !thread.snapshot) return;
+      const before = thread.snapshot.messages;
+      const epoch = thread.historyEpoch;
+      const probe = thread.newerProbe ?? cursor + 1;
+      const page = await rpc(store, "threads/messages", {
+        ...threadTarget(kind, id),
+        around: { seq: probe },
+      });
+      if (epoch !== thread.historyEpoch || thread.newerCursor !== cursor || !thread.snapshot)
+        return;
+      const next = appendNewerThreadPage(
+        thread.snapshot,
+        cursor,
+        preserveLivePageChanges(page, before, thread.snapshot.messages),
+        page.coveredThroughSeq,
+      );
+      const progress = forwardProbeAfterPage({
+        probe,
+        newerCursor: cursor,
+        nextCursor: next.newerCursor,
+        reportedCoverage: page.coveredThroughSeq ?? null,
+      });
+      if (progress.stalled) throw new Refusal("Could not load newer messages.");
+      thread.snapshot = next.snapshot;
+      thread.newerCursor = next.newerCursor;
+      thread.newerProbe = progress.probe;
+      thread.seq += 1;
+    }),
+
+  showLatestMessages: ([kind, id]) => {
+    leaveHistory(openThread(kind, id));
+    return { error: "" };
   },
 
   // An emoji is a reply to the message, which every client shows as a count under it.
