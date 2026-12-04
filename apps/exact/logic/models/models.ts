@@ -112,6 +112,18 @@ const choiceOf = (option: ConnectedBackupOption): ModelRoleChoice => ({
   ...(option.credentialId ? { credentialId: option.credentialId } : {}),
 });
 
+function availableFallbacks(rows: ModelRoleChoice[], options: ConnectedBackupOption[]) {
+  // A row that names no connection runs on its provider's, so its model is taken too.
+  const taken = new Set(
+    rows.map((row) =>
+      row.credentialId || row.creditOfferingId ? modelRoleChoiceKey(row) : backupChoiceKey(row),
+    ),
+  );
+  return options.filter(
+    (option) => !taken.has(modelRoleChoiceKey(option)) && !taken.has(backupChoiceKey(option)),
+  );
+}
+
 function roleList(
   spec: { role: ModelRole; title: string },
   { view, catalog, options }: RoleRead,
@@ -154,12 +166,6 @@ function roleList(
         ? "Same as main model"
         : "Choose a model that can see the screen"
       : "Choose a model";
-  // A row that names no connection runs on its provider's, so its model is taken too.
-  const taken = new Set(
-    rows.map((row) =>
-      row.credentialId || row.creditOfferingId ? modelRoleChoiceKey(row) : backupChoiceKey(row),
-    ),
-  );
   const choice = (option: ConnectedBackupOption) => ({
     key: modelRoleChoiceKey(option),
     title: withConnectionName(option.label, option.connectionName),
@@ -198,11 +204,7 @@ function roleList(
         : []),
       ...options.map(choice),
     ],
-    fallbacks: options
-      .filter(
-        (option) => !taken.has(modelRoleChoiceKey(option)) && !taken.has(backupChoiceKey(option)),
-      )
-      .map(choice),
+    fallbacks: availableFallbacks(rows, options).map(choice),
     canAdd: Boolean(primary || deployment) && view.backups.length < MAX_MODEL_BACKUPS,
     thinking,
     levels: levels.length
@@ -352,8 +354,9 @@ export const modelsSources: Pick<
   },
 
   // One change to a purpose's list, made on the list as the server holds it now. `index` is the
-  // row acted on; `key` the model picked, or the thinking level.
-  setModelRole: ([spaceId, role, op, index, key], store) =>
+  // row acted on; `key` the model picked, or the thinking level. A replacement
+  // names the old fallback so an intervening reorder keeps the right target.
+  setModelRole: ([spaceId, role, op, index, key, fallbackKey], store) =>
     reply(async () => {
       const target = modelSettingsTarget(store, spaceId);
       const credentials = await rpc(store, "models/credentials", undefined, target.request);
@@ -377,6 +380,12 @@ export const modelsSources: Pick<
           ...rows.filter((row) => !sameModelRoleChoice(row, picked)),
           picked,
         ]);
+      } else if (op === "replace") {
+        if (!picked || !option) throw new Refusal("This model is no longer offered.");
+        const at = view.backups.findIndex((row) => modelRoleChoiceKey(row) === fallbackKey);
+        if (at < 0) throw new Refusal("This fallback changed. Open the picker again.");
+        if (availableFallbacks(rows, [option]).length === 0) return;
+        patch = { backups: view.backups.map((row, i) => (i === at ? picked : row)) };
       } else if (op === "remove") {
         patch = modelRoleListPatch(
           view,

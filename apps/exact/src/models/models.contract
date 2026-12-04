@@ -27,7 +27,10 @@ component ModelsPane
   derive question = match asked { case some(r) => r, case none => DisconnectQuestion(error="", id="", title="", message="") }
   action changeRole(role: string, op: string, index: number, key: string)
     if not busy
-      send roleSaved = setModelRole(spaceId, role, op, index, key)
+      send roleSaved = setModelRole(spaceId, role, op, index, key, "")
+  action replaceFallback(role: string, fallbackKey: string, key: string)
+    if not busy
+      send roleSaved = setModelRole(spaceId, role, "replace", 0, key, fallbackKey)
   action changeMedia(role: string, key: string)
     if not busy
       send mediaSaved = setMediaModel(spaceId, role, key)
@@ -73,7 +76,7 @@ component ModelsPane
               testId=`connect-${p.key}`)
       else
         for r in data.roles key=r.role
-          RoleSection(list=r, busy=busy, account=(spaceId == ""), change=changeRole, go=go)
+          RoleSection(list=r, busy=busy, account=(spaceId == ""), change=changeRole, replace=replaceFallback, go=go)
         if roleError != "" and not pending(roleSaved)
           SettingsError(message=roleError, testId="role-error")
         for m in data.media key=m.role
@@ -142,7 +145,7 @@ component LinkRow
             text detail font="-exact-footnote" color="muted-foreground" line-clamp=1
         image "symbol:forward-chevron" color="faint-foreground" font="-exact-footnote" aria-hidden="true"
 
-// One purpose's ordered list. The first row runs; tapping it picks another model. Each row's menu
+// One purpose's ordered list. Tapping a model row picks a replacement. Each row's menu
 // sets the main model's thinking, reorders, opens the model's or the provider's settings, or removes it.
 component RoleSection
   props
@@ -150,6 +153,7 @@ component RoleSection
     busy: bool
     account: bool
     change: action
+    replace: action
     go: action
   derive checkedKey = list.primaryKey == "" ? "default" : list.primaryKey
   view
@@ -171,10 +175,11 @@ component RoleSection
             testId=`role-${list.role}-${i}`
             if list.rows.length > 1
               text `${i + 1}` color="muted-foreground" font-variant-numeric="tabular-nums" aria-hidden="true"
-            if i == 0 and list.primaryKey != ""
-              button popovertarget=`pick-${list.role}` disabled=busy appearance="none" flex=1 min-width=0
+            if (i == 0 and list.primaryKey != "") or list.fallbacks.length > 0
+              button popovertarget=(i == 0 and list.primaryKey != "" ? `pick-${list.role}` : `replace-${list.role}-${i}`) disabled=busy appearance="none" flex=1 min-width=0
                 display="flex" align-items="center" gap=8 background-color="transparent" color="foreground"
-                aria-label=`${list.title}, ${row.model}` testId=`role-${list.role}-pick`
+                aria-label=(i == 0 and list.primaryKey != "" ? `${list.title}, ${row.model}` : `Change ${row.model}`)
+                testId=(i == 0 and list.primaryKey != "" ? `role-${list.role}-pick` : `role-${list.role}-replace-${i}`)
                 RowText(title=row.model, detail=row.detail, testId=`role-${list.role}-${i}`)
                 image "symbol:chooser" color="faint-foreground" font="-exact-caption1" aria-hidden="true"
             else
@@ -184,6 +189,9 @@ component RoleSection
               justify-content="center" background-color="transparent" color="muted-foreground"
               aria-label=`${row.model} options` testId=`role-${list.role}-${i}-menu`
               image "symbol:more"
+          if (i > 0 or list.primaryKey == "") and list.fallbacks.length > 0
+            ChoiceMenu(menuId=`replace-${list.role}-${i}`, label=`Change ${row.model}`, choices=list.fallbacks, selected="",
+              pick=replace(list.role, row.key), testId=`replace-${list.role}-${i}`)
           column id=`row-${list.role}-${i}` popover="auto" role="menu" aria-label=row.model
             if i == 0 and list.levels.length > 0
               column role="group" aria-labelledby=`thinking-${list.role}`

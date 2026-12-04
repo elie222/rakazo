@@ -73,6 +73,34 @@ test "fallbacks with no first model chosen stay below the model that runs instea
   expect text "role-main-0-title" == "Deep"
   expect tree missing "role-main-pick"
 
+test "choosing a replacement keeps the fallback in the same position" on web, macos
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"acme","providerName":"Acme","id":"acme-swift","label":"Swift"},{"provider":"acme","providerName":"Acme","id":"acme-deep","label":"Deep"},{"provider":"acme","providerName":"Acme","id":"acme-focus","label":"Focus"},{"provider":"acme","providerName":"Acme","id":"acme-long","label":"Long"}]}
+  answer fetch "https://rakazo.test/rpc/models/forRole" with 200 {"json":[{"provider":"acme","providerName":"Acme","id":"acme-swift","label":"Swift"},{"provider":"acme","providerName":"Acme","id":"acme-deep","label":"Deep"},{"provider":"acme","providerName":"Acme","id":"acme-focus","label":"Focus"},{"provider":"acme","providerName":"Acme","id":"acme-long","label":"Long"}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[{"id":"k1","provider":"acme","label":"Acme","modelId":null,"hasKey":true}]}
+  answer fetch "https://rakazo.test/rpc/models/role" with 200 {"json":{"primary":{"provider":"acme","modelId":"acme-swift","credentialId":"k1"},"backups":[{"provider":"acme","modelId":"acme-deep","credentialId":"k1"},{"provider":"acme","modelId":"acme-focus","credentialId":"k1"}]}}
+  answer fetch "https://rakazo.test/rpc/models/media" with 200 {"json":{"image":{"options":[],"selected":null},"video":{"options":[],"selected":null}}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/models"
+  clock data
+  clock settle
+  expect text "role-main-1-title" == "Deep"
+  tap "role-main-replace-1"
+  expect text "replace-main-1-0" == "Long (Acme)"
+  answer fetch "https://rakazo.test/rpc/models/setRole" with 200 {"json":{"primary":{"provider":"acme","modelId":"acme-swift","credentialId":"k1"},"backups":[{"provider":"acme","modelId":"acme-long","credentialId":"k1"},{"provider":"acme","modelId":"acme-focus","credentialId":"k1"}]}} after 2000
+  tap "replace-main-1-0"
+  clock data
+  expect disabled "role-main-replace-1"
+  answer fetch "https://rakazo.test/rpc/models/role" with 200 {"json":{"primary":{"provider":"acme","modelId":"acme-swift","credentialId":"k1"},"backups":[{"provider":"acme","modelId":"acme-long","credentialId":"k1"},{"provider":"acme","modelId":"acme-focus","credentialId":"k1"}]}}
+  clock +2000
+  clock data
+  expect text "role-main-0-title" == "Swift"
+  expect text "role-main-1-title" == "Long"
+  expect text "role-main-2-title" == "Focus"
+
 test "an account with no model is offered the providers, and an API key connects one" on web, macos
   answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "needsModel": true}}
   answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "acme", "providerName": "Acme", "id": "acme-swift", "label": "Swift", "recommended": true}, {"provider": "acme", "providerName": "Acme", "id": "acme-deep", "label": "Deep"}]}
