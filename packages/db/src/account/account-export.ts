@@ -351,7 +351,8 @@ async function* spaceRecords(
   };
   for (let cursor = ""; ; ) {
     const roots = await prisma.artifact.findMany({
-      where: { ...tenant, id: { gt: cursor }, rootArtifactId: null },
+      // Files from private chats would come back shared, so they stay out like those chats.
+      where: { ...tenant, id: { gt: cursor }, rootArtifactId: null, memberUserId: null },
       orderBy: { id: "asc" },
       take: PAGE,
     });
@@ -359,7 +360,12 @@ async function* spaceRecords(
       yield artifactRecord(root);
       for (let version = 0; ; ) {
         const versions = await prisma.artifact.findMany({
-          where: { ...tenant, rootArtifactId: root.id, version: { gt: version } },
+          where: {
+            ...tenant,
+            rootArtifactId: root.id,
+            memberUserId: null,
+            version: { gt: version },
+          },
           orderBy: { version: "asc" },
           take: PAGE,
         });
@@ -419,7 +425,7 @@ async function* spaceRecords(
   }
 
   const routines = await prisma.routine.findMany({
-    where: { ...tenant, botId: { in: [...botIds] } },
+    where: { ...tenant, botId: { in: [...botIds] }, memberUserId: null },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
   for (const routine of routines)
@@ -453,7 +459,7 @@ async function* spaceRecords(
     };
 
   const scratchpad = await prisma.scratchpadItem.findMany({
-    where: { ...tenant, botId: { in: [...botIds] } },
+    where: { ...tenant, botId: { in: [...botIds] }, memberUserId: null },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
   for (const item of scratchpad)

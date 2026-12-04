@@ -130,6 +130,21 @@ export function routineVisibleWhere(
   };
 }
 
+/**
+ * routineVisibleWhere for a member across bots in either mode, through each routine's bot:
+ * what every routine list, history and change by a person goes through.
+ */
+export function routineActorVisibleWhere(userId: string): Prisma.RoutineWhereInput {
+  return {
+    OR: [
+      { memberUserId: userId },
+      { memberUserId: null, bot: { conversationMode: "shared" } },
+      { memberUserId: null, userId },
+      { memberUserId: null, thread: { groupId: { not: null } } },
+    ],
+  };
+}
+
 /** Who may switch a bot between one shared chat and private chats: its creator or a Space owner. */
 export async function canManageBotConversationMode(
   prisma: Pick<PrismaClient, "space" | "member">,

@@ -15,6 +15,7 @@ import {
   LISTED_ARTIFACT,
   memberVisibleWhere,
   Prisma,
+  routineActorVisibleWhere,
   storedMessageBlocks,
   UNINDEXED_MESSAGE,
 } from "@rakazo/db";
@@ -361,16 +362,7 @@ export async function querySpaceSearch(
       ],
       bot: { archivedAt: null },
       // As each bot's routine list shows them: never another member's private routines.
-      AND: [
-        {
-          OR: [
-            { memberUserId: actor.userId },
-            { memberUserId: null, bot: { conversationMode: "shared" } },
-            { memberUserId: null, userId: actor.userId },
-            { memberUserId: null, thread: { groupId: { not: null } } },
-          ],
-        },
-      ],
+      AND: [routineActorVisibleWhere(actor.userId)],
     },
     include: { bot: { select: { name: true } } },
     take: SEARCH_LIMIT,

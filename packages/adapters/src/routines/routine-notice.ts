@@ -3,6 +3,7 @@ import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
   createThreadMessageInTransaction,
+  isPrivateBot,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -74,13 +75,16 @@ async function offersWebhookKey(prisma: PrismaClient, input: RoutineNoticeInput)
   return Boolean(bot?.webhookSecretId);
 }
 
-/** The bot's own chat, for a routine saved without one. */
+/**
+ * The bot's own chat, for a routine saved without one. A private bot has no chat everyone reads,
+ * so a change there leaves no row rather than one in the hidden shared chat.
+ */
 async function botThreadId(prisma: PrismaClient, botId: string): Promise<string | undefined> {
   const bot = await prisma.bot.findUnique({
     where: { id: botId },
-    select: { thread: { select: { id: true } } },
+    select: { conversationMode: true, thread: { select: { id: true } } },
   });
-  return bot?.thread?.id;
+  return bot && !isPrivateBot(bot) ? bot.thread?.id : undefined;
 }
 
 /**

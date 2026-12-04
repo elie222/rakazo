@@ -7,7 +7,13 @@ import {
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
 import { AttachmentValidationError, ClientError } from "@rakazo/core";
-import { IsolationError, LISTED_ARTIFACT, memberVisibleWhere, parseComputerMode } from "@rakazo/db";
+import {
+  IsolationError,
+  LISTED_ARTIFACT,
+  memberVisibleWhere,
+  parseComputerMode,
+  routineActorVisibleWhere,
+} from "@rakazo/db";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
 import { MEDIA_OPERATION_KINDS, readUsageBreakdown } from "../billing/usage-breakdown.js";
 import {
@@ -249,12 +255,24 @@ export function contentRoutes(ctx: RouterContext) {
           userId: context.actor.userId,
           signal: new AbortController().signal,
         };
-        const [memory, routines, files, history] = await Promise.all([
+        const [memory, ownMemory, routines, files, history] = await Promise.all([
           deps.prisma.memoryDocument.findMany({
             where: { botId: input.botId, spaceId: context.actor.spaceId },
           }),
+          // The exporter's own private memory with the bot, never another member's.
+          deps.prisma.memberMemoryDocument.findMany({
+            where: {
+              botId: input.botId,
+              spaceId: context.actor.spaceId,
+              memberUserId: context.actor.userId,
+            },
+          }),
           deps.prisma.routine.findMany({
-            where: { botId: input.botId, spaceId: context.actor.spaceId },
+            where: {
+              botId: input.botId,
+              spaceId: context.actor.spaceId,
+              AND: [routineActorVisibleWhere(context.actor.userId)],
+            },
           }),
           (async () => {
             const exported: ExportManifest["files"] = [];
@@ -280,7 +298,7 @@ export function contentRoutes(ctx: RouterContext) {
             color: bot.color,
             avatarSet: resolveBotAvatarSet(bot.avatarSet),
           },
-          memory: memory.map((m) => ({ path: m.path, content: m.content })),
+          memory: [...ownMemory, ...memory].map((m) => ({ path: m.path, content: m.content })),
           routines: routines.map((r) => ({
             name: r.name,
             prompt: r.prompt,

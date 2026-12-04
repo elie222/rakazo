@@ -32,7 +32,7 @@ import {
   endRoutinePastItsEnd,
   runBeforeEnd,
 } from "../../routines/routine-end.js";
-import { routineGroupThreadId } from "../../routines/routine-thread.js";
+import { routineHomeThreadId } from "../../routines/routine-thread.js";
 import {
   nextRoutineWatchAt,
   parseRoutineWatch,
@@ -196,8 +196,9 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     return;
   }
   if (!bot?.thread) return;
-  const targetThreadId = await routineGroupThreadId(deps.prisma, routine, bot.id);
-  const thread = targetThreadId ? { id: targetThreadId } : bot.thread;
+  const homeThreadId = await routineHomeThreadId(deps.prisma, routine, bot.id);
+  if (!homeThreadId) return;
+  const thread = { id: homeThreadId };
   const mcpEvent = parseRoutineWatch(routine.watch)?.mcpEvent;
   // A change trigger checks first, without a model; only news becomes a run.
   const watchTick =
