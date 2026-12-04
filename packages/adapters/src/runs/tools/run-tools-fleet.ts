@@ -58,6 +58,7 @@ async function archiveBot(ctx: RunContext, call: ToolCall) {
       runId: run.id,
       userId: run.userId,
       spaceId: run.spaceId,
+      threadId: ctx.source?.conversationThreadId ?? thread.id,
       confirmName: String(args.confirm_name ?? args.confirmName ?? ""),
       botId: args.bot_id ? String(args.bot_id) : args.botId ? String(args.botId) : undefined,
     },

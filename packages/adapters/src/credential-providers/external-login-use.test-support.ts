@@ -105,6 +105,9 @@ export function providerDatabase(options: { members?: number } = {}) {
         ? state.bot
         : null,
     ),
+    findUnique: vi.fn(async ({ where }: { where: { id: string } }) =>
+      state.bot && state.bot.id === where.id ? state.bot : null,
+    ),
   };
   client.externalEffect = {
     count: vi.fn(async () => state.codeEffects),

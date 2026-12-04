@@ -161,8 +161,11 @@ describe("commitBotUpdate", () => {
 
     expect(transaction).toHaveBeenCalledOnce();
     expect(botUpdate).toHaveBeenCalledOnce();
-    expect(tx.$queryRaw).toHaveBeenCalledOnce();
-    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
+    const lockQueries = tx.$queryRaw.mock.calls.map(([strings]) => strings.join(""));
+    expect(lockQueries[0]).toContain("bots");
+    expect(lockQueries[1]).toContain("threads");
+    expect(tx.$queryRaw.mock.invocationCallOrder[1]).toBeLessThan(
       botUpdate.mock.invocationCallOrder[0] ?? 0,
     );
     expect(appendEvent).toHaveBeenCalledWith(tx, {
@@ -286,10 +289,11 @@ describe("commitBotUpdate", () => {
       ),
     ).resolves.toEqual(updated);
 
-    // The default is read before the thread lock and before the bot row.
+    // The default is read before the bot lock, which precedes the thread lock.
     const queries = tx.$queryRaw.mock.calls.map(([strings]) => strings.join(""));
     expect(queries[0]).toContain("FOR SHARE");
-    expect(queries[1]).toContain("threads");
+    expect(queries[1]).toContain("bots");
+    expect(queries[2]).toContain("threads");
     expect(botUpdate).toHaveBeenCalledOnce();
     expect(notify).toHaveBeenCalledWith("thread-1", 4);
   });

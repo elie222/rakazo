@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { groupVisibleWhere } from "../bots/bot-visibility.js";
 import type { PrismaClient } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
 import { createGroupRepos } from "./groups.js";
@@ -405,8 +406,15 @@ describe("createGroup", () => {
         { bot: { id: "build", name: "Build", color: "#222", runs: [] } },
       ],
     };
+    // The bots come back in a different order than the caller asked for, so the recorded
+    // order has to come from the input, not from the lookup.
+    const botFindMany = vi.fn(async () => [
+      { id: "build", name: "Build", color: "#222", access: "space" },
+      { id: "lead", name: "Lead", color: "#111", access: "space" },
+    ]);
     const tx = {
-      $queryRaw: vi.fn(),
+      $queryRaw: vi.fn(async () => [{ ok: true }]),
+      bot: { findMany: botFindMany },
       spaceMember: {
         findUnique: vi.fn(async () => ({
           organizationId: "org-1",
@@ -421,16 +429,9 @@ describe("createGroup", () => {
       thread: { create: vi.fn() },
       message: { findMany: vi.fn(async () => []) },
     };
-    // The bots come back in a different order than the caller asked for, so the recorded
-    // order has to come from the input, not from the lookup.
     const prisma = {
       $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
-      bot: {
-        findMany: vi.fn(async () => [
-          { id: "build", name: "Build", color: "#222" },
-          { id: "lead", name: "Lead", color: "#111" },
-        ]),
-      },
+      bot: { findMany: botFindMany },
     } as unknown as PrismaClient;
     const actor = {
       spaceId: "workspace-1",
@@ -517,6 +518,7 @@ describe("listGroups archived", () => {
     };
     expect(query.where).toEqual({
       spaceId: "space-1",
+      ...groupVisibleWhere(actor.userId),
       OR: [
         { archivedAt: { not: null } },
         { members: { some: { bot: { archivedAt: { not: null } } } } },
@@ -545,6 +547,7 @@ describe("listGroups archived", () => {
     expect(listed.map((item) => item.id)).toEqual(["openable"]);
     expect(findMany.mock.calls[0]![0].where).toEqual({
       spaceId: "space-1",
+      ...groupVisibleWhere(actor.userId),
       archivedAt: null,
     });
   });

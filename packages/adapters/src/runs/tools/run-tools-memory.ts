@@ -5,11 +5,12 @@ import {
   isDeletableMemoryDocument,
   MEMORY_INDEX_PATH,
 } from "@rakazo/contracts";
-import { readHistory, searchHistory } from "@rakazo/db";
+import { botAudience, readHistory, searchHistory } from "@rakazo/db";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import { stampMemoryEntry, userMemoryDate } from "../../memory/memory-expiry.js";
 import { reportRecallFailure } from "../../memory/memory-failures.js";
 import { editMemory } from "../../memory/memory-tools.js";
+import { chatSharedWithChosenPeople, chatSpeakers } from "../../messaging/chat-speakers.js";
 import { MAX_RECALLED_MEMORIES } from "../../runtime/context/history-compaction.prompt.js";
 import { RememberInputSchema } from "../../tools/builtin-conversation.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -43,21 +44,39 @@ export function withoutBlankFields(args: Record<string, unknown>): Record<string
   );
 }
 
+async function currentChatAudience(
+  prisma: RunContext["deps"]["prisma"],
+  botId: string,
+  conversationThreadId: string,
+): Promise<string[] | undefined> {
+  const speakers = await chatSpeakers(prisma, botId, conversationThreadId);
+  const audiences = await Promise.all(speakers.map((speaker) => botAudience(prisma, speaker)));
+  const selected = audiences.filter((audience): audience is string[] => audience !== undefined);
+  if (!selected.length) return undefined;
+  return selected[0]!.filter((userId) =>
+    selected.slice(1).every((audience) => audience.includes(userId)),
+  );
+}
+
 async function readHistoryTool(ctx: RunContext, call: ToolCall) {
   const { deps, run } = ctx;
   const { name, args } = call;
+  const conversationThreadId = ctx.source?.conversationThreadId ?? run.threadId;
   const crossChat =
     name === "search_history"
       ? args.scope === "my_chats"
-      : typeof args.threadId === "string" &&
-        args.threadId !== (ctx.source.conversationThreadId ?? run.threadId);
+      : typeof args.threadId === "string" && args.threadId !== conversationThreadId;
   // Channel or webhook text claimed mid-turn revokes the grant for the rest of the run.
   const allowMyChats =
     crossChat && ctx.source.myChatsAllowed && !(await ctx.trust.receivedOutsideMessage());
   const scope = {
     spaceId: run.spaceId,
-    threadId: ctx.source.conversationThreadId ?? run.threadId,
+    threadId: conversationThreadId,
     botId: run.botId,
+    viewerUserId: run.userId,
+    readerAudience: crossChat
+      ? await currentChatAudience(deps.prisma, run.botId, conversationThreadId)
+      : undefined,
     channelId: ctx.source.channelId,
     searchBeforeSeq: ctx.source.historySearchBeforeSeq,
     allowMyChats,
@@ -99,6 +118,22 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
   return call.finish(redacted);
 }
 
+/**
+ * Re-evaluate whether this chat is restricted to chosen people before calling a semantic memory
+ * provider, so a bot narrowed mid-run cannot read or write Space-wide shared memory.
+ */
+async function currentMemoryScope(ctx: RunContext) {
+  const scope = ctx.memory.scope!;
+  if (scope === "isolated") return scope;
+  if (
+    ctx.bot &&
+    (await chatSharedWithChosenPeople(ctx.deps.prisma, ctx.bot.id, ctx.thread?.groupId))
+  ) {
+    return "isolated" as const;
+  }
+  return scope;
+}
+
 /** Memory documents, semantic memory and thread history. */
 export const memoryTools: ToolHandlers = {
   async remember(ctx, call) {
@@ -112,6 +147,16 @@ export const memoryTools: ToolHandlers = {
         ? { ...operation, content: stampMemoryEntry(operation.content, today, operation.until) }
         : operation,
     );
+    if (
+      parsed.data.shared &&
+      bot &&
+      (await chatSharedWithChosenPeople(deps.prisma, bot.id, thread?.groupId))
+    ) {
+      return call.finish({
+        error:
+          "This bot is shared with only chosen people, so it can't write to shared memory. Save to this bot's own memory instead.",
+      });
+    }
     const owner = parsed.data.shared
       ? { scope: "user" as const }
       : { scope: "bot" as const, botId: bot.id };
@@ -158,7 +203,12 @@ export const memoryTools: ToolHandlers = {
     }
   },
   async delete_shared_memory(ctx, call) {
-    const { deps, context } = ctx;
+    const { deps, context, bot, thread } = ctx;
+    if (bot && (await chatSharedWithChosenPeople(deps.prisma, bot.id, thread?.groupId))) {
+      return call.finish({
+        error: "This bot is shared with only chosen people, so it can't change shared memory.",
+      });
+    }
     const path = String(call.args.path ?? "").trim();
     if (!path) return call.finish({ error: "path is required" });
     if (!isDeletableMemoryDocument(path)) {
@@ -177,10 +227,11 @@ export const memoryTools: ToolHandlers = {
   async recall_memory(ctx, call) {
     const { bot, thread, context } = ctx;
     const { args } = call;
+    const scope = await currentMemoryScope(ctx);
     const response = await ctx.memory.semantic!.recall(
       {
         query: String(args.query ?? ""),
-        scope: ctx.memory.scope!,
+        scope,
         botId: bot.id,
         ...(thread.historyCompactedUpToSeq == null
           ? {}
@@ -202,8 +253,9 @@ export const memoryTools: ToolHandlers = {
     if (!ctx.memory.semantic?.reflect) {
       return { error: "This memory provider cannot answer questions from memory." };
     }
+    const scope = await currentMemoryScope(ctx);
     const response = await ctx.memory.semantic.reflect(
-      { query: String(args.query ?? ""), botId: bot.id, scope: ctx.memory.scope! },
+      { query: String(args.query ?? ""), botId: bot.id, scope },
       context,
     );
     if (!response.ok) return response;
@@ -217,11 +269,12 @@ export const memoryTools: ToolHandlers = {
   async save_memory(ctx, call) {
     const { bot, context } = ctx;
     const { args } = call;
+    const scope = await currentMemoryScope(ctx);
     return call.finish(
       await ctx.memory.semantic!.save(
         {
           content: String(args.content ?? ""),
-          scope: ctx.memory.scope!,
+          scope,
           botId: bot.id,
           source: { kind: "durable" },
         },
@@ -237,11 +290,12 @@ export const memoryTools: ToolHandlers = {
         error: "This memory provider does not support forgetting individual facts.",
       });
     }
+    const scope = await currentMemoryScope(ctx);
     return call.finish(
       await ctx.memory.semantic.forget(
         {
           id: String(args.id ?? ""),
-          scope: ctx.memory.scope!,
+          scope,
           botId: bot.id,
           ...(typeof args.entity === "string" && args.entity.trim()
             ? { entity: args.entity.trim() }

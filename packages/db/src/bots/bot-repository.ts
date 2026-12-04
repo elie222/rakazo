@@ -15,7 +15,7 @@ import {
   initialBotMemory,
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
-import { displayName, phoneCallSettings, ringingCall } from "@rakazo/core";
+import { ClientError, displayName, phoneCallSettings, ringingCall } from "@rakazo/core";
 import type { ComputerMode } from "../computers/computers.js";
 import {
   ensureComputerRecord,
@@ -41,6 +41,14 @@ import {
 import { readStateFor, snoozedUntilFor, unreadFor } from "../threads/thread-reads.js";
 import { chooseBotAvatar } from "./bot-avatar-choice.js";
 import { botThreadPreviews } from "./bot-previews.js";
+import { findOrCreateBotSectionInTx } from "./bot-sections.js";
+import {
+  BOT_ACCESS_SELECTED,
+  BOT_ACCESS_SPACE,
+  botVisibleWhere,
+  groupVisibleWhere,
+  visibleBotsWhere,
+} from "./bot-visibility.js";
 
 function isBotCreateConflict(error: unknown, clientId?: string): boolean {
   if (!isUniqueViolation(error)) return false;
@@ -91,6 +99,7 @@ function mapBot(
     memoryScope: string | null;
     createdAt: Date;
     updatedAt: Date;
+    access?: string;
     thread: { id: string; reads: Array<{ unread: boolean; snoozedUntil: Date | null }> } | null;
     computer: { scope: string } | null;
     voiceId?: string | null;
@@ -140,6 +149,7 @@ function mapBot(
     status,
     runErrorId,
     computerMode: bot.computer ? parseComputerMode(bot.computer.scope) : "team",
+    access: bot.access === BOT_ACCESS_SELECTED ? BOT_ACCESS_SELECTED : BOT_ACCESS_SPACE,
     createdAt: bot.createdAt.toISOString(),
     updatedAt: updatedAt.toISOString(),
     voiceId: bot.voiceId ?? null,
@@ -168,16 +178,67 @@ function botHistory(bot: { instructionHistory?: unknown }) {
   };
 }
 
+function selectedNeedsOwnComputer() {
+  return new ClientError(
+    "CONFLICT",
+    "A bot shared with chosen people needs its own computer. Share it with everyone in the Space before moving it to a Team Computer.",
+  );
+}
+
+/**
+ * A source bot's audience for a copy or child bot, read under a share lock so a sharing change
+ * cannot land between this snapshot and the new bot's creation. Someone who cannot manage the
+ * source's sharing gets a copy only they and the Space's owners see, since its creator could
+ * otherwise read and widen the source's list of chosen people.
+ */
+async function inheritedBotSharing(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  botId: string,
+): Promise<{ access: "space" | "selected"; memberUserIds: string[] }> {
+  const locked = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM bots WHERE id = ${botId} AND "spaceId" = ${actor.spaceId} FOR SHARE`;
+  if (!locked.length) throw new IsolationError();
+  const parent = await tx.bot.findUniqueOrThrow({
+    where: { id: botId },
+    select: { access: true, userId: true, members: { select: { userId: true } } },
+  });
+  if (parent.access !== BOT_ACCESS_SELECTED) return { access: BOT_ACCESS_SPACE, memberUserIds: [] };
+  if (parent.userId !== actor.userId) {
+    const owner = await tx.spaceMember.findFirst({
+      where: { spaceId: actor.spaceId, userId: actor.userId, role: { contains: "owner" } },
+      select: { id: true },
+    });
+    if (!owner) return { access: BOT_ACCESS_SELECTED, memberUserIds: [] };
+  }
+  return {
+    access: BOT_ACCESS_SELECTED,
+    memberUserIds: [...new Set([parent.userId, ...parent.members.map((member) => member.userId)])],
+  };
+}
+
 export function createRepos(
   prisma: PrismaClient,
   capabilities: { phoneCallsEnabled?: boolean; phoneCallRingSeconds?: number } = {},
 ) {
   async function listBotSectionsForSpaces(
     spaceIds: string[],
+    userId?: string,
   ): Promise<Array<BotSection & { spaceId: string }>> {
     if (spaceIds.length === 0) return [];
     const sections = await prisma.botSection.findMany({
-      where: { spaceId: { in: spaceIds } },
+      where: {
+        spaceId: { in: spaceIds },
+        ...(userId
+          ? {
+              OR: [
+                { userId },
+                { bots: { some: botVisibleWhere(userId) } },
+                { groups: { some: groupVisibleWhere(userId) } },
+              ],
+            }
+          : {}),
+      },
       orderBy: [{ position: "asc" }, { createdAt: "asc" }],
     });
     return sections.map((section) => ({
@@ -190,12 +251,17 @@ export function createRepos(
     }));
   }
 
-  async function listSpaceBotsForSpaces(spaceIds: string[], userId: string): Promise<SpaceBot[]> {
+  async function listSpaceBotsForSpaces(
+    spaceIds: string[],
+    userId: string,
+    options: { visibleToUserId?: string } = {},
+  ): Promise<SpaceBot[]> {
     if (spaceIds.length === 0) return [];
     const rows = await prisma.bot.findMany({
       where: {
         spaceId: { in: spaceIds },
         archivedAt: null,
+        ...(options.visibleToUserId ? botVisibleWhere(options.visibleToUserId) : {}),
       },
       select: {
         id: true,
@@ -248,7 +314,7 @@ export function createRepos(
       await prisma.bot.findMany({
         where: {
           id: options.botId,
-          spaceId: actor.spaceId,
+          ...visibleBotsWhere(actor),
           archivedAt: options.archived ? { not: null } : null,
         },
         omit: { instructionHistory: options.botId === undefined },
@@ -305,7 +371,7 @@ export function createRepos(
 
   return {
     async listBotSections(actor: Actor): Promise<BotSection[]> {
-      return listBotSectionsForSpaces([actor.spaceId]);
+      return listBotSectionsForSpaces([actor.spaceId], actor.userId);
     },
 
     listBotSectionsForSpaces,
@@ -314,48 +380,8 @@ export function createRepos(
       actor: Actor,
       input: { botId?: string; groupId?: string; name: string },
     ) {
-      const { name } = input;
       return prisma.$transaction(async (tx) => {
-        const target = input.botId
-          ? await tx.bot.findFirst({
-              where: {
-                id: input.botId,
-                spaceId: actor.spaceId,
-                archivedAt: null,
-              },
-              select: { id: true },
-            })
-          : await tx.chatGroup.findFirst({
-              where: {
-                id: input.groupId,
-                spaceId: actor.spaceId,
-                archivedAt: null,
-              },
-              select: { id: true },
-            });
-        if (!target) throw new IsolationError();
-
-        // Sections belong to the space: a name another member already used is the same section.
-        await lockSpaceForContentCreation(tx, actor);
-        const section =
-          (await tx.botSection.findFirst({
-            where: { spaceId: actor.spaceId, name },
-            orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-          })) ??
-          (await tx.botSection.create({
-            data: {
-              spaceId: actor.spaceId,
-              userId: actor.userId,
-              name,
-              position:
-                ((
-                  await tx.botSection.aggregate({
-                    where: { spaceId: actor.spaceId },
-                    _max: { position: true },
-                  })
-                )._max.position ?? -1) + 1,
-            },
-          }));
+        const { target, section } = await findOrCreateBotSectionInTx(tx, actor, input);
         if (input.botId) {
           await tx.bot.update({ where: { id: target.id }, data: { sectionId: section.id } });
         } else {
@@ -441,7 +467,7 @@ export function createRepos(
       const bot = await prisma.bot.findFirst({
         where: {
           id: botId,
-          spaceId: actor.spaceId,
+          ...visibleBotsWhere(actor),
           ...(options.includeArchived ? {} : { archivedAt: null }),
         },
         include: { thread: true, computer: true },
@@ -468,6 +494,11 @@ export function createRepos(
         avatarFamily?: number;
         parentBotId?: string | null;
         computerMode?: ComputerMode;
+        /** Created private from the first row; used by imports and copies of a selected bot. */
+        access?: "space" | "selected";
+        memberUserIds?: string[];
+        /** Copy this bot's sharing as it stands at creation, under a share lock on it. */
+        inheritSharingFrom?: string;
         spawnKey?: string;
         modelProvider?: string | null;
         modelId?: string | null;
@@ -495,7 +526,7 @@ export function createRepos(
         const parent = await prisma.bot.findFirst({
           where: {
             id: input.parentBotId,
-            spaceId: actor.spaceId,
+            ...visibleBotsWhere(actor),
           },
         });
         if (!parent) throw new IsolationError();
@@ -509,7 +540,7 @@ export function createRepos(
           disabledBuiltinTools = parent.disabledBuiltinTools;
         }
       }
-      const computerMode = input.computerMode ?? resolveDefaultComputerMode();
+      const defaultComputerMode = input.computerMode ?? resolveDefaultComputerMode();
       const settings = await prisma.deploymentSettings.findUnique({ where: { id: "default" } });
       const kind = newComputerKind(
         process.env.SANDBOX_PROVIDER ?? "docker",
@@ -525,6 +556,13 @@ export function createRepos(
             spaceId: actor.spaceId,
             userId: actor.userId,
           });
+          const inherited = input.inheritSharingFrom
+            ? await inheritedBotSharing(tx, actor, input.inheritSharingFrom)
+            : undefined;
+          const access = inherited?.access ?? input.access ?? BOT_ACCESS_SPACE;
+          const memberUserIds = inherited?.memberUserIds ?? input.memberUserIds;
+          // A selected bot's files go to nobody else, so it always uses its own computer.
+          const computerMode = access === BOT_ACCESS_SELECTED ? "dedicated" : defaultComputerMode;
           const positions = await tx.bot.aggregate({
             where: { spaceId: actor.spaceId },
             _max: { position: true },
@@ -582,6 +620,7 @@ export function createRepos(
               avatarSetPinned: input.avatarSetPinned ?? avatarSet !== defaultSet,
               position: (positions._max.position ?? -1) + 1,
               parentBotId: input.parentBotId ?? null,
+              access,
               computerId: computer.id,
               spawnKey,
               modelProvider,
@@ -591,6 +630,24 @@ export function createRepos(
               disabledBuiltinTools,
             },
           });
+          if (access === BOT_ACCESS_SELECTED && memberUserIds?.length) {
+            const members = await tx.spaceMember.findMany({
+              where: { spaceId: actor.spaceId, userId: { in: memberUserIds } },
+              select: { userId: true },
+            });
+            const found = new Set(members.map((member) => member.userId));
+            const validIds = [...new Set(memberUserIds)].filter((userId) => found.has(userId));
+            if (validIds.length) {
+              await tx.botMember.createMany({
+                data: validIds.map((userId) => ({
+                  botId: created.id,
+                  spaceId: actor.spaceId,
+                  userId,
+                })),
+                skipDuplicates: true,
+              });
+            }
+          }
           const thread = await tx.thread.create({
             data: {
               spaceId: actor.spaceId,
@@ -631,12 +688,11 @@ export function createRepos(
 
       const findBySpawnKey = async () => {
         if (!spawnKey) return null;
-        return prisma.bot.findUnique({
+        return prisma.bot.findFirst({
           where: {
-            spaceId_spawnKey: {
-              spaceId: actor.spaceId,
-              spawnKey,
-            },
+            spaceId: actor.spaceId,
+            spawnKey,
+            ...botVisibleWhere(actor.userId),
           },
           include: { thread: { include: { reads: readStateFor(actor.userId) } }, computer: true },
         });
@@ -679,28 +735,40 @@ export function createRepos(
       await prisma.$transaction(async (tx) => {
         const bots = await tx.bot.findMany({
           where: {
-            spaceId: actor.spaceId,
+            ...visibleBotsWhere(actor),
             archivedAt: null,
           },
-          select: { id: true },
+          select: { id: true, position: true },
+          orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
         });
         const existing = new Set(bots.map((bot) => bot.id));
         if (existing.size !== botIds.length || botIds.some((id) => !existing.has(id))) {
           throw new IsolationError();
         }
-        // ponytail: rosters are small; switch to one SQL CASE update only if this becomes hot.
+        // Keep hidden bots in their existing slots by reassigning only the visible bots' positions;
+        // break ties (such as newly created bots all at 0) so the chosen order persists.
+        const slots: number[] = [];
+        for (const bot of bots) {
+          const prev = slots.at(-1);
+          const pos = typeof bot.position === "number" ? bot.position : (prev ?? -1) + 1;
+          slots.push(prev !== undefined && pos <= prev ? prev + 1 : pos);
+        }
         await Promise.all(
-          botIds.map((id, position) => tx.bot.update({ where: { id }, data: { position } })),
+          botIds.map((id, index) =>
+            tx.bot.update({ where: { id }, data: { position: slots[index]! } }),
+          ),
         );
       });
     },
 
     async setBotComputer(actor: Actor, botId: string, mode: ComputerMode): Promise<Bot> {
       const bot = await prisma.bot.findFirst({
-        where: { id: botId, spaceId: actor.spaceId },
+        where: { id: botId, ...visibleBotsWhere(actor) },
         include: { computer: true },
       });
       if (!bot?.computer) throw new IsolationError();
+      if (bot.access === BOT_ACCESS_SELECTED && mode !== "dedicated")
+        throw selectedNeedsOwnComputer();
       const kind = bot.computer.kind;
       // Keep ensure + bot link in one transaction so a capped quota lock covers
       // both steps (a computer row alone does not count until a live bot refs it).
@@ -708,6 +776,15 @@ export function createRepos(
       // the team one is the Space's.
       const updated = await withTransactionRetry(() =>
         prisma.$transaction(async (tx) => {
+          if (mode !== "dedicated") {
+            // Sharing locks this row too, so a bot can't become selected while moving to Team.
+            await tx.$queryRaw`SELECT id FROM bots WHERE id = ${botId} FOR NO KEY UPDATE`;
+            const locked = await tx.bot.findFirst({
+              where: { id: botId },
+              select: { access: true },
+            });
+            if (locked?.access === BOT_ACCESS_SELECTED) throw selectedNeedsOwnComputer();
+          }
           const computer = await ensureComputerRecord(tx, {
             mode,
             spaceId: actor.spaceId,

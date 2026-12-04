@@ -12,13 +12,15 @@ export async function crossSpaceCommunicationAllowed(
       spaceId: string;
       crossSpaceCommunication: boolean;
       archivedAt: Date | null;
+      access?: string;
     }>
   >`
-    SELECT id, "spaceId", "crossSpaceCommunication", "archivedAt" FROM bots
+    SELECT id, "spaceId", "crossSpaceCommunication", "archivedAt", access FROM bots
     WHERE id = ${senderBotId} OR id = ${targetBotId}
     ORDER BY id FOR NO KEY UPDATE
   `;
-  if (bots.length !== 2 || bots.some((bot) => bot.archivedAt)) return false;
+  if (bots.length !== 2 || bots.some((bot) => bot.archivedAt || bot.access === "selected"))
+    return false;
   return (
     bots[0]!.spaceId === bots[1]!.spaceId ||
     bots.every((bot) => bot.crossSpaceCommunication === true)

@@ -11,6 +11,32 @@ import { DisabledBuiltinToolsSchema } from "./builtin-tools.js";
 /** The spawn key of the bot a new account starts with. */
 export const FIRST_BOT_SPAWN_KEY = "onboarding:first";
 
+/** Whether everyone in a Space sees a bot, or only chosen people. */
+export const BotShareModeSchema = z.enum(["space", "selected"]);
+export type BotShareMode = z.infer<typeof BotShareModeSchema>;
+
+export const BotSharingSchema = z.object({
+  mode: BotShareModeSchema,
+  /** People explicitly chosen to see the bot; empty when the viewer cannot manage sharing. */
+  memberIds: z.array(Id),
+  /** Number of chosen people; safe to show in the summary without exposing who they are. */
+  memberCount: z.number().int().nonnegative(),
+  /** The bot's creator and the Space's owners, who always see it. */
+  alwaysIds: z.array(Id),
+  /** Whether the viewer can change who the bot is shared with. */
+  canManage: z.boolean(),
+  /** Whether the bot has its own computer; sharing it with chosen people moves it to one first. */
+  ownComputer: z.boolean(),
+});
+export type BotSharing = z.infer<typeof BotSharingSchema>;
+
+export const SetBotSharingInput = z.object({
+  botId: Id,
+  mode: BotShareModeSchema,
+  memberIds: z.array(Id).default([]),
+});
+export type SetBotSharingInput = z.infer<typeof SetBotSharingInput>;
+
 export const AgentSecretSchema = z.object({
   id: Id,
   name: z.string().regex(AGENT_SECRET_NAME_PATTERN),
@@ -58,6 +84,8 @@ export const BotSchema = z.object({
   threadStatus: z.string().optional(),
   runErrorId: Id.nullable().default(null),
   computerMode: ComputerModeSchema,
+  /** "space" when everyone in the Space sees it, "selected" when limited to chosen people. */
+  access: BotShareModeSchema.optional(),
   updatedAt: z.string(),
   createdAt: z.string(),
   voiceId: z.string().nullable(),

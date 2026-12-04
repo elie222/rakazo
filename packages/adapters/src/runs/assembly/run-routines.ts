@@ -17,6 +17,8 @@ import {
 import type { Prisma } from "@rakazo/db";
 import {
   accountDeactivated,
+  canSeeBot,
+  canSeeGroup,
   isUniqueViolation,
   SpaceDeletionInProgressError,
   spaceTakesWork,
@@ -196,7 +198,30 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     return;
   }
   if (!bot?.thread) return;
+  const ownerScope = { userId: routine.userId, spaceId: routine.spaceId };
+  if (bot.access === "selected" && !(await canSeeBot(deps.prisma, ownerScope, bot.id))) {
+    await deps.prisma.routine.updateMany({
+      where: { id: routine.id, active: true },
+      data: { active: false, nextRunAt: null, resumeOnRestore: false },
+    });
+    return;
+  }
   const targetThreadId = await routineGroupThreadId(deps.prisma, routine, bot.id);
+  const targetGroupId = targetThreadId
+    ? ((
+        await deps.prisma.thread.findUnique({
+          where: { id: targetThreadId },
+          select: { groupId: true },
+        })
+      )?.groupId ?? null)
+    : null;
+  if (targetGroupId && !(await canSeeGroup(deps.prisma, ownerScope, targetGroupId))) {
+    await deps.prisma.routine.updateMany({
+      where: { id: routine.id, active: true },
+      data: { active: false, nextRunAt: null, resumeOnRestore: false },
+    });
+    return;
+  }
   const thread = targetThreadId ? { id: targetThreadId } : bot.thread;
   const mcpEvent = parseRoutineWatch(routine.watch)?.mcpEvent;
   // A change trigger checks first, without a model; only news becomes a run.
@@ -228,6 +253,22 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
   const timerNonce = timerTick ? routineTimerNonce(routine.id, scheduledFor) : undefined;
   const claim = async (tx: Prisma.TransactionClient) => {
     if (!(await spaceTakesWork(tx, routine.spaceId))) return null;
+    // Re-check visibility inside the claim transaction so a concurrent sharing removal cannot
+    // leave a new routine run queued.
+    if (bot.access === "selected" && !(await canSeeBot(tx, ownerScope, bot.id))) {
+      await tx.routine.updateMany({
+        where: { id: routine.id, active: true },
+        data: { active: false, nextRunAt: null, resumeOnRestore: false },
+      });
+      return null;
+    }
+    if (targetGroupId && !(await canSeeGroup(tx, ownerScope, targetGroupId))) {
+      await tx.routine.updateMany({
+        where: { id: routine.id, active: true },
+        data: { active: false, nextRunAt: null, resumeOnRestore: false },
+      });
+      return null;
+    }
     // The owner is part of the claim: a routine taken over mid-check runs as no one stale.
     const updated = await tx.routine.updateMany({
       where: {

@@ -1,5 +1,6 @@
 import { isServerRunError, normalizeRunError } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+import { canSeeBot, canSeeGroup } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { RoutineRunRef } from "./routine-backoff.js";
 import { routineGroupThreadId } from "./routine-thread.js";
@@ -107,15 +108,29 @@ export async function pauseRoutineAfterRepeatedFailures(
     "routine failure pause change",
     deps.events.publishSpaceChange?.(run.spaceId, "routines"),
   );
-  // The chat its next run would use, as a scheduled tick picks it.
-  const threadId =
-    (await routineGroupThreadId(deps.prisma, paused.routine, run.botId)) ??
-    (
-      await deps.prisma.bot.findUnique({
-        where: { id: run.botId },
-        select: { thread: { select: { id: true } } },
+  // The chat its next run would use, unless the owner can no longer see that group or bot.
+  const actor = { userId: run.userId, spaceId: run.spaceId };
+  const groupThreadId = await routineGroupThreadId(deps.prisma, paused.routine, run.botId);
+  const groupThread = groupThreadId
+    ? await deps.prisma.thread.findUnique({
+        where: { id: groupThreadId },
+        select: { groupId: true },
       })
-    )?.thread?.id;
+    : null;
+  const groupVisible =
+    !groupThread?.groupId || (await canSeeGroup(deps.prisma, actor, groupThread.groupId));
+  const directThreadId =
+    groupVisible && groupThreadId
+      ? null
+      : (await canSeeBot(deps.prisma, actor, run.botId))
+        ? (
+            await deps.prisma.bot.findUnique({
+              where: { id: run.botId },
+              select: { thread: { select: { id: true } } },
+            })
+          )?.thread?.id
+        : null;
+  const threadId = (groupVisible ? groupThreadId : null) ?? directThreadId;
   if (!threadId) return;
   await postRoutineWatchMessage(deps, {
     spaceId: run.spaceId,

@@ -169,13 +169,18 @@ describe("bot intro run", () => {
 describe("group restore with archived bots", () => {
   function fixture(archivedBots: Array<{ id: string; computerId: string | null }>, inUse = 0) {
     const bot = { update: vi.fn(async () => ({})) };
-    const chatGroup = { update: vi.fn(async () => ({})) };
+    // Visible to the restoring member, so the restore's check under the bots lock passes.
+    const chatGroup = {
+      findFirst: vi.fn(async () => ({ id: "group-1" })),
+      update: vi.fn(async () => ({})),
+    };
     const tx = {
       bot,
       chatGroup,
       chatGroupMember: {
         findMany: vi.fn(async () =>
           archivedBots.map(({ id, computerId }) => ({
+            botId: id,
             bot: { id, computer: computerId ? { id: computerId, userId: "user-1" } : null },
           })),
         ),
@@ -183,7 +188,8 @@ describe("group restore with archived bots", () => {
       computer: {
         count: vi.fn(async (args: { where: { id?: string } }) => (args.where.id ? 0 : inUse)),
       },
-      $queryRaw: vi.fn(async () => [{ id: "group-1", lock: "1" }]),
+      // Row locks, and the bots-share-one-audience check, which they all pass.
+      $queryRaw: vi.fn(async () => [{ id: "group-1", lock: "1", ok: true }]),
     };
     const routine = { findMany: vi.fn(async () => []) };
     const prisma = {
@@ -787,7 +793,8 @@ describe("boards.tickets.list", () => {
 
   function listDeps() {
     type TextMatch = { contains: string };
-    type Where = { OR?: Array<{ title?: TextMatch; description?: TextMatch }> };
+    type TextOr = { OR?: Array<{ title?: TextMatch; description?: TextMatch }> };
+    type Where = TextOr & { AND?: TextOr[] };
     const findMany = vi.fn(async (_args: { where: Where }) => []);
     const prisma = {
       board: {
@@ -821,8 +828,11 @@ describe("boards.tickets.list", () => {
     );
     expect(response?.status).toBe(200);
     const where = findMany.mock.calls[0]?.[0]?.where;
-    expect(where?.OR?.[0]?.title?.contains).toBe("50\\%\\_off");
-    expect(where?.OR?.[1]?.description?.contains).toBe("50\\%\\_off");
+    const textFilter = where?.AND?.find((clause: { OR?: Array<{ title?: unknown }> }) =>
+      clause?.OR?.some((branch) => "title" in branch),
+    );
+    expect(textFilter?.OR?.[0]?.title?.contains).toBe("50\\%\\_off");
+    expect(textFilter?.OR?.[1]?.description?.contains).toBe("50\\%\\_off");
   });
 });
 

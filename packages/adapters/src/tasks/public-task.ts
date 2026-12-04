@@ -1,6 +1,6 @@
 import type { MessageBlock, PublicTask, TaskStatus } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { storedMessageBlocks } from "@rakazo/db";
+import { botVisibleWhere, storedMessageBlocks } from "@rakazo/db";
 
 const RUN_TASK_STATUS: Record<string, TaskStatus> = {
   queued: "working",
@@ -100,7 +100,12 @@ export async function readPublicTask(
   beforeSeq?: number,
 ): Promise<PublicTask | null> {
   const task = await prisma.task.findFirst({
-    where: { id: owner.taskId, userId: owner.userId, spaceId: owner.spaceId },
+    where: {
+      id: owner.taskId,
+      userId: owner.userId,
+      spaceId: owner.spaceId,
+      bot: { is: botVisibleWhere(owner.userId) },
+    },
     select: {
       id: true,
       botId: true,

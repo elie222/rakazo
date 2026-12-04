@@ -23,6 +23,8 @@ import {
   AnswerTooLongError,
   answerToolQuestion,
   appendEventInTransaction,
+  canSeeBot,
+  canSeeGroup,
   createExternalConversationRepos,
   createThreadMessageInTransaction,
   IsolationError,
@@ -70,6 +72,7 @@ import {
   botsRunOwnModels,
   HEARTBEAT,
   modelSetup,
+  SESSION_RECHECK_MS,
   THREAD_MESSAGE_PAGE_SIZE,
   withHeartbeats,
 } from "./shared.js";
@@ -187,12 +190,25 @@ export function threadsRoutes(ctx: RouterContext) {
       subscribe: authed.threads.subscribe.handler(async function* ({ context, input }) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         const classifyRun = createThreadRunClassifier(deps.prisma);
+        // Opening the stream checked the person sees the chat. Sharing can change while it is
+        // open, so that is checked again on the session's cadence rather than on every event.
+        let audienceCheckedAt = Date.now();
+        const recheckAudience = async () => {
+          if (Date.now() - audienceCheckedAt < SESSION_RECHECK_MS) return;
+          const visible =
+            target.kind === "bot"
+              ? await canSeeBot(deps.prisma, context.actor, target.botId)
+              : await canSeeGroup(deps.prisma, context.actor, target.groupId);
+          if (!visible) throw new IsolationError();
+          audienceCheckedAt = Date.now();
+        };
         // Filter before the event becomes a frame. A dropped peer or background event still
         // re-checks the session, and it must not restart the silence window.
         const events = withHeartbeats(
           context,
           (signal) => deps.events.follow(target.threadId, input.cursor, signal),
           async (event) => {
+            await recheckAudience();
             switch (await classifyRun(event.runId)) {
               case "peer":
                 return shouldForwardPeerThreadEvent(event);
@@ -205,6 +221,7 @@ export function threadsRoutes(ctx: RouterContext) {
         );
         for await (const event of events) {
           if (event === HEARTBEAT) {
+            await recheckAudience();
             yield {
               id: "heartbeat",
               spaceId: context.actor.spaceId,
@@ -403,7 +420,9 @@ export function threadsRoutes(ctx: RouterContext) {
             });
             if (existing) return null;
           }
-          await lockSpaceGroup(tx, context.actor, target.groupId);
+          await lockSpaceGroup(tx, context.actor, target.groupId, {
+            viewerUserId: context.actor.userId,
+          });
           const group = await tx.chatGroup.findFirst({
             where: {
               id: target.groupId,

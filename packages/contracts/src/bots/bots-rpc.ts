@@ -24,9 +24,11 @@ import {
   BotSchema,
   BotSectionName,
   BotSectionSchema,
+  BotSharingSchema,
   CreateBotInput,
   ListedBotSchema,
   ReorderBotsInput,
+  SetBotSharingInput,
   UpdateBotInput,
 } from "./bot.js";
 import { BotEmailAddressesSchema, BotEmailAddressSchema, BotEmailNameSchema } from "./bot-email.js";
@@ -63,6 +65,8 @@ export const botsRpc = {
     list: oc.output(z.array(ListedBotSchema)),
     listArchived: oc.output(z.array(ListedBotSchema)),
     get: oc.input(botId).output(BotSchema),
+    sharing: oc.input(botId).output(BotSharingSchema),
+    setSharing: oc.input(SetBotSharingInput).output(BotSharingSchema),
     create: oc.input(CreateBotInput).output(BotSchema),
     importPreview: oc.input(AgentImportPreviewInput).output(AgentImportPlanSchema),
     importCreate: oc.input(AgentImportCreateInput).output(BotSchema),

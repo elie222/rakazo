@@ -47,6 +47,17 @@ function client(saved: Record<string, unknown> = routine) {
   return createRouterClient(
     createRouter({
       prisma: {
+        $transaction: vi.fn(async (fn: (tx: unknown) => unknown) =>
+          fn({
+            $queryRaw: vi.fn(async () => []),
+            bot: { findFirst: vi.fn(async () => ({ id: "bot-1" })) },
+            routine: {
+              findFirst: vi.fn(async () => saved),
+              create: write,
+              delete: vi.fn(async () => saved),
+            },
+          }),
+        ),
         bot: {
           findFirst: vi.fn(async () => ({
             id: "bot-1",

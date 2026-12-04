@@ -10,7 +10,7 @@ import {
   truncatePlainText,
 } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { countUnreadInboxChats, membersSnoozing } from "@rakazo/db";
+import { countUnreadInboxChats, membersSnoozing, visibleChatRecipients } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { notificationIdentity } from "../../notifications/notification-identity.js";
 import { messageBlocksText } from "../assembly/run-replies.prompt.js";
@@ -34,7 +34,7 @@ async function runNotice(
   enabled: boolean;
   groupId: string | null;
   externalConversationId?: string | null;
-  bot?: { id: string; name: string; color: string; avatarSet: string };
+  bot?: { id: string; name: string; color: string; avatarSet: string; access?: string };
 }> {
   // A routine carries its own notify setting, which decides on its failures.
   const routine = routineId
@@ -48,7 +48,16 @@ async function runNotice(
       userId: run.userId,
     },
     select: {
-      bot: { select: { id: true, name: true, color: true, avatarSet: true, notifyOnFinish: true } },
+      bot: {
+        select: {
+          id: true,
+          name: true,
+          color: true,
+          avatarSet: true,
+          notifyOnFinish: true,
+          access: true,
+        },
+      },
       thread: { select: { groupId: true, externalConversationId: true } },
     },
   });
@@ -106,9 +115,25 @@ export async function notifyRun(
           return [run.userId];
         })
       : [run.userId];
+  // Re-check every recipient against the chat's current audience when the chat is a group or a
+  // selected bot; every member of the Space sees a Space-wide 1:1 bot.
+  const audience =
+    notice.groupId || notice.bot?.access === "selected"
+      ? await visibleChatRecipients(
+          deps.prisma,
+          run.spaceId,
+          { groupId: notice.groupId, botId: run.botId },
+          recipients,
+        ).catch((error) => {
+          if (options.retryOnFailure) throw error;
+          getLogger().error("notification audience", error);
+          return [];
+        })
+      : recipients;
+  if (!audience.length) return;
   await deliverChatNotice(deps, {
     spaceId: run.spaceId,
-    recipients,
+    recipients: audience,
     message,
     groupId: notice.groupId,
     externalConversationId: notice.externalConversationId,
@@ -126,7 +151,7 @@ export async function notifyMemberMessage(
   input: { spaceId: string; threadId: string; authorUserId: string; text: string },
 ) {
   if (!deps.notifications && !deps.events.publishChatAlert) return;
-  const recipients = (await spaceMemberIds(deps.prisma, input.spaceId)).filter(
+  let recipients = (await spaceMemberIds(deps.prisma, input.spaceId)).filter(
     (userId) => userId !== input.authorUserId,
   );
   if (!recipients.length) return;
@@ -135,7 +160,14 @@ export async function notifyMemberMessage(
       where: { id: input.threadId, spaceId: input.spaceId, externalConversationId: null },
       select: {
         bot: {
-          select: { id: true, name: true, color: true, avatarSet: true, notifyOnFinish: true },
+          select: {
+            id: true,
+            name: true,
+            color: true,
+            avatarSet: true,
+            notifyOnFinish: true,
+            access: true,
+          },
         },
         group: {
           select: {
@@ -154,6 +186,17 @@ export async function notifyMemberMessage(
   ]);
   const botId = thread?.bot?.id ?? thread?.group?.members[0]?.botId;
   if (!thread || !botId || (!thread.groupId && !thread.bot?.notifyOnFinish)) return;
+  if (thread.groupId || thread.bot?.access === "selected") {
+    // Let audience lookup errors propagate (failing closed before delivery); the fire-and-forget
+    // caller logs them, while any retrying caller can retry cleanly.
+    recipients = await visibleChatRecipients(
+      deps.prisma,
+      input.spaceId,
+      { groupId: thread.groupId, botId },
+      recipients,
+    );
+  }
+  if (!recipients.length) return;
   const chatName = thread.group?.name ?? thread.bot?.name ?? "";
   const authorName = displayName(author?.name ?? "", "Someone");
   await deliverChatNotice(deps, {

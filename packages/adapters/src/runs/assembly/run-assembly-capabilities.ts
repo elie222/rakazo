@@ -12,7 +12,7 @@ import {
   messagingDmSurfaceNote,
   nonOwnerChatPrivacyBlock,
 } from "@rakazo/core";
-import { mayBeChannelMessage, parseComputerMode } from "@rakazo/db";
+import { mayBeChannelMessage, parseComputerMode, reachableBotsWhere } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { createApprovedEffectReplayQueue } from "../../approvals/approval-effect.js";
 import { appendOutsideText, taskPromptIsOutside } from "../../approvals/review-target-sources.js";
@@ -745,6 +745,7 @@ export async function selectRunTools(
             archivedAt: null,
             id: { not: bot.id },
             thread: { isNot: null },
+            ...(await reachableBotsWhere(deps.prisma, bot, run.userId)),
           },
           select: { id: true, name: true, description: true },
           orderBy: { createdAt: "asc" },

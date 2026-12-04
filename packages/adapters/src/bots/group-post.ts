@@ -8,13 +8,48 @@ import {
   IsolationError,
   isUniqueViolation,
   lockSpaceGroup,
+  sameAudience,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
 } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
+import { chatSpeakers } from "../messaging/chat-speakers.js";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 
-type PostingRun = { id: string; spaceId: string; threadId: string; botId: string };
+type PostingRun = {
+  id: string;
+  spaceId: string;
+  threadId: string;
+  conversationThreadId?: string;
+  botId: string;
+};
+
+export const POST_AUDIENCE_REFUSAL =
+  "that group isn't shared with the same people as this chat, so you can't post there";
+
+const audienceOf = (botIds: string[]) => [...new Set(botIds)].sort();
+
+/**
+ * Whether a post may leave this chat for `groupId`: everyone in the target group must see exactly
+ * the same people as every bot speaking here.
+ */
+export async function groupPostAudienceRefusal(
+  prisma: Pick<PrismaClient, "thread" | "chatGroupMember" | "chatGroup" | "$queryRaw">,
+  run: Pick<PostingRun, "spaceId" | "threadId" | "conversationThreadId" | "botId">,
+  groupId: string,
+): Promise<string | null> {
+  const [speakers, target] = await Promise.all([
+    chatSpeakers(prisma, run.botId, run.conversationThreadId ?? run.threadId),
+    prisma.chatGroup.findFirst({
+      where: { id: groupId, spaceId: run.spaceId, archivedAt: null },
+      select: { members: { where: { bot: { archivedAt: null } }, select: { botId: true } } },
+    }),
+  ]);
+  if (!target) return "that group is no longer available";
+  const audience = audienceOf([...speakers, ...target.members.map((member) => member.botId)]);
+  return (await sameAudience(prisma, audience, audience[0]!)) ? null : POST_AUDIENCE_REFUSAL;
+}
 
 /**
  * A group the bot belongs to, by id or exact name, other than the one this run is in: there the
@@ -70,23 +105,37 @@ export async function postToGroup(
     /** Saved attachments shown with the post. */
     files?: Array<Extract<MessageBlock, { kind: "image" | "file" }>>;
   },
-): Promise<{ error: string } | { ok: true; group: string; messageId: string; note: string }> {
+): Promise<
+  { error: string } | { ok: true; group: string; messageId: string; note: string; replayed?: true }
+> {
   const text = input.message.trim();
   if (!text) return { error: "message is required" };
   if (text.length > BOT_MESSAGE_MAX_LENGTH) return { error: BOT_MESSAGE_TOO_LONG };
   const clientNonce = input.deliveryKey ? `group-post:${input.deliveryKey}` : undefined;
-  const posted = (messageId: string) => ({
+  const posted = (messageId: string, replayed = false) => ({
     ok: true as const,
     group: group.name,
     messageId,
     note: `Posted in ${group.name}. It started no member.`,
+    ...(replayed ? { replayed: true as const } : {}),
   });
 
-  let committed: { error: string } | { messageId: string; threadId: string; eventSeq?: number };
+  const audienceThreadId = run.conversationThreadId ?? run.threadId;
+  let committed:
+    | { error: string }
+    | { messageId: string; threadId: string; eventSeq?: number; replayed?: true };
   try {
     committed = await deps.prisma.$transaction(async (tx) => {
+      const source = await tx.thread.findUnique({
+        where: { id: audienceThreadId },
+        select: { groupId: true },
+      });
       try {
-        await lockSpaceGroup(tx, run, group.id);
+        for (const groupId of [...new Set([source?.groupId, group.id])]
+          .filter((id): id is string => Boolean(id))
+          .sort()) {
+          await lockSpaceGroup(tx, run, groupId);
+        }
       } catch (error) {
         if (error instanceof IsolationError) return { error: "that group is no longer available" };
         throw error;
@@ -95,11 +144,20 @@ export async function postToGroup(
         where: { id: group.id, spaceId: run.spaceId, archivedAt: null },
         select: {
           thread: { select: { id: true } },
-          members: { where: { botId: run.botId, bot: { archivedAt: null } }, select: { id: true } },
+          members: { where: { bot: { archivedAt: null } }, select: { botId: true } },
         },
       });
       if (!current?.thread) return { error: "that group is no longer available" };
-      if (!current.members.length) return { error: "you are not a member of that group" };
+      if (!current.members.some((member) => member.botId === run.botId))
+        return { error: "you are not a member of that group" };
+      const audience = audienceOf([
+        ...(await chatSpeakers(tx, run.botId, audienceThreadId)),
+        ...current.members.map((member) => member.botId),
+      ]);
+      for (const botId of audience)
+        await tx.$queryRaw`SELECT id FROM bots WHERE id = ${botId} FOR NO KEY UPDATE`;
+      if (!(await sameAudience(tx, audience, audience[0]!)))
+        return { error: POST_AUDIENCE_REFUSAL };
       const threadId = current.thread.id;
       await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
       if (clientNonce) {
@@ -107,7 +165,7 @@ export async function postToGroup(
           where: { threadId_clientNonce: { threadId, clientNonce } },
           select: { id: true },
         });
-        if (existing) return { messageId: existing.id, threadId };
+        if (existing) return { messageId: existing.id, threadId, replayed: true };
       }
       // A superseded or ended attempt posts nothing.
       await assertRunCanWriteHistory(tx, run.id, { lease: runLeaseFor(deps, run.id) });
@@ -136,13 +194,16 @@ export async function postToGroup(
         where: { clientNonce, thread: { groupId: group.id } },
         select: { id: true },
       });
-      if (winner) return posted(winner.id);
+      if (winner) return posted(winner.id, true);
     }
     throw error;
   }
   if ("error" in committed) return committed;
   if (committed.eventSeq !== undefined) {
-    await deps.events.notify(committed.threadId, committed.eventSeq);
+    await bestEffort(
+      "notify the group post",
+      deps.events.notify(committed.threadId, committed.eventSeq),
+    );
   }
-  return posted(committed.messageId);
+  return posted(committed.messageId, committed.replayed === true);
 }

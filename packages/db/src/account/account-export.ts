@@ -4,6 +4,11 @@ import {
   ReplyQuotesSchema,
   RoutineEventFiltersSchema,
 } from "@rakazo/contracts";
+import {
+  groupVisibleWhere,
+  visibleArtifactWhere,
+  visiblePageWhere,
+} from "../bots/bot-visibility.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import {
   JsonColumnMismatchError,
@@ -103,12 +108,29 @@ export async function readAccountExport(
             spaceRecords(prisma, tenant, { owner: role === "owner", written }),
           ),
         artifacts: async function* () {
-          yield* written.artifacts;
+          const ids = written.artifacts.map((artifact) => artifact.id);
+          if (ids.length === 0) return;
+          // Re-check visibility after records() finishes so a revoked share never streams bytes.
+          const rows = await runAsTenant(tenant, () =>
+            prisma.artifact.findMany({
+              where: {
+                ...tenant,
+                id: { in: ids },
+                ...visibleArtifactWhere(tenant),
+              },
+              select: { id: true, storageKey: true },
+            }),
+          );
+          yield* rows;
         },
         homes: () =>
           runAsTenant(tenant, async () => {
             const bots = await prisma.bot.findMany({
-              where: { ...tenant, id: { in: written.botIds }, computerId: { not: null } },
+              where: {
+                ...tenant,
+                id: { in: written.botIds },
+                computerId: { not: null },
+              },
               orderBy: [{ createdAt: "asc" }, { id: "asc" }],
               select: { id: true, computer: { select: { homeKey: true, scope: true } } },
             });
@@ -163,6 +185,21 @@ async function* spaceRecords(
   const botIds = new Set(bots.map((bot) => bot.id));
   written.botIds.push(...botIds);
   const ownBot = (id: string | null) => (id && botIds.has(id) ? id : null);
+  // All exported bots belong to this user (where: tenant), so they are the creator and may
+  // export each restricted bot's member list.
+  const botMembers = botIds.size
+    ? await prisma.botMember.findMany({
+        where: { spaceId, botId: { in: [...botIds] } },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { botId: true, userId: true },
+      })
+    : [];
+  const chosenByBot = new Map<string, string[]>();
+  for (const member of botMembers) {
+    const chosen = chosenByBot.get(member.botId) ?? [];
+    chosen.push(member.userId);
+    chosenByBot.set(member.botId, chosen);
+  }
   for (const bot of bots)
     yield {
       type: "bot",
@@ -177,6 +214,8 @@ async function* spaceRecords(
       position: bot.position,
       sectionId: bot.sectionId,
       archivedAt: isoOrNull(bot.archivedAt),
+      access: bot.access === "selected" ? "selected" : "space",
+      ...(bot.access === "selected" ? { memberUserIds: chosenByBot.get(bot.id) ?? [] } : {}),
       parentBotId: ownBot(bot.parentBotId),
       memoryScope: bot.memoryScope,
       voiceId: bot.voiceId,
@@ -195,7 +234,7 @@ async function* spaceRecords(
     };
 
   const groups = await prisma.chatGroup.findMany({
-    where: tenant,
+    where: { ...tenant, ...groupVisibleWhere(userId) },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     include: { members: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] } },
   });
@@ -215,7 +254,11 @@ async function* spaceRecords(
 
   for (let cursor = ""; ; ) {
     const pages = await prisma.page.findMany({
-      where: { ...tenant, id: { gt: cursor } },
+      where: {
+        ...tenant,
+        id: { gt: cursor },
+        ...visiblePageWhere(tenant),
+      },
       orderBy: { id: "asc" },
       take: PAGE,
     });
@@ -351,7 +394,12 @@ async function* spaceRecords(
   };
   for (let cursor = ""; ; ) {
     const roots = await prisma.artifact.findMany({
-      where: { ...tenant, id: { gt: cursor }, rootArtifactId: null },
+      where: {
+        ...tenant,
+        id: { gt: cursor },
+        rootArtifactId: null,
+        ...visibleArtifactWhere(tenant),
+      },
       orderBy: { id: "asc" },
       take: PAGE,
     });
@@ -359,7 +407,12 @@ async function* spaceRecords(
       yield artifactRecord(root);
       for (let version = 0; ; ) {
         const versions = await prisma.artifact.findMany({
-          where: { ...tenant, rootArtifactId: root.id, version: { gt: version } },
+          where: {
+            ...tenant,
+            rootArtifactId: root.id,
+            version: { gt: version },
+            ...visibleArtifactWhere(tenant),
+          },
           orderBy: { version: "asc" },
           take: PAGE,
         });

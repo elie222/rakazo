@@ -81,11 +81,11 @@ describe("ensureFirstBot", () => {
     expect(deps.createBot).not.toHaveBeenCalled();
     expect(deps.prisma.bot.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: {
+        where: expect.objectContaining({
           spaceId: "space-1",
           archivedAt: null,
-          OR: [{ spawnKey: FIRST_BOT_SPAWN_KEY }, { name: "Chief" }],
-        },
+          AND: [{ OR: [{ spawnKey: FIRST_BOT_SPAWN_KEY }, { name: "Chief" }] }],
+        }),
       }),
     );
   });

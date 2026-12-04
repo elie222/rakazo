@@ -20,6 +20,7 @@ import {
 } from "../meeting-service.js";
 import { CalendarAuthorization, signCalendarConnectionRef } from "./calendar-authorization.js";
 import {
+  calendarRuleBot,
   matchCalendarRule,
   meetingBookingKey,
   selectedCalendarRule,
@@ -386,12 +387,7 @@ export class MeetingCalendarService {
                 ? await selectedCalendarRule(prisma, connectionId, event)
                 : null;
             const link = this.eligibleLink(event, window);
-            const bot = rule?.botId
-              ? await prisma.bot.findFirst({
-                  where: { id: rule.botId, spaceId: connection.spaceId, archivedAt: null },
-                  select: { id: true, name: true },
-                })
-              : null;
+            const bot = rule?.botId ? await calendarRuleBot(prisma, connection, rule.botId) : null;
             if (rule && bot && link && event.meetingUrl) {
               lease.signal.throwIfAborted();
               // A valid reservation that started during this pass can already be joining.

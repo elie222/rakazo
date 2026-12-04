@@ -12,7 +12,7 @@ import {
 import type { Actor, SettingsScope } from "@rakazo/contracts";
 import { isDeletableMemoryDocument } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import { accountPreferencesChangesScope, IsolationError } from "@rakazo/db";
+import { accountPreferencesChangesScope, IsolationError, visibleBotsWhere } from "@rakazo/db";
 import {
   disconnectMemoryProvider,
   persistMemoryProviderConfig,
@@ -35,6 +35,7 @@ export function memoryRoutes(ctx: RouterContext) {
         const docs = await deps.prisma.memoryDocument.findMany({
           where: {
             spaceId: context.actor.spaceId,
+            OR: [{ botId: null }, { bot: { is: visibleBotsWhere(context.actor) } }],
             ...(input.botId ? { botId: input.botId } : {}),
             ...(input.scope ? { scope: input.scope } : {}),
           },
@@ -72,6 +73,7 @@ export function memoryRoutes(ctx: RouterContext) {
           where: {
             id: input.documentId,
             spaceId: context.actor.spaceId,
+            OR: [{ botId: null }, { bot: { is: visibleBotsWhere(context.actor) } }],
           },
         });
         if (!doc) throw new IsolationError();
@@ -113,6 +115,7 @@ export function memoryRoutes(ctx: RouterContext) {
           where: {
             id: input.documentId,
             spaceId: context.actor.spaceId,
+            OR: [{ botId: null }, { bot: { is: visibleBotsWhere(context.actor) } }],
           },
         });
         if (!doc) throw new IsolationError();
@@ -142,6 +145,7 @@ export function memoryRoutes(ctx: RouterContext) {
         const docs = await deps.prisma.memoryDocument.findMany({
           where: {
             spaceId: context.actor.spaceId,
+            OR: [{ botId: null }, { bot: { is: visibleBotsWhere(context.actor) } }],
             ...(input.botId ? { botId: input.botId } : {}),
           },
         });
@@ -209,6 +213,7 @@ export function memoryRoutes(ctx: RouterContext) {
           where: {
             id: input.itemId,
             spaceId: context.actor.spaceId,
+            bot: visibleBotsWhere(context.actor),
           },
         });
         if (!existing) throw new IsolationError();
@@ -230,6 +235,7 @@ export function memoryRoutes(ctx: RouterContext) {
           where: {
             id: input.itemId,
             spaceId: context.actor.spaceId,
+            bot: visibleBotsWhere(context.actor),
           },
         });
         if (!existing) throw new IsolationError();

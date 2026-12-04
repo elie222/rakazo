@@ -161,9 +161,9 @@ it("resolves active group eligibility once for names, artifacts, and messages", 
   expect(eligibility.text).toContain("SELECT COUNT(*) FROM chat_group_members gm");
   expect(eligibility.text).toContain('INNER JOIN bots gb ON gb.id = gm."botId"');
   expect(eligibility.text).toContain('gm."groupId" = g.id AND gb."archivedAt" IS NULL');
-  expect(eligibility.text).not.toContain('"userId"');
-  expect(eligibility.text).toContain(") >= $2");
-  expect(eligibility.values).toEqual([actor.spaceId, GROUP_MEMBER_MIN]);
+  expect(eligibility.text).toContain("NOT EXISTS (SELECT 1 FROM chat_group_members");
+  expect(eligibility.values[0]).toBe(actor.spaceId);
+  expect(eligibility.values.at(-1)).toBe(GROUP_MEMBER_MIN);
 
   expect(prisma.chatGroup.findMany.mock.calls[0]?.[0]).toMatchObject({
     where: { spaceId: actor.spaceId, id: { in: ["group-test"] } },
@@ -218,7 +218,7 @@ it("searches for the characters the user typed, not SQL wildcards", async () => 
   const { prisma } = fixture(0);
   await querySpaceSearch(prisma as unknown as PrismaClient, actor, "50%_off");
 
-  const botFilter = prisma.bot.findMany.mock.calls[0]?.[0]?.where?.OR?.[0]?.name;
+  const botFilter = prisma.bot.findMany.mock.calls[0]?.[0]?.where?.AND?.[0]?.OR?.[0]?.name;
   expect(botFilter?.contains).toBe("50\\%\\_off");
 
   const groupFilter = prisma.chatGroup.findMany.mock.calls[0]?.[0]?.where?.name;
@@ -236,7 +236,7 @@ it("JSON-escapes backslashes only for the message scan", async () => {
   const { prisma } = fixture(0);
   await querySpaceSearch(prisma as unknown as PrismaClient, actor, String.raw`back\slash`);
 
-  const botFilter = prisma.bot.findMany.mock.calls[0]?.[0]?.where?.OR?.[0]?.name;
+  const botFilter = prisma.bot.findMany.mock.calls[0]?.[0]?.where?.AND?.[0]?.OR?.[0]?.name;
   expect(botFilter?.contains).toBe(String.raw`back\\slash`);
   const groupFilter = prisma.chatGroup.findMany.mock.calls[0]?.[0]?.where?.name;
   expect(groupFilter?.contains).toBe(String.raw`back\\slash`);

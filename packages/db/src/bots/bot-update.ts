@@ -1,8 +1,11 @@
+import type { Actor } from "@rakazo/contracts";
 import { displayName } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { Bot, Prisma, PrismaClient } from "../database/client.js";
+import { withTransactionRetry } from "../database/transaction-retry.js";
 import { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS } from "../threads/events.js";
 import { writeBotInstructions } from "./bot-instructions.js";
+import { findOrCreateBotSectionInTx } from "./bot-sections.js";
 
 type AppendEvent = typeof appendEventInTransaction;
 
@@ -38,6 +41,10 @@ export async function commitBotUpdate(
     expectedUserAvatarSet?: { userId: string; botAvatarSet: string };
     instructionRestore?: { versionId: string; undo?: boolean };
     reason?: string;
+    /** Runs inside the transaction before taking the thread lock, to hold group and bot locks in canonical order. */
+    guard?: (tx: Prisma.TransactionClient) => Promise<void>;
+    /** Move the bot into the Space's section with this name, created if missing, in this transaction. */
+    section?: { actor: Pick<Actor, "userId" | "spaceId">; name: string };
   },
   appendEvent: AppendEvent = appendEventInTransaction,
 ): Promise<{ id: string; name: string; description: string } | null> {
@@ -71,7 +78,9 @@ export async function commitBotUpdate(
   if (
     !options.emitBotUpdated &&
     options.data.instructions === undefined &&
-    !options.instructionRestore
+    !options.instructionRestore &&
+    !options.guard &&
+    !options.section
   ) {
     return options.prisma.bot.update({
       where,
@@ -81,49 +90,66 @@ export async function commitBotUpdate(
   }
 
   const { instructions, ...data } = options.data;
-  const committed = await options.prisma.$transaction(async (tx) => {
-    // The owner's share lock comes first: a timezone save holds the user row while it
-    // moves routines, and a routine wake inserts a task whose foreign key waits for the
-    // thread, so thread → user closes a cycle user → routines → thread around this write.
-    if (options.expectedUserAvatarSet) {
-      const [owner] = await tx.$queryRaw<Array<{ botAvatarSet: string | null }>>`
-        SELECT "botAvatarSet" FROM "user" WHERE id = ${options.expectedUserAvatarSet.userId} FOR SHARE`;
-      if (owner?.botAvatarSet !== options.expectedUserAvatarSet.botAvatarSet) return null;
-    }
-    // Event appends also lock the thread; all writers take it before the bot row.
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${options.threadId} FOR UPDATE`;
-    if (typeof instructions === "string" || options.instructionRestore) {
-      await writeBotInstructions(tx, {
-        botId: options.botId,
-        instructions,
-        reason: options.instructionRestore ? "Restore" : (options.reason ?? "Manual edit"),
-        expectedInstructions: options.expectedInstructions,
-        ...options.instructionRestore,
+  const committed = await withTransactionRetry(() =>
+    options.prisma.$transaction(async (tx) => {
+      // The Space lock precedes every other lock here (spaces -> chat_groups -> user -> bots).
+      const named = options.section
+        ? await findOrCreateBotSectionInTx(tx, options.section.actor, {
+            botId: options.botId,
+            name: options.section.name,
+          })
+        : undefined;
+      // The owner's share lock comes first: a timezone save holds the user row while it
+      // moves routines, and a routine wake inserts a task whose foreign key waits for the
+      // thread, so thread → user closes a cycle user → routines → thread around this write.
+      if (options.expectedUserAvatarSet) {
+        const [owner] = await tx.$queryRaw<Array<{ botAvatarSet: string | null }>>`
+          SELECT "botAvatarSet" FROM "user" WHERE id = ${options.expectedUserAvatarSet.userId} FOR SHARE`;
+        if (owner?.botAvatarSet !== options.expectedUserAvatarSet.botAvatarSet) return null;
+      }
+      // Take group/bot locks before the thread lock (canonical order: groups -> bots -> threads).
+      if (options.guard) {
+        await options.guard(tx);
+      } else {
+        await tx.$queryRaw`SELECT id FROM "bots" WHERE id = ${options.botId} FOR NO KEY UPDATE`;
+      }
+      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${options.threadId} FOR UPDATE`;
+      if (typeof instructions === "string" || options.instructionRestore) {
+        await writeBotInstructions(tx, {
+          botId: options.botId,
+          instructions,
+          reason: options.instructionRestore ? "Restore" : (options.reason ?? "Manual edit"),
+          expectedInstructions: options.expectedInstructions,
+          ...options.instructionRestore,
+        });
+      }
+      const updated = await tx.bot.update({
+        where,
+        data: { ...data, ...(named ? { sectionId: named.section.id } : {}) },
+        select: { id: true, name: true, description: true },
       });
-    }
-    const updated = await tx.bot.update({
-      where,
-      data,
-      select: { id: true, name: true, description: true },
-    });
-    const event = await appendEvent(tx, {
-      spaceId: options.spaceId,
-      threadId: options.threadId,
-      botId: options.botId,
-      type: "bot.updated",
-      payload: {
-        botId: updated.id,
-        name: updated.name,
-        description: updated.description,
-      },
-    });
-    return { updated, seq: event.seq };
-  }, THREAD_LOCK_TRANSACTION_OPTIONS);
+      if (!options.emitBotUpdated) return { updated, seq: undefined as number | undefined };
+      const event = await appendEvent(tx, {
+        spaceId: options.spaceId,
+        threadId: options.threadId,
+        botId: options.botId,
+        type: "bot.updated",
+        payload: {
+          botId: updated.id,
+          name: updated.name,
+          description: updated.description,
+        },
+      });
+      return { updated, seq: event.seq };
+    }, THREAD_LOCK_TRANSACTION_OPTIONS),
+  );
 
   if (!committed) return null;
-  await options.notify(options.threadId, committed.seq).catch((error) => {
-    getLogger().error("bot.updated realtime notification", error);
-  });
+  if (committed.seq !== undefined) {
+    await options.notify(options.threadId, committed.seq).catch((error) => {
+      getLogger().error("bot.updated realtime notification", error);
+    });
+  }
   return committed.updated;
 }
 

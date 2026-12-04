@@ -24,7 +24,7 @@ function fixture(activeIds: string[]) {
     thread: { id: "thread-1", reads: [{ unread: false }], messages: [] },
     members: owned.map((bot) => ({ bot: { ...bot, runs: [] } })),
   };
-  const lock = vi.fn().mockResolvedValue([{ id: "group-1" }]);
+  const lock = vi.fn().mockResolvedValue([{ id: "group-1", ok: true }]);
   const write = vi.fn().mockResolvedValue({});
   const remove = vi.fn().mockResolvedValue({ count: 2 });
   const create = vi.fn().mockResolvedValue({ count: 3 });
@@ -35,8 +35,10 @@ function fixture(activeIds: string[]) {
       members: activeIds.map((botId) => ({ botId, bot: { archivedAt: null } })),
     };
   });
+  const botFindMany = vi.fn().mockResolvedValue(owned.map((bot) => ({ ...bot, access: "space" })));
   const tx = {
     $queryRaw: lock,
+    bot: { findMany: botFindMany },
     chatGroup: {
       findFirst: read,
       update: write,
@@ -46,7 +48,7 @@ function fixture(activeIds: string[]) {
     message: { findMany: vi.fn(async () => []) },
   };
   const prisma = {
-    bot: { findMany: vi.fn().mockResolvedValue(owned) },
+    bot: { findMany: botFindMany },
     $transaction: async (run: (client: typeof tx) => unknown) => run(tx),
   };
   return { repos: createGroupRepos(prisma as unknown as PrismaClient), write, remove, create };
@@ -61,7 +63,10 @@ describe("membership replacement precondition", () => {
         botIds: ["a", "b", "c"],
         expectedBotIds: ["a", "b"],
       }),
-    ).rejects.toThrow("Group members changed");
+    ).rejects.toMatchObject({
+      kind: "CONFLICT",
+      message: "Group members changed. Refresh and try again.",
+    });
     expect(f.remove).not.toHaveBeenCalled();
     expect(f.create).not.toHaveBeenCalled();
     expect(f.write).not.toHaveBeenCalled();

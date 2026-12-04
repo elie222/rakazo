@@ -87,8 +87,18 @@ function groupRun() {
   const ctx = {
     deps: {
       prisma: {
+        thread: { findUnique: vi.fn(async () => ({ group: null })) },
+        spaceMember: { findMany: vi.fn(async () => []) },
         routine: { count, findMany, findFirst, deleteMany, updateMany },
-        bot: { findMany: findBots },
+        bot: {
+          findMany: findBots,
+          findUnique: vi.fn(async () => ({
+            spaceId: "s",
+            access: "space",
+            userId: "u",
+            members: [],
+          })),
+        },
         scratchpadItem: { findMany: vi.fn(async () => []) },
         taughtSkill: { findMany: vi.fn(async () => []) },
         space: { findFirst: vi.fn(async () => null) },

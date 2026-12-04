@@ -427,7 +427,9 @@ export async function connectRun(
     connectedProviders: connectedComposio.map((row) => row.provider),
   };
   const memoryScope = configuredMemory
-    ? effectiveMemoryScope(bot.memoryScope, configuredMemory.defaultScope)
+    ? bot.access === "selected"
+      ? "isolated"
+      : effectiveMemoryScope(bot.memoryScope, configuredMemory.defaultScope)
     : null;
   const semanticMemory: SemanticMemoryProvider | null = configuredMemory?.provider ?? null;
 

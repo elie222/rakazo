@@ -27,7 +27,7 @@ import {
   routineScheduleDelayed,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { IsolationError, readJsonColumn } from "@rakazo/db";
+import { canSeeGroup, IsolationError, readJsonColumn } from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
 import type { RouterContext } from "../routes/context.js";
 
@@ -363,7 +363,17 @@ export async function routineRunNowTarget(
 ) {
   const target = await routineTestTarget(prisma, repos, actor, routineId);
   const groupThreadId = await routineGroupThreadId(prisma, target.routine, target.botId);
-  return groupThreadId ? { ...target, threadId: groupThreadId } : target;
+  if (groupThreadId) {
+    const thread = await prisma.thread.findUnique({
+      where: { id: groupThreadId },
+      select: { groupId: true },
+    });
+    if (thread?.groupId && !(await canSeeGroup(prisma, actor, thread.groupId))) {
+      throw new IsolationError();
+    }
+    return { ...target, threadId: groupThreadId };
+  }
+  return target;
 }
 
 /**

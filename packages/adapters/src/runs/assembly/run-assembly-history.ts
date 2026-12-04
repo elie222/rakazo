@@ -300,6 +300,8 @@ export async function loadTurnContext(
         ? Promise.resolve(undefined)
         : loadAgentTicketContext(deps, {
             spaceId: run.spaceId,
+            botId: run.botId,
+            threadId: parts.records.conversationThread.id,
             text: task.prompt,
           }),
       recallPromise,

@@ -218,9 +218,17 @@ describe("schedule tools on another bot's routines", () => {
     const ctx = {
       deps: {
         prisma: {
+          thread: { findUnique: async () => ({ group: null }) },
+          spaceMember: { findMany: async () => [] },
           steeringMessage: { findFirst: async () => null },
           bot: {
-            findUnique: async () => ({ fleetManagement: input.fleetManagement ?? true }),
+            findUnique: async () => ({
+              fleetManagement: input.fleetManagement ?? true,
+              spaceId: "space-1",
+              access: "space",
+              userId: "user-1",
+              members: [],
+            }),
             findMany: async ({ where }: { where: { id?: string; name?: string } }) =>
               [
                 { id: "child", name: "Child" },

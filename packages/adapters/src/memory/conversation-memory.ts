@@ -16,6 +16,7 @@ import {
   storedMessageBlocks,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { chatSharedWithChosenPeople } from "../messaging/chat-speakers.js";
 import { messageBlocksText } from "../runs/assembly/run-replies.prompt.js";
 import {
   isUserProgressClientNonce,
@@ -352,7 +353,9 @@ export async function retainRunConversation(
       botId: run.botId,
       botName: bot.name || "the assistant",
       userName: author?.name || "the user",
-      scope: effectiveMemoryScope(bot.memoryScope, configured.defaultScope),
+      scope: (await chatSharedWithChosenPeople(deps.prisma, run.botId, thread.groupId))
+        ? "isolated"
+        : effectiveMemoryScope(bot.memoryScope, configured.defaultScope),
       threadId: run.threadId,
       conversation: thread.groupId ? "group" : "direct",
       generation,

@@ -76,6 +76,9 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     position: z.number().int(),
     sectionId: Id.nullable(),
     archivedAt: IsoDate.nullable(),
+    /** Absent from archives written before per-bot sharing. */
+    access: z.enum(["space", "selected"]).optional(),
+    memberUserIds: z.array(Id).optional(),
     parentBotId: Id.nullable(),
     memoryScope: z.string().nullable(),
     voiceId: z.string().nullable(),

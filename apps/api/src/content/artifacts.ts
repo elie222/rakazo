@@ -28,10 +28,13 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  botVisibleSql,
+  groupVisibleSql,
   HIDDEN_ARTIFACT_MIME_TYPES,
   IsolationError,
   isRecordNotFound,
   Prisma,
+  visibleArtifactWhere,
   withResolvedArtifactVersion,
 } from "@rakazo/db";
 import { InboundAttachmentUnavailableError } from "../messaging/inbound-attachments.js";
@@ -295,6 +298,7 @@ export async function getOwnedArtifact(
       botId: input.botId,
       groupId: null,
       spaceId: actor.spaceId,
+      ...visibleArtifactWhere(actor),
     },
   });
   if (!row) throw new IsolationError();
@@ -314,6 +318,7 @@ export async function getSpaceArtifact(
       id: input.artifactId,
       groupId: input.groupId,
       spaceId: actor.spaceId,
+      ...visibleArtifactWhere(actor),
     },
   });
   if (!row) throw new IsolationError();
@@ -333,6 +338,7 @@ export async function getSpaceArtifactById(
     where: {
       id: input.artifactId,
       spaceId: actor.spaceId,
+      ...visibleArtifactWhere(actor),
     },
   });
   if (!row) throw new IsolationError();
@@ -484,10 +490,18 @@ export async function listSpaceArtifacts(
     cursorFilter = Prisma.sql`AND (latest."createdAt", latest.id) < (${new Date(cursor.createdAt)}, ${cursor.id})`;
   }
 
+  const botRow = Prisma.raw("ab");
+  const groupRow = Prisma.raw("ag");
+  const visibleFilter = Prisma.sql`AND (
+    "botId" IS NULL OR EXISTS (SELECT 1 FROM bots ${botRow} WHERE ${botRow}.id = "artifacts"."botId" AND ${botVisibleSql(botRow, actor.userId)})
+  ) AND (
+    "groupId" IS NULL OR EXISTS (SELECT 1 FROM chat_groups ${groupRow} WHERE ${groupRow}.id = "artifacts"."groupId" AND ${groupVisibleSql(groupRow, actor.userId)})
+  )`;
+
   const rows = await deps.prisma.$queryRaw<ListSpaceRow[]>(Prisma.sql`
     WITH scoped AS (
       SELECT * FROM "artifacts"
-      WHERE "spaceId" = ${actor.spaceId} ${botFilter}
+      WHERE "spaceId" = ${actor.spaceId} ${botFilter} ${visibleFilter}
         AND "createdAt" <= ${asOf} AND "mimeType" NOT IN (${Prisma.join(HIDDEN_ARTIFACT_MIME_TYPES)})
     ),
     latest AS (
@@ -553,7 +567,12 @@ export async function listArtifactVersions(
 ) {
   const anchor = await deps.prisma.artifact.findFirst({
     // A reply's kept screenshot is the bot's own, not a file a person manages.
-    where: { id: input.familyId, spaceId: actor.spaceId, ...NOT_STEP_SCREENSHOT },
+    where: {
+      id: input.familyId,
+      spaceId: actor.spaceId,
+      ...NOT_STEP_SCREENSHOT,
+      ...visibleArtifactWhere(actor),
+    },
     select: { id: true, rootArtifactId: true },
   });
   if (!anchor) throw new IsolationError();
@@ -582,7 +601,12 @@ export async function deleteArtifactFamily(
   input: { familyId: string },
 ) {
   const anchor = await deps.prisma.artifact.findFirst({
-    where: { id: input.familyId, spaceId: actor.spaceId, ...NOT_STEP_SCREENSHOT },
+    where: {
+      id: input.familyId,
+      spaceId: actor.spaceId,
+      ...NOT_STEP_SCREENSHOT,
+      ...visibleArtifactWhere(actor),
+    },
     select: { id: true, rootArtifactId: true, botId: true },
   });
   if (!anchor) throw new IsolationError();
@@ -597,6 +621,11 @@ export async function deleteArtifactFamily(
       select: { id: true, storageKey: true, botId: true },
     });
     if (members.length === 0) return { ok: true as const };
+    // Sharing can change between passes: stop once any remaining file is hidden from the member.
+    const visible = await deps.prisma.artifact.count({
+      where: { id: { in: members.map((row) => row.id) }, ...visibleArtifactWhere(actor) },
+    });
+    if (visible !== members.length) throw new IsolationError();
     const child = members.find((row) => row.id !== rootId);
     if (child) {
       await removeArtifactBlob(deps.artifacts, actor, child);
@@ -625,6 +654,10 @@ async function deleteArtifactRootIfChildless(
       outcome = "gone";
       return;
     }
+    const visible = await tx.artifact.count({
+      where: { id: root.id, ...visibleArtifactWhere(actor) },
+    });
+    if (!visible) throw new IsolationError();
     const child = await tx.artifact.findFirst({
       where: { rootArtifactId: root.id },
       select: { id: true },

@@ -204,6 +204,9 @@ function harness(
     messages?: FakeMessage[];
     sourceMessageId?: string;
     memoryScope?: string | null;
+    access?: "space" | "selected";
+    /** Another bot in the group is shared with only chosen people. */
+    restrictedGroupMember?: boolean;
     defaultScope?: "isolated" | "shared";
     /** The thread was deleted. */
     threadGone?: boolean;
@@ -255,7 +258,12 @@ function harness(
     bot: {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) =>
         where.id === "bot-1"
-          ? { name: "Ada", memoryScope: options.memoryScope ?? null, userId: "user-1" }
+          ? {
+              name: "Ada",
+              memoryScope: options.memoryScope ?? null,
+              access: options.access ?? "space",
+              userId: "user-1",
+            }
           : null,
       ),
       findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => {
@@ -268,6 +276,7 @@ function harness(
         where.id.in.includes("user-2") ? [{ id: "user-2", name: "Sam" }] : [],
       ),
     },
+    chatGroupMember: { count: vi.fn(async () => (options.restrictedGroupMember ? 1 : 0)) },
   };
   const deps = {
     jobs: {
@@ -621,6 +630,22 @@ describe("retainRunConversation", () => {
     await retainRunConversation(deps, "run-1");
     expect(provider.retainConversation).toHaveBeenCalledWith(
       expect.objectContaining({ scope: "shared" }),
+      expect.any(Object),
+    );
+  });
+
+  it.each([
+    ["a selected-access bot", { access: "selected" as const }],
+    ["a group with a selected-access bot", { groupId: "group-1", restrictedGroupMember: true }],
+  ])("forces isolated scope for %s even when shared scope is configured", async (_case, change) => {
+    const { deps, provider } = harness({
+      ...change,
+      memoryScope: "shared",
+      defaultScope: "shared",
+    });
+    await retainRunConversation(deps, "run-1");
+    expect(provider.retainConversation).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: "isolated" }),
       expect.any(Object),
     );
   });

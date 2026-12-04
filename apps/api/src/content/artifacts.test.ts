@@ -271,8 +271,8 @@ describe("listSpaceArtifacts", () => {
 
     const sql = queryRaw.mock.calls[0]?.[0] as { strings: string[]; values: unknown[] };
     const text = sql.strings.join(" ");
-    expect(text).toContain('"botId"');
-    expect(text).not.toContain('"botId" IS NULL');
+    expect(text).toContain('"botId" =');
+    expect(sql.values).toContain("bot-1");
     expect(sql.values).toContain("bot-1");
     expect(sql.values).toContain("version-b");
   });
@@ -284,9 +284,14 @@ describe("deleteArtifactFamily", () => {
     let read = 0;
     let rootChecks = 0;
     const deferRootDeletes = { count: 0 };
+    // Whether the member still sees the family, checked on each pass and under the root's lock.
+    const sees = { family: () => true, lockedRoot: () => true };
     const prisma = {
       artifact: {
         findFirst: vi.fn(async () => ({ id: "root", rootArtifactId: null, botId: "bot-1" })),
+        count: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+          sees.family() ? where.id.in.length : 0,
+        ),
         findMany: vi.fn(async () => {
           const page = listings[Math.min(read, listings.length - 1)] ?? [];
           read += 1;
@@ -300,6 +305,7 @@ describe("deleteArtifactFamily", () => {
         await run({
           $queryRaw: vi.fn(async () => [{ id: "root" }]),
           artifact: {
+            count: vi.fn(async () => (sees.lockedRoot() ? 1 : 0)),
             findFirst: vi.fn(async () => {
               rootChecks += 1;
               return rootChecks <= deferRootDeletes.count ? { id: "v2" } : null;
@@ -311,8 +317,39 @@ describe("deleteArtifactFamily", () => {
         });
       }),
     };
-    return { calls, deferRootDeletes, prisma: prisma as unknown as PrismaClient };
+    return { calls, deferRootDeletes, sees, prisma: prisma as unknown as PrismaClient };
   }
+
+  it.each([
+    ["between versions", "family"],
+    ["under the root's lock", "lockedRoot"],
+  ] as const)(
+    "stops deleting once the member can no longer see the files, %s",
+    async (_, check) => {
+      const client = familyClient([
+        [
+          { id: "root", storageKey: "blob-root", botId: "bot-1" },
+          { id: "v2", storageKey: "blob-v2", botId: "bot-1" },
+        ],
+        [{ id: "root", storageKey: "blob-root", botId: "bot-1" }],
+        [],
+      ]);
+      const remove = vi.fn(async (id: string) => {
+        client.calls.push(`remove:${id}`);
+        // The bot stops being shared with the member once its first file is gone.
+        client.sees[check] = () => false;
+      });
+
+      await expect(
+        deleteArtifactFamily(
+          { prisma: client.prisma, artifacts: { remove } as unknown as ArtifactStore },
+          actor,
+          { familyId: "root" },
+        ),
+      ).rejects.toBeInstanceOf(IsolationError);
+      expect(client.calls).toEqual(["remove:blob-v2", "delete:v2"]);
+    },
+  );
 
   it("removes each blob before its row and versions before the root", async () => {
     const client = familyClient([

@@ -147,13 +147,21 @@ describe("space change procedures", () => {
     const publishSpaceChange = vi.fn(async () => {});
     const client = createRouterClient(
       createRouter({
-        prisma: {
-          space: unpausedSpace,
-          routine: {
-            findFirst: vi.fn(async () => ({ id: "routine-1" })),
-            delete: vi.fn(async () => ({})),
-          },
-        },
+        prisma: (() => {
+          const tx = {
+            $queryRaw: vi.fn(async () => []),
+            bot: { findFirst: vi.fn(async () => ({ id: "bot-1" })) },
+            routine: {
+              findFirst: vi.fn(async () => ({ id: "routine-1", botId: "bot-1" })),
+              delete: vi.fn(async () => ({})),
+            },
+          };
+          return {
+            space: unpausedSpace,
+            ...tx,
+            $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
+          };
+        })(),
         jobs: { cancel: vi.fn(async () => {}) },
         events: { publishSpaceChange },
       } as unknown as RouterDeps),

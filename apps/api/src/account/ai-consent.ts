@@ -25,6 +25,7 @@ import {
   listModelRoleChoices,
   listVoicePreferences,
   modelRoleTarget,
+  visibleBotsWhere,
   voicePreferenceTarget,
 } from "@rakazo/db";
 import { includedVoice, voiceCredentialServer } from "../calls/voice.js";
@@ -98,10 +99,10 @@ export async function aiConsentStatus(
       ? resolveMemberMainModel({ prisma: deps.prisma, secretStore: deps.secrets }, actor)
       : null,
     modelsEnabled
-      ? // Any bot in the space runs on this member's credentials when they message it.
+      ? // Any visible bot in the space runs on this member's credentials when they message it.
         deps.prisma.bot.findMany({
           where: {
-            spaceId: actor.spaceId,
+            ...visibleBotsWhere(actor),
             archivedAt: null,
             ...(botIds ? { id: { in: botIds } } : {}),
           },
@@ -123,7 +124,7 @@ export async function aiConsentStatus(
             spaceId: actor.spaceId,
             modelProvider: { not: null },
             modelId: { not: null },
-            bot: { archivedAt: null },
+            bot: { archivedAt: null, ...visibleBotsWhere(actor) },
             ...(botIds ? { botId: { in: botIds } } : {}),
             OR: query.routineId ? [{ active: true }, { id: query.routineId }] : [{ active: true }],
           },

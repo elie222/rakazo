@@ -55,7 +55,7 @@ function deps(
     );
   const messageFindMany = vi.fn().mockResolvedValue([]);
   const tx = {
-    $queryRaw: vi.fn().mockResolvedValue([{ id: "thread" }]),
+    $queryRaw: vi.fn().mockResolvedValue([{ id: "thread", ok: true }]),
     $executeRaw: vi.fn().mockResolvedValue(0),
     space: {
       findUnique: vi
@@ -81,7 +81,10 @@ function deps(
       update: vi.fn().mockResolvedValue({}),
     },
     event: { create: vi.fn().mockResolvedValue({ seq: 7 }) },
-    thread: { update: vi.fn().mockResolvedValue({}) },
+    thread: {
+      findUnique: vi.fn().mockResolvedValue({ group: null }),
+      update: vi.fn().mockResolvedValue({}),
+    },
   };
   /** Each time a chat was marked unread for its Space's members. */
   const unreadMarks = () =>
@@ -90,6 +93,8 @@ function deps(
     );
   let transactionAttempts = 0;
   const prisma = {
+    $queryRaw: vi.fn().mockResolvedValue([{ ok: true }]),
+    thread: { findUnique: vi.fn().mockResolvedValue({ group: null }) },
     bot: {
       findFirst: vi.fn().mockResolvedValue(options.requesterArchived ? null : { id: "bot-target" }),
       findMany: vi
@@ -359,7 +364,9 @@ describe("messaging another bot", () => {
     const harness = deps();
     await messageBot(harness.deps, run, sender, { bot_id: "bot-target", message: "hello" });
     expect(harness.deps.prisma.bot.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { spaceId: run.spaceId, archivedAt: null } }),
+      expect.objectContaining({
+        where: expect.objectContaining({ spaceId: run.spaceId, archivedAt: null }),
+      }),
     );
     expect(harness.deps.prisma.bot.findMany).toHaveBeenCalledTimes(1);
   });
@@ -461,8 +468,8 @@ describe("messaging another bot", () => {
       { returnFrom: "ended" },
     );
     expect(sent.ok).toBe(true);
-    // The Space's lock, then both thread rows.
-    expect(harness.tx.$queryRaw).toHaveBeenCalledTimes(3);
+    // Space lock, bot locks + audience check, and both thread rows.
+    expect(harness.tx.$queryRaw.mock.calls.length).toBeGreaterThanOrEqual(3);
     expect(harness.tx.message.create).toHaveBeenLastCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({

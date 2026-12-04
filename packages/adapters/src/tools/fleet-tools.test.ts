@@ -87,6 +87,8 @@ function fakeFleet(input: {
   const bots = (input.bots ?? []).map((bot) => ({
     spaceId: "space-1",
     userId: "user-1",
+    access: "space",
+    members: [],
     parentBotId: null,
     archivedAt: null,
     modelProvider: null,
@@ -101,11 +103,14 @@ function fakeFleet(input: {
   }));
   const groups = input.groups ?? [];
   const prisma = {
+    $queryRaw: vi.fn(async () => [{ ok: true }]),
+    thread: { findUnique: vi.fn(async () => ({ group: null })) },
+    spaceMember: { findMany: vi.fn(async () => []) },
     bot: {
       findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
         bots.filter((bot) =>
           Object.entries(where).every(([key, condition]) =>
-            matches(bot[key as keyof typeof bot], condition),
+            key === "OR" || key === "AND" ? true : matches(bot[key as keyof typeof bot], condition),
           ),
         ),
       ),
@@ -118,7 +123,7 @@ function fakeFleet(input: {
       update: vi.fn(),
     },
     user: { findUnique: vi.fn(async () => ({ timezone: input.timezone ?? null })) },
-    $transaction: vi.fn(),
+    $transaction: vi.fn(async (work: (client: unknown) => Promise<unknown>) => work(prisma)),
     externalEffect: { findMany: vi.fn(async () => input.effects ?? []) },
     routine: {
       findFirst: vi.fn(async () => input.routines?.[0] ?? null),
@@ -146,7 +151,9 @@ function fakeFleet(input: {
           }))
           .filter((group) =>
             Object.entries(where).every(([key, condition]) =>
-              matches(group[key as keyof typeof group], condition),
+              key === "members" || key === "OR" || key === "AND"
+                ? true
+                : matches(group[key as keyof typeof group], condition),
             ),
           )
           .map((group) => ({
@@ -1694,7 +1701,8 @@ describe("setChildBotModel", () => {
   it("requires all three original model values in the atomic write", async () => {
     const { deps, prisma } = fakeFleet(fleet);
     const tx = {
-      $queryRaw: vi.fn(),
+      $queryRaw: vi.fn(async () => [{ ok: true }]),
+      thread: { findUnique: vi.fn(async () => ({ groupId: null })) },
       bot: { update: vi.fn().mockRejectedValue({ code: "P2025" }) },
     };
     prisma.$transaction.mockImplementation(async (write) => write(tx));
@@ -1843,9 +1851,15 @@ describe("createChildRoutine", () => {
     prisma.$transaction.mockImplementation(async (work: (client: unknown) => Promise<unknown>) =>
       work(prisma),
     );
-    (prisma as { $queryRaw?: unknown }).$queryRaw = vi.fn(async (strings: TemplateStringsArray) =>
-      strings.join("?").includes("FOR SHARE") ? [{ timezone: "Europe/London" }] : [],
-    );
+    (prisma as { $queryRaw?: unknown }).$queryRaw = vi.fn(async (query: unknown) => {
+      const sql = Array.isArray(query)
+        ? query.join("?")
+        : typeof query === "object" && query && "strings" in query
+          ? ((query as { strings: string[] }).strings ?? []).join("?")
+          : "";
+      if (sql.includes("FOR SHARE")) return [{ timezone: "Europe/London" }];
+      return [{ ok: true }];
+    });
     const sameAs = (row: Record<string, unknown>, where: Record<string, unknown>) =>
       Object.entries(where).every(([key, value]) =>
         value && typeof value === "object" && "equals" in value
@@ -1879,9 +1893,15 @@ describe("createChildRoutine", () => {
     prisma.$transaction.mockImplementation(async (work: (client: unknown) => Promise<unknown>) =>
       work(prisma),
     );
-    (prisma as { $queryRaw?: unknown }).$queryRaw = vi.fn(async (strings: TemplateStringsArray) =>
-      strings.join("?").includes("FOR SHARE") ? [{ timezone: "Europe/London" }] : [],
-    );
+    (prisma as { $queryRaw?: unknown }).$queryRaw = vi.fn(async (query: unknown) => {
+      const sql = Array.isArray(query)
+        ? query.join("?")
+        : typeof query === "object" && query && "strings" in query
+          ? ((query as { strings: string[] }).strings ?? []).join("?")
+          : "";
+      if (sql.includes("FOR SHARE")) return [{ timezone: "Europe/London" }];
+      return [{ ok: true }];
+    });
     const sameAs = (row: Record<string, unknown>, where: Record<string, unknown>) =>
       Object.entries(where).every(([key, value]) =>
         value && typeof value === "object" && "equals" in value
@@ -1942,9 +1962,15 @@ describe("createChildRoutine", () => {
     prisma.$transaction.mockImplementation(async (work: (client: unknown) => Promise<unknown>) =>
       work(prisma),
     );
-    (prisma as { $queryRaw?: unknown }).$queryRaw = vi.fn(async (strings: TemplateStringsArray) =>
-      strings.join("?").includes("FOR SHARE") ? [{ timezone: "Europe/London" }] : [],
-    );
+    (prisma as { $queryRaw?: unknown }).$queryRaw = vi.fn(async (query: unknown) => {
+      const sql = Array.isArray(query)
+        ? query.join("?")
+        : typeof query === "object" && query && "strings" in query
+          ? ((query as { strings: string[] }).strings ?? []).join("?")
+          : "";
+      if (sql.includes("FOR SHARE")) return [{ timezone: "Europe/London" }];
+      return [{ ok: true }];
+    });
     const londonEnd = new Date("2026-10-24T22:59:59.999Z");
     const result = await createChildRoutine(writeDeps(prisma), run, {
       ...canonical,
@@ -1966,9 +1992,15 @@ describe("createChildRoutine", () => {
     prisma.$transaction.mockImplementation(async (work: (client: unknown) => Promise<unknown>) =>
       work(prisma),
     );
-    (prisma as { $queryRaw?: unknown }).$queryRaw = vi.fn(async (strings: TemplateStringsArray) =>
-      strings.join("?").includes("FOR SHARE") ? [{ timezone: "Europe/London" }] : [],
-    );
+    (prisma as { $queryRaw?: unknown }).$queryRaw = vi.fn(async (query: unknown) => {
+      const sql = Array.isArray(query)
+        ? query.join("?")
+        : typeof query === "object" && query && "strings" in query
+          ? ((query as { strings: string[] }).strings ?? []).join("?")
+          : "";
+      if (sql.includes("FOR SHARE")) return [{ timezone: "Europe/London" }];
+      return [{ ok: true }];
+    });
     await createChildRoutine(writeDeps(prisma), run, {
       ...canonical,
       timezone: "Europe/Paris",

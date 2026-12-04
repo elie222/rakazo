@@ -19,8 +19,11 @@ function reviewRun() {
   return {
     deps: {
       prisma: {
+        thread: { findUnique: async () => ({ group: null }) },
+        spaceMember: { findMany: async () => [] },
         routine: { findFirst },
         bot: {
+          findUnique: async () => ({ spaceId: "s", access: "space", userId: "u", members: [] }),
           findMany: async ({ where }: { where: { id?: string } }) =>
             where.id === "child" ? [{ id: "child", name: "Child", thread: null }] : [],
         },

@@ -3,13 +3,16 @@ import { ClientError, QUEUE_HOLDING_RUN_STATUSES } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  botVisibleWhere,
   changeMessageBlocks,
+  groupVisibleWhere,
   HOLDS_CHAT,
   IsolationError,
   otherMembersRuns,
   personalOrOrganizationItemIn,
   readMessageBlocks,
   storedMessageBlocks,
+  visibleBotsWhere,
   withTransactionRetry,
 } from "@rakazo/db";
 import { requireBotThread } from "../bots/bot-thread.js";
@@ -60,6 +63,17 @@ function isOpen(block: ApprovalBlock): boolean {
   return block.status !== "connected" && block.status !== "dismissed";
 }
 
+/** Chats in the Space the member can open: a bot's own, or a group's whose bots they all see. */
+function visibleThreadsWhere(actor: Actor): Prisma.ThreadWhereInput {
+  return {
+    spaceId: actor.spaceId,
+    OR: [
+      { groupId: null, bot: { is: botVisibleWhere(actor.userId) } },
+      { group: { is: groupVisibleWhere(actor.userId) } },
+    ],
+  };
+}
+
 async function threadsForDecision(
   deps: McpApprovalDeps,
   actor: Actor,
@@ -76,7 +90,7 @@ async function threadsForDecision(
   const member = await deps.prisma.thread.findMany({
     where: {
       id: input.threadId,
-      spaceId: actor.spaceId,
+      AND: [visibleThreadsWhere(actor)],
       OR: [{ botId: input.botId }, { group: { members: { some: { botId: input.botId } } } }],
     },
     select: { id: true, botId: true },
@@ -93,8 +107,8 @@ async function threadsForDecision(
   return deps.prisma.thread.findMany({
     where: {
       id: input.threadId,
-      spaceId: actor.spaceId,
       groupId: { not: null },
+      AND: [visibleThreadsWhere(actor)],
     },
     select: { id: true, botId: true },
   });
@@ -109,7 +123,7 @@ async function threadsForBot(
 ): Promise<ApprovalThread[]> {
   return db.thread.findMany({
     where: {
-      spaceId: actor.spaceId,
+      AND: [visibleThreadsWhere(actor)],
       OR: [{ botId }, { groupId: { not: null }, messages: { some: { botId } } }],
     },
     select: { id: true, botId: true },
@@ -318,7 +332,7 @@ export async function queueMcpConnectedRun(
   const thread = await tx.thread.findFirst({
     where: {
       id: input.threadId,
-      spaceId: actor.spaceId,
+      AND: [visibleThreadsWhere(actor)],
       OR: [
         { botId: input.botId },
         { group: { archivedAt: null, members: { some: { botId: input.botId } } } },
@@ -329,7 +343,7 @@ export async function queueMcpConnectedRun(
   if (!thread) return null;
   const [bot, busy, server] = await Promise.all([
     tx.bot.findFirst({
-      where: { id: input.botId, spaceId: actor.spaceId, archivedAt: null },
+      where: { id: input.botId, ...visibleBotsWhere(actor), archivedAt: null },
       select: { id: true },
     }),
     tx.run.findFirst({

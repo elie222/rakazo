@@ -39,7 +39,7 @@ import {
   isOneShotRoutineCrons,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { IsolationError, isRecordNotFound, Prisma } from "@rakazo/db";
+import { IsolationError, isRecordNotFound, Prisma, visibleBotsWhere } from "@rakazo/db";
 import { assertRoutineModel } from "../bots/model-pins.js";
 import { assertEmailTrigger } from "../email/bot-email-address.js";
 import { listRoutineRuns } from "../routines/routine-runs.js";
@@ -178,7 +178,7 @@ export function routinesRoutes(ctx: RouterContext) {
         const bots = await deps.prisma.bot.findMany({
           where: {
             id: { in: input.botIds },
-            spaceId: actor.spaceId,
+            ...visibleBotsWhere(actor),
             archivedAt: null,
           },
           select: { id: true, userId: true },
@@ -270,7 +270,16 @@ export function routinesRoutes(ctx: RouterContext) {
           { end: true, nextRun: true },
         );
         if (endError) throw new ClientError("BAD_REQUEST", endError);
-        const row = await deps.prisma.routine.create({ data });
+        // Lock the bot row so a concurrent sharing change cannot revoke access between check and insert.
+        const row = await deps.prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT id FROM "bots" WHERE id = ${bot.id} FOR SHARE`;
+          const stillVisible = await tx.bot.findFirst({
+            where: { id: bot.id, archivedAt: null, ...visibleBotsWhere(context.actor) },
+            select: { id: true },
+          });
+          if (!stillVisible) throw new IsolationError();
+          return tx.routine.create({ data });
+        });
         await announceRoutine(context.actor, bot, row);
         await postRoutineNotice(deps, {
           spaceId: context.actor.spaceId,
@@ -288,7 +297,7 @@ export function routinesRoutes(ctx: RouterContext) {
           where: {
             id: input.routineId,
             spaceId: context.actor.spaceId,
-            bot: { archivedAt: null },
+            bot: { archivedAt: null, ...visibleBotsWhere(context.actor) },
           },
         });
         if (!existing) throw new ORPCError("NOT_FOUND");
@@ -632,12 +641,28 @@ export function routinesRoutes(ctx: RouterContext) {
         return await routineView(deps, context.actor, row, new Map([[bot.id, bot.userId]]));
       }),
       remove: authed.routines.remove.handler(async ({ context, input }) => {
-        // Any member can delete a routine, as they can turn it off.
-        const existing = await deps.prisma.routine.findFirst({
-          where: { id: input.routineId, spaceId: context.actor.spaceId },
+        // Any member who can see the bot can delete its routine; lock the bot row so a concurrent
+        // sharing change cannot revoke visibility between check and delete.
+        const existing = await deps.prisma.$transaction(async (tx) => {
+          const found = await tx.routine.findFirst({
+            where: {
+              id: input.routineId,
+              spaceId: context.actor.spaceId,
+              bot: visibleBotsWhere(context.actor),
+            },
+            select: { id: true, botId: true, threadId: true, name: true },
+          });
+          if (!found) return null;
+          await tx.$queryRaw`SELECT id FROM "bots" WHERE id = ${found.botId} FOR SHARE`;
+          const stillVisible = await tx.bot.findFirst({
+            where: { id: found.botId, ...visibleBotsWhere(context.actor) },
+            select: { id: true },
+          });
+          if (!stillVisible) return null;
+          await tx.routine.delete({ where: { id: found.id } });
+          return found;
         });
         if (!existing) throw new IsolationError();
-        await deps.prisma.routine.delete({ where: { id: existing.id } });
         await deps.jobs.cancel(routineJobKey(existing.id));
         await postRoutineNotice(deps, {
           spaceId: context.actor.spaceId,

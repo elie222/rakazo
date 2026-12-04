@@ -65,6 +65,7 @@ describe("reflect_memory", () => {
       context,
       runId: "run-1",
       state: { tainted: false },
+      deps: { prisma: { bot: { findUnique: async () => ({ access: "space" }) } } },
       memory: { semantic: { reflect }, scope: "shared" },
     } as unknown as RunContext;
     const call = { name: "reflect_memory", args: { query: "What does the user prefer?" } };

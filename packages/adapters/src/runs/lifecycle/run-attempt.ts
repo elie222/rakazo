@@ -7,6 +7,8 @@ import {
   cancelDeactivatedAccountRuns,
   cancelPausedSpaceRuns,
   cancelRunsInTransaction,
+  canSeeBot,
+  canSeeGroup,
   createPendingSteeringRun,
   databaseOutage,
   RunHistoryWriteError,
@@ -66,7 +68,11 @@ export async function findContinuableRun(
   if (deps.stoppingSignal?.aborted || deps.shutdownSignal?.aborted) return;
   const run = await deps.prisma.run.findUnique({
     where: { id: runId },
-    include: { routine: { select: { name: true, inChat: true } } },
+    include: {
+      routine: { select: { name: true, inChat: true } },
+      bot: { select: { access: true } },
+      thread: { select: { groupId: true } },
+    },
   });
   if (!run) return;
   // Logs and security events raised by this run's tools name its account and space.
@@ -96,6 +102,7 @@ export async function findContinuableRun(
     if (await cancelPausedSpaceRuns(deps.prisma, deps.events, run.spaceId, runId)) return;
   }
   if (await cancelRunOfFormerMember(deps, run)) return;
+  if (await cancelRunForRevokedShare(deps, run)) return;
   return run;
 }
 
@@ -423,21 +430,53 @@ export async function releaseRunHold(hold: RunHold, endRunConnectorState: (runId
  * A run acts with its sender's accounts, so it must not start or resume once they have left
  * the Space. Leaving cancels their runs; this closes the gap for anything that slipped past.
  */
+type RunForAccessCheck = {
+  id: string;
+  spaceId: string;
+  userId: string;
+  threadId: string;
+  botId: string;
+};
+
 async function cancelRunOfFormerMember(
   deps: ExecutorDeps,
-  run: {
-    id: string;
-    spaceId: string;
-    userId: string;
-    threadId: string;
-    botId: string;
-  },
+  run: RunForAccessCheck,
 ): Promise<boolean> {
   const member = await deps.prisma.spaceMember.findUnique({
     where: { spaceId_userId: { spaceId: run.spaceId, userId: run.userId } },
     select: { id: true },
   });
   if (member) return false;
+  return cancelRunForLostAccess(deps, run);
+}
+
+/**
+ * Stops a queued or resuming run when its owner lost access to the bot or the group it runs in.
+ * Does not start a steering continuation for a revoked chat so a queued follow-up cannot run.
+ */
+async function cancelRunForRevokedShare(
+  deps: ExecutorDeps,
+  run: RunForAccessCheck & {
+    bot?: { access?: string } | null;
+    thread?: { groupId: string | null } | null;
+  },
+): Promise<boolean> {
+  const scope = { spaceId: run.spaceId, userId: run.userId };
+  if (run.bot?.access === "selected" && !(await canSeeBot(deps.prisma, scope, run.botId))) {
+    return cancelRunForLostAccess(deps, run, { continuation: false });
+  }
+  const groupId = run.thread?.groupId;
+  if (groupId && !(await canSeeGroup(deps.prisma, scope, groupId))) {
+    return cancelRunForLostAccess(deps, run, { continuation: false });
+  }
+  return false;
+}
+
+async function cancelRunForLostAccess(
+  deps: ExecutorDeps,
+  run: RunForAccessCheck,
+  options: { continuation?: boolean } = {},
+): Promise<boolean> {
   const cancelled = await deps.prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR NO KEY UPDATE`;
     const current = await tx.run.findUnique({
@@ -461,8 +500,8 @@ async function cancelRunOfFormerMember(
       type: "run.cancelled",
       payload: {},
     });
-    // Remaining members' messages waited behind this run; give them their own.
-    const continuationId = await createPendingSteeringRun(tx, run);
+    const continuationId =
+      options.continuation === false ? null : await createPendingSteeringRun(tx, run);
     return { seq: event.seq, continuationId };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if (!cancelled) return true;

@@ -1,6 +1,7 @@
 import type { Actor, ExternalConversation, ExternalConversationPolicy } from "@rakazo/contracts";
 import { AutomatedSenderPoliciesSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
+import { botVisibleWhere } from "../bots/bot-visibility.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
@@ -21,7 +22,7 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
       const rows = await prisma.externalConversation.findMany({
         where: {
           spaceId: { in: spaceIds },
-          bot: { archivedAt: null },
+          bot: { archivedAt: null, ...botVisibleWhere(userId) },
           thread: { isNot: null },
         },
         select: {

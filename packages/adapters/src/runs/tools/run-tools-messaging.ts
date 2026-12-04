@@ -7,19 +7,22 @@ import {
   redactSecrets,
   resolveBotAddress,
 } from "@rakazo/core";
+import { botVisibleWhere, sameAudience, sameAudienceWhere } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import {
   connectAgent,
   messageConnectedAgent,
   respondAgentConnection,
 } from "../../bots/agent-connections.js";
 import { handoffToGroupBot } from "../../bots/group-handoff.js";
-import { findPostableGroup, postToGroup } from "../../bots/group-post.js";
+import { findPostableGroup, groupPostAudienceRefusal, postToGroup } from "../../bots/group-post.js";
 import { endCallFromTool, requestUserCall } from "../../calls/call-request.js";
 import {
   normalizeWorkspacePath,
   resolveBotWorkspacePath,
 } from "../../computers/screens/computer-support.js";
-import { messageBot, unresolvedBotError } from "../../messaging/bot-messages.js";
+import { AUDIENCE_REFUSAL, messageBot, unresolvedBotError } from "../../messaging/bot-messages.js";
+import { chatSpeakers } from "../../messaging/chat-speakers.js";
 import { startBackgroundHelper } from "../../tasks/background-helpers.js";
 import type { RunContext } from "../assembly/run-context.js";
 import {
@@ -59,13 +62,27 @@ async function prepareSentFiles(
   if ("error" in paths) return paths;
   if (!paths.length) return { files: [], sharedPaths: [] };
   const target = await findRecipient(ctx, recipient);
+  const audienceThreadId = ctx.source?.conversationThreadId ?? ctx.run.threadId;
   if (!target) {
     if (recipient.groupId) return { error: "no bot found with that id or name. Nothing was sent." };
+    const speakers = await chatSpeakers(ctx.deps.prisma, ctx.bot.id, audienceThreadId);
+    const sameFilters = await Promise.all(
+      speakers.map((speaker) => sameAudienceWhere(ctx.deps.prisma, speaker)),
+    );
     const candidates = await ctx.deps.prisma.bot.findMany({
-      where: { spaceId: ctx.run.spaceId, archivedAt: null },
+      where: {
+        spaceId: ctx.run.spaceId,
+        archivedAt: null,
+        ...botVisibleWhere(ctx.run.userId),
+        AND: sameFilters,
+      },
       select: { id: true, name: true, thread: { select: { id: true } } },
     });
     return { error: `${unresolvedBotError(candidates, ctx.bot.id)}. Nothing was sent.` };
+  }
+  const speakers = await chatSpeakers(ctx.deps.prisma, ctx.bot.id, audienceThreadId);
+  if (!(await sameAudience(ctx.deps.prisma, speakers, target.id))) {
+    return { error: `${AUDIENCE_REFUSAL}. Nothing was sent.` };
   }
   const { bot } = ctx;
   if (
@@ -133,7 +150,38 @@ function withRecipient(prepared: { error: string } | SentFiles, recipientId: str
   return "error" in prepared ? prepared : { ...prepared, recipientId };
 }
 
-/** The bot a message or handoff names, among the sender's bots or the group's members. */
+/** Deletes newly created attachment copies when a send is refused or replayed. */
+async function discardSavedCopies(ctx: RunContext, files: AttachmentBlock[]) {
+  const ids = files.map((file) => file.artifactId).filter(Boolean);
+  if (!ids.length) return;
+  await bestEffort(
+    "discard unused sent file copies",
+    (async () => {
+      const rows = await ctx.deps.prisma.artifact.findMany({
+        where: { id: { in: ids }, spaceId: ctx.run.spaceId },
+        select: { id: true, storageKey: true },
+      });
+      if (!rows.length) return;
+      // Storage goes first: a record whose file could not be removed stays, so it can be found.
+      const store = ctx.deps.artifacts;
+      const removed = store
+        ? await Promise.all(
+            rows.map((row) =>
+              bestEffort(
+                "remove an unused sent file copy",
+                store.remove(row.storageKey, ctx.context).then(() => row.id),
+              ),
+            ),
+          )
+        : rows.map((row) => row.id);
+      const gone = removed.filter((id): id is string => id !== undefined);
+      if (!gone.length) return;
+      await ctx.deps.prisma.artifact.deleteMany({ where: { id: { in: gone } } });
+    })(),
+  );
+}
+
+/** The bot a message or handoff names, among bots the run's person sees or the group's members. */
 async function findRecipient(
   ctx: RunContext,
   recipient: { botId?: string; name?: string; groupId?: string },
@@ -142,7 +190,7 @@ async function findRecipient(
   const candidates = await deps.prisma.bot.findMany({
     where: {
       spaceId: run.spaceId,
-      userId: run.userId,
+      ...botVisibleWhere(run.userId),
       archivedAt: null,
       ...(recipient.groupId ? { groupMembers: { some: { groupId: recipient.groupId } } } : {}),
     },
@@ -345,7 +393,11 @@ export const messagingTools: ToolHandlers = {
     if ("error" in delivered) return call.finish({ error: delivered.error });
     const sent = await messageBot(
       deps,
-      { ...run, sourceMessageId: run.sourceMessageId },
+      {
+        ...run,
+        conversationThreadId: ctx.source?.conversationThreadId,
+        sourceMessageId: run.sourceMessageId,
+      },
       { id: bot.id, name: bot.name },
       {
         bot_id: stored.recipientId ?? (args.bot_id ? String(args.bot_id) : undefined),
@@ -360,6 +412,9 @@ export const messagingTools: ToolHandlers = {
         files: stored.files,
       },
     );
+    if (!sent.ok || ("replayed" in sent && sent.replayed)) {
+      await discardSavedCopies(ctx, stored.files);
+    }
     if (!sent.ok) return call.finish({ error: sent.error });
     return call.finish({
       ok: true,
@@ -427,17 +482,25 @@ export const messagingTools: ToolHandlers = {
     if ("error" in stored) return call.finish({ error: stored.error });
     const delivered = deliveredMessage(ctx, args.message, stored.sharedPaths);
     if ("error" in delivered) return call.finish({ error: delivered.error });
-    const result = await handoffToGroupBot(deps, run, groupId, {
-      bot_id: stored.recipientId ?? (args.bot_id ? String(args.bot_id) : undefined),
-      confirm_name: stored.recipientId
-        ? undefined
-        : args.confirm_name
-          ? String(args.confirm_name)
-          : undefined,
-      message: delivered.message,
-      deliveryKey: effectKey,
-      files: stored.files,
-    });
+    const result = await handoffToGroupBot(
+      deps,
+      { ...run, conversationThreadId: ctx.source?.conversationThreadId },
+      groupId,
+      {
+        bot_id: stored.recipientId ?? (args.bot_id ? String(args.bot_id) : undefined),
+        confirm_name: stored.recipientId
+          ? undefined
+          : args.confirm_name
+            ? String(args.confirm_name)
+            : undefined,
+        message: delivered.message,
+        deliveryKey: effectKey,
+        files: stored.files,
+      },
+    );
+    if ("error" in result || ("replayed" in result && result.replayed)) {
+      await discardSavedCopies(ctx, stored.files);
+    }
     if ("ok" in result && result.ok && thread.groupId) ctx.state.handedOff = true;
     return call.finish(result);
   },
@@ -451,6 +514,9 @@ export const messagingTools: ToolHandlers = {
       groupName: args.group_name ? String(args.group_name).trim() : undefined,
     });
     if ("error" in group) return call.finish({ error: `${group.error}. Nothing was posted.` });
+    const audienceRun = { ...run, conversationThreadId: ctx.source?.conversationThreadId };
+    const postRefusal = await groupPostAudienceRefusal(deps.prisma, audienceRun, group.id);
+    if (postRefusal) return call.finish({ error: `${postRefusal}. Nothing was posted.` });
     const paths = filePaths(call);
     if ("error" in paths) return call.finish({ error: paths.error });
     // A copy keeps its file name, which every member sees, so one holding a secret is refused.
@@ -462,11 +528,14 @@ export const messagingTools: ToolHandlers = {
       ? await savedCopies(ctx, call, paths, { botId: ctx.bot.id, groupId: group.id })
       : [];
     if ("error" in files) return call.finish({ error: files.error });
-    const result = await postToGroup(deps, run, group, {
+    const result = await postToGroup(deps, audienceRun, group, {
       message: redactSecrets(String(args.message ?? ""), ctx.secrets),
       deliveryKey: effectKey,
       files,
     });
+    if ("error" in result || ("replayed" in result && result.replayed)) {
+      await discardSavedCopies(ctx, files);
+    }
     if ("error" in result) return call.finish({ error: `${result.error}. Nothing was posted.` });
     return call.finish(result);
   },

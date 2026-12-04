@@ -47,11 +47,17 @@ space only: it shows up in their space list next to their own spaces, and your o
 private. They don't join your organization or take a seat. Its [audit log](./self-host-audit-log.md) records what
 they do in the space, but never names their own vault items.
 
-Sharing is per space, not per bot: you can't share one bot and keep the others private. To give
-someone just one bot, create a [new space](#create-a-space), set the bot up there, and invite only
-them. The bot can't message your other bots, and they can't message it (with the chat-app exception
-described [above](#what-stays-inside-a-space)). **Duplicate** makes its copy in the same space, so
-set the new bot up again there.
+By default, everyone in a space sees every bot in it. To limit one bot to only chosen people, open
+its panel, expand **Settings**, and choose **Change** under **Sharing**.
+
+- Only the bot's creator and the space's owners can change who it is shared with, and they always
+  keep access to it.
+- A bot shared with chosen people uses its own computer rather than the shared Team Computer, so
+  its files stay separate. Saving moves it to its own computer automatically if needed.
+- People who are not chosen do not see the bot, its files, its routines, its tickets, or groups
+  that include it, and any routines or active runs they had on it stop when access is removed.
+- **Duplicate** and bots spawned by a restricted bot inherit its sharing list. Bots can work
+  together in groups or message each other only when they share the same audience.
 
 ### What everyone shares
 

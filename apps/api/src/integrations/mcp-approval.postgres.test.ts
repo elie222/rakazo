@@ -12,6 +12,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
+import { queueMcpConnectedRun } from "./mcp-approval.js";
 
 const enabled = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 
@@ -158,6 +159,23 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
     });
   }
 
+  /** Shares the bot with its creator alone, so the other member no longer sees it or its group. */
+  const hideFromOther = (botId: string) =>
+    runAsSystem("mcp approval fixture", () =>
+      prisma.bot.update({ where: { id: botId }, data: { access: "selected" } }),
+    );
+
+  /** What a decision by the other member left behind: their assignments and any run it queued. */
+  const leftByOther = (chat: { botId: string; threadId: string }, cardRunIds: string[]) =>
+    runAsSystem("mcp approval fixture", async () => ({
+      assignments: await prisma.botMcpServer.count({
+        where: { botId: chat.botId, userId: otherId },
+      }),
+      runs: await prisma.run.count({
+        where: { threadId: chat.threadId, id: { notIn: cardRunIds } },
+      }),
+    }));
+
   const statuses = (ids: string[]) =>
     runAsSystem("mcp approval fixture", async () => {
       const cards = await prisma.message.findMany({
@@ -260,6 +278,57 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
       expect.arrayContaining([expect.objectContaining({ serverId: chat.serverId })]),
     );
     expect(await statuses([chat.cardId, theirs.id])).toEqual(["pending", "connected"]);
+  });
+
+  it("answers no card for a bot the member can no longer see, in its chat or its group", async () => {
+    const group = await reconnectCard();
+    const direct = await runAsSystem("mcp approval fixture", async () => {
+      const thread = await prisma.thread.create({
+        data: { spaceId, userId: askerId, botId: group.botId },
+      });
+      return { botId: group.botId, serverId: group.serverId, threadId: thread.id };
+    });
+    // Cards the member's own runs posted while the bot was still shared with them.
+    const cards = [
+      await cardFrom(group, otherId, "pending"),
+      await cardFrom(direct, otherId, "pending"),
+    ];
+    await hideFromOther(group.botId);
+    const other = member(otherId);
+    const jobs = { enqueue: vi.fn(async () => undefined) };
+    const assignments = client(other, jobs).mcp.assignments;
+
+    for (const [chat, card] of [
+      [group, cards[0]!],
+      [direct, cards[1]!],
+    ] as const) {
+      const decision = { botId: chat.botId, serverId: chat.serverId, threadId: chat.threadId };
+      await expect(runAsTenant(other, () => assignments.approve(decision))).rejects.toThrow();
+      await expect(
+        runAsTenant(other, () => assignments.approve({ ...decision, messageId: card.id })),
+      ).rejects.toThrow();
+      await runAsTenant(other, () => assignments.dismiss(decision)).catch(() => undefined);
+      await expect(
+        runAsTenant(other, () => assignments.dismiss({ ...decision, messageId: card.id })),
+      ).rejects.toThrow();
+      expect(await leftByOther(chat, [group.cardRunId, ...cards.map((c) => c.runId)])).toEqual({
+        assignments: 0,
+        runs: 0,
+      });
+    }
+    expect(await statuses(cards.map((card) => card.id))).toEqual(["pending", "pending"]);
+    expect(jobs.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("queues no connected run in a chat whose bot the member can no longer see", async () => {
+    const chat = await reconnectCard();
+    await hideFromOther(chat.botId);
+    const other = member(otherId);
+    const runId = await runAsTenant(other, () =>
+      prisma.$transaction((tx) => queueMcpConnectedRun(tx, other, chat)),
+    );
+    expect(runId).toBeNull();
+    expect(await leftByOther(chat, [chat.cardRunId])).toEqual({ assignments: 0, runs: 0 });
   });
 
   it.each([

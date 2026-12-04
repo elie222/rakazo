@@ -30,10 +30,18 @@ function deps(current: Current) {
     thread: { id: "thread-child" },
   };
   const prisma = {
+    thread: { findUnique: vi.fn(async () => ({ group: null })) },
     bot: {
       findMany: vi.fn(async ({ where }: { where: { id: string } }) => [{ ...child, id: where.id }]),
+      findUnique: vi.fn(async () => ({
+        spaceId: "space-1",
+        access: "space",
+        userId: "user-1",
+        members: [],
+      })),
       findUniqueOrThrow: vi.fn(async () => current),
     },
+    spaceMember: { findMany: vi.fn(async () => []) },
   };
   return {
     prisma: prisma as unknown as PrismaClient,

@@ -144,11 +144,13 @@ export const taskTools: ToolHandlers = {
     return call.finish(removed);
   },
   async board_tickets(ctx, call) {
-    const { deps, run } = ctx;
+    const { deps, run, bot } = ctx;
     const { args } = call;
     return call.finish(
       await listBoardTickets(deps, {
         spaceId: run.spaceId,
+        botId: bot.id,
+        threadId: ctx.source?.conversationThreadId ?? run.threadId,
         status: args.status !== undefined ? String(args.status) : undefined,
         archived: args.archived === true,
         assigneeBotId: args.ownerBotId !== undefined ? String(args.ownerBotId) : undefined,
@@ -157,11 +159,13 @@ export const taskTools: ToolHandlers = {
     );
   },
   async ticket_get(ctx, call) {
-    const { deps, run } = ctx;
+    const { deps, run, bot } = ctx;
     const { args } = call;
     return call.finish(
       await getTicket(deps, {
         spaceId: run.spaceId,
+        botId: bot.id,
+        threadId: ctx.source?.conversationThreadId ?? run.threadId,
         ref: String(args.ref ?? ""),
       }),
     );
@@ -173,6 +177,7 @@ export const taskTools: ToolHandlers = {
       await createTicket(deps, {
         spaceId: run.spaceId,
         botId: bot.id,
+        threadId: ctx.source?.conversationThreadId ?? run.threadId,
         userId: run.userId,
         title: String(args.title ?? ""),
         description: args.description !== undefined ? String(args.description) : undefined,
@@ -188,6 +193,7 @@ export const taskTools: ToolHandlers = {
       await updateTicket(deps, {
         spaceId: run.spaceId,
         botId: bot.id,
+        threadId: ctx.source?.conversationThreadId ?? run.threadId,
         userId: run.userId,
         id: String(args.id ?? ""),
         title: args.title !== undefined ? String(args.title) : undefined,
@@ -206,6 +212,7 @@ export const taskTools: ToolHandlers = {
       await commentTicket(deps, {
         spaceId: run.spaceId,
         botId: bot.id,
+        threadId: ctx.source?.conversationThreadId ?? run.threadId,
         userId: run.userId,
         id: String(args.id ?? ""),
         body: String(args.body ?? ""),

@@ -34,7 +34,12 @@ it.each(["isolated", "shared"])(
       context: {},
       state: { tainted: false },
       memory: { scope, semantic: { recall: vi.fn(async () => response) } },
-      deps: { prisma: { run: { updateMany: vi.fn(async () => ({ count: 1 })) } } },
+      deps: {
+        prisma: {
+          bot: { findUnique: vi.fn(async () => ({ access: "space" })) },
+          run: { updateMany: vi.fn(async () => ({ count: 1 })) },
+        },
+      },
     };
     expect(
       await memoryTools.recall_memory!(ctx as never, { args: { query: "preference" } } as never),
@@ -126,7 +131,10 @@ describe("remembering in another private memory document", () => {
       deps: {
         memory,
         now: () => new Date("2026-03-05T23:30:00Z"),
-        prisma: { user: { findUnique: async () => ({ timezone: "Pacific/Auckland" }) } },
+        prisma: {
+          user: { findUnique: async () => ({ timezone: "Pacific/Auckland" }) },
+          bot: { findUnique: async () => ({ access: "space" }) },
+        },
       },
     };
     const result = memoryTools.remember!(
@@ -268,5 +276,79 @@ describe("remember arguments", () => {
     );
     expect(result).toEqual({ error: `operations.0.content: ${replaceNeedsContent}` });
     expect(memory.read).not.toHaveBeenCalled();
+  });
+
+  it("refuses shared memory once the bot is shared with chosen people, even mid-run", async () => {
+    const memory = { read: vi.fn(), commit: vi.fn(), remove: vi.fn() };
+    const ctx = {
+      deps: {
+        memory,
+        prisma: {
+          user: { findUnique: vi.fn(async () => ({ timezone: "UTC" })) },
+          bot: { findUnique: vi.fn(async () => ({ access: "selected" })) },
+        },
+      },
+      runId: "run-1",
+      bot: { id: "bot-1", access: "space" },
+      thread: { id: "thread-1" },
+      run: { userId: "user-1" },
+      context: {},
+    } as never;
+
+    await expect(
+      memoryTools.remember!(ctx, {
+        args: { shared: true, operations: [{ action: "add", content: "Private note" }] },
+        finish: (value: unknown) => value,
+      } as never),
+    ).resolves.toEqual({
+      error:
+        "This bot is shared with only chosen people, so it can't write to shared memory. Save to this bot's own memory instead.",
+    });
+
+    await expect(
+      memoryTools.delete_shared_memory!(ctx, {
+        args: { path: "team.md" },
+        finish: (value: unknown) => value,
+      } as never),
+    ).resolves.toEqual({
+      error: "This bot is shared with only chosen people, so it can't change shared memory.",
+    });
+
+    expect(memory.read).not.toHaveBeenCalled();
+    expect(memory.commit).not.toHaveBeenCalled();
+    expect(memory.remove).not.toHaveBeenCalled();
+  });
+
+  it("forces semantic memory tools to isolated scope once the bot is narrowed mid-run", async () => {
+    const recall = vi.fn(async () => ({ ok: true, value: [] }));
+    const reflect = vi.fn(async () => ({ ok: true, value: "" }));
+    const save = vi.fn(async () => ({ ok: true }));
+    const forget = vi.fn(async () => ({ ok: true }));
+    const ctx = {
+      runId: "run-1",
+      bot: { id: "bot-1", access: "space" },
+      thread: { id: "thread-1", historyCompactedUpToSeq: null },
+      context: {},
+      state: { tainted: false },
+      memory: { scope: "shared", semantic: { recall, reflect, save, forget } },
+      deps: {
+        prisma: {
+          bot: { findUnique: vi.fn(async () => ({ access: "selected" })) },
+          run: { updateMany: vi.fn(async () => ({ count: 1 })) },
+        },
+      },
+    } as never;
+    const call = (args: Record<string, unknown>) =>
+      ({ args, finish: (value: unknown) => value }) as never;
+
+    await memoryTools.save_memory!(ctx, call({ content: "Private fact" }));
+    await memoryTools.forget_memory!(ctx, call({ id: "mem-1" }));
+    await memoryTools.recall_memory!(ctx, call({ query: "fact" }));
+    await memoryTools.reflect_memory!(ctx, call({ query: "fact" }));
+
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ scope: "isolated" }), {});
+    expect(forget).toHaveBeenCalledWith(expect.objectContaining({ scope: "isolated" }), {});
+    expect(recall).toHaveBeenCalledWith(expect.objectContaining({ scope: "isolated" }), {});
+    expect(reflect).toHaveBeenCalledWith(expect.objectContaining({ scope: "isolated" }), {});
   });
 });

@@ -7,6 +7,7 @@ import {
   accountPreferencesChangesScope,
   addSpaceMember,
   assertSpaceNotPaused,
+  botVisibleWhere,
   cancelSpaceInvites,
   createExternalConversationRepos,
   createSpaceForMember,
@@ -437,6 +438,7 @@ async function memberSpaceNavigation(
     inactiveGroups,
     botSections,
     externalConversations,
+    visibleBots,
     contentBots,
     contentGroups,
     deletedBots,
@@ -445,10 +447,15 @@ async function memberSpaceNavigation(
   ] = await Promise.all([
     repos.listBots(actor),
     groupRepos.listGroups(actor),
-    repos.listSpaceBotsForSpaces(inactiveSpaceIds, actor.userId),
+    repos.listSpaceBotsForSpaces(inactiveSpaceIds, actor.userId, { visibleToUserId: actor.userId }),
     groupRepos.listSpaceGroupsForSpaces(inactiveSpaceIds, actor.userId),
-    repos.listBotSectionsForSpaces(spaceIds),
+    repos.listBotSectionsForSpaces(spaceIds, actor.userId),
     createExternalConversationRepos(deps.prisma).listForSpaces(spaceIds, actor.userId),
+    deps.prisma.bot.groupBy({
+      by: ["spaceId"],
+      where: { spaceId: { in: spaceIds }, ...botVisibleWhere(actor.userId) },
+      _count: { _all: true },
+    }),
     // Active-only navigation lists miss archived content in other spaces; count any
     // bot/group in the actor's spaces (including another member's) so a shared
     // non-empty space cannot look empty for onboarding redirects.
@@ -482,7 +489,7 @@ async function memberSpaceNavigation(
   ]);
   const withGuests = new Set(guestSpaces.map((row) => row.spaceId));
   const spaceMemberCounts = new Map(memberCounts.map((row) => [row.spaceId, row._count._all]));
-  const botCounts = new Map(contentBots.map((row) => [row.spaceId, row._count._all]));
+  const botCounts = new Map(visibleBots.map((row) => [row.spaceId, row._count._all]));
   const spacesWithContent = new Set([
     ...contentBots.map((row) => row.spaceId),
     ...contentGroups.map((row) => row.spaceId),

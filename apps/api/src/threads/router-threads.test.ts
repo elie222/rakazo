@@ -6,8 +6,9 @@ import { BLOCKED_ITEM_ANSWER, UNCHOSEN_ITEM_ANSWER } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
-import { AnswerTooLongError } from "@rakazo/db";
+import { AnswerTooLongError, IsolationError } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
+import type { Mock } from "vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { HEARTBEAT_MS, SESSION_RECHECK_MS } from "../router.js";
@@ -387,8 +388,42 @@ describe("thread stream authorization", () => {
     const client = createRouterClient(createRouter(deps), {
       context: { actor, stillAuthorized },
     });
-    return { client, emit, follow, stillAuthorized };
+    return { client, emit, follow, stillAuthorized, findBot: prisma.bot.findFirst as Mock };
   }
+
+  it("checks the person can still see the bot at most once per recheck window", async () => {
+    const { client, emit, follow, findBot } = threadStream();
+    const stream = await client.threads.subscribe({ botId: "bot-1", cursor: -1 });
+
+    for (const seq of [1, 2, 3]) {
+      emit(seq, "progress", { type: "thread.progress", payload: {} });
+      await expect(stream.next()).resolves.toMatchObject({ value: { seq } });
+    }
+    // Only opening the stream looked the bot up.
+    expect(findBot).toHaveBeenCalledTimes(1);
+
+    // Sharing narrowed: the first event after the window ends the stream.
+    findBot.mockResolvedValue(null);
+    vi.setSystemTime(Date.now() + SESSION_RECHECK_MS);
+    emit(4, "after the bot was hidden");
+    // The app answers this error as NOT_FOUND.
+    await expect(stream.next()).rejects.toBeInstanceOf(IsolationError);
+    expect(findBot).toHaveBeenCalledTimes(2);
+    expect(follow.return).toHaveBeenCalled();
+  });
+
+  it("ends an idle stream at its next heartbeat once the bot is hidden", async () => {
+    const { client, emit, follow, findBot } = threadStream();
+    const stream = await client.threads.subscribe({ botId: "bot-1", cursor: -1 });
+    emit(1, "before");
+    await expect(stream.next()).resolves.toMatchObject({ value: { seq: 1 } });
+
+    findBot.mockResolvedValue(null);
+    const ended = expect(stream.next()).rejects.toBeInstanceOf(IsolationError);
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
+    await ended;
+    expect(follow.return).toHaveBeenCalled();
+  });
 
   it("stops delivering a busy thread once the session is revoked", async () => {
     const { client, emit, follow, stillAuthorized } = threadStream();

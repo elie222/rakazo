@@ -12,15 +12,22 @@ import {
 import type { PrismaClient } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  canSeeGroup,
   createThreadMessageInTransaction,
   IsolationError,
   lockSpaceGroup,
+  sameAudience,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
 } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
+import { chatSpeakers } from "../messaging/chat-speakers.js";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
+
+const HANDOFF_AUDIENCE_REFUSAL =
+  "that group isn't shared with the same people as this chat, so you can't hand off there";
 
 export async function handoffToGroupBot(
   deps: Pick<ExecutorDeps, "prisma" | "events" | "jobs" | "runLease">,
@@ -28,6 +35,7 @@ export async function handoffToGroupBot(
     id: string;
     spaceId: string;
     threadId: string;
+    conversationThreadId?: string;
     botId: string;
     userId: string;
   },
@@ -67,6 +75,24 @@ export async function handoffToGroupBot(
     });
     if (!group?.thread) return { error: "group is no longer available" } as const;
     const targetThreadId = group.thread.id;
+    const audienceThreadId = run.conversationThreadId ?? run.threadId;
+    const inGroup = targetThreadId === audienceThreadId;
+    if (!inGroup) {
+      // Lock involved bots before threads to match messageBot and postToGroup lock ordering.
+      const speakers = await chatSpeakers(tx, run.botId, audienceThreadId);
+      const allBots = [
+        ...new Set([...speakers, ...group.members.map((member) => member.bot.id)]),
+      ].sort();
+      for (const botId of allBots) {
+        await tx.$queryRaw`SELECT id FROM "bots" WHERE id = ${botId} FOR NO KEY UPDATE`;
+      }
+      if (
+        !(await canSeeGroup(tx, { spaceId: run.spaceId, userId: run.userId }, groupId)) ||
+        !(await sameAudience(tx, allBots, allBots[0]!))
+      ) {
+        return { error: HANDOFF_AUDIENCE_REFUSAL } as const;
+      }
+    }
     // Match message_bot's lock order and serialize source cancellation/clearing with delivery.
     for (const threadId of [...new Set([run.threadId, targetThreadId])].sort()) {
       await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
@@ -87,7 +113,6 @@ export async function handoffToGroupBot(
       },
     });
     if (!activeSource) return { error: "source run is no longer active" } as const;
-    const inGroup = targetThreadId === run.threadId;
     if (!inGroup && activeSource.thread.groupId) {
       return { error: "group handoffs must stay in the current group" } as const;
     }
@@ -128,6 +153,7 @@ export async function handoffToGroupBot(
         threadId: targetThreadId,
         inGroup,
         groupName: group.name,
+        replayed: true as const,
       } as const;
     }
 
@@ -225,14 +251,18 @@ export async function handoffToGroupBot(
     } as const;
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if ("error" in committed) return committed;
-  await deps.events.notify(committed.threadId, committed.eventSeq);
-  await wakeRun(deps.jobs, committed.runId);
+  await bestEffort(
+    "notify the group handoff",
+    deps.events.notify(committed.threadId, committed.eventSeq),
+  );
+  await bestEffort("wake the group handoff run", wakeRun(deps.jobs, committed.runId));
   return {
-    ok: true,
+    ok: true as const,
     botId: committed.botId,
     runId: committed.runId,
     groupId,
     groupName: committed.groupName,
+    ...(committed.replayed ? { replayed: true as const } : {}),
     note: committed.inGroup
       ? "Handoff recorded. End this turn without narrating it; the next bot owns the next stage."
       : "Handoff recorded in the selected group. The next bot will reply there. Continue any independent work.",

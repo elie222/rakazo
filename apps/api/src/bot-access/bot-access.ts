@@ -16,6 +16,7 @@ import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   assertSpaceNotPaused,
+  botVisibleWhere,
   runAsSystem,
   runAsTenant,
   SpacePausedError,
@@ -207,8 +208,11 @@ export function createBotAccess(deps: BotAccessDeps) {
       (await runAsSystem("find a bot in a paused Space", () =>
         prisma.bot.count({
           where: {
-            OR: [{ id: ref }, { name: { equals: ref, mode: "insensitive" } }],
-            spaceId: { in: paused.map((space) => space.actor.spaceId) },
+            AND: [
+              { OR: [{ id: ref }, { name: { equals: ref, mode: "insensitive" } }] },
+              { spaceId: { in: paused.map((space) => space.actor.spaceId) } },
+              botVisibleWhere(caller.userId),
+            ],
           },
         }),
       ))

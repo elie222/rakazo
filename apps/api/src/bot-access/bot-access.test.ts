@@ -91,9 +91,12 @@ function setup(
       ),
     },
     task: {
-      findFirst: vi.fn(async ({ where }: { where: Record<string, string> }) => {
+      findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) => {
         const task = tasks.find((row) =>
-          Object.entries(where).every(([key, value]) => row[key as keyof typeof row] === value),
+          Object.entries(where).every(
+            ([key, value]) =>
+              key === "bot" || key === "thread" || row[key as keyof typeof row] === value,
+          ),
         );
         return task && { ...task, createdAt: at, updatedAt: at, runs: [] };
       }),
@@ -108,13 +111,17 @@ function setup(
           where,
         }: {
           where: {
-            OR: [{ id: string }, { name: { equals: string } }];
-            spaceId: { in: string[] };
+            AND: [
+              { OR: [{ id: string }, { name: { equals: string } }] },
+              { spaceId: { in: string[] } },
+              unknown,
+            ];
           };
         }) => {
-          const [{ id }, { name }] = where.OR;
-          return where.spaceId.in.filter((spaceId) =>
-            BOTS[spaceId]?.some(
+          const [{ OR }, { spaceId }] = where.AND;
+          const [{ id }, { name }] = OR;
+          return spaceId.in.filter((idInSpace) =>
+            BOTS[idInSpace]?.some(
               (bot) => bot.id === id || bot.name.toLowerCase() === name.equals.toLowerCase(),
             ),
           ).length;

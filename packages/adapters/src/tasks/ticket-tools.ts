@@ -8,15 +8,22 @@ import {
   UpdateTicketInput,
 } from "@rakazo/contracts";
 import { sliceWellFormed } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   allocateTicketNumber,
+  audienceCovered,
+  botReadableTicketsWhere,
   ensureBoard,
   findTicket,
   listTicketComments,
+  lockSpaceGroup,
+  sameAudience,
+  sameAudienceWhere,
+  ticketVisibleWhere,
   toTicketCommentDto,
   toTicketDto,
 } from "@rakazo/db";
+import { chatSpeakers } from "../messaging/chat-speakers.js";
 import { TOOL_RESULT_TEXT_LIMIT } from "../runtime/pi/pi-runtime-limits.js";
 import type { TicketChangeNotifier } from "./ticket-changes.js";
 
@@ -45,14 +52,105 @@ function coerceInputStatus(value: string) {
  * requires through `repos.getBot`. Assigning wakes the bot, which runs as its
  * owner, so another member's bot in the same space is not a valid target.
  */
+const TICKET_AUDIENCE_REFUSAL =
+  "That bot isn't shared with the same people as this chat, so this ticket can't move there.";
+
+async function readableTickets(
+  prisma: PrismaClient,
+  botId: string | undefined,
+  threadId: string | undefined,
+): Promise<Prisma.TicketWhereInput | undefined> {
+  if (!botId) return undefined;
+  const speakers = threadId ? await chatSpeakers(prisma, botId, threadId) : [botId];
+  const audiences = await Promise.all(
+    speakers.map((speaker) => sameAudienceWhere(prisma, speaker)),
+  );
+  return botReadableTicketsWhere(
+    botId,
+    audiences.length === 1 ? audiences[0]! : { AND: audiences },
+  );
+}
+
+async function lockTicketBots(
+  tx: Prisma.TransactionClient,
+  spaceId: string,
+  botId: string | undefined,
+  threadId: string | undefined,
+  otherBotIds: Array<string | null | undefined>,
+): Promise<string[]> {
+  if (threadId) {
+    const thread = await tx.thread.findUnique({
+      where: { id: threadId },
+      select: { groupId: true },
+    });
+    if (thread?.groupId) await lockSpaceGroup(tx, { spaceId }, thread.groupId);
+  }
+  const speakers = botId ? (threadId ? await chatSpeakers(tx, botId, threadId) : [botId]) : [];
+  const botIds = [
+    ...new Set([...speakers, ...otherBotIds.filter((id): id is string => Boolean(id))]),
+  ].sort();
+  for (const id of botIds) {
+    await tx.$queryRaw`SELECT id FROM "bots" WHERE id = ${id} FOR NO KEY UPDATE`;
+  }
+  return speakers;
+}
+
+/**
+ * Checks that a bot write respects ticket sharing:
+ * - reading/commenting/editing an existing ticket requires every speaker in this chat to match the
+ *   current assignee's audience (or an unassigned ticket only when all speakers are Space-wide);
+ * - assigning/handing over requires the target bot to have the same audience as the chat, and
+ *   moving an existing ticket cannot widen it to people outside its current assignee.
+ */
+async function ticketWriteRefusal(
+  tx: Prisma.TransactionClient,
+  speakers: string[],
+  currentAssignee: string | null | undefined,
+  nextAssignee: string | null | undefined,
+): Promise<string | null> {
+  if (!speakers.length) return null;
+  if (currentAssignee !== undefined) {
+    if (currentAssignee) {
+      if (!(await sameAudience(tx, speakers, currentAssignee))) return TICKET_AUDIENCE_REFUSAL;
+    } else {
+      const selected = await tx.bot.findFirst({
+        where: { id: { in: speakers }, access: "selected" },
+        select: { id: true },
+      });
+      if (selected) return TICKET_AUDIENCE_REFUSAL;
+    }
+  }
+  if (nextAssignee !== undefined) {
+    if (nextAssignee) {
+      if (!(await sameAudience(tx, speakers, nextAssignee))) return TICKET_AUDIENCE_REFUSAL;
+      if (currentAssignee && currentAssignee !== nextAssignee) {
+        if (!(await audienceCovered(tx, nextAssignee, currentAssignee)))
+          return TICKET_AUDIENCE_REFUSAL;
+      }
+    } else if (currentAssignee) {
+      const selected = await tx.bot.findFirst({
+        where: { id: currentAssignee, access: "selected" },
+        select: { id: true },
+      });
+      if (selected) return TICKET_AUDIENCE_REFUSAL;
+    }
+  }
+  return null;
+}
+
 async function ownBotInSpace(
-  deps: TicketToolDeps,
+  prisma: Pick<PrismaClient, "bot">,
   input: { spaceId: string; userId: string },
   botId: string,
 ) {
   return Boolean(
-    await deps.prisma.bot.findFirst({
-      where: { id: botId, spaceId: input.spaceId, userId: input.userId, archivedAt: null },
+    await prisma.bot.findFirst({
+      where: {
+        id: botId,
+        spaceId: input.spaceId,
+        userId: input.userId,
+        archivedAt: null,
+      },
       select: { id: true },
     }),
   );
@@ -125,6 +223,8 @@ export async function listBoardTickets(
   deps: TicketToolDeps,
   input: {
     spaceId: string;
+    botId?: string;
+    threadId?: string;
     status?: string;
     archived?: boolean;
     assigneeBotId?: string;
@@ -144,6 +244,17 @@ export async function listBoardTickets(
     pageCursor = decoded;
   }
   const board = await ensureBoard(deps.prisma, input.spaceId);
+  const readable = await readableTickets(deps.prisma, input.botId, input.threadId);
+  const andFilters: Prisma.TicketWhereInput[] = [];
+  if (readable) andFilters.push(readable);
+  if (pageCursor) {
+    andFilters.push({
+      OR: [
+        { createdAt: { lt: pageCursor.createdAt } },
+        { createdAt: pageCursor.createdAt, id: { lt: pageCursor.id } },
+      ],
+    });
+  }
   const rows = await deps.prisma.ticket.findMany({
     where: {
       spaceId: input.spaceId,
@@ -152,14 +263,7 @@ export async function listBoardTickets(
       // Closed tickets are history, so omit them from the default board listing.
       ...(status ? { status } : input.archived ? {} : { status: { not: "closed" } }),
       ...(input.assigneeBotId ? { assigneeBotId: input.assigneeBotId } : {}),
-      ...(pageCursor
-        ? {
-            OR: [
-              { createdAt: { lt: pageCursor.createdAt } },
-              { createdAt: pageCursor.createdAt, id: { lt: pageCursor.id } },
-            ],
-          }
-        : {}),
+      ...(andFilters.length ? { AND: andFilters } : {}),
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: LIST_TICKETS_LIMIT + 1,
@@ -197,13 +301,17 @@ export async function listBoardTickets(
   };
 }
 
-export async function getTicket(deps: TicketToolDeps, input: { spaceId: string; ref: string }) {
+export async function getTicket(
+  deps: TicketToolDeps,
+  input: { spaceId: string; botId?: string; threadId?: string; ref: string },
+) {
   const ref = input.ref.trim();
   if (!ref) return { error: "ref is required." };
   const board = await ensureBoard(deps.prisma, input.spaceId);
+  const readable = await readableTickets(deps.prisma, input.botId, input.threadId);
   const row =
-    (await findTicket(deps.prisma, input.spaceId, board, { ref })) ??
-    (await findTicket(deps.prisma, input.spaceId, board, { id: ref }));
+    (await findTicket(deps.prisma, input.spaceId, board, { ref }, readable)) ??
+    (await findTicket(deps.prisma, input.spaceId, board, { id: ref }, readable));
   if (!row) return { error: `Ticket ${ref} not found.` };
   const comments = await listTicketComments(deps.prisma, input.spaceId, row.id);
   return {
@@ -217,6 +325,7 @@ export async function createTicket(
   input: {
     spaceId: string;
     botId?: string;
+    threadId?: string;
     userId: string;
     title: string;
     description?: string;
@@ -230,11 +339,18 @@ export async function createTicket(
   });
   if (!parsed.success) return { error: ticketInputError(parsed.error) };
   const data = parsed.data;
-  if (!(await ownBotInSpace(deps, input, data.assigneeBotId))) return { error: "Unknown bot." };
+  if (!(await ownBotInSpace(deps.prisma, input, data.assigneeBotId)))
+    return { error: "Unknown bot." };
   const board = await ensureBoard(deps.prisma, input.spaceId);
-  const row = await deps.prisma.$transaction(async (tx) => {
+  const created = await deps.prisma.$transaction(async (tx) => {
+    const speakers = await lockTicketBots(tx, input.spaceId, input.botId, input.threadId, [
+      data.assigneeBotId,
+    ]);
+    if (!(await ownBotInSpace(tx, input, data.assigneeBotId))) return { error: "Unknown bot." };
+    const refusal = await ticketWriteRefusal(tx, speakers, undefined, data.assigneeBotId);
+    if (refusal) return { error: refusal };
     const number = await allocateTicketNumber(tx, board.id);
-    return tx.ticket.create({
+    const row = await tx.ticket.create({
       data: {
         boardId: board.id,
         spaceId: input.spaceId,
@@ -247,15 +363,17 @@ export async function createTicket(
         createdByUserId: input.userId,
       },
     });
+    return { row };
   });
+  if ("error" in created) return { error: created.error };
   await deps.onTicketChange?.({
     spaceId: input.spaceId,
     boardId: board.id,
-    ticketId: row.id,
-    assigneeBotId: row.assigneeBotId,
-    wakeAssignee: row.assigneeBotId !== input.botId,
+    ticketId: created.row.id,
+    assigneeBotId: created.row.assigneeBotId,
+    wakeAssignee: created.row.assigneeBotId !== input.botId,
   });
-  return { ticket: toTicketDto(row, board.ticketPrefix) };
+  return { ticket: toTicketDto(created.row, board.ticketPrefix) };
 }
 
 export async function updateTicket(
@@ -263,6 +381,7 @@ export async function updateTicket(
   input: {
     spaceId: string;
     botId?: string;
+    threadId?: string;
     userId: string;
     id: string;
     title?: string;
@@ -276,15 +395,33 @@ export async function updateTicket(
   const parsed = UpdateTicketInput.safeParse({ ...input, assigneeBotId: input.ownerBotId });
   if (!parsed.success) return { error: ticketInputError(parsed.error) };
   const data = parsed.data;
-  if (data.assigneeBotId && !(await ownBotInSpace(deps, input, data.assigneeBotId)))
+  if (data.assigneeBotId && !(await ownBotInSpace(deps.prisma, input, data.assigneeBotId)))
     return { error: "Unknown bot." };
   const board = await ensureBoard(deps.prisma, input.spaceId);
   const result = await deps.prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM tickets WHERE id = ${data.id} AND "spaceId" = ${input.spaceId} FOR UPDATE`;
     const current = await tx.ticket.findFirst({
-      where: { id: data.id, spaceId: input.spaceId, boardId: board.id },
+      where: {
+        id: data.id,
+        spaceId: input.spaceId,
+        boardId: board.id,
+        ...(!input.botId ? ticketVisibleWhere(input.userId) : {}),
+      },
     });
-    if (!current) return null;
+    if (!current) return { error: "Ticket not found." };
+    const speakers = await lockTicketBots(tx, input.spaceId, input.botId, input.threadId, [
+      current.assigneeBotId,
+      data.assigneeBotId,
+    ]);
+    if (data.assigneeBotId && !(await ownBotInSpace(tx, input, data.assigneeBotId)))
+      return { error: "Unknown bot." };
+    const refusal = await ticketWriteRefusal(
+      tx,
+      speakers,
+      current.assigneeBotId,
+      data.assigneeBotId,
+    );
+    if (refusal) return { error: refusal };
     const row = await tx.ticket.update({
       where: { id: current.id },
       data: {
@@ -313,7 +450,7 @@ export async function updateTicket(
         !row.archivedAt && (reassigned || restored) && row.assigneeBotId !== input.botId,
     };
   });
-  if (!result) return { error: "Ticket not found." };
+  if ("error" in result) return { error: result.error };
   await deps.onTicketChange?.({
     spaceId: input.spaceId,
     boardId: board.id,
@@ -329,6 +466,7 @@ export async function commentTicket(
   input: {
     spaceId: string;
     botId?: string;
+    threadId?: string;
     userId?: string;
     id: string;
     body: string;
@@ -337,9 +475,22 @@ export async function commentTicket(
   const parsed = CommentTicketInput.safeParse({ ticketId: input.id, body: input.body });
   if (!parsed.success) return { error: ticketInputError(parsed.error) };
   const board = await ensureBoard(deps.prisma, input.spaceId);
-  const ticket = await findTicket(deps.prisma, input.spaceId, board, { id: input.id });
-  if (!ticket) return { error: "Ticket not found." };
-  const row = await deps.prisma.$transaction(async (tx) => {
+  const created = await deps.prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM tickets WHERE id = ${input.id} AND "spaceId" = ${input.spaceId} FOR UPDATE`;
+    const ticket = await tx.ticket.findFirst({
+      where: {
+        id: input.id,
+        spaceId: input.spaceId,
+        boardId: board.id,
+        ...(!input.botId && input.userId ? ticketVisibleWhere(input.userId) : {}),
+      },
+    });
+    if (!ticket) return { error: "Ticket not found." };
+    const speakers = await lockTicketBots(tx, input.spaceId, input.botId, input.threadId, [
+      ticket.assigneeBotId,
+    ]);
+    const refusal = await ticketWriteRefusal(tx, speakers, ticket.assigneeBotId, undefined);
+    if (refusal) return { error: refusal };
     const comment = await tx.ticketComment.create({
       include: { authorBot: { select: { name: true } }, authorUser: { select: { name: true } } },
       data: {
@@ -351,14 +502,15 @@ export async function commentTicket(
       },
     });
     await tx.ticket.update({ where: { id: ticket.id }, data: { updatedAt: new Date() } });
-    return comment;
+    return { comment, assigneeBotId: ticket.assigneeBotId, ticketId: ticket.id };
   });
+  if ("error" in created) return { error: created.error };
   await deps.onTicketChange?.({
     spaceId: input.spaceId,
     boardId: board.id,
-    ticketId: ticket.id,
-    assigneeBotId: ticket.assigneeBotId,
+    ticketId: created.ticketId,
+    assigneeBotId: created.assigneeBotId,
     wakeAssignee: false,
   });
-  return { comment: toTicketCommentDto(row) };
+  return { comment: toTicketCommentDto(created.comment) };
 }

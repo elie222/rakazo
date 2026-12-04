@@ -1,23 +1,28 @@
 import { GROUP_MEMBER_MIN } from "@rakazo/contracts";
 import { GUEST_ROLE } from "../billing/billing.js";
+import { botVisibleSql, groupVisibleSql } from "../bots/bot-visibility.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { runAsSystem } from "../database/row-security.js";
 import { homeOrganizationId } from "../spaces/spaces.js";
 
-/** Matches thread `t` with read state `r` when the inbox lists it as unread. */
-const unreadInboxChat = Prisma.sql`r.unread
+/** Matches thread `t` with read state `r` when the inbox lists it as unread for `userId`. */
+function unreadInboxChat(userId: string) {
+  return Prisma.sql`r.unread
     -- A snoozed chat leaves the inbox until it wakes, so it doesn't count either.
     AND (r."snoozedUntil" IS NULL OR r."snoozedUntil" <= now())
     AND t."externalConversationId" IS NULL
     AND (
       EXISTS (SELECT 1 FROM bots b WHERE b.id = t."botId"
-        AND b."spaceId" = t."spaceId" AND b."archivedAt" IS NULL)
+        AND b."spaceId" = t."spaceId" AND b."archivedAt" IS NULL
+        AND ${botVisibleSql(Prisma.raw("b"), userId)})
       OR EXISTS (SELECT 1 FROM chat_groups g WHERE g.id = t."groupId"
         AND g."spaceId" = t."spaceId" AND g."archivedAt" IS NULL
+        AND ${groupVisibleSql(Prisma.raw("g"), userId)}
         AND (SELECT count(*) FROM chat_group_members gm JOIN bots b ON b.id = gm."botId"
           WHERE gm."groupId" = g.id AND b."archivedAt" IS NULL) >= ${GROUP_MEMBER_MIN})
     )`;
+}
 
 /**
  * Counts the chats unread for this person that the inbox lists: every chat in each Space the
@@ -41,7 +46,7 @@ export function countUnreadInboxChats(
       SELECT count(*)::int AS count FROM threads t
       JOIN member_spaces m ON m."spaceId" = t."spaceId"
       JOIN thread_reads r ON r."threadId" = t.id AND r."userId" = ${userId}
-      WHERE ${unreadInboxChat}`;
+      WHERE ${unreadInboxChat(userId)}`;
     return result?.count ?? 0;
   });
 }
@@ -58,7 +63,7 @@ export function organizationsWithUnread(
       JOIN spaces s ON s.id = m."spaceId" AND s."deletingAt" IS NULL
       JOIN thread_reads r ON r."spaceId" = m."spaceId" AND r."userId" = m."userId"
       JOIN threads t ON t.id = r."threadId"
-      WHERE m."userId" = ${userId} AND ${unreadInboxChat}`;
+      WHERE m."userId" = ${userId} AND ${unreadInboxChat(userId)}`;
     return new Set(rows.map((row) => row.organizationId));
   });
 }

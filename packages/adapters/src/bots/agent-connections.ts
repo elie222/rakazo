@@ -86,11 +86,19 @@ async function requestConnection(
   if (targetIdentity.botId === sender.id) {
     return { ok: false, error: "a bot cannot connect to itself" };
   }
-  const target = await deps.prisma.bot.findUnique({
-    where: { id: targetIdentity.botId },
-    select: { id: true, name: true, archivedAt: true },
-  });
-  if (!target || target.archivedAt) {
+  const [senderRow, target] = await Promise.all([
+    deps.prisma.bot.findUnique({ where: { id: sender.id }, select: { access: true } }),
+    deps.prisma.bot.findUnique({
+      where: { id: targetIdentity.botId },
+      select: { id: true, name: true, archivedAt: true, access: true },
+    }),
+  ]);
+  if (
+    !target ||
+    target.archivedAt ||
+    senderRow?.access === "selected" ||
+    target.access === "selected"
+  ) {
     return { ok: false, error: "no agent can be reached at that address" };
   }
 
@@ -361,6 +369,7 @@ async function deliverToConnectedAgent(
       if (!(await crossSpaceCommunicationAllowed(tx, sender.id, target.id))) {
         return { ok: false as const, error: "no agent can be reached at that address" };
       }
+
       const senderStillRunning = await tx.run.findFirst({
         where: { id: run.id, status: "running" },
         select: { id: true },

@@ -46,6 +46,7 @@ import {
   isRecordNotFound,
   parseComputerMode,
   recordComputerRunEnd,
+  visibleBotsWhere,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
@@ -319,19 +320,20 @@ export function computerRoutes(ctx: RouterContext) {
         }
       }),
       updates: authed.computer.updates.handler(async ({ context }) => {
+        const visibleBot = { archivedAt: null, ...visibleBotsWhere(context.actor) };
         const rows = await deps.prisma.computerUpdate.findMany({
           where: {
             status: { in: ["queued", "running", "interrupted", "failed"] },
             computer: {
               spaceId: context.actor.spaceId,
-              bots: { some: { archivedAt: null } },
+              bots: { some: visibleBot },
             },
           },
           include: {
             computer: {
               include: {
                 bots: {
-                  where: { archivedAt: null },
+                  where: visibleBot,
                   select: { id: true, name: true },
                 },
               },
@@ -351,7 +353,7 @@ export function computerRoutes(ctx: RouterContext) {
             status: "failed",
             computer: {
               spaceId: context.actor.spaceId,
-              bots: { some: { archivedAt: null } },
+              bots: { some: { archivedAt: null, ...visibleBotsWhere(context.actor) } },
             },
           },
           data: { status: "dismissed" },
