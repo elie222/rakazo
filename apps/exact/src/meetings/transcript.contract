@@ -1,5 +1,5 @@
 use Reply from "../shapes.contract"
-use SettingsPage, SettingsButton from "../ui/settings.contract"
+use SettingsPage, SettingsButton, SettingsError from "../ui/settings.contract"
 
 shape MeetingTurn
   id: string
@@ -66,9 +66,9 @@ component MeetingTranscriptScreen
               SettingsButton(label="Share transcript with Space", kind="secondary", enabled=(not busy),
                 press=share, testId="transcript-share")
             if shareError != "" and not pending(shared)
-              text shareError role="alert" color="destructive" testId="transcript-share-error"
+              SettingsError(message=shareError, testId="transcript-share-error")
             if deleteError != "" and not pending(deleted)
-              text deleteError color="destructive" role="alert" testId="transcript-delete-error"
+              SettingsError(message=deleteError, testId="transcript-delete-error")
             SettingsButton(label="Delete transcript", kind="secondary", enabled=(not busy),
               press=askDelete, testId="transcript-delete")
       dialog id="delete-transcript-dialog" role="alertdialog" aria-label="Delete this transcript?"

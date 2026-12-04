@@ -1,5 +1,5 @@
 use Page, Reply, Time from "../shapes.contract"
-use SettingsPage, SettingsSection, SettingsRow, SettingsButton, SwitchRow from "../ui/settings.contract"
+use SettingsPage, SettingsSection, SettingsRow, SettingsButton, SettingsError, SwitchRow from "../ui/settings.contract"
 use FormInput from "../models/connection.contract"
 
 shape MeetingRow
@@ -82,7 +82,7 @@ component MeetingsScreen
           else
             text "Meeting joins are unavailable." color="muted-foreground"
           if joinError != "" and not pending(joined)
-            text joinError role="alert" color="destructive" testId="meeting-join-error"
+            SettingsError(message=joinError, testId="meeting-join-error")
           if list.meetings.length == 0
             text "No recent meetings" color="muted-foreground"
           else
@@ -107,14 +107,14 @@ component MeetingsScreen
                     SettingsButton(label="Leave meeting", kind="secondary", enabled=(not busy),
                       press=leave(meeting.id), testId=`meeting-leave-${meeting.id}`)
           if leaveError != "" and not pending(left)
-            text leaveError role="alert" color="destructive" testId="meeting-leave-error"
+            SettingsError(message=leaveError, testId="meeting-leave-error")
 
 members App
   state transcriptsRemoved = 0
   action openMeetings(id: string)
     nav = push(nav, path("botMeetings", id))
-  action openMeetingTranscript(id: string, meeting: string)
-    nav = push(nav, path("meetingTranscript", id, meeting))
+  action openMeetingTranscript(id: string)
+    nav = push(nav, path("meetingTranscript", id))
   action meetingTranscriptRemoved
     transcriptsRemoved = transcriptsRemoved + 1
     goBack()

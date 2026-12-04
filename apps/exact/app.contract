@@ -63,7 +63,7 @@ routes nav
     botComputer "/bot/:id/computer"
     botRoutines "/bot/:id/routines"
     botMeetings "/bot/:id/meetings"
-    meetingTranscript "/bot/:id/meetings/:meeting"
+    meetingTranscript "/meetings/:id/transcript"
     newRoutine "/bot/:id/routines/new"
     routine "/bot/:id/routine/:routine"
     pages "/pages/:kind/:id"
@@ -939,9 +939,9 @@ component App
             takeControl=takeLiveControl, handBack=handBackLiveControl)
         if e.name == "botMeetings" and session.signedIn
           MeetingsScreen(entry=e, botId=e.params.id, revision=signals.seq + signals.meetings + transcriptsRemoved,
-            time=time, back=goBack, openTranscript=openMeetingTranscript(e.params.id))
+            time=time, back=goBack, openTranscript=openMeetingTranscript)
         if e.name == "meetingTranscript" and session.signedIn
-          MeetingTranscriptScreen(entry=e, meetingId=e.params.meeting, revision=signals.seq + signals.meetings,
+          MeetingTranscriptScreen(entry=e, meetingId=e.params.id, revision=signals.seq + signals.meetings,
             back=goBack, removed=meetingTranscriptRemoved)
         if e.name == "botRoutines" and session.signedIn
           RoutinesScreen(entry=e, botId=e.params.id, revision=(routineRevision + signals.runs), openNew=openRoutine(e.params.id),
