@@ -198,11 +198,15 @@ export function keepToolStepResult(
   // An error, an error result or a non-zero exit, as the step's outcome counts it.
   const failed = toolCompletionOutcome(completion) === "failed" ? ({ failed: true } as const) : {};
   const left = TOOL_REPLY_RESULTS_MAX_CHARS - reply.keptResultChars;
-  // Once the reply's budget is spent, later calls keep how they ended but not what they returned.
+  // Once the reply's budget is spent, later calls keep how they ended but not what they returned,
+  // except that one returned an image: without that, a later turn reads a picture the bot looked
+  // at as one that never came back.
   const result =
     left >= TOOL_RESULT_MIN_CHARS
       ? keptToolResult(completion, secrets, Math.min(TOOL_CALL_TEXT_MAX_CHARS, left))
-      : undefined;
+      : keptToolResult(completion, secrets)?.includes(IMAGE_NOT_KEPT)
+        ? IMAGE_NOT_KEPT
+        : undefined;
   if (result !== undefined) reply.keptResultChars += result.length;
   const image = screenshotOf(completion);
   if (image) reply.latestScreenshot = { executionId: completion.executionId, ...image };
