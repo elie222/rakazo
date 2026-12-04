@@ -187,21 +187,30 @@ function selectedNeedsOwnComputer() {
 
 /**
  * A source bot's audience for a copy or child bot, read under a share lock so a sharing change
- * cannot land between this snapshot and the new bot's creation.
+ * cannot land between this snapshot and the new bot's creation. Someone who cannot manage the
+ * source's sharing gets a copy only they and the Space's owners see, since its creator could
+ * otherwise read and widen the source's list of chosen people.
  */
 async function inheritedBotSharing(
   tx: Prisma.TransactionClient,
-  spaceId: string,
+  actor: Actor,
   botId: string,
 ): Promise<{ access: "space" | "selected"; memberUserIds: string[] }> {
   const locked = await tx.$queryRaw<Array<{ id: string }>>`
-    SELECT id FROM bots WHERE id = ${botId} AND "spaceId" = ${spaceId} FOR SHARE`;
+    SELECT id FROM bots WHERE id = ${botId} AND "spaceId" = ${actor.spaceId} FOR SHARE`;
   if (!locked.length) throw new IsolationError();
   const parent = await tx.bot.findUniqueOrThrow({
     where: { id: botId },
     select: { access: true, userId: true, members: { select: { userId: true } } },
   });
   if (parent.access !== BOT_ACCESS_SELECTED) return { access: BOT_ACCESS_SPACE, memberUserIds: [] };
+  if (parent.userId !== actor.userId) {
+    const owner = await tx.spaceMember.findFirst({
+      where: { spaceId: actor.spaceId, userId: actor.userId, role: { contains: "owner" } },
+      select: { id: true },
+    });
+    if (!owner) return { access: BOT_ACCESS_SELECTED, memberUserIds: [] };
+  }
   return {
     access: BOT_ACCESS_SELECTED,
     memberUserIds: [...new Set([parent.userId, ...parent.members.map((member) => member.userId)])],
@@ -572,7 +581,7 @@ export function createRepos(
             userId: actor.userId,
           });
           const inherited = input.inheritSharingFrom
-            ? await inheritedBotSharing(tx, actor.spaceId, input.inheritSharingFrom)
+            ? await inheritedBotSharing(tx, actor, input.inheritSharingFrom)
             : undefined;
           const access = inherited?.access ?? input.access ?? BOT_ACCESS_SPACE;
           const memberUserIds = inherited?.memberUserIds ?? input.memberUserIds;

@@ -234,6 +234,7 @@ describe("bot sharing service", () => {
       memberCount: 2,
       alwaysIds: ["user-creator", "user-owner"],
       canManage: false,
+      ownComputer: true,
     });
   });
 

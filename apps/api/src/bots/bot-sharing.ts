@@ -76,7 +76,7 @@ async function canManageSharing(
 
 async function sharingOf(
   prisma: PrismaClient,
-  bot: Pick<SharingBot, "id" | "spaceId" | "userId" | "access">,
+  bot: Pick<SharingBot, "id" | "spaceId" | "userId" | "access" | "computer">,
   canManage: boolean,
 ): Promise<BotSharing> {
   const [members, owners] = await Promise.all([
@@ -96,6 +96,7 @@ async function sharingOf(
     memberCount: members.length,
     alwaysIds: [...new Set([bot.userId, ...owners.map((owner) => owner.userId)])],
     canManage,
+    ownComputer: bot.computer?.scope === "dedicated",
   };
 }
 

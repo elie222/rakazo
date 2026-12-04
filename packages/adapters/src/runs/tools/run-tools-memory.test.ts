@@ -126,7 +126,10 @@ describe("remembering in another private memory document", () => {
       deps: {
         memory,
         now: () => new Date("2026-03-05T23:30:00Z"),
-        prisma: { user: { findUnique: async () => ({ timezone: "Pacific/Auckland" }) } },
+        prisma: {
+          user: { findUnique: async () => ({ timezone: "Pacific/Auckland" }) },
+          bot: { findUnique: async () => ({ access: "space" }) },
+        },
       },
     };
     const result = memoryTools.remember!(
@@ -270,12 +273,18 @@ describe("remember arguments", () => {
     expect(memory.read).not.toHaveBeenCalled();
   });
 
-  it("refuses writing or deleting shared memory from a selected-access bot", async () => {
+  it("refuses shared memory once the bot is shared with chosen people, even mid-run", async () => {
     const memory = { read: vi.fn(), commit: vi.fn(), remove: vi.fn() };
     const ctx = {
-      deps: { memory, prisma: { user: { findUnique: vi.fn(async () => ({ timezone: "UTC" })) } } },
+      deps: {
+        memory,
+        prisma: {
+          user: { findUnique: vi.fn(async () => ({ timezone: "UTC" })) },
+          bot: { findUnique: vi.fn(async () => ({ access: "selected" })) },
+        },
+      },
       runId: "run-1",
-      bot: { id: "bot-1", access: "selected" },
+      bot: { id: "bot-1", access: "space" },
       thread: { id: "thread-1" },
       run: { userId: "user-1" },
       context: {},

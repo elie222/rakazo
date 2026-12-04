@@ -5,7 +5,8 @@ import {
   isDeletableMemoryDocument,
   MEMORY_INDEX_PATH,
 } from "@rakazo/contracts";
-import { botAudience, readHistory, searchHistory } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db";
+import { BOT_ACCESS_SELECTED, botAudience, readHistory, searchHistory } from "@rakazo/db";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import { stampMemoryEntry, userMemoryDate } from "../../memory/memory-expiry.js";
 import { reportRecallFailure } from "../../memory/memory-failures.js";
@@ -118,6 +119,12 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
   return call.finish(redacted);
 }
 
+/** Read now rather than from the run's snapshot, so narrowing a bot mid-run takes effect at once. */
+async function sharedWithChosenPeople(prisma: Pick<PrismaClient, "bot">, botId: string) {
+  const row = await prisma.bot.findUnique({ where: { id: botId }, select: { access: true } });
+  return row?.access === BOT_ACCESS_SELECTED;
+}
+
 /** Memory documents, semantic memory and thread history. */
 export const memoryTools: ToolHandlers = {
   async remember(ctx, call) {
@@ -131,7 +138,7 @@ export const memoryTools: ToolHandlers = {
         ? { ...operation, content: stampMemoryEntry(operation.content, today, operation.until) }
         : operation,
     );
-    if (parsed.data.shared && bot?.access === "selected") {
+    if (parsed.data.shared && bot && (await sharedWithChosenPeople(deps.prisma, bot.id))) {
       return call.finish({
         error:
           "This bot is shared with only chosen people, so it can't write to shared memory. Save to this bot's own memory instead.",
@@ -184,7 +191,7 @@ export const memoryTools: ToolHandlers = {
   },
   async delete_shared_memory(ctx, call) {
     const { deps, context, bot } = ctx;
-    if (bot?.access === "selected") {
+    if (bot && (await sharedWithChosenPeople(deps.prisma, bot.id))) {
       return call.finish({
         error: "This bot is shared with only chosen people, so it can't change shared memory.",
       });

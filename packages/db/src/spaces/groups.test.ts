@@ -413,7 +413,7 @@ describe("createGroup", () => {
       { id: "lead", name: "Lead", color: "#111", access: "space" },
     ]);
     const tx = {
-      $queryRaw: vi.fn(),
+      $queryRaw: vi.fn(async () => [{ ok: true }]),
       bot: { findMany: botFindMany },
       spaceMember: {
         findUnique: vi.fn(async () => ({

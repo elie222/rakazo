@@ -4,6 +4,8 @@ import { bootstrapUserSpace } from "../account/bootstrap-user.js";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem } from "../database/row-security.js";
+import { createGroupRepos } from "../spaces/groups.js";
+import { createRepos } from "./bot-repository.js";
 import {
   audienceCovered,
   botVisibleWhere,
@@ -209,5 +211,77 @@ describePostgres("per-bot visibility and audience parity (PostgreSQL)", () => {
     });
     const remaining = await system.botMember.findMany({ where: { botId: restrictedA.id } });
     expect(remaining).toEqual([]);
+  });
+
+  it("keeps a group's bots on one audience and gives a chosen person's copy only to them", async () => {
+    const owner = await createUser();
+    const creator = await createUser();
+    const alice = await createUser();
+    const { spaceId } = await bootstrapUserSpace(system, { id: owner });
+    const { organizationId } = await system.space.findUniqueOrThrow({
+      where: { id: spaceId },
+      select: { organizationId: true },
+    });
+    await system.spaceMember.createMany({
+      data: [creator, alice].map((userId) => ({
+        id: `sm-${userId}`,
+        spaceId,
+        organizationId,
+        userId,
+        role: "member",
+        createdAt: new Date(),
+      })),
+    });
+    const spaceBot = (name: string) =>
+      system.bot.create({
+        data: { spaceId, userId: creator, name, color: "blue", access: "space" },
+      });
+    const [ada, ben] = [await spaceBot("Ada"), await spaceBot("Ben")];
+    const restricted = await system.bot.create({
+      data: {
+        spaceId,
+        userId: creator,
+        name: "Private",
+        color: "green",
+        access: "selected",
+        members: { create: [{ spaceId, userId: alice }] },
+      },
+    });
+    const actorOf = (userId: string) => ({
+      userId,
+      spaceId,
+      email: `${userId}@rakazo.test`,
+      isDeploymentOwner: false,
+    });
+    const groups = createGroupRepos(system);
+    const sameAudienceOnly = "Bots in a group must be shared with the same people";
+
+    await expect(
+      groups.createGroup(actorOf(creator), { name: "Mixed", botIds: [ada.id, restricted.id] }),
+    ).rejects.toThrow(sameAudienceOnly);
+    const crew = await groups.createGroup(actorOf(creator), {
+      name: "Crew",
+      botIds: [ada.id, ben.id],
+    });
+    await expect(
+      groups.updateGroup(actorOf(creator), {
+        groupId: crew.id,
+        botIds: [ada.id, ben.id, restricted.id],
+      }),
+    ).rejects.toThrow(sameAudienceOnly);
+
+    const copy = await createRepos(system).createBot(actorOf(alice), {
+      name: "Private copy",
+      description: "",
+      instructions: "",
+      notifyOnFinish: true,
+      inheritSharingFrom: restricted.id,
+    });
+    await expect(
+      system.bot.findUniqueOrThrow({
+        where: { id: copy.id },
+        select: { access: true, members: { select: { userId: true } } },
+      }),
+    ).resolves.toEqual({ access: "selected", members: [] });
   });
 });

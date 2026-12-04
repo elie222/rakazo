@@ -11,6 +11,7 @@ import {
   Input,
   Label,
   Toggle,
+  toast,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -42,7 +43,6 @@ export function BotSharingSection({
   const bound = useBoundSpaceId();
   const spaceId = bound === undefined ? selectedSpaceId() : bound;
   const [open, setOpen] = useState(false);
-  const [refreshError, setRefreshError] = useState<unknown>(null);
   const sharing = useQuery({
     queryKey: ["bot-sharing", spaceId, bot.id],
     queryFn: () => rpc.bots.sharing({ botId: bot.id }),
@@ -77,6 +77,7 @@ export function BotSharingSection({
               <Button
                 variant="ghost"
                 size="sm"
+                aria-label={t`Change who can use ${bot.name}`}
                 data-testid="bot-sharing-change"
                 onClick={() => setOpen(true)}
               >
@@ -93,12 +94,16 @@ export function BotSharingSection({
           onClose={() => setOpen(false)}
           onSaved={() => {
             setOpen(false);
-            setRefreshError(null);
             void Promise.resolve()
               .then(() => onChanged?.())
               .catch((error: unknown) => {
                 reportClientError(error, "rpc.transport", { surface: "bot-sharing" });
-                setRefreshError(error);
+                toast.error(
+                  errorText(
+                    error,
+                    t`Sharing was saved, but this bot's settings could not refresh. Reopen the panel to see its computer.`,
+                  ),
+                );
               });
           }}
         />
@@ -107,16 +112,6 @@ export function BotSharingSection({
         <Notice tone="error" className="mt-2">
           {errorText(sharing.error, t`Could not load who can use this bot`)}
         </Notice>
-      ) : null}
-      {refreshError ? (
-        <div className="mt-2" data-testid="bot-sharing-refresh-error">
-          <Notice tone="error">
-            {errorText(
-              refreshError,
-              t`Sharing was saved, but this bot's settings could not refresh. Reopen the panel to see its computer.`,
-            )}
-          </Notice>
-        </div>
       ) : null}
     </PanelSection>
   );
@@ -142,7 +137,7 @@ function SharingDialog({
   const [query, setQuery] = useState("");
   const always = new Set(initial.alwaysIds);
   // Chosen people need the bot on its own computer; saving moves it there automatically.
-  const movesComputer = mode === "selected" && bot.computerMode !== "dedicated";
+  const movesComputer = mode === "selected" && !initial.ownComputer;
   const save = useSave({
     save: (input: { mode: BotSharing["mode"]; memberIds: string[] }, client) =>
       client.bots.setSharing({ botId: bot.id, ...input }),

@@ -24,7 +24,7 @@ function fixture(activeIds: string[]) {
     thread: { id: "thread-1", reads: [{ unread: false }], messages: [] },
     members: owned.map((bot) => ({ bot: { ...bot, runs: [] } })),
   };
-  const lock = vi.fn().mockResolvedValue([{ id: "group-1" }]);
+  const lock = vi.fn().mockResolvedValue([{ id: "group-1", ok: true }]);
   const write = vi.fn().mockResolvedValue({});
   const remove = vi.fn().mockResolvedValue({ count: 2 });
   const create = vi.fn().mockResolvedValue({ count: 3 });

@@ -7,6 +7,7 @@ import {
   botVisibleWhere,
   groupVisibleSql,
   groupVisibleWhere,
+  sameAudience,
 } from "../bots/bot-visibility.js";
 import {
   expireComputerExecutionLeases,
@@ -120,6 +121,14 @@ function mapSpaceGroup(group: SpaceGroupRecord): SpaceGroup {
 
 function hasMinimumActiveMembers(members: Array<{ bot: object | null }>) {
   return presentMembers(members).length >= GROUP_MEMBER_MIN;
+}
+
+/** Bots in one group must be seen by the same people, so adding one never hides the chat from anyone. */
+function mixedAudienceError() {
+  return new ClientError(
+    "CONFLICT",
+    "Bots in a group must be shared with the same people. Change who can use them first.",
+  );
 }
 
 async function assertSpaceBots(
@@ -459,6 +468,8 @@ export function createGroupRepos(prisma: PrismaClient) {
             );
           }
           const members = await assertSpaceBots(tx, actor, input.botIds);
+          const [first, ...rest] = members.map((member) => member.botId);
+          if (first && !(await sameAudience(tx, rest, first))) throw mixedAudienceError();
           if (input.guard) await input.guard(tx);
           const group = await tx.chatGroup.create({
             data: {
@@ -581,6 +592,11 @@ export function createGroupRepos(prisma: PrismaClient) {
           const removedBotIds = current.members
             .map((member) => member.botId)
             .filter((botId) => !nextBotIds.has(botId));
+          const currentBotIds = new Set(current.members.map((member) => member.botId));
+          const keptBotIds = [...nextBotIds].filter((botId) => currentBotIds.has(botId));
+          for (const addedBotId of [...nextBotIds].filter((botId) => !currentBotIds.has(botId))) {
+            if (!(await sameAudience(tx, keptBotIds, addedBotId))) throw mixedAudienceError();
+          }
           if (
             removedBotIds.length &&
             (await membersWidenGroup(tx, actor.spaceId, removedBotIds, [...nextBotIds]))

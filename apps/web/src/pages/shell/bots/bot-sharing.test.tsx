@@ -65,6 +65,8 @@ vi.mock("@lingui/react/macro", () => {
   };
 });
 
+const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }));
+
 vi.mock("@rakazo/ui-web", () => ({
   SectionHeading: ({
     variant: _variant,
@@ -105,7 +107,7 @@ vi.mock("@rakazo/ui-web", () => ({
     // biome-ignore lint/a11y/noLabelWithoutControl: mock wrapper for Radix Label
     <label {...props}>{children}</label>
   ),
-  toast: { error: vi.fn() },
+  toast: { error: toastError },
   Toggle: ({
     pressed,
     onPressedChange,
@@ -160,6 +162,7 @@ describe("BotSharingSection", () => {
       memberCount: 0,
       alwaysIds: ["user-creator", "user-owner"],
       canManage: true,
+      ownComputer: false,
     } satisfies BotSharing);
     listMembers.mockResolvedValue({
       members: [
@@ -174,6 +177,7 @@ describe("BotSharingSection", () => {
       memberCount: 1,
       alwaysIds: ["user-creator", "user-owner"],
       canManage: true,
+      ownComputer: false,
     } satisfies BotSharing);
   });
 
@@ -192,6 +196,7 @@ describe("BotSharingSection", () => {
       memberCount: 2,
       alwaysIds: ["user-creator", "user-owner"],
       canManage: false,
+      ownComputer: false,
     } satisfies BotSharing);
     mounted = renderSection();
     await vi.waitFor(() => {
@@ -254,7 +259,7 @@ describe("BotSharingSection", () => {
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
 
-  it("surfaces refresh errors if onChanged rejects after a successful save", async () => {
+  it("shows a toast if the bot cannot refresh after a successful save", async () => {
     const onChanged = vi.fn(async () => {
       throw new Error("network hiccup");
     });
@@ -279,9 +284,7 @@ describe("BotSharingSection", () => {
     });
 
     await vi.waitFor(() => {
-      expect(
-        mounted!.container.querySelector('[data-testid="bot-sharing-refresh-error"]')?.textContent,
-      ).toBeTruthy();
+      expect(toastError).toHaveBeenCalledOnce();
     });
   });
 });

@@ -25,6 +25,8 @@ export const BotSharingSchema = z.object({
   alwaysIds: z.array(Id),
   /** Whether the viewer can change who the bot is shared with. */
   canManage: z.boolean(),
+  /** Whether the bot has its own computer; sharing it with chosen people moves it to one first. */
+  ownComputer: z.boolean(),
 });
 export type BotSharing = z.infer<typeof BotSharingSchema>;
 
