@@ -27,6 +27,7 @@ type Services = { prisma: PrismaClient; events: ThreadEvents };
 const MAX_OWNER_REQUESTS_PER_DAY = 10;
 const MAX_SHARED_REQUESTS_PER_DAY = 5;
 const MAX_REQUESTS_PER_REVIEWER_PER_DAY = 3;
+const MAX_COMMENTS_PER_DRAFT = 20;
 const DAY_MS = 86_400_000;
 
 export async function getPageRevisionRecipient(deps: RouterDeps, actor: Actor, pageId: string) {
@@ -87,7 +88,10 @@ export async function askPageRevision(
           })
         ).flatMap((request) => pageRevisionCommentIds(request).map((id) => [id, request.status])),
       );
-      commentIds = open.filter((id) => latest.get(id) !== "published");
+      // The oldest comments go first so the rest stay open for the next ask.
+      commentIds = open
+        .filter((id) => latest.get(id) !== "published")
+        .slice(0, MAX_COMMENTS_PER_DRAFT);
       const newest = commentIds.at(-1);
       if (!newest) throw new ClientError("CONFLICT", "There are no open comments to revise");
       commentId = newest;

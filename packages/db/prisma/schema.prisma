@@ -2607,6 +2607,7 @@ model PageRevisionRequest {
 
   @@index([grantId])
   @@index([commentId, createdAt])
+  @@index([commentIds], type: Gin)
   @@map("page_revision_requests")
 }
 

@@ -878,6 +878,39 @@ describePages("pages", () => {
     });
   });
 
+  it("drafts the oldest twenty open comments and leaves the rest for the next ask", async () => {
+    const owner = await signup(app, `revise-cap-${stamp}@example.test`, "Author");
+    const { id: authorId } = await me(app, owner);
+    const bot = await createBot(app, owner, "Revise cap bot");
+    await sendAndWait(app, owner, bot.id, {
+      text: `call save_page with ${JSON.stringify({ title: "Cap", source: page("Cap") })}`,
+    });
+    const { pageId } = (await lastResult(bot.id)) as { pageId: string };
+    const start = Date.now() - 60_000;
+    await db().pageComment.createMany({
+      data: Array.from({ length: 21 }, (_, index) => ({
+        id: `cap-${stamp}-${String(index).padStart(2, "0")}`,
+        pageId,
+        authorId,
+        version: 1,
+        section: "Cap",
+        body: `Comment ${index}.`,
+        createdAt: new Date(start + index),
+      })),
+    });
+    revisionCalls.mockResolvedValueOnce("invalid page source");
+    await rpc(app, owner, "pageReviews/askRevision", { pageId, all: true });
+    const draft = await vi.waitFor(async () => {
+      const row = await db().pageRevisionRequest.findFirstOrThrow({
+        where: { comment: { pageId } },
+      });
+      expect(row.status).toBe("failed");
+      return row;
+    });
+    expect(draft.commentIds).toHaveLength(20);
+    expect(draft.commentIds).not.toContain(`cap-${stamp}-20`);
+  });
+
   it("limits reviewer comments and drafts while reserving an allowance for the owner", async () => {
     const owner = await signup(app, `limits-owner-${stamp}@example.test`, "Author");
     const signupReviewer = async (number: number) => {
