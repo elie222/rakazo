@@ -96,6 +96,7 @@ shape AccountKey
   usage: string
 
 shape AccountKeys
+  sessionRevision: number
   available: bool
   nameLimit: number
   items: AccountKey[]

@@ -3,6 +3,7 @@ import {
   isIdentityConfirmationRequired,
 } from "@rakazo/contracts/auth";
 import { API_KEY_NAME_LIMIT } from "@rakazo/contracts/bot-access";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
 import { ApiError, auth, KEPT, Refusal, reply, rpc, serverBase } from "../api/client.ts";
 import { readAccountSecurity } from "./account.ts";
@@ -23,8 +24,12 @@ function accountRequest(store: Store) {
 
 type AccountRequest = ReturnType<typeof accountRequest>;
 
+function sameSession(store: Store, request: AccountRequest) {
+  return store.get(KEPT.token) === request.token && serverBase(store) === request.base;
+}
+
 function checkSession(store: Store, request: AccountRequest) {
-  if (store.get(KEPT.token) !== request.token || serverBase(store) !== request.base) {
+  if (!sameSession(store, request)) {
     throw new Refusal("The account changed. Open Account settings again.");
   }
 }
@@ -40,10 +45,13 @@ export const apiKeySources: Pick<
   Sources,
   "accountKeys" | "createAccountKey" | "requestKeyCode" | "revokeAccountKey" | "apiKeysPage"
 > = {
-  accountKeys: async (_args, store) => {
+  accountKeys: async ([sessionRevision], store) => {
     try {
-      const keys = await rpc(store, "apiKeys/list", undefined, { space: null });
+      const request = accountRequest(store);
+      const keys = await rpc(store, "apiKeys/list", undefined, request);
+      checkSession(store, request);
       return {
+        sessionRevision,
         available: true,
         nameLimit: API_KEY_NAME_LIMIT,
         items: keys.map(({ id, name, start, lastUsedAt }) => ({
@@ -55,7 +63,7 @@ export const apiKeySources: Pick<
       };
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) {
-        return { available: false, nameLimit: API_KEY_NAME_LIMIT, items: [] };
+        return { sessionRevision, available: false, nameLimit: API_KEY_NAME_LIMIT, items: [] };
       }
       throw error;
     }
@@ -81,7 +89,17 @@ export const apiKeySources: Pick<
       checkSession(store, request);
       try {
         const created = await rpc(store, "apiKeys/create", { name: name.trim() }, request);
-        checkSession(store, request);
+        if (!sameSession(store, request)) {
+          const revoked = await bestEffort(
+            "revoke an API key whose session changed before display",
+            rpc(store, "apiKeys/revoke", { id: created.id }, request),
+          );
+          throw new Refusal(
+            revoked?.ok
+              ? "The account changed. Open Account settings again."
+              : "A key was created before the account changed. Sign in to that account to delete it.",
+          );
+        }
         key = created.key;
       } catch (error) {
         if (!isIdentityConfirmationRequired(error)) throw error;
