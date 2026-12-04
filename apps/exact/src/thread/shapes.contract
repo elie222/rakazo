@@ -102,6 +102,11 @@ shape Row
   video: bool
   body: string
   link: string
+  computerBotId: string
+
+shape ComputerRequestPreview
+  rowId: string
+  image: string
 
 // How many pictures this launch has brought onto the device.
 shape Kept

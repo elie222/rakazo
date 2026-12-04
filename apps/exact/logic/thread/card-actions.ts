@@ -3,12 +3,24 @@ import type { LiveThreadMessage } from "@rakazo/core/live-thread";
 import {
   appConnectedInput,
   appConnectRequest,
+  isPendingTakeoverComputer,
   OutgoingDraftValues,
   outgoingDraftAnswer,
+  takeoverComputerSettledState,
 } from "@rakazo/core/thread-cards";
 import type { Store } from "../../app.contract.d.ts";
 import { ApiError, Refusal, rethrowBake, rpc } from "../api/client.ts";
-import { APPROVE, CLOSE_CHOICE, CONNECT, DISCARD, NOT_NOW, SEND, STOP, UNDO } from "./card-rows.ts";
+import {
+  APPROVE,
+  CLOSE_CHOICE,
+  CONNECT,
+  computerCardBot,
+  DISCARD,
+  NOT_NOW,
+  SEND,
+  STOP,
+  UNDO,
+} from "./card-rows.ts";
 import type { OpenThread } from "./thread-store.ts";
 import { threadTarget } from "./thread-store.ts";
 
@@ -57,6 +69,19 @@ export function draftAnswer(
 export async function answerCard(card: Card, optionId: string, values: readonly string[]) {
   const { store, kind, id, thread, message, block, rowId } = card;
   const target = threadTarget(kind, id);
+  if (block.kind === "computer" && (optionId === "done" || optionId === "skipped")) {
+    const botId = computerCardBot(message, kind, id);
+    if (!botId || !message.runId || !isPendingTakeoverComputer(block) || thread.settled.has(rowId))
+      throw new Refusal("The bot is no longer waiting.");
+    await rpc(
+      store,
+      "computer/release",
+      { botId, runId: message.runId, reason: optionId },
+      { space: thread.snapshot?.spaceId },
+    );
+    thread.settled.set(rowId, takeoverComputerSettledState(optionId));
+    return true;
+  }
   if (block.kind === "ask" && block.outgoingDraft && (optionId === SEND || optionId === DISCARD)) {
     await rpc(store, "threads/answer", {
       ...target,

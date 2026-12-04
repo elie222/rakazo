@@ -25,7 +25,11 @@ import {
   rememberTerminalRun,
 } from "@rakazo/core/live-thread";
 import { pageReply } from "@rakazo/core/page-links";
-import { isSecretAskBlock, MESSAGE_REACTIONS } from "@rakazo/core/thread-cards";
+import {
+  isPendingTakeoverComputer,
+  isSecretAskBlock,
+  MESSAGE_REACTIONS,
+} from "@rakazo/core/thread-cards";
 import { isRetiredImportSetup } from "@rakazo/core/tool-activity";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Overlay, Result, Sources, Store } from "../../app.contract.d.ts";
@@ -35,6 +39,7 @@ import { readProfile } from "../auth/session.ts";
 import { DECLINE, DISMISS, secretAnswer, secretRefusal, toolQuestionAnswer } from "./ask-forms.ts";
 import { keepFile, keepPictures, releaseComposerFiles, upload } from "./attachments.ts";
 import { answerCard, beginCardSignIn, checkCardSignIn } from "./card-actions.ts";
+import { computerCardBot } from "./card-rows.ts";
 import { sentDraft } from "./drafts.ts";
 import { withoutFlattenedListMarkers } from "./markdown-lists.ts";
 import { messageMentions } from "./mentions.ts";
@@ -153,12 +158,12 @@ const live = (thread: OpenThread) => ({
 });
 
 /** The card a row draws: its chat, message and block. */
-function rowCard(store: Store, kind: string, id: string, rowId: string) {
+function findRowCard(store: Store, kind: string, id: string, rowId: string) {
   const thread = openThread(kind, id);
   const { messageId, index } = rowBlock(rowId);
   const message = thread.snapshot?.messages.find((entry) => entry.id === messageId);
   const block = message?.blocks[index];
-  if (!message || !block) throw new Refusal("This question is no longer here.");
+  if (!message || !block) return;
   return {
     store,
     kind,
@@ -169,6 +174,12 @@ function rowCard(store: Store, kind: string, id: string, rowId: string) {
     rowId,
     threadId: message.threadId ?? thread.snapshot?.threadId ?? "",
   };
+}
+
+function rowCard(store: Store, kind: string, id: string, rowId: string) {
+  const card = findRowCard(store, kind, id, rowId);
+  if (!card) throw new Refusal("This question is no longer here.");
+  return card;
 }
 
 async function readSetupMarks(store: Store, kind: string, id: string, rowId: string) {
@@ -213,6 +224,7 @@ export const threadSources: Pick<
   | "markRead"
   | "stopRun"
   | "answerAsk"
+  | "computerRequestPreviews"
   | "retryRun"
   | "missingPictures"
   | "keptPictures"
@@ -506,6 +518,28 @@ export const threadSources: Pick<
     }),
 
   // The row names its message and block; what kind of question it is decides where the answer goes.
+  computerRequestPreviews: ([kind, id, rowIds], store) =>
+    Promise.all(
+      rowIds.map(async (rowId) => {
+        const card = findRowCard(store, kind, id, rowId);
+        if (!card || !isPendingTakeoverComputer(card.block) || card.thread.settled.has(rowId))
+          return { rowId, image: "" };
+        const botId = computerCardBot(card.message, kind, id);
+        const { runId } = card.message;
+        if (!botId || !runId) return { rowId, image: "" };
+        const preview = await bestEffort(
+          "load Exact computer request preview",
+          rpc(
+            store,
+            "computer/preview",
+            { botId, runId },
+            { space: card.thread.snapshot?.spaceId },
+          ),
+        );
+        return { rowId, image: preview?.image ?? "" };
+      }),
+    ),
+
   answerAsk: ([kind, id, rowId, optionId, values], store) =>
     reply(async () => {
       const card = rowCard(store, kind, id, rowId);
