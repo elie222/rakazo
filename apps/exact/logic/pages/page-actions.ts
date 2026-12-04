@@ -17,6 +17,7 @@ export const NO_ACTION: Result<"heardPage">["action"] = {
   text: "",
   id: "",
   decline: "",
+  nonce: "",
   frame: "",
 };
 
@@ -24,11 +25,19 @@ export function readPageAction(message: unknown, frame: string): Result<"heardPa
   if (!frame) return NO_ACTION;
   const ask = pageAskRequest(message);
   if (ask) {
-    return { ...ask, kind: "ask", frame, decline: JSON.stringify(pageAskAnswer(ask.id, null)) };
+    return {
+      ...NO_ACTION,
+      ...ask,
+      kind: "ask",
+      frame,
+      nonce: crypto.randomUUID(),
+      decline: JSON.stringify(pageAskAnswer(ask.id, null)),
+    };
   }
   const copy = pageCopyRequest(message);
   if (copy) {
     return {
+      ...NO_ACTION,
       ...copy,
       kind: "copy",
       frame,
@@ -57,7 +66,7 @@ export const pageActionSources: Pick<Sources, "copyPageText" | "answerPageQuesti
     return { frame, wire: JSON.stringify(pageCopyResult(id, !error)), error };
   },
 
-  answerPageQuestion: async ([pageId, space, kind, chatId, id, text, frame], store) => {
+  answerPageQuestion: async ([pageId, space, kind, chatId, id, text, frame, nonce], store) => {
     const refused = (error: string, sharing = false) => ({
       done: true,
       sharing,
@@ -84,7 +93,7 @@ export const pageActionSources: Pick<Sources, "copyPageText" | "answerPageQuesti
       result = await rpcStream(
         store,
         "pages/ask",
-        { pageId, text, clientNonce: crypto.randomUUID() },
+        { pageId, text, clientNonce: nonce },
         {
           onEvent: (event) => {
             const parsed = PageAskEventSchema.safeParse(event);

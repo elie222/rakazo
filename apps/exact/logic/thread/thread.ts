@@ -337,7 +337,7 @@ export const threadSources: Pick<
       // With the stream down the message would not arrive on its own.
       if (!thread.connected) thread.stale = true;
       thread.seq += 1;
-      await sentDraft(storage, kind, id, text);
+      await sentDraft(storage, kind, id, { text, pageId, pageTitle });
       await releaseComposerFiles(storage, paths);
     }),
 

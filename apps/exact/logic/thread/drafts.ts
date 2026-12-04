@@ -110,10 +110,22 @@ function writeSoon(storage: Storage, all: Map<string, Saved>): void {
 }
 
 /** A message that went out leaves its chat's draft empty, unless it was changed meanwhile. */
-export async function sentDraft(storage: Storage, kind: string, id: string, text: string) {
+export async function sentDraft(
+  storage: Storage,
+  kind: string,
+  id: string,
+  sent: Pick<Saved, "text" | "pageId" | "pageTitle">,
+) {
   const all = await loaded(storage);
   const key = chatKey(kind, id);
-  if (all.get(key)?.text.trim() !== text) return;
+  const draft = all.get(key);
+  if (
+    !draft ||
+    draft.text.trim() !== sent.text ||
+    draft.pageId !== sent.pageId ||
+    draft.pageTitle !== sent.pageTitle
+  )
+    return;
   all.delete(key);
   writeSoon(storage, all);
 }
@@ -151,7 +163,7 @@ export const draftSources: Pick<Sources, "composerDraft" | "keepDraft"> = {
       if (text === "" && paths.length === 0) all.delete(key);
       else
         all.set(key, { text, mentioned, mentionedNames, paths, names, types, pageId, pageTitle });
-      // Only the words and the bots picked are written: attachments live in memory.
+      // Attached files live in memory.
       if (
         before.text !== text ||
         before.mentioned.join("\n") !== mentioned.join("\n") ||

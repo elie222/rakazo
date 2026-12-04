@@ -304,26 +304,29 @@ component ThreadPane
     changeDraft()
     focus("composer")
   state sentChat = ""
+  state sentRevision = -1
   derive canPost = not attaching and not holdingPrevious and composer.id != "" and (draft.trim() != "" or attachedPaths.length > 0) and not pending(sent) and not dictationBusy
   action post
     if canPost
       let target = replyShown ? replyingId : ""
       sentReplyId = target
       sentChat = chatKey
+      sentRevision = draftRevision
       send sent = sendMessage(kind, id, draft.trim(), attachedPaths, attachedNames, attachedTypes, `${composer.id}:${draftRevision}`, target, mentioned, replyPageId, replyPageTitle)
   // A chat opened meanwhile keeps its own draft; the data module empties the one that was sent.
   action afterSend
     if sendError == "" and sentChat == chatKey
-      draft = ""
-      replyPageId = ""
-      replyPageTitle = ""
       attachedPaths = []
       attachedNames = []
       attachedTypes = []
-      mentioned = []
-      mentionedNames = []
-      if replyId == sentReplyId
-        replyId = ""
+      if sentRevision == draftRevision
+        draft = ""
+        replyPageId = ""
+        replyPageTitle = ""
+        mentioned = []
+        mentionedNames = []
+        if replyId == sentReplyId
+          replyId = ""
       changeDraft()
       toEnd()
     focus("composer")

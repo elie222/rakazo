@@ -36,6 +36,7 @@ shape PageAction
   text: string
   id: string
   decline: string
+  nonce: string
   frame: string
 
 shape PageReplyOffer
@@ -58,6 +59,7 @@ shape PageQuestionRequest
   frame: string
   id: string
   text: string
+  nonce: string
 
 shape PageQuestion
   done: bool
