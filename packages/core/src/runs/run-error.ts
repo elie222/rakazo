@@ -277,7 +277,7 @@ export function isMalformedToolCallArguments(details: string): boolean {
  * refusal, a content filter or a reason not listed here, is expected to fail the same way.
  */
 const MODEL_GARBLED_OUTPUT =
-  /^(?:(?:Provider (?:finish_reason|stopped with)|Unhandled stop reason): (?:MALFORMED_[A-Z_]+|(?:network_)?error)\b|Provider returned an empty response\b|Failed to parse tool call arguments as JSON\b|[Tt]ool call validation failed\b|Parsing failed\. The model generated output that could not be parsed\b|Upstream request failed: \[api_error\] Upstream response was not valid JSON\b|(?:[\w.]+Error: )?unexpected tokens remaining in message header:)/;
+  /^(?:(?:Provider (?:finish_reason|stopped with)|Unhandled stop reason): (?:MALFORMED_(?:RESPONSE|FUNCTION_CALL)|(?:network_)?error)$|Provider returned an empty response\b|[Tt]ool call validation failed\b|Parsing failed\. The model generated output that could not be parsed\b|Upstream request failed: \[api_error\] Upstream response was not valid JSON\b|(?:[\w.]+Error: )?unexpected tokens remaining in message header:)/;
 
 /** The provider cut off the model's reply, such as a half-written tool call, at its output limit. */
 const MODEL_OUTPUT_LIMIT_REACHED = /\bcut ?off by max_(?:completion_|output_)?tokens\b/i;
@@ -431,6 +431,9 @@ export function normalizeRunError(
     typeof payload.message === "string" ? asRecord(asRecord(parseJson(payload.message)).error) : {};
   if (Object.keys(wrapped).length) payload = wrapped;
   const message = typeof payload.message === "string" ? payload.message : body;
+  const malformedToolCall =
+    isMalformedToolCallArguments(message) ||
+    (message !== trimmed && isMalformedToolCallArguments(trimmed));
   const status =
     [prefix?.[1], prefix?.[2], record.status, record.code, payload.code, payload.httpCode]
       .map(Number)
@@ -442,8 +445,7 @@ export function normalizeRunError(
     trimmed === MODEL_OUTPUT_LIMIT_ERROR ||
     MODEL_OUTPUT_FAILURE.test(trimmed) ||
     MODEL_OUTPUT_FAILURE.test(message) ||
-    isMalformedToolCallArguments(trimmed) ||
-    isMalformedToolCallArguments(message) ||
+    malformedToolCall ||
     // The provider's content filter refused the conversation.
     payload.code === "data_inspection_failed"
   ) {
@@ -453,7 +455,8 @@ export function normalizeRunError(
       recovery: "model",
       kind: "output",
       // A reply cut at the output limit would be cut there again.
-      ...((MODEL_GARBLED_OUTPUT.test(trimmed) || MODEL_GARBLED_OUTPUT.test(message)) &&
+      ...((malformedToolCall || MODEL_GARBLED_OUTPUT.test(message)) &&
+      payload.code !== "data_inspection_failed" &&
       !MODEL_OUTPUT_LIMIT_REACHED.test(message)
         ? { retryMayHelp: true as const }
         : {}),

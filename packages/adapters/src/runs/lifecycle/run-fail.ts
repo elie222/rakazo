@@ -171,11 +171,10 @@ export async function failRun(
     retryable:
       run.trigger === "user" &&
       ctx.fence === 1 &&
-      (error instanceof TransientModelError ||
-        (error instanceof ModelOutputError &&
-          normalizeRunError(error.message).retryMayHelp === true)) &&
       !ctx.state.toolStarted &&
-      partialReply.length === 0,
+      partialReply.length === 0 &&
+      (error instanceof TransientModelError ||
+        (error instanceof ModelOutputError && normalizeRunError(message).retryMayHelp === true)),
     ...(partialReply.length > 0 ? { partialReply } : {}),
   });
   if (!failed) return;

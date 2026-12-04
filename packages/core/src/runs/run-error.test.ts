@@ -541,6 +541,7 @@ describe("normalizeRunError", () => {
         "Unhandled stop reason: MALFORMED_RESPONSE",
         "Provider returned an empty response",
         "Provider finish_reason: error",
+        '400: {"error":{"message":"Model returned invalid JSON arguments for function: shell"}}',
       ]) {
         expect(normalizeRunError(garbled).retryMayHelp).toBe(true);
       }
@@ -549,6 +550,7 @@ describe("normalizeRunError", () => {
         "Provider stopped with: SAFETY",
         "Provider stopped with: sensitive",
         "Provider finish_reason: content_filter",
+        "Provider stopped with: IMAGE_PROHIBITED_CONTENT",
         "Output data may contain inappropriate content.",
         '400: {"code":"data_inspection_failed","param":null,"message":"Input text data may contain inappropriate content.","type":"data_inspection_failed"}',
         MODEL_OUTPUT_LIMIT_ERROR,

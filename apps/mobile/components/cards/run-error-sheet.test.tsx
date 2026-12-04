@@ -79,6 +79,25 @@ afterEach(() => {
 });
 
 describe("run error recovery", () => {
+  it("retries the failed reply from its details sheet", () => {
+    const onPress = vi.fn();
+    const node = mount(
+      createElement(RunErrorSheet, {
+        details: "Unhandled stop reason: MALFORMED_RESPONSE",
+        onClose: vi.fn(),
+        action: { label: "Change model", onPress: vi.fn() },
+        retry: { onPress, busy: false },
+      }),
+    );
+    expect(node.textContent).toContain("Change model");
+    act(() => {
+      [...node.querySelectorAll("button")]
+        .find((button) => button.textContent === "Try again")
+        ?.click();
+    });
+    expect(onPress).toHaveBeenCalledOnce();
+  });
+
   it("removes the upcoming date while the same saved error remains open", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-10-20T23:59:59Z"));
