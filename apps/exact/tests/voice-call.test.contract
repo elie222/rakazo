@@ -56,3 +56,17 @@ test "An on-screen approval holds the call microphone closed"
   clock data
   expect disabled "record-voice-turn"
   expect tree has "end-voice-call"
+
+test "A stale Call button respects a server that turned calling off"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "phoneCallsEnabled": false}}
+  tap "start-voice-call"
+  clock data
+  expect text "voice-call-error" == "Calls are no longer available."
+  expect tree missing "end-voice-call"

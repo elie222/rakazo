@@ -12,9 +12,8 @@ import {
   rpc,
   serverBase,
 } from "../api/client.ts";
-import { capabilities, forgetSession } from "../auth/session.ts";
-import { removeCallRecord } from "../thread/call-records.ts";
-import { callRecordIdsForSession } from "../thread/voice-call.ts";
+import { capabilities, forgetSession, keptUserId } from "../auth/session.ts";
+import { callRecordIdsForOwner, removeCallRecord } from "../thread/call-records.ts";
 
 const NO_SECURITY: Result<"accountSecurity"> = {
   loaded: false,
@@ -177,20 +176,36 @@ export const accountSources: Pick<
         throw new Refusal(
           security.hasPassword ? "Enter your password." : "Enter the deletion code.",
         );
-      const calls = await callRecordIdsForSession(store, storage, base, token);
+      const userId =
+        keptUserId(store) ??
+        (
+          await bestEffort(
+            "identify the Exact account being deleted",
+            rpc(store, "me", {}, { base, token, space: null }),
+          )
+        )?.userId;
+      const readCalls = () =>
+        userId
+          ? bestEffort(
+              "find the deleted Exact account's voice calls",
+              callRecordIdsForOwner(storage, base, userId),
+            )
+          : undefined;
+      const calls = await readCalls();
       if (store.get(KEPT.token) !== token || serverBase(store) !== base)
         throw new Refusal("The session changed. Confirm deletion again.");
       await auth(store, "delete-user", { method: "POST", body: proof }, { base, token });
-      await Promise.all([
-        ...calls.map((id) =>
+      const remaining = await readCalls();
+      const ids = new Set([...(calls ?? []), ...(remaining ?? [])]);
+      await Promise.all(
+        [...ids].map((id) =>
           bestEffort(
             "clear a deleted Exact account's voice call record",
             removeCallRecord(storage, id),
           ),
         ),
-        store.get(KEPT.token) === token && serverBase(store) === base
-          ? forgetSession(store, storage)
-          : undefined,
-      ]);
+      );
+      if (store.get(KEPT.token) === token && serverBase(store) === base)
+        await forgetSession(store, storage);
     }),
 };

@@ -75,6 +75,12 @@ export async function listCallRecords(storage: Storage): Promise<CallRecord[]> {
   return records.filter((record) => record !== undefined);
 }
 
+export async function callRecordIdsForOwner(storage: Storage, base: string, userId: string) {
+  return (await listCallRecords(storage))
+    .filter((call) => call.base === base && call.userId === userId)
+    .map((call) => call.id);
+}
+
 export async function recordCallPresence(storage: Storage, call: CallRecord): Promise<void> {
   const name = presenceFile(call.id);
   await storage.fs.atomicWriteFile(name, new TextEncoder().encode(String(Date.now())));
@@ -82,10 +88,18 @@ export async function recordCallPresence(storage: Storage, call: CallRecord): Pr
 }
 
 export async function abandonedCall(storage: Storage, call: CallRecord): Promise<boolean> {
-  const stored = await readCallFile(storage, presenceFile(call.id));
-  const lastSeen = stored === undefined ? call.startedAt : Number(stored);
-  const now = Date.now();
-  return !Number.isFinite(lastSeen) || Math.abs(now - lastSeen) >= MISSED_PRESENCE_MS;
+  const name = presenceFile(call.id);
+  const stored = await readCallFile(storage, name);
+  let lastSeen = stored === undefined ? call.startedAt : Number(stored);
+  if (!Number.isFinite(lastSeen) || lastSeen <= 0) {
+    try {
+      lastSeen = (await storage.fs.stat(name)).modifiedMs;
+    } catch (error) {
+      if (!missingFile(error)) throw error;
+      lastSeen = call.startedAt;
+    }
+  }
+  return Math.abs(Date.now() - lastSeen) >= MISSED_PRESENCE_MS;
 }
 
 export async function writeCallRecord(storage: Storage, record: CallRecord): Promise<void> {
