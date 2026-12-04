@@ -488,6 +488,7 @@ export function threadsRoutes(ctx: RouterContext) {
         const answered = await settleCallRequest(deps, {
           threadId: target.threadId,
           callId: input.callId,
+          userId: context.actor.userId,
           from: ["ringing"],
           status: "answered",
           answerKey: input.answerKey,
@@ -507,6 +508,7 @@ export function threadsRoutes(ctx: RouterContext) {
           const confirmed = await settleCallRequest(deps, {
             threadId: target.threadId,
             callId: input.callId,
+            userId: context.actor.userId,
             from: ["answered"],
             confirmAnswerKey: input.answerKey,
           });
@@ -521,6 +523,7 @@ export function threadsRoutes(ctx: RouterContext) {
           await settleCallRequest(deps, {
             threadId: target.threadId,
             callId: input.callId,
+            userId: context.actor.userId,
             from: ["answered"],
             status: "missed",
             releaseAnswerKey: input.answerKey,
