@@ -9,7 +9,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   notifications: { subscribe: vi.fn() },
@@ -21,6 +21,7 @@ const api = vi.hoisted(() => ({
     comment: vi.fn(),
     comments: vi.fn(),
   },
+  ticketFields: { create: vi.fn(), update: vi.fn(), remove: vi.fn() },
 }));
 vi.mock("../../lib/query/rpc", () => ({
   rpc: api,
@@ -115,6 +116,7 @@ function ticket(
     updatedAt: new Date().toISOString(),
     completedAt: null,
     archivedAt: null,
+    fields: {},
   };
 }
 
@@ -954,4 +956,222 @@ it("keeps a comment typed while the last one posts, then clears an unchanged box
     await page.cleanup();
     vi.unstubAllGlobals();
   }
+});
+
+function field(id: string, name: string, type = "text", extra: object = {}) {
+  return { id, boardId: "board-1", name, type, required: false, choices: [], ...extra };
+}
+
+function setValue(input: HTMLInputElement, value: string) {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function dragEvent(type: string, data: Map<string, string>) {
+  const dataTransfer = {
+    setData: (key: string, value: string) => data.set(key, value),
+    getData: (key: string) => data.get(key),
+  };
+  return Object.assign(new Event(type, { bubbles: true, cancelable: true }), { dataTransfer });
+}
+
+it("stacks the board into lanes and moves a dropped card into its lane", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.bots.list.mockResolvedValue([bot("bot-1", "Helper")]);
+  const withFields = (id: string, status: string, fields: Record<string, string>) => ({
+    ...ticket(id, id, status),
+    fields,
+  });
+  api.tickets.list.mockReset().mockResolvedValue({
+    fields: [
+      field("project", "Project", "text", { choices: ["Apollo", "Zephyr"] }),
+      field("customer", "Customer"),
+    ],
+    tickets: [
+      withFields("t1", "todo", { project: "Apollo", customer: "Acme" }),
+      withFields("t2", "doing", { project: "Apollo", customer: "Acme" }),
+      withFields("t3", "todo", { project: "Zephyr" }),
+      withFields("t4", "todo", {}),
+    ],
+  });
+  api.tickets.update.mockReset().mockResolvedValue({});
+  const page = await renderBoard(undefined, undefined, "/app/board?lanes=project,gone,customer");
+  try {
+    const lanes = () => Array.from(page.container.querySelectorAll("h2"));
+    expect(lanes().map((node) => node.textContent)).toEqual([
+      "Apollo, Acme2",
+      "Zephyr, No Customer1",
+      "No Project, No Customer1",
+    ]);
+
+    const data = new Map<string, string>();
+    const card = page.container.querySelector('[data-testid="board-card-t3"]')!;
+    const doingInFirstLane = page.container.querySelector(
+      '[aria-labelledby="board-column-lane-0-doing"]',
+    )!;
+    await act(async () => card.dispatchEvent(dragEvent("dragstart", data)));
+    await act(async () => doingInFirstLane.dispatchEvent(dragEvent("drop", data)));
+    expect(api.tickets.update).toHaveBeenCalledExactlyOnceWith({
+      id: "t3",
+      status: "doing",
+      fields: { project: "Apollo", customer: "Acme" },
+    });
+
+    const toggle = lanes()[0]!.querySelector("button")!;
+    await act(async () => toggle.click());
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(
+      page.container.querySelector('[aria-labelledby="board-column-lane-0-doing"]'),
+    ).toBeNull();
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("saves a field value when it is committed and keeps a required one filled", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.bots.list.mockResolvedValue([bot("bot-1", "Helper")]);
+  api.tickets.list.mockReset().mockResolvedValue({
+    fields: [field("size", "Size", "number", { required: true }), field("notes", "Notes")],
+    tickets: [{ ...ticket("Ship", "t1"), fields: { size: 3 } }],
+  });
+  api.tickets.comments.mockReset().mockResolvedValue([]);
+  api.tickets.update.mockReset().mockResolvedValue({});
+  const page = await renderBoard();
+  try {
+    await act(async () =>
+      page.container.querySelector<HTMLButtonElement>('[data-testid="board-card-t1"]')!.click(),
+    );
+    const input = (name: string) =>
+      page.container.querySelector<HTMLInputElement>(`input[id$="-field-${name}"]`)!;
+
+    await act(async () => {
+      input("size").focus();
+      setValue(input("size"), "");
+      input("size").blur();
+    });
+    expect(api.tickets.update).not.toHaveBeenCalled();
+    expect(input("size").value).toBe("3");
+
+    await act(async () => {
+      input("notes").focus();
+      setValue(input("notes"), "Waiting on legal");
+      input("notes").blur();
+    });
+    expect(api.tickets.update).toHaveBeenCalledExactlyOnceWith({
+      id: "t1",
+      fields: { notes: "Waiting on legal" },
+    });
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("holds Create until every required field has a value", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.bots.list.mockResolvedValue([bot("bot-1", "Helper")]);
+  api.tickets.list.mockReset().mockResolvedValue({
+    fields: [field("size", "Size", "number", { required: true })],
+    tickets: [],
+  });
+  api.tickets.create.mockReset().mockResolvedValue({});
+  const page = await renderBoard();
+  try {
+    await act(async () =>
+      Array.from(page.container.querySelectorAll("button"))
+        .find((button) => button.textContent === "New ticket")!
+        .click(),
+    );
+    await act(async () => setValue(page.container.querySelector('input[id$="-title"]')!, "Launch"));
+    const create = () =>
+      Array.from(page.container.querySelectorAll("button")).find(
+        (button) => button.textContent === "Create",
+      )!;
+    expect(create().disabled).toBe(true);
+
+    await act(async () => setValue(page.container.querySelector('input[id$="-field-size"]')!, "5"));
+    expect(create().disabled).toBe(false);
+    await act(async () =>
+      page.container
+        .querySelector("form")!
+        .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+    );
+    expect(api.tickets.create).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Launch", fields: { size: 5 } }),
+    );
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
+
+describe("board fields", () => {
+  async function addRequiredField(page: Awaited<ReturnType<typeof renderBoard>>) {
+    const press = async (label: string) =>
+      act(async () =>
+        Array.from(page.container.querySelectorAll("button"))
+          .find((button) => button.textContent === label || button.ariaLabel === label)!
+          .click(),
+      );
+    await press("Fields");
+    await press("Add field");
+    await act(async () => setValue(page.container.querySelector('input[id$="-name"]')!, "Size"));
+    await act(async () => page.container.querySelector<HTMLElement>('[role="checkbox"]')!.click());
+    return { press, defaultInput: () => page.container.querySelector('input[id$="-default"]') };
+  }
+
+  it("asks for a value for existing tickets before adding a required field", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    api.bots.list.mockResolvedValue([bot("bot-1", "Helper")]);
+    api.tickets.list.mockReset().mockResolvedValue({
+      fields: [],
+      tickets: [ticket("Ship", "t1")],
+    });
+    api.ticketFields.create.mockReset().mockResolvedValue({});
+    const page = await renderBoard();
+    try {
+      const { press, defaultInput } = await addRequiredField(page);
+      const save = () =>
+        Array.from(page.container.querySelectorAll("button")).find(
+          (button) => button.textContent === "Add field" && button.type === "submit",
+        )!;
+      expect(save().disabled).toBe(true);
+      await act(async () => setValue(defaultInput() as HTMLInputElement, "Medium"));
+      await press("Add field");
+      expect(api.ticketFields.create).toHaveBeenCalledExactlyOnceWith({
+        name: "Size",
+        type: "text",
+        required: true,
+        defaultValue: "Medium",
+      });
+    } finally {
+      await page.cleanup();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("asks for that value when the board has tickets this view does not list", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    api.bots.list.mockResolvedValue([bot("bot-1", "Helper")]);
+    api.tickets.list.mockReset().mockResolvedValue({ fields: [], tickets: [] });
+    api.ticketFields.create
+      .mockReset()
+      .mockRejectedValue(
+        Object.assign(new Error("Needs a default"), { code: "ticket_field.default_required" }),
+      );
+    const page = await renderBoard();
+    try {
+      const { press, defaultInput } = await addRequiredField(page);
+      expect(defaultInput()).toBeNull();
+      await press("Add field");
+      await settle();
+      expect(defaultInput()).not.toBeNull();
+      expect(toast.error).not.toHaveBeenCalled();
+    } finally {
+      await page.cleanup();
+      vi.unstubAllGlobals();
+    }
+  });
 });
