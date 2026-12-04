@@ -98,6 +98,14 @@ members App
       cancelCallRecording()
       stopReading()
       send callEnded = hangUpVoiceCall(callId)
+  action resetVoiceCall
+    cancelCallRecording()
+    stopReading()
+    callId = ""
+    callClosing = false
+    callChat = ""
+    callError = ""
+    callSettings = ""
   action afterCallEnded
     if callClosing
       let error = match callEnded { case some(result) => result.error, case none => "Could not end the call." }

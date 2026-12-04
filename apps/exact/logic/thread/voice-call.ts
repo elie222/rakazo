@@ -7,20 +7,42 @@ import {
 } from "@rakazo/core/call-client";
 import { speechFromBlocks } from "@rakazo/core/speech-text";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import type { Sources, Store } from "../../app.contract.d.ts";
-import { ApiError, KEPT, Refusal, reply, rpc, serverBase } from "../api/client.ts";
+import * as z from "zod";
+import type { Sources, Storage, Store } from "../../app.contract.d.ts";
+import { ApiError, KEPT, Refusal, reply, rethrowBake, rpc, serverBase } from "../api/client.ts";
 import { openThread } from "./thread-store.ts";
 
-type Call = {
-  id: string;
-  botId: string;
-  userId: string;
-  base: string;
-  space: string;
-  token: string;
-  startedAt: number;
-  closing?: Promise<void>;
-};
+const CALL_FILE = "app:/data/voice-call.json";
+
+const callRecordSchema = z.object({
+  id: z.string(),
+  botId: z.string(),
+  userId: z.string(),
+  base: z.string(),
+  space: z.string(),
+  startedAt: z.number(),
+});
+
+type CallRecord = z.infer<typeof callRecordSchema>;
+type Call = CallRecord & { token: string; closing?: Promise<void> };
+
+async function keptCall(storage: Storage): Promise<CallRecord | undefined> {
+  try {
+    const record = JSON.parse(new TextDecoder().decode(await storage.fs.readFile(CALL_FILE)));
+    return callRecordSchema.safeParse(record).data;
+  } catch (error) {
+    rethrowBake(error);
+    if ((error as { code?: string } | null)?.code !== "ENOENT") {
+      console.warn("Could not read the current voice call.");
+    }
+    return undefined;
+  }
+}
+
+async function clearKeptCall(storage: Storage, id: string): Promise<void> {
+  if ((await keptCall(storage))?.id === id)
+    await bestEffort("clear Exact voice call", storage.fs.rm(CALL_FILE));
+}
 
 const sends = createCallSendTracker();
 let active: Call | undefined;
@@ -31,17 +53,17 @@ function belongsTo(call: Call, store: Store): boolean {
 
 export function callRecordingContext(callId: string, store: Store) {
   const call = active;
-  if (call?.id !== callId || !belongsTo(call, store)) throw new Refusal("The call has ended.");
+  if (call?.id !== callId || call.closing || !belongsTo(call, store))
+    throw new Refusal("The call has ended.");
   const thread = openThread("bot", call.botId);
   if (!thread.snapshot || thread.stale)
     throw new Refusal("Wait for the conversation to reconnect.");
-  const refusal = callPromptRefusal(thread.snapshot);
+  const refusal = callPromptRefusal(callTurn(thread.snapshot, "").kind);
   if (refusal) throw new Refusal(refusal);
   return { base: call.base, space: call.space, token: call.token };
 }
 
-function callPromptRefusal(snapshot: Parameters<typeof callTurn>[0]): string {
-  const { kind } = callTurn(snapshot, "");
+function callPromptRefusal(kind: ReturnType<typeof callTurn>["kind"]): string {
   if (kind === "enter_code") return "Enter the code in chat.";
   if (kind === "approve_on_screen") return "Review the request in chat.";
   return "";
@@ -60,7 +82,7 @@ async function callClosingToken(call: Call, store: Store): Promise<string> {
   return token;
 }
 
-function finishCall(call: Call, store: Store): Promise<void> {
+function finishCall(call: Call, store: Store, storage: Storage): Promise<void> {
   if (call.closing) return call.closing;
   let failure: unknown;
   call.closing = sends
@@ -76,14 +98,17 @@ function finishCall(call: Call, store: Store): Promise<void> {
             durationSeconds: Math.max(0, Math.floor((Date.now() - call.startedAt) / 1000)),
           },
           { base: call.base, space: call.space, token },
-        );
+        ).catch((error) => {
+          if (!(error instanceof ApiError && error.status === 404)) throw error;
+        });
       } catch (error) {
-        if (!(error instanceof ApiError && error.status === 404)) failure = error;
+        failure = error;
       }
     })
     .then(() => {
       if (failure) throw failure;
       if (active === call) active = undefined;
+      return clearKeptCall(storage, call.id);
     })
     .finally(() => {
       call.closing = undefined;
@@ -91,24 +116,31 @@ function finishCall(call: Call, store: Store): Promise<void> {
   return call.closing;
 }
 
-export async function forgetVoiceCall(store: Store): Promise<void> {
-  const call = active;
+export async function forgetVoiceCall(store: Store, storage: Storage): Promise<void> {
+  const saved = await keptCall(storage);
+  const call = saved ? (active?.id === saved.id ? active : { ...saved, token: "" }) : active;
   if (!call) return;
-  await bestEffort("close Exact voice call before clearing session", finishCall(call, store));
+  await bestEffort(
+    "close Exact voice call before clearing session",
+    finishCall(call, store, storage),
+  );
   if (active === call) active = undefined;
+  await clearKeptCall(storage, call.id);
 }
 
 export const voiceCallSources: Pick<
   Sources,
   "startVoiceCall" | "sendVoiceTurn" | "readVoiceCall" | "hangUpVoiceCall"
 > = {
-  startVoiceCall: async ([space, botId], store) => {
+  startVoiceCall: async ([space, botId], store, storage) => {
     let id = "";
     let settings = "";
     const { error } = await reply(async () => {
       const token = store.get(KEPT.token);
       if (!token || !space || !botId) return;
       const base = serverBase(store);
+      await forgetVoiceCall(store, storage);
+      if (store.get(KEPT.token) !== token || serverBase(store) !== base) return;
       const options = { base, token, space };
       const [voice, consent, profile] = await Promise.all([
         rpc(store, "voice/status", {}, options),
@@ -123,14 +155,21 @@ export const voiceCallSources: Pick<
         settings = "voice";
         throw new Refusal("Connect speech and transcription in Voice settings to make a call.");
       }
-      const call = {
-        ...options,
+      const record = {
+        base,
+        space,
         botId,
         userId: profile.userId,
         id: newClientId(),
         startedAt: Date.now(),
       };
+      const call = { ...record, token };
       if (!belongsTo(call, store)) return;
+      await storage.fs.atomicWriteFile(CALL_FILE, new TextEncoder().encode(JSON.stringify(record)));
+      if (!belongsTo(call, store)) {
+        await clearKeptCall(storage, call.id);
+        return;
+      }
       active = call;
       id = call.id;
     });
@@ -151,7 +190,7 @@ export const voiceCallSources: Pick<
       message.blocks.some((block) => block.kind === "voice_call" && block.callId === callId),
     );
     return {
-      canSpeak: !thread.stale && !callPromptRefusal(snapshot),
+      canSpeak: !thread.stale && !callPromptRefusal(callTurn(snapshot, "").kind),
       replyId: lastReply?.id ?? "",
       speech: lastReply ? speechFromBlocks(lastReply.blocks) : "",
       ended,
@@ -166,8 +205,8 @@ export const voiceCallSources: Pick<
       const thread = openThread("bot", botId);
       if (!thread.snapshot) throw new Refusal("Wait for the conversation to load.");
       const turn = callTurn(thread.snapshot, speech.trim());
-      if (turn.kind === "enter_code") throw new Refusal("Enter the code in chat.");
-      if (turn.kind === "approve_on_screen") throw new Refusal("Review the request in chat.");
+      const refusal = callPromptRefusal(turn.kind);
+      if (refusal) throw new Refusal(refusal);
       const clientNonce = callClientNonce(callId);
       const input = { botId, clientNonce };
       const sent =
@@ -189,9 +228,9 @@ export const voiceCallSources: Pick<
       }
     }),
 
-  hangUpVoiceCall: ([callId], store) =>
+  hangUpVoiceCall: ([callId], store, storage) =>
     reply(async () => {
       const call = active;
-      if (call?.id === callId) await finishCall(call, store);
+      if (call?.id === callId) await finishCall(call, store, storage);
     }),
 };

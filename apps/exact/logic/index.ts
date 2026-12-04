@@ -73,6 +73,8 @@ export const grants = [
   "fs.read app:/tmp/picked",
   "fs.read app:/data/composer-drafts.json",
   "fs.write app:/data/composer-drafts.json",
+  "fs.read app:/data/voice-call.json",
+  "fs.write app:/data/voice-call.json",
   "device.window-management",
   "net.fetch https:",
   "net.fetch loopback",
