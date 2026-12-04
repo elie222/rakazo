@@ -34,7 +34,7 @@ type Call = CallRecord & {
   token: string;
   language?: string;
   opening?: string;
-  waiting?: { replyId: string; runId?: string; afterMessageSeq: number };
+  waiting?: { replyId: string; runId?: string; previousMessageId: string };
   closedAt?: number;
   closing?: Promise<void>;
 };
@@ -470,7 +470,8 @@ export const voiceCallSources: Pick<
       call.waiting = undefined;
     if (call.waiting && !call.waiting.runId) {
       const sent = lastCallUserMessage(snapshot, callId);
-      if (sent && sent.seq > call.waiting.afterMessageSeq) call.waiting.runId = sent.runId;
+      // A new live message has its id and run before the saved snapshot supplies its sequence.
+      if (sent && sent.id !== call.waiting.previousMessageId) call.waiting.runId = sent.runId;
     }
     const runId = call.waiting?.runId;
     if (runId && thread.terminalRuns.has(runId)) call.waiting = undefined;
@@ -507,7 +508,7 @@ export const voiceCallSources: Pick<
       if (refusal) throw new Refusal(refusal);
       const waiting = {
         replyId: spokenReply(thread.snapshot, callId)?.id ?? "",
-        afterMessageSeq: lastCallUserMessage(thread.snapshot, callId)?.seq ?? -1,
+        previousMessageId: lastCallUserMessage(thread.snapshot, callId)?.id ?? "",
       };
       const clientNonce = callClientNonce(callId);
       const input = { botId, clientNonce };
