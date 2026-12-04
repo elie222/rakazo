@@ -65,15 +65,19 @@ export function rememberViewer(id: string): void {
   viewerId = id;
 }
 
+export function invalidateThreadHistory(thread: OpenThread): void {
+  thread.cleared += 1;
+  thread.historyEpoch += 1;
+  thread.newerCursor = null;
+  thread.newerProbe = undefined;
+}
+
 /** Drops what a chat holds here, so its transcript is read again from the server. */
 export function forgetThread(kind: string, id: string): void {
   const thread = threads.get(`${kind}:${id}`);
   if (!thread) return;
   thread.snapshot = null;
-  thread.cleared += 1;
-  thread.historyEpoch += 1;
-  thread.newerCursor = null;
-  thread.newerProbe = undefined;
+  invalidateThreadHistory(thread);
   thread.seq += 1;
 }
 

@@ -144,6 +144,11 @@ component ThreadPane
   mutation pinChanged as shape Reply refreshes pins
   state pinChat = ""
   derive pinIds = pins.items.map(pin => pin.messageId)
+  state retriedPins = ""
+  derive pinsVisible = failed(pins) or (current(pins) and pins.items.length > 0) or (pending(pins) and retriedPins == chatKey)
+  action reloadPins
+    retriedPins = chatKey
+    refresh pins
   derive canPinAimed = current(pins) and pins.loaded and (pinIds.includes(aimedId) or shownRows.map(r => r.messageId == aimedId and r.pinnable).includes(true))
   derive pinError = pinChat != chatKey ? "" : match pinChanged { case some(r) => r.error, case none => "" }
   // Whether the transcript sits at its very top, and its first message when an earlier page was asked for.
@@ -409,7 +414,7 @@ component ThreadPane
       send retried = retryRun(kind, id, thread.retryRunId)
   // A jump opens the message in context and marks its row for a moment.
   mutation found as shape Found refreshes thread then afterFound
-  mutation latest as shape Reply refreshes thread then toEnd
+  mutation latest as shape Reply refreshes thread then afterLatest
   mutation visitOpened as shape Reply refreshes thread
   mutation newer as shape Reply refreshes thread
   state newerChat = ""
@@ -418,10 +423,17 @@ component ThreadPane
     if thread.viewingHistory and not pending(newer) and not pending(found) and not pending(latest)
       newerChat = chatKey
       send newer = loadNewerMessages(kind, id)
+  state latestAt = ""
+  state jumpAttempt = 0
+  derive navigationKey = `${chatKey}:${visit}:${jumpAttempt}`
   action showLatest
     if not pending(found) and not pending(latest)
       clearMark()
+      latestAt = navigationKey
       send latest = showLatestMessages(kind, id)
+  action afterLatest
+    if latestAt == navigationKey
+      toEnd()
   state marked = ""
   state markings = 0
   // The chat the last jump was asked for in, so one that lands after the pane moved on marks nothing.
@@ -432,6 +444,7 @@ component ThreadPane
     jumpToMessage(jump)
     jumped()
   action jumpToMessage(messageId: string)
+    jumpAttempt = jumpAttempt + 1
     jumpChat = chatKey
     send found = findMessage(kind, id, messageId)
   derive jumpError = jumpChat != chatKey ? "" : match found { case some(r) => r.error, case none => "" }
@@ -550,9 +563,9 @@ component ThreadPane
 
   view
     column flex=1 min-width=0 min-height=0 position="relative" background-color="background" testId="thread-pane"
-      if not floatingTitle and current(pins) and pins.items.length > 0
+      if not floatingTitle and pinsVisible
         row justify-content="end" padding="0 12px"
-          PinnedMessages(items=pins.items, jump=jumpToMessage)
+          PinnedMessages(items=pins.items, failed=failed(pins), loading=pending(pins), retry=reloadPins, jump=jumpToMessage)
       // Under a floating title the first message starts below the window's title row.
       list id="transcript" appearance="none" virtualized=true scroll-start="end" scrollFollowEnd=true flex=1 inert=holdingPrevious
         min-height=0 reachstart=reachedTop scroll=moved testId="transcript"
@@ -668,8 +681,8 @@ component ThreadPane
                 text shownChat.name font-weight=500 testId="thread-title"
       if floatingTitle
         row position="absolute" top=0 right=12 height="env(titlebar-area-height, 52px)" align-items="center" z-index=1
-          if current(pins) and not holdingPrevious and pins.items.length > 0
-            PinnedMessages(items=pins.items, jump=jumpToMessage)
+          if pinsVisible and not holdingPrevious
+            PinnedMessages(items=pins.items, failed=failed(pins), loading=pending(pins), retry=reloadPins, jump=jumpToMessage)
           if invite and shownChat.kind == "bot"
             button press=openInvite appearance="none" width="control.sm" height="control.sm" border-radius="radius.full"
               display="flex" align-items="center" justify-content="center" background-color="transparent"

@@ -12,6 +12,9 @@ shape MessagePins
 component PinnedMessages
   props
     items: MessagePin[]
+    failed: bool
+    loading: bool
+    retry: action
     jump: action
   view
     row align-items="center"
@@ -21,7 +24,16 @@ component PinnedMessages
         MessagePinIcon(size=16, ink="currentColor")
       column id="message-pins" popover="auto" role="menu" aria-label="Pinned messages"
         max-width="min(18rem, 86vw)" max-height="18rem" overflow-y="auto"
-        for pin in items key=pin.messageId
-          button popovertarget="message-pins" popovertargetaction="hide" press=jump(pin.messageId)
-            testId=`message-pin-${pin.messageId}`
-            text (pin.text == "" ? (pin.image ? "Image" : "Message") : pin.text) line-clamp=1
+        if loading and not failed and items.length == 0
+          row padding=8
+            progress aria-label="Loading pinned messages"
+        else if failed
+          column gap=8 padding=8
+            text "Could not load pinned messages." role="alert" color="muted-foreground" testId="pin-list-error"
+            button press=retry disabled=loading testId="pin-list-retry"
+              text "Retry"
+        else
+          for pin in items key=pin.messageId
+            button popovertarget="message-pins" popovertargetaction="hide" press=jump(pin.messageId)
+              testId=`message-pin-${pin.messageId}`
+              text (pin.text == "" ? (pin.image ? "Image" : "Message") : pin.text) line-clamp=1

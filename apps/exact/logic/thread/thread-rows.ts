@@ -373,17 +373,34 @@ export function replyTargetLabel(
   return `${author}: ${oneLine(text)}`;
 }
 
+function presentThread(thread: OpenThread) {
+  const all = thread.snapshot?.messages ?? [];
+  const messages = threadWindowMessages(all, thread.newerCursor);
+  const folded = foldPeerReplies(messages, { includePeerReceipts: true });
+  const displayed = projectMessageReactions(folded.messages);
+  return {
+    messages,
+    folded,
+    // Reactions that arrive live still count under a message in an older window.
+    reactions:
+      thread.newerCursor === null ? displayed.reactions : projectMessageReactions(all).reactions,
+    visibleMessages: displayed.visibleMessages,
+    exchanges: peerExchangeLines({ ...folded, messages: displayed.visibleMessages }),
+  };
+}
+
 export function threadView(
   thread: OpenThread,
   utcOffset: number,
   viewerId: string,
   botName: string,
+  presented = presentThread(thread),
 ): Thread {
   const snapshot = thread.snapshot;
   if (!snapshot) return emptyThread();
   // In a group each run of one bot's messages opens with who it is.
   const members = new Map((snapshot.members ?? []).map((member) => [member.botId, member]));
-  const messages = threadWindowMessages(snapshot.messages, thread.newerCursor);
+  const { messages, visibleMessages, reactions, exchanges } = presented;
   const reading: Reading = {
     // Until it is known who is signed in, no question is theirs to answer.
     answerable: viewerId ? answerableAskMessageIds(snapshot, viewerId) : new Set(),
@@ -395,17 +412,12 @@ export function threadView(
     settled: thread.settled,
     chatKind: thread.kind,
     memberName: (botId) => members.get(botId)?.name ?? "Bot",
-    peerLines: new Map(),
+    peerLines: exchanges.lines,
   };
   const rows: Row[] = [];
   let day: number | null = null;
   let at = 0;
   let speaker = "";
-  // An emoji-only reply is a reaction, counted under the message it answers.
-  // A peer run's replies fold under the chip its exchange opens with, as the other clients show it.
-  const folded = foldPeerReplies(messages, { includePeerReceipts: true });
-  const { visibleMessages, reactions } = projectMessageReactions(folded.messages);
-  reading.peerLines = peerExchangeLines({ ...folded, messages: visibleMessages }).lines;
   for (const message of visibleMessages) {
     const messageAt = message.createdAt ? Date.parse(message.createdAt) : at || Date.now();
     const next = messageRows(message, messageAt, reading);
@@ -474,19 +486,15 @@ export function threadView(
  * note), else its first block's.
  */
 export function messageRowId(thread: OpenThread, messageId: string, viewerId: string): string {
-  const rows = threadView(thread, 0, viewerId, "").rows;
+  const presented = presentThread(thread);
+  const rows = threadView(thread, 0, viewerId, "", presented).rows;
   const rowFor = (id: string) =>
     rows.find((entry) => entry.messageId === id) ??
     rows.find((entry) => entry.id === id || entry.id.startsWith(`${id}#`));
   const direct = rowFor(messageId);
   if (direct || !thread.snapshot) return direct?.id ?? "";
 
-  // A folded peer reply has no row of its own. Use the same projected
-  // exchange that the transcript draws, including adjacent receipt grouping.
-  const messages = threadWindowMessages(thread.snapshot.messages, thread.newerCursor);
-  const folded = foldPeerReplies(messages, { includePeerReceipts: true });
+  const { folded, exchanges } = presented;
   const marker = jumpTargetId(folded, folded.markerOf.get(messageId) ?? messageId);
-  const { visibleMessages } = projectMessageReactions(folded.messages);
-  const { lineOf } = peerExchangeLines({ ...folded, messages: visibleMessages });
-  return rowFor(lineOf.get(marker) ?? marker)?.id ?? "";
+  return rowFor(exchanges.lineOf.get(marker) ?? marker)?.id ?? "";
 }

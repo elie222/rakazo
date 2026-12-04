@@ -1,5 +1,5 @@
-import type { MessageReaction } from "@rakazo/contracts";
-import type { ThreadSnapshotEvent } from "@rakazo/core/live-thread";
+import type { MessageReaction, RpcOutput } from "@rakazo/contracts";
+import type { LiveThreadMessage, ThreadSnapshotEvent } from "@rakazo/core/live-thread";
 import {
   appendNewerThreadPage,
   applyThreadSendReceipt,
@@ -32,7 +32,13 @@ import {
   threadView,
 } from "./thread-rows.ts";
 import type { OpenThread } from "./thread-store.ts";
-import { openThread, rememberViewer, threadTarget, viewer } from "./thread-store.ts";
+import {
+  invalidateThreadHistory,
+  openThread,
+  rememberViewer,
+  threadTarget,
+  viewer,
+} from "./thread-store.ts";
 
 type Thread = Result<"thread">;
 
@@ -48,6 +54,25 @@ function leaveHistory(thread: OpenThread): void {
   thread.newerCursor = null;
   thread.newerProbe = undefined;
   thread.seq += 1;
+}
+
+/** Preserve messages changed by the live stream while a page was in flight. */
+function preserveLivePageChanges(
+  page: RpcOutput<"threads/messages">,
+  before: readonly LiveThreadMessage[],
+  current: readonly LiveThreadMessage[],
+): RpcOutput<"threads/messages"> {
+  if (before === current) return page;
+  const previous = new Map(before.map((message) => [message.id, message]));
+  const latest = new Map(current.map((message) => [message.id, message]));
+  return {
+    ...page,
+    messages: page.messages.map((message) => {
+      const live = latest.get(message.id);
+      if (!live || live === previous.get(message.id)) return message;
+      return { ...message, ...live, threadId: message.threadId, seq: message.seq };
+    }),
+  };
 }
 
 /** Without it the transcript still reads; only a retry, which needs to be yours, is not offered. */
@@ -193,7 +218,10 @@ export const threadSources: Pick<
         onEvent: (event) => {
           const threadEvent = event as ThreadSnapshotEvent;
           rememberTerminalRun(thread.terminalRuns, threadEvent);
-          thread.snapshot = reduceThreadSnapshot(thread.snapshot, threadEvent);
+          const before = thread.snapshot;
+          thread.snapshot = reduceThreadSnapshot(before, threadEvent);
+          if (threadEvent.type === "thread.cleared" && thread.snapshot !== before)
+            invalidateThreadHistory(thread);
           if (needsThreadSnapshotAfterEvent(threadEvent)) thread.stale = true;
           thread.seq += 1;
         },
@@ -285,13 +313,17 @@ export const threadSources: Pick<
       if (epoch !== thread.historyEpoch || !thread.snapshot) return;
       rowId = messageRowId(thread, messageId, viewer());
       if (rowId) return;
+      const before = thread.snapshot.messages;
       const page = await rpc(store, "threads/messages", {
         ...threadTarget(kind, id),
         around: { messageId },
       });
       if (epoch !== thread.historyEpoch || !thread.snapshot) return;
       const latest = leaveThreadWindow(thread.snapshot, thread.newerCursor);
-      const opened = openThreadWindow(latest, page);
+      const opened = openThreadWindow(
+        latest,
+        preserveLivePageChanges(page, before, thread.snapshot.messages),
+      );
       rowId = messageRowId({ ...thread, ...opened }, messageId, viewer());
       if (!rowId) throw new Refusal("This message is no longer available.");
       thread.snapshot = opened.snapshot;
@@ -306,7 +338,8 @@ export const threadSources: Pick<
     reply(async () => {
       const thread = openThread(kind, id);
       const cursor = thread.newerCursor;
-      if (cursor === null) return;
+      if (cursor === null || !thread.snapshot) return;
+      const before = thread.snapshot.messages;
       const epoch = thread.historyEpoch;
       const probe = thread.newerProbe ?? cursor + 1;
       const page = await rpc(store, "threads/messages", {
@@ -315,7 +348,12 @@ export const threadSources: Pick<
       });
       if (epoch !== thread.historyEpoch || thread.newerCursor !== cursor || !thread.snapshot)
         return;
-      const next = appendNewerThreadPage(thread.snapshot, cursor, page, page.coveredThroughSeq);
+      const next = appendNewerThreadPage(
+        thread.snapshot,
+        cursor,
+        preserveLivePageChanges(page, before, thread.snapshot.messages),
+        page.coveredThroughSeq,
+      );
       const progress = forwardProbeAfterPage({
         probe,
         newerCursor: cursor,

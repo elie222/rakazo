@@ -127,3 +127,21 @@ test "A pin on a folded bot reply opens its exchange"
   clock +20
   expect tree has "marked-row"
   expect tree missing "jump-error"
+
+test "Pinned messages can be retried after a failed read"
+  answer fetch "https://rakazo.test/rpc/threads/pins" with 503 {"json":{"message":"Could not load pins."}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  clock settle
+  tap "open-message-pins"
+  expect tree has "pin-list-error"
+  answer fetch "https://rakazo.test/rpc/threads/pins" with 200 {"json":[{"messageId":"m2","text":"The report is ready."}]}
+  tap "pin-list-retry"
+  clock data
+  expect tree has "message-pin-m2"
+  expect tree missing "pin-list-error"
