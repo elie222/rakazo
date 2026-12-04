@@ -60,6 +60,11 @@
       "development": "./src/runs/approval/action-approval.ts",
       "default": "./src/runs/approval/action-approval.ts"
     },
+    "./agent-import": {
+      "types": "./src/agent-import/index.ts",
+      "development": "./src/agent-import/index.ts",
+      "default": "./src/agent-import/index.ts"
+    },
     "./agent-import-document": {
       "types": "./src/agent-import/document.ts",
       "development": "./src/agent-import/document.ts",
