@@ -123,6 +123,7 @@ component App
   members "./src/thread/dictation.contract"
   members "./src/thread/device-dictation.contract"
   members "./src/thread/read-aloud.contract"
+  members "./src/thread/device-voice.contract"
   members "./src/thread/voice-call.contract"
   members "./src/thread/incoming-call.contract"
   members "./src/thread/hands-free.contract"
@@ -154,6 +155,9 @@ component App
     deviceDictationEnabled
     deviceDictationAvailable
     setDeviceDictation
+    deviceVoiceEnabled
+    deviceVoiceAvailable
+    setDeviceVoice
   state server = ""
   state name = ""
   state email = ""

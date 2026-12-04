@@ -269,7 +269,7 @@ export const areas = [
         mobile: ["thread"],
         exact: ["src/thread/message.contract"],
         status: "partial",
-        gap: "Messages can be read on request. Automatic reading of new replies and device voices are still missing.",
+        gap: "Messages can be read on request using a configured or local device voice. Automatic reading of new replies is still missing.",
       },
       {
         id: "message-pins",
@@ -546,7 +546,7 @@ export const areas = [
         mobile: ["(settings)/voice"],
         exact: ["src/settings/voice.contract", "route:spaceVoice"],
         status: "partial",
-        gap: "Account and Space provider connections, voice selection and playback previews work. Device and call settings, language filtering, provider speech-model options and advanced transcription settings remain.",
+        gap: "Account and Space provider connections, voice selection and playback previews work. A device can use its local voice. Call settings, language filtering, provider speech-model options and advanced transcription settings remain.",
       },
     ],
   },

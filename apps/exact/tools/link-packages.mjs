@@ -13,6 +13,7 @@ const PACKAGES = [
   "notifications",
   "recording",
   "speech-recognition",
+  "speech-synthesis",
   "window-management",
 ];
 

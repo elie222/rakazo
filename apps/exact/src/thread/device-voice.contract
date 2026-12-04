@@ -1,0 +1,66 @@
+use speak, cancelSpeech, speechUtterance, speechSynthesisVoices, SpeechUtterance, SpeechUtteranceInfo, SpeechSynthesisState, SpeechSynthesisVoices from "@exact/speech-synthesis"
+
+members App
+  state deviceVoiceEnabled = false persist
+  state deviceSpeechId = ""
+  state deviceSpeechText = ""
+  state deviceSpeechVersion = -1
+  mutation deviceSpeechStarted as shape SpeechUtteranceInfo then afterDeviceSpeechStart
+  mutation deviceSpeechStopped as shape SpeechSynthesisState
+  resource deviceVoices = speechSynthesisVoices() as shape SpeechSynthesisVoices else empty()
+  resource deviceUtterance = speechUtterance(utterance=deviceSpeechId) as shape SpeechUtterance else empty()
+  derive localVoices = deviceVoices.voices.filter(v => v.localService and v.voiceURI != "")
+  derive localDefault = match first(localVoices.filter(v => v.default)) {
+    case some(voice) => voice.voiceURI,
+    case none => match first(localVoices) { case some(voice) => voice.voiceURI, case none => "" }
+  }
+  derive deviceVoiceAvailable = localDefault != ""
+  derive canSpeakOnDevice = readingCurrent and readingOnDevice and readingMessage != "" and deviceSpeechText != "" and not pending(deviceSpeechStarted) and not pending(deviceSpeechStopped)
+  task playDeviceSpeech when canSpeakOnDevice key=`${readingVersion}:${readingParts.length}`
+    after(1, sayDevicePart)
+  task deviceSpeechFailed when failed(deviceSpeechStarted) and readingOnDevice and readingVersion == deviceSpeechVersion key=deviceSpeechVersion
+    change(afterDeviceSpeechStart)
+  task deviceSpeechEnded when deviceSpeechId != "" and current(deviceUtterance) and deviceUtterance.id == deviceSpeechId and deviceUtterance.state == "ended" key=deviceSpeechId
+    after(1, finishDevicePart)
+  action setDeviceVoice(enabled: bool)
+    if enabled != deviceVoiceEnabled
+      if readingMessage != "" and sampleRoute == ""
+        stopReading()
+      deviceVoiceEnabled = enabled
+  action sayDevicePart
+    if canSpeakOnDevice
+      if deviceVoiceAvailable
+        deviceSpeechVersion = readingVersion
+        send deviceSpeechStarted = speak(text=deviceSpeechText, voice=localDefault, audioSessionType="transient")
+        deviceSpeechText = ""
+      else
+        readingFailed("On-device voice is unavailable.", "voice")
+  action afterDeviceSpeechStart
+    if readingCurrent and readingOnDevice and readingMessage != "" and readingVersion == deviceSpeechVersion
+      match deviceSpeechStarted
+        case some(utterance)
+          if utterance.id != ""
+            deviceSpeechId = utterance.id
+            loadingSpeech = false
+          else
+            readingFailed("Could not play the on-device voice.", "voice")
+        case none
+          readingFailed("Could not play the on-device voice.", "voice")
+    else if not pending(deviceSpeechStopped)
+      send deviceSpeechStopped = cancelSpeech()
+  action finishDevicePart
+    if deviceSpeechId != "" and deviceUtterance.id == deviceSpeechId
+      deviceSpeechId = ""
+      match deviceUtterance.outcome
+        case some(outcome)
+          if outcome == "end"
+            readNext()
+          else
+            readingFailed("Could not play the on-device voice.", "voice")
+        case none
+          stopReading()
+  action stopDeviceVoice
+    deviceSpeechText = ""
+    deviceSpeechId = ""
+    if deviceSpeechId != "" and not pending(deviceSpeechStarted) and not pending(deviceSpeechStopped)
+      send deviceSpeechStopped = cancelSpeech()

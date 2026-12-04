@@ -98,6 +98,28 @@ test "Read aloud shows the Space consent requirement before preparing speech"
   expect text "read-aloud-error" == "Review AI data sharing in Account settings before continuing."
   expect tree missing "read-aloud-audio"
 
+test "On-device voice reads a bot reply without a hosted connection"
+  size 390x844
+  answer fetch "https://rakazo.test/rpc/aiConsent/status" with 403 {"json":{"code":"FORBIDDEN","message":"This fixture refuses hosted voice."}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock settle
+  clock data
+  tap "device-voice"
+  type "home" "/chat/bot/b1"
+  clock settle
+  clock data
+  tap "message-m2" contextmenu
+  tap "read-message-aloud"
+  clock data
+  expect tree has "stop-reading"
+  expect tree missing "read-aloud-audio"
+  expect tree missing "read-aloud-error"
+
 test "An emoji-only reply omits Read aloud"
   size 390x844
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t1","botId":"b1","cursor":2,"olderCursor":null,"run":null,"messages":[{"id":"m2","threadId":"t1","seq":2,"role":"bot","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"text","text":"🎉"}]}]}}
