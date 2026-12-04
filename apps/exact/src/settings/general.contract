@@ -20,6 +20,11 @@ component GeneralPane
     chooseScheme: action
     // The account's model picker or alert sounds changed, which the session holds.
     profileChanged: action
+  inject
+    sendWithEnter: bool
+    setSendWithEnter: action
+    showToolActivity: bool
+    setShowToolActivity: action
   // The switch being saved and where to, shown until the account answers.
   state switching = ""
   state switchingTo = false
@@ -75,14 +80,18 @@ component GeneralPane
               button press=useDeviceZone disabled=busy appearance="none" padding="0" background-color="transparent"
                 color="foreground" testId="timezone-use-device"
                 text `Use ${time.timeZone.replaceAll("_", " ")}` font="-exact-footnote" font-weight=500
-      if prefs.chatSaved
-        SettingsSection(title="Chat")
-          SwitchRow(label="Model picker in chat", first=true,
+      SettingsSection(title="Chat")
+        SwitchRow(label="Send with Enter", first=true, checked=sendWithEnter, enabled=true,
+          native=(page.platform == "ios"), toggle=setSendWithEnter, testId="send-with-enter")
+        if prefs.chatSaved
+          SwitchRow(label="Model picker in chat", first=false,
             checked=(switching == "composerModelPicker" ? switchingTo : prefs.modelPicker), enabled=(not busy),
             native=(page.platform == "ios"), toggle=flip("composerModelPicker"), testId="chat-model-picker")
           SwitchRow(label="Stream replies", first=false,
             checked=(switching == "streamReplies" ? switchingTo : prefs.streamReplies), enabled=(not busy),
             native=(page.platform == "ios"), toggle=flip("streamReplies"), testId="chat-stream-replies")
+        SwitchRow(label="Show tool activity", first=false, checked=showToolActivity, enabled=true,
+          native=(page.platform == "ios"), toggle=setShowToolActivity, testId="show-tool-activity")
       if prefs.soundsOffered
         SettingsSection(title="Notifications")
           SwitchRow(label="Sound for alerts that need attention", first=true,
@@ -111,6 +120,7 @@ component ChoiceRow
 component LabsPane
   props
     inset: number
+    profileChanged: action
   state switching = ""
   state switchingTo = false
   resource page = exactPage() as shape Page
@@ -125,6 +135,8 @@ component LabsPane
       send saved = setLab(key, on)
   action afterSave
     switching = ""
+    if problem == ""
+      profileChanged()
   view
     SettingsPage(inset=inset, testId="labs-pane")
       if prefs.labs.length > 0
