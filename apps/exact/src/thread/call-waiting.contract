@@ -1,0 +1,54 @@
+sound "assets/calls/wait-hollow-01.wav"
+sound "assets/calls/wait-hollow-02.wav"
+sound "assets/calls/wait-hollow-03.wav"
+sound "assets/calls/wait-hollow-04.wav"
+sound "assets/calls/wait-hollow-05.wav"
+sound "assets/calls/wait-hollow-06.wav"
+sound "assets/calls/wait-hollow-07.wav"
+sound "assets/calls/wait-hollow-08.wav"
+sound "assets/calls/wait-hollow-09.wav"
+sound "assets/calls/wait-hollow-10.wav"
+sound "assets/calls/wait-wood-01.wav"
+sound "assets/calls/wait-wood-02.wav"
+sound "assets/calls/wait-wood-03.wav"
+sound "assets/calls/wait-wood-04.wav"
+sound "assets/calls/wait-wood-05.wav"
+sound "assets/calls/wait-wood-06.wav"
+sound "assets/calls/wait-wood-07.wav"
+sound "assets/calls/wait-wood-08.wav"
+sound "assets/calls/wait-wood-09.wav"
+sound "assets/calls/wait-wood-10.wav"
+
+shape WaitingClip
+  src: string
+  pattern: number
+
+members ThreadPane
+  mutation waitingClip as shape WaitingClip then playWaitingClip
+  state waitingPattern = 0
+  state waitingPlayed = false
+  state waitingSequence = 0
+  derive waitingPlayback = ownCall and voiceCall.waitingSound and callProgress.turnRevision == voiceCall.turnRevision and callProgress.waiting and not callReplyWaiting and not voiceCall.playing
+  task firstWaitingClip when waitingPlayback and not waitingPlayed
+    after(1, chooseWaitingClip)
+  task nextWaitingClip when waitingPlayback and waitingPlayed key=waitingSequence
+    after(3400, chooseWaitingClip)
+  task quietWaitingClip when not waitingPlayback key=waitingPlayback
+    change(quietCallWaiting)
+  action chooseWaitingClip
+    if waitingPlayback
+      send waitingClip = nextCallWaitingClip(waitingPattern)
+  action playWaitingClip
+    match waitingClip
+      case some(clip)
+        if waitingPlayback
+          playSound(clip.src, group="call-waiting")
+          waitingPattern = clip.pattern
+          waitingPlayed = true
+          waitingSequence = waitingSequence + 1
+      case none
+        waitingPlayed = false
+  action quietCallWaiting
+    stopSounds(group="call-waiting")
+    waitingClip = none
+    waitingPlayed = false

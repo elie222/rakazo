@@ -567,7 +567,7 @@ export const areas = [
         mobile: ["(settings)/voice"],
         exact: ["src/settings/voice.contract", "pane:voice", "route:spaceVoice"],
         status: "partial",
-        gap: "Account and Space provider connections, speech models, voice selection, playback previews and separate transcription settings work. Device settings include local voice, call greetings, call cues and automatic call language detection. Waiting sounds and voice-language filtering remain.",
+        gap: "Account and Space provider connections, speech models, voice selection, playback previews and separate transcription settings work. Device settings include local voice, call greetings, call cues, a waiting sound and automatic call language detection. Voice-language filtering remains.",
       },
     ],
   },
