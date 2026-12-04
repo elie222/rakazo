@@ -90,6 +90,10 @@ export function mcpContinuationApproval(toolName: string) {
     : {};
 }
 
+export function mcpToolName(slug: string, toolName: string): string {
+  return `mcp__${slug}__${toolName}`;
+}
+
 /** A server's tools as its approval list shows them, under the names the approval gate checks. */
 export function mcpPermissionTools(
   server: { slug: string; endpoint: string | null; transport: string },
@@ -107,7 +111,7 @@ export function mcpPermissionTools(
         name: tool.name,
         description: tool.description ?? tool.name,
         readOnly: fields.readOnly,
-        approvalKey: `mcp__${server.slug}__${tool.name}`,
+        approvalKey: mcpToolName(server.slug, tool.name),
       },
     ];
   });

@@ -89,6 +89,7 @@ import {
   mcpContinuationApproval,
   mcpPermissionTools,
   mcpToolAllowed,
+  mcpToolName,
   reportAllowlistDrift,
   sharedMcpAssignment,
 } from "./mcp-tool-permissions.js";
@@ -567,7 +568,7 @@ export class McpConnector implements ConnectorProvider {
           return listed.tools
             .filter((tool) => mcpToolAllowed(assignment, tool.name))
             .map((tool) => ({
-              name: `mcp__${assignment.server.slug}__${tool.name}`,
+              name: mcpToolName(server.slug, tool.name),
               description: tool.description ?? tool.name,
               ...mcpToolFields(tool, server.transport === "stdio" ? undefined : server.endpoint, {
                 peer,
