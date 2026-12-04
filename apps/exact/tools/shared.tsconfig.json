@@ -19,6 +19,7 @@
     "../../../packages/core/src/meetings/meeting-display.ts",
     "../../../packages/i18n/src/meeting-status.ts",
     "../../../packages/core/src/messaging/messaging-requests.ts",
+    "../../../packages/core/src/bots/room-settings.ts",
     "../../../packages/core/src/threads/thread-cards.ts",
     "../../../packages/core/src/routines/routine-presets.ts",
     "../../../packages/core/src/bots/bot-model.ts",
