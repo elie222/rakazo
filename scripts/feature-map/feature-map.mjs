@@ -396,6 +396,7 @@ export const areas = [
         mobile: ["new-group", "group-settings"],
         exact: ["route:newGroup", "route:groupSettings"],
         status: "done",
+        mobileGap: "Selecting a member opens its bot profile.",
       },
     ],
   },
