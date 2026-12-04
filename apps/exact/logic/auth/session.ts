@@ -9,6 +9,7 @@ import {
   signInProviders,
 } from "@rakazo/contracts/auth";
 import { signupRequiresEmailVerification } from "@rakazo/core/signup-policy";
+import * as z from "zod";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
 import {
   ApiError,
@@ -27,30 +28,51 @@ import { forgetInbox } from "../inbox/inbox.ts";
 import { forgetPictures } from "../thread/attachments.ts";
 import { forgetDrafts } from "../thread/drafts.ts";
 import { forgetThreads } from "../thread/thread-store.ts";
+import { detachVoiceCall, forgetVoiceCall } from "../thread/voice-call.ts";
 
 type Session = Result<"session">;
-type Profile = Pick<Session, "name" | "email" | "modelPicker">;
+type Profile = Pick<
+  Session,
+  "name" | "email" | "modelPicker" | "sounds" | "billingEnabled" | "phoneCallsEnabled"
+>;
 type Me = {
   name: string;
   email: string;
-  chatPreferences?: { composerModelPicker: boolean | null };
+  billingEnabled?: boolean;
+  phoneCallsEnabled?: boolean;
+  chatPreferences?: { composerModelPicker: boolean | null; notificationSounds?: boolean | null };
 };
 
-const NO_PROFILE: Profile = { name: "", email: "", modelPicker: false };
+const NO_PROFILE: Profile = {
+  name: "",
+  email: "",
+  modelPicker: false,
+  sounds: false,
+  billingEnabled: false,
+  phoneCallsEnabled: false,
+};
 
 function signedOut(store: Store): Session {
   return { signedIn: false, server: serverBase(store), ...NO_PROFILE };
 }
 
+const keptProfileSchema = z
+  .object({
+    name: z.string(),
+    email: z.string(),
+    modelPicker: z.boolean(),
+    sounds: z.boolean(),
+    billingEnabled: z.boolean(),
+    phoneCallsEnabled: z.boolean(),
+  })
+  .partial();
+
 function keptProfile(store: Store): Profile {
   try {
-    const kept = JSON.parse(store.get(KEPT.profile) ?? "{}") as Partial<Profile>;
-    return {
-      name: String(kept.name ?? ""),
-      email: String(kept.email ?? ""),
-      modelPicker: kept.modelPicker === true,
-    };
-  } catch {
+    const kept = keptProfileSchema.safeParse(JSON.parse(store.get(KEPT.profile) ?? "{}"));
+    return kept.success ? { ...NO_PROFILE, ...kept.data } : NO_PROFILE;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
     return NO_PROFILE;
   }
 }
@@ -61,6 +83,9 @@ export function profileOf(me: Me): Profile {
     name: me.name,
     email: me.email,
     modelPicker: me.chatPreferences?.composerModelPicker === true,
+    sounds: me.chatPreferences?.notificationSounds === true,
+    billingEnabled: me.billingEnabled === true,
+    phoneCallsEnabled: me.phoneCallsEnabled === true,
   };
 }
 
@@ -75,11 +100,13 @@ export async function readProfile(store: Store): Promise<Profile & { userId: str
 }
 
 export async function forgetSession(store: Store, storage: Storage): Promise<void> {
+  detachVoiceCall();
   store.forget(KEPT.token);
   store.forget(KEPT.profile);
   store.forget(KEPT.space);
   store.forget(KEPT.chats);
   store.forget(KEPT.providerSignIn);
+  store.forget(KEPT.calendarSignIn);
   forgetInbox();
   forgetThreads();
   forgetArtifacts();
@@ -130,7 +157,14 @@ async function keepSession(
   token: string | null | undefined,
 ): Promise<void> {
   if (!token) throw new Refusal("The server did not start a session.");
+  const previous = { base: serverBase(store), token: store.get(KEPT.token) };
+  if (previous.token) {
+    await forgetVoiceCall(store, storage, previous.base, previous.token);
+    if (store.get(KEPT.token) !== previous.token || serverBase(store) !== previous.base)
+      throw new Refusal("The session changed. Sign in again.");
+  }
   await forgetSession(store, storage);
+  if (store.get(KEPT.token)) throw new Refusal("The session changed. Sign in again.");
   store.set(KEPT.server, base);
   store.set(KEPT.token, token);
 }
@@ -237,18 +271,22 @@ export const sessionSources: Pick<
   checkSession: async (_args, store, storage) => {
     const token = store.get(KEPT.token);
     if (!token) return { changed: false };
+    const base = serverBase(store);
     const kept = keptProfile(store);
     try {
-      const me = await rpc(store, "me", {}, { space: null, token });
+      const me = await rpc(store, "me", {}, { base, space: null, token });
       // An answer about a session that has since been replaced says nothing about the new one.
-      if (store.get(KEPT.token) !== token) return { changed: false };
+      if (store.get(KEPT.token) !== token || serverBase(store) !== base) return { changed: false };
       const now = profileOf(me);
       store.set(KEPT.profile, JSON.stringify(now));
       return {
         changed:
           now.name !== kept.name ||
           now.email !== kept.email ||
-          now.modelPicker !== kept.modelPicker,
+          now.modelPicker !== kept.modelPicker ||
+          now.billingEnabled !== kept.billingEnabled ||
+          now.phoneCallsEnabled !== kept.phoneCallsEnabled ||
+          now.sounds !== kept.sounds,
       };
     } catch (error) {
       rethrowBake(error);
@@ -257,7 +295,7 @@ export const sessionSources: Pick<
         return { changed: false };
       }
       // A refusal of a session that has since been replaced says nothing about the new one.
-      if (store.get(KEPT.token) !== token) return { changed: false };
+      if (store.get(KEPT.token) !== token || serverBase(store) !== base) return { changed: false };
       await forgetSession(store, storage);
       return { changed: true };
     }
@@ -441,11 +479,19 @@ export const sessionSources: Pick<
 
   signOut: (_args, store, storage) =>
     reply(async () => {
+      const token = store.get(KEPT.token);
+      if (!token) return;
+      const base = serverBase(store);
+      await forgetVoiceCall(store, storage, base, token);
+      if (store.get(KEPT.token) !== token || serverBase(store) !== base)
+        throw new Refusal("The session changed. Try signing out again.");
       try {
-        await auth(store, "sign-out", { method: "POST", body: {} });
+        await auth(store, "sign-out", { method: "POST", body: {} }, { base, token });
       } catch (error) {
         reportAuthFailure("Server sign-out failed.", error);
       }
+      if (store.get(KEPT.token) !== token || serverBase(store) !== base)
+        throw new Refusal("The session changed. Try signing out again.");
       await forgetSession(store, storage);
     }),
 };

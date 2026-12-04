@@ -1,5 +1,6 @@
 import type { AccountSecurity } from "@rakazo/contracts";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@rakazo/core/password-policy";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Result, Sources } from "../../app.contract.d.ts";
 import {
   ApiError,
@@ -12,6 +13,8 @@ import {
   serverBase,
 } from "../api/client.ts";
 import { capabilities, forgetSession } from "../auth/session.ts";
+import { callRecordIdsForOwner, removeCallRecord } from "../thread/call-records.ts";
+import { withCallLifecycle } from "../thread/voice-call.ts";
 
 const NO_SECURITY: Result<"accountSecurity"> = {
   loaded: false,
@@ -33,9 +36,13 @@ const CREATED = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
 
 type PasskeyBody = { id?: unknown; name?: unknown; createdAt?: unknown } | null;
 
-async function readSecurity(store: Parameters<typeof auth>[0]): Promise<AccountSecurity> {
+async function readSecurity(
+  store: Parameters<typeof auth>[0],
+  options?: Parameters<typeof auth>[3],
+): Promise<AccountSecurity> {
   try {
-    return (await auth<AccountSecurity>(store, "account-security", { method: "GET" })).body;
+    return (await auth<AccountSecurity>(store, "account-security", { method: "GET" }, options))
+      .body;
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) return LEGACY_SECURITY;
     throw error;
@@ -57,6 +64,7 @@ function createdLabel(at: unknown): string {
 export const accountSources: Pick<
   Sources,
   | "accountSecurity"
+  | "accountDataPage"
   | "changePassword"
   | "passkeys"
   | "renamePasskey"
@@ -78,6 +86,17 @@ export const accountSources: Pick<
       rethrowBake(error);
       return NO_SECURITY;
     }
+  },
+
+  accountDataPage: async ([importing], store) => {
+    let url = "";
+    const { error } = await reply(async () => {
+      const pages = await rpc(store, "export/accountPage", undefined, { space: null });
+      const target = importing ? pages.importUrl : pages.url;
+      if (!target) throw new Refusal("Account import is unavailable on this server.");
+      url = target;
+    });
+    return { url, error };
   },
 
   changePassword: ([currentPassword, newPassword, confirmation], store) =>
@@ -156,7 +175,9 @@ export const accountSources: Pick<
   deleteAccount: ([password, code], store, storage) =>
     reply(async () => {
       const token = store.get(KEPT.token);
-      const security = await readSecurity(store);
+      if (!token) throw new Refusal("The session changed. Confirm deletion again.");
+      const base = serverBase(store);
+      const security = await readSecurity(store, { base, token });
       const proof = security.hasPassword
         ? { password }
         : code.trim()
@@ -168,7 +189,22 @@ export const accountSources: Pick<
         throw new Refusal(
           security.hasPassword ? "Enter your password." : "Enter the deletion code.",
         );
-      await auth(store, "delete-user", { method: "POST", body: proof });
-      if (store.get(KEPT.token) === token) await forgetSession(store, storage);
+      const { userId } = await rpc(store, "me", {}, { base, token, space: null });
+      if (store.get(KEPT.token) !== token || serverBase(store) !== base)
+        throw new Refusal("The session changed. Confirm deletion again.");
+      await auth(store, "delete-user", { method: "POST", body: proof }, { base, token });
+      await bestEffort(
+        "clear the deleted Exact account's voice calls",
+        withCallLifecycle(store, async () => {
+          const ids = await callRecordIdsForOwner(storage, base, userId);
+          await Promise.all(
+            ids.map((id) =>
+              bestEffort("remove a deleted Exact account's call", removeCallRecord(storage, id)),
+            ),
+          );
+        }),
+      );
+      if (store.get(KEPT.token) === token && serverBase(store) === base)
+        await forgetSession(store, storage);
     }),
 };

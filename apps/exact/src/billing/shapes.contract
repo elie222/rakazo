@@ -1,4 +1,4 @@
-use BotAvatar from "../shapes.contract"
+use BotAvatar, LabeledChoice from "../shapes.contract"
 
 // The selected Space's link that invites a friend, "" when the deployment offers none. `weeks` is
 // the friend's free trial, `earned` the free months the account has earned, "" for none, and
@@ -8,3 +8,30 @@ shape Referral
   weeks: number
   earned: string
   faces: BotAvatar[]
+
+shape BillingSummary
+  spaceId: string
+  loaded: bool
+  state: string
+  plan: string
+  price: string
+  dateLabel: string
+  date: string
+  balance: string
+  computerHours: string
+  media: string
+  canManage: bool
+  canCheckout: bool
+  canBuyCredits: bool
+  canSelectCredits: bool
+  canStartMonthlyCredits: bool
+  creditAmounts: LabeledChoice[]
+
+shape BillingBrowser
+  spaceId: string
+  url: string
+  error: string
+
+shape BillingRefresh
+  spaceId: string
+  error: string

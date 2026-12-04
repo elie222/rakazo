@@ -6,7 +6,7 @@ import { chmod, mkdir, mkdtemp, open, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
-import type { AdapterContext } from "@rakazo/adapter-kit";
+import type { AdapterContext, RealtimeFanout } from "@rakazo/adapter-kit";
 import {
   carriedBotModelPin,
   carriedRoutineModelPin,
@@ -37,6 +37,7 @@ import {
   InvalidSpaceNameError,
   Prisma,
   parseComputerMode,
+  publishRosterChange,
   runAsSystem,
   runAsTenant,
   SpaceLimitError,
@@ -879,6 +880,7 @@ class AccountImporter implements ArchiveSink {
             createdAt: new Date(record.createdAt),
             updatedAt: new Date(record.updatedAt),
             completedAt: date(record.completedAt),
+            archivedAt: date(record.archivedAt ?? null),
           },
         });
         return;
@@ -993,6 +995,7 @@ class AccountImporter implements ArchiveSink {
         botId: space.optional(record.botId),
         replyToMessageId: space.optional(record.replyToMessageId),
         replyQuote: record.replyQuote,
+        pinnedAt: record.pinnedAt ? new Date(record.pinnedAt) : undefined,
         // A quote whose message did not come across keeps its id, as after that message was deleted.
         ...(record.replyQuotes
           ? {
@@ -1181,7 +1184,7 @@ async function* boundedBody(body: ReadableStream<Uint8Array>, maxBytes: number) 
 
 export function mountAccountImportRoute(
   app: Hono,
-  deps: AccountImportDeps,
+  deps: AccountImportDeps & { realtime: RealtimeFanout },
   authenticate: (request: Request) => Promise<Actor | null>,
 ) {
   app.post("/api/account/import", async (c) => {
@@ -1203,13 +1206,15 @@ export function mountAccountImportRoute(
       return c.json({ error: tooLarge().message }, 413);
     }
     try {
-      return c.json(
-        await importAccount(
-          deps,
-          actor,
-          boundedBody(request.body, ACCOUNT_IMPORT_LIMITS.bodyBytes),
-        ),
+      const result = await importAccount(
+        deps,
+        actor,
+        boundedBody(request.body, ACCOUNT_IMPORT_LIMITS.bodyBytes),
       );
+      if (result.spaces.length) {
+        void publishRosterChange(deps.realtime, { userIds: [actor.userId] });
+      }
+      return c.json(result);
     } catch (error) {
       if (error instanceof AccountImportError)
         return c.json({ error: error.message }, error.status);

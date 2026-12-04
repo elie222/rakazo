@@ -90,6 +90,7 @@ shape BotEmail
 // `ownVault`: this Space keeps its own vault, so its bots use none of these.
 shape Vault
   loaded: bool
+  customized: bool
   items: VaultItem[]
   kinds: VaultKindCount[]
   ownVault: bool

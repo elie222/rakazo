@@ -3,7 +3,15 @@
  * loading the rest of core. Every client folds events through these, so they agree on the result.
  */
 export { needsThreadSnapshotAfterEvent } from "../messages/events.js";
-export { prependThreadHistoryPage } from "../messages/message-pages.js";
+export {
+  appendNewerThreadPage,
+  forwardProbeAfterPage,
+  leaveThreadWindow,
+  openThreadWindow,
+  prependThreadHistoryPage,
+  recordThreadImageSkips,
+  threadWindowMessages,
+} from "../messages/message-pages.js";
 export { isActive } from "../runs/run-state.js";
 export type {
   LiveThreadMessage,

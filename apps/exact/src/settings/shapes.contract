@@ -20,6 +20,7 @@ shape Pane
 shape ApprovalRule
   id: string
   label: string
+  path: string
   effect: string
   matchKind: string
   matchValue: string
@@ -40,6 +41,7 @@ shape RuleChoice
 
 shape Approvals
   loaded: bool
+  spaceInherited: bool
   mode: string
   // Auto needs an approval model.
   autoAvailable: bool
@@ -64,6 +66,10 @@ shape Spending
   currency: string
   period: string
   payments: Payment[]
+
+shape AccountDataPage
+  url: string
+  error: string
 
 // How the account signs in and can be deleted. `deleteWith` is "password", "code" (emailed),
 // "fresh" (a recent single sign-on needs no proof) or "" when only another client can confirm it.

@@ -27,7 +27,12 @@ export const routinesRpc = {
     listForMentions: oc
       .input(z.object({ botIds: z.array(Id).min(1).max(ROUTINE_MENTION_BATCH_MAX) }))
       .output(z.array(z.object({ botId: Id, routines: z.array(RoutineSchema) }))),
-    list: oc.input(botId).output(z.array(RoutineSchema)),
+    list: oc
+      .input(botId.extend({ includeActiveRuns: z.boolean().optional() }))
+      .output(z.array(RoutineSchema)),
+    stopRun: oc
+      .input(botId.extend({ routineId: Id, runId: Id }))
+      .output(z.object({ ok: z.literal(true) })),
     history: oc
       .input(
         z.object({

@@ -314,7 +314,10 @@ export function createJobReconciler(
               { id: run.botId, name: run.bot.name },
               text,
               intent,
-              { forceUnread: run.status === "failed" || stuckCancel || loopGuardStop },
+              {
+                forceUnread: run.status === "failed" || stuckCancel || loopGuardStop,
+                ...(run.status === "failed" ? { failed: true } : {}),
+              },
             ).catch((error) => {
               report("bot message outcome reconciliation", error);
               return false;

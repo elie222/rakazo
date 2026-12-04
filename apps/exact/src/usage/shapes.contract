@@ -1,0 +1,50 @@
+use LabeledChoice from "../shapes.contract"
+
+shape UsageModelRef
+  key: string
+  provider: string
+  model: string
+
+shape UsageLine
+  key: string
+  label: string
+  detail: string
+  count: string
+  cost: string
+
+shape UsageModelLine
+  key: string
+  provider: string
+  model: string
+  count: string
+  cost: string
+
+shape NamedUsage
+  request: string
+  options: LabeledChoice[]
+  models: UsageLine[]
+
+shape UsageReport
+  selection: string
+  loaded: bool
+  empty: bool
+  error: string
+  runs: string
+  tokens: string
+  cost: string
+  bots: LabeledChoice[]
+  modelOptions: UsageModelRef[]
+  models: UsageModelLine[]
+  routines: UsageLine[]
+  history: UsageLine[]
+
+shape AllowanceWindow
+  key: string
+  label: string
+  percent: number
+  resets: string
+
+shape ModelAllowance
+  key: string
+  title: string
+  windows: AllowanceWindow[]

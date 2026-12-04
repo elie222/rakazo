@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { ALWAYS_ALLOW_BATCH_LABEL } from "@rakazo/core/action-approval";
 import {
   askOptionLetter,
   isApprovalAskBlock,
@@ -25,7 +26,7 @@ type AskRow = Pick<Row, "text" | "detail" | "code" | "note" | "state" | "options
 
 /** What the onboarding question stores as its answer when it was closed without one. */
 export const DISMISSED_CHOICE = "_dismissed";
-/** The option that opens the agent import on other clients, which this one does not have. */
+/** The option that opens the agent import without answering the question. */
 const AGENT_IMPORT_ACTION = "agent-import";
 const ALLOW_IN_SPACE = new Set(["Allow in this space", "Allow for this chat"]);
 
@@ -35,7 +36,11 @@ function approvalLabel(action: AskAction, site: string | undefined): string {
   if (action.id === "allow" && ALLOW_IN_SPACE.has(action.label)) return "Allow in this space";
   if (action.id === "allow" && action.label === "Apply now") return "Apply now";
   if (action.id === "allow") return "Allow once";
-  if (action.id === "always") return site ? `Always allow ${site}` : "Always allow this tool";
+  if (action.id === "always") {
+    if (site) return `Always allow ${site}`;
+    if (action.label === ALWAYS_ALLOW_BATCH_LABEL) return action.label;
+    return "Always allow this tool";
+  }
   if (action.id === "deny") return "Deny";
   return action.label;
 }
@@ -96,7 +101,9 @@ export function askRow(
   answerShown: boolean,
 ): AskRow {
   const answered = block.status === "answered";
-  const actions = (block.actions ?? []).filter((action) => action.id !== AGENT_IMPORT_ACTION);
+  const actions = (block.actions ?? []).filter(
+    (action) => action.id !== AGENT_IMPORT_ACTION || !answered,
+  );
   const base = {
     text: block.instructionUpdate ? "Update instructions?" : block.text,
     detail: block.receipt ? "" : (block.detail ?? ""),

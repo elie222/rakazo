@@ -77,6 +77,27 @@ test "routines are reachable from narrow bot settings" on web
   expect tree has "routine-screen"
   expect tree has "routine-add-trigger"
 
+test "stopping a running routine restores its schedule" on web, macos, ios
+  size 390x844
+  answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json":[{"id":"routine-1","botId":"b1","name":"Morning digest","prompt":"Summarize the report.","crons":["0 9 * * *"],"timezone":"UTC","active":true,"notify":true,"inChat":false,"webhookEnabled":false,"githubEnabled":false,"messageProvider":null,"emailSenders":null,"modelProvider":null,"modelId":null,"thinkingLevel":null,"watch":null,"watchState":null,"lastRunAt":null,"nextRunAt":"2026-01-02T09:00:00.000Z","endsAt":null,"createdAt":"2026-01-01T09:00:00.000Z","activeRunId":"run-1"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1"
+  clock data
+  clock settle
+  tap "bot-routines"
+  clock data
+  clock settle
+  expect text "routine-summary-routine-1" == "Running"
+  answer fetch "https://rakazo.test/rpc/routines/stopRun" with 200 {"json":{"ok":true}}
+  answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json":[{"id":"routine-1","botId":"b1","name":"Morning digest","prompt":"Summarize the report.","crons":["0 9 * * *"],"timezone":"UTC","active":true,"notify":true,"inChat":false,"webhookEnabled":false,"githubEnabled":false,"messageProvider":null,"emailSenders":null,"modelProvider":null,"modelId":null,"thinkingLevel":null,"watch":null,"watchState":null,"lastRunAt":null,"nextRunAt":"2026-01-02T09:00:00.000Z","endsAt":null,"createdAt":"2026-01-01T09:00:00.000Z"}]}
+  tap "routine-stop-routine-1"
+  clock data
+  expect tree missing "routine-stop-routine-1"
+
 test "a routine schedule keeps its interval across units and starts Advanced from it" on web, macos
   answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "timezone": "UTC"}}
   answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json": []}
@@ -328,3 +349,68 @@ test "a change trigger replaces schedules and says what it is missing" on web, m
   tap "routine-save"
   clock data
   expect text "routine-error" == "Enter an HTTPS URL"
+
+
+test "A routine run opens its reply in chat"
+  answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json": [{"id": "routine-1", "botId": "b1", "name": "Morning digest", "prompt": "Summarize the report.", "crons": ["0 9 * * *"], "timezone": "UTC", "active": true, "notify": true, "inChat": false, "webhookEnabled": false, "githubEnabled": false, "messageProvider": null, "emailSenders": null, "modelProvider": null, "modelId": null, "thinkingLevel": null, "watch": null, "watchState": null, "lastRunAt": null, "nextRunAt": "2026-01-02T09:00:00.000Z", "endsAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/routines/history" with 200 {"json":{"runs":[{"id":"run-1","botId":"b1","groupId":null,"status":"completed","error":null,"createdAt":"2026-01-01T09:00:00.000Z","startedAt":"2026-01-01T09:00:00.000Z","finishedAt":"2026-01-01T09:00:10.000Z","messageId":"m2"}],"nextCursor":null}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1/routine/routine-1"
+  clock data
+  clock settle
+  answer fetch "https://rakazo.test/rpc/routines/testRun" with 200 {"json":{"runId":"new-run"}} after 1200
+  tap "routine-run"
+  expect tree has "routine-run-chat-run-1"
+  tap "routine-run-chat-run-1"
+  clock settle
+  clock data
+  clock +20
+  expect text "thread-title" == "Research"
+  expect tree has "message-m2"
+  expect tree has "marked-row"
+
+test "A routine can open its hidden helper's chat"
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{"id":"s1","name":"Personal"},"spaces":[{"id":"s1","name":"Personal","groups":[],"bots":[{"id":"b1","name":"Research","preview":"The report is ready.","unread":true,"status":"idle","color":"#3EC5A8","pinned":false,"parentBotId":null,"runErrorId":null,"updatedAt":"2026-01-01T09:00:00.000Z"},{"id":"b2","name":"Research helper","preview":"","unread":false,"status":"idle","color":"#F5A03C","pinned":false,"parentBotId":"b1","runErrorId":null,"updatedAt":"2026-01-01T08:00:00.000Z"}]},{"id":"s2","name":"Work","groups":[],"bots":[]}]}}
+  answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json": [{"id": "routine-1", "botId": "b2", "name": "Morning digest", "prompt": "Summarize the report.", "crons": ["0 9 * * *"], "timezone": "UTC", "active": true, "notify": true, "inChat": false, "webhookEnabled": false, "githubEnabled": false, "messageProvider": null, "emailSenders": null, "modelProvider": null, "modelId": null, "thinkingLevel": null, "watch": null, "watchState": null, "lastRunAt": null, "nextRunAt": "2026-01-02T09:00:00.000Z", "endsAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/routines/history" with 200 {"json":{"runs":[{"id":"run-1","botId":"b2","groupId":null,"status":"completed","error":null,"createdAt":"2026-01-01T09:00:00.000Z","startedAt":"2026-01-01T09:00:00.000Z","finishedAt":"2026-01-01T09:00:10.000Z","messageId":"m2"}],"nextCursor":null}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b2/routine/routine-1"
+  clock data
+  clock settle
+  expect tree missing "chat-b2"
+  expect tree has "routine-run-chat-run-1"
+  tap "routine-run-chat-run-1"
+  clock settle
+  clock data
+  clock +20
+  expect text "thread-title" == "Research helper"
+  expect tree has "message-m2"
+  expect tree has "marked-row"
+
+test "Resuming an unscheduled one-time routine requires a run time"
+  size 390x844
+  answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json":[{"id":"routine-1","botId":"b1","name":"Team recap","prompt":"Summarize the report.","crons":["@once"],"timezone":"America/New_York","active":false,"notify":true,"inChat":false,"webhookEnabled":false,"githubEnabled":false,"messageProvider":null,"emailSenders":null,"modelProvider":null,"modelId":null,"thinkingLevel":null,"watch":null,"watchState":null,"lastRunAt":null,"nextRunAt":null,"endsAt":null,"createdAt":"2026-01-01T09:00:00.000Z","editable":true}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1/routines"
+  clock data
+  clock settle
+  tap "routine-toggle-routine-1"
+  clock data
+  clock settle
+  expect tree has "routine-run-at"
+  expect tree missing "routine-active"
+  tap "routine-save"
+  clock data
+  expect text "routine-error" == "Choose a run time."

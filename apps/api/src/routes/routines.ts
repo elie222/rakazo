@@ -31,6 +31,7 @@ import {
   routineEventFiltersIssue,
 } from "@rakazo/contracts";
 import {
+  ACTIVE_RUN_STATUSES,
   ClientError,
   expandSkillReferencesInPrompt,
   hasMixedOneShotSchedule,
@@ -54,6 +55,7 @@ import {
   routineView,
   routineViews,
 } from "../routines/routines.js";
+import { stopThreadRuns } from "../threads/thread-stop.js";
 import type { RouterContext } from "./context.js";
 
 /** A watch the caller wrote that cannot be checked is theirs to fix; anything else is a fault. */
@@ -194,8 +196,50 @@ export function routinesRoutes(ctx: RouterContext) {
         listRoutineRuns(deps.prisma, context.actor, input.routineId, input.before, input.limit),
       ),
       list: authed.routines.list.handler(async ({ context, input }) => {
-        const bot = await repos.getBot(context.actor, input.botId);
-        return listRoutinesDto(deps, context.actor, input.botId, new Map([[bot.id, bot.userId]]));
+        const { actor } = context;
+        const bot = await repos.getBot(actor, input.botId);
+        const routines = await listRoutinesDto(
+          deps,
+          actor,
+          input.botId,
+          new Map([[bot.id, bot.userId]]),
+        );
+        if (!input.includeActiveRuns || routines.length === 0) return routines;
+        const running = await deps.prisma.run.findMany({
+          where: {
+            spaceId: actor.spaceId,
+            botId: bot.id,
+            routineId: { in: routines.map(({ id }) => id) },
+            status: { in: [...ACTIVE_RUN_STATUSES] },
+          },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          distinct: ["routineId"],
+          select: { id: true, routineId: true },
+        });
+        const byRoutine = new Map(running.map(({ routineId, id }) => [routineId, id]));
+        return routines.map((routine) => ({ ...routine, activeRunId: byRoutine.get(routine.id) }));
+      }),
+      stopRun: authed.routines.stopRun.handler(async ({ context, input }) => {
+        const { actor } = context;
+        const bot = await repos.getBot(actor, input.botId);
+        const run = await deps.prisma.run.findFirst({
+          where: {
+            id: input.runId,
+            routineId: input.routineId,
+            botId: input.botId,
+            spaceId: actor.spaceId,
+          },
+          select: { threadId: true },
+        });
+        if (run) {
+          await stopThreadRuns(
+            deps,
+            actor,
+            { kind: "bot", botId: bot.id, threadId: run.threadId, bot },
+            input,
+          );
+        }
+        return { ok: true as const };
       }),
       create: authed.routines.create.handler(async ({ context, input }) => {
         assertRoutineSchedule(input);
