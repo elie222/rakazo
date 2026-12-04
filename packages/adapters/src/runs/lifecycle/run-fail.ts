@@ -246,7 +246,8 @@ export async function failRun(
       refusal?.resetAt,
     );
   }
-  const retrying = !failed.continuationRunId && (await scheduleRoutineRetry(deps, run, error));
+  // A chat continuation answers steering; it does not rerun the scheduled task.
+  const retrying = await scheduleRoutineRetry(deps, run, error);
   if (run.trigger === "routine" && !failed.continuationRunId && !retrying) {
     await deleteEndedRoutine(deps, run);
   }

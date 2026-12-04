@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { BackgroundJob } from "@rakazo/adapter-kit";
 import { APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX } from "@rakazo/core";
+import { deferred } from "@rakazo/core/test-async";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   asSystem,
@@ -12,7 +13,7 @@ import {
   provisionMessagingIdentity,
   runAsSystem,
 } from "@rakazo/db";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ROUTINE_WATCH_NOTE_START } from "../../routines/routine-watch.prompt.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { CHAT_WAIT_MS, holdRunForChat, startRunsWaitingOnChat } from "./chat-wait.js";
@@ -171,7 +172,26 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
   });
 
   it("answers a person's waiting message before another bot's message queued for the chat", async () => {
-    const reply = await createRun({ trigger: "bot_message", status: "queued" });
+    const now = Date.now();
+    const working = await createRun({
+      trigger: "bot_message",
+      status: "running",
+      createdAt: new Date(now - 3_000),
+      startedAt: new Date(now - 2_000),
+    });
+    const attempt = await system.attempt.create({
+      data: { runId: working.id, fence: 1, status: "running" },
+    });
+    const reply = await createRun({
+      trigger: "bot_message",
+      status: "queued",
+      createdAt: new Date(now - 1_000),
+    });
+    const scheduled = await createRun({
+      trigger: "routine",
+      status: "queued",
+      routineId: (await routine()).id,
+    });
     const { id: messageId } = await createThreadMessage(system, {
       threadId: identity.threadId,
       role: "user",
@@ -182,24 +202,155 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
       data: { messageId, botId: identity.botId, userId: identity.userId },
     });
     try {
-      const followUpId = await system.$transaction((tx) =>
-        createPendingSteeringRun(tx, {
-          spaceId: identity.spaceId,
-          threadId: identity.threadId,
-          botId: identity.botId,
-        }),
-      );
-      expect(followUpId).not.toBeNull();
+      expect(await claimRun(deps, reply, "worker-2")).toBeUndefined();
+      const finalized = await finalizeRun(system, {
+        ...identity,
+        runId: working.id,
+        taskId: working.taskId,
+        attemptId: attempt.id,
+        leaseOwner: "worker",
+        leaseFence: 1,
+        outcome: "completed",
+        blocks: [],
+      });
+      const followUpId = finalized ? finalized.continuationRunId : null;
+      expect(followUpId).toEqual(expect.any(String));
       const followUp = await system.run.findUniqueOrThrow({
         where: { id: followUpId! },
-        include: { routine: { select: { name: true, inChat: true } } },
       });
 
       expect(await claimRun(deps, reply, "worker-2")).toBeUndefined();
+      expect(await claimRun(deps, scheduled, "worker-2")).toBeUndefined();
       expect(await claimRun(deps, followUp, "worker-2")).toBeDefined();
+      await system.run.update({ where: { id: followUp.id }, data: { status: "completed" } });
+      expect(await claimRun(deps, scheduled, "worker-2")).toBeUndefined();
+      expect(await claimRun(deps, reply, "worker-2")).toBeDefined();
+      await system.run.update({ where: { id: reply.id }, data: { status: "completed" } });
+      expect(await claimRun(deps, scheduled, "worker-2")).toBeDefined();
     } finally {
       await system.steeringMessage.deleteMany({ where: { messageId } });
       await system.message.deleteMany({ where: { id: messageId } });
+    }
+  });
+
+  it("checks a bot's claim again after a concurrent human follow-up commits", async () => {
+    const reply = await createRun({ trigger: "bot_message", status: "queued" });
+    const message = await createThreadMessage(system, {
+      threadId: identity.threadId,
+      role: "user",
+      blocks: [{ kind: "text", text: "Any update?" }],
+      botId: identity.botId,
+    });
+    await system.steeringMessage.create({
+      data: { messageId: message.id, botId: identity.botId, userId: identity.userId },
+    });
+    const created = deferred<number>();
+    const commit = deferred();
+    const followUp = system.$transaction(async (tx) => {
+      // As in Space resume, the thread lock protects creation even without a working run.
+      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${identity.threadId} FOR UPDATE`;
+      const id = await createPendingSteeringRun(tx, identity);
+      const [backend] = await tx.$queryRaw<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`;
+      created.resolve(backend.pid);
+      await commit.promise;
+      return id;
+    });
+    const pid = await Promise.race([
+      created.promise,
+      followUp.then(() => {
+        throw new Error("The follow-up committed before the claim");
+      }),
+    ]);
+    let claimFinished = false;
+    const claim = claimRun(deps, reply, "worker-2").finally(() => {
+      claimFinished = true;
+    });
+    try {
+      await vi.waitFor(async () => {
+        if (claimFinished) return;
+        const [blocked] = await system.$queryRaw<[{ waiting: boolean }]>`
+          SELECT EXISTS (
+            SELECT 1 FROM pg_stat_activity WHERE ${pid} = ANY(pg_blocking_pids(pid))
+          ) AS waiting`;
+        expect(blocked.waiting).toBe(true);
+      });
+    } finally {
+      commit.resolve();
+      await Promise.allSettled([followUp, claim]);
+      await system.steeringMessage.deleteMany({ where: { messageId: message.id } });
+      await system.message.deleteMany({ where: { id: message.id } });
+    }
+    expect(await followUp).toBeTruthy();
+    expect(await claim).toBeUndefined();
+  });
+
+  it("keeps a pending webhook behind a bot message already queued for the chat", async () => {
+    await createRun({ trigger: "bot_message", status: "queued" });
+    const message = await createThreadMessage(system, {
+      threadId: identity.threadId,
+      role: "user",
+      blocks: [{ kind: "text", text: "A delivery arrived." }],
+      botId: identity.botId,
+    });
+    await system.steeringMessage.create({
+      data: {
+        messageId: message.id,
+        botId: identity.botId,
+        userId: identity.userId,
+        originTrigger: "webhook",
+      },
+    });
+    try {
+      expect(await system.$transaction((tx) => createPendingSteeringRun(tx, identity))).toBeNull();
+    } finally {
+      await system.steeringMessage.deleteMany({ where: { messageId: message.id } });
+      await system.message.deleteMany({ where: { id: message.id } });
+    }
+  });
+
+  it("answers a channel message when an earlier webhook is waiting behind a queued bot", async () => {
+    await createRun({ trigger: "bot_message", status: "queued" });
+    const webhook = await createThreadMessage(system, {
+      threadId: identity.threadId,
+      role: "user",
+      blocks: [{ kind: "text", text: "A delivery arrived." }],
+      botId: identity.botId,
+    });
+    const channel = await createThreadMessage(system, {
+      threadId: identity.threadId,
+      role: "user",
+      blocks: [
+        {
+          kind: "channel_message",
+          provider: "chat",
+          channelId: "channel-1",
+          fromAddress: "member",
+          fromLabel: "Member",
+          text: "Any update?",
+        },
+      ],
+      botId: identity.botId,
+    });
+    const messageIds = [webhook.id, channel.id];
+    await system.steeringMessage.createMany({
+      data: [
+        { messageId: webhook.id, originTrigger: "webhook" },
+        { messageId: channel.id, originTrigger: "messaging" },
+      ].map((data) => ({ ...data, botId: identity.botId, userId: identity.userId })),
+    });
+    try {
+      const followUpId = await system.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${identity.threadId} FOR UPDATE`;
+        return createPendingSteeringRun(tx, identity);
+      });
+      expect(followUpId).toEqual(expect.any(String));
+      expect(await system.run.findUniqueOrThrow({ where: { id: followUpId! } })).toMatchObject({
+        trigger: "messaging",
+        sourceMessageId: channel.id,
+      });
+    } finally {
+      await system.steeringMessage.deleteMany({ where: { messageId: { in: messageIds } } });
+      await system.message.deleteMany({ where: { id: { in: messageIds } } });
     }
   });
 
