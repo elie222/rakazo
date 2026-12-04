@@ -154,6 +154,7 @@ export function setupModelSettings(
     codexCatalog: options.codexCatalog,
     billing: options.credits ? { modelCreditsEnabled: true } : undefined,
     prisma,
+    events: { publishSpaceChange: vi.fn(async () => undefined) },
     secrets: {
       // A fixture ciphertext that is already a stored secret decrypts to itself.
       load: vi.fn((ciphertext: string) =>
