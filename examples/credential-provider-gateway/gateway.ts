@@ -639,22 +639,29 @@ async function approve() {
     console.error("Not saved. It is still waiting.");
     return;
   }
+  // Read again: it may have expired, or been approved elsewhere, while the question was open.
+  const now = readSaves();
+  const still = waitingSave(now, save.saveId);
+  if (!still) return;
   const file = readLogins();
   const id = `saved-${save.saveId}`;
-  const secret = request.otp && totpSecret(request.otp);
-  file.logins.push({
-    id,
-    title: request.title,
-    fields: request.fields,
-    ...(secret && { totp: secret }),
-  });
-  file.allow.push({
-    login: id,
-    sites: [request.origin],
-    bots: request.bot === "*" ? "any" : [request.bot],
-  });
-  writeFileSync(options.logins, JSON.stringify(file, null, 2));
-  end(saves, save, { state: "saved", itemId: id });
+  // A login already written by an approval that stopped before ending the save is not added twice.
+  if (!file.logins.some((login) => login.id === id)) {
+    const secret = request.otp && totpSecret(request.otp);
+    file.logins.push({
+      id,
+      title: request.title,
+      fields: request.fields,
+      ...(secret && { totp: secret }),
+    });
+    file.allow.push({
+      login: id,
+      sites: [request.origin],
+      bots: request.bot === "*" ? "any" : [request.bot],
+    });
+    writeFileSync(options.logins, JSON.stringify(file, null, 2));
+  }
+  end(now, still, { state: "saved", itemId: id });
   console.error(`Saved as ${id}.`);
 }
 

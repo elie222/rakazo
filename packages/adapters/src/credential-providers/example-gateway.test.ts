@@ -274,4 +274,49 @@ describe("example credential provider gateway", () => {
     expect(readFileSync(saves, "utf8")).not.toContain(value);
     expect(JSON.parse(readFileSync(saves, "utf8"))).toMatchObject([{ state: "expired" }]);
   });
+
+  it("does not approve a save that expired while the question was open", async () => {
+    const sent = await requestProviderSave(pairing, "save_example_late", saveRequest);
+    const saves = path.join(dir, "saves.json");
+    const run = spawn(process.execPath, [
+      path.join(example, "gateway.ts"),
+      "approve",
+      sent.saveId,
+      ...files,
+    ]);
+    let asked = "";
+    run.stderr.on("data", (chunk: Buffer) => {
+      asked += chunk.toString();
+    });
+    await vi.waitFor(() => expect(asked).toContain("[y/N]"));
+    const stored: Array<{ requestId: string; expiresAt: number }> = JSON.parse(
+      readFileSync(saves, "utf8"),
+    );
+    writeFileSync(
+      saves,
+      JSON.stringify(
+        stored.map((save) =>
+          save.requestId === "save_example_late" ? { ...save, expiresAt: 1 } : save,
+        ),
+      ),
+    );
+    run.stdin.end("y\n");
+    await once(run, "exit");
+    expect((await providerSaveStatus(pairing, "save_example_late")).state).toBe("expired");
+    expect(readFileSync(logins, "utf8")).not.toContain(`saved-${sent.saveId}`);
+  });
+
+  it("adds a login once when an approval is run again", async () => {
+    const sent = await requestProviderSave(pairing, "save_example_again", saveRequest);
+    const id = `saved-${sent.saveId}`;
+    // An earlier approval wrote the login, then stopped before ending the save.
+    const file = JSON.parse(readFileSync(logins, "utf8"));
+    file.logins.push({ id, title: "Example shop", fields: saveRequest.fields });
+    writeFileSync(logins, JSON.stringify(file));
+    await command(["approve", sent.saveId], "y\n");
+    const after: { logins: Array<{ id: string }> } = JSON.parse(readFileSync(logins, "utf8"));
+    expect(after.logins.filter((login) => login.id === id)).toHaveLength(1);
+    expect((await providerSaveStatus(pairing, "save_example_again")).state).toBe("saved");
+    copyFileSync(path.join(example, "logins.example.json"), logins);
+  });
 });
