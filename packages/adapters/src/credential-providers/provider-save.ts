@@ -278,14 +278,13 @@ export async function startProviderSave(
   };
   const now = Date.now();
   const saves = await listSaveRows(deps, owner.userId);
-  if (
-    saves.filter((save) => save.state === "pending").length >= PENDING_MAX ||
-    saves.filter((save) => now - Date.parse(save.createdAt) < ENDED_KEPT_MS).length >= HOURLY_MAX
-  )
+  if (saves.filter((save) => save.state === "pending").length >= PENDING_MAX)
     throw new ProviderSaveRefusedError(
       "TOO_MANY_REQUESTS",
       "Too many saves are waiting. Approve or reject them first.",
     );
+  if (saves.filter((save) => now - Date.parse(save.createdAt) < ENDED_KEPT_MS).length >= HOURLY_MAX)
+    throw new ProviderSaveRefusedError("TOO_MANY_REQUESTS", "Too many saves this hour. Try later.");
   const vault = await vaultFields(deps.prisma, owner);
   let save: StoredSave = {
     v: 1,
