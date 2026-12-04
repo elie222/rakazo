@@ -110,6 +110,7 @@ test "On-device voice reads a bot reply without a hosted connection"
   clock settle
   clock data
   tap "device-voice"
+  expect tree has "device-voice-choice"
   type "home" "/chat/bot/b1"
   clock settle
   clock data

@@ -1,3 +1,4 @@
+use DeviceVoiceSettings from "../thread/device-voice.contract"
 use Reply, LabeledChoice, Page from "../shapes.contract"
 use IconButton from "../ui/buttons.contract"
 use ReadAloudState from "../thread/read-aloud.contract"
@@ -46,9 +47,9 @@ component VoicePane
     deviceDictationEnabled: bool
     deviceDictationAvailable: bool
     setDeviceDictation: action
-    deviceVoiceEnabled: bool
-    deviceVoiceAvailable: bool
+    deviceVoiceSettings: DeviceVoiceSettings
     setDeviceVoice: action
+    setDeviceVoiceChoice: action
   props
     inset: number
     revision: number
@@ -74,7 +75,8 @@ component VoicePane
   derive busy = pending(saved)
   derive changesDefault = provider.id != settings.defaultProvider
   derive sampling = samplePlayback and readAloud.message != ""
-  derive showDeviceVoice = spaceId == "" and (deviceVoiceEnabled or deviceVoiceAvailable)
+  derive deviceVoiceAvailable = deviceVoiceSettings.voices.length > 0
+  derive showDeviceVoice = spaceId == "" and (deviceVoiceSettings.enabled or deviceVoiceAvailable)
   derive showDeviceDictation = spaceId == "" and (deviceDictationEnabled or deviceDictationAvailable)
   derive savedDefault = settings.providers.filter(p => p.id == settings.defaultProvider and p.connected and p.available).length > 0
   derive voiceLabel = changesDefault ? (spaceId == "" ? "Choose account default" : "Choose Space default") : "Voice"
@@ -273,8 +275,14 @@ component VoicePane
       if showDeviceVoice or showDeviceDictation
         SettingsSection(title="")
           if showDeviceVoice
-            SwitchRow(label="On-device voice", first=true, checked=deviceVoiceEnabled, enabled=true,
+            SwitchRow(label="On-device voice", first=true, checked=deviceVoiceSettings.enabled, enabled=true,
               native=(page.platform == "ios"), toggle=setDeviceVoice, testId="device-voice")
+            if deviceVoiceSettings.enabled and deviceVoiceAvailable
+              SettingsRow(label="Device voice", first=false)
+                select value=deviceVoiceSettings.picked change=setDeviceVoiceChoice aria-label="Device voice" testId="device-voice-choice"
+                  option `System default (${deviceVoiceSettings.defaultName})` value=""
+                  for voice in deviceVoiceSettings.voices key=voice.id
+                    option voice.label value=voice.id
           if showDeviceDictation
             SwitchRow(label="On-device dictation", first=(not showDeviceVoice), checked=deviceDictationEnabled, enabled=true,
               native=(page.platform == "ios"), toggle=setDeviceDictation, testId="device-dictation")
