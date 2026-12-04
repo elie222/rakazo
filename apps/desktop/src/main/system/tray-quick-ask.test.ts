@@ -20,6 +20,7 @@ const native = vi.hoisted(() => ({
   quit: vi.fn(),
   handleIpc: vi.fn<(channel: string, handler: IpcHandler<"desktop.badge.set">) => void>(),
   tray: {
+    on: vi.fn<(event: string, listener: () => void) => void>(),
     setTitle: vi.fn(),
     setToolTip: vi.fn(),
     setContextMenu: vi.fn(),
@@ -44,6 +45,7 @@ vi.mock("electron", () => ({
       native.constructTray();
     }
     setTitle = native.tray.setTitle;
+    on = native.tray.on;
     setToolTip = native.tray.setToolTip;
     setContextMenu = native.tray.setContextMenu;
     destroy = native.tray.destroy;
@@ -252,6 +254,32 @@ describe("close-to-tray checkbox", () => {
 });
 
 describe("desktop tray quick ask", () => {
+  it("restores and focuses the main window when the Windows tray is clicked", () => {
+    Object.defineProperty(process, "platform", { value: "win32" });
+    const win = testWindow();
+    desktop.mainWindow = win.browserWindow;
+    const reopen = vi.fn();
+    registerDesktopTrayQuickAsk(reopen)();
+    const click = native.tray.on.mock.calls.find(([event]) => event === "click")?.[1];
+    expect(click).toBeDefined();
+    click!();
+    expect(win.restore).toHaveBeenCalledOnce();
+    expect(win.show).toHaveBeenCalledOnce();
+    expect(win.focus).toHaveBeenCalledOnce();
+    expect(reopen).not.toHaveBeenCalled();
+    desktop.quitting = true;
+    click!();
+    expect(win.show).toHaveBeenCalledOnce();
+    expect(win.focus).toHaveBeenCalledOnce();
+    expect(reopen).not.toHaveBeenCalled();
+  });
+
+  it.each(["darwin", "linux"])("does not register a tray click handler on %s", (platform) => {
+    Object.defineProperty(process, "platform", { value: platform });
+    registerDesktopTrayQuickAsk(vi.fn())();
+    expect(native.tray.on).not.toHaveBeenCalled();
+  });
+
   it("is unavailable before the tray starts", () => {
     expect(desktop.trayAvailable).toBe(false);
     registerDesktopTrayQuickAsk(vi.fn());

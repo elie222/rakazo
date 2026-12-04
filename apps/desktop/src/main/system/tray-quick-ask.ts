@@ -182,6 +182,7 @@ export function registerDesktopTrayQuickAsk(reopen: (focusComposer: boolean) => 
         if (image.isEmpty()) throw new Error("Desktop tray icon could not be loaded");
         try {
           tray = new Tray(isMac ? image : image.resize({ width: 18, height: 18 }));
+          if (process.platform === "win32") tray.on("click", () => reveal(false));
           tray.setToolTip("Rakazo");
           if (isMac) updateUnreadTitle();
           refreshMenu();
