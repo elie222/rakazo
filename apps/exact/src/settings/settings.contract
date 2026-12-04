@@ -106,9 +106,29 @@ component SettingsScreen
             revision=revision, sub=sub, subId=subId, subKey=subKey, modelsRevision=modelsRevision, preferencesRevision=preferencesRevision, usageRevision=usageRevision,
             modelsChanged=modelsChanged, go=go, native=(page.platform == "ios"),
             profileChanged=profileChanged, deleted=deleted)
+    else if wide and page.platform == "web"
+      // The web host draws every modal sheet at one fixed size, so this frame is drawn here at the web app's.
+      column navigationKey=`${entry.id}` navigationPresentation="fullscreen" position="absolute" inset=0
+        background-color="overlay" align-items="center" justify-content="center"
+        column width="min(936px, 100vw - 32px)" height="min(760px, 100vh - 80px)" background-color="background"
+          border="1px solid border" border-radius="radius.sheet" box-sizing="border-box" overflow="hidden" role="dialog" aria-modal=true
+          aria-labelledby="settings-title" testId="settings"
+          row align-items="center" justify-content="space-between" gap=16 padding="12px 16px 12px 24px" flex-shrink=0
+            border-bottom="1px solid border"
+            text title id="settings-title" font="-exact-title3" font-weight=600 role="heading" aria-level=2 testId="settings-title"
+            button press=done aria-keyshortcuts="Escape" testId="settings-done"
+              text (spaceDetail ? "Back" : "Done")
+          // exact-accept lower-list-beside-fixed
+          row flex=1 min-height=0
+            SectionList(panes=listed, shown=sectionOf(shown), top=12)
+            column flex=1 min-width=0 min-height=0
+              PaneBody(pane=shown, inset=32, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
+                scheme=scheme, chooseScheme=chooseScheme, done=done, signOut=signOut, moved=moved, renamed=renamed,
+                revision=revision, sub=sub, subId=subId, subKey=subKey, modelsRevision=modelsRevision, voiceRevision=voiceRevision, usageRevision=usageRevision,
+                modelsChanged=modelsChanged, go=go, native=false, profileChanged=profileChanged, deleted=deleted)
     else if wide
       column navigationKey=`${entry.id}` navigationPresentation="modal" position="absolute" inset=0
-        width="min(880px, 100vw - 64px)" height="min(600px, 100vh - 120px)" background-color="background"
+        width="min(936px, 100vw - 32px)" height="min(760px, 100vh - 80px)" background-color="background"
         testId="settings"
         header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
           text title role="heading" aria-level=2 testId="settings-title"
@@ -179,10 +199,11 @@ component SettingsScreen
 component WindowPlacement
   resource displays = getScreenDetails() as shape ScreenDetails else empty()
   derive screen = displays.currentScreen
+  derive height = min(760, screen.availHeight - 80)
   task place when screen.availWidth > 0 key="settings"
     after(300, centre)
   action centre
-    setBounds(DOMRect(x=screen.availLeft + (screen.availWidth - 880) / 2, y=screen.availTop + (screen.availHeight - 600) / 3, width=880, height=600))
+    setBounds(DOMRect(x=screen.availLeft + (screen.availWidth - 936) / 2, y=screen.availTop + (screen.availHeight - height) / 3, width=936, height=height))
   view
     box display="none"
 
@@ -193,7 +214,7 @@ component SectionList
     shown: string
     top: number
   view
-    column width="14rem" flex-shrink=0 padding=`${top}px 12px 12px` gap=2 box-sizing="border-box"
+    column width=200 flex-shrink=0 padding=`${top}px 12px 12px` gap=2 box-sizing="border-box"
       background-color="sidebar" border-right="1px solid sidebar-border" role="navigation" aria-label="Settings"
       testId="settings-sections"
       for p in panes key=p.id
