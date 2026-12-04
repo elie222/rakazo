@@ -1,6 +1,7 @@
-use Reply, LabeledChoice from "../shapes.contract"
+use Reply, LabeledChoice, Page from "../shapes.contract"
 use FormInput from "../models/connection.contract"
-use SettingsPage, SettingsSection, SettingsRow, SettingsButton, SettingsError from "../ui/settings.contract"
+use SettingsPage, SettingsSection, SettingsRow, SettingsButton, SettingsError, SwitchRow, ActionRow from "../ui/settings.contract"
+use speechRecognitionAvailability, installSpeechRecognition, SpeechRecognitionAvailability, SpeechRecognitionInstall from "@exact/speech-recognition"
 
 shape VoiceProvider
   id: string
@@ -32,11 +33,16 @@ shape VoiceChoices
 fn noProvider(): VoiceProvider = VoiceProvider(id="", name="", available=false, connected=false, hasKey=false, keyless=false, minKeyLength=0, freeformVoice=false, serverEndpoint=false, baseUrl="", ttsModel="", sttModel="", voiceId="", modelSignIn="", modelSignInKey="", connections=[])
 
 component VoicePane
+  inject
+    deviceDictationEnabled: bool
+    deviceDictationAvailable: bool
+    setDeviceDictation: action
   props
     inset: number
     revision: number
     spaceId: string
     go: action
+  resource page = exactPage() as shape Page
   resource settings = voiceSettings(spaceId) with revision as shape VoiceSettings else empty()
   state selected = ""
   state editing = false
@@ -219,6 +225,12 @@ component VoicePane
                 SettingsButton(label="Cancel", kind="secondary", enabled=(not busy), press=cancelConnection, testId="voice-cancel")
                 SettingsButton(label=(provider.connected ? "Save" : "Connect"), kind="primary", enabled=(not busy and canConnect),
                   press=connect, testId="voice-connect")
+      if spaceId == "" and (deviceDictationEnabled or deviceDictationAvailable)
+        SettingsSection(title="")
+          SwitchRow(label="On-device dictation", first=true, checked=deviceDictationEnabled, enabled=true,
+            native=(page.platform == "ios"), toggle=setDeviceDictation, testId="device-dictation")
+          if deviceDictationEnabled and deviceDictationAvailable and ["ios", "macos"].includes(page.platform)
+            DeviceDictationLanguage()
     dialog id="voice-disconnect-dialog" aria-label="Disconnect voice provider" padding=0 border="1px solid border"
       border-radius="radius.sheet" background-color="popover" color="popover-foreground" width="min(360px, 90vw)" testId="voice-disconnect-dialog"
       column gap=16 padding=16
@@ -227,3 +239,20 @@ component VoicePane
         row gap=8 justify-content="end"
           SettingsButton(label="Cancel", kind="secondary", enabled=(not busy), press=cancelDisconnect, testId="voice-disconnect-cancel")
           SettingsButton(label="Disconnect", kind="destructive", enabled=(not busy), press=disconnect, testId="voice-disconnect-confirm")
+
+component DeviceDictationLanguage
+  resource language = speechRecognitionAvailability(langs=[], processLocally=true) as shape SpeechRecognitionAvailability else empty()
+  mutation installed as shape SpeechRecognitionInstall refreshes language
+  derive installFailed = failed(installed) or match installed { case some(result) => not result.installed, case none => false }
+  derive downloading = language.availability == "downloading" or pending(installed)
+  action download
+    if not downloading and language.availability == "downloadable"
+      send installed = installSpeechRecognition(langs=[], processLocally=true)
+  view
+    if downloading or (current(language) and language.availability == "downloadable")
+      ActionRow(label=(downloading ? "Downloading device language" : "Download device language"), destructive=false,
+        busy=downloading, first=false, press=download, testId="download-dictation-language")
+      if installFailed and not downloading
+        SettingsError(message="Could not download the dictation language.", testId="dictation-language-error")
+    else if current(language) and language.availability == "unavailable"
+      SettingsError(message="On-device dictation is unavailable for this language.", testId="dictation-language-unavailable")
