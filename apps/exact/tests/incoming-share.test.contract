@@ -24,9 +24,9 @@ answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "
 
 test "A shared link waits through sign-in and opens as a draft"
   size 390x844
+  type "server" "rakazo.test"
   type "home" "/share?title=Report&url=https%3A%2F%2Fexample.test%2Freport"
   clock data
-  type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"
   tap "sign-in-submit"
@@ -106,13 +106,13 @@ test "A shared item can go into another Space"
 
 test "Two arriving shares are offered in order"
   size 390x844
+  type "server" "rakazo.test"
   type "home" "/share?text=First%20item."
   clock data
   clock settle
   type "home" "/share?text=Second%20item."
   clock data
   clock settle
-  type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"
   tap "sign-in-submit"
