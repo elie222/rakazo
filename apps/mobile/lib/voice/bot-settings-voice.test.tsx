@@ -422,6 +422,19 @@ describe("bot settings device voice menu", () => {
     expect(menu()).not.toBeNull();
   });
 
+  it("does not offer Manage other bots until the bot has loaded", async () => {
+    mocks.fleetManagement = false;
+    const pending = Promise.withResolvers<void>();
+    mocks.loadBot.mockReturnValue(pending.promise);
+    await render();
+    expect(container.textContent).not.toContain("Permissions");
+    expect(container.querySelector('[aria-label="Manage other bots"]')).toBeNull();
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    await act(async () => pending.resolve());
+    const toggle = container.querySelector<HTMLButtonElement>('[aria-label="Manage other bots"]')!;
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+  });
+
   it("keeps a turned-off daily check-ins switch so it can be turned back on", async () => {
     mocks.dailyCheckIns = false;
     await render();

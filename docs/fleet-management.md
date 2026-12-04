@@ -7,7 +7,7 @@ current space, whoever created them. It is controlled per bot and is on for new 
 ## Settings
 
 On the web and in the Electron desktop app, expand **Settings** in the bot panel to change
-**Manage other bots**. On mobile, open the bot's settings and change the switch under **Permissions**.
+**Manage other bots**. On mobile, expand **Advanced** and change the switch under **Permissions**.
 
 - New bots start with it on, including bots created by another bot, duplicates and imported agents.
   Duplicates do not inherit this setting from the source bot. Existing bots keep their setting;

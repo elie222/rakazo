@@ -626,42 +626,44 @@ function BotSettings() {
                 />
               </SettingsGroup>
             ) : null}
-            <SettingsGroup label={t`Permissions`}>
-              {changed?.dailyCheckIns ? (
+            {bot ? (
+              <SettingsGroup label={t`Permissions`}>
+                {changed?.dailyCheckIns ? (
+                  <SettingsSwitch
+                    label={t`Daily check-ins on unfinished work`}
+                    value={dailyCheckIns.value}
+                    disabled={saving.pending}
+                    onChange={(value) => {
+                      if (!botId) return;
+                      setError(null);
+                      dailyCheckIns.set(value);
+                    }}
+                  />
+                ) : null}
+                {changed?.crossSpaceCommunication ? (
+                  <SettingsSwitch
+                    label={t`Allow cross-space bot communication`}
+                    value={crossSpace.value}
+                    disabled={saving.pending}
+                    onChange={(value) => {
+                      if (!botId) return;
+                      setError(null);
+                      crossSpace.set(value);
+                    }}
+                  />
+                ) : null}
                 <SettingsSwitch
-                  label={t`Daily check-ins on unfinished work`}
-                  value={dailyCheckIns.value}
-                  disabled={saving.pending}
+                  label={t`Manage other bots`}
                   onChange={(value) => {
                     if (!botId) return;
                     setError(null);
-                    dailyCheckIns.set(value);
+                    fleet.set(value);
                   }}
-                />
-              ) : null}
-              {changed?.crossSpaceCommunication ? (
-                <SettingsSwitch
-                  label={t`Allow cross-space bot communication`}
-                  value={crossSpace.value}
+                  value={fleet.value}
                   disabled={saving.pending}
-                  onChange={(value) => {
-                    if (!botId) return;
-                    setError(null);
-                    crossSpace.set(value);
-                  }}
                 />
-              ) : null}
-              <SettingsSwitch
-                label={t`Manage other bots`}
-                onChange={(value) => {
-                  if (!botId) return;
-                  setError(null);
-                  fleet.set(value);
-                }}
-                value={fleet.value}
-                disabled={saving.pending}
-              />
-            </SettingsGroup>
+              </SettingsGroup>
+            ) : null}
             {botId ? <LoginBotGroup botId={botId} /> : null}
             <View style={{ gap: 7 }}>
               <View
