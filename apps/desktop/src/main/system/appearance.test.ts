@@ -3,12 +3,18 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { readUiAppearance, writeUiAppearance } from "../setup/setup-store.js";
+import { readUiAppearances, writeUiAppearances } from "../setup/setup-store.js";
 import { appWindowBackground } from "../windows/window-options.js";
 import type { DesktopAppearancePreference, DesktopThemeTarget } from "./appearance.js";
 import {
+  abandonPendingAppearance,
   appWindowUsesDarkColors,
+  bindPendingAppearanceSender,
+  clearAppearanceForSender,
+  commitPendingAppearance,
   createAppearanceHandler,
+  isSetupAppearanceForced,
+  preparePendingAppearance,
   setSetupAppearance,
   startDesktopAppearance,
   systemUsesDarkColors,
@@ -44,66 +50,126 @@ function createFakeTheme(initialOsDark = false): DesktopThemeTarget & {
 }
 
 describe("desktop appearance sync", () => {
-  it("restores saved dark appearance on startup and syncs subsequent switches", async () => {
+  it("persists per-server preferences and never leaks one server's theme into another", async () => {
     const userData = await mkdtemp(path.join(tmpdir(), "rakazo-appearance-"));
     try {
-      await expect(readUiAppearance(userData)).resolves.toBeNull();
+      const save = (appearances: Readonly<Record<string, DesktopAppearancePreference>>) =>
+        writeUiAppearances(userData, appearances);
       const firstTheme = createFakeTheme(false);
-      expect(startDesktopAppearance(await readUiAppearance(userData), firstTheme)).toBe("system");
+      startDesktopAppearance(await readUiAppearances(userData), firstTheme, save);
       expect(firstTheme.themeSource).toBe("system");
 
-      const handle = createAppearanceHandler(
-        (pref) => writeUiAppearance(userData, pref),
-        firstTheme,
-      );
-      await handle({}, "dark");
+      const serverA = {};
+      expect(preparePendingAppearance("https://a.example.com/chat", firstTheme)).toBe("system");
+      bindPendingAppearanceSender(serverA);
+      const handle = createAppearanceHandler(save, firstTheme);
+      await handle({ sender: serverA }, "dark");
+      // Pending window updates the live frame, but disk stays clean until commit.
       expect(firstTheme.themeSource).toBe("dark");
-      expect(firstTheme.shouldUseDarkColors).toBe(true);
-      await expect(readUiAppearance(userData)).resolves.toBe("dark");
+      await expect(readUiAppearances(userData)).resolves.toEqual({});
 
-      // Next launch reads disk and applies dark theme before any window is built.
+      await commitPendingAppearance(firstTheme);
+      await expect(readUiAppearances(userData)).resolves.toEqual({
+        "https://a.example.com": "dark",
+      });
+
+      // Switching to an older server that never calls the bridge resets to OS "system".
+      const legacyServerB = {};
+      expect(preparePendingAppearance("https://legacy.example.com", firstTheme)).toBe("system");
+      bindPendingAppearanceSender(legacyServerB);
+      expect(firstTheme.themeSource).toBe("system");
+      await commitPendingAppearance(firstTheme);
+      expect(firstTheme.themeSource).toBe("system");
+      await expect(readUiAppearances(userData)).resolves.toEqual({
+        "https://a.example.com": "dark",
+      });
+
+      // Relaunching back onto server A restores dark before its window is created.
       const relaunchTheme = createFakeTheme(false);
-      expect(startDesktopAppearance(await readUiAppearance(userData), relaunchTheme)).toBe("dark");
+      startDesktopAppearance(await readUiAppearances(userData), relaunchTheme, save);
+      expect(preparePendingAppearance("https://a.example.com/chat", relaunchTheme)).toBe("dark");
+      expect(relaunchTheme.themeSource).toBe("dark");
+      const relaunchSender = {};
+      bindPendingAppearanceSender(relaunchSender);
+      await commitPendingAppearance(relaunchTheme);
+
+      const relaunchHandle = createAppearanceHandler(save, relaunchTheme);
+      await relaunchHandle({ sender: relaunchSender }, "bogus");
       expect(relaunchTheme.themeSource).toBe("dark");
 
-      const save = vi.fn(async () => undefined);
-      const nextHandle = createAppearanceHandler(save, relaunchTheme);
-      await nextHandle({}, "bogus");
-      expect(save).not.toHaveBeenCalled();
-      expect(relaunchTheme.themeSource).toBe("dark");
-
-      await nextHandle({}, "system");
+      await relaunchHandle({ sender: relaunchSender }, "system");
       expect(relaunchTheme.themeSource).toBe("system");
-      expect(relaunchTheme.shouldUseDarkColors).toBe(false);
+      await expect(readUiAppearances(userData)).resolves.toEqual({});
     } finally {
       await rm(userData, { recursive: true, force: true });
     }
   });
 
+  it("restores the previous window and ignores late pending calls when a switch fails", async () => {
+    const save = vi.fn(async () => undefined);
+    const theme = createFakeTheme(false);
+    startDesktopAppearance({ "https://a.example.com": "light" }, theme, save);
+
+    const windowA = {};
+    preparePendingAppearance("https://a.example.com", theme);
+    bindPendingAppearanceSender(windowA);
+    await commitPendingAppearance(theme);
+    expect(theme.themeSource).toBe("light");
+    expect(save).not.toHaveBeenCalled();
+
+    // Pending replacement server B reports dark, then fails before commit.
+    const windowB = {};
+    preparePendingAppearance("https://b.example.com", theme);
+    bindPendingAppearanceSender(windowB);
+    const handle = createAppearanceHandler(save, theme);
+    await handle({ sender: windowB }, "dark");
+    expect(theme.themeSource).toBe("dark");
+    expect(save).not.toHaveBeenCalled();
+
+    abandonPendingAppearance(windowA, theme);
+    expect(theme.themeSource).toBe("light");
+    expect(save).not.toHaveBeenCalled();
+
+    // Late calls from the failed replacement window cannot mutate or persist state.
+    await handle({ sender: windowB }, "dark");
+    expect(theme.themeSource).toBe("light");
+    expect(save).not.toHaveBeenCalled();
+
+    // First-run failed switch with no surviving window resets to OS system.
+    abandonPendingAppearance(null, theme);
+    expect(theme.themeSource).toBe("system");
+  });
+
   it("forces dark chrome while setup is visible and restores the app preference afterwards", async () => {
     const theme = createFakeTheme(false);
-    startDesktopAppearance("light", theme);
+    startDesktopAppearance({ "https://a.example.com": "light" }, theme);
+    const sender = {};
+    preparePendingAppearance("https://a.example.com", theme);
+    bindPendingAppearanceSender(sender);
+    await commitPendingAppearance(theme);
     expect(theme.themeSource).toBe("light");
+    expect(isSetupAppearanceForced()).toBe(false);
 
     setSetupAppearance(true, theme);
+    expect(isSetupAppearanceForced()).toBe(true);
     expect(theme.themeSource).toBe("dark");
     expect(appWindowUsesDarkColors(theme)).toBe(false);
 
     setSetupAppearance(false, theme);
+    expect(isSetupAppearanceForced()).toBe(false);
     expect(theme.themeSource).toBe("light");
 
-    // If setup closes with system preference, system returns without sticking on dark.
     const handle = createAppearanceHandler(async () => undefined, theme);
-    await handle({}, "system");
+    await handle({ sender }, "system");
     setSetupAppearance(true, theme);
     expect(theme.themeSource).toBe("dark");
     setSetupAppearance(false, theme);
     expect(theme.themeSource).toBe("system");
   });
 
-  it("caches OS app colors uniformly and picks the right launch background on OS theme shifts", () => {
+  it("caches OS app colors uniformly and picks the right launch background on OS theme shifts", async () => {
     const theme = createFakeTheme(false);
-    startDesktopAppearance("system", theme);
+    startDesktopAppearance({}, theme);
     expect(systemUsesDarkColors(theme)).toBe(false);
     theme.themeSource = "dark";
     expect(systemUsesDarkColors(theme)).toBe(false);
@@ -113,7 +179,8 @@ describe("desktop appearance sync", () => {
 
     // Forced dark app keeps its dark launch background even if OS switched to light since last launch.
     const lightOsWithDarkApp = createFakeTheme(false);
-    startDesktopAppearance("dark", lightOsWithDarkApp);
+    startDesktopAppearance({ "https://dark.example.com": "dark" }, lightOsWithDarkApp);
+    preparePendingAppearance("https://dark.example.com", lightOsWithDarkApp);
     expect(appWindowUsesDarkColors(lightOsWithDarkApp)).toBe(true);
     expect(
       appWindowBackground(
@@ -123,15 +190,11 @@ describe("desktop appearance sync", () => {
     ).toBe("#0A0A0A");
     expect(appWindowBackground(null, appWindowUsesDarkColors(lightOsWithDarkApp))).toBe("#0A0A0A");
 
-    // Forced light app keeps a light launch background even if OS switched to dark.
-    const darkOsWithLightApp = createFakeTheme(true);
-    startDesktopAppearance("light", darkOsWithLightApp);
-    expect(appWindowUsesDarkColors(darkOsWithLightApp)).toBe(false);
-    expect(
-      appWindowBackground(
-        { color: "#FFFFFF", systemUsesDarkColors: false },
-        appWindowUsesDarkColors(darkOsWithLightApp),
-      ),
-    ).toBe("#FFFFFF");
+    // Closing the active window clears in-memory theme state back to OS system.
+    const sender = {};
+    bindPendingAppearanceSender(sender);
+    await commitPendingAppearance(lightOsWithDarkApp);
+    clearAppearanceForSender(sender, lightOsWithDarkApp);
+    expect(lightOsWithDarkApp.themeSource).toBe("system");
   });
 });

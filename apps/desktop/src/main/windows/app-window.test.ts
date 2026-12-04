@@ -6,7 +6,8 @@ import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { desktop } from "../desktop-state.js";
 import { sessionPartitionForServerUrl } from "../setup/setup-config.js";
-import { PROBE_TIMEOUT_MS, resolveSessionForTarget } from "./app-window.js";
+import { setSetupAppearance, startDesktopAppearance } from "../system/appearance.js";
+import { applyWindowThemeColor, PROBE_TIMEOUT_MS, resolveSessionForTarget } from "./app-window.js";
 
 /** A hidden probe window whose navigation never finishes. */
 type ProbeWindow = EventEmitter & {
@@ -37,12 +38,17 @@ const state = vi.hoisted(() => {
     fromPartition: vi.fn(() => partitioned),
     existsSync: (target: PathLike) => String(target).endsWith("Local Storage"),
     writeFile: vi.fn(async () => undefined),
+    writeFileSync: vi.fn(),
   };
 });
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
-  return { ...actual, existsSync: (target: PathLike) => state.existsSync(target) };
+  return {
+    ...actual,
+    existsSync: (target: PathLike) => state.existsSync(target),
+    writeFileSync: state.writeFileSync,
+  };
 });
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
@@ -308,5 +314,54 @@ describe("legacy session probe", () => {
     expect(probe.destroy).toHaveBeenCalledOnce();
     expect(desktop.liveProbeWindows).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("app window theme color persistence", () => {
+  it("skips saving background while setup forces dark mode and persists once restored", () => {
+    state.writeFileSync.mockClear();
+    const theme = {
+      themeSource: "system" as const,
+      shouldUseDarkColors: false,
+    };
+    startDesktopAppearance({}, theme);
+    const setBackgroundColor = vi.fn();
+
+    setSetupAppearance(true, theme);
+    applyWindowThemeColor(
+      { setBackgroundColor },
+      "#0A0A0A",
+      () => true,
+      "https://app.example.com",
+      theme,
+    );
+    expect(setBackgroundColor).toHaveBeenCalledWith("#0A0A0A");
+    expect(state.writeFileSync).not.toHaveBeenCalled();
+
+    setSetupAppearance(false, theme);
+    applyWindowThemeColor(
+      { setBackgroundColor },
+      "#FFFFFF",
+      () => false,
+      "https://app.example.com",
+      theme,
+    );
+    expect(state.writeFileSync).not.toHaveBeenCalled();
+
+    applyWindowThemeColor(
+      { setBackgroundColor },
+      "#FFFFFF",
+      () => true,
+      "https://app.example.com",
+      theme,
+    );
+    expect(state.writeFileSync).toHaveBeenCalledOnce();
+    expect(state.writeFileSync.mock.calls[0]?.[1]).toBe(
+      JSON.stringify({
+        color: "#FFFFFF",
+        systemUsesDarkColors: false,
+        origin: "https://app.example.com",
+      }),
+    );
   });
 });

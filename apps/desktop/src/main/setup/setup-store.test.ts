@@ -6,9 +6,11 @@ import {
   clearSetup,
   readSavedSetup,
   readSetup,
+  readUiAppearances,
   savedStartupTarget,
   setupFilePath,
   writeSetup,
+  writeUiAppearances,
 } from "./setup-store.js";
 
 let userData: string;
@@ -123,5 +125,26 @@ describe("setup store", () => {
   it("does not buffer an oversized saved setup", async () => {
     await writeFile(setupFilePath(userData), " ".repeat(64 * 1024 + 1), "utf8");
     await expect(readSetup(userData)).resolves.toBeNull();
+  });
+
+  it("round-trips per-server appearance preferences and drops invalid values", async () => {
+    await expect(readUiAppearances(userData)).resolves.toEqual({});
+    await writeUiAppearances(userData, {
+      "https://dark.example.com": "dark",
+      "https://light.example.com": "light",
+    });
+    await expect(readUiAppearances(userData)).resolves.toEqual({
+      "https://dark.example.com": "dark",
+      "https://light.example.com": "light",
+    });
+
+    await writeFile(
+      path.join(userData, "ui-appearances.json"),
+      JSON.stringify({ "https://ok.example.com": "dark", "https://bad.example.com": "neon" }),
+      "utf8",
+    );
+    await expect(readUiAppearances(userData)).resolves.toEqual({
+      "https://ok.example.com": "dark",
+    });
   });
 });

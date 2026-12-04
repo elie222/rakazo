@@ -1,6 +1,6 @@
 import { bestEffort } from "@rakazo/logging";
 import { handleIpc } from "../ipc/ipc.js";
-import { readUiAppearance, writeUiAppearance } from "../setup/setup-store.js";
+import { readUiAppearances, writeUiAppearances } from "../setup/setup-store.js";
 
 export const APPEARANCE_PREFERENCES = ["system", "light", "dark"] as const;
 export type DesktopAppearancePreference = (typeof APPEARANCE_PREFERENCES)[number];
@@ -14,9 +14,24 @@ export interface DesktopThemeTarget {
   removeListener?(event: "updated", listener: () => void): unknown;
 }
 
+type WindowAppearance = {
+  sender: unknown | null;
+  origin: string | null;
+  preference: DesktopAppearancePreference;
+};
+
+type SaveAppearances = (
+  appearances: Readonly<Record<string, DesktopAppearancePreference>>,
+) => Promise<void>;
+
+const MAX_SAVED_APPEARANCES = 64;
+
 let activeTheme: DesktopThemeTarget | undefined;
-let preferredAppearance: DesktopAppearancePreference = "system";
-let writtenAppearance: DesktopAppearancePreference | null = null;
+let saveAppearancesFn: SaveAppearances | undefined;
+let savedAppearances = new Map<string, DesktopAppearancePreference>();
+let writtenAppearances = new Map<string, DesktopAppearancePreference>();
+let activeWindow: WindowAppearance | null = null;
+let pendingWindow: WindowAppearance | null = null;
 let setupOpen = false;
 let systemDark = false;
 let unsubscribeUpdated: (() => void) | undefined;
@@ -28,29 +43,97 @@ export function isDesktopAppearancePreference(
   return value === "system" || value === "light" || value === "dark";
 }
 
+/** Server origin key shared with session isolation and IPC frame checks. */
+export function appearanceOrigin(targetUrl: string): string | null {
+  try {
+    const url = new URL(targetUrl);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    return url.origin === "null" ? null : url.origin;
+  } catch {
+    return null;
+  }
+}
+
+function savedPreferenceForOrigin(origin: string | null): DesktopAppearancePreference {
+  return (origin !== null ? savedAppearances.get(origin) : undefined) ?? "system";
+}
+
+function effectivePreferredAppearance(): DesktopAppearancePreference {
+  return pendingWindow?.preference ?? activeWindow?.preference ?? "system";
+}
+
 function applyEffectiveTheme(theme: DesktopThemeTarget | undefined): void {
   if (!theme) return;
-  const target: DesktopAppearancePreference = setupOpen ? "dark" : preferredAppearance;
+  const target: DesktopAppearancePreference = setupOpen ? "dark" : effectivePreferredAppearance();
   if (theme.themeSource !== target) {
     theme.themeSource = target;
   }
 }
 
+function recordSavedOrigin(
+  targetMap: Map<string, DesktopAppearancePreference>,
+  origin: string,
+  preference: DesktopAppearancePreference,
+): void {
+  targetMap.delete(origin);
+  if (preference !== "system") {
+    targetMap.set(origin, preference);
+    while (targetMap.size > MAX_SAVED_APPEARANCES) {
+      const oldest = targetMap.keys().next().value;
+      if (oldest === undefined) break;
+      targetMap.delete(oldest);
+    }
+  }
+}
+
+function scheduleSaveAppearance(
+  origin: string,
+  preference: DesktopAppearancePreference,
+  save: SaveAppearances | undefined = saveAppearancesFn,
+): Promise<void> {
+  if (!save) return Promise.resolve();
+  const currentSaved = savedPreferenceForOrigin(origin);
+  const currentWritten = writtenAppearances.get(origin) ?? "system";
+  if (preference === currentSaved && preference === currentWritten) return saving;
+
+  recordSavedOrigin(savedAppearances, origin, preference);
+  const next = saving.then(async () => {
+    const wanted =
+      activeWindow?.origin === origin ? activeWindow.preference : savedPreferenceForOrigin(origin);
+    recordSavedOrigin(savedAppearances, origin, wanted);
+    const alreadyWritten = writtenAppearances.get(origin) ?? "system";
+    if (wanted === alreadyWritten) return;
+    await save(Object.fromEntries(savedAppearances));
+    writtenAppearances = new Map(savedAppearances);
+  });
+  saving = bestEffort("save desktop appearance", next);
+  return saving;
+}
+
 /**
- * Initialize desktop native frame appearance from the last persisted app preference before any
- * BrowserWindow is created so Windows title bars match the app theme from first paint.
+ * Initialize desktop native frame appearance state before any BrowserWindow is created so the
+ * initial window matches its server's persisted preference (or the OS when none was saved).
  */
 export function startDesktopAppearance(
-  saved: string | null,
+  saved: Readonly<Record<string, string>>,
   theme: DesktopThemeTarget,
-): DesktopAppearancePreference {
+  save?: SaveAppearances,
+): void {
   unsubscribeUpdated?.();
   unsubscribeUpdated = undefined;
   activeTheme = theme;
+  saveAppearancesFn = save;
+  savedAppearances = new Map();
+  for (const [origin, value] of Object.entries(saved)) {
+    if (isDesktopAppearancePreference(value) && value !== "system") {
+      savedAppearances.set(origin, value);
+    }
+  }
+  writtenAppearances = new Map(savedAppearances);
+  activeWindow = null;
+  pendingWindow = null;
   setupOpen = false;
-  preferredAppearance = isDesktopAppearancePreference(saved) ? saved : "system";
-  writtenAppearance =
-    preferredAppearance === "system" && saved !== "system" ? null : preferredAppearance;
+  saving = Promise.resolve();
   if (theme.themeSource === "system") {
     systemDark = theme.shouldUseDarkColors;
   }
@@ -67,7 +150,85 @@ export function startDesktopAppearance(
     };
   }
   applyEffectiveTheme(theme);
-  return preferredAppearance;
+}
+
+/**
+ * Stage appearance for an app window about to be created for `targetUrl` without overwriting the
+ * committed window's saved state until the open or switch commits.
+ */
+export function preparePendingAppearance(
+  targetUrl: string,
+  theme: DesktopThemeTarget | undefined = activeTheme,
+): DesktopAppearancePreference {
+  const origin = appearanceOrigin(targetUrl);
+  const preference = savedPreferenceForOrigin(origin);
+  pendingWindow = { sender: null, origin, preference };
+  applyEffectiveTheme(theme);
+  return preference;
+}
+
+/** Bind the newly created BrowserWindow's `webContents` to the staged pending appearance. */
+export function bindPendingAppearanceSender(sender: unknown): void {
+  if (pendingWindow && pendingWindow.sender === null) {
+    pendingWindow.sender = sender;
+  }
+}
+
+/** Promote the pending app window to committed and persist any preference change for its origin. */
+export function commitPendingAppearance(
+  theme: DesktopThemeTarget | undefined = activeTheme,
+): Promise<void> {
+  if (!pendingWindow) return Promise.resolve();
+  const committed = pendingWindow;
+  pendingWindow = null;
+  activeWindow = committed;
+  applyEffectiveTheme(theme);
+  if (committed.origin === null) return Promise.resolve();
+  return scheduleSaveAppearance(committed.origin, committed.preference);
+}
+
+/**
+ * Roll back an uncommitted open or switch to match `survivingSender`: restore the previous
+ * committed window when kept, keep pending if setup stays on it, or reset to `"system"` if none.
+ */
+export function abandonPendingAppearance(
+  survivingSender: unknown | null,
+  theme: DesktopThemeTarget | undefined = activeTheme,
+): void {
+  if (survivingSender === null) {
+    pendingWindow = null;
+    activeWindow = null;
+  } else if (pendingWindow && survivingSender === pendingWindow.sender) {
+    // First-run save failure keeps the connected pending window without persisting it yet.
+  } else {
+    pendingWindow = null;
+    if (activeWindow && survivingSender !== activeWindow.sender) {
+      activeWindow = null;
+    }
+  }
+  applyEffectiveTheme(theme);
+}
+
+/** Drop cached window appearance when a window closes outside a switch so theme resets to OS. */
+export function clearAppearanceForSender(
+  sender: unknown,
+  theme: DesktopThemeTarget | undefined = activeTheme,
+): void {
+  let changed = false;
+  if (pendingWindow && pendingWindow.sender === sender) {
+    pendingWindow = null;
+    changed = true;
+  }
+  if (activeWindow && activeWindow.sender === sender) {
+    activeWindow = null;
+    changed = true;
+  }
+  if (changed) applyEffectiveTheme(theme);
+}
+
+/** Whether Setup currently forces dark chrome over the app window's appearance preference. */
+export function isSetupAppearanceForced(): boolean {
+  return setupOpen;
 }
 
 /**
@@ -87,8 +248,9 @@ export function systemUsesDarkColors(theme: DesktopThemeTarget | undefined = act
 export function appWindowUsesDarkColors(
   theme: DesktopThemeTarget | undefined = activeTheme,
 ): boolean {
-  if (preferredAppearance === "dark") return true;
-  if (preferredAppearance === "light") return false;
+  const preference = effectivePreferredAppearance();
+  if (preference === "dark") return true;
+  if (preference === "light") return false;
   return systemUsesDarkColors(theme);
 }
 
@@ -102,36 +264,38 @@ export function setSetupAppearance(
 }
 
 /**
- * `desktop.appearance.set`: apply and persist the app window's appearance preference so native
- * title bars and caption controls match Rakazo even when the OS theme differs.
+ * `desktop.appearance.set`: apply the active or pending app window's appearance preference,
+ * persisting to disk only for the committed app window.
  */
 export function createAppearanceHandler(
-  save: (preference: DesktopAppearancePreference) => Promise<void>,
+  save: SaveAppearances | undefined = saveAppearancesFn,
   theme: DesktopThemeTarget | undefined = activeTheme,
 ) {
-  return (_event: unknown, preference: unknown): Promise<void> => {
+  return (event: { sender?: unknown }, preference: unknown): Promise<void> => {
     if (!isDesktopAppearancePreference(preference)) return Promise.resolve();
-    preferredAppearance = preference;
+    const sender = event?.sender;
+    if (pendingWindow !== null) {
+      if (sender === undefined || sender !== pendingWindow.sender) return Promise.resolve();
+      pendingWindow.preference = preference;
+      applyEffectiveTheme(theme);
+      return Promise.resolve();
+    }
+    if (!activeWindow || sender === undefined || sender !== activeWindow.sender) {
+      return Promise.resolve();
+    }
+    activeWindow.preference = preference;
     applyEffectiveTheme(theme);
-    const next = saving.then(async () => {
-      const wanted = preferredAppearance;
-      if (wanted === writtenAppearance) return;
-      await save(wanted);
-      writtenAppearance = wanted;
-    });
-    saving = bestEffort("save desktop appearance", next);
-    return saving;
+    if (activeWindow.origin === null) return Promise.resolve();
+    return scheduleSaveAppearance(activeWindow.origin, preference, save);
   };
 }
 
-/** Load saved appearance before windows open and handle updates from the app renderer. */
+/** Load saved per-server appearances before windows open and handle updates from the app renderer. */
 export async function registerDesktopAppearance(
   userDataDir: string,
   theme: DesktopThemeTarget,
 ): Promise<void> {
-  startDesktopAppearance(await readUiAppearance(userDataDir), theme);
-  handleIpc(
-    "desktop.appearance.set",
-    createAppearanceHandler((preference) => writeUiAppearance(userDataDir, preference), theme),
-  );
+  const save: SaveAppearances = (appearances) => writeUiAppearances(userDataDir, appearances);
+  startDesktopAppearance(await readUiAppearances(userDataDir), theme, save);
+  handleIpc("desktop.appearance.set", createAppearanceHandler(save, theme));
 }

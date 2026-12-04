@@ -133,18 +133,42 @@ export async function writeUiLocale(userDataDir: string, locale: string): Promis
   await writePrivateFile(path.join(userDataDir, UI_LOCALE_FILE_NAME), `${locale}\n`);
 }
 
-/** The appearance preference the app last reported, so the next launch matches before first paint. */
-const UI_APPEARANCE_FILE_NAME = "ui-appearance.txt";
+/** Appearance preferences keyed by server origin so instances keep independent native frames. */
+const UI_APPEARANCE_FILE_NAME = "ui-appearances.json";
+const MAX_UI_APPEARANCE_BYTES = 16 * 1024;
+const VALID_UI_APPEARANCES = new Set(["system", "light", "dark"]);
 
-/** Null before the app window ever reported an appearance preference. */
-export async function readUiAppearance(userDataDir: string): Promise<string | null> {
-  const raw = await readPrivateFile(path.join(userDataDir, UI_APPEARANCE_FILE_NAME), 32);
-  return raw?.trim() || null;
+/** Server-origin map of previously reported appearance preferences; empty before first save. */
+export async function readUiAppearances(userDataDir: string): Promise<Record<string, string>> {
+  const raw = await readPrivateFile(
+    path.join(userDataDir, UI_APPEARANCE_FILE_NAME),
+    MAX_UI_APPEARANCE_BYTES,
+  );
+  if (raw === null) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [origin, value] of Object.entries(parsed)) {
+      if (typeof value === "string" && VALID_UI_APPEARANCES.has(value)) {
+        out[origin] = value;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
 }
 
-export async function writeUiAppearance(userDataDir: string, preference: string): Promise<void> {
+export async function writeUiAppearances(
+  userDataDir: string,
+  appearances: Readonly<Record<string, string>>,
+): Promise<void> {
   await mkdir(userDataDir, { recursive: true });
-  await writePrivateFile(path.join(userDataDir, UI_APPEARANCE_FILE_NAME), `${preference}\n`);
+  await writePrivateFile(
+    path.join(userDataDir, UI_APPEARANCE_FILE_NAME),
+    `${JSON.stringify(appearances)}\n`,
+  );
 }
 
 /** Removes saved setup so the next launch runs first-run again. */
