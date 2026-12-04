@@ -96,9 +96,16 @@ describe("mcpOAuthClientInput", () => {
 
 describe("mcpEndpointMoved", () => {
   it("treats spellings of one URL as one endpoint and a switch to stdio as a move", () => {
-    expect(mcpEndpointMoved("https://mcp.example.test", "https://mcp.example.test/")).toBe(false);
-    expect(mcpEndpointMoved("https://mcp.example.test/a", "https://mcp.example.test/b")).toBe(true);
-    expect(mcpEndpointMoved("https://mcp.example.test/", null)).toBe(true);
-    expect(mcpEndpointMoved(null, null)).toBe(false);
+    const remote = (endpoint: string) => ({ transport: "streamable_http", endpoint });
+    const stdio = { transport: "stdio", endpoint: "" };
+    const at = (endpoint: string | null) => ({ endpoint });
+    expect(
+      mcpEndpointMoved(at("https://mcp.example.test"), remote("https://mcp.example.test/")),
+    ).toBe(false);
+    expect(
+      mcpEndpointMoved(at("https://mcp.example.test/a"), remote("https://mcp.example.test/b")),
+    ).toBe(true);
+    expect(mcpEndpointMoved(at("https://mcp.example.test/"), stdio)).toBe(true);
+    expect(mcpEndpointMoved(at(null), stdio)).toBe(false);
   });
 });

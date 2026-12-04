@@ -154,12 +154,7 @@ export function mcpServerConfig(draft: McpServerDraft, editing: McpServer | null
     scope: draft.oauthScope,
     params: draft.oauthParams,
     stored: editing,
-    moved:
-      editing !== null &&
-      mcpEndpointMoved(
-        editing.endpoint,
-        draft.transport === "stdio" ? null : draft.endpoint.trim(),
-      ),
+    moved: editing !== null && mcpEndpointMoved(editing, draft),
   };
   const envEntries = (file: boolean) =>
     Object.fromEntries(

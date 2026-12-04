@@ -107,7 +107,12 @@ export function mcpOAuthClientInput(
  * Whether a save moves a server to another endpoint, as the API judges it: spellings of one URL
  * are one endpoint, and a switch to stdio leaves the URL behind.
  */
-export function mcpEndpointMoved(stored: string | null, next: string | null): boolean {
+export function mcpEndpointMoved(
+  server: Pick<McpServer, "endpoint">,
+  edit: { transport: string; endpoint: string },
+): boolean {
+  const stored = server.endpoint;
+  const next = edit.transport === "stdio" ? null : edit.endpoint.trim();
   return stored && next && URL.canParse(stored) && URL.canParse(next)
     ? new URL(stored).href !== new URL(next).href
     : stored !== next;
@@ -200,6 +205,6 @@ function remoteMcpOAuthClient(server: McpServer, edit: RemoteMcpServerEdit) {
     scope: edit.oauthScope,
     params: edit.oauthParams,
     stored: server,
-    moved: mcpEndpointMoved(server.endpoint, edit.endpoint.trim()),
+    moved: mcpEndpointMoved(server, edit),
   });
 }
