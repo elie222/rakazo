@@ -143,7 +143,7 @@ component ThreadPane
   resource pictures = keptPictures(kind, id, missing) with live.seq as shape Kept else empty()
   resource thread = thread(kind, id, time.utcOffset, chat.name) with live.seq + pictures.count + revision as shape Thread else empty()
   resource callProgress = readVoiceCall(ownCall ? voiceCall.id : "") with live.seq as shape CallProgress else empty()
-  task callBotSpoke when ownCall and voiceCall.id != "" and not voiceCall.playing and not dictation.busy and callProgress.speech != "" key=callProgress.replyId
+  task callBotSpoke when ownCall and voiceCall.id != "" and current(callProgress) and not voiceCall.playing and not dictation.busy and callProgress.speech != "" key=callProgress.replyId
     after(1, readCallReply)
   action readCallReply
     speakVoiceReply(callProgress.replyId, callProgress.speech, false)

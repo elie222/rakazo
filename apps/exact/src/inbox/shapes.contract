@@ -1,5 +1,5 @@
 // The chat list as the data module answers it.
-use Chat from "../shapes.contract"
+use Chat, BotAvatar from "../shapes.contract"
 
 shape SpaceRow
   id: string
@@ -23,6 +23,15 @@ shape SpaceBot
   id: string
   name: string
 
+shape IncomingCall
+  id: string
+  botId: string
+  botName: string
+  avatar: BotAvatar
+  reason: string
+  expiresAt: string
+  deadline: number
+
 // `chats` is every chat, snoozed ones too, for search and the chat a window shows. `nextWake` is
 // when the next snoozed chat returns, 0 when none is snoozed. `lastChat` is the chat last open in
 // this Space, "" when none is kept or it is gone. `otherUnread` counts the unread chats of the
@@ -34,6 +43,7 @@ shape Inbox
   spaces: SpaceRow[]
   chats: Chat[]
   bots: SpaceBot[]
+  incomingCalls: IncomingCall[]
   sections: ChatSection[]
   groups: ChatGroup[]
   nextWake: number

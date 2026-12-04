@@ -522,9 +522,9 @@ export const areas = [
         name: "Call a bot",
         web: ["components/call/CallWindow.tsx"],
         mobile: ["thread", "(settings)/ai-data-sharing"],
-        exact: ["src/thread/voice-call.contract"],
+        exact: ["src/thread/voice-call.contract", "src/thread/incoming-call.contract"],
         status: "partial",
-        gap: "Exact can make a foreground push-to-talk call. Incoming calls and hands-free turns remain.",
+        gap: "Exact supports foreground push-to-talk and can answer or decline an incoming call while viewing its Space. Background ringing and hands-free turns remain.",
       },
       {
         id: "meetings",
