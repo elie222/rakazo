@@ -225,13 +225,18 @@ export const voiceCallSources: Pick<
     if (!call || call.id !== callId || call.closing) return empty;
     if (!(await keptCall(storage, callId)) || (await abandonedCall(storage, call)))
       return { ...empty, ended: true };
-    try {
-      await tokenForCall(call, store);
-    } catch (error) {
-      if (error instanceof ApiError || error instanceof Refusal) return empty;
-      throw error;
-    }
-    if (active !== call || call.closing || !belongsTo(call, store)) return empty;
+    const token = await bestEffort(
+      "verify the Exact voice call session",
+      tokenForCall(call, store).catch((error) => {
+        if (
+          error instanceof Refusal ||
+          (error instanceof ApiError && [401, 403].includes(error.status))
+        )
+          return null;
+        throw error;
+      }),
+    );
+    if (!token || active !== call || call.closing || !belongsTo(call, store)) return empty;
     const thread = openThread("bot", call.botId);
     const snapshot = thread.snapshot;
     if (!snapshot) return empty;
