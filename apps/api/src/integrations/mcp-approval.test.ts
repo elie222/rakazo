@@ -12,6 +12,19 @@ vi.mock("@rakazo/db", async (original) => ({
   appendEventInTransaction: vi.fn(async () => ({ seq: 1 })),
 }));
 
+/** Only chats the member can open: the bot's own if they see it, a group's if they see its bots. */
+const visibleChats = {
+  AND: [
+    {
+      spaceId: "space",
+      OR: [
+        { groupId: null, bot: { is: expect.objectContaining({ OR: expect.any(Array) }) } },
+        { group: { is: { members: { every: { bot: expect.any(Object) } } } } },
+      ],
+    },
+  ],
+};
+
 type MessageQuery = { where?: { blocks?: { array_contains?: unknown } } };
 
 function fixture(blocks: unknown[]) {
@@ -86,7 +99,7 @@ describe("resolveMcpApprovalCards", () => {
     expect(deps.prisma.thread.findMany).toHaveBeenCalledWith({
       where: {
         id: "group-thread",
-        spaceId: "space",
+        ...visibleChats,
         OR: [{ botId: "bot" }, { group: { members: { some: { botId: "bot" } } } }],
       },
       select: { id: true, botId: true },
@@ -119,8 +132,8 @@ describe("resolveMcpApprovalCards", () => {
     expect(deps.prisma.thread.findMany).toHaveBeenNthCalledWith(2, {
       where: {
         id: "group-thread",
-        spaceId: "space",
         groupId: { not: null },
+        ...visibleChats,
       },
       select: { id: true, botId: true },
     });
@@ -245,7 +258,7 @@ describe("resolveMcpApprovalCards", () => {
     });
     expect(deps.prisma.thread.findMany).toHaveBeenCalledWith({
       where: {
-        spaceId: "space",
+        ...visibleChats,
         OR: [{ botId: "bot" }, { groupId: { not: null }, messages: { some: { botId: "bot" } } }],
       },
       select: { id: true, botId: true },

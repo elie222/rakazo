@@ -84,7 +84,7 @@ export function mcpRoutes(ctx: RouterContext) {
         if (!decision.assign) throw new IsolationError();
         const [bot, server] = await Promise.all([
           tx.bot.findFirst({
-            where: { id: input.botId, spaceId: actor.spaceId },
+            where: { id: input.botId, ...visibleBotsWhere(actor) },
             select: { id: true },
           }),
           tx.mcpServer.findFirst({
