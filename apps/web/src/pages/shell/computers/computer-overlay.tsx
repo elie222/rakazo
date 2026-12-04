@@ -25,6 +25,7 @@ import { runsOnUserMachine } from "../../../lib/computers/computer-sandbox";
 import { screenFrames, screenIframeSandbox } from "../../../lib/computers/computer-screen";
 import type { HostClipboard } from "../../../lib/computers/host-clipboard";
 import { attachHostClipboard } from "../../../lib/computers/host-clipboard";
+import { noteMousePointer, useTouchLayout } from "../../../lib/computers/pointer-kind";
 import { readLandscape, subscribeLandscape } from "../../../lib/computers/screen-orientation";
 import { useMedia } from "../../../lib/pages/pages";
 import {
@@ -141,11 +142,14 @@ export function ComputerOverlay({
     event.preventDefault();
     if (!backGuard.asking && (!hasControl || recordingSkill)) onClose();
   });
-  const touch = useMedia("(pointer: coarse)");
+  // A touchscreen laptop the browser takes for a phone is laid out for a mouse from the first move
+  // of its touchpad or mouse, until the page loads again.
+  const touch = useTouchLayout();
   const [moreOpen, setMoreOpen] = useState(false);
   const previewTakesTouch = (url: string) => touch && !moreOpen && /[?&#]view_only=true/.test(url);
   // Rows of small controls would clip Take control and Close on a phone.
-  const compactHeader = useMedia("(max-width: 639px), (pointer: coarse)") && !recordingSkill;
+  const narrow = useMedia("(max-width: 639px)");
+  const compactHeader = (narrow || touch) && !recordingSkill;
   const headerTouch = touch && !recordingSkill;
   const darwinChrome = windowChromeKind(desktopBridge()) === "darwin";
   const frameRef = useRef<HTMLIFrameElement | null>(null);
@@ -219,7 +223,10 @@ export function ComputerOverlay({
       rakazoHostBarDesktop?: unknown;
       rakazoHostBarZoomable?: unknown;
       rakazoHostBarMoved?: { buttons?: unknown; pressed?: unknown; columns?: unknown } | null;
+      rakazoPointerMouse?: unknown;
     } | null;
+    // Over the screen, only its page sees the mouse.
+    if (data?.rakazoPointerMouse === true) noteMousePointer();
     if (data?.rakazoHostBarSupported) {
       const column = data.rakazoHostBarDesktop === true;
       supportHeard.current = { column };

@@ -10,6 +10,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SCREEN_FRAME_LOAD_TIMEOUT_MS, screenFrames } from "../../../lib/computers/computer-screen";
 import { recallOpenComputer } from "../../../lib/computers/computer-session";
+import { resetPointerKindForTests } from "../../../lib/computers/pointer-kind";
 import {
   SCREEN_GESTURES_STORAGE_KEY,
   screenGesturesPreference,
@@ -92,6 +93,7 @@ async function report(rakazoScreen: string) {
 beforeEach(async () => {
   vi.useFakeTimers();
   window.sessionStorage.clear();
+  resetPointerKindForTests();
   codes = 0;
   activeId = "bot-1";
   activeBotId.current = activeId;
@@ -1019,6 +1021,19 @@ describe("leaving the page", () => {
     onPhone();
     const { release } = await holdControl();
     await visibility("hidden");
+    await leave();
+    expect(release).toHaveBeenCalledWith({ botId: "bot-1", leaseId: "lease-1" }, keepalive);
+    expect(recallOpenComputer()).toBeNull();
+  });
+
+  it("hands back on a touchscreen laptop once a mouse moved, as on a desktop", async () => {
+    onPhone();
+    const { release } = await holdControl();
+    await act(async () =>
+      window.dispatchEvent(new PointerEvent("pointermove", { pointerType: "mouse" })),
+    );
+    await visibility("hidden");
+    await stayAway(30_000);
     await leave();
     expect(release).toHaveBeenCalledWith({ botId: "bot-1", leaseId: "lease-1" }, keepalive);
     expect(recallOpenComputer()).toBeNull();

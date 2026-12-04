@@ -83,6 +83,7 @@ import {
   controlColumnHiddenPreference,
   controlHandlePositionPreference,
 } from "../../../lib/computers/control-column";
+import { resetPointerKindForTests } from "../../../lib/computers/pointer-kind";
 import { ComputerOverlay } from "./computer-overlay";
 
 let container: HTMLDivElement;
@@ -215,6 +216,8 @@ beforeEach(() => {
   i18n.load("en", {});
   i18n.activate("en");
   setScreen({});
+  // Each test is a fresh page load, where no mouse has moved yet.
+  resetPointerKindForTests();
   // Kept on the device, so each test starts with the column shown and the handle halfway down.
   controlColumnHiddenPreference.set(false);
   controlHandlePositionPreference.set(0.5);
@@ -1023,6 +1026,104 @@ describe("the column on the right with a mouse", () => {
     expect(notices?.querySelector('[data-testid="computer-shared-browser"]')).not.toBeNull();
     expect(notices?.querySelector('[role="alert"]')?.textContent).toContain("Could not send");
     expect(notices?.style.right).toBe("48px");
+  });
+});
+
+describe("a touchscreen laptop the browser takes for a phone", () => {
+  const strip = () => container.querySelector('[data-testid="computer-control-strip"]');
+  const frame = () => container.querySelector("iframe");
+  const SUPPORTS_COLUMN = { rakazoHostBarSupported: true, rakazoHostBarDesktop: true };
+  const barMessages = (post: { mock: { calls: unknown[][] } }) =>
+    post.mock.calls
+      .map(([data]) => (data as { rakazoHostBar?: unknown }).rakazoHostBar)
+      .filter(Boolean);
+  const say = async (data: unknown, source: unknown = frame()?.contentWindow) => {
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", { data, source: source as MessageEventSource }),
+      );
+    });
+  };
+  const point = (pointerType: string, type = "pointermove") =>
+    act(async () => {
+      document.body.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType }));
+    });
+  const onRail = () => {
+    expect(strip()?.getAttribute("data-side")).toBe("top");
+    expect(strip()?.hasAttribute("data-desktop")).toBe(false);
+    expect(button("Hide controls")).toBeUndefined();
+  };
+  const inColumn = () => {
+    expect(strip()?.getAttribute("data-side")).toBe("right");
+    expect(strip()?.hasAttribute("data-desktop")).toBe(true);
+    expect(button("Hide controls")?.closest('[data-testid="computer-control-strip"]')).toBe(
+      strip(),
+    );
+  };
+
+  async function inControl() {
+    await render("running", vi.fn(), { hasControl: true, screen: true });
+    await say(SUPPORTS_COLUMN);
+  }
+
+  beforeEach(() => setScreen({ touch: true }));
+
+  it("starts with the phone's bar, and takes the column for good once a mouse moves", async () => {
+    await inControl();
+    onRail();
+    const post = vi.spyOn(frame()?.contentWindow as Window, "postMessage");
+    await point("mouse");
+    inColumn();
+    // The screen lays itself out for the column at once.
+    expect(barMessages(post).at(-1)).toMatchObject({ side: "right", desktop: true });
+    // A finger on the touchscreen later, or the browser asking again, changes nothing.
+    await point("touch", "pointerdown");
+    await point("touch");
+    await act(async () => {
+      for (const listener of [...mediaListeners]) listener();
+    });
+    inColumn();
+    // Nor does a new screen page.
+    await say(SUPPORTS_COLUMN);
+    await act(async () => frame()?.dispatchEvent(new Event("load")));
+    inColumn();
+  });
+
+  it("keeps the phone's bar for a finger or a pen", async () => {
+    await inControl();
+    await point("touch");
+    await point("touch", "pointerdown");
+    await point("pen");
+    onRail();
+  });
+
+  it("takes the column when the screen says a mouse moved over it, only from its own frame", async () => {
+    await inControl();
+    await say({ rakazoPointerMouse: true }, window);
+    onRail();
+    await say({ rakazoPointerMouse: true });
+    inColumn();
+  });
+
+  it("keeps nothing on the device, so the next load starts from the browser's guess", async () => {
+    await inControl();
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    const kept = [localStorage.length, sessionStorage.length];
+    await point("mouse");
+    await say({ rakazoPointerMouse: true });
+    inColumn();
+    expect(setItem).not.toHaveBeenCalled();
+    expect([localStorage.length, sessionStorage.length]).toEqual(kept);
+  });
+
+  it("gives the header a mouse's sizes and room once a mouse moves", async () => {
+    await render("running", vi.fn(), { screen: true });
+    expect(button("Take control")?.dataset.size).toBe("xl");
+    expect(button("More")).toBeDefined();
+    await point("mouse");
+    expect(button("Take control")?.dataset.size).toBe("sm");
+    expect(button("More")).toBeUndefined();
+    expect(container.querySelector('[data-testid="teach-control"]')).not.toBeNull();
   });
 });
 

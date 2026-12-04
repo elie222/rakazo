@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useTouchLayout } from "../../../lib/computers/pointer-kind";
 import { useMedia } from "../../../lib/pages/pages";
 import { desktopBridge } from "../../../lib/platform/desktop";
 import { useEventListener } from "../../../lib/use-event-listener";
@@ -121,10 +122,11 @@ export function useControlPageLock(active: boolean): void {
 /**
  * On a phone's browser, keeps the screen on while `control`. Browsers drop the lock on a hidden
  * page, so it is retaken. A computer with a mouse keeps its own display sleep and idle lock, which
- * hide the page, so control lapses when the person walks away.
+ * hide the page, so control lapses when the person walks away. A touchscreen laptop counts as one
+ * from the first move of its touchpad or mouse, which lets go of a lock already taken.
  */
 export function useScreenWakeLock(control: boolean): void {
-  const phone = useMedia("(pointer: coarse)") && !desktopBridge();
+  const phone = useTouchLayout() && !desktopBridge();
   const active = control && phone;
   const held = useRef<WakeLockSentinel | null>(null);
   const session = useRef(0);
@@ -183,6 +185,8 @@ function addBackEntries() {
  * past them, they are left where they are.
  */
 export function useControlBackGuard(active: boolean) {
+  // By the browser's own guess, so a touchscreen laptop used with a mouse still asks: a swipe on
+  // its screen or touchpad can still go Back, and the guard is not taken down mid-control.
   const phone = useMedia("(pointer: coarse)") && !desktopBridge();
   const guarded = active && phone;
   const [asking, setAsking] = useState(false);

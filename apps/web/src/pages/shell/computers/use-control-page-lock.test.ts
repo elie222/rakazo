@@ -5,6 +5,7 @@ import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetPointerKindForTests } from "../../../lib/computers/pointer-kind";
 import {
   useControlBackGuard,
   useControlPageLock,
@@ -56,6 +57,7 @@ beforeEach(() => {
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
   }));
+  resetPointerKindForTests();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -256,6 +258,35 @@ describe("useScreenWakeLock", () => {
     expect(wakeLock.request).not.toHaveBeenCalled();
   });
 
+  it("lets the lock go once a mouse moves on a touchscreen laptop, and takes none again", async () => {
+    const held = sentinel();
+    const wakeLock = stubWakeLock(async () => held);
+    await show(Wake, true);
+    expect(wakeLock.request).toHaveBeenCalledOnce();
+    await act(async () =>
+      window.dispatchEvent(new PointerEvent("pointermove", { pointerType: "mouse" })),
+    );
+    expect(held.release).toHaveBeenCalledOnce();
+    await show(Wake, false);
+    await show(Wake, true);
+    setVisibility("hidden");
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    setVisibility("visible");
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    expect(wakeLock.request).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the lock for a finger or a pen", async () => {
+    const held = sentinel();
+    const wakeLock = stubWakeLock(async () => held);
+    await show(Wake, true);
+    for (const pointerType of ["touch", "pen"]) {
+      await act(async () => window.dispatchEvent(new PointerEvent("pointermove", { pointerType })));
+    }
+    expect(wakeLock.request).toHaveBeenCalledOnce();
+    expect(held.release).not.toHaveBeenCalled();
+  });
+
   it("takes no lock in the desktop app on a touch screen", async () => {
     window.rakazoDesktop = {} as NonNullable<Window["rakazoDesktop"]>;
     try {
@@ -335,6 +366,16 @@ describe("useControlBackGuard", () => {
     expect(guard.asking).toBe(false);
     await act(async () => landed(() => depth() === undefined));
     expect(window.history.state.key).toBe("base");
+  });
+
+  it("still asks on a touchscreen laptop once a mouse moved, since a swipe can still go Back", async () => {
+    await show(Guard, true);
+    await act(async () =>
+      window.dispatchEvent(new PointerEvent("pointermove", { pointerType: "mouse" })),
+    );
+    expect(atTop()).toBe(true);
+    await pressBack();
+    expect(guard.asking).toBe(true);
   });
 
   it("keeps asking through repeated Back and never reaches the chat before it", async () => {
