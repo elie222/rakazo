@@ -240,6 +240,30 @@ describe("thread event reduction", () => {
     expect(next?.olderCursor).toBeNull();
   });
 
+  it("applies a live image skip to an older page that read before the skip", () => {
+    const initial = snapshot([message("new", [], 3)], 3);
+    const image = {
+      kind: "image",
+      artifactId: "image-1",
+      mimeType: "image/png",
+      name: "one.png",
+    } as const;
+    const older: ThreadMessage = { ...message("old", [image], 2), role: "user" };
+    const skippedImage = { ...image, skipModel: true as const };
+    const updated = reduceThreadSnapshot(initial, {
+      type: "thread.message.updated",
+      seq: 4,
+      payload: { messageId: older.id, role: "user", blocks: [skippedImage] },
+    });
+    expect(updated?.messages).toEqual(initial.messages);
+    const paged = prependThreadHistoryPage(updated, {
+      threadId: initial.threadId,
+      messages: [older],
+      olderCursor: null,
+    });
+    expect(paged?.messages[0]).toEqual({ ...older, blocks: [skippedImage] });
+  });
+
   it("ignores a stale older page after the conversation was cleared", () => {
     const cleared = snapshot([], null);
     const next = prependThreadHistoryPage(cleared, {

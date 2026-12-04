@@ -382,6 +382,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     kind: z.literal("image"),
     /** Explicit visual input requested by a confirmation-aware client. */
     imageHandling: z.literal("confirm").optional(),
+    /** The sender kept the image in chat and excluded it from model turns. */
+    skipModel: z.literal(true).optional(),
     artifactId: Id,
     mimeType: z.string(),
     name: z.string(),
@@ -505,6 +507,12 @@ export type HistoryToolStep = Extract<MessageBlock, { kind: "steps" }>["steps"][
   tool?: string;
   calls?: ToolStepCall[];
 };
+
+export function isModelImageBlock(
+  block: MessageBlock,
+): block is Extract<MessageBlock, { kind: "image" }> & { skipModel?: never } {
+  return block.kind === "image" && block.skipModel !== true;
+}
 
 /**
  * The run of consecutive pictures that starts at `index`, or null when `index` is not a picture or

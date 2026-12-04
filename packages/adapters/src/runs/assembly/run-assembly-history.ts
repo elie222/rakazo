@@ -1,3 +1,4 @@
+import { isModelImageBlock } from "@rakazo/contracts";
 import { botMessageAllowsSilence, sliceWellFormed, userTurnMessageForRun } from "@rakazo/core";
 import {
   isPartialReplyClientNonce,
@@ -231,7 +232,7 @@ export async function loadTurnContext(
   // The content extension decrypts imageHandling after filtering on plain kind.
   const confirmedRunImages = currentRunImageMessages.flatMap((message) =>
     storedMessageBlocks(message).filter(
-      (block) => block.kind === "image" && block.imageHandling === "confirm",
+      (block) => isModelImageBlock(block) && block.imageHandling === "confirm",
     ),
   );
   const currentRunRequiresImageInput = confirmedRunImages.length > 0;
