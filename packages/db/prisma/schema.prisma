@@ -1967,6 +1967,8 @@ model Routine {
   githubEnabled  Boolean   @default(false)
   messageProvider String?
   emailSenders   String?
+  /// Conditions by trigger (`RoutineEventFiltersSchema`); a trigger without one starts on every event.
+  eventFilters   Json      @default("{}")
   modelProvider  String?
   modelId        String?
   thinkingLevel  String?
@@ -3155,7 +3157,8 @@ model Ticket {
   createdByUser   User?     @relation("TicketCreatorUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
-  completedAt       DateTime?
+  completedAt     DateTime?
+  archivedAt      DateTime?
   comments        TicketComment[]
 
   @@unique([boardId, number])

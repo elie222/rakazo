@@ -3,7 +3,7 @@ import { PageIconColorSchema, PageSourceSchema, PageTitleSchema } from "../artif
 import { BotSchema } from "../bots/bot.js";
 import { BotAvatarSetSchema } from "../bots/bot-avatar.js";
 import { Id, IsoDate, ReplyModeSchema } from "../ids.js";
-import { RoutineSchema } from "../routines/routine.js";
+import { RoutineEventFiltersSchema, RoutineSchema } from "../routines/routine.js";
 import { ReplyQuotesSchema, ThreadMessageSchema } from "../threads/thread-message.js";
 
 /**
@@ -23,6 +23,9 @@ import { ReplyQuotesSchema, ThreadMessageSchema } from "../threads/thread-messag
  */
 /** A page version number, within the database's 32-bit column. */
 const PageVersionNumber = z.number().int().positive().max(2_147_483_647);
+
+export const ACCOUNT_EXPORT_PAGE_PATH = "/account-data/export";
+export const ACCOUNT_IMPORT_PAGE_PATH = "/account-data/import";
 
 export const ACCOUNT_EXPORT_FORMAT = "rakazo-account-export";
 export const ACCOUNT_EXPORT_VERSION = 1;
@@ -204,6 +207,8 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     /** Absent in exports from older servers. */
     inChat: z.boolean().default(false),
     messageProvider: z.string().nullable(),
+    /** Absent in exports from older servers. */
+    eventFilters: RoutineEventFiltersSchema.default({}),
     modelProvider: z.string().nullable(),
     modelId: z.string().nullable(),
     thinkingLevel: z.string().nullable(),
@@ -253,6 +258,7 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     createdAt: IsoDate,
     updatedAt: IsoDate,
     completedAt: IsoDate.nullable(),
+    archivedAt: IsoDate.nullable().optional(),
   }),
   z.object({
     type: z.literal("ticket_comment"),

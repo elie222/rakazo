@@ -107,7 +107,7 @@ import {
   withAuthLibraryFailures,
 } from "./auth/auth-library-failures.js";
 import { scimDirectory } from "./auth/directory-route.js";
-import { requestSessions } from "./auth/request-session.js";
+import { preventSessionResponseCaching, requestSessions } from "./auth/request-session.js";
 import { createAuthResponseAudit } from "./auth/security-audit.js";
 import { accountLifecycleHooks } from "./auth/session-hooks.js";
 import { isTrustedOrigin, mobileAuthOrigins } from "./auth/trusted-origins.js";
@@ -115,6 +115,7 @@ import { mountUserDeviceRoutes } from "./auth/user-devices.js";
 import { createBillingService } from "./billing/billing.js";
 import { mountBillingRoutes } from "./billing/billing-webhook.js";
 import { mountBotAccess, prepareMcpAuthorization } from "./bot-access/public-api-routes.js";
+import { mountBotAvatarFiles } from "./bots/bot-avatar-file.js";
 import { createSpeechSummarizer } from "./calls/speech-summary.js";
 import { mountVoiceHttpRoutes } from "./calls/voice.js";
 import { homeRetentionSweep } from "./computers/home-retention.js";
@@ -766,13 +767,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     prisma,
   });
   app.use("*", sendRenewedCookies);
-  // Session and account replies must never be stored by a client or an HTTP cache.
-  for (const path of ["/api/auth/*", "/rpc/*"]) {
-    app.use(path, async (c, next) => {
-      await next();
-      c.header("cache-control", "no-store");
-    });
-  }
+  preventSessionResponseCaching(app);
   mountAppAssociation(app, env);
   if (localEmailEmulator && env.nodeEnv === "development") {
     app.get(
@@ -807,6 +802,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   mountApiRequestBodyLimits(app);
   mountScreenTarget(app, prisma, env.screenProxySecret);
   mountScriptAssets(app);
+  mountBotAvatarFiles(app, prisma, async (request) => (await readSession(request, true))?.user.id);
   mountSharedPages(app, { prisma, artifacts }, requestClientIp);
   mountPageAppRoutes(app, { ...routerDeps, sessionActor }, requestClientIp);
   const auditAuthResponse = createAuthResponseAudit();
@@ -871,11 +867,11 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   mountRpcRoute(app, router, requestSession, env);
   mountBotAccess(app, { ...routerDeps, router, encryptionKey: env.encryptionKey }, mcpAuth);
   mountAccountExportRoute(app, { prisma, auth, artifacts, home });
-  mountAuditExportRoute(app, { prisma, sessionActor });
+  mountAuditExportRoute(app, { prisma, sessionActor, env });
   mountVoiceHttpRoutes(app, { prisma, secrets, env }, (c) => sessionActor(c.req.raw), env);
   mountAccountImportRoute(
     app,
-    { ...spaceDeletionDeps, maxArtifactBytes: env.maxUploadSizeBytes },
+    { ...spaceDeletionDeps, maxArtifactBytes: env.maxUploadSizeBytes, realtime },
     sessionActor,
   );
   if (meetingProvider) mountMeetingWebhook(app, meetings);

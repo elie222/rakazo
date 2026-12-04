@@ -3,12 +3,24 @@ import type { LiveThreadMessage } from "@rakazo/core/live-thread";
 import {
   appConnectedInput,
   appConnectRequest,
+  isPendingTakeoverComputer,
   OutgoingDraftValues,
   outgoingDraftAnswer,
+  takeoverComputerSettledState,
 } from "@rakazo/core/thread-cards";
 import type { Store } from "../../app.contract.d.ts";
 import { ApiError, Refusal, rethrowBake, rpc } from "../api/client.ts";
-import { APPROVE, CLOSE_CHOICE, CONNECT, DISCARD, NOT_NOW, SEND, STOP, UNDO } from "./card-rows.ts";
+import {
+  APPROVE,
+  CLOSE_CHOICE,
+  CONNECT,
+  computerCardBot,
+  DISCARD,
+  NOT_NOW,
+  SEND,
+  STOP,
+  UNDO,
+} from "./card-rows.ts";
 import type { OpenThread } from "./thread-store.ts";
 import { threadTarget } from "./thread-store.ts";
 
@@ -41,6 +53,15 @@ function editedDraft(block: Extract<MessageBlock, { kind: "ask" }>, values: read
   return parsed.data;
 }
 
+/** Both conversation types submit the same edited draft to the server. */
+export function draftAnswer(
+  block: Extract<MessageBlock, { kind: "ask" }>,
+  optionId: string,
+  values: readonly string[],
+): string {
+  return optionId === DISCARD ? DISCARD : outgoingDraftAnswer(editedDraft(block, values));
+}
+
 /**
  * A press on one of the richer cards: a draft sent or discarded, a helper stopped, a change undone,
  * a server approved or put off, an onboarding question closed. False when the block is not one.
@@ -48,12 +69,25 @@ function editedDraft(block: Extract<MessageBlock, { kind: "ask" }>, values: read
 export async function answerCard(card: Card, optionId: string, values: readonly string[]) {
   const { store, kind, id, thread, message, block, rowId } = card;
   const target = threadTarget(kind, id);
+  if (block.kind === "computer" && (optionId === "done" || optionId === "skipped")) {
+    const botId = computerCardBot(message, kind, id);
+    if (!botId || !message.runId || !isPendingTakeoverComputer(block) || thread.settled.has(rowId))
+      throw new Refusal("The bot is no longer waiting.");
+    await rpc(
+      store,
+      "computer/release",
+      { botId, runId: message.runId, reason: optionId },
+      { space: thread.snapshot?.spaceId },
+    );
+    thread.settled.set(rowId, takeoverComputerSettledState(optionId));
+    return true;
+  }
   if (block.kind === "ask" && block.outgoingDraft && (optionId === SEND || optionId === DISCARD)) {
     await rpc(store, "threads/answer", {
       ...target,
       runId: message.runId ?? "",
       messageId: message.id,
-      answer: optionId === DISCARD ? DISCARD : outgoingDraftAnswer(editedDraft(block, values)),
+      answer: draftAnswer(block, optionId, values),
     });
     return true;
   }

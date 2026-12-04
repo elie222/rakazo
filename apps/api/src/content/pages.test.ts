@@ -190,6 +190,21 @@ describe("page links", () => {
     expect(fake.store.load).toHaveBeenCalledTimes(1);
   });
 
+  it("gives a private page an authenticated print URL on the web origin", async () => {
+    const fake = fakeDeps();
+    const detail = await getPage(fake.deps, actor, { pageId: "page-1", link: true });
+    expect(detail).toMatchObject({
+      shareUrl: null,
+      printUrl: "https://rakazo.test/page/page-1/print?space=space-1",
+    });
+  });
+
+  it("gives a private page an installable app URL in its Space", async () => {
+    const fake = fakeDeps();
+    const detail = await getPage(fake.deps, actor, { pageId: "page-1", link: true });
+    expect(detail.appUrl).toBe("https://rakazo.test/page/page-1?space=space-1");
+  });
+
   it("opens a shared page for its owner when its link token cannot be read", async () => {
     const fake = fakeDeps();
     await share(fake.deps, "link");

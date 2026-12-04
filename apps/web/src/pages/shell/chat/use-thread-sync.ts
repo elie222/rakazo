@@ -466,6 +466,13 @@ export function useThreadSync({
         if (needsThreadSnapshotAfterEvent(event) || event.type === "skill.teaching.stopped") {
           // waiting_input: reconcile ask cards if a stale post-send refresh raced SSE.
           void bestEffort("refresh thread snapshot", snapshotRefresh.invalidate());
+        } else if (
+          event.type === "computer.status" &&
+          event.payload.status === "running" &&
+          event.botId === active.id &&
+          computerRef.current?.botId !== active.id
+        ) {
+          void bestEffort("read started computer status", snapshotRefresh.invalidate());
         } else if (isComputerStatusEvent(event)) {
           // This tab's own take or release already reads the new screen.
           const own = readControlEventScreen(active.id, event);

@@ -44,7 +44,7 @@ component PageReviewScreen
   derive saveError = match heard { case some(r) => r.error, case none => "" }
   derive title = draftId != "" ? "Draft revision" : commenting ? "Comments" : reviewed.title
   action hear(text: string)
-    send heard = heardPage(pageId, reviewed.version, reviewed.saves, text)
+    send heard = heardPage(pageId, reviewed.version, reviewed.saves, text, "", "")
   action afterHeard
     if match heard { case some(r) => r.sections, case none => false }
       sectionsHeard = sectionsHeard + 1

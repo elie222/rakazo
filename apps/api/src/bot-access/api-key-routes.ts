@@ -1,5 +1,6 @@
 import { MCP_SCOPE } from "@rakazo/auth/mcp-oauth-config";
 import type { ApiKey } from "@rakazo/contracts";
+import { API_KEYS_PAGE_PATH } from "@rakazo/contracts";
 import { mcpClientLabel } from "@rakazo/contracts/mcp-paths";
 import { ClientError } from "@rakazo/core";
 import { accountPreferencesChangesScope } from "@rakazo/db";
@@ -71,6 +72,9 @@ export function apiKeysRoutes(ctx: RouterContext) {
       }),
     },
     apiKeys: {
+      settingsPage: authed.apiKeys.settingsPage.handler(() => ({
+        url: new URL(API_KEYS_PAGE_PATH, deps.env.webOrigin).href,
+      })),
       list: authed.apiKeys.list.handler(async ({ context }) => {
         const rows = await deps.prisma.apiKey.findMany({
           where: { referenceId: context.actor.userId },
@@ -88,6 +92,7 @@ export function apiKeysRoutes(ctx: RouterContext) {
         if (count >= MAX_API_KEYS_PER_ACCOUNT)
           throw new ClientError("CONFLICT", "Delete a key before adding another");
         const created = await deps.auth.createApiKey(context.actor.userId, input.name);
+        await notify(context.actor.userId);
         return {
           ...apiKeyDto({ ...created, createdAt: new Date(created.createdAt), lastRequest: null }),
           key: created.key,
@@ -98,6 +103,7 @@ export function apiKeysRoutes(ctx: RouterContext) {
           where: { id: input.id, referenceId: context.actor.userId },
         });
         if (count === 0) throw new ClientError("NOT_FOUND", "Not Found");
+        await notify(context.actor.userId);
         return { ok: true as const };
       }),
     },

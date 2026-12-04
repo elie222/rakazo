@@ -37,6 +37,29 @@ test "a message shows its picture and its file"
   expect tree missing "picture-pending-m1#1"
   expect text "file-name-m1#2" == "notes.txt"
 
+test "a sender can leave a picture visible and skip it in future turns"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t1","spaceId":"s1","botId":"b1","cursor":2,"olderCursor":null,"run":null,"messages":[{"id":"m1","threadId":"t1","seq":1,"role":"user","author":{"id":"u1","name":"Ada","image":null},"createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"text","text":"My reference photo"},{"kind":"image","artifactId":"a1","mimeType":"image/png","name":"chart.png"}]}]}}
+  answer fetch "https://rakazo.test/rpc/artifacts/get" with 200 {"json":{"id":"a1","botId":"b1","groupId":null,"runId":null,"name":"chart.png","description":null,"mimeType":"image/png","size":68,"version":1,"createdAt":"2026-01-01T09:00:00.000Z","contentBase64":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="}}
+  answer fetch "https://rakazo.test/rpc/threads/skipImage" with 200 {"json":{"ok":true}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  clock settle
+  tap "message-m1" contextmenu
+  expect text "menu-skip-image-a1" == "Skip chart.png for the model"
+  tap "menu-skip-image-a1"
+  clock data
+  clock settle
+  expect text "picture-skipped-m1#1" == "Skipped in future turns"
+  expect tree has "picture-m1#1"
+  tap "message-m1" contextmenu
+  expect tree has "menu-reply"
+  expect tree missing "menu-skip-image-a1"
+
 test "a picture opens full size, and a file is brought onto the device to save"
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "Here they are."}, {"kind": "image", "artifactId": "a1", "mimeType": "image/png", "name": "chart.png"}, {"kind": "file", "artifactId": "a2", "mimeType": "text/plain", "name": "notes.txt", "size": 2048}]}]}}
   answer fetch "https://rakazo.test/rpc/artifacts/get" with 200 {"json": {"id": "a1", "botId": "b1", "groupId": null, "runId": null, "name": "chart.png", "description": null, "mimeType": "image/png", "size": 68, "version": 1, "createdAt": "2026-01-01T09:00:00.000Z", "contentBase64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="}}

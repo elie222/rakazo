@@ -7,6 +7,8 @@ answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider"
 answer fetch "https://rakazo.test/rpc/models/media" with 200 {"json":{"image":{"options":[]},"video":{"options":[]}}}
 answer fetch "https://rakazo.test/rpc/usage/breakdown" with 200 {"json":{"range":"30d","totals":{"runs":4,"totalTokens":3240,"costUsd":0.004},"bots":[{"id":"b1","name":"Research","deleted":false}],"modelOptions":[{"provider":"alpha","model":"model-1"}],"models":[{"provider":"alpha","model":"model-1","modelCalls":8,"inputTokens":2600,"cachedTokens":300,"outputTokens":640,"costUsd":0.004}],"routines":[],"overTimeUnit":"day","overTime":[{"date":"2026-01-01","totalTokens":3240,"costUsd":0.004}]}}
 
+answer fetch "https://rakazo.test/rpc/usage/limits" with 200 {"json":[]}
+
 test "Usage opens from settings and shows model usage with sub-cent spend"
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
@@ -101,3 +103,55 @@ test "A failed media catalog leaves unmatched names unavailable"
   clock data
   clock settle
   expect text "usage-model-row-label" == "Model name unavailable"
+
+test "Usage shows each model subscription allowance and any reset time"
+  answer fetch "https://rakazo.test/rpc/usage/limits" with 200 {"json":[{"credentialId":"sample-plan","name":"Studio Plan","label":"Research connection","windows":[{"period":"session","usedPercent":62.6,"resetsAt":"2030-06-01T10:00:00.000Z"},{"period":"week","usedPercent":15,"resetsAt":null}]}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/usage"
+  clock data
+  clock settle
+  expect text "allowance-plan-0" == "Studio Plan"
+  expect text "allowance-plan-0-label" == "Research connection"
+  expect text "allowance-session-percent" == "63% used"
+  expect tree has "allowance-session-reset"
+  expect text "allowance-week-percent" == "15% used"
+  expect tree missing "allowance-week-reset"
+  expect text "usage-runs" == "4"
+
+test "A failed subscription allowance read can be retried independently"
+  answer fetch "https://rakazo.test/rpc/usage/limits" with 503 {"json":{"message":"Could not reach the sample provider."}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock settle
+  tap "settings-usage"
+  clock data
+  clock settle
+  expect text "usage-runs" == "4"
+  expect tree has "allowance-error"
+  answer fetch "https://rakazo.test/rpc/usage/limits" with 200 {"json":[{"credentialId":"sample-plan","name":"Studio Plan","label":"Studio Plan","windows":[{"period":"week","usedPercent":15,"resetsAt":null}]}]}
+  tap "allowance-retry"
+  clock data
+  clock settle
+  expect tree missing "allowance-error"
+  expect text "allowance-week-percent" == "15% used"
+
+test "Two windows with the same period show their own allowance"
+  answer fetch "https://rakazo.test/rpc/usage/limits" with 200 {"json":[{"credentialId":"sample-plan","name":"Studio Plan","label":"Studio Plan","windows":[{"period":"week","usedPercent":15,"resetsAt":null},{"period":"week","usedPercent":40,"resetsAt":null}]}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/usage"
+  clock data
+  clock settle
+  expect text "allowance-week-1-percent" == "15% used"
+  expect text "allowance-week-2-percent" == "40% used"

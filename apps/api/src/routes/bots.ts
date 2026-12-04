@@ -44,6 +44,7 @@ import {
   BotSecretAuth,
   botInboundPath,
   botInboundUrl,
+  disabledBuiltinToolSet,
   noneSkipped,
   resolveBotAvatarSet,
   VaultPolicy,
@@ -90,6 +91,7 @@ import { resumeRoutinesAfterRestore } from "../routines/routine-resume.js";
 import { changedBotSettings } from "../telemetry/bot-setting-analytics.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import { loadMessagePage } from "../threads/thread-message-pages.js";
+import { botUpdateData } from "./bot-update-data.js";
 import type { RouterContext } from "./context.js";
 import { computerContext, modelSetup, THREAD_MESSAGE_PAGE_SIZE } from "./shared.js";
 
@@ -435,6 +437,16 @@ export function botsRoutes(ctx: RouterContext) {
       }),
       update: authed.bots.update.handler(async ({ context, input }) => {
         const existing = await repos.getBot(context.actor, input.botId);
+        const expectedTools = input.expectedDisabledBuiltinTools;
+        if (expectedTools) {
+          const current = disabledBuiltinToolSet(existing.disabledBuiltinTools);
+          if (
+            expectedTools.length !== current.size ||
+            expectedTools.some((tool) => !current.has(tool))
+          ) {
+            throw new ClientError("CONFLICT", "Tool settings changed. Try again.");
+          }
+        }
         if (input.sectionId) {
           const section = await deps.prisma.botSection.findFirst({
             where: {
@@ -466,7 +478,6 @@ export function botsRoutes(ctx: RouterContext) {
           },
         });
         if (!modelChange.ok) throw new ORPCError("BAD_REQUEST", { message: modelChange.error });
-        const thinkingLevel = input.thinkingLevel;
         if (!existing.thread) throw new IsolationError();
         // Picking a set on one bot pins it unless it is the owner's default, which unpins it.
         const avatarSetPinned =
@@ -487,49 +498,13 @@ export function botsRoutes(ctx: RouterContext) {
                 { botId: input.botId, userId: context.actor.userId },
                 existing,
               );
-        const data = {
-          name: input.name,
-          description: input.description,
-          instructions: input.instructions,
-          color: input.color,
-          avatarSet: input.avatarSet,
-          avatarSetPinned,
-          pinned: input.pinned,
-          memoryScope: input.memoryScope,
-          sectionId: input.sectionId,
-          voiceId: input.voiceId,
-          autoSpeak: input.autoSpeak,
-          ...(input.modelProvider !== undefined || input.modelCredentialId !== undefined
-            ? {
-                modelProvider: provider,
-                modelId: model,
-                ...(input.modelCredentialId !== undefined
-                  ? { modelCredentialId: input.modelCredentialId }
-                  : {}),
-              }
-            : {}),
-          ...(input.thinkingLevel !== undefined ? { thinkingLevel } : {}),
-          ...(input.teamChatAmbientEnabled !== undefined
-            ? { teamChatAmbientEnabled: input.teamChatAmbientEnabled }
-            : {}),
-          ...(input.teamChatRules !== undefined ? { teamChatRules: input.teamChatRules } : {}),
-          ...(input.crossSpaceCommunication !== undefined
-            ? { crossSpaceCommunication: input.crossSpaceCommunication }
-            : {}),
-          ...(input.dailyCheckIns !== undefined ? { dailyCheckIns: input.dailyCheckIns } : {}),
-          ...(input.fleetManagement !== undefined
-            ? { fleetManagement: input.fleetManagement }
-            : {}),
-          ...(input.replyMode !== undefined ? { replyMode: input.replyMode } : {}),
-          ...(input.disabledBuiltinTools !== undefined
-            ? { disabledBuiltinTools: input.disabledBuiltinTools }
-            : {}),
-        };
+        const data = botUpdateData(input, { provider, model, avatarSetPinned });
         // A mute alone is the member's own: the shared bot and its updatedAt stay as they are.
         if (
           Object.values(data).some((value) => value !== undefined) ||
           input.expectedInstructions !== undefined ||
-          input.expectedSettings !== undefined
+          input.expectedSettings !== undefined ||
+          expectedTools
         )
           await commitBotUpdate({
             prisma: deps.prisma,
@@ -544,8 +519,11 @@ export function botsRoutes(ctx: RouterContext) {
               input.replyMode !== undefined,
             expectedInstructions: input.expectedInstructions,
             expectedSettings: input.expectedSettings,
+            expectedDisabledBuiltinTools: expectedTools ? existing.disabledBuiltinTools : undefined,
             data,
           }).catch((error) => {
+            if (expectedTools && isRecordNotFound(error))
+              throw new ClientError("CONFLICT", "Tool settings changed. Try again.");
             if (input.expectedSettings && isRecordNotFound(error))
               throw new ClientError(
                 "CONFLICT",

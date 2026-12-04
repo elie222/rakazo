@@ -91,6 +91,8 @@ export const pagesSources: Pick<
         owner: "",
         visibility: "",
         url: "",
+        printUrl: "",
+        appUrl: "",
         people: [],
         peopleError: "",
       };
@@ -110,6 +112,8 @@ export const pagesSources: Pick<
       owner: page.owner.name || "You",
       visibility: page.visibility,
       url: page.shareUrl ?? "",
+      printUrl: page.printUrl ?? "",
+      appUrl: page.appUrl ?? "",
       people: people.map(({ id, email }) => ({ id, email })),
       peopleError,
     };

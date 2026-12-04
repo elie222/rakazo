@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { LabFeature } from "@rakazo/contracts";
-import { withLab } from "@rakazo/contracts";
+import { parseLabs, withLab } from "@rakazo/contracts";
 import { Alert, ScrollView } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
@@ -41,7 +41,7 @@ export default function Labs() {
   });
   // The switch shows the change being saved until the read after it is back.
   const labs = change.pending ? change.input : me?.labs;
-  const available = me?.labsAvailable ?? [];
+  const available = parseLabs(me?.labsAvailable);
 
   function toggle(feature: LabFeature, enabled: boolean) {
     if (labs) change.run(withLab(labs, feature, enabled));
@@ -54,7 +54,7 @@ export default function Labs() {
         contentContainerStyle={[styles.content, stacked && styles.compactContent]}
         contentInsetAdjustmentBehavior="automatic"
       >
-        {labs ? (
+        {labs && available.length > 0 ? (
           <SettingsGroup>
             {available.map((feature) => (
               <SettingsSwitch
