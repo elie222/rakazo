@@ -33,6 +33,7 @@ members App
     if id != "" and nativeBar and top(nav).name == "inbox"
       nav = push(nav, path("chat", "bot", id))
     else if id != "" and not nativeBar
+      rememberChatPick(id)
       picked = id
       send kept = keepChat(inbox.spaceId, id)
   resource referral = referral(session.signedIn, inbox.spaceId) as shape Referral else empty()
