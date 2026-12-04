@@ -326,6 +326,18 @@ describe("tool step outcomes", () => {
       [],
     );
     expect(reply.toolStepCalls.get("call-1")).toEqual({ arguments: "{}", result: IMAGE_NOT_KEPT });
+    // Text that only quotes the marker is not an image.
+    reply.toolStepCalls.set("call-2", { arguments: "{}" });
+    keepToolStepResult(
+      reply,
+      {
+        ...base,
+        executionId: "call-2",
+        result: { content: [{ type: "text", text: IMAGE_NOT_KEPT }] },
+      },
+      [],
+    );
+    expect(reply.toolStepCalls.get("call-2")).toEqual({ arguments: "{}" });
   });
 
   it("starts a run as having read outside content when history replays a kept outside result", () => {
