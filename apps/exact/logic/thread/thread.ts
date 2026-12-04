@@ -117,6 +117,9 @@ async function readSnapshot(
 
 type SetupStates = [rowId: string, state: AgentImportSetupState][];
 
+/** The transcript waits at most this long for a checklist's done marks, which then show unchecked. */
+const SETUP_STATE_WAIT = 4_000;
+
 /**
  * What each imported agent's checklist in `messages` has done, read before the snapshot or page
  * that holds them is applied. A check that fails keeps what was read before, as on web.
@@ -144,7 +147,9 @@ async function readImportSetup(
       if (!botId) return [];
       const state = await bestEffort(
         "import setup state",
-        rpc(store, "bots/importSetupState", importSetupStateInput(botId, block)),
+        rpc(store, "bots/importSetupState", importSetupStateInput(botId, block), {
+          timeout: SETUP_STATE_WAIT,
+        }),
       );
       return state ? [[rowId, state]] : [];
     }),
