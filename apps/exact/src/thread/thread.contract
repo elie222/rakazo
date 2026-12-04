@@ -88,7 +88,6 @@ component ThreadPane
     jump: string
     jumpKey: number
     jumped: action
-    // A page card opens its page.
     openPage: action
     // The account can invite a friend, which a bot's chat offers beside its title.
     invite: bool
@@ -105,6 +104,7 @@ component ThreadPane
     voiceCall: VoiceCallView
     dialVoiceCall: action
     speakVoiceReply: action
+    resumeHandsFreeCall: action
     cancelCallRecording: action
     endVoiceCall: action
     consumeDictation: action
@@ -145,6 +145,10 @@ component ThreadPane
   resource callProgress = readVoiceCall(ownCall ? voiceCall.id : "") with live.seq as shape CallProgress else empty()
   task callBotSpoke when ownCall and voiceCall.id != "" and current(callProgress) and not voiceCall.playing and not dictation.busy and callProgress.speech != "" key=callProgress.replyId
     after(1, readCallReply)
+  task listenHandsFree when ownCall and voiceCall.listenReady and current(callProgress) and callProgress.canSpeak and not voiceCall.playing and not dictation.busy key=voiceCall.id
+    after(1, resumeCallWhenReady)
+  action resumeCallWhenReady
+    resumeHandsFreeCall()
   action readCallReply
     speakVoiceReply(callProgress.replyId, callProgress.speech, false)
   task callBotEnded when ownCall and voiceCall.id != "" and callProgress.ended key=voiceCall.id

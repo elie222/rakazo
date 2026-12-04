@@ -24,6 +24,8 @@ shape VoiceCallView
   sending: bool
   recording: bool
   playing: bool
+  handsFree: bool
+  listenReady: bool
   retryReply: string
   error: string
   settings: string
@@ -49,7 +51,7 @@ members App
   derive liveCall = session.signedIn and callChat != "" and callChat == activeThreadKey and callSpace == inbox.spaceId and page.visibilityState != "hidden"
   derive retryCallReply = callId != "" and not callClosing and readingError != "" and readingSettings == "" and readingVersion == callSpeechVersion
   derive voiceCall = VoiceCallView(id=callId, chat=callChat, starting=pending(calling), closing=callClosing, ending=pending(callEnded), sending=pending(callSent),
-    recording=(callRecording == callId and callId != ""), playing=(readWaiting or readingMessage != ""), retryReply=(retryCallReply ? callReply : ""),
+    recording=(callRecording == callId and callId != ""), playing=(readWaiting or readingMessage != ""), handsFree=callHandsFree, listenReady=callListenReady, retryReply=(retryCallReply ? callReply : ""),
     error=callError, settings=callSettings)
   task leaveVoiceCall when callId != "" and not liveCall key=callId
     after(1, leaveCallIfNeeded)
@@ -111,6 +113,8 @@ members App
       callSpeechVersion = readingVersion + 1
       readMessage(messageId, callBot, text)
   action cancelCallRecording
+    callHandsFree = false
+    callListenReady = false
     if callRecording != ""
       callRecording = ""
       dictate("discard")
@@ -147,6 +151,7 @@ component VoiceCallControls
   inject
     dictate: action
     recordVoiceTurn: action
+    toggleHandsFreeCall: action
     endVoiceCall: action
     dictation: DictationView
   view
@@ -154,11 +159,18 @@ component VoiceCallControls
       if call.starting or call.ending or call.sending or (call.recording and dictation.waiting)
         progress aria-label=(call.starting ? "Starting call" : call.ending ? "Ending call" : "Sending voice turn")
       else if not call.closing
-        if call.recording and dictation.recording
+        if call.handsFree
+          if call.recording and dictation.recording
+            text "Listening" role="status" color="muted-foreground" font="-exact-footnote"
+        else if call.recording and dictation.recording
           SettingsButton(label="Send voice turn", kind="secondary", enabled=canSpeak, press=dictate("stop"), testId="send-voice-turn")
         else
           SettingsButton(label="Speak", kind="secondary", enabled=(canSpeak and not call.playing and not dictation.busy),
             press=recordVoiceTurn, testId="record-voice-turn")
+          SettingsButton(label="Hands-free", kind="secondary", enabled=(canSpeak and not call.playing and not dictation.busy),
+            press=toggleHandsFreeCall, testId="start-hands-free-call")
+      if call.handsFree and not call.closing
+        SettingsButton(label="Pause hands-free", kind="secondary", enabled=true, press=toggleHandsFreeCall, testId="pause-hands-free-call")
       box flex=1
       if call.id != "" and not call.ending
         SettingsButton(label=(call.closing ? "Retry end call" : "End call"), kind="secondary", enabled=true,

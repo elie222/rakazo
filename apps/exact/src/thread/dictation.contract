@@ -127,6 +127,8 @@ members App
     match dictationStarted
       case some(result)
         dictationRecorder = result.id
+        if callRecording != "" and callHandsFree
+          startCallInputMeter()
         if dictationCanceled or not currentDictation
           stopDictationRecorder(result.id)
       case none
