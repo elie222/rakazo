@@ -75,7 +75,8 @@ test "a chat its name already lists is not listed again among the search's resul
   expect text "hit-title-1" == "Morning digest"
   expect tree missing "hit-2"
 
-test "Chat Details reopens beside the chat for a routine found by search" on web, macos
+test "Chat Details opens a routine found by search in a narrow window" on web, macos
+  size 900x760
   answer fetch "https://rakazo.test/rpc/search/query" with 200 {"json": {"hits": [{"kind": "message", "botId": "b1", "botName": "Research", "title": "Research", "snippet": "**Message** 2", "messageId": "m2", "seq": 2}, {"kind": "conversation", "botId": "b2", "botName": "Standup", "title": "Standup", "snippet": "Daily check-in"}, {"kind": "routine", "botId": "b1", "botName": "Research", "title": "Morning digest", "snippet": "Summarize the report.", "routineId": "rt1"}]}}
   answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json": []}
   type "server" "rakazo.test"
@@ -85,7 +86,7 @@ test "Chat Details reopens beside the chat for a routine found by search" on web
   clock data
   tap "chat-b2"
   clock data
-  tap "toggle-chat-details"
+  expect tree missing "right-panel"
   tap "toggle-search"
   type "search" "digest"
   clock +300
@@ -93,6 +94,7 @@ test "Chat Details reopens beside the chat for a routine found by search" on web
   tap "hit-2"
   clock data
   expect text "thread-title" == "Research"
+  expect tree has "right-panel"
   expect tree has "routine-title"
 
 test "a search that fails says why and asks again"

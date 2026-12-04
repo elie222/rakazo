@@ -43,11 +43,10 @@ component RightPanel
 
 members App
   state detailsChoice = ""
-  derive roomForPanel = viewport.width >= 1100
   // Keep at least 20rem each for the chat and its details before placing them side by side.
   derive detailsInline = viewport.width - (sidebarCollapsed ? 72 : 320) >= 640
   derive detailsWidth = detailsInline ? (sidebarCollapsed ? "min(24rem, calc(100vw - 24.5rem))" : "min(24rem, calc(100vw - 40rem))") : "20rem"
-  derive showBotDetails = detailsChoice == "open" or (detailsChoice == "" and roomForPanel)
+  derive showBotDetails = detailsChoice == "open" or (detailsChoice == "" and viewport.width >= 1100)
   action toggleChatDetails
     if top(nav).name == "inbox" and not nativeBar and pickedChat.name != ""
       if pickedChat.kind == "group"
