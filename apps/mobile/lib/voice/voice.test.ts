@@ -1095,6 +1095,53 @@ describe("call audio", () => {
     }
   });
 
+  it("keeps the startup deadline when a speed changes before the clip starts", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.stubGlobal("Audio", undefined);
+    try {
+      const { player } = reportingPlayer((report) =>
+        report({ playing: true, currentTime: 0, duration: 6 }),
+      );
+      const failed = expect(playSpeechClip(new Uint8Array([1, 2, 3]))).rejects.toThrow(
+        "Could not play that clip.",
+      );
+      await vi.advanceTimersByTimeAsync(500);
+      await saveSpeechRate(0.5);
+      await vi.advanceTimersByTimeAsync(2_400);
+      expect(player.release).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(100);
+      await failed;
+      expect(player.release).toHaveBeenCalledOnce();
+    } finally {
+      await saveSpeechRate(1);
+      vi.useRealTimers();
+    }
+  });
+
+  it("waits for a long clip played fast rather than cutting it at a fixed ceiling", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.stubGlobal("Audio", undefined);
+    await saveSpeechRate(2);
+    try {
+      const { player, report } = reportingPlayer((report) =>
+        report({ playing: true, currentTime: 0, duration: 130 }),
+      );
+      const played = playSpeechClip(new Uint8Array([1, 2, 3]));
+      await vi.advanceTimersByTimeAsync(500);
+      report({ playing: true, currentTime: 0.5, duration: 130 });
+      // 130 seconds of audio at double speed still needs 65.
+      await vi.advanceTimersByTimeAsync(70_000);
+      expect(player.release).not.toHaveBeenCalled();
+
+      report({ playing: false, currentTime: 130, duration: 130, didJustFinish: true });
+      await played;
+      expect(player.release).toHaveBeenCalledOnce();
+    } finally {
+      await saveSpeechRate(1);
+      vi.useRealTimers();
+    }
+  });
+
   it("releases the player when the native speed cannot be set", async () => {
     vi.stubGlobal("Audio", undefined);
     const { player } = reportingPlayer(() => undefined);

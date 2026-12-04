@@ -898,14 +898,15 @@ async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): 
       const armStartupWatchdog = () => {
         timer = setTimeout(() => finish(new Error(t`Could not play that clip.`)), CLIP_START_MS);
       };
-      // A slower speed takes longer than the clip's own length to play.
+      // A slower speed takes longer than the clip's own length to play. Until a moving
+      // position shows the clip started, the startup deadline stays the one that applies.
       const armPlaybackWatchdog = () => {
-        if (settled || session?.isPaused) return;
+        if (settled || session?.isPaused || playedSeconds <= 0) return;
         clearTimeout(timer);
         const rate = speechRate();
         timer = setTimeout(
           () => finish(new Error(t`Could not play that clip.`)),
-          Math.min(120_000 / rate, Math.ceil((playedSeconds * 1000) / rate) + 8_000),
+          Math.min(120_000, Math.ceil((playedSeconds * 1000) / rate) + 8_000),
         );
       };
       rearmPlaybackWatchdog = armPlaybackWatchdog;
