@@ -98,7 +98,11 @@ component UsagePane
       for plan, p in allowances key=plan.key
         column gap=8
           row align-items="center" gap=8 margin="0 16px"
-            text plan.title flex=1 min-width=0 font-weight=500
+            row flex=1 min-width=0 gap=8 align-items="baseline"
+              text plan.title font-weight=500 flex-shrink=0 testId=`allowance-plan-${p}`
+              if plan.label != ""
+                text plan.label min-width=0 line-clamp=1 color="muted-foreground" font="-exact-subheadline"
+                  testId=`allowance-plan-${p}-label`
             if p == 0
               IconButton(symbol="symbol:refresh", label="Refresh allowances", fill="transparent", press=retryAllowances,
                 testId="allowance-refresh")

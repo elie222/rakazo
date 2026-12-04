@@ -21,7 +21,9 @@ shape Meetings
 fn meetingStarted(at: number, offset: number): string = `${formatDate(at, offset, "medium")} ${formatTime(at, offset, "short")}`
 
 fn meetingCaption(meeting: MeetingRow, offset: number): string =
-  `${meetingStarted(meeting.createdAt, offset)}${meeting.number > 0 ? ` · Meeting ${meeting.number}` : ""}`
+  `${meetingStarted(meeting.createdAt, offset)}${meeting.number > 0 ? `, meeting ${meeting.number}` : ""}`
+
+fn meetingNumber(meeting: MeetingRow): string = meeting.number > 0 ? `Meeting ${meeting.number}` : ""
 
 component MeetingsScreen
   props
@@ -118,8 +120,11 @@ component MeetingsScreen
                   box height=1 background-color="border"
                 row gap=12 align-items="center" padding="10px 16px" min-height="row.default" testId=`meeting-${meeting.id}`
                   column flex=1 min-width=0 gap=2
-                    text meeting.platform font-weight=500
-                    text meetingCaption(meeting, time.utcOffset) color="muted-foreground" font="-exact-footnote"
+                    row gap=8 align-items="baseline"
+                      text meeting.platform font-weight=500
+                      if meeting.number > 0
+                        text meetingNumber(meeting) color="muted-foreground"
+                    text meetingStarted(meeting.createdAt, time.utcOffset) color="muted-foreground" font="-exact-footnote"
                       testId=`meeting-start-${meeting.id}`
                     if meeting.error != ""
                       text meeting.error color="destructive" font="-exact-footnote"

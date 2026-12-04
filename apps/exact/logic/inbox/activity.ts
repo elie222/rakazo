@@ -13,11 +13,9 @@ function displayRun(run: RunActivityRow): ActivityRow {
     id: run.runId,
     kind: run.groupId ? "group" : "bot",
     chatId: run.groupId ?? run.botId,
-    title: run.groupName || run.botName,
-    preview:
-      run.groupId && run.promptSnippet
-        ? `${run.botName} · ${run.promptSnippet}`
-        : run.promptSnippet,
+    title: run.botName,
+    group: run.groupName ?? "",
+    preview: run.promptSnippet,
     status: runStatusMessages[run.status]?.message ?? "",
     at: Number.isFinite(at) ? at : 0,
   };
