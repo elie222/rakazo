@@ -1,6 +1,6 @@
 import { withSandboxedArtifactCsp } from "@rakazo/core";
 import { useRef } from "react";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { WebView } from "react-native-webview";
 
 function isPreviewDocument(url: string): boolean {
@@ -56,6 +56,9 @@ export function SandboxedHtmlPreview({
         source={{ html: appShell ? html : withSandboxedArtifactCsp(html), baseUrl: "about:blank" }}
         style={[styles.webview, { backgroundColor: background }]}
         scrollEnabled={scrollEnabled}
+        // iOS needs an explicit rate for normal momentum. Android forwards the string
+        // to a native prop that expects a number.
+        decelerationRate={Platform.OS === "ios" ? "normal" : undefined}
         injectedJavaScriptBeforeContentLoaded={
           onMessage && !appShell ? FORWARD_WINDOW_MESSAGES : undefined
         }

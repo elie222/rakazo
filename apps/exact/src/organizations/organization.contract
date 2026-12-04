@@ -1,0 +1,191 @@
+// The organization the current Space belongs to: its name, everyone in it and the invitations
+// still open. Its owner and admins invite, change roles and remove people; its owner renames it,
+// and deletes it once nobody else is in it.
+use Reply, InviteSent, SpaceGone from "../shapes.contract"
+use Organization, OrgMember, OrgInvitation from "./shapes.contract"
+use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsInput, SettingsButton, SettingsError from "../ui/settings.contract"
+use PersonRow, RowMenuButton from "../ui/person.contract"
+use TextField from "../ui/fields.contract"
+
+fn roleBadges(role: string): string[] = role == "owner" ? ["Owner"] : role == "admin" ? ["Admin"] : []
+
+fn memberNamed(members: OrgMember[], id: string): OrgMember = match first(members.filter(m => m.id == id)) { case some(m) => m, case none => OrgMember(id=id, name="", email="", initial="", role="member", manageable=false, roleChangeable=false) }
+
+fn invitationNamed(invitations: OrgInvitation[], id: string): OrgInvitation = match first(invitations.filter(v => v.id == id)) { case some(v) => v, case none => OrgInvitation(id=id, email="", url="") }
+
+component OrganizationPane
+  props
+    inset: number
+    // The Space shown, whose organization this is.
+    spaceId: string
+    // The organization was deleted, with the Space this device moved to.
+    moved: action
+    // Counts the server's signals that the organization may have changed.
+    revision: number
+  resource organization = organization(spaceId) with revision as shape Organization else empty()
+  mutation renamed as shape Reply refreshes organization then afterRename
+  mutation changed as shape Reply refreshes organization then afterChange
+  mutation invited as shape InviteSent refreshes organization then afterInvite
+  mutation deleted as shape SpaceGone then afterDelete
+  state draft = ""
+  state editing = false
+  state email = ""
+  state typed = ""
+  state status = ""
+  state problem = ""
+  state aimed = ""
+  state aimedInvitation = ""
+  derive loaded = organization.read
+  derive name = editing ? draft : organization.name
+  derive changedName = editing and draft.trim() != "" and draft.trim() != organization.name
+  derive busy = pending(renamed) or pending(changed) or pending(invited) or pending(deleted)
+  derive member = memberNamed(organization.members, aimed)
+  derive invitation = invitationNamed(organization.invitations, aimedInvitation)
+  derive shownProblem = failed(organization) ? "Can’t load this organization." : problem
+  action edit(v: string)
+    draft = v
+    editing = true
+  action save
+    if changedName and not pending(renamed)
+      problem = ""
+      send renamed = renameOrganization(organization.id, draft.trim())
+  action afterRename
+    let failure = match renamed { case some(r) => r.error, case none => "" }
+    problem = failure
+    if failure == ""
+      editing = false
+  action begin
+    problem = ""
+    status = ""
+  action afterChange
+    problem = match changed { case some(r) => r.error, case none => "" }
+  action editEmail(v: string)
+    email = v
+  action invite
+    if email.trim() != "" and not busy
+      begin()
+      send invited = inviteToOrganization(organization.id, email.trim())
+  action afterInvite
+    let failure = match invited { case some(r) => r.error, case none => "" }
+    problem = failure
+    if failure == ""
+      email = ""
+      if match invited { case some(r) => r.emailed, case none => false }
+        status = "Invitation sent"
+      else
+        copyText(match invited { case some(r) => r.url, case none => "" })
+        status = "Invite link copied"
+  action aim(id: string)
+    aimed = id
+  action aimInvitation(id: string)
+    aimedInvitation = id
+  action toggleRole
+    begin()
+    send changed = setOrganizationRole(organization.id, aimed, member.role == "admin" ? "member" : "admin")
+  action askRemove
+    showModal("remove-org-member")
+  action remove
+    begin()
+    send changed = removeOrganizationMember(organization.id, aimed)
+  action copyInvitation
+    begin()
+    copyText(invitation.url)
+    status = "Invite link copied"
+  action cancelInvitation
+    begin()
+    send changed = cancelOrganizationInvitation(organization.id, aimedInvitation)
+  action editTyped(v: string)
+    typed = v
+  action askDelete
+    typed = ""
+    showModal("delete-organization")
+  action drop
+    if typed == organization.name
+      begin()
+      send deleted = deleteOrganization(organization.id)
+  action afterDelete
+    let failure = match deleted { case some(r) => r.error, case none => "" }
+    problem = failure
+    if failure == ""
+      moved(match deleted { case some(r) => r.spaceId, case none => "" })
+  view
+    SettingsPage(inset=inset, testId="organization-pane")
+      if not loaded and not failed(organization)
+        row justify-content="center" padding="48px 0"
+          progress aria-label="Loading" testId="organization-loading"
+      else if organization.id != ""
+        SettingsSection(title="")
+          SettingsRow(label="Name", first=true)
+            if organization.canRename
+              SettingsInput(value=name, label="Organization name", limit=60, edit=edit, submit=save,
+                testId="organization-name")
+              SettingsButton(label=(pending(renamed) ? "Saving…" : "Save"), kind="primary",
+                enabled=(changedName and not pending(renamed)), press=save, testId="organization-save")
+            else
+              SettingsValue(value=organization.name, testId="organization-name")
+        if organization.canManageMembers
+          row gap=8 align-items="center"
+            column flex=1 min-width=0
+              TextField(value=email, label="Email", placeholder="Email", kind="email", align="start", limit=254,
+                focus=false, disabled=pending(invited), edit=editEmail, submit=invite, testId="organization-invite-email")
+            SettingsButton(label=(pending(invited) ? "Inviting…" : "Invite"), kind="primary",
+              enabled=(email.trim() != "" and not busy), press=invite, testId="organization-invite")
+        SettingsSection(title="Members")
+          for m, i in organization.members key=m.id
+            PersonRow(name=m.name, email=m.email, initial=m.initial, badges=roleBadges(m.role), first=(i == 0),
+              testId=`org-member-${m.id}`)
+              if m.manageable
+                RowMenuButton(menu="org-member-menu", label=`Actions for ${m.name}`, press=aim(m.id),
+                  enabled=(not busy), testId=`org-member-menu-${m.id}`)
+          for v, i in organization.invitations key=v.id
+            PersonRow(name=v.email, email=v.email, initial=v.email.slice(0, 1).toUpperCase(), badges=["Invited"],
+              first=(i == 0 and organization.members.length == 0), testId=`org-invitation-${v.id}`)
+              RowMenuButton(menu="org-invitation-menu", label=`Actions for ${v.email}`, press=aimInvitation(v.id),
+                enabled=(not busy), testId=`org-invitation-menu-${v.id}`)
+      if status != ""
+        text status role="status" color="muted-foreground" font="-exact-footnote" margin="-12px 16px 0"
+          testId="organization-status"
+      if shownProblem != "" and not busy and not pending(renamed)
+        SettingsError(message=shownProblem, testId="organization-error")
+      if organization.canDelete
+        row
+          SettingsButton(label=(pending(deleted) ? "Deleting…" : "Delete organization"), kind="destructive",
+            enabled=(not busy), press=askDelete, testId="organization-delete")
+      row
+        link href="/new-organization" display="flex" align-items="center" gap=6 height="control.default" padding="0 12px"
+          box-sizing="border-box" border="1px solid border" border-radius="radius.control" text-decoration="none"
+          color="foreground" testId="new-organization"
+          :active
+            opacity=0.7
+          image "symbol:add" font="-exact-footnote" aria-hidden="true"
+          text "New organization" font-weight=500
+    column id="org-member-menu" popover="auto" role="menu" aria-label=member.name
+      if member.roleChangeable
+        button press=toggleRole popovertarget="org-member-menu" popovertargetaction="hide" testId="org-member-role"
+          text (member.role == "admin" ? "Make member" : "Make admin")
+      button press=askRemove destructive=true popovertarget="org-member-menu" popovertargetaction="hide"
+        testId="org-member-remove"
+        text "Remove"
+    column id="org-invitation-menu" popover="auto" role="menu" aria-label=invitation.email
+      button press=copyInvitation popovertarget="org-invitation-menu" popovertargetaction="hide"
+        testId="org-invitation-copy"
+        text "Copy invite link"
+      button press=cancelInvitation destructive=true popovertarget="org-invitation-menu" popovertargetaction="hide"
+        testId="org-invitation-cancel"
+        text "Cancel invitation"
+    dialog id="remove-org-member" role="alertdialog" aria-label=`Remove ${member.name}?`
+      text "Spaces only they use pass to you."
+      button press=remove destructive=true commandfor="remove-org-member" command="close"
+        testId="org-member-remove-confirm"
+        text "Remove"
+      button commandfor="remove-org-member" command="close"
+        text "Cancel"
+    dialog id="delete-organization" role="alertdialog" aria-label=`Delete ${organization.name}?`
+      text `This cannot be undone. Type ${organization.name} to confirm.`
+      input value=typed input=editTyped placeholder=organization.name aria-label=`Type ${organization.name} to confirm`
+        autocapitalize="none" autocorrect="off" testId="organization-delete-typed"
+      button press=drop destructive=true disabled=(typed != organization.name) commandfor="delete-organization"
+        command="close" testId="organization-delete-confirm"
+        text "Delete"
+      button commandfor="delete-organization" command="close"
+        text "Cancel"

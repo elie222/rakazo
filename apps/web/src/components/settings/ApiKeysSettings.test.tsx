@@ -32,6 +32,8 @@ vi.mock("@rakazo/ui-web", () => ({
   FieldLabel: ({ htmlFor, children }: { htmlFor: string; children: ReactNode }) => (
     <label htmlFor={htmlFor}>{children}</label>
   ),
+  SectionHeading: ({ children }: { children: ReactNode }) => <h3>{children}</h3>,
+  toast: { error: vi.fn() },
   useCopyText: () => [false, () => undefined],
 }));
 vi.mock("../account/ConfirmIdentityDialog", () => ({

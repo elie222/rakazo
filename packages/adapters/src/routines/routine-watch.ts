@@ -27,7 +27,7 @@ import {
 import type { ComputerMode, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
-  connectionIn,
+  connectionListIn,
   createThreadMessageInTransaction,
   JsonColumnMismatchError,
   listApprovalRules,
@@ -320,7 +320,7 @@ async function toolContext(
   routine: RoutineWatchTarget,
 ): Promise<AdapterContext> {
   const rows = await prisma.connection.findMany({
-    where: connectionIn(routine),
+    where: await connectionListIn(prisma, routine),
     select: {
       id: true,
       connectorId: true,

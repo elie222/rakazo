@@ -1,5 +1,6 @@
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
+import { spacePaused } from "@rakazo/db";
 import type { Hono } from "hono";
 import { readBoundedBytes } from "../http/http-body.js";
 import { formatWebhookPrompt } from "../messaging/inbound-delivery.prompt.js";
@@ -73,6 +74,10 @@ export function mountWebhookHttpRoutes(app: Hono, deps: WebhookDeps) {
     const hasKey = hasValidBearerToken(c.req.header("authorization"), target.expected);
     if (!hasKey && !hasValidWebhookSignature(signed, target.expected, bytes)) {
       return unauthorized();
+    }
+    // A paused Space drops deliveries: accepted, so the sender does not retry them later.
+    if (await spacePaused(deps.prisma, target.bot.spaceId)) {
+      return c.json({ ok: true, ignored: true });
     }
     const raw = new TextDecoder().decode(bytes);
 

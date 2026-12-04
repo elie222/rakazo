@@ -10,16 +10,32 @@ shape Time
 shape Page
   platform: string
   name: string
+  presented: bool
+  hasFocus: bool
+  visibilityState: string
 
+// `prefersColorScheme` is "light" or "dark", the system's appearance.
 shape Viewport
   width: number
   height: number
+  pointer: string
+  prefersColorScheme: string
 
 shape Session
   signedIn: bool
   server: string
   name: string
   email: string
+  // Whether they turned on the model picker in chat, and sounds for alerts that need them.
+  modelPicker: bool
+  sounds: bool
+  billingEnabled: bool
+  phoneCallsEnabled: bool
+
+// A choice a control offers: what it saves and what it reads as.
+shape LabeledChoice
+  key: string
+  label: string
 
 // A write's outcome: `error` says why it was refused, "" when it was not.
 shape Reply
@@ -42,7 +58,8 @@ shape Face
 
 // `kind` is "bot" or "group". `bubble` is the colour of your messages in this chat, "" for the
 // neutral one. A group has `faces`, its members' avatars, and `more` counts the members they
-// leave out ("+3", or "").
+// leave out ("+3", or ""). `sectionId` is "" outside a section. `wake` is when a snoozed chat
+// returns to the list (0 when not snoozed), and `woke` says it has returned and is not yet read.
 shape Chat
   id: string
   kind: string
@@ -56,3 +73,53 @@ shape Chat
   at: number
   faces: Face[]
   more: string
+  pinned: bool
+  sectionId: string
+  wake: number
+  woke: bool
+
+// One entry of a picker: what it saves and what it says.
+shape Choice
+  key: string
+  title: string
+
+// A connection's models. `heading` is "" for the models listed before any connection.
+shape ModelGroup
+  key: string
+  heading: string
+  choices: Choice[]
+
+// A bot's model as its pickers show it. `name` is the model in effect, `shownKey` its key, and
+// `defaultKey` the Space default's. `savedKey` is what the bot stores, "" while it follows the
+// default. `thinking` is the level in use, `thinkingTitle` its name ("" for a model with none to
+// set), `savedThinking` the level the bot stores ("" while it follows the model's default), and
+// `levels` the levels the model offers. `nothingConnected` is an account with no model connection.
+shape BotModel
+  name: string
+  shownKey: string
+  defaultKey: string
+  savedKey: string
+  groups: ModelGroup[]
+  thinking: string
+  thinkingTitle: string
+  defaultThinking: string
+  savedThinking: string
+  levels: Choice[]
+  nothingConnected: bool
+
+// An invite sent or a link made. `url` is the link to share, "" when none was made; `emailed`
+// says the server sent it to the address given.
+shape InviteSent
+  error: string
+  url: string
+  emailed: bool
+
+// Leaving or deleting a Space or an organization. `spaceId` is the Space the server moved this
+// person to.
+shape SpaceGone
+  error: string
+  spaceId: string
+
+// One line of a Markdown table: the first is its header.
+shape RowLine
+  cells: string[]

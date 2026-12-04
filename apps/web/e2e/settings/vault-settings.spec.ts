@@ -318,41 +318,37 @@ test("saves a contact, a card billed to it, and a login from Settings, showing n
   await captureScreenshot(page, testInfo, "vault-old-server-ask-first");
   await page.unroute("**/rpc/vault/put");
 
-  // With a second Space, a choice says it covers only this Space's bots.
-  await rpc(page, "spaces/create", { name: "Work" });
-  // The editor reads the Spaces and this Space's own vault when it opens, so both are loaded first.
-  const spaceData = () =>
-    Promise.all(
-      ["spaces/list", "spaceSettings/overrides"].map((procedure) =>
-        page.waitForResponse((response) => response.url().endsWith(`/rpc/${procedure}`)),
-      ),
-    );
-  let loaded = spaceData();
+  // With a second Space, an account item's bots come from both, each named with its Space. The
+  // new Space never limited the item, so its bot starts chosen.
+  const work = await rpc<{ id: string }>(page, "spaces/create", { name: "Work" });
+  const analyst = await page.request.post("/rpc/bots/create", {
+    headers: { "x-rakazo-space-id": work.id },
+    data: {
+      json: {
+        name: "Analyst",
+        title: "",
+        description: "",
+        instructions: "",
+        notifyOnFinish: false,
+      },
+    },
+  });
+  expect(analyst.ok()).toBe(true);
   await page.reload();
   const again = (await openUserSettings(page, "vault")).getByTestId("vault");
-  await loaded;
   await again.getByText("scoped.example.test", { exact: true }).click();
   await page.getByTestId("vault-item-edit").click();
-  await expect(
-    editor.getByText("This limits only this Space's bots. Your other Spaces choose for their own."),
-  ).toBeVisible();
-  await captureScreenshot(page, testInfo, "vault-item-other-spaces");
-
-  // From a Space that keeps its own vault, an account item offers no bots, and says why.
-  await rpc(page, "spaceSettings/setOverride", { setting: "credentials", enabled: true });
-  loaded = spaceData();
-  await page.reload();
-  const own = (await openUserSettings(page, "vault")).getByTestId("vault");
-  await loaded;
-  await expect(own.getByTestId("vault-own-space-note")).toBeVisible();
-  await captureScreenshot(page, testInfo, "vault-own-space-note");
-  await own.getByText("scoped.example.test", { exact: true }).click();
-  await page.getByTestId("vault-item-edit").click();
-  await expect(
-    editor.getByText("This Space keeps its own vault, so its bots can't use account items."),
-  ).toBeVisible();
-  await expect(editor.getByTestId("agent-access")).toHaveCount(0);
-  await captureScreenshot(page, testInfo, "vault-item-own-vault-space");
+  await editor.getByTestId("agent-access").getByRole("button").click();
+  const workBot = page.getByRole("menuitemcheckbox", { name: /Analyst/ });
+  await expect(workBot).toContainText("Work");
+  await expect(workBot).toHaveAttribute("aria-checked", "true");
+  await captureScreenshot(page, testInfo, "vault-item-every-space-bots");
+  await workBot.click();
+  await page.keyboard.press("Escape");
+  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(detail.getByTestId("vault-item-access-detail")).toHaveText(/^Bots./);
+  await expect(detail.getByTestId("vault-item-access-detail")).not.toContainText("Analyst");
 });
 
 test("imports logins from a CSV export after a review", async ({ page }, testInfo) => {

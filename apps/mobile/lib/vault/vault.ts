@@ -67,17 +67,22 @@ export function vaultItemSubtitle(item: BotSecretMetadata): string {
   });
 }
 
+function searchKey(value: string): string {
+  // Lowercasing can create new composable sequences, so normalize again afterward.
+  return value.normalize("NFC").toLowerCase().normalize("NFC");
+}
+
 /** The items a kind filter and a search keep, in the list's order. */
 export function filterVaultItems(
   items: readonly BotSecretMetadata[],
   kind: VaultKind | "all",
   query: string,
 ): BotSecretMetadata[] {
-  const needle = query.trim().toLowerCase();
+  const needle = searchKey(query.trim());
   return items.filter(
     (item) =>
       (kind === "all" || (item.auth && vaultKind(item.auth.type) === kind)) &&
-      (!needle || `${item.title} ${vaultItemSubtitle(item)}`.toLowerCase().includes(needle)),
+      (!needle || searchKey(`${item.title} ${vaultItemSubtitle(item)}`).includes(needle)),
   );
 }
 

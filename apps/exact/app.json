@@ -7,7 +7,8 @@
       "launchImage": {
         "src": "assets/splash.png",
         "width": 200
-      }
+      },
+      "urlSchemes": ["rakazo-exact"]
     },
     "macos": {
       "minimumOS": "14.0",
@@ -16,7 +17,8 @@
         "height": 780,
         "minWidth": 760,
         "minHeight": 520
-      }
+      },
+      "urlSchemes": ["rakazo-exact"]
     }
   },
   "deploy": {
@@ -27,8 +29,8 @@
     }
   },
   "$schema": ".exact/checkout/scripts/app.schema.json",
-  "name": "Rakazo Rust",
-  "short_name": "Rakazo Rust",
+  "name": "Rakazo Exact",
+  "short_name": "Rakazo Exact",
   "id": "com.rakazo.exact",
   "start_url": "/",
   "display": "standalone",
@@ -47,7 +49,7 @@
   },
   "app": {
     "id": "com.rakazo.exact",
-    "name": "Rakazo Rust"
+    "name": "Rakazo Exact"
   },
   "env": ["RAKAZO_API_URL"]
 }

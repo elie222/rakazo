@@ -2,6 +2,7 @@ import * as z from "zod";
 import { Id } from "../ids.js";
 
 export const MAX_TRANSCRIPTION_VOCABULARY_LENGTH = 500;
+export const MIN_VOICE_API_KEY_LENGTH = 8;
 
 export const VoiceCatalogEntrySchema = z.object({
   id: z.string(),
@@ -11,6 +12,8 @@ export const VoiceCatalogEntrySchema = z.object({
   /** The connection accepts vocabulary hints for transcription. */
   transcriptionVocabulary: z.boolean().optional(),
   keyless: z.boolean().optional(),
+  /** The person supplies the speech server address. */
+  serverEndpoint: z.boolean().optional(),
   /** The connection takes an optional speech model id that overrides the provider default. */
   speechModel: z.boolean().optional(),
   /**
@@ -50,6 +53,7 @@ export type VoiceModelInfo = z.infer<typeof VoiceModelInfoSchema>;
 export const VoiceCredentialSchema = z.object({
   id: Id,
   provider: z.string(),
+  providerName: z.string().optional(),
   /** False when the connection authenticates with the account's model connection instead. */
   hasKey: z.boolean(),
   /** The model connection a connection without a key uses, when it names one. */

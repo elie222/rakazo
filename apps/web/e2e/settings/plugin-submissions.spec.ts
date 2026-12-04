@@ -31,7 +31,7 @@ test("an admin reviews plugin submissions from the emailed admin link", async ({
   await completeOnboarding(page);
 
   let submissions = [
-    submission({}),
+    submission({ relatedClaim: { slug: "planning", status: "pending" } }),
     submission({
       id: "submission-tasks",
       name: "Task Board",
@@ -41,13 +41,14 @@ test("an admin reviews plugin submissions from the emailed admin link", async ({
     }),
     submission({
       id: "submission-claim",
-      name: "Acme Tickets",
+      name: "Planning",
       email: "owner@acme.example.test",
       website: "https://acme.example.test",
       logo: null,
       source: null,
       testing: null,
-      claim: "acme-tickets",
+      claim: "planning",
+      relatedPlugins: ["https://github.com/example/planning-notes"],
       description: "",
     }),
   ];
@@ -88,11 +89,13 @@ test("an admin reviews plugin submissions from the emailed admin link", async ({
   const rows = panel.getByTestId("plugin-submission");
   await expect(rows).toHaveCount(3);
   await expect(rows.first()).toContainText("github.com/example/planning-notes");
-  const claim = panel.getByRole("listitem", { name: "Acme Tickets" });
-  await expect(claim).toContainText("rakazo.com/integrations/acme-tickets");
-  await expect(claim.getByRole("button", { name: "Testing" })).toHaveCount(0);
+  const claim = panel.getByRole("listitem", { name: "Planning", exact: true });
+  await expect(claim).toContainText("rakazo.com/integrations/planning");
+  await expect(claim).toContainText("github.com/example/planning-notes");
+  await expect(rows.first()).toContainText("Page claim awaiting review");
+  await expect(claim.getByRole("button", { name: "Reviewer notes" })).toHaveCount(0);
   await expect(rows.first()).toContainText("maker@example.test");
-  await rows.first().getByRole("button", { name: "Testing" }).click();
+  await rows.first().getByRole("button", { name: "Reviewer notes" }).click();
   await expect(rows.first()).toContainText("It should list three blocks.");
   await captureScreenshot(page, testInfo, "admin-plugin-submissions");
 
@@ -109,7 +112,7 @@ test("an admin reviews plugin submissions from the emailed admin link", async ({
 
   await rows.first().getByRole("button", { name: "Approve", exact: true }).click();
   await expect(rows).toHaveCount(1);
-  await claim.getByRole("button", { name: "Approve", exact: true }).click();
+  await claim.getByRole("button", { name: "Approve claim", exact: true }).click();
   await expect(panel.getByText("No submissions", { exact: true })).toBeVisible();
   expect(reviews).toEqual([
     { id: "submission-tasks", decision: "reject", reason: "The repository has no manifest." },

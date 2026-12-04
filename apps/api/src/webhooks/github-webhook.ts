@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
+import { spacePaused } from "@rakazo/db";
 import type { Hono } from "hono";
 import { readBoundedBytes } from "../http/http-body.js";
 import { githubEventMetadataPrompt } from "../messaging/inbound-delivery.prompt.js";
@@ -186,6 +187,10 @@ export function mountGithubWebhookRoute(
     if (!target) return unauthorized();
     if (!hasValidGithubSignature(c.req.header("x-hub-signature-256"), target.expected, raw)) {
       return unauthorized();
+    }
+    // A paused Space drops deliveries: accepted, so the sender does not retry them later.
+    if (await spacePaused(deps.prisma, target.bot.spaceId)) {
+      return c.json({ ok: true, ignored: true });
     }
 
     const githubRoutines = await deps.prisma.routine.findMany({

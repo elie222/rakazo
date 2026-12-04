@@ -869,6 +869,7 @@ class AccountImporter implements ArchiveSink {
             createdAt: new Date(record.createdAt),
             updatedAt: new Date(record.updatedAt),
             completedAt: date(record.completedAt),
+            archivedAt: date(record.archivedAt ?? null),
           },
         });
         return;
@@ -983,6 +984,16 @@ class AccountImporter implements ArchiveSink {
         botId: space.optional(record.botId),
         replyToMessageId: space.optional(record.replyToMessageId),
         replyQuote: record.replyQuote,
+        pinnedAt: record.pinnedAt ? new Date(record.pinnedAt) : undefined,
+        // A quote whose message did not come across keeps its id, as after that message was deleted.
+        ...(record.replyQuotes
+          ? {
+              replyQuotes: record.replyQuotes.map((quote) => ({
+                ...quote,
+                messageId: space.optional(quote.messageId) ?? quote.messageId,
+              })),
+            }
+          : {}),
         createdAt: new Date(record.createdAt),
       });
       if (batch.length >= MESSAGE_BATCH_SIZE) await flush();

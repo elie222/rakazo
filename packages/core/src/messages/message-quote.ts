@@ -202,6 +202,8 @@ function replyBlockText(block: MessageBlock): string {
     case "chart":
     case "routine_event":
       return block.name;
+    case "products":
+      return block.items.map((item) => item.title).join(", ");
     case "app":
       return block.server;
     case "tool_question":

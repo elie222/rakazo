@@ -34,7 +34,7 @@ function event(fields: Partial<MessagingInboundMessage> = {}): MessagingInboundM
   };
 }
 
-function setup(options: { recordedDeferred?: boolean } = {}) {
+function setup(options: { recordedDeferred?: boolean; paused?: boolean } = {}) {
   const target = {
     spaceId: "space-1",
     userId: "owner-1",
@@ -44,6 +44,7 @@ function setup(options: { recordedDeferred?: boolean } = {}) {
   };
   const bridge = {
     providerId: "slack",
+    paused: vi.fn(async () => options.paused ?? false),
     receive: vi.fn(async (_message: TeamChatInboundMessage, receive?: { defer?: boolean }) => ({
       ...target,
       deferred: options.recordedDeferred ?? Boolean(receive?.defer),
@@ -141,6 +142,16 @@ describe("TeamChat routine routing", () => {
     await expect(chat.handle(event())).resolves.toBeUndefined();
 
     expect(chat.teamChat.drop).toHaveBeenCalledExactlyOnceWith("external-1", ["deferred"]);
+    expect(chat.teamChat.routeToAgent).not.toHaveBeenCalled();
+  });
+
+  it("drops a message to a paused Space without recording it or waking routines", async () => {
+    const chat = setup({ paused: true });
+
+    await expect(chat.handle(event())).resolves.toBeUndefined();
+
+    expect(chat.bridge.receive).not.toHaveBeenCalled();
+    expect(routing.wake).not.toHaveBeenCalled();
     expect(chat.teamChat.routeToAgent).not.toHaveBeenCalled();
   });
 

@@ -26,6 +26,7 @@ import {
 import type { Actor, RoutineWatch } from "@rakazo/contracts";
 import { canonicalPiProviderId, ROUTINE_TRIGGER_REQUIRED } from "@rakazo/contracts";
 import {
+  ACTIVE_RUN_STATUSES,
   ClientError,
   expandSkillReferencesInPrompt,
   hasMixedOneShotSchedule,
@@ -49,6 +50,7 @@ import {
   routineView,
   routineViews,
 } from "../routines/routines.js";
+import { stopThreadRuns } from "../threads/thread-stop.js";
 import type { RouterContext } from "./context.js";
 
 /** A watch the caller wrote that cannot be checked is theirs to fix; anything else is a fault. */
@@ -173,12 +175,13 @@ export function routinesRoutes(ctx: RouterContext) {
             spaceId: actor.spaceId,
             archivedAt: null,
           },
-          select: { id: true },
+          select: { id: true, userId: true },
         });
         const rows = await deps.prisma.routine.findMany({
           where: { botId: { in: bots.map((bot) => bot.id) }, spaceId: actor.spaceId },
         });
-        const views = await routineViews(deps, actor, rows);
+        const botOwners = new Map(bots.map((bot) => [bot.id, bot.userId]));
+        const views = await routineViews(deps, actor, rows, botOwners);
         return bots.map((bot) => ({
           botId: bot.id,
           routines: views.filter((routine) => routine.botId === bot.id),
@@ -188,12 +191,64 @@ export function routinesRoutes(ctx: RouterContext) {
         listRoutineRuns(deps.prisma, context.actor, input.routineId, input.before, input.limit),
       ),
       list: authed.routines.list.handler(async ({ context, input }) => {
-        await repos.getBot(context.actor, input.botId);
-        return listRoutinesDto(deps, context.actor, input.botId);
+        const { actor } = context;
+        const bot = await repos.getBot(actor, input.botId);
+        const routines = await listRoutinesDto(
+          deps,
+          actor,
+          input.botId,
+          new Map([[bot.id, bot.userId]]),
+        );
+        if (!input.includeActiveRuns || routines.length === 0) return routines;
+        const running = await deps.prisma.run.findMany({
+          where: {
+            spaceId: actor.spaceId,
+            botId: bot.id,
+            routineId: { in: routines.map(({ id }) => id) },
+            status: { in: [...ACTIVE_RUN_STATUSES] },
+          },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          distinct: ["routineId"],
+          select: { id: true, routineId: true },
+        });
+        const byRoutine = new Map(running.map(({ routineId, id }) => [routineId, id]));
+        return routines.map((routine) => ({ ...routine, activeRunId: byRoutine.get(routine.id) }));
+      }),
+      stopRun: authed.routines.stopRun.handler(async ({ context, input }) => {
+        const { actor } = context;
+        const bot = await repos.getBot(actor, input.botId);
+        const run = await deps.prisma.run.findFirst({
+          where: {
+            id: input.runId,
+            routineId: input.routineId,
+            botId: input.botId,
+            spaceId: actor.spaceId,
+          },
+          select: { threadId: true },
+        });
+        if (run) {
+          await stopThreadRuns(
+            deps,
+            actor,
+            { kind: "bot", botId: bot.id, threadId: run.threadId, bot },
+            input,
+          );
+        }
+        return { ok: true as const };
       }),
       create: authed.routines.create.handler(async ({ context, input }) => {
         assertRoutineSchedule(input);
         const bot = await repos.getBot(context.actor, input.botId);
+        // Webhook, GitHub, and email deliveries run as the bot's creator and select only their routines.
+        if (
+          (input.webhookEnabled || input.githubEnabled || input.emailSenders) &&
+          context.actor.userId !== bot.userId
+        ) {
+          throw new ClientError(
+            "FORBIDDEN",
+            "Only the bot's creator can add a webhook, GitHub, or email trigger to its routines.",
+          );
+        }
         if (input.watch) await validateWatch(input.watch, context.actor, bot);
         if (input.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
@@ -219,7 +274,7 @@ export function routinesRoutes(ctx: RouterContext) {
           name: row.name,
           routine: { webhookEnabled: row.webhookEnabled, active: row.active },
         });
-        return await routineView(deps, context.actor, row);
+        return await routineView(deps, context.actor, row, new Map([[bot.id, bot.userId]]));
       }),
       update: authed.routines.update.handler(async ({ context, input }) => {
         // Archived bots keep their routines paused, so resolve an active parent before any write.
@@ -249,6 +304,18 @@ export function routinesRoutes(ctx: RouterContext) {
           input.messageProvider === undefined ? existing.messageProvider : input.messageProvider;
         const emailSenders =
           input.emailSenders === undefined ? existing.emailSenders : input.emailSenders;
+        // Webhook, GitHub, and email deliveries run as the bot's creator and select only their routines.
+        if (
+          ((input.webhookEnabled && !existing.webhookEnabled) ||
+            (input.githubEnabled && !existing.githubEnabled) ||
+            (input.emailSenders && input.emailSenders !== existing.emailSenders)) &&
+          existing.userId !== bot.userId
+        ) {
+          throw new ClientError(
+            "FORBIDDEN",
+            "Only the bot's creator can add a webhook, GitHub, or email trigger to its routines.",
+          );
+        }
         if (input.emailSenders && input.emailSenders !== existing.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
@@ -531,7 +598,7 @@ export function routinesRoutes(ctx: RouterContext) {
             routine: { webhookEnabled: row.webhookEnabled, active: row.active },
           });
         }
-        return await routineView(deps, context.actor, row);
+        return await routineView(deps, context.actor, row, new Map([[bot.id, bot.userId]]));
       }),
       remove: authed.routines.remove.handler(async ({ context, input }) => {
         // Any member can delete a routine, as they can turn it off.

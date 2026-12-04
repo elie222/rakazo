@@ -1,4 +1,5 @@
 import { createHash, createHmac, generateKeyPairSync, sign } from "node:crypto";
+import { EXACT_SIGN_IN_CALLBACK_URL } from "@rakazo/contracts";
 import type * as Db from "@rakazo/db";
 import { recordSecurityEvent } from "@rakazo/db";
 import { memoryAdapter } from "better-auth/adapters/memory";
@@ -799,6 +800,49 @@ describe("OIDC callbacks", () => {
     const session = await request("/get-session", undefined, decodeURIComponent(signed));
     expect(session.status).toBe(200);
     expect(await session.json()).toMatchObject({ user: { email: "sso@example.test" } });
+  });
+  describe("Exact alpha sign-in", () => {
+    const verifier = "exact-verifier-with-enough-entropy-for-the-test";
+    const challenge = createHash("sha256").update(verifier).digest("base64url");
+
+    async function exactReturn() {
+      setup();
+      const callback = await start(
+        undefined,
+        false,
+        `${EXACT_SIGN_IN_CALLBACK_URL}?${new URLSearchParams({ attempt: "a1", challenge })}`,
+      );
+      const returned = new URL((await request(callback)).headers.get("location")!);
+      cookies = "";
+      return returned;
+    }
+    const exchange = (code: string | null, proof = verifier) =>
+      request("/exact-sign-in/exchange", { code, verifier: proof });
+
+    it("returns only an attempt and a code, which its verifier exchanges once", async () => {
+      const returned = await exactReturn();
+      expect(returned.protocol).toBe("rakazo-exact:");
+      expect([...returned.searchParams.keys()].sort()).toEqual(["attempt", "code"]);
+      expect(returned.searchParams.get("attempt")).toBe("a1");
+      const code = returned.searchParams.get("code");
+      const first = await exchange(code);
+      expect(first.status).toBe(200);
+      const { token } = (await first.json()) as { token: string };
+      const session = await request("/get-session", undefined, token);
+      expect(await session.json()).toMatchObject({ user: { email: "sso@example.test" } });
+      expect((await exchange(code)).status).toBe(400);
+    });
+    it("refuses a wrong verifier and spends the code", async () => {
+      const code = (await exactReturn()).searchParams.get("code");
+      expect((await exchange(code, "someone-elses-verifier")).status).toBe(400);
+      expect((await exchange(code)).status).toBe(400);
+    });
+    it("refuses an expired code", async () => {
+      const code = (await exactReturn()).searchParams.get("code");
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(Date.now() + 5 * 60_000 + 1);
+      expect((await exchange(code)).status).toBe(400);
+    });
   });
   it.each([
     "https://attacker.example.test/authorize",

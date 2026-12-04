@@ -89,7 +89,7 @@ export async function pauseRoutineAfterRepeatedFailures(
       if (!streak) return null;
       await tx.routine.update({
         where: { id: run.routineId },
-        data: { active: false, nextRunAt: null, failurePausedAt: now },
+        data: { active: false, nextRunAt: null, failurePausedAt: now, failurePaused: true },
       });
       return streak;
     }),
@@ -127,18 +127,17 @@ export async function pauseRoutineAfterRepeatedFailures(
 }
 
 /**
- * How the last finished run failed, for each routine that is off and that failing runs have
- * paused before, in the words its chat was told. It states the last run's result, not why the
- * routine is off now: one turned off by hand after being resumed reads the same.
+ * How the last finished run failed, for each routine that failing runs paused and that has not
+ * been turned back on since, in the words its chat was told.
  */
 export async function failurePausedRunErrors(
   prisma: PrismaClient,
-  routines: { id: string; userId: string; active: boolean; failurePausedAt: Date | null }[],
+  routines: { id: string; userId: string; active: boolean; failurePaused: boolean }[],
 ): Promise<Map<string, string>> {
   const errors = new Map<string, string>();
   // One at a time: a bot can keep any number of paused routines.
-  for (const { id, userId, active, failurePausedAt } of routines) {
-    if (active || !failurePausedAt) continue;
+  for (const { id, userId, active, failurePaused } of routines) {
+    if (active || !failurePaused) continue;
     const last = await prisma.run.findFirst({
       where: { routineId: id, userId, trigger: "routine", status: { in: ["completed", "failed"] } },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],

@@ -1,0 +1,299 @@
+// Connect apps: app pages, tool permissions, MCP servers, tool sources and plugins, against fixtures only.
+// The core flow against a server that is only fixtures: no network, the same on every host.
+// Live streams have no fixture, so they fail to open here and the app shows what its reads returned.
+// Wide enough for a window's side-by-side panes. A phone keeps its own size.
+size 1100x760
+fail fetch "http://127.0.0.1"
+answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth": true, "passwordReset": false, "resetUrl": null, "demoAccount": null}
+answer fetch "https://rakazo.test/api/auth/sign-in/email" with 200 {"token": "fixture-token.signature"}
+answer fetch "https://rakazo.test/api/auth/sign-out" with 200 {}
+answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1"}}
+answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": [{"id": "b1", "name": "Research", "preview": "The report is ready.", "unread": true, "status": "idle", "color": "#3EC5A8", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}, {"id": "b2", "name": "Standup", "preview": "", "unread": false, "status": "idle", "color": "#F5A03C", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T08:00:00.000Z"}]}, {"id": "s2", "name": "Work", "groups": [], "bots": []}]}}
+answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Is the report done?"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "The report is ready."}]}]}}
+answer fetch "https://rakazo.test/rpc/threads/markRead" with 200 {"json": {"ok": true, "unreadAfterSeq": null}}
+answer fetch "https://rakazo.test/rpc/connections/catalog" with 200 {"json": [{"connectorId": "c1", "slug": "notes", "name": "Notes", "logo": null, "connected": false, "noAuth": false}, {"connectorId": "c1", "slug": "calendar", "name": "Calendar", "logo": null, "connected": false, "noAuth": false}, {"connectorId": "c1", "slug": "mail", "name": "Mail", "logo": null, "connected": true, "noAuth": false}]}
+answer fetch "https://rakazo.test/rpc/connections/list" with 200 {"json": [{"id": "n1", "connectorId": "c1", "provider": "mail", "displayName": "Mail", "status": "connected", "capabilities": [], "createdAt": "2026-01-01T08:00:00.000Z"}]}
+answer fetch "https://rakazo.test/rpc/mcp/servers/list" with 200 {"json": []}
+answer fetch "https://rakazo.test/rpc/capabilities/list" with 200 {"json": []}
+answer fetch "https://rakazo.test/rpc/capabilities/sourcePresets" with 200 {"json": []}
+answer fetch "https://rakazo.test/rpc/marketplace/catalog" with 200 {"json": {"entries": [], "unavailableRegistries": [], "skippedEntries": 0}}
+answer fetch "https://rakazo.test/rpc/organizations/list" with 200 {"json": {"activeOrganizationId": null, "organizations": []}}
+
+answer fetch "https://rakazo.test/rpc/spaces/members/list" with 200 {"json": {"spaceName": "Personal", "canManage": true, "members": [{"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "image": null, "role": "owner"}, {"userId": "u2", "name": "Grace", "email": "grace@rakazo.test", "image": null, "role": "member"}]}}
+answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json": []}
+answer fetch "https://rakazo.test/rpc/bots/listArchived" with 200 {"json": []}
+answer fetch "https://rakazo.test/rpc/groups/listArchived" with 200 {"json": []}
+answer fetch "https://rakazo.test/rpc/health" with 200 {"json": {"ok": true, "version": "1.2.3"}}
+answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources."}}
+
+test "a connected app opens its accounts, renames one and sets what a tool may do"
+  answer fetch "https://rakazo.test/rpc/connections/tools" with 200 {"json": [{"name": "MAIL_SEND", "description": "Send an email", "readOnly": false, "approvalKey": "app-tool/send"}, {"name": "MAIL_LIST", "description": "MAIL_LIST", "readOnly": true, "approvalKey": "app-tool/list"}]}
+  answer fetch "https://rakazo.test/rpc/approvalRules/effective" with 200 {"json": {"target": {"scope": "account", "spaceId": "s1"}, "rules": [], "mode": "ask"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "connect-apps"
+  clock settle
+  clock data
+  tap "app-open-c1:mail"
+  clock settle
+  clock data
+  expect tree has "app-account-n1"
+  expect tree has "app-tools"
+  answer fetch "https://rakazo.test/rpc/connections/rename" with 200 {"json": {"id": "n1", "connectorId": "c1", "provider": "mail", "displayName": "Work mail", "status": "connected", "capabilities": [], "createdAt": "2026-01-01T08:00:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/connections/list" with 200 {"json": [{"id": "n1", "connectorId": "c1", "provider": "mail", "displayName": "Work mail", "status": "connected", "capabilities": [], "createdAt": "2026-01-01T08:00:00.000Z"}]}
+  type "app-account-label-n1" "Work mail"
+  type "app-account-label-n1" key "Enter"
+  clock data
+  expect tree missing "app-rename-error"
+  tap "app-tools-other"
+  expect tree has "app-tool-Send"
+  expect tree missing "app-tool-List"
+  answer fetch "https://rakazo.test/rpc/approvalRules/set" with 200 {"json": {"id": "r1", "effect": "deny", "matchKind": "tool", "matchValue": "app-tool/send", "createdAt": "2026-01-01T09:00:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/approvalRules/effective" with 200 {"json": {"target": {"scope": "account", "spaceId": "s1"}, "rules": [{"id": "r1", "effect": "deny", "matchKind": "tool", "matchValue": "app-tool/send", "createdAt": "2026-01-01T09:00:00.000Z"}], "mode": "ask"}}
+  type "app-tool-Send" "deny"
+  clock data
+  expect tree missing "app-tools-save-error"
+
+test "removing an app's last account from its page asks first"
+  answer fetch "https://rakazo.test/rpc/connections/tools" with 200 {"json": []}
+  answer fetch "https://rakazo.test/rpc/approvalRules/effective" with 200 {"json": {"target": {"scope": "account", "spaceId": "s1"}, "rules": [], "mode": "ask"}}
+  answer fetch "https://rakazo.test/rpc/connections/revoke" with 200 {"json": {"ok": true}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "connect-apps"
+  clock settle
+  clock data
+  tap "app-open-c1:mail"
+  clock settle
+  clock data
+  tap "app-uninstall"
+  clock settle
+  answer fetch "https://rakazo.test/rpc/connections/list" with 200 {"json": []}
+  answer fetch "https://rakazo.test/rpc/connections/catalog" with 200 {"json": [{"connectorId": "c1", "slug": "mail", "name": "Mail", "logo": null, "connected": false, "noAuth": false}]}
+  tap "app-remove-confirm"
+  clock data
+  clock settle
+  expect tree missing "app-detail"
+  expect tree has "app-connect-c1:mail"
+
+test "an app is connected for the organization from its page"
+  answer fetch "https://rakazo.test/rpc/organizations/list" with 200 {"json": {"activeOrganizationId": "o1", "organizations": [{"id": "o1", "name": "Acme", "defaultSpaceId": "s1", "spaceIds": ["s1"], "canManage": true, "role": "owner", "memberCount": 3}]}}
+  answer fetch "https://rakazo.test/rpc/connections/beginForOrganization" with 200 {"json": {"connectionId": "n3", "authorizationUrl": null}}
+  answer fetch "https://rakazo.test/rpc/connections/complete" with 200 {"json": {"id": "n3", "connectorId": "c1", "provider": "notes", "displayName": "Notes", "status": "connected", "capabilities": [], "organization": true, "createdAt": "2026-01-01T09:00:00.000Z"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "connect-apps"
+  clock settle
+  clock data
+  tap "app-connect-c1:notes"
+  clock settle
+  clock data
+  expect tree has "app-owner"
+  type "app-owner" "organization"
+  answer fetch "https://rakazo.test/rpc/connections/list" with 200 {"json": [{"id": "n1", "connectorId": "c1", "provider": "mail", "displayName": "Mail", "status": "connected", "capabilities": [], "createdAt": "2026-01-01T08:00:00.000Z"}, {"id": "n3", "connectorId": "c1", "provider": "notes", "displayName": "Notes", "status": "connected", "capabilities": [], "organization": true, "createdAt": "2026-01-01T09:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/connections/tools" with 200 {"json": []}
+  answer fetch "https://rakazo.test/rpc/approvalRules/effective" with 200 {"json": {"target": {"scope": "account", "spaceId": "s1"}, "rules": [], "mode": "ask"}}
+  tap "app-add-account"
+  clock data
+  clock settle
+  clock data
+  expect tree has "app-account-n3"
+  expect tree missing "apps-error"
+
+test "a saved MCP server shows how it stands, saves an edit and is deleted"
+  answer fetch "https://rakazo.test/rpc/mcp/servers/list" with 200 {"json": [{"id": "m1", "spaceId": "s1", "installId": null, "slug": "docs", "name": "Docs", "description": "", "transport": "streamable_http", "endpoint": "https://docs.rakazo.test/mcp", "command": null, "hasArgs": false, "envKeys": [], "fileKeys": [], "headerKeys": [], "hasSecret": false, "oauthStatus": "none", "oauthClientId": null, "health": {"status": "error", "message": "Unauthorized", "code": null, "toolCount": null, "checkedAt": "2026-01-01T08:00:00.000Z"}, "enabled": true, "verbatimResults": false, "revision": 1, "allBots": true, "manageable": true, "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/bots/list" with 200 {"json": [{"id": "b1", "name": "Research", "archivedAt": null}, {"id": "b2", "name": "Standup", "archivedAt": null}]}
+  answer fetch "https://rakazo.test/rpc/mcp/assignments/all" with 200 {"json": []}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "connect-apps"
+  clock settle
+  clock data
+  expect text "owned-state-server-m1" == "Not working"
+  tap "owned-server-m1"
+  clock settle
+  clock data
+  expect text "mcp-server-status" == "Not working"
+  expect text "mcp-server-problem" == "Unauthorized"
+  expect tree has "mcp-server-sign-in"
+  answer fetch "https://rakazo.test/rpc/mcp/servers/save" with 200 {"json": {"id": "m1", "spaceId": "s1", "installId": null, "slug": "docs", "name": "Docs", "description": "", "transport": "streamable_http", "endpoint": "https://docs.rakazo.test/mcp", "command": null, "hasArgs": false, "envKeys": [], "fileKeys": [], "headerKeys": [], "hasSecret": false, "oauthStatus": "none", "oauthClientId": null, "health": {"status": "error", "message": "Unauthorized", "code": null, "toolCount": null, "checkedAt": "2026-01-01T08:00:00.000Z"}, "enabled": true, "verbatimResults": false, "revision": 1, "allBots": true, "manageable": true, "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}}
+  type "mcp-name" "Docs search"
+  type "mcp-access" "chosen"
+  tap "mcp-bot-b1"
+  tap "mcp-save"
+  clock data
+  expect tree missing "mcp-save-error"
+  answer fetch "https://rakazo.test/rpc/mcp/servers/remove" with 200 {"json": {"ok": true}}
+  tap "mcp-delete"
+  clock settle
+  answer fetch "https://rakazo.test/rpc/mcp/servers/list" with 200 {"json": []}
+  tap "mcp-delete-confirm"
+  clock data
+  clock settle
+  expect tree missing "mcp-server"
+  expect tree missing "owned-server-m1"
+
+test "signing in to an MCP server waits for the browser and shows it connected"
+  answer fetch "https://rakazo.test/rpc/mcp/servers/list" with 200 {"json": [{"id": "m1", "spaceId": "s1", "installId": null, "slug": "docs", "name": "Docs", "description": "", "transport": "streamable_http", "endpoint": "https://docs.rakazo.test/mcp", "command": null, "hasArgs": false, "envKeys": [], "fileKeys": [], "headerKeys": [], "hasSecret": false, "oauthStatus": "none", "oauthClientId": null, "health": {"status": "error", "message": "Unauthorized", "code": null, "toolCount": null, "checkedAt": "2026-01-01T08:00:00.000Z"}, "enabled": true, "verbatimResults": false, "revision": 1, "allBots": true, "manageable": true, "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/bots/list" with 200 {"json": []}
+  answer fetch "https://rakazo.test/rpc/mcp/assignments/all" with 200 {"json": []}
+  answer fetch "https://rakazo.test/rpc/mcp/oauth/begin" with 200 {"json": {"status": "authorization_required", "sessionId": "x1", "authorizationUrl": "https://sign-in.rakazo.test/docs"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "connect-apps"
+  clock settle
+  clock data
+  tap "owned-server-m1"
+  clock settle
+  clock data
+  tap "mcp-server-sign-in"
+  clock data
+  tap "@browser" opened
+  clock data
+  expect tree has "mcp-server-cancel-sign-in"
+  answer fetch "https://rakazo.test/rpc/mcp/servers/list" with 200 {"json": [{"id": "m1", "spaceId": "s1", "installId": null, "slug": "docs", "name": "Docs", "description": "", "transport": "streamable_http", "endpoint": "https://docs.rakazo.test/mcp", "command": null, "hasArgs": false, "envKeys": [], "fileKeys": [], "headerKeys": [], "hasSecret": false, "oauthStatus": "connected", "oauthClientId": null, "health": {"status": "ok", "message": null, "code": null, "toolCount": null, "checkedAt": "2026-01-01T08:00:00.000Z"}, "enabled": true, "verbatimResults": false, "revision": 1, "allBots": true, "manageable": true, "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}]}
+  clock +2000
+  clock data
+  expect text "mcp-server-status" == "Connected"
+  expect tree missing "mcp-server-cancel-sign-in"
+  expect tree has "mcp-server-sign-out"
+
+test "an MCP server is added from the add menu"
+  answer fetch "https://rakazo.test/rpc/bots/list" with 200 {"json": []}
+  answer fetch "https://rakazo.test/rpc/mcp/assignments/all" with 200 {"json": []}
+  answer fetch "https://rakazo.test/rpc/mcp/servers/create" with 200 {"json": {"id": "m1", "spaceId": "s1", "installId": null, "slug": "docs", "name": "Docs", "description": "", "transport": "streamable_http", "endpoint": "https://docs.rakazo.test/mcp", "command": null, "hasArgs": false, "envKeys": [], "fileKeys": [], "headerKeys": [], "hasSecret": false, "oauthStatus": "none", "oauthClientId": null, "health": {"status": "error", "message": "Unauthorized", "code": null, "toolCount": null, "checkedAt": "2026-01-01T08:00:00.000Z"}, "enabled": true, "verbatimResults": false, "revision": 1, "allBots": true, "manageable": true, "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "connect-apps"
+  clock settle
+  clock data
+  tap "apps-add"
+  clock settle
+  tap "apps-add-mcp"
+  clock settle
+  clock data
+  expect disabled "mcp-save"
+  type "mcp-name" "Docs"
+  type "mcp-endpoint" "http://docs.rakazo.test/mcp"
+  tap "mcp-save"
+  clock data
+  expect text "mcp-save-error" == "Use an HTTPS address."
+  answer fetch "https://rakazo.test/rpc/mcp/servers/list" with 200 {"json": [{"id": "m1", "spaceId": "s1", "installId": null, "slug": "docs", "name": "Docs", "description": "", "transport": "streamable_http", "endpoint": "https://docs.rakazo.test/mcp", "command": null, "hasArgs": false, "envKeys": [], "fileKeys": [], "headerKeys": [], "hasSecret": false, "oauthStatus": "none", "oauthClientId": null, "health": {"status": "error", "message": "Unauthorized", "code": null, "toolCount": null, "checkedAt": "2026-01-01T08:00:00.000Z"}, "enabled": true, "verbatimResults": false, "revision": 1, "allBots": true, "manageable": true, "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}]}
+  type "mcp-endpoint" "https://docs.rakazo.test/mcp"
+  tap "mcp-save"
+  clock data
+  clock settle
+  clock data
+  expect text "mcp-server-status" == "Not working"
+
+test "a tool source opens and is removed, and an OpenAPI source is added"
+  answer fetch "https://rakazo.test/rpc/capabilities/list" with 200 {"json": [{"id": "k1", "kind": "api", "name": "Billing", "source": "https://billing.rakazo.test/openapi.json", "version": null, "digest": null, "secretConfigured": true, "config": {}, "createdAt": "2026-01-01T08:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": []}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "connect-apps"
+  clock settle
+  clock data
+  expect text "owned-state-source-k1" == "OpenAPI"
+  tap "owned-source-k1"
+  clock settle
+  clock data
+  expect text "tool-source-address" == "https://billing.rakazo.test/openapi.json"
+  answer fetch "https://rakazo.test/rpc/capabilities/remove" with 200 {"json": {"ok": true}}
+  answer fetch "https://rakazo.test/rpc/capabilities/list" with 200 {"json": []}
+  tap "tool-source-remove"
+  clock settle
+  tap "tool-source-confirm"
+  clock data
+  clock settle
+  expect tree missing "tool-source"
+  expect tree missing "owned-source-k1"
+  tap "apps-add"
+  clock settle
+  tap "apps-add-api"
+  clock settle
+  answer fetch "https://rakazo.test/rpc/capabilities/install" with 200 {"json": {"id": "k2", "kind": "api", "name": "Orders", "source": "https://orders.rakazo.test/openapi.json", "version": null, "digest": null, "secretConfigured": false, "config": {}, "createdAt": "2026-01-01T09:00:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/capabilities/list" with 200 {"json": [{"id": "k2", "kind": "api", "name": "Orders", "source": "https://orders.rakazo.test/openapi.json", "version": null, "digest": null, "secretConfigured": false, "config": {}, "createdAt": "2026-01-01T09:00:00.000Z"}]}
+  type "source-name" "Orders"
+  type "source-url" "https://orders.rakazo.test/openapi.json"
+  tap "source-add"
+  clock data
+  clock settle
+  clock data
+  expect tree missing "add-source"
+  expect tree has "owned-source-k2"
+
+test "a plugin from the marketplace opens its preview and installs"
+  answer fetch "https://rakazo.test/rpc/marketplace/catalog" with 200 {"json": {"entries": [{"id": "p1", "name": "tickets", "displayName": "Tickets", "description": "Track support tickets", "keywords": [], "category": null, "logo": null, "homepage": null, "domains": [], "registry": "main", "source": "github:rakazo/tickets", "installedSource": "github:rakazo/tickets", "hasConnector": true, "skillCount": 1}], "unavailableRegistries": [], "skippedEntries": 0}}
+  answer fetch "https://rakazo.test/rpc/capabilities/pluginPreview" with 200 {"json": {"format": "agent-plugins", "name": "Tickets", "version": null, "description": "Track support tickets", "author": null, "homepage": null, "repository": null, "license": null, "keywords": [], "resolvedSha": "0123456789abcdef0123456789abcdef01234567", "pinnedSource": "github:rakazo/tickets@0123456", "installedSource": "github:rakazo/tickets", "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "skills": [{"name": "triage", "description": "Sort tickets"}], "mcpServers": [{"name": "tickets", "transport": "streamable_http", "endpoint": "https://tickets.rakazo.test/mcp", "staticHeaderKeys": []}], "skipped": []}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "connect-apps"
+  clock settle
+  clock data
+  type "apps-search" "tick"
+  tap "plugin-github:rakazo/tickets"
+  clock settle
+  clock data
+  expect tree has "plugin-install"
+  answer fetch "https://rakazo.test/rpc/capabilities/install" with 200 {"json": {"id": "k3", "kind": "plugin", "name": "Tickets", "source": "github:rakazo/tickets", "version": null, "digest": null, "secretConfigured": false, "config": {"parts": ["connector", "skills"]}, "createdAt": "2026-01-01T09:00:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/capabilities/list" with 200 {"json": [{"id": "k3", "kind": "plugin", "name": "Tickets", "source": "github:rakazo/tickets", "version": null, "digest": null, "secretConfigured": false, "config": {"parts": ["connector", "skills"]}, "createdAt": "2026-01-01T09:00:00.000Z"}]}
+  tap "plugin-install"
+  clock data
+  clock settle
+  clock data
+  expect tree has "plugin-skills"
+  expect tree has "plugin-remove"
+  expect tree missing "plugin-change-error"
+
+test "a search with no app found offers the public MCP directory, which connects a server by key"
+  answer fetch "https://rakazo.test/rpc/capabilities/catalogSearch" with 200 {"json": {"enabled": true, "results": [{"domain": "linear.app", "name": "Linear", "description": "", "pageUrl": null, "surfaces": [{"kind": "mcp", "slug": "linear", "source": "https://mcp.linear.app/mcp", "auth": {"type": "bearer", "headerName": null, "note": null}}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "connect-apps"
+  clock settle
+  clock data
+  type "apps-search" "linear"
+  expect tree has "apps-no-match"
+  tap "apps-directory"
+  clock data
+  expect tree has "found-https://mcp.linear.app/mcp"
+  tap "found-connect-https://mcp.linear.app/mcp"
+  clock settle
+  expect tree has "add-source"
+  expect tree has "source-credential"
+  answer fetch "https://rakazo.test/rpc/capabilities/install" with 200 {"json": {"id": "k4", "kind": "mcp", "name": "Linear", "source": "https://mcp.linear.app/mcp", "version": null, "digest": null, "secretConfigured": true, "config": {}, "createdAt": "2026-01-01T09:00:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/capabilities/list" with 200 {"json": [{"id": "k4", "kind": "mcp", "name": "Linear", "source": "https://mcp.linear.app/mcp", "version": null, "digest": null, "secretConfigured": true, "config": {}, "createdAt": "2026-01-01T09:00:00.000Z"}]}
+  type "source-credential" "fixture-key"
+  tap "source-add"
+  clock data
+  clock settle
+  clock data
+  expect tree has "owned-source-k4"

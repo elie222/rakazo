@@ -30,6 +30,7 @@ import { signOut } from "../../lib/auth/api-auth";
 import { replaceWithSignIn } from "../../lib/auth/auth-routing";
 import { selfHosted, showSelfHostedSupport } from "../../lib/billing/self-hosted-support";
 import { endCallBeforeSessionEnd } from "../../lib/calls/call-session";
+import { appUsageSupported } from "../../lib/devices/app-usage";
 import { dateLocaleForUi, useUiLocale } from "../../lib/i18n/i18n";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useMobileTokens, useThemedStyles } from "../../lib/native/native";
@@ -351,6 +352,13 @@ export default function Account() {
             href: "/computers",
             icon: { ios: "desktopcomputer", android: "desktop-outline" },
           })}
+          {appUsageSupported
+            ? settingsLink({
+                title: t`This phone`,
+                href: "/this-phone",
+                icon: { ios: "iphone", android: "phone-portrait-outline" },
+              })
+            : null}
           {me?.paymentWalletProvider
             ? settingsLink({
                 title: t`Wallet`,

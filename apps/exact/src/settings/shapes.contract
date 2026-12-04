@@ -1,27 +1,136 @@
 // What the settings sections read.
+use LabeledChoice from "../shapes.contract"
 
 shape Account
   name: string
   email: string
 
-shape Member
-  id: string
-  name: string
-  email: string
-  initial: string
-  owner: bool
-
-shape SpaceSettings
-  name: string
-  canRename: bool
-  members: Member[]
-
 shape Server
   address: string
   version: string
 
-// One settings section, as the list of sections names it.
+// One settings section, as the list of sections names it. A `symbol` of "" draws the Vault's icon,
+// which Exact's symbols lack.
 shape Pane
   id: string
   title: string
   symbol: string
+
+// A saved approval rule, with the effects it can be switched to.
+shape ApprovalRule
+  id: string
+  label: string
+  path: string
+  effect: string
+  matchKind: string
+  matchValue: string
+  effects: LabeledChoice[]
+
+// The rules of one effect. `applies` is false when the mode ignores them.
+shape ApprovalGroup
+  effect: string
+  title: string
+  applies: bool
+  rules: ApprovalRule[]
+
+// A built-in tool a new rule can name. `search` is what a query matches, lowercased.
+shape RuleChoice
+  value: string
+  label: string
+  search: string
+
+shape Approvals
+  loaded: bool
+  spaceInherited: bool
+  mode: string
+  // Auto needs an approval model.
+  autoAvailable: bool
+  detail: string
+  groups: ApprovalGroup[]
+  choices: RuleChoice[]
+
+shape Payment
+  id: string
+  site: string
+  bot: string
+  when: string
+  amount: string
+
+// The account's spending limit; `shown` once the person can pay or set one.
+shape Spending
+  shown: bool
+  hasLimit: bool
+  summary: string
+  spent: string
+  amount: string
+  currency: string
+  period: string
+  payments: Payment[]
+
+// How the account signs in and can be deleted. `deleteWith` is "password", "code" (emailed),
+// "fresh" (a recent single sign-on needs no proof) or "" when only another client can confirm it.
+shape Security
+  loaded: bool
+  password: bool
+  deleteWith: string
+
+shape Passkey
+  id: string
+  name: string
+  created: string
+
+shape Passkeys
+  items: Passkey[]
+
+shape TrustedSites
+  sites: string[]
+
+shape Lab
+  key: string
+  title: string
+  detail: string
+  on: bool
+
+// What the account keeps about how the app behaves. `chatSaved` is false on a server that keeps
+// chat preferences only per device.
+shape Preferences
+  loaded: bool
+  botStyle: string
+  locale: string
+  locales: LabeledChoice[]
+  timezone: string
+  // Nothing is saved, or the saved zone is not the device's, even as an alias of it.
+  deviceZoneDiffers: bool
+  zones: LabeledChoice[]
+  chatSaved: bool
+  modelPicker: bool
+  streamReplies: bool
+  soundsOffered: bool
+  sounds: bool
+  labs: Lab[]
+
+// A service the server sends data to. `summary` is what asking to allow it says.
+shape AiRecipient
+  key: string
+  name: string
+  detail: string
+  summary: string
+  allowed: bool
+
+shape AiGroup
+  use: string
+  title: string
+  footer: string
+  recipients: AiRecipient[]
+
+shape AiLink
+  name: string
+  url: string
+
+shape AiSharing
+  loaded: bool
+  // The terms the allow dialog showed, so consent is recorded for them.
+  scope: string
+  version: string
+  groups: AiGroup[]
+  links: AiLink[]

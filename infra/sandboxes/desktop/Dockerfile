@@ -4,7 +4,9 @@ RUN /tmp/apt-security.sh \
   && apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends \
     bash ca-certificates curl git python3 python3-pip xvfb x11vnc fluxbox procps \
   && rm -rf /var/lib/apt/lists/*
-RUN useradd -m -s /bin/bash rakazo \
+# Agent-authored scripts often use the unversioned name. Keep it on the installed Python 3.
+RUN ln -s /usr/bin/python3 /usr/local/bin/python \
+  && useradd -m -s /bin/bash rakazo \
   && /tmp/apt-security.sh --check && rm -f /tmp/apt-security.sh
 WORKDIR /home/rakazo
 USER rakazo

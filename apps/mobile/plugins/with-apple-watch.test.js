@@ -65,7 +65,7 @@ it("embeds one watch app with the correct sources, icon, and companion identity"
     expect(embed[0].files).toHaveLength(1);
     const sources = target.buildPhases.find(({ comment }) => comment === "Sources");
     expect(regenerated.hash.project.objects.PBXSourcesBuildPhase[sources.value].files).toHaveLength(
-      4,
+      5,
     );
 
     const watchSigning = config.expo.extra.eas.build.experimental.ios.appExtensions.find(

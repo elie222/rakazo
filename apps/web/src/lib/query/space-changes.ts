@@ -19,12 +19,24 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["connections", "list"],
     ["connections", "tools"],
   ],
+  memory: [
+    ["memory", "providerConfig"],
+    ["memory", "list"],
+    ["memory", "budget"],
+  ],
   preferences: [
     ["mcpClients", "list"],
     ["approvalRules", "list"],
     ["approvalRules", "effective"],
     ["autoReview", "get"],
     ["spaceSettings", "overrides"],
+    ["models", "credentials"],
+    ["models", "list"],
+    ["voice", "catalog"],
+    ["voice", "credentials"],
+    ["voice", "status"],
+    ["voice", "voices"],
+    ["voice", "models"],
   ],
   runs: [
     ["runs", "list"],
@@ -33,12 +45,19 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
   ],
   routines: [["routines", "list"]],
   nativeCalendar: [],
+  deviceWork: [],
   meetingCalendar: [["meetingCalendar", "upcoming"]],
   meetings: [
     ["meetings", "list"],
     ["meetings", "transcript"],
   ],
   artifacts: [["artifacts", "listSpace"]],
+  messagePins: [["threads", "pins"]],
+  board: [
+    ["tickets", "list"],
+    ["tickets", "comments"],
+  ],
+  vault: [["vault", "list"]],
   pages: [
     ["pages", "get"],
     ["pages", "list"],
@@ -53,12 +72,16 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
 export const isReadChangeKind = (kind: string): kind is ReadChangeKind =>
   Object.hasOwn(READS, kind);
 
+export const preferencesChanges = new EventTarget();
+
 /** Reads again what the server says may have changed; only screens showing it refetch. */
-export function spaceChanged(kind: ReadChangeKind, client = queryClient): Promise<void> {
+export async function spaceChanged(kind: ReadChangeKind, client = queryClient): Promise<void> {
   const procedures = READS[kind].map((procedure) => procedure.join("."));
   const filters: QueryFilters = {
-    predicate: ({ queryKey: [path] }) => {
+    predicate: ({ queryKey: [path, , segment] }) => {
       if (!Array.isArray(path)) return false;
+      // The credential provider reads, kept under their own key in the space's.
+      if (kind === "vault" && segment === "credential-providers") return true;
       if (kind === "deploymentModel") return path[2] === "me" || path[2] === "models";
       if (
         kind === "preferences" &&
@@ -74,5 +97,6 @@ export function spaceChanged(kind: ReadChangeKind, client = queryClient): Promis
       return procedures.includes(path.slice(-2).join("."));
     },
   };
-  return refreshQueriesAfterSignal(client, filters);
+  await refreshQueriesAfterSignal(client, filters);
+  if (kind === "preferences") preferencesChanges.dispatchEvent(new Event("change"));
 }

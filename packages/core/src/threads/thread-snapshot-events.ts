@@ -12,7 +12,7 @@ import {
 } from "../messages/events.js";
 import { mergeThreadHistory, upsertMessageById } from "../messages/message-pages.js";
 import { payloadAuthor, replyMetadata } from "../messages/message-replies.js";
-import { isFeedbackReceiptMessage } from "../messages/message-text.js";
+import { isMidTurnCardMessage } from "../messages/message-text.js";
 import {
   BACKGROUND_HELPER_TRIGGER,
   isActive,
@@ -380,8 +380,8 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
       ? activeThreadRuns(prev).filter((run) => run.id !== requestRunId)
       : prev.activeRuns;
     const messages = upsertMessageById(without, next);
-    // A receipt is posted mid-turn. The streamed reply keeps growing below it.
-    if (live && isFeedbackReceiptMessage(blocks)) messages.push(live);
+    // Tool cards can be posted mid-turn. The streamed reply keeps growing below it.
+    if (live && isMidTurnCardMessage(blocks)) messages.push(live);
     return {
       ...prev,
       cursor,

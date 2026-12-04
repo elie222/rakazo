@@ -65,6 +65,7 @@ const { element, account } = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("../devices/app-usage", () => ({ appUsageSupported: false }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../thread/send/unsent-sends", () => ({ unsentSendsRestored: vi.fn(async () => true) }));
 // The unsent-message warning reads this without a screen subscription; tests flip it per case.
