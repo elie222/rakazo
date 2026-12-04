@@ -116,6 +116,7 @@
     "flow": "flows/workspace.yaml",
     "screens": [
       "board",
+      "ticket-fields",
       "approvals",
       "approval-rule-add",
       "vault",

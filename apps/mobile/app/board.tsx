@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { TicketListScope, TicketStatus } from "@rakazo/contracts";
 import { TICKET_LIST_SCOPES, ticketInScope } from "@rakazo/contracts";
-import { useIsFocused } from "expo-router";
+import { useIsFocused, useRouter } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Alert, StyleSheet, Text, View } from "react-native";
 import { BoardOptionsMenu } from "../components/board/board-options-menu";
@@ -25,6 +25,7 @@ export default function BoardScreen() {
   const styles = useThemedStyles(createStyles);
   const sideInsets = useSideInsets();
   const [refreshingEmpty, setRefreshingEmpty] = useState(false);
+  const router = useRouter();
   const dateLocale = useDateLocale();
   const [scope, setScope] = useState<TicketListScope>("board");
   const [groupBy, setGroupBy] = useState<string[]>([]);
@@ -156,6 +157,11 @@ export default function BoardScreen() {
       moving={change.pending}
       onMove={(ticket, status) => change.run({ id: ticket.id, status })}
       onArchive={(ticket) => change.run({ id: ticket.id, archived: !ticket.archivedAt })}
+      onEditFields={
+        fields.length
+          ? (ticket) => router.push({ pathname: "/ticket-fields", params: { ticketId: ticket.id } })
+          : undefined
+      }
       onRefresh={async () => {
         await list.refetch();
       }}
