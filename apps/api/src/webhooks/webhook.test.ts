@@ -219,7 +219,6 @@ describe("githubRoutineEvent", () => {
   const forPullRequest = { eventFilters: { git: { where: { pull_request: ["42"] } } } };
   const checkRun = (runPulls: number[], suitePulls: number[]) =>
     githubRoutineEvent(
-      "check_run",
       {
         action: "completed",
         check_run: {
@@ -617,8 +616,8 @@ describe("inbound webhook HTTP route", () => {
     expect(await post(["closed"])).not.toHaveBeenCalled();
   });
 
-  it("narrows a delivery by a body path and a request header, answering success when it does not match", async () => {
-    const where = { "data.status": ["past_due"], "headers.X-Event": ["invoice"] };
+  it("narrows a delivery by body fields, answering success when it does not match", async () => {
+    const where = { "data.status": ["past_due"], "data.event": ["invoice"] };
     const deps = createDeps({
       routines: [{ ...WEBHOOK_ROUTINE, eventFilters: { webhook: { where } } }],
     });
@@ -628,22 +627,14 @@ describe("inbound webhook HTTP route", () => {
         headers: {
           authorization: `Bearer ${SECRET}`,
           "content-type": "application/json",
-          "x-event": event,
         },
-        body: JSON.stringify({ data: { status } }),
+        body: JSON.stringify({ data: { status, event } }),
       });
 
     const paid = await post("paid", "invoice.updated");
     expect(paid.status).toBe(200);
     expect(await paid.json()).toEqual({ ok: true, ignored: true });
     await post("past_due", "customer.updated");
-    expect(deps.sendUserMessage).not.toHaveBeenCalled();
-    // A header condition reads only the request's headers, never a body key of the same path.
-    await mount(deps).request("/api/v1/bots/bot-1/webhook", {
-      method: "POST",
-      headers: { authorization: `Bearer ${SECRET}`, "content-type": "application/json" },
-      body: JSON.stringify({ data: { status: "past_due" }, headers: { "X-Event": "invoice" } }),
-    });
     expect(deps.sendUserMessage).not.toHaveBeenCalled();
     await post("past_due", "invoice.updated");
     expect(deps.sendUserMessage).toHaveBeenCalledTimes(1);
@@ -1004,7 +995,7 @@ describe("GitHub event HTTP route", () => {
     );
   });
 
-  it("starts a routine only on the Git events its words name", async () => {
+  it("matches a Git delivery's words against the signed payload", async () => {
     const deps = createDeps({
       routines: [
         {
@@ -1021,16 +1012,15 @@ describe("GitHub event HTTP route", () => {
     expect(await ignored.json()).toEqual({ ok: true, ignored: true });
     expect(deps.sendUserMessage).not.toHaveBeenCalled();
 
-    // Named by the event itself, which the payload need not repeat.
     const opened = JSON.stringify({ action: "opened", number: 7 });
-    await app.request(
+    const headerOnly = await app.request(
       "/api/v1/bots/bot-1/github",
       await githubRequest(opened, SECRET, "delivery-2", "pull_request"),
     );
-    // Or by what the payload says.
+    expect(await headerOnly.json()).toEqual({ ok: true, ignored: true });
     const release = JSON.stringify({ ref: "refs/heads/release" });
     await app.request("/api/v1/bots/bot-1/github", await githubRequest(release));
-    expect(deps.sendUserMessage).toHaveBeenCalledTimes(2);
+    expect(deps.sendUserMessage).toHaveBeenCalledTimes(1);
   });
 
   it("narrows a Git event by its pull request, CI result and branch", async () => {

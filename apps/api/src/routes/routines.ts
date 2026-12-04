@@ -28,6 +28,7 @@ import type { Actor, RoutineWatch } from "@rakazo/contracts";
 import {
   canonicalPiProviderId,
   ROUTINE_TRIGGER_REQUIRED,
+  RoutineEventFiltersSchema,
   routineEventFiltersIssue,
 } from "@rakazo/contracts";
 import {
@@ -324,12 +325,14 @@ export function routinesRoutes(ctx: RouterContext) {
         if (input.emailSenders && input.emailSenders !== existing.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
+        const previousWatch = parseRoutineWatch(existing.watch);
+        const watch = input.watch === undefined ? previousWatch : input.watch;
         const triggers = {
           webhookEnabled,
           githubEnabled,
           messageProvider,
           emailSenders,
-          watch: input.watch === undefined ? parseRoutineWatch(existing.watch) : input.watch,
+          watch,
         };
         const filterIssue =
           input.eventFilters && routineEventFiltersIssue(input.eventFilters, triggers);
@@ -370,13 +373,15 @@ export function routinesRoutes(ctx: RouterContext) {
         if (modelChanged) {
           await assertRoutineModel(deps, context.actor, { modelProvider, modelId }, codexCatalog);
         }
-        const previousWatch = parseRoutineWatch(existing.watch);
-        const watch = input.watch === undefined ? previousWatch : input.watch;
         // A stored watch that no longer reads is still the routine's trigger until it is replaced.
         const keepsUnreadableWatch = input.watch === undefined && existing.watch != null && !watch;
         const watchChanged =
           input.watch !== undefined &&
           stableStringify(input.watch) !== stableStringify(previousWatch);
+        const watchFilterChanged =
+          eventFilters !== undefined &&
+          stableStringify(eventFilters.watch) !==
+            stableStringify(RoutineEventFiltersSchema.safeParse(existing.eventFilters).data?.watch);
         const sameMcpEvent =
           watch?.kind === "mcp" &&
           previousWatch?.kind === "mcp" &&
@@ -460,7 +465,7 @@ export function routinesRoutes(ctx: RouterContext) {
           ? null
           : watch || keepsUnreadableWatch
             ? // Turning a watch on, or changing it, checks right away; otherwise keep its rhythm.
-              !existing.active || watchChanged || resumes
+              !existing.active || watchChanged || watchFilterChanged || resumes
               ? firstWatchCheck()
               : existing.nextRunAt
             : crons.length === 0
@@ -508,7 +513,8 @@ export function routinesRoutes(ctx: RouterContext) {
         const writesSchedule = nextRunAt?.getTime() !== existing.nextRunAt?.getTime();
         // An explicit on/off must not undo an enable, a disable or a finished one-shot that landed
         // after the read; neither may a schedule change computed from the old on/off state.
-        const writesActive = input.active !== undefined || scheduleChanged || watchChanged;
+        const writesActive =
+          input.active !== undefined || scheduleChanged || watchChanged || watchFilterChanged;
         // Re-check the parent in the write itself so an archive that lands after the read wins.
         // Model and schedule patches must also match the snapshot they were computed from, so a
         // tick that fired after the read is not rewound onto an occurrence that already ran.

@@ -68,3 +68,18 @@ it("starts only on events that pass the condition, moving its cursor past the re
   );
   expect(matched).toMatchObject({ changed: true, batch: { events: [failed] } });
 });
+
+it("records a delivery gap without running when there is no confirmed match", () => {
+  const initial = mcpWatchOutcome(empty, null, now);
+  const filter = { where: { result: ["failed"] } };
+  const result = mcpWatchOutcome(
+    { ...empty, cursor: "next", truncated: true, events: [event] },
+    initial.state,
+    now,
+    filter,
+  );
+  expect(result).toMatchObject({
+    changed: false,
+    state: { outcome: "unchanged", mcp: { cursor: "next" } },
+  });
+});

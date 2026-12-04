@@ -1,6 +1,6 @@
 import type { ConnectorProvider, JobPublisher, SecretStore } from "@rakazo/adapter-kit";
 import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
-import type { ChatPreferencesPatch, RoutineWatch } from "@rakazo/contracts";
+import type { ChatPreferencesPatch, RoutineEventFilter, RoutineWatch } from "@rakazo/contracts";
 import {
   ROUTINE_NAME_MAX_LENGTH,
   ROUTINE_WATCH_MIN_MINUTES,
@@ -39,9 +39,10 @@ import {
   routineEventsView,
   storeBotWebhookKey,
   storedRoutineEvents,
+  storedRoutineFilter,
   toolEventsFromArg,
+  toolWatchFilter,
   withStoredWatchFilter,
-  withToolWatchFilter,
 } from "../routines/routine-triggers.js";
 import {
   ROUTINE_CHAT_TRIGGER_NOTE,
@@ -858,7 +859,9 @@ export async function scheduleCreateError(
 /** The watch of a `schedule_create` call, which takes no other timing. */
 function scheduleWatch(
   schedule: Record<string, unknown>,
-): { success: true; data: RoutineWatch } | { success: false; error: string } {
+):
+  | { success: true; data: RoutineWatch; filter?: RoutineEventFilter }
+  | { success: false; error: string } {
   const others = Object.keys(schedule).filter((key) => key !== "watch");
   if (others.length) {
     const named =
@@ -884,7 +887,9 @@ function scheduleWatch(
   if (!parsed.success) {
     return { success: false, error: parsed.error.issues.map((issue) => issue.message).join("; ") };
   }
-  return { success: true, data: parsed.data };
+  const condition = toolWatchFilter(raw, parsed.data);
+  if ("error" in condition) return { success: false, error: condition.error };
+  return { success: true, data: parsed.data, ...condition };
 }
 
 /** A routine that runs when something changes, from `schedule_create` with `watch`. */
@@ -905,8 +910,6 @@ async function createWatchFromTool(
 ) {
   const parsed = scheduleWatch(input.schedule);
   if (!parsed.success) return { error: parsed.error };
-  const watched = withToolWatchFilter(input.events, input.schedule.watch);
-  if ("error" in watched) return watched;
   try {
     // Match routine editing's space boundary before creating unattended work.
     const bot = await deps.prisma.bot.findFirst({
@@ -954,7 +957,11 @@ async function createWatchFromTool(
         notify: true,
         active: true,
         watch: parsed.data as Prisma.InputJsonValue,
-        ...watched.events,
+        ...input.events,
+        eventFilters: {
+          ...input.events.eventFilters,
+          ...(parsed.filter ? { watch: parsed.filter } : {}),
+        },
         nextRunAt,
         endsAt: end.endsAt,
       },
@@ -1000,7 +1007,7 @@ async function createWatchFromTool(
     ok: true as const,
     routineId: row.id,
     name: row.name,
-    watch: parsed.data,
+    watch: { ...parsed.data, ...parsed.filter },
     ...(row.endsAt ? { endAt: describeRoutineTiming(row).endAt } : {}),
     note: `Takes a first reading now, then checks every ${parsed.data.everyMinutes} minutes and runs only when it changes.`,
     ...eventsResult(input.events),
@@ -1036,11 +1043,22 @@ export async function listSchedulesFromTool(
         ? { model: { provider: row.modelProvider, id: row.modelId } }
         : {}),
       ...describeRoutineTiming(row),
-      ...(row.watch ? { watch: row.watch, lastCheck: parseRoutineWatchState(row.watchState) } : {}),
+      ...(row.watch
+        ? {
+            watch: watchWithFilter(row),
+            lastCheck: parseRoutineWatchState(row.watchState),
+          }
+        : {}),
       ...(hasRoutineEvents(row) ? { on: routineEventsView(row) } : {}),
       ...(input.groupThreadId ? { inThisChat: row.threadId === input.groupThreadId } : {}),
     })),
   };
+}
+
+function watchWithFilter(row: { id: string; watch: unknown; eventFilters: unknown }) {
+  const filter = storedRoutineFilter(row, "watch");
+  const watch = filter && parseRoutineWatch(row.watch);
+  return watch ? { ...watch, ...filter } : row.watch;
 }
 
 const GROUP_LIST_NOTE =
@@ -1247,8 +1265,7 @@ export async function updateScheduleFromTool(
   let nextRunAt = existing.nextRunAt;
   let carried: Date | null = null;
   const oneShot = isOneShotRoutineCrons(existing.crons);
-  if (input.schedule.cron === "none") [crons, nextRunAt] = [[], null];
-  else if (retime) {
+  if (retime) {
     let timing = input.schedule;
     if (!hasTiming) {
       // startAt or a new timezone alone keeps the current repeat.

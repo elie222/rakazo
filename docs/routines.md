@@ -13,10 +13,6 @@ The quickest way is to ask:
 
 The bot creates the routine and reports each run back in the same chat.
 
-To start an existing routine on an event instead of its schedule, ask for that ("run the deploy
-summary when its webhook fires, not every morning"). The bot keeps the routine's instruction, model
-and settings and removes the schedule in the same change, so it never runs both ways.
-
 ## Create or edit one yourself
 
 On web or desktop, click the bot's name at the top of its chat to open the bot panel. In
@@ -79,49 +75,40 @@ phrases separated by commas, or tell the bot, for example "only when the email m
 invoice". Each trigger keeps its own words: a routine that starts on email and on a webhook can
 narrow one and not the other. An event that contains none of its trigger's words starts nothing and
 uses no model: a webhook or Git delivery is answered as received and ignored, mail is still kept in
-the bot's inbox, and a chat message gets the bot's usual reply. Capitals don't matter. A Git event
-is matched on its name, such as `pull_request`, and on its payload. Removing a trigger removes its
-words.
+the bot's inbox, and a chat message gets the bot's usual reply. Capitals don't matter. Git filters
+read the signed payload. Removing a trigger removes its words.
 
 A trigger can also ask for fields: tell the bot, for example "only Git events for pull request 7
 whose CI failed" or "only webhooks whose `data.object.status` is `past_due`". Every field named
 must match one of its values, whatever its capitals. A field that says who or where (a sender, a
-channel, a repository, a branch, a Git event, action or result) must be the whole value, so `bob`
+channel, a repository, a branch, a Git action or result) must be the whole value, so `bob`
 never matches `bobby`; an email sender is a whole address or a whole domain. Other text matches
 when it contains a value, and a number or yes/no when it equals one. The card lists these
 conditions, and each can be removed there.
 
-| Trigger                | Fields                                                                                                                                           |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Email                  | `from` (address or domain), `subject`, `reply`, `authenticated`, `attachments` (yes or no)                                                       |
-| Chat message           | `from` (sender ID), `channel`                                                                                                                    |
-| Git event              | `event`, `action`, `repository` (`owner/name`), `pull_request` (number), `from` (login), `branch`, `result` (CI conclusion, or a status's state) |
-| Webhook                | Any body key by dotted path, such as `data.object.status` or `labels.0.name`; a form's keys; `headers.<name>` for a request header               |
-| When something changes | Any field of a changed item or connected-app event by dotted path                                                                                |
+| Trigger                | Fields                                                                                                                                  |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Email                  | `from` (address or domain), `subject`, `reply`, `authenticated`, `attachments` (yes or no)                                              |
+| Chat message           | `from` (sender ID), `channel`                                                                                                           |
+| Git event              | `action`, `repository` (`owner/name`), `pull_request` (number), `from` (login), `branch`, `result` (CI conclusion, or a status's state) |
+| Webhook                | Any body key by dotted path, such as `data.object.status` or `labels.0.name`; a form's keys                                             |
+| When something changes | Any field of a changed item or connected-app event by dotted path                                                                       |
 
 A change trigger can be narrowed when it compares items one by one (a tool or command with
 tracked fields) or when it waits for a connected-app event. It then runs only when a new or updated
 item, or a new event, matches; a removed item never does. When nothing matches, no model is used:
 the check is recorded with what it saw and moves past that change, so it is not judged again. The
 first check only records what is there. A connected-app event's own arguments, offered when the
-app declares them, still narrow what the app sends; words and fields narrow what arrives. With more
-items than a watch keeps track of, any change runs the routine.
+app declares them, still narrow what the app sends; words and fields narrow what arrives. If there are too many items to compare or an app reports missed events, a filtered watch
+runs only on items or events it can confirm match.
 
-### Which apps start a routine
-
-| App                              | How it starts a routine                                   | Fields to narrow it by                                                                                            |
-| -------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| GitHub                           | Git event trigger                                         | See Git event above                                                                                               |
-| Slack, Teams and other chat apps | Chat message trigger                                      | `from`, `channel`, words                                                                                          |
-| Email to the bot                 | Email trigger                                             | See Email above                                                                                                   |
-| Gmail and other connected apps   | A change trigger on a connected app's tool, or its events | The item's or event's fields, such as `from` or `subject`; the account is the connected one                       |
-| Linear                           | Webhook (issue events)                                    | `data.team.name`, `data.project.name`, `data.title`, `data.state.name`, `data.cycle.number`, `data.assignee.name` |
-| Sentry                           | Webhook (issue events)                                    | `data.issue.project.slug`, `data.issue.title`, `data.issue.status`                                                |
-| PagerDuty                        | Webhook (V3 subscription)                                 | `event.data.service.summary`, `event.data.title`, `event.data.status`                                             |
-
-Linear, Sentry and PagerDuty have no app of their own here: point their webhook at the routine's
-webhook URL. A Teams message narrowed by team, a Slack emoji reaction, and an instant Gmail
-notification are not triggers here.
+> [!NOTE]
+> A routine run started by a webhook, an email or a Slack message follows your
+> [approval](./approvals.md) mode and Always allow list. Since outside text could steer it, tools
+> that change something are checked even if they never ask in your own chats. Nobody may be
+> watching, so an approval card it posts expires after 30 minutes by default and the action isn't done.
+> `UNATTENDED_APPROVAL_EXPIRE_AFTER_MS` changes that window. Always allow on a
+> tool such as shell or the browser lets outside text use it freely.
 
 ## Test, pause and review
 

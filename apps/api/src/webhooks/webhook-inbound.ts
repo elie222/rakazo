@@ -87,10 +87,9 @@ export function parseWebhookPayload(
  */
 export function webhookMatchText(
   raw: string,
-  contentType: string | undefined,
   payload: Record<string, unknown>,
+  form?: URLSearchParams,
 ): string {
-  const form = formBody(raw, contentType);
   const read = form
     ? [...form].map(([key, value]) => `${key}=${value}`).join("\n")
     : JSON.stringify(payload);
@@ -109,22 +108,19 @@ function formBody(raw: string, contentType: string | undefined): URLSearchParams
 
 /**
  * A webhook delivery as a routine's condition reads it: its text as `webhookMatchText` gives it,
- * `headers.<name>` for a request header (any capitals), and any other name as a dotted path into
- * the body, or a form body's key.
+ * and its fields as dotted paths into the body or as form keys.
  */
 export function webhookRoutineEvent(
   raw: string,
   contentType: string | undefined,
   payload: Record<string, unknown>,
-  headers: Headers,
 ): RoutineEvent {
   const form = formBody(raw, contentType);
   return {
-    text: webhookMatchText(raw, contentType, payload),
+    get text() {
+      return webhookMatchText(raw, payload, form);
+    },
     field: (name) => {
-      // Only a name a header can have is looked up: any other would make `get` throw.
-      const header = /^headers\.([!#$%&'*+.^_`|~0-9a-z-]+)$/i.exec(name)?.[1];
-      if (header !== undefined) return headers.get(header) ?? undefined;
       if (form) return form.has(name) ? form.getAll(name) : undefined;
       return jsonEventField(payload, name);
     },

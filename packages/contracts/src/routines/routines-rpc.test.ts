@@ -95,7 +95,8 @@ describe("the conditions that limit which events start a routine", () => {
       "where",
       "data.status",
     ]);
-    expect(where("webhook", { "headers.x-event": ["paid"] }).success).toBe(true);
+    expect(where("webhook", { "data.status": ["paid"] }).success).toBe(true);
+    expect(where("git", { event: ["pull_request"] }).success).toBe(false);
     const six = Object.fromEntries(Array.from({ length: 6 }, (_, index) => [`f${index}`, ["x"]]));
     expect(where("webhook", six).success).toBe(false);
     expect(where("webhook", { status: [] }).success).toBe(false);

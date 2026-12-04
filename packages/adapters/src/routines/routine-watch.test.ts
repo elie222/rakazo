@@ -25,6 +25,7 @@ import {
   validateRoutineWatch,
   watchFolder,
 } from "./routine-watch.js";
+import { MAX_TRACKED_ENTRIES } from "./routine-watch-reading.js";
 
 vi.mock("../computers/computer-lifecycle.js", async (original) => ({
   ...(await original()),
@@ -121,6 +122,23 @@ describe("compareReading with a condition", () => {
     NOW,
   ).state;
   const filter = { where: { status: ["urgent"] } };
+
+  it("does not run across the tracking limit and resumes matching after a new baseline", () => {
+    const large = read(Array.from({ length: MAX_TRACKED_ENTRIES + 1 }, (_, id) => ({ id })));
+    const overflow = compareReading(previous, large, NOW, filter);
+    expect(overflow.changed).toBe(false);
+    const recovered = compareReading(
+      overflow.state,
+      read([{ id: 1, status: "open" }]),
+      NOW,
+      filter,
+    );
+    expect(recovered.changed).toBe(false);
+    expect(
+      compareReading(recovered.state, read([{ id: 1, status: "urgent" }]), NOW, filter).changed,
+    ).toBe(true);
+    expect(compareReading(previous, large, NOW).changed).toBe(true);
+  });
 
   it("runs on a new or updated item that matches, naming only those", () => {
     const after = read([

@@ -25,7 +25,6 @@ export const NO_MATCHING_ITEM = "No new or updated item matched the condition.";
  * Pure: decides baseline / unchanged / changed and describes the change. With a condition, a
  * change counts only when a new or updated item passes it; removed items never do. One that none
  * passes is recorded as unchanged with what was seen, so the same change is not judged again.
- * Without items to read (more than the watch keeps), any change counts.
  */
 export function compareReading(
   previous: RoutineWatchState | null,
@@ -47,16 +46,29 @@ export function compareReading(
   }
   let before = previous.entries;
   let after = reading.entries;
-  if (filter && before && after && reading.items) {
+  if (filter) {
+    if (!before || !after || !reading.items) {
+      return {
+        changed: false,
+        state: {
+          ...base,
+          outcome: "unchanged",
+          detail: "Too many watched items to check the condition.",
+        },
+      };
+    }
     const was = before;
-    const changed = Object.keys(after).filter(
-      (id) => !Object.hasOwn(was, id) || itemFields(was[id]) !== itemFields(after?.[id]),
+    const items = reading.items;
+    const changed = Object.entries(after).filter(
+      ([id, signature]) => !Object.hasOwn(was, id) || itemFields(was[id]) !== itemFields(signature),
     );
     const matched = new Set(
-      changed.filter((id) =>
-        newRecords(Object.hasOwn(was, id) ? was[id] : undefined, reading.items?.[id] ?? []).some(
-          (record) => eventPassesFilter(filter, jsonRoutineEvent(record)),
-        ),
+      changed.flatMap(([id]) =>
+        newRecords(Object.hasOwn(was, id) ? was[id] : undefined, items[id] ?? []).some((record) =>
+          eventPassesFilter(filter, jsonRoutineEvent(record)),
+        )
+          ? [id]
+          : [],
       ),
     );
     if (matched.size === 0) {
@@ -82,9 +94,7 @@ function newRecords(
   previous: string | undefined,
   records: readonly { fields: string; record: unknown }[],
 ): unknown[] {
-  const left = previous?.startsWith(ITEM_SIGNATURE)
-    ? (JSON.parse(previous.slice(ITEM_SIGNATURE.length)) as { fields: string[] }).fields
-    : [];
+  const left = previous?.startsWith(ITEM_SIGNATURE) ? trackedFields(previous) : [];
   return records.flatMap(({ fields, record }) => {
     const at = left.indexOf(fields);
     if (at === -1) return [record];
@@ -142,9 +152,20 @@ function itemTitle(signature: string | undefined): string | null {
 /** Titles are display details, never implicit tracked fields. */
 function itemFields(signature: string | undefined): string | undefined {
   if (!signature?.startsWith(ITEM_SIGNATURE)) return signature;
-  return stableStringify(
-    (JSON.parse(signature.slice(ITEM_SIGNATURE.length)) as { fields: unknown }).fields,
-  );
+  return stableStringify(trackedFields(signature));
+}
+
+function trackedFields(signature: string): string[] {
+  const error = "The previous watch reading is invalid.";
+  try {
+    const entry = JSON.parse(signature.slice(ITEM_SIGNATURE.length)) as { fields?: unknown } | null;
+    if (Array.isArray(entry?.fields) && entry.fields.every((field) => typeof field === "string")) {
+      return entry.fields;
+    }
+  } catch (cause) {
+    throw new RoutineWatchError(error, { cause });
+  }
+  throw new RoutineWatchError(error);
 }
 
 /**

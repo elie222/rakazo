@@ -500,6 +500,25 @@ describe("routines.update", () => {
     expect(update.mock.calls[0]![0].data).not.toHaveProperty("watchState");
   });
 
+  it("re-arms a watch when its condition changes without clearing the last reading", async () => {
+    const nextRunAt = new Date(Date.now() + 60_000);
+    const { call, update } = fixture(false, false, {
+      crons: [],
+      active: true,
+      nextRunAt,
+      watch: { kind: "tool", tool: "list_items", track: ["id", "status"] },
+      eventFilters: { watch: { contains: ["invoice"] } },
+    });
+    expect(
+      (await call({ runAt: undefined, eventFilters: { watch: { contains: ["refund"] } } })).status,
+    ).toBe(200);
+    const [{ where, data }] = update.mock.calls[0]!;
+    expect(where.nextRunAt).toEqual(nextRunAt);
+    expect(data.nextRunAt).toBeInstanceOf(Date);
+    expect(data.nextRunAt).not.toEqual(nextRunAt);
+    expect(data).not.toHaveProperty("watchState");
+  });
+
   const ownModel = {
     modelProvider: "openai-compatible",
     modelId: "old-model",

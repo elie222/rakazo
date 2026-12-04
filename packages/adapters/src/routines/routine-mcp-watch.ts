@@ -6,7 +6,7 @@ import type {
 } from "@rakazo/contracts";
 import { StoredRoutineWatchStateSchema } from "@rakazo/contracts";
 import type { RoutineEvent } from "@rakazo/core";
-import { eventPassesFilter, jsonRoutineEvent } from "@rakazo/core";
+import { eventPassesFilter, jsonEventField } from "@rakazo/core";
 import { readJsonColumn } from "@rakazo/db";
 import type { McpEventClient } from "../mcp/events/event-client.js";
 import { isMcpEventRetryable, McpEventRequestError } from "../mcp/events/event-client.js";
@@ -52,7 +52,8 @@ const NO_MATCHING_EVENT = "No new event matched the condition.";
 /** An event's payload as a condition reads it: its fields when it is a JSON object. */
 function mcpRoutineEvent(data: string): RoutineEvent {
   try {
-    return { ...jsonRoutineEvent(JSON.parse(data)), text: data };
+    const value: unknown = JSON.parse(data);
+    return { text: data, field: (name) => jsonEventField(value, name) };
   } catch {
     return { text: data };
   }
@@ -67,7 +68,7 @@ export type RoutineMcpEventBatch = {
 /**
  * The cursor and recent event IDs commit with the run, so replay after an interrupted check is safe.
  * With a condition, only events that pass it start the run; the rest are still marked seen and the
- * cursor moves past them. A gap still starts it, since a missed event may have matched.
+ * cursor moves past them.
  */
 export function mcpWatchOutcome(
   poll: Poll,
@@ -87,10 +88,10 @@ export function mcpWatchOutcome(
     else skipped++;
   }
   const gap = poll.truncated || Boolean(previous?.mcp && !sameRevision);
-  const changed = events.length > 0 || gap;
+  const changed = events.length > 0 || (!filter && gap);
   const state: StoredRoutineWatchState = {
     checkedAt: now.toISOString(),
-    outcome: changed ? "changed" : sameRevision ? "unchanged" : "baseline",
+    outcome: changed ? "changed" : sameRevision || gap || skipped ? "unchanged" : "baseline",
     fingerprint: null,
     detail: gap
       ? "Some MCP events may have been missed."

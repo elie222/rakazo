@@ -114,7 +114,7 @@ export function mountWebhookHttpRoutes(app: Hono, deps: WebhookDeps) {
     const webhookRoutines = storedRoutinesStartedBy(
       candidates,
       "webhook",
-      webhookRoutineEvent(raw, contentType, payload, c.req.raw.headers),
+      webhookRoutineEvent(raw, contentType, payload),
       INBOUND_ROUTINE_MAX,
     );
     if (webhookRoutines.length === 0) {

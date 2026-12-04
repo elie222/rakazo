@@ -67,7 +67,7 @@ export const ROUTINE_EVENT_FIELD_VALUES_MAX = 50;
 export const ROUTINE_EVENT_FIELDS: Partial<Record<RoutineEventTrigger, readonly string[]>> = {
   email: ["from", "subject", "reply", "authenticated", "attachments"],
   chat: ["from", "channel"],
-  git: ["event", "action", "repository", "pull_request", "from", "branch", "result"],
+  git: ["action", "repository", "pull_request", "from", "branch", "result"],
 };
 
 /**
@@ -77,7 +77,7 @@ export const ROUTINE_EVENT_FIELDS: Partial<Record<RoutineEventTrigger, readonly 
 export const ROUTINE_EVENT_WHOLE_FIELDS: Partial<Record<RoutineEventTrigger, readonly string[]>> = {
   email: ["from"],
   chat: ["from", "channel"],
-  git: ["event", "action", "repository", "pull_request", "from", "branch", "result"],
+  git: ["action", "repository", "pull_request", "from", "branch", "result"],
 };
 
 /**
@@ -164,6 +164,18 @@ export function routineEventTriggers(triggers: {
     chat: Boolean(triggers.messageProvider),
     watch: routineWatchNarrowable(triggers.watch),
   };
+}
+
+export function filtersForActiveTriggers(
+  filters: RoutineEventFilters,
+  has: Record<RoutineEventTrigger, boolean>,
+): RoutineEventFilters {
+  return Object.fromEntries(
+    ROUTINE_EVENT_TRIGGERS.flatMap((trigger) => {
+      const filter = has[trigger] ? filters[trigger] : undefined;
+      return filter ? [[trigger, filter]] : [];
+    }),
+  );
 }
 
 /** The first condition a routine with these triggers cannot carry, and why. */

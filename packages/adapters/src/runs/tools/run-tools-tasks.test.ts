@@ -159,20 +159,6 @@ describe("routine tools in a group run", () => {
     }
     expect(deleteMany).not.toHaveBeenCalled();
   });
-
-  it("refuses removing a routine's timing alongside new timing", async () => {
-    const { ctx, call } = groupRun();
-    await expect(
-      taskTools.schedule_update!(
-        ctx,
-        call("schedule_update", {
-          routineId: "routine-group",
-          cron: "none",
-          startAt: "2026-12-07",
-        }),
-      ),
-    ).resolves.toEqual({ error: 'Give cron "none" alone: it removes the timing.' });
-  });
 });
 
 describe("routine tools on a bot this bot manages", () => {

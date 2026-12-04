@@ -389,17 +389,13 @@ async function onScheduleUpdateCall<T>(
   const { deps, run } = ctx;
   const target = await routinesTarget(ctx, "schedule_update", args);
   if ("error" in target) return target;
-  const input = scheduleUpdateInput(args);
-  if (input.schedule.cron === "none" && Object.keys(input.schedule).length > 1) {
-    return { error: 'Give cron "none" alone: it removes the timing.' };
-  }
   return apply(deps, {
     spaceId: run.spaceId,
     botId: target.botId,
     userId: run.userId,
     threadId: target.threadId,
     ...(target.groupThreadId ? { scopeThreadId: target.groupThreadId } : {}),
-    ...input,
+    ...scheduleUpdateInput(args),
   });
 }
 

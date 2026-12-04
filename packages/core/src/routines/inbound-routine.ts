@@ -147,16 +147,17 @@ export function eventPassesFilter(filter: RoutineEventFilter | undefined, event:
  * never crowd out one it does.
  */
 export function routinesStartedBy<T extends { eventFilters: RoutineEventFilters }>(
-  routines: readonly T[],
+  routines: Iterable<T>,
   trigger: RoutineEventTrigger,
   event: RoutineEvent,
   max = Number.POSITIVE_INFINITY,
 ): T[] {
   const passes = eventReader(event, ROUTINE_EVENT_WHOLE_FIELDS[trigger]);
   const started: T[] = [];
+  if (max <= 0) return started;
   for (const routine of routines) {
-    if (started.length >= max) break;
     if (passes(routine.eventFilters[trigger])) started.push(routine);
+    if (started.length >= max) break;
   }
   return started;
 }

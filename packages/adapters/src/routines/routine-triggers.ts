@@ -6,8 +6,10 @@ import type {
   RoutineEventFilters,
   RoutineEventTrigger,
   RoutineEventWhere,
+  RoutineWatch,
 } from "@rakazo/contracts";
 import {
+  filtersForActiveTriggers,
   ROUTINE_EVENT_CONTAINS_MAX,
   ROUTINE_EVENT_FIELD_VALUES_MAX,
   ROUTINE_EVENT_FIELDS,
@@ -137,12 +139,7 @@ export function eventFiltersAfterUpdate(
   const removed = removesOther || (hadWatch && !has.watch);
   if (!requested && !removed) return undefined;
   const filters = requested ?? storedRoutineEvents(existing).eventFilters;
-  return Object.fromEntries(
-    ROUTINE_EVENT_TRIGGERS.filter((trigger) => has[trigger] && filters[trigger]).map((trigger) => [
-      trigger,
-      filters[trigger],
-    ]),
-  );
+  return filtersForActiveTriggers(filters, has);
 }
 
 /**
@@ -173,25 +170,26 @@ export function storedRoutinesStartedBy<T extends { id: string; eventFilters: un
   event: RoutineEvent,
   max?: number,
 ): T[] {
-  const readable = rows.flatMap((row) => {
-    try {
-      const filters = readJsonColumn(
-        RoutineEventFiltersSchema,
-        row.eventFilters,
-        eventFiltersColumn(row.id),
-        "reject",
-      );
-      return [{ row, eventFilters: filters }];
-    } catch (error) {
-      if (!(error instanceof JsonColumnMismatchError)) throw error;
-      reportJsonColumnOnce(
-        "A routine's event conditions cannot be read; it starts on none",
-        error.row,
-      );
-      return [];
+  function* readable() {
+    for (const row of rows) {
+      try {
+        const eventFilters = readJsonColumn(
+          RoutineEventFiltersSchema,
+          row.eventFilters,
+          eventFiltersColumn(row.id),
+          "reject",
+        );
+        yield { row, eventFilters };
+      } catch (error) {
+        if (!(error instanceof JsonColumnMismatchError)) throw error;
+        reportJsonColumnOnce(
+          "A routine's event conditions cannot be read; it starts on none",
+          error.row,
+        );
+      }
     }
-  });
-  return routinesStartedBy(readable, trigger, event, max).map(({ row }) => row);
+  }
+  return routinesStartedBy(readable(), trigger, event, max).map(({ row }) => row);
 }
 
 /** A trigger as a bot reads and writes it: bare, or an object with its condition beside it. */
@@ -354,34 +352,13 @@ function toolCondition(
   return Object.keys(filter).length ? { filter } : {};
 }
 
-/**
- * A `schedule_create` routine's events with its watch's own condition (`watch.contains`,
- * `watch.where`) beside those `on` gives. Only a watch whose items are compared can carry one.
- */
-export function withToolWatchFilter(
-  events: RoutineEvents,
-  watch: unknown,
-): { ok: true; events: RoutineEvents } | { error: string } {
-  let raw = watch;
-  if (typeof raw === "string") {
-    try {
-      raw = JSON.parse(raw);
-    } catch {
-      // The watch itself refuses this, with its own message.
-      return { ok: true, events };
-    }
-  }
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: true, events };
+export function toolWatchFilter(raw: unknown, watch: RoutineWatch) {
   const read = toolCondition(raw as Record<string, unknown>, "watch", "watch");
   if ("error" in read) return read;
-  if (!read.filter) return { ok: true, events };
-  if (!routineWatchNarrowable(RoutineWatchSchema.safeParse(raw).data)) {
+  if (read.filter && !routineWatchNarrowable(watch)) {
     return { error: "watch.contains and watch.where need a tool or command watch with track." };
   }
-  return {
-    ok: true,
-    events: { ...events, eventFilters: { ...events.eventFilters, watch: read.filter } },
-  };
+  return read;
 }
 
 /** New events for a routine, keeping the condition its watch already had. */

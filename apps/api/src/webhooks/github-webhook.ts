@@ -167,7 +167,6 @@ function text(value: unknown): string | undefined {
  * or deployment status's state).
  */
 export function githubRoutineEvent(
-  event: string,
   payload: Record<string, unknown>,
   eventText: string,
 ): RoutineEvent {
@@ -198,7 +197,6 @@ export function githubRoutineEvent(
     ),
   ];
   const fields: Record<string, EventFieldValue | EventFieldValue[] | undefined> = {
-    event,
     action: text(payload.action),
     repository: text(record(payload.repository)?.full_name),
     pull_request: pulls.length ? pulls : undefined,
@@ -213,7 +211,8 @@ export function githubRoutineEvent(
       (statusBranches.length ? statusBranches : undefined),
     result:
       text(run?.conclusion) ??
-      (event === "status" ? text(payload.state) : text(record(payload.deployment_status)?.state)),
+      text(record(payload.deployment_status)?.state) ??
+      (statusBranches.length || safeSha(payload.sha) ? text(payload.state) : undefined),
   };
   return {
     text: eventText,
@@ -301,11 +300,7 @@ export function mountGithubWebhookRoute(
     const githubRoutines = storedRoutinesStartedBy(
       candidates,
       "git",
-      githubRoutineEvent(
-        githubEvent,
-        payload,
-        `${githubEvent}\n${webhookMatchText(body, undefined, payload)}`,
-      ),
+      githubRoutineEvent(payload, webhookMatchText(body, payload)),
       INBOUND_ROUTINE_MAX,
     );
     if (githubRoutines.length === 0) {

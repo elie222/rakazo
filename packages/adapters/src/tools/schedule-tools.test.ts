@@ -1251,6 +1251,16 @@ describe("scheduleCreateError", () => {
     await expect(check({ ...named, watch: JSON.stringify(watch) })).resolves.toBeUndefined();
     await expect(check({ ...named, every: 1, unit: "days" })).resolves.toBeUndefined();
   });
+
+  it("requires tracked items before asking for approval of a filtered command watch", async () => {
+    const narrowed = { ...watch, contains: ["invoice"] };
+    await expect(check({ ...named, watch: narrowed })).resolves.toMatch(
+      /need a tool or command watch with track/,
+    );
+    await expect(
+      check({ ...named, watch: JSON.stringify({ ...narrowed, track: ["id"] }) }),
+    ).resolves.toBeUndefined();
+  });
 });
 
 describe("command watch approval classification", () => {
@@ -2529,38 +2539,6 @@ describe("schedule tools with events", () => {
       on: { git: true },
       changes: { on: { before: { webhook: true }, after: { git: true } } },
     });
-  });
-
-  it("moves a scheduled routine onto an event in one update, keeping what it does", async () => {
-    const scheduled = {
-      ...deployRoutine,
-      crons: ["0 9 * * *"],
-      nextRunAt: new Date(Date.now() + 3_600_000),
-      webhookEnabled: false,
-    };
-    const { updateDeps, updateMany } = routineUpdateDeps(scheduled);
-    const unschedule = (on?: unknown) =>
-      updateScheduleFromTool(updateDeps, {
-        ...owner,
-        routineId: "routine-1",
-        schedule: { cron: "none" },
-        ...(on ? { on } : {}),
-      });
-
-    expect(await unschedule()).toEqual({
-      error: "A routine needs a schedule or an event. Cancel it instead.",
-    });
-    expect(updateMany).not.toHaveBeenCalled();
-    expect(await unschedule({ webhook: true })).toMatchObject({
-      ok: true,
-      crons: [],
-      nextRunAt: null,
-      on: { webhook: true },
-    });
-    const [[{ data }]] = updateMany.mock.calls as unknown as [[{ data: Record<string, unknown> }]];
-    expect(data).toMatchObject({ crons: [], nextRunAt: null, active: true, webhookEnabled: true });
-    expect(data).not.toHaveProperty("prompt");
-    expect(data).not.toHaveProperty("modelProvider");
   });
 
   it("lists a routine's events", async () => {

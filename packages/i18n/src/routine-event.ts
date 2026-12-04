@@ -17,8 +17,6 @@ function namedFieldLabel(trigger: RoutineEventTrigger, field: string): string {
       return t`attachments`;
     case "channel":
       return t`channel`;
-    case "event":
-      return t`event`;
     case "action":
       return t`action`;
     case "repository":
@@ -41,6 +39,7 @@ export function routineEventFieldText(
   values: readonly string[],
   locale: string,
 ): string {
+  if (trigger === "chat" && field === "from") return t`Specific sender`;
   const accepted = quotedEventPhrases(values, locale);
   // Body paths and item fields are the owner's own words, so they are shown as written.
   const label = ROUTINE_EVENT_FIELDS[trigger]?.includes(field)
