@@ -69,7 +69,7 @@ async function matchesBotChat(
             SELECT "conversationMode", "userId" FROM bots
             WHERE id = ${target.botId} AND "spaceId" = ${target.spaceId}
             FOR SHARE`
-        )[0]
+        )?.[0]
       : undefined;
   const mode = { select: { conversationMode: true, userId: true } } as const;
   const thread = await tx.thread.findUnique({

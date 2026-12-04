@@ -109,7 +109,7 @@ export async function commitBotUpdate(
         FOR UPDATE`,
     );
     const targetThreadIds =
-      lockedThreads.length > 0
+      Array.isArray(lockedThreads) && lockedThreads.length > 0
         ? [...new Set(lockedThreads.map((row) => row.id))]
         : [options.threadId];
     if (data.conversationMode !== undefined) await assertBotIdleForModeSwitch(tx, options.botId);
