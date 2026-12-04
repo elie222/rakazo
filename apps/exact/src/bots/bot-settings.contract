@@ -3,6 +3,7 @@
 use Page, Viewport, Reply, BotModel, Time from "../shapes.contract"
 use BotDetails, BotEmail, ClaimedBotEmail, Exported, Voice from "./shapes.contract"
 use BotEmailClaim from "./bot-email-claim.contract"
+use BotTools from "./bot-tools.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsInput, SettingsButton, SettingsError, SwitchRow, ActionRow from "../ui/settings.contract"
 use IconButton from "../ui/buttons.contract"
 use sheetSide from "../ui/sheet.contract"
@@ -27,6 +28,7 @@ component BotSettings
     time: Time
     // Moves when the bot's settings changed here, so its model reads again.
     revision: number
+    rosterRevision: number
     preferencesRevision: number
     done: action
     // The bot changed, so the chat list reads again.
@@ -44,11 +46,12 @@ component BotSettings
   // The switch being saved and where it is going, shown until the bot reads again.
   state switching = ""
   state switchingTo = false
+  state toolSaves = 0
   // The address field shows once "Get an email address" is picked.
   state claiming = false
   resource page = exactPage() as shape Page
   resource viewport = exactViewport() as shape Viewport
-  resource bot = botSettings(botId) as shape BotDetails else empty()
+  resource bot = botSettings(botId) with rosterRevision as shape BotDetails else empty()
   resource briefUpdatesLab = briefUpdatesLab() with preferencesRevision as shape BriefUpdatesLab else empty()
   resource botVoiceChoices = botVoices(botId) as shape BotVoices else empty()
   resource email = botEmail(botId, bot.name) as shape BotEmail else empty()
@@ -58,6 +61,7 @@ component BotSettings
   // One slot for both picks, so what it shows is the latest pick's outcome.
   mutation modelSaved as shape Reply refreshes model then afterModel
   mutation switched as shape Reply refreshes bot then afterSwitch
+  mutation toolSaved as shape Reply refreshes bot then afterTool
   mutation voicePicked as shape Reply refreshes bot
   mutation restored as shape Reply refreshes bot then afterRestore
   mutation claimed as shape ClaimedBotEmail
@@ -71,6 +75,8 @@ component BotSettings
   derive loaded = bot.id != ""
   derive dirty = name.trim() != bot.name or instructions.trim() != bot.instructions.trim() or description.trim() != bot.description.trim()
   derive busy = pending(saved) or pending(archived) or pending(deleted) or pending(restored) or pending(cleared)
+  derive toolBusy = busy or pending(toolSaved) or pending(bot)
+  derive toolError = match toolSaved { case some(r) => r.error, case none => "" }
   derive modelBusy = pending(modelSaved)
   derive modelError = match modelSaved { case some(r) => r.error, case none => "" }
   derive canSave = loaded and dirty and name.trim() != "" and not busy
@@ -118,6 +124,11 @@ component BotSettings
       send switched = switchBot(botId, key, on)
   action afterSwitch
     switching = ""
+  action changeTool(enabled: bool, name: string)
+    if not toolBusy and name != ""
+      send toolSaved = setBotBuiltinTool(botId, name, enabled, bot.tools.filter(tool => tool.disabled).map(tool => tool.name))
+  action afterTool
+    toolSaves = toolSaves + 1
   action pickVoice(voiceId: string)
     if not pending(voicePicked) and voiceId != bot.voice
       send voicePicked = pickBotVoice(botId, voiceId)
@@ -269,6 +280,9 @@ component BotSettings
             textarea value=description input=editDescription rows=3 maxlength=4000 aria-label="How other bots see it"
               placeholder="What this bot is for" padding="10px 14px" box-sizing="border-box" border="1px solid input"
               border-radius="radius.card" background-color="dialog" color="foreground" testId="bot-description"
+          if loaded
+            BotTools(tools=bot.tools, busy=toolBusy, saveError=(pending(toolSaved) ? "" : toolError),
+              revision=toolSaves, change=changeTool)
           OpenWorkSection(botId=botId)
           BotMemory(botId=botId, revision=revision)
           SettingsSection(title="")

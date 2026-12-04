@@ -422,7 +422,11 @@ members App
     let parts = url.split("/")
     let botId = match parts.at(2) { case some(id) => id, case none => "" }
     let routineId = match parts.at(4) { case some(id) => id, case none => "" }
-    openHit("bot", botId, "", routineId)
+    // A helper bot has no row in the chat list to pick, so its routine opens as its own screen.
+    if inbox.chats.filter(c => c.id == botId).length == 0
+      nav = push(nav, path("routine", botId, routineId))
+    else
+      openHit("bot", botId, "", routineId)
   action openSavedRoutine(id: string, routineId: string, schedule: bool)
     nav = push(nav, path("routine", id, routineId) + (schedule ? "?schedule=1" : ""))
   action openRoutinePanel(id: string)

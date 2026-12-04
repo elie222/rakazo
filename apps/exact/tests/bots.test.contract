@@ -171,6 +171,40 @@ test "an earlier version of a bot's instructions can be restored" on web, macos
   type "bot-instructions" "Be thorough."
   expect tree missing "bot-history"
 
+test "bot tool settings keep a concurrent change when a tool is disabled and enabled"
+  size 402x874
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","disabledBuiltinTools":["remember"]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1"
+  clock data
+  clock settle
+  scroll "bot-tools"
+  tap "bot-tools"
+  expect tree has "bot-enable-tool-remember"
+  answer fetch "https://rakazo.test/rpc/bots/update" with 409 {"json":{"code":"CONFLICT","status":409,"message":"Tool settings changed. Try again."}}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","disabledBuiltinTools":["remember","web_fetch"]}}
+  type "bot-disable-tool" "web_search"
+  clock data
+  expect text "bot-tools-error" == "Tool settings changed. Try again."
+  expect tree has "bot-enable-tool-web_fetch"
+  expect tree missing "bot-enable-tool-web_search"
+  answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","disabledBuiltinTools":["remember","web_fetch","web_search"]}}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","disabledBuiltinTools":["remember","web_fetch","web_search"]}}
+  type "bot-disable-tool" "web_search"
+  clock data
+  expect tree has "bot-enable-tool-web_search"
+  answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","disabledBuiltinTools":["remember","web_search"]}}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","disabledBuiltinTools":["remember","web_search"]}}
+  scroll "bot-enable-tool-web_fetch"
+  tap "bot-enable-tool-web_fetch"
+  clock data
+  expect tree missing "bot-enable-tool-web_fetch"
+  expect tree has "bot-enable-tool-web_search"
+
 test "a bot claims an email address, and a name the server would refuse is caught first" on web, macos
   answer fetch "https://rakazo.test/rpc/bots/emailAddress" with 200 {"json": {"domain": "mail.rakazo.test", "address": null}}
   type "server" "rakazo.test"

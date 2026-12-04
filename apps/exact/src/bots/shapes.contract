@@ -22,6 +22,12 @@ shape BotDetails
   offers: string[]
   // Earlier instructions, newest first.
   history: InstructionVersion[]
+  tools: BotBuiltinTool[]
+
+shape BotBuiltinTool
+  name: string
+  label: string
+  disabled: bool
 
 shape InstructionVersion
   id: string
