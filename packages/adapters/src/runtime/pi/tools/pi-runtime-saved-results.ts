@@ -1,6 +1,7 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import { splitsSurrogatePair } from "@rakazo/core";
+import { getLogger } from "@rakazo/logging";
 import { isVerbatimMcpResult } from "../../../mcp/verbatim-mcp-result.js";
 import { integerArg, positiveIntegerArg } from "../../../tools/workspace-file-tools.js";
 import { shortenToolResultText } from "../../context/context-selection.js";
@@ -237,20 +238,20 @@ function mergeAnnotationIfFits(
   shortened: string,
   annotation: Record<string, unknown>,
 ): { combined: string; fits: boolean; collides?: boolean } | undefined {
+  let parsed: unknown;
   try {
-    const parsed: unknown = JSON.parse(shortened);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      const record = parsed as Record<string, unknown>;
-      if (Object.hasOwn(record, "rakazoSavedResult")) {
-        return { combined: "", fits: false, collides: true };
-      }
-      const combined = JSON.stringify({ ...record, ...annotation });
-      return { combined, fits: combined.length <= TOOL_RESULT_TEXT_LIMIT };
-    }
+    parsed = JSON.parse(shortened);
   } catch {
     // Plain text / non-JSON output falls through to bounded trailer format.
+    return undefined;
   }
-  return undefined;
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+  const record = parsed as Record<string, unknown>;
+  if (Object.hasOwn(record, "rakazoSavedResult")) {
+    return { combined: "", fits: false, collides: true };
+  }
+  const combined = JSON.stringify({ ...record, ...annotation });
+  return { combined, fits: combined.length <= TOOL_RESULT_TEXT_LIMIT };
 }
 
 function boundedAnnotatedPreview(annotation: Record<string, unknown>, shortened: string): string {
@@ -326,6 +327,15 @@ function savedTextForResult(result: unknown, serializedText: string): string {
   return parts.join("\n");
 }
 
+function serializeRawResult(result: unknown, toolName: string): string | undefined {
+  try {
+    return JSON.stringify(result);
+  } catch (error) {
+    getLogger().warn("Failed to serialize tool result as JSON", { toolName, error });
+    return undefined;
+  }
+}
+
 export function serializeToolResult(
   result: unknown,
   strategy: AgentRunRequest["contextStrategy"],
@@ -334,52 +344,48 @@ export function serializeToolResult(
   verbatimMcpServers?: AgentRunRequest["verbatimMcpServers"],
   store?: SavedToolResultStore,
 ): string {
-  try {
-    const text = JSON.stringify(result);
-    if (!text) return "ok";
-    // skill-tools.ts already bounds skill content; the context budget selector may still shorten it.
-    if (
-      text.length <= TOOL_RESULT_TEXT_LIMIT ||
-      VERBATIM_TOOL_RESULTS.has(name) ||
-      isVerbatimMcpResult(name, args, verbatimMcpServers)
-    ) {
-      return text;
-    }
-    const textToSave = savedTextForResult(result, text);
-    const saved = store?.save(name, textToSave);
-    const noteText = saved
-      ? truncatedToolResultNote(saved.id, textToSave.length, isToolResultError(result))
-      : undefined;
-    if ((strategy ?? DEFAULT_CONTEXT_STRATEGY) === "current") {
-      if (!saved || !noteText) return clipToolResultText(text);
-      return withTruncationTrailer(text, noteText);
-    }
-    if (!saved || !noteText) {
-      return shortenToolResultText(text, TOOL_RESULT_TEXT_LIMIT, { name, arguments: args });
-    }
-    const annotation: Record<string, unknown> = {
-      contextTruncated: true,
-      rakazoSavedResult: {
-        id: saved.id,
-        shortenedBy: "rakazo",
-        totalChars: textToSave.length,
-        note: noteText,
-      },
-    };
-    const annotationOverhead = JSON.stringify(annotation).length + 32;
-    const innerBudget = Math.max(256, TOOL_RESULT_TEXT_LIMIT - annotationOverhead);
-    let shortened = shortenToolResultText(text, innerBudget, { name, arguments: args });
-    let merged = mergeAnnotationIfFits(shortened, annotation);
-    if (merged && !merged.fits && !merged.collides) {
-      const overshoot = merged.combined.length - TOOL_RESULT_TEXT_LIMIT;
-      const retryBudget = Math.max(256, innerBudget - overshoot - 64);
-      shortened = shortenToolResultText(text, retryBudget, { name, arguments: args });
-      merged = mergeAnnotationIfFits(shortened, annotation);
-    }
-    if (merged?.fits) return merged.combined;
-    if (merged) return boundedAnnotatedPreview(annotation, shortened);
-    return withTruncationTrailer(shortened, noteText);
-  } catch {
-    return "ok";
+  const text = serializeRawResult(result, name);
+  if (!text) return "ok";
+  // skill-tools.ts already bounds skill content; the context budget selector may still shorten it.
+  if (
+    text.length <= TOOL_RESULT_TEXT_LIMIT ||
+    VERBATIM_TOOL_RESULTS.has(name) ||
+    isVerbatimMcpResult(name, args, verbatimMcpServers)
+  ) {
+    return text;
   }
+  const textToSave = savedTextForResult(result, text);
+  const saved = store?.save(name, textToSave);
+  const noteText = saved
+    ? truncatedToolResultNote(saved.id, textToSave.length, isToolResultError(result))
+    : undefined;
+  if ((strategy ?? DEFAULT_CONTEXT_STRATEGY) === "current") {
+    if (!saved || !noteText) return clipToolResultText(text);
+    return withTruncationTrailer(text, noteText);
+  }
+  if (!saved || !noteText) {
+    return shortenToolResultText(text, TOOL_RESULT_TEXT_LIMIT, { name, arguments: args });
+  }
+  const annotation: Record<string, unknown> = {
+    contextTruncated: true,
+    rakazoSavedResult: {
+      id: saved.id,
+      shortenedBy: "rakazo",
+      totalChars: textToSave.length,
+      note: noteText,
+    },
+  };
+  const annotationOverhead = JSON.stringify(annotation).length + 32;
+  const innerBudget = Math.max(256, TOOL_RESULT_TEXT_LIMIT - annotationOverhead);
+  let shortened = shortenToolResultText(text, innerBudget, { name, arguments: args });
+  let merged = mergeAnnotationIfFits(shortened, annotation);
+  if (merged && !merged.fits && !merged.collides) {
+    const overshoot = merged.combined.length - TOOL_RESULT_TEXT_LIMIT;
+    const retryBudget = Math.max(256, innerBudget - overshoot - 64);
+    shortened = shortenToolResultText(text, retryBudget, { name, arguments: args });
+    merged = mergeAnnotationIfFits(shortened, annotation);
+  }
+  if (merged?.fits) return merged.combined;
+  if (merged) return boundedAnnotatedPreview(annotation, shortened);
+  return withTruncationTrailer(shortened, noteText);
 }

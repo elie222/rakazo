@@ -1,4 +1,5 @@
 import type { Model } from "@earendil-works/pi-ai";
+import { getLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
 import { selectBuiltinToolsForRun } from "../../runs/tools/run-tool-selection.js";
 import { createRuntimeModels } from "./pi-runtime-models.js";
@@ -297,6 +298,36 @@ describe("serializeToolResult", () => {
     const resumed = acquireRunSavedToolResultStore(runId);
     expect(resumed.store.get(saved!.id)?.text).toBe("overlap-pause-first-payload");
     resumed.release(false);
+  });
+
+  it("logs raw JSON serialization failures and lets saved-store failures propagate", () => {
+    const warn = vi.spyOn(getLogger(), "warn").mockImplementation(() => undefined);
+    try {
+      const circular: Record<string, unknown> = {};
+      circular.self = circular;
+      expect(serializeToolResult(circular, "current", "mcp__crm__broken", {})).toBe("ok");
+      expect(warn).toHaveBeenCalledOnce();
+    } finally {
+      warn.mockRestore();
+    }
+
+    const brokenStore = {
+      save: () => {
+        throw new Error("store write failed");
+      },
+      get: () => undefined,
+      totalChars: () => 0,
+    };
+    expect(() =>
+      serializeToolResult(
+        { text: "x".repeat(20_000) },
+        "current",
+        "mcp__crm__huge",
+        {},
+        undefined,
+        brokenStore,
+      ),
+    ).toThrow("store write failed");
   });
 
   function createSerializeTestHost(
