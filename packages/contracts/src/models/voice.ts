@@ -53,6 +53,7 @@ export type VoiceModelInfo = z.infer<typeof VoiceModelInfoSchema>;
 export const VoiceCredentialSchema = z.object({
   id: Id,
   provider: z.string(),
+  providerName: z.string().optional(),
   /** False when the connection authenticates with the account's model connection instead. */
   hasKey: z.boolean(),
   /** The model connection a connection without a key uses, when it names one. */

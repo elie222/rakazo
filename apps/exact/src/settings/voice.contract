@@ -5,6 +5,7 @@ use SettingsPage, SettingsSection, SettingsRow, SettingsButton, SettingsError fr
 shape VoiceProvider
   id: string
   name: string
+  available: bool
   connected: bool
   hasKey: bool
   keyless: bool
@@ -25,7 +26,7 @@ shape VoiceSettings
 shape VoiceChoices
   items: LabeledChoice[]
 
-fn noProvider(): VoiceProvider = VoiceProvider(id="", name="", connected=false, hasKey=false, keyless=false, minKeyLength=0, freeformVoice=false, serverEndpoint=false, baseUrl="", ttsModel="", sttModel="", voiceId="", connections=[])
+fn noProvider(): VoiceProvider = VoiceProvider(id="", name="", available=false, connected=false, hasKey=false, keyless=false, minKeyLength=0, freeformVoice=false, serverEndpoint=false, baseUrl="", ttsModel="", sttModel="", voiceId="", connections=[])
 
 component VoicePane
   props
@@ -44,13 +45,13 @@ component VoicePane
   state changing = false
   derive wanted = selected != "" ? selected : settings.defaultProvider
   derive provider = match first(settings.providers.filter(p => p.id == wanted).concat(settings.providers)) { case some(p) => p, case none => noProvider() }
-  resource choices = voiceChoices(provider.id, provider.connected) with revision as shape VoiceChoices else empty()
+  resource choices = voiceChoices(provider.id, provider.connected and provider.available) with revision as shape VoiceChoices else empty()
   mutation saved as shape Reply refreshes settings, choices then afterSave
   derive error = match saved { case some(r) => r.error, case none => "" }
   derive busy = pending(saved)
   derive changesDefault = provider.id != settings.defaultProvider
   derive voiceLabel = changesDefault ? "Choose account default" : "Voice"
-  derive canConnect = provider.id != "" and (provider.serverEndpoint ? baseUrl.trim() != "" : apiKey.trim().length >= provider.minKeyLength)
+  derive canConnect = provider.available and (provider.serverEndpoint ? baseUrl.trim() != "" : apiKey.trim().length >= provider.minKeyLength)
   action pickProvider(id: string)
     if not busy
       selected = id
@@ -138,7 +139,7 @@ component VoicePane
             select value=provider.id change=pickProvider disabled=busy aria-label="Voice provider" min-width=0 testId="voice-provider"
               for p in settings.providers key=p.id
                 option p.name value=p.id
-          if provider.connected
+          if provider.connected and provider.available
             SettingsRow(label=voiceLabel, first=false)
               if failed(choices)
                 SettingsButton(label="Retry", kind="secondary", enabled=(not busy), press=retryVoices, testId="voice-choices-retry")
@@ -167,7 +168,11 @@ component VoicePane
           SettingsError(message=error, testId="voice-save-error")
         if provider.id != ""
           SettingsSection(title="")
-            if not editing
+            if not provider.available
+              SettingsRow(label="Provider unavailable", first=true)
+                SettingsButton(label="Disconnect", kind="destructive", enabled=(not busy),
+                  press=askDisconnect, testId="voice-disconnect")
+            else if not editing
               for c, i in provider.connections key=c.key
                 SettingsRow(label=c.label, first=(i == 0))
                   SettingsButton(label="Use connection", kind="secondary", enabled=(not busy),

@@ -1,3 +1,4 @@
+import type { VoiceCatalogEntry } from "@rakazo/contracts";
 import { voiceConnectionForm } from "@rakazo/contracts";
 import type { Sources } from "../../app.contract.d.ts";
 import { reply, rpc } from "../api/client.ts";
@@ -12,10 +13,24 @@ export const voiceSources: Pick<
       rpc(store, "voice/credentials", { scope: "account" }),
       rpc(store, "voice/status", { scope: "account" }),
     ]);
+    const known = new Set(catalog.map((entry) => entry.id));
+    const hidden = new Map(
+      credentials
+        .filter(({ provider }) => !known.has(provider))
+        .map((credential) => [credential.provider, credential]),
+    );
+    const unavailable: VoiceCatalogEntry[] = [...hidden.values()].map((credential, index) => ({
+      id: credential.provider,
+      name:
+        credential.providerName ??
+        (hidden.size > 1 ? `Saved voice connection ${index + 1}` : "Saved voice connection"),
+      description: "",
+      transcribe: credential.transcribe,
+    }));
     return {
       loaded: true,
       defaultProvider: status.provider ?? "",
-      providers: catalog.map((entry) => {
+      providers: [...catalog, ...unavailable].map((entry) => {
         const credential = credentials.find((item) => item.provider === entry.id);
         const { modelConnections, serverEndpoint, minKeyLength } = voiceConnectionForm({
           entry,
@@ -26,6 +41,7 @@ export const voiceSources: Pick<
         return {
           id: entry.id,
           name: entry.name,
+          available: known.has(entry.id),
           connected: Boolean(credential),
           hasKey: credential?.hasKey ?? false,
           keyless: entry.keyless ?? false,

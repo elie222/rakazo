@@ -70,3 +70,26 @@ test "Cancel clears an unsuccessful voice connection edit"
   tap "voice-edit-connection"
   expect tree missing "voice-save-error"
   expect text "voice-key" == ""
+
+test "A connection can be removed after its provider becomes unavailable"
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[{"id":"v2","provider":"retired-fixture","providerName":"Earlier Speech","hasKey":true,"isDefault":true,"voiceId":"clear","speechModel":"","transcribe":true}]}
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"retired-fixture","voiceId":"clear"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock data
+  clock settle
+  expect text "voice-provider" == "retired-fixture"
+  expect tree missing "voice-choice"
+  expect tree missing "voice-edit-connection"
+  tap "voice-disconnect"
+  clock settle
+  answer fetch "https://rakazo.test/rpc/voice/disconnect" with 200 {"json":{"ok":true}}
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":false,"ready":false,"transcribe":false,"provider":null,"voiceId":""}}
+  tap "voice-disconnect-confirm"
+  clock data
+  expect tree missing "voice-disconnect"
