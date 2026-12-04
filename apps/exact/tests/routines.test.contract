@@ -516,6 +516,7 @@ test "a routine event condition can limit a new email trigger"
   tap "routine-add-trigger"
   tap "routine-add-email"
   clock data
+  clock settle
   scroll "routine-condition-add-email"
   tap "routine-condition-add-email"
   type "routine-condition-words-email" "invoice, past due"
