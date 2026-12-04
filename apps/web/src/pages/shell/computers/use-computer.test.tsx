@@ -7,8 +7,9 @@ import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SCREEN_FRAME_LOAD_TIMEOUT_MS, screenFrames } from "../../../lib/computers/computer-screen";
+import { recallOpenComputer } from "../../../lib/computers/computer-session";
 import {
   SCREEN_GESTURES_STORAGE_KEY,
   screenGesturesPreference,
@@ -979,6 +980,59 @@ it("hands its lease back when the app leaves an open computer", async () => {
     { botId: "bot-1", leaseId: "lease-1" },
     { context: { keepalive: true } },
   );
+});
+
+describe("leaving the page", () => {
+  const visibility = (value: DocumentVisibilityState) =>
+    act(async () => {
+      Object.defineProperty(document, "visibilityState", { value, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  const stayAway = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  const leave = () => act(async () => window.dispatchEvent(new Event("pagehide")));
+  const keepalive = { context: { keepalive: true } };
+  const onPhone = () =>
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("coarse") }));
+
+  async function holdControl() {
+    const taking = await renderTakingControl();
+    await act(async () => {
+      await taking.takeControl();
+    });
+    expect(recallOpenComputer()).toBe("bot-1");
+    return taking;
+  }
+
+  it("hands back on a desktop when a background tab is closed", async () => {
+    const { release } = await holdControl();
+    await visibility("hidden");
+    await stayAway(30_000);
+    await leave();
+    expect(release).toHaveBeenCalledWith({ botId: "bot-1", leaseId: "lease-1" }, keepalive);
+    expect(recallOpenComputer()).toBeNull();
+  });
+
+  it("hands back on a phone when the page closes as it hides", async () => {
+    onPhone();
+    const { release } = await holdControl();
+    await visibility("hidden");
+    await leave();
+    expect(release).toHaveBeenCalledWith({ botId: "bot-1", leaseId: "lease-1" }, keepalive);
+    expect(recallOpenComputer()).toBeNull();
+  });
+
+  it("keeps control and the open computer when a phone throws away a background page", async () => {
+    onPhone();
+    const { release } = await holdControl();
+    await visibility("hidden");
+    await stayAway(30_000);
+    await leave();
+    expect(release).not.toHaveBeenCalled();
+    expect(recallOpenComputer()).toBe("bot-1");
+  });
 });
 
 it("keeps control when the server refuses I'm done, and hands it back on close", async () => {

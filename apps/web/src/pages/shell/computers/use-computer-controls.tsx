@@ -23,6 +23,7 @@ import {
   recallOpenComputer,
   rememberOpenComputer,
 } from "../../../lib/computers/computer-session";
+import { desktopBridge } from "../../../lib/platform/desktop";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import {
   computerBusyWithRun,
@@ -33,6 +34,9 @@ import { errorText } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
 import type { Panel } from "../right-panel-state";
 import type { ComputerState } from "./use-computer";
+
+/** A page hidden this long before it goes was thrown away in the background, not closed. */
+const DISCARD_HIDDEN_MS = 1_000;
 
 /** Booting, opening, taking over and releasing the computer, and what its views show. */
 export function useComputerControls({
@@ -337,10 +341,20 @@ export function useComputerControls({
     void rpc.computer
       .release({ botId, leaseId }, { context: { keepalive: true } })
       .catch(() => undefined);
-  // Android can throw away a page already in the background. That is not the person leaving: the
-  // lease lapses by itself if they stay away, and the computer reopens if they come back.
+  // A phone's browser can throw away a page that has sat in the background. That is not the person
+  // leaving: the lease lapses by itself if they stay away, and the computer reopens if they come
+  // back. A tab closed on a desktop, or a page closed as it hides, still hands back at once.
+  const hiddenSince = useRef<number | null>(null);
+  useEventListener(document, "visibilitychange", () => {
+    hiddenSince.current = document.visibilityState === "hidden" ? Date.now() : null;
+  });
+  const discardedInBackground = () => {
+    const hidden = hiddenSince.current;
+    if (hidden === null || Date.now() - hidden <= DISCARD_HIDDEN_MS) return false;
+    return window.matchMedia?.("(pointer: coarse)").matches === true && !desktopBridge();
+  };
   useEventListener(computerOpen ? window : null, "pagehide", () => {
-    if (document.visibilityState === "hidden") return;
+    if (discardedInBackground()) return;
     forgetOpenComputer();
     if (heldBotId && heldLeaseId) handBack(heldBotId, heldLeaseId);
   });
