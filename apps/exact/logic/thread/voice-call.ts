@@ -291,8 +291,19 @@ export const voiceCallSources: Pick<
         try {
           await rpc(store, "threads/confirmCallAnswer", pickup, options);
         } catch (error) {
-          if (error instanceof ApiError && error.status === 409)
+          if (error instanceof ApiError && error.status === 409) {
             await bestEffort("remove an expired Exact pickup", removeCallRecord(storage, call.id));
+          } else {
+            await bestEffort(
+              "close an Exact pickup whose confirmation did not arrive",
+              rpc(
+                store,
+                "threads/endCall",
+                { botId, callId: incomingId, durationSeconds: 0 },
+                options,
+              ).then(() => removeCallRecord(storage, call.id)),
+            );
+          }
           throw error;
         }
       }
