@@ -8,6 +8,7 @@ import {
   newClientId,
   respondToIncomingCall,
 } from "@rakazo/core/call-client";
+import { displayName } from "@rakazo/core/display-name";
 import { callAutoLanguagePreference } from "@rakazo/core/speech-locale";
 import { speechFromBlocks } from "@rakazo/core/speech-text";
 import { matchUiLocale } from "@rakazo/core/ui-locale";
@@ -362,7 +363,7 @@ export const voiceCallSources: Pick<
       active = call;
       id = call.id;
       if (!incomingId && preferences.greeting && botName.trim()) {
-        const caller = profile.name?.trim().split(/\s+/u)[0];
+        const caller = displayName(profile.name, "").split(/\s+/u)[0];
         greeting = `Hello${caller ? ` ${caller}` : ""}, ${botName.trim()} here.`;
       }
     });

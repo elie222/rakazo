@@ -114,3 +114,21 @@ test "Turning off the device greeting keeps the next outgoing call quiet"
   expect tree has "end-voice-call"
   clock settle
   expect sent renderReadAloud times == 0
+
+test "An opaque account name is omitted from the call greeting"
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"__fixture_identifier__","email":"ada@rakazo.test","spaceId":"s1","phoneCallsEnabled":true}}
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"voice-fixture","voiceId":"warm"}}
+  answer fetch "https://rakazo.test/rpc/aiConsent/status" with 200 {"json":{"scope":"space","version":"fixture-version","recipients":[]}}
+  answer fetch "https://rakazo.test/rpc/voice/prepare" with 200 {"json":{"ready":true,"utterances":[]}}
+  answer fetch "https://rakazo.test/api/voice/speak" with 503 {"error":"Fixture greeting reached speech."}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "start-voice-call"
+  clock data
+  clock settle
+  expect sent renderReadAloud.2 == "Hello, Research here."

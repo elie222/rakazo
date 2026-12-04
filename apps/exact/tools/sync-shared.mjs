@@ -102,6 +102,7 @@ const CODE = {
   "thread-cards": "core/src/threads/thread-cards",
   "message-quote": "core/src/messages/message-quote",
   "call-client": "core/src/calls/call-client",
+  "display-name": "core/src/bots/display-name",
   "speech-locale": "core/src/calls/speech-locale",
   "speech-text": "core/src/calls/speech-text",
   "voice-response": "core/src/calls/voice-response",
