@@ -74,7 +74,8 @@ members App
   state shareKind = ""
   state sharePickerEntry = -1
   state discardedEntry = -1
-  resource shareDraft = incomingShare() with shareRevision as shape IncomingShare else empty()
+  derive shareRead = shareRevision + sessionEpoch
+  resource shareDraft = incomingShare() with shareRead as shape IncomingShare else empty()
   mutation shareCaptured as shape Reply queue then afterShareCapture
   mutation sharePlaced as shape Reply then afterSharePlacement
   mutation shareDiscarded as shape Reply then afterShareDiscard

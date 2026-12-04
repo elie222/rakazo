@@ -57,7 +57,7 @@ test "Sharing into a chat preserves its existing draft"
   clock settle
   expect text "composer" == "Keep this draft.\n\nShared notes."
 
-test "A share survives an expired saved session" on web
+test "An expired session clears its pending share before the next sign-in" on web
   size 390x844
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
@@ -80,9 +80,8 @@ test "A share survives an expired saved session" on web
   tap "sign-in-submit"
   clock data
   clock settle
-  tap "share-chat-b1"
-  clock data
-  expect text "composer" == "Keep the share."
+  expect tree missing "share-picker"
+  expect tree has "chat-b1"
 
 test "A shared item can go into another Space"
   size 390x844
@@ -171,3 +170,28 @@ test "A file shared while signed out opens as a chat attachment" on ios
   expect text "composer" == ""
   expect text "attached-name-0" == "note.txt"
   expect tree has "send"
+
+test "A full draft leaves shared files available for another chat" on ios
+  size 390x844
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "share:?files=fixtures%2Fnote.txt&files=fixtures%2Flogins.csv&files=fixtures%2Fbot-export.json&files=fixtures%2Fassistant-bots.json"
+  clock data
+  clock settle
+  tap "share-chat-b1"
+  clock data
+  clock settle
+  expect text "attached-name-3" == "assistant-bots.json"
+  type "home" "share:?files=fixtures%2Fnote.txt"
+  clock data
+  clock settle
+  tap "share-chat-b1"
+  clock data
+  expect text "share-error" == "This chat draft can hold up to 4 attachments."
+  tap "share-chat-b2"
+  clock data
+  clock settle
+  expect text "attached-name-0" == "note.txt"

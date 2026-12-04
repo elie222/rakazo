@@ -1,5 +1,6 @@
 import { messageTextFits } from "@rakazo/contracts";
 import { retry } from "@rakazo/core/retry";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Sources } from "../../app.contract.d.ts";
 import { KEPT, Refusal, reply } from "../api/client.ts";
 import { UPLOAD_MAX_BYTES } from "./attachments.ts";
@@ -53,21 +54,17 @@ export const incomingShareSources: Pick<
         const files = await keepSharedAttachments(storage, queuedId, attachments, UPLOAD_MAX_BYTES);
         const incomplete = dropped > 0 || files.length < attachments.length || text !== combined;
         const share = text || files.length ? { id: queuedId, text, files, incomplete } : null;
-        let current: boolean;
+        let keepFiles = false;
         try {
-          current = await saveIncomingShare(storage, share, id, stillCurrent);
-        } catch (error) {
-          await releaseSharedAttachments(
-            storage,
-            files.map(({ path }) => path),
-          );
-          throw error;
+          keepFiles = await saveIncomingShare(storage, share, id, stillCurrent);
+        } finally {
+          if (!keepFiles)
+            await releaseSharedAttachments(
+              storage,
+              files.map(({ path }) => path),
+            );
         }
-        if (!current) {
-          await releaseSharedAttachments(
-            storage,
-            files.map(({ path }) => path),
-          );
+        if (!keepFiles) {
           noContent = "The share was cleared when you signed out.";
         } else if (!share) {
           noContent = combined
@@ -78,10 +75,13 @@ export const incomingShareSources: Pick<
         }
       }
       if (id) {
-        await retry(() => acknowledgeShare(id), {
-          attempts: 3,
-          retryable: (error) => (error as { status?: number } | null)?.status === 502,
-        });
+        await bestEffort(
+          "acknowledge Exact share",
+          retry(() => acknowledgeShare(id), {
+            attempts: 3,
+            retryable: (error) => (error as { status?: number } | null)?.status === 502,
+          }),
+        );
       }
       if (noContent) throw new Refusal(noContent);
     }),

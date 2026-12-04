@@ -77,10 +77,16 @@ export async function keepSharedAttachments(
       if (files.length === ATTACHMENT_MAX_COUNT) break;
       const type = inferAttachmentMimeType(file.name, file.type);
       if (!type || !NATIVE_FILE.test(file.path)) continue;
-      const info = await storage.fs.stat(file.path);
-      if (!info.isFile || !Number.isSafeInteger(info.size) || info.size < 0 || info.size > maxBytes)
-        continue;
-      const bytes = new Uint8Array(await storage.fs.readFile(file.path));
+      let bytes: Uint8Array;
+      try {
+        const { isFile, size } = await storage.fs.stat(file.path);
+        if (!isFile || !Number.isSafeInteger(size) || size < 0 || size > maxBytes) continue;
+        bytes = new Uint8Array(await storage.fs.readFile(file.path));
+      } catch (error) {
+        const code = (error as { code?: string } | null)?.code;
+        if (code === "ENOENT" || code === "EACCES") continue;
+        throw error;
+      }
       if (bytes.byteLength > maxBytes) continue;
       const path = `${FILES}/${id}-${files.length}`;
       await storage.fs.atomicWriteFile(path, bytes);

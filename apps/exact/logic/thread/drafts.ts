@@ -84,8 +84,11 @@ function draftAttachmentPaths(local: DraftStore): string[] {
 async function readDrafts(storage: Storage): Promise<DraftStore> {
   try {
     const record = JSON.parse(new TextDecoder().decode(await storage.fs.readFile(DRAFTS_FILE)));
-    if (record?.version !== 1 || typeof record.drafts !== "object" || !record.drafts)
+    if (record?.version !== 1) return emptyStore();
+    if (typeof record.drafts !== "object" || !record.drafts || Array.isArray(record.drafts)) {
+      await bestEffort("recover Exact shared attachments", recoverSharedAttachments(storage, []));
       return emptyStore();
+    }
     const drafts = new Map(
       Object.entries(
         record.drafts as Record<string, Partial<Saved> & { sharedFiles?: unknown }>,
@@ -164,7 +167,7 @@ async function readDrafts(storage: Storage): Promise<DraftStore> {
     return local;
   } catch (error) {
     rethrowBake(error);
-    if ((error as { code?: string } | null)?.code === "ENOENT")
+    if (error instanceof SyntaxError || (error as { code?: string } | null)?.code === "ENOENT")
       await bestEffort("recover Exact shared attachments", recoverSharedAttachments(storage, []));
     else console.warn("Could not read saved drafts.");
     return emptyStore();
@@ -346,10 +349,11 @@ export async function forgetDrafts(storage: Storage, keepIncoming = false): Prom
   }
   try {
     await writeDrafts(storage, local);
-    await releaseSharedAttachments(storage, files);
   } catch (error) {
     rethrowBake(error);
     console.warn("Could not clear saved drafts.");
+  } finally {
+    await releaseSharedAttachments(storage, files);
   }
 }
 
@@ -379,6 +383,7 @@ export async function saveIncomingShare(
   const queue = local.incoming;
   const previousId = local.lastNativeShare;
   if (accepted) queue.push(accepted);
+  // A sign-out retires an in-flight share as well as the already queued ones.
   if (nativeId) local.lastNativeShare = nativeId;
   try {
     await writeDrafts(storage, local);
