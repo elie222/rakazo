@@ -77,7 +77,7 @@ test "choosing a replacement keeps the fallback in the same position"
   answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"acme","providerName":"Acme","id":"acme-swift","label":"Swift"},{"provider":"acme","providerName":"Acme","id":"acme-deep","label":"Deep"},{"provider":"acme","providerName":"Acme","id":"acme-focus","label":"Focus"},{"provider":"acme","providerName":"Acme","id":"acme-long","label":"Long"}]}
   answer fetch "https://rakazo.test/rpc/models/forRole" with 200 {"json":[{"provider":"acme","providerName":"Acme","id":"acme-swift","label":"Swift"},{"provider":"acme","providerName":"Acme","id":"acme-deep","label":"Deep"},{"provider":"acme","providerName":"Acme","id":"acme-focus","label":"Focus"},{"provider":"acme","providerName":"Acme","id":"acme-long","label":"Long"}]}
   answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[{"id":"k1","provider":"acme","label":"Acme","modelId":null,"hasKey":true}]}
-  answer fetch "https://rakazo.test/rpc/models/role" with 200 {"json":{"primary":{"provider":"acme","modelId":"acme-swift","credentialId":"k1"},"backups":[{"provider":"acme","modelId":"acme-deep","credentialId":"k1"},{"provider":"acme","modelId":"acme-focus","credentialId":"k1"}]}}
+  answer fetch "https://rakazo.test/rpc/models/role" with 200 {"json":{"primary":{"provider":"acme","modelId":"acme-swift","credentialId":"k1"},"backups":[{"provider":"acme","modelId":"acme-deep"},{"provider":"acme","modelId":"acme-focus","credentialId":"k1"}]}}
   answer fetch "https://rakazo.test/rpc/models/media" with 200 {"json":{"image":{"options":[],"selected":null},"video":{"options":[],"selected":null}}}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
@@ -89,9 +89,10 @@ test "choosing a replacement keeps the fallback in the same position"
   clock settle
   expect text "role-main-1-title" == "Deep"
   tap "role-main-replace-1"
-  expect text "replace-main-1-0" == "Long (Acme)"
+  expect text "replace-main-1-0" == "Deep (Acme)"
+  expect text "replace-main-1-1" == "Long (Acme)"
   answer fetch "https://rakazo.test/rpc/models/setRole" with 200 {"json":{"primary":{"provider":"acme","modelId":"acme-swift","credentialId":"k1"},"backups":[{"provider":"acme","modelId":"acme-long","credentialId":"k1"},{"provider":"acme","modelId":"acme-focus","credentialId":"k1"}]}} after 2000
-  tap "replace-main-1-0"
+  tap "replace-main-1-1"
   clock data
   expect disabled "role-main-replace-1"
   answer fetch "https://rakazo.test/rpc/models/role" with 200 {"json":{"primary":{"provider":"acme","modelId":"acme-swift","credentialId":"k1"},"backups":[{"provider":"acme","modelId":"acme-long","credentialId":"k1"},{"provider":"acme","modelId":"acme-focus","credentialId":"k1"}]}}

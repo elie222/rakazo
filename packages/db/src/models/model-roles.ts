@@ -8,6 +8,7 @@ import type {
 } from "@rakazo/contracts";
 import {
   backupChoiceKey,
+  canAddModelRoleChoice,
   canonicalPiProviderId,
   modelRoleChoiceKey,
   ThinkingLevelSchema,
@@ -220,21 +221,21 @@ export async function writeModelRole(
   const current = await getModelRole(tx, target, role);
   const saved = [...(current.primary ? [current.primary] : []), ...current.backups];
   let requestedBackups = patch.backups ?? current.backups;
+  let replacementIndex = -1;
   if (patch.replaceFallback) {
     const { key, choice } = patch.replaceFallback;
-    const at = current.backups.findIndex((item) => modelRoleChoiceKey(item) === key);
-    if (at < 0) throw new ClientError("CONFLICT", "This fallback changed. Open the picker again.");
-    const choiceKey = modelRoleChoiceKey(choice);
-    const modelKey = backupChoiceKey(choice);
-    if (
-      saved.some(
-        (item) =>
-          modelRoleChoiceKey(item) === choiceKey ||
-          (!item.credentialId && !item.creditOfferingId && backupChoiceKey(item) === modelKey),
-      )
-    )
+    replacementIndex = current.backups.findIndex((item) => modelRoleChoiceKey(item) === key);
+    if (replacementIndex < 0)
+      throw new ClientError("CONFLICT", "This fallback changed. Open the picker again.");
+    const others = [
+      ...(current.primary ? [current.primary] : []),
+      ...current.backups.filter((_, index) => index !== replacementIndex),
+    ];
+    if (modelRoleChoiceKey(choice) === key || !canAddModelRoleChoice(choice, others))
       throw new ClientError("CONFLICT", "This model is already in the list.");
-    requestedBackups = current.backups.map((item, index) => (index === at ? choice : item));
+    requestedBackups = current.backups.map((item, index) =>
+      index === replacementIndex ? choice : item,
+    );
   }
   // The same row first, then the same model on another connection.
   const savedThinking = (choice: ModelRoleChoice) =>
@@ -248,12 +249,10 @@ export async function writeModelRole(
     const owners = saved.filter((item) => backupChoiceKey(item) === backupChoiceKey(choice));
     return owners.length === 1 ? owners[0]!.credentialId : undefined;
   };
-  const withThinking = (choice: ModelRoleChoice): ModelRoleChoice => {
+  const withThinking = (choice: ModelRoleChoice, useSavedConnection = true): ModelRoleChoice => {
     const credentialId = choice.creditOfferingId
       ? undefined
-      : choice.credentialId !== undefined
-        ? choice.credentialId
-        : savedConnection(choice);
+      : (choice.credentialId ?? (useSavedConnection ? savedConnection(choice) : undefined));
     const creditOfferingId = choice.creditOfferingId;
     return {
       ...choice,
@@ -268,7 +267,7 @@ export async function writeModelRole(
     patch.primary === undefined ? current.primary : patch.primary && withThinking(patch.primary);
   // The primary already runs first, so a matching fallback would never be tried.
   const backups = requestedBackups
-    .map(withThinking)
+    .map((choice, index) => withThinking(choice, index !== replacementIndex))
     .filter(
       (backup, index, list) =>
         (!primary || modelRoleChoiceKey(backup) !== modelRoleChoiceKey(primary)) &&

@@ -14,6 +14,7 @@ import type {
 import type { ConnectedBackupOption } from "@rakazo/contracts/model-backups";
 import {
   backupChoiceKey,
+  canAddModelRoleChoice,
   connectedBackupOptions,
   modelConnectionNames,
   modelRoleChoiceKey,
@@ -155,12 +156,6 @@ function roleList(
         ? "Same as main model"
         : "Choose a model that can see the screen"
       : "Choose a model";
-  // A row that names no connection runs on its provider's, so its model is taken too.
-  const taken = new Set(
-    rows.map((row) =>
-      row.credentialId || row.creditOfferingId ? modelRoleChoiceKey(row) : backupChoiceKey(row),
-    ),
-  );
   const choice = (option: ConnectedBackupOption) => ({
     key: modelRoleChoiceKey(option),
     title: withConnectionName(option.label, option.connectionName),
@@ -174,8 +169,10 @@ function roleList(
     rows: rows.map((row, index) => {
       const connection = connectionFor(row);
       const level = index === 0 && primary && thinking && levels.length ? thinking : "";
+      const key = modelRoleChoiceKey(row);
+      const others = rows.filter((_, position) => position !== index);
       return {
-        key: modelRoleChoiceKey(row),
+        key,
         model: modelLabel(row),
         detail: [
           connectionName(row),
@@ -186,6 +183,15 @@ function roleList(
           connection && modelSettingsEditable(connection, entryFor(row), row.modelId)
             ? modelRef(row.modelId)
             : "",
+        replacements:
+          index === 0 && primary
+            ? []
+            : options
+                .filter(
+                  (option) =>
+                    modelRoleChoiceKey(option) !== key && canAddModelRoleChoice(option, others),
+                )
+                .map(choice),
       };
     }),
     options: [
@@ -199,11 +205,7 @@ function roleList(
         : []),
       ...options.map(choice),
     ],
-    fallbacks: options
-      .filter(
-        (option) => !taken.has(modelRoleChoiceKey(option)) && !taken.has(backupChoiceKey(option)),
-      )
-      .map(choice),
+    fallbacks: options.filter((option) => canAddModelRoleChoice(option, rows)).map(choice),
     canAdd: Boolean(primary || deployment) && view.backups.length < MAX_MODEL_BACKUPS,
     thinking,
     levels: levels.length

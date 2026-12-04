@@ -214,4 +214,20 @@ describePostgres("model roles (PostgreSQL)", () => {
       backups: [original, choice],
     });
   });
+
+  it("replaces a provider-default fallback with its connected model", async () => {
+    const original = { provider: "azure", modelId: "gpt-5", thinkingLevel: "high" as const };
+    const connected = {
+      provider: original.provider,
+      modelId: original.modelId,
+      credentialId: anthropic,
+    };
+    await updateModelRole(prisma, scope, "main", { backups: [original] });
+
+    await expect(
+      updateModelRole(prisma, scope, "main", {
+        replaceFallback: { key: modelRoleChoiceKey(original), choice: connected },
+      }),
+    ).resolves.toMatchObject({ backups: [{ ...connected, thinkingLevel: "high" }] });
+  });
 });
