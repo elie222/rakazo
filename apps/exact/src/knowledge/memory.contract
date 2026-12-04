@@ -1,5 +1,6 @@
 // Memory notes: the ones every bot in the Space shares, a bot's own, and one note's editor.
 use Page, Viewport, Reply from "../shapes.contract"
+use MemoryProviderCard from "./memory-provider.contract"
 use NoteRow, Note, NoteSaved from "./shapes.contract"
 use SettingsPage, SettingsSection, SettingsButton, SettingsError, NavRow, ActionRow from "../ui/settings.contract"
 use IconButton from "../ui/buttons.contract"
@@ -10,11 +11,15 @@ component MemoryPane
   props
     inset: number
     spaceId: string
+    providerSpaceId: string
+    settingsRevision: number
+  inject
+    memoryNotesRevision: number
   state open = ""
   // The Space the note was opened in: another Space closes it.
   state openedIn = ""
   state revision = 0
-  resource notes = memoryNotes(spaceId != "", spaceId, "") with revision as shape NoteRow[] else empty()
+  resource notes = memoryNotes(spaceId != "", spaceId, "") with settingsRevision + memoryNotesRevision + revision as shape NoteRow[] else empty()
   action openNote(id: string)
     open = id
     openedIn = spaceId
@@ -30,19 +35,20 @@ component MemoryPane
       SettingsPage(inset=inset, testId="memory-note")
         NoteEditor(spaceId=spaceId, botId="", noteId=open, back=closed, done=changed)
     else
-      SettingsPage(inset=inset, testId="memory-pane")
+      SettingsPage(inset=inset, testId=(providerSpaceId == "" ? "memory-pane" : "space-memory-pane"))
+        MemoryProviderCard(spaceId=providerSpaceId, revision=(settingsRevision + revision), changed=changed)
         if failed(notes)
           row justify-content="center" align-items="center" gap=12 padding="24px 0"
             text "Can’t load memory." color="muted-foreground" testId="memory-error"
             SettingsButton(label="Try again", kind="secondary", enabled=true, press=reload, testId="memory-retry")
-        else if pending(notes) and notes.length == 0
+        else if not current(notes)
           row justify-content="center" padding="24px 0"
             progress aria-label="Loading"
         else if notes.length == 0
           text "Nothing remembered yet" color="muted-foreground" text-align="center" padding="24px 0"
             testId="memory-empty"
         else
-          SettingsSection(title="")
+          SettingsSection(title=(providerSpaceId == "" ? "" : "Shared notes"))
             for n, i in notes key=n.id
               NavRow(title=n.path, detail="", first=(i == 0), press=openNote(n.id), testId=`memory-${n.id}`)
 

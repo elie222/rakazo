@@ -16,6 +16,7 @@ export const GROK_BOT_EXPORT_PATH = "grok-bot-export.json";
 export const GROK_BOT_EXPORT_MAX_LENGTH = 1_000_000;
 /** The one path a Rakazo bot import sends: the chosen export, without what stays behind. */
 export const RAKAZO_BOT_EXPORT_PATH = "rakazo-bot-export.json";
+export const RAKAZO_EXPORT_MAX_BYTES = 16 * 1024 * 1024;
 const EXPORT_PATHS: ReadonlySet<string> = new Set([GROK_BOT_EXPORT_PATH, RAKAZO_BOT_EXPORT_PATH]);
 
 /**

@@ -85,7 +85,7 @@ component SettingsScreen
   derive shown = pane == "" or (pane == "billing" and not session.billingEnabled) ? "account" : pane == "appearance" ? "general" : pane
   derive spaceTitle = spaceNamed(spaces, subject)
   derive spaceDetail = shown == "space" and sub != ""
-  derive title = shown == "space" ? (sub == "approvals" ? `${spaceTitle} approvals` : sub == "voice" ? `${spaceTitle} voice` : sub == "models" ? `${spaceTitle} models` : sub == "vault" ? `${spaceTitle} Vault` : spaceTitle) : paneTitle(shown)
+  derive title = shown == "space" ? (sub == "approvals" ? `${spaceTitle} approvals` : sub == "voice" ? `${spaceTitle} voice` : sub == "models" ? `${spaceTitle} models` : sub == "vault" ? `${spaceTitle} Vault` : sub == "memory" ? `${spaceTitle} memory` : spaceTitle) : paneTitle(shown)
   derive sheetWidth = sheetSide(page.platform, viewport.width, 480)
   derive sheetHeight = sheetSide(page.platform, viewport.width, 560)
   view
@@ -269,7 +269,9 @@ component PaneBody
     else if pane == "skills"
       SkillsPane(inset=inset, spaceId=spaceId)
     else if pane == "memory"
-      MemoryPane(inset=inset, spaceId=spaceId)
+      MemoryPane(inset=inset, spaceId=spaceId, providerSpaceId="", settingsRevision=revision)
+    else if pane == "space" and sub == "memory"
+      MemoryPane(inset=inset, spaceId=subject, providerSpaceId=subject, settingsRevision=revision)
     else if pane == "spaces"
       SpacesPane(inset=inset, spaces=spaces, go=go)
     else if pane == "vault" or (pane == "space" and sub == "vault")

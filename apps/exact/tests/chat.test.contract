@@ -98,6 +98,29 @@ test "Read aloud shows the Space consent requirement before preparing speech"
   expect text "read-aloud-error" == "Review AI data sharing in Account settings before continuing."
   expect tree missing "read-aloud-audio"
 
+test "On-device voice reads a bot reply without a hosted connection"
+  size 390x844
+  answer fetch "https://rakazo.test/rpc/aiConsent/status" with 403 {"json":{"code":"FORBIDDEN","message":"This fixture refuses hosted voice."}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock settle
+  clock data
+  tap "device-voice"
+  expect tree has "device-voice-choice"
+  type "home" "/chat/bot/b1"
+  clock settle
+  clock data
+  tap "message-m2" contextmenu
+  tap "read-message-aloud"
+  clock data
+  expect tree has "stop-reading"
+  expect tree missing "read-aloud-audio"
+  expect tree missing "read-aloud-error"
+
 test "An emoji-only reply omits Read aloud"
   size 390x844
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t1","botId":"b1","cursor":2,"olderCursor":null,"run":null,"messages":[{"id":"m2","threadId":"t1","seq":2,"role":"bot","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"text","text":"🎉"}]}]}}
@@ -405,6 +428,27 @@ test "the tools behind a reply are one line that opens, and an unknown block is 
   expect text "step-m1#0-0" == "Write file ×2"
   tap "steps-m1#0"
   expect tree missing "steps-list-m1#0"
+
+test "Hiding tool activity keeps the bot's reply"
+  size 390x844
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t1","botId":"b1","cursor":1,"olderCursor":null,"run":null,"messages":[{"id":"m1","threadId":"t1","seq":1,"role":"bot","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"steps","steps":[{"label":"Read file","count":1}]},{"kind":"text","text":"The report is attached."}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect tree has "steps-summary-m1#0"
+  type "home" "/settings/general"
+  clock settle
+  clock data
+  tap "show-tool-activity"
+  type "home" "/chat/bot/b1"
+  clock settle
+  clock data
+  expect tree missing "steps-summary-m1#0"
+  expect text "message-m1" == "The report is attached."
 
 test "a failed run says why and can be run again"
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "activeRuns": [], "run": {"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "failed", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": "Scripted run failure", "retryable": true, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Try it"}]}]}}

@@ -136,7 +136,7 @@ export const areas = [
         mobile: ["search"],
         exact: ["route:inbox", "src/inbox/chat-list.contract", "src/thread/thread.contract"],
         status: "partial",
-        gap: "Searches the current Space only, without the phone's list of other Spaces' chats. Find in chat is on the window only and marks the whole message rather than the words. No Activity view of runs.",
+        gap: "Finds chats by name across Spaces and searches messages, files, links and routines in the current Space. Find in chat is on the window only and marks the whole message rather than the words. No Activity view of runs.",
       },
       {
         id: "command-menu",
@@ -268,8 +268,7 @@ export const areas = [
         web: ["pages/shell/chat/message-hover-actions.tsx"],
         mobile: ["thread"],
         exact: ["src/thread/message.contract"],
-        status: "partial",
-        gap: "Messages can be read on request. Automatic reading of new replies and device voices are still missing.",
+        status: "done",
       },
       {
         id: "message-pins",
@@ -307,7 +306,7 @@ export const areas = [
         mobile: ["new-bot"],
         exact: ["route:newBot", "route:templates"],
         status: "partial",
-        gap: "Can start from another assistant’s Markdown reply. Structured exports, folders and archives are still missing.",
+        gap: "Can start from another assistant’s Markdown reply or a Rakazo bot export. Other structured exports, folders and archives are still missing.",
       },
       {
         id: "bot-profile",
@@ -349,7 +348,7 @@ export const areas = [
         mobile: ["bot-settings"],
         exact: ["route:botSettings", "route:botNote"],
         status: "partial",
-        gap: "No tools, and open work cannot be removed. Memory shows no note of what did not fit the prompt.",
+        gap: "No tools. Memory shows no note of what did not fit the prompt.",
       },
       {
         id: "bot-archive",
@@ -454,7 +453,7 @@ export const areas = [
         mobile: ["routine"],
         exact: ["route:newRoutine", "route:routine", "src/routines/routine.contract"],
         status: "partial",
-        gap: "An MCP event change trigger is kept but not set up, the Email trigger needs the bot's address claimed first, a one-time routine is not re-armed with a run time, leaving with unsaved edits does not ask first, and confirming it's you takes a password only.",
+        gap: "An MCP event change trigger is kept but not set up, the Email trigger needs the bot's address claimed first, and confirming it's you takes a password only.",
       },
       {
         id: "routine-runs",
@@ -522,9 +521,13 @@ export const areas = [
         name: "Call a bot",
         web: ["components/call/CallWindow.tsx"],
         mobile: ["thread", "(settings)/ai-data-sharing"],
-        exact: ["src/thread/voice-call.contract", "src/thread/incoming-call.contract"],
+        exact: [
+          "src/thread/voice-call.contract",
+          "src/thread/incoming-call.contract",
+          "src/thread/hands-free.contract",
+        ],
         status: "partial",
-        gap: "Exact supports foreground push-to-talk and can answer or decline an incoming call while viewing its Space. Background ringing and hands-free turns remain.",
+        gap: "Exact supports foreground push-to-talk and hands-free turns, and can answer or decline an incoming call while viewing its Space. Background ringing remains.",
       },
       {
         id: "meetings",
@@ -542,7 +545,7 @@ export const areas = [
         mobile: ["(settings)/voice"],
         exact: ["src/settings/voice.contract", "route:spaceVoice"],
         status: "partial",
-        gap: "Account and Space provider connections, voice selection and playback previews work. Device and call settings, language filtering, provider speech-model options and advanced transcription settings remain.",
+        gap: "Account and Space provider connections, voice selection and playback previews work. A device can use its local voice. Call settings, language filtering, provider speech-model options and advanced transcription settings remain.",
       },
     ],
   },
@@ -592,7 +595,7 @@ export const areas = [
         mobileGap: "No import screen.",
         exact: ["route:agentImport"],
         status: "partial",
-        gap: "Imports an assistant’s Markdown reply from pasted text or a file. The chat's setup checklist opens Connect apps rather than the one MCP server it names. Structured exports, folders and archives, and batch imports are still missing.",
+        gap: "Imports an assistant’s Markdown reply or a single Rakazo bot export. A setup checklist opens apps, models and routines. Other structured exports, folders and archives, and batch imports remain.",
       },
       {
         id: "oauth-returns",
@@ -624,7 +627,7 @@ export const areas = [
         mobile: ["(settings)/general", "(settings)/language", "(settings)/app-icon"],
         exact: ["pane:general"],
         status: "partial",
-        gap: "Appearance, bot style, language, timezone and the account's chat and sound preferences. The language is saved for the account, but Exact itself shows English. No app icon, haptics, sidebar density, tool activity or web image switches, which the other clients keep per device.",
+        gap: "Appearance, bot style, language, timezone and the account's chat and sound preferences. The language is saved for the account, but Exact itself shows English. No app icon, haptics, sidebar density or web image switches, which the other clients keep per device.",
       },
       {
         id: "space-settings",
@@ -635,10 +638,11 @@ export const areas = [
           "route:spaceSettings",
           "route:spaceModels",
           "route:spaceVault",
+          "route:spaceMemory",
           "src/spaces/spaces.contract",
         ],
         status: "partial",
-        gap: "A Space can customize its models, voice, Vault and cloud computer size. No memory provider for a Space.",
+        gap: "A Space can customize its models, voice, Vault, memory provider and cloud computer size.",
       },
       {
         id: "models",
@@ -661,7 +665,7 @@ export const areas = [
         mobile: ["(settings)/memory", "(settings)/memory-note"],
         exact: ["pane:memory"],
         status: "partial",
-        gap: "No memory provider settings, and no shared notes of other Spaces.",
+        gap: "Account and Space memory provider settings and shared notes in any Space. Downloading a note remains.",
       },
       {
         id: "approvals",

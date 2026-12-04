@@ -1,5 +1,6 @@
 // One chat: its transcript, kept current by the server's event stream, over a composer.
 use Reply, Time, Chat, Page, BotModel from "../shapes.contract"
+use AutomaticReply from "./auto-read-aloud.contract"
 use EmptyState from "exact:content"
 use Thread, Live, Kept, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker, Draft, Found, PeerChat, CardSignIn, CardCheck, StagedAttachments from "./shapes.contract"
 use openBrowser, BrowserResult from "@exact/in-app-browser"
@@ -17,6 +18,7 @@ use CallProgress, VoiceCallControls, VoiceCallView from "./voice-call.contract"
 // The chat itself, wherever it is placed: a route on a phone, the middle pane of a window.
 component ThreadPane
   members "./video-attachment.contract"
+  members "./auto-read-aloud.contract"
   props
     kind: string
     id: string
@@ -46,7 +48,10 @@ component ThreadPane
     openMeetings: action
   resource page = exactPage() as shape Page
   inject
+    activeThreadKey: string
+    speechRosterRevision: number
     sendWithEnter: bool
+    showToolActivity: bool
     dictation: DictationView
     readAloud: ReadAloudState
     readMessage: action
@@ -54,6 +59,7 @@ component ThreadPane
     voiceCall: VoiceCallView
     dialVoiceCall: action
     speakVoiceReply: action
+    resumeHandsFreeCall: action
     sendHeldVoiceTurn: action
     cancelCallRecording: action
     endVoiceCall: action
@@ -71,7 +77,6 @@ component ThreadPane
   resource mention = mentionPicker(kind, id, draft) as shape MentionPicker else empty()
   state dismissedRevision = -1
   derive mentioning = current(mention) and mention.options.length > 0 and not pending(sent) and dismissedRevision != draftRevision
-  // The option Return or Tab picks, back on the first whenever the draft changes.
   state mentionIndex = 0
   derive highlighted = mentionIndex < mention.options.length ? mentionIndex : 0
   // Each chat keeps its own draft. `visit` counts the chats the pane has shown, so every opening
@@ -83,23 +88,28 @@ component ThreadPane
   resource storedDraft = composerDraft(kind, id, visit) as shape Draft else empty()
   mutation draftKept as shape Reply queue
   state attempt = 0
-  // `live` reads the chat, then holds its event stream open; `thread` is what those events made.
   resource live = threadLive(kind, id, attempt) as shape Live else empty()
-  // Pictures are files on this device: the ones a chat still lacks are fetched, and the count of
-  // those kept moves so the transcript reads again and shows them.
   resource missing = missingPictures(kind, id) with live.seq as shape string[] else empty()
   resource pictures = keptPictures(kind, id, missing) with live.seq as shape Kept else empty()
   resource setup = importSetupRead(kind, id) with setupRevision as shape Kept else empty()
-  resource thread = thread(kind, id, time.utcOffset, chat.name) with live.seq + pictures.count + setup.count + revision as shape Thread else empty()
+  resource thread = thread(kind, id, time.utcOffset, chat.name, showToolActivity, revealedToolMessage) with live.seq + pictures.count + setup.count + revision as shape Thread else empty()
   resource callProgress = readVoiceCall(ownCall ? voiceCall.id : "") with live.seq as shape CallProgress else empty()
-  task callBotSpoke when ownCall and voiceCall.id != "" and current(callProgress) and not voiceCall.playing and not dictation.busy and callProgress.speech != "" key=callProgress.replyId
+  derive callReplyWaiting = callProgress.replyId != "" and callProgress.replyId != voiceCall.replyId
+  task callBotSpoke when ownCall and voiceCall.id != "" and current(callProgress) and not voiceCall.playing and not dictation.busy and callReplyWaiting key=callProgress.replyId
     after(1, readCallReply)
   action readCallReply
     speakVoiceReply(callProgress.replyId, callProgress.speech, false)
-  task deliverVoiceTurn when ownCall and voiceCall.clipWaiting and not voiceCall.clipRetry and current(callProgress) and callProgress.canSpeak key=voiceCall.id
-    after(1, deliverHeldVoiceTurn)
-  action deliverHeldVoiceTurn
-    sendHeldVoiceTurn()
+  derive canContinueCall = ownCall and current(callProgress) and callProgress.canSpeak
+  derive callClipReady = voiceCall.clipWaiting and not voiceCall.clipRetry and not voiceCall.clipConfirm
+  derive canResumeListening = voiceCall.listenReady and not voiceCall.playing and not callReplyWaiting and not dictation.busy
+  task callTurnReady when canContinueCall and (callClipReady or canResumeListening) key=voiceCall.id
+    after(1, proceedCallTurn)
+  action proceedCallTurn
+    if canContinueCall
+      if callClipReady
+        sendHeldVoiceTurn(voiceCall.handsFree)
+      else if canResumeListening
+        resumeHandsFreeCall()
   task callBotEnded when ownCall and voiceCall.id != "" and callProgress.ended key=voiceCall.id
     after(1, readCallEnd)
   action readCallEnd
@@ -110,15 +120,14 @@ component ThreadPane
   action stopCallRecording
     if ownCall and voiceCall.recording and callProgress.blocked
       cancelCallRecording()
+  resource automaticReading = botAutomaticReading(speechBot) with revision + speechRosterRevision as shape bool else empty()
+  resource automaticChoice = automaticReply(speechBot, speechReady, automaticReading, speechFocused, speakerInCall, speechSeedBot, speechSeedMessage) with live.seq + revision as shape AutomaticReply else empty()
   derive showingThread = current(thread) and thread.loaded
-  // Reopening a chat read before, the stream outlives a failed read: only the transcript reports it.
   derive loadFailed = failed(live) and not pending(live) or failed(thread) and not pending(thread)
   state lastShownChat = chat
-  // The desktop keeps the visible transcript together until the next snapshot can replace it.
   derive holdingPrevious = floatingTitle and not showingThread and thread.loaded and lastShownChat.id != id and not loadFailed
   derive shownChat = holdingPrevious ? lastShownChat : chat
   derive shownRows = showingThread or holdingPrevious ? thread.rows : []
-  // The files picked for the next message, as parallel lists: where each copy is, its name, its type.
   state attachedPaths = []
   state attachedNames = []
   state attachedTypes = []
@@ -143,11 +152,9 @@ component ThreadPane
   state aimedReactable = false
   state replyId = ""
   state replyChat = ""
-  // The reply the message on its way was sent as, so a reply chosen meanwhile stays.
   state sentReplyId = ""
   derive replyingId = replyChat == chatKey ? replyId : ""
   resource replying = replyTarget(kind, id, replyingId, chat.name) with live.seq as shape ReplyTarget else empty()
-  // A reply goes out only while its chip shows what it answers.
   derive replyShown = replyingId != "" and replying.label != ""
   mutation reacted as shape Reply refreshes thread
   resource pins = messagePins(kind, id) with pinsRevision as shape MessagePins else empty()
@@ -196,7 +203,7 @@ component ThreadPane
   action rememberChat
     lastShownChat = chat
 
-  task seen when showingThread and not holdRead and not thread.viewingHistory and not pending(visitOpened) key=`${id}:${thread.lastId}`
+  task seen when showingThread and not holdRead and not thread.viewingHistory and not pending(visitOpened) key=`${chatKey}:${thread.latestMessageSeq}`
     change(markSeen)
   action markSeen
     send read = markRead(kind, id)
@@ -271,7 +278,6 @@ component ThreadPane
     draft = `${draft.slice(0, mention.start)}@${name}${suffix == "" ? " " : ""}${suffix}`
     changeDraft()
     focus("composer")
-  // The chat the message on its way was sent from.
   state sentChat = ""
   derive canPost = not attaching and not holdingPrevious and composer.id != "" and (draft.trim() != "" or attachedPaths.length > 0) and not pending(sent) and not dictationBusy
   action post
@@ -321,7 +327,6 @@ component ThreadPane
           send releasedFiles = releaseComposerFiles(result.files.map(file => file.path))
       case none
         attachmentError = "Could not open the attachment."
-  // A message takes four files, as on the other clients.
   action attached(files: Picked[])
     if not pending(sent) and files.length > 0
       attachedPaths = attachedPaths.concat(files.map(f => f.path)).slice(0, 4)
@@ -384,7 +389,6 @@ component ThreadPane
   action cancelReply
     replyId = ""
     focus("composer")
-  // After a refusal only the button asks again.
   action reachedTop
     if olderError == ""
       earlier()
@@ -484,8 +488,8 @@ component ThreadPane
       toEnd()
   state marked = ""
   state markings = 0
-  // The chat the last jump was asked for in, so one that lands after the pane moved on marks nothing.
   state jumpChat = ""
+  derive revealedToolMessage = jumpChat != chatKey or pending(found) ? "" : match found { case some(r) => r.revealedToolMessage, case none => "" }
   task jumping when jump != "" and showingThread and not pending(visitOpened) key=jumpKey
     after(1, findJump)
   action findJump
@@ -512,7 +516,6 @@ component ThreadPane
   action clearMark
     marked = ""
 
-  // Find in chat, on a window: the rows whose words hold the query, stepped through oldest first.
   state finding = false
   state findQuery = ""
   state findIndex = 0
@@ -591,10 +594,8 @@ component ThreadPane
       signingConnection = ""
       signingRow = ""
 
-  // A bot-to-bot exchange, opened from its chip to read.
   state peerId = ""
   state peerName = ""
-  // Counts openings, so each one reads the exchange as it stands now.
   state peerOpens = 0
   resource peer = peerChat(kind, id, peerId) with peerOpens as shape PeerChat else empty()
   action openPeer(botId: string, name: string)

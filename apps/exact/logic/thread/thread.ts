@@ -35,7 +35,7 @@ import { peerChat } from "./peer-chat.ts";
 import {
   blankRow,
   blockRowId,
-  messageRowId,
+  locateMessageRow,
   missingPictures,
   replyTargetLabel,
   rowBlock,
@@ -234,10 +234,10 @@ export const threadSources: Pick<
 > = {
   // After the first snapshot, only a lifecycle event or a gap needs another read. Other events
   // patch the cached snapshot in place.
-  thread: async ([kind, id, utcOffset, botName], store) => {
+  thread: async ([kind, id, utcOffset, botName, showToolActivity, revealedToolMessage], store) => {
     const thread = openThread(kind, id);
     await fresh(store, kind, id, thread);
-    return threadView(thread, utcOffset, viewer(), botName);
+    return threadView(thread, utcOffset, viewer(), botName, showToolActivity, revealedToolMessage);
   },
 
   replyTarget: ([kind, id, messageId, botName]) => ({
@@ -382,14 +382,14 @@ export const threadSources: Pick<
     }),
 
   findMessage: async ([kind, id, messageId], store) => {
-    let rowId = "";
+    let found = { rowId: "", revealedToolMessage: "" };
     const answer = await reply(async () => {
       const thread = openThread(kind, id);
       const epoch = ++thread.historyEpoch;
       await fresh(store, kind, id, thread);
       if (epoch !== thread.historyEpoch || !thread.snapshot) return;
-      rowId = messageRowId(thread, messageId, viewer());
-      if (rowId) return;
+      found = locateMessageRow(thread, messageId, viewer());
+      if (found.rowId) return;
       const before = thread.snapshot.messages;
       const page = await rpc(store, "threads/messages", {
         ...threadTarget(kind, id),
@@ -402,15 +402,15 @@ export const threadSources: Pick<
         latest,
         preserveLivePageChanges(page, before, thread.snapshot.messages),
       );
-      rowId = messageRowId({ ...thread, ...opened }, messageId, viewer());
-      if (!rowId) throw new Refusal("This message is no longer available.");
+      found = locateMessageRow({ ...thread, ...opened }, messageId, viewer());
+      if (!found.rowId) throw new Refusal("This message is no longer available.");
       thread.snapshot = opened.snapshot;
       thread.newerCursor = opened.newerCursor;
       thread.newerProbe = undefined;
       applyImportSetup(thread, setup);
       thread.seq += 1;
     });
-    return { ...answer, rowId };
+    return { ...answer, ...found };
   },
 
   loadNewerMessages: ([kind, id], store) =>
