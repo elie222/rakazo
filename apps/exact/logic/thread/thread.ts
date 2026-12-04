@@ -18,7 +18,7 @@ import type { LiveEnd } from "../api/client.ts";
 import { ApiError, Refusal, reply, rethrowBake, rpc, rpcStream } from "../api/client.ts";
 import { readProfile } from "../auth/session.ts";
 import { DECLINE, DISMISS, secretAnswer, secretRefusal, toolQuestionAnswer } from "./ask-forms.ts";
-import { keepFile, keepPictures, upload } from "./attachments.ts";
+import { keepFile, keepPictures, releaseComposerFiles, upload } from "./attachments.ts";
 import { answerCard, beginCardSignIn, checkCardSignIn } from "./card-actions.ts";
 import { sentDraft } from "./drafts.ts";
 import { messageMentions } from "./mentions.ts";
@@ -290,6 +290,7 @@ export const threadSources: Pick<
       if (!thread.connected) thread.stale = true;
       thread.seq += 1;
       await sentDraft(storage, kind, id, text);
+      await releaseComposerFiles(storage, paths);
     }),
 
   loadOlder: ([kind, id], store) =>

@@ -47,6 +47,7 @@ import { settingsSources } from "./settings/settings.ts";
 import { voiceSources } from "./settings/voice.ts";
 import { spaceSources } from "./spaces/spaces.ts";
 import { templateSources } from "./templates/templates.ts";
+import { attachmentSources } from "./thread/attachments.ts";
 import { dictationSources } from "./thread/dictation.ts";
 import { draftSources } from "./thread/drafts.ts";
 import { mentionSources } from "./thread/mentions.ts";
@@ -71,6 +72,7 @@ export const grants = [
   "fs.read app:/cache/dictation",
   "fs.write app:/cache/dictation",
   "fs.read app:/tmp/picked",
+  "fs.read doc:/",
   "fs.read app:/data/composer-drafts.json",
   "fs.write app:/data/composer-drafts.json",
   "device.window-management",
@@ -104,6 +106,7 @@ const sources: Sources = {
   ...messagePinSources,
   ...mentionSources,
   ...draftSources,
+  ...attachmentSources,
   ...dictationSources,
   ...panelSources,
   ...computersSources,

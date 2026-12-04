@@ -1,7 +1,7 @@
 // One chat: its transcript, kept current by the server's event stream, over a composer.
 use Reply, Time, Chat, Page, BotModel from "../shapes.contract"
 use EmptyState from "exact:content"
-use Thread, Live, Kept, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker, Draft, Found, PeerChat, CardSignIn, CardCheck from "./shapes.contract"
+use Thread, Live, Kept, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker, Draft, Found, PeerChat, CardSignIn, CardCheck, StagedAttachments from "./shapes.contract"
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use Avatar, ChatAvatar from "../ui/avatar.contract"
 use RoundAction, SmallButton, IconButton from "../ui/buttons.contract"
@@ -133,6 +133,11 @@ component ThreadPane
   state attachedPaths = []
   state attachedNames = []
   state attachedTypes = []
+  state attachmentError = ""
+  mutation stagedFiles as shape StagedAttachments then receiveAttachments
+  mutation releasedFiles as shape Reply queue
+  derive attaching = pending(stagedFiles)
+  derive canAttach = not attaching and not pending(sent) and not holdingPrevious and attachedPaths.length < 4
   mutation sent as shape Reply refreshes thread, missing then afterSend
   mutation older as shape Reply refreshes thread
   mutation read as shape Reply
@@ -279,8 +284,9 @@ component ThreadPane
     focus("composer")
   // The chat the message on its way was sent from.
   state sentChat = ""
+  derive canPost = not attaching and not holdingPrevious and composer.id != "" and (draft.trim() != "" or attachedPaths.length > 0) and not pending(sent) and not dictationBusy
   action post
-    if not holdingPrevious and composer.id != "" and (draft.trim() != "" or attachedPaths.length > 0) and not pending(sent) and not dictationBusy
+    if canPost
       let target = replyShown ? replyingId : ""
       sentReplyId = target
       sentChat = chatKey
@@ -300,7 +306,32 @@ component ThreadPane
       toEnd()
     focus("composer")
   action attach
+    attachmentError = ""
     showPicker("attach")
+  action dropFiles(event: DragEvent)
+    stageFiles(event.files)
+  action pasteFiles(event: ClipboardEvent)
+    if event.files.length > 0
+      if event.text != "" and not pending(sent)
+        preventDefault()
+        setRangeText("composer", event.text)
+      else if canAttach
+        preventDefault()
+      stageFiles(event.files)
+  action stageFiles(files: string[])
+    if files.length > 0 and canAttach
+      attachmentError = ""
+      send stagedFiles = stageComposerFiles(files, (4 - attachedPaths.length), visit)
+  action receiveAttachments
+    match stagedFiles
+      case some(result)
+        if result.visit == visit
+          attached(result.files)
+          attachmentError = result.error
+        else
+          send releasedFiles = releaseComposerFiles(result.files.map(file => file.path))
+      case none
+        attachmentError = "Could not open the attachment."
   // A message takes four files, as on the other clients.
   action attached(files: Picked[])
     if not pending(sent) and files.length > 0
@@ -309,6 +340,7 @@ component ThreadPane
       attachedTypes = attachedTypes.concat(files.map(f => f.type)).slice(0, 4)
       changeDraft()
   action detach(path: string)
+    send releasedFiles = releaseComposerFiles([path])
     attachedNames = attachedNames.filter((n, i) => attachedPaths.at(i) != some(path))
     attachedTypes = attachedTypes.filter((t, i) => attachedPaths.at(i) != some(path))
     attachedPaths = attachedPaths.filter(p => p != path)
@@ -380,6 +412,7 @@ component ThreadPane
     attachedPaths = []
     attachedNames = []
     attachedTypes = []
+    attachmentError = ""
     atTop = false
     anchorId = ""
     olderChat = ""
@@ -770,7 +803,7 @@ component ThreadPane
       column align-items="center" padding=(floatingTitle ? "4px 20px 16px" : "6px 12px 8px") inert=holdingPrevious
         // One rounded field of glass over the chat, which a window outlines with a hairline.
         column width="100%" box-sizing="border-box" max-width="60rem" border-radius="radius.composer"
-          backgroundMaterial="glass" border=(floatingTitle ? "1px solid border" : "none") testId="composer-bar"
+          backgroundMaterial="glass" border=(floatingTitle ? "1px solid border" : "none") drop=dropFiles testId="composer-bar"
           if replyShown
             row align-items="center" gap=8 padding="10px 12px 0" color="muted-foreground" testId="reply-chip"
               image "symbol:reply" font="-exact-footnote" aria-hidden="true"
@@ -779,6 +812,8 @@ component ThreadPane
                 display="flex" align-items="center" justify-content="center" background-color="transparent"
                 color="muted-foreground" aria-label="Cancel reply" testId="cancel-reply"
                 image "symbol:close" font="-exact-caption2"
+          if attachmentError != ""
+            Refusal(message=attachmentError, testId="attachment-error")
           if attachedPaths.length > 0
             row gap=6 flex-wrap="wrap" padding="10px 12px 0"
               for p, i in attachedPaths key=p
@@ -811,7 +846,7 @@ component ThreadPane
                   text "Open settings"
           row align-items="flex-end" padding="0 6px"
             column padding="6px 0"
-              button press=attach disabled=(pending(sent) or attachedPaths.length >= 4) appearance="none" width=30 height=30
+              button press=attach disabled=(pending(sent) or attaching or attachedPaths.length >= 4) appearance="none" width=30 height=30
                 border-radius="radius.full" flex-shrink=0 display="flex" align-items="center" justify-content="center"
                 background-color="transparent" border="1px solid border" color="foreground"
                 opacity=(attachedPaths.length >= 4 ? 0.4 : 1) retainFocus=true aria-label="Attach"
@@ -820,7 +855,7 @@ component ThreadPane
                   background-color = "accent"
                 image "symbol:add" font="-exact-subheadline"
             input type="file" id="attach" multiple=true display="none" change=attached testId="attach"
-            textarea id="composer" disabled=pending(sent) value=draft input=edit key=composerKey rows=1 field-sizing="content" max-height=140
+            textarea id="composer" disabled=pending(sent) value=draft input=edit key=composerKey paste=pasteFiles drop=dropFiles rows=1 field-sizing="content" max-height=140
               placeholder=`Message ${shownChat.name}` aria-label="Message" testId="composer" flex=1 min-width=0
               padding=(page.platform == "macos" ? "9px 8px 15px" : "12px 8px") border="none" outline="none" background-color="transparent" color="foreground"
             if kind == "bot" and modelPicker
@@ -832,7 +867,7 @@ component ThreadPane
                 RoundAction(symbol="symbol:stop", label="Stop", enabled=true, tint="", press=stop, testId="stop")
               else
                 RoundAction(symbol="symbol:send", label="Send", tint=shownChat.bubble,
-                  enabled=(composer.id != "" and (draft.trim() != "" or attachedPaths.length > 0) and not pending(sent) and not dictationBusy), press=post,
+                  enabled=canPost, press=post,
                   testId="send")
 
 // A step of the find bar to the previous or next match.
