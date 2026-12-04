@@ -7,13 +7,14 @@ use SettingsButton from "../ui/settings.contract"
 
 fn boardViews(): LabeledChoice[] = [LabeledChoice(key="kanban", label="Kanban"), LabeledChoice(key="table", label="Table")]
 
-fn cardNamed(tickets: TicketCard[], id: string): TicketCard = match first(tickets.filter(t => t.id == id)) { case some(t) => t, case none => TicketCard(id=id, ref="", title="", status="", priority="", owner="") }
+fn cardNamed(tickets: TicketCard[], id: string): TicketCard = match first(tickets.filter(t => t.id == id)) { case some(t) => t, case none => TicketCard(id=id, ref="", title="", status="", priority="", owner="", canArchive=false) }
 
 component BoardScreen
   props
     entry: Entry
     // A window draws the columns side by side.
     wide: bool
+    archived: bool
     // New tickets need a bot to own them.
     hasBots: bool
     // Every bot's id and name, so owners follow a rename or a new Space.
@@ -21,13 +22,15 @@ component BoardScreen
     // Moves when the server says a ticket changed, or this device changed one.
     revision: number
     open: action
+    openArchived: action
     create: action
     changed: action
     back: action
   state view = "kanban"
   state aimed = ""
-  resource board = boardTickets(revision, botNames) as shape BoardTickets else empty()
+  resource board = boardTickets(revision, botNames, archived) as shape BoardTickets else empty()
   mutation moved as shape Reply queue refreshes board then afterMove
+  derive ticketMenu = `ticket-menu-${entry.id}`
   derive target = cardNamed(board.tickets, aimed)
   derive moveError = match moved { case some(r) => r.error, case none => "" }
   action pickView(v: string)
@@ -36,6 +39,9 @@ component BoardScreen
     aimed = id
   action moveTo(status: string)
     send moved = changeTicket(aimed, "status", status)
+  action toggleArchive
+    if target.canArchive and not pending(moved)
+      send moved = archiveTicket(aimed, not archived)
   action afterMove
     changed()
   action reload
@@ -46,11 +52,15 @@ component BoardScreen
       header display="flex" align-items="center" gap=8 padding="8px 16px"
         button id="back" press=back aria-label="Back" testId="board-back"
           image "symbol:back"
-        text "Board" role="heading" aria-level=2 flex=1
-        Segments(choices=boardViews(), value=view, label="Board view", enabled=true, off=[], pick=pickView,
-          testId="board-view")
-        button press=create disabled=(not hasBots) aria-label="New ticket" testId="board-new"
-          image "symbol:add"
+        text (archived ? "Archived tickets" : "Board") role="heading" aria-level=2 flex=1
+        if not archived
+          button press=create disabled=(not hasBots) aria-label="New ticket" testId="board-new"
+            image "symbol:add"
+      if not archived
+        row align-items="center" justify-content="space-between" gap=12 padding="0 16px 8px"
+          Segments(choices=boardViews(), value=view, label="Board view", enabled=true, off=[], pick=pickView,
+            testId="board-view")
+          SettingsButton(label="Archived tickets", kind="secondary", enabled=true, press=openArchived, testId="board-archived")
       if moveError != "" and not pending(moved)
         text moveError color="destructive" font="-exact-footnote" role="alert" padding="0 16px 8px"
           testId="board-move-error"
@@ -63,11 +73,16 @@ component BoardScreen
           progress aria-label="Loading…"
       else if board.tickets.length == 0
         row flex=1 justify-content="center" align-items="center"
-          text "No tickets yet" color="muted-foreground" testId="board-empty"
-      else if view == "table"
+          text (archived ? "No archived tickets" : "No tickets yet") color="muted-foreground" testId="board-empty"
+      else if archived and not wide
+        scroll id="board-body" flex=1 min-height=0
+          column gap=8 padding="8px 16px 32px"
+            for t in board.tickets key=t.id
+              TicketTile(ticket=t, aim=aim, ticketMenu=ticketMenu)
+      else if archived or view == "table"
         scroll id="board-body" flex=1 min-height=0
           column padding="8px 16px 32px"
-            TicketTable(tickets=board.tickets, aim=aim)
+            TicketTable(tickets=board.tickets, aim=aim, ticketMenu=ticketMenu)
       else if wide
         scroll id="board-body" flex=1 min-height=0
           row gap=12 padding="8px 16px 32px" align-items="flex-start" overflow-x="auto" testId="board-columns"
@@ -78,7 +93,7 @@ component BoardScreen
                   text `${board.tickets.filter(t => t.status == s.key).length}` font="-exact-footnote"
                     color="muted-foreground"
                 for t in board.tickets.filter(x => x.status == s.key) key=t.id
-                  TicketTile(ticket=t, aim=aim)
+                  TicketTile(ticket=t, aim=aim, ticketMenu=ticketMenu)
       else
         list id="board-body" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 testId="board-sections"
           for s in ticketStatuses().filter(c => board.tickets.map(t => t.status).includes(c.key)) key=s.key
@@ -86,7 +101,7 @@ component BoardScreen
               header
                 text s.label testId=`board-section-${s.key}`
               for t in board.tickets.filter(x => x.status == s.key) key=t.id
-                link href=path("ticket", t.id) contextmenu=aim(t.id) contextPopover="ticket-menu"
+                link href=path("ticket", t.id) contextmenu=aim(t.id) contextPopover=ticketMenu
                   testId=`board-row-${t.id}`
                   column flex=1 min-width=0 gap=2
                     text t.ref font="-exact-footnote" color="muted-foreground"
@@ -94,14 +109,19 @@ component BoardScreen
                     if t.owner != "" or t.priority != "normal"
                       text (t.owner != "" and t.priority != "normal" ? `${t.owner}, ${choiceLabel(ticketPriorities(), t.priority)}` : t.owner != "" ? t.owner : choiceLabel(ticketPriorities(), t.priority))
                         font="-exact-footnote" color="muted-foreground" line-clamp=1
-      column id="ticket-menu" popover="auto" role="menu" aria-label=`Move ${target.ref}`
-        button press=open(aimed) popovertarget="ticket-menu" popovertargetaction="hide" testId="ticket-menu-open"
+      column id=ticketMenu popover="auto" role="menu" aria-label=`Ticket ${target.ref}`
+        button press=open(aimed) popovertarget=ticketMenu popovertargetaction="hide" testId="ticket-menu-open"
           text "Open"
-        hr
-        for s in ticketStatuses().filter(c => c.key != target.status) key=s.key
-          button press=moveTo(s.key) disabled=pending(moved) popovertarget="ticket-menu" popovertargetaction="hide"
-            testId=`ticket-move-${s.key}`
-            text `Move to ${s.label}`
+        if not archived
+          hr
+          for s in ticketStatuses().filter(c => c.key != target.status) key=s.key
+            button press=moveTo(s.key) disabled=pending(moved) popovertarget=ticketMenu popovertargetaction="hide"
+              testId=`ticket-move-${s.key}`
+              text `Move to ${s.label}`
+        if target.canArchive
+          button press=toggleArchive disabled=pending(moved) popovertarget=ticketMenu popovertargetaction="hide"
+            testId="board-ticket-archive"
+            text (archived ? "Restore ticket" : "Archive ticket")
 
 // A ticket in a column: its reference and priority over its title and owner. A right-click or a
 // long press opens its menu.
@@ -109,8 +129,9 @@ component TicketTile
   props
     ticket: TicketCard
     aim: action
+    ticketMenu: string
   view
-    link href=path("ticket", ticket.id) contextmenu=aim(ticket.id) contextPopover="ticket-menu" display="flex"
+    link href=path("ticket", ticket.id) contextmenu=aim(ticket.id) contextPopover=ticketMenu display="flex"
       flex-direction="column" gap=4 padding="10px 12px" border="1px solid border" border-radius="radius.card"
       background-color="card" color="card-foreground" text-decoration="none" testId=`board-card-${ticket.id}`
       :hover
@@ -129,6 +150,7 @@ component TicketTable
   props
     tickets: TicketCard[]
     aim: action
+    ticketMenu: string
   view
     column align-self="stretch" border="1px solid border" border-radius="radius.card" overflow-x="auto"
       background-color="card" testId="board-table"
@@ -143,7 +165,7 @@ component TicketTable
           th scope="col" padding="9px 14px" text-align="start" border-bottom="1px solid border"
             text "Priority" font="-exact-footnote" color="muted-foreground"
         for t, i in tickets key=t.id
-          tr contextmenu=aim(t.id) contextPopover="ticket-menu" testId=`board-line-${t.id}`
+          tr contextmenu=aim(t.id) contextPopover=ticketMenu testId=`board-line-${t.id}`
             td padding="8px 14px" border-top=(i > 0 ? "1px solid border" : "none")
               link href=path("ticket", t.id) display="flex" gap=8 align-items="baseline" color="card-foreground"
                 text-decoration="none" testId=`board-open-${t.id}`
@@ -155,3 +177,19 @@ component TicketTable
               text (t.owner == "" ? "None" : t.owner) font="-exact-subheadline" color="muted-foreground" line-clamp=1
             td padding="8px 14px" border-top=(i > 0 ? "1px solid border" : "none")
               text choiceLabel(ticketPriorities(), t.priority) font="-exact-subheadline"
+
+members App
+  // Moves when a ticket is changed here, so the board reads again before the server's signal.
+  state boardChanged = 0
+  derive boardRevision = signals.board + boardChanged
+  action boardDidChange
+    boardChanged = boardChanged + 1
+  action openTicket(id: string)
+    nav = push(nav, path("ticket", id))
+  action openArchivedTickets
+    nav = push(nav, "/board/archived")
+  action openNewTicket
+    nav = push(nav, "/new-ticket")
+  action openOwnerChat(id: string)
+    picked = id
+    nav = nativeBar ? push(nav, path("chat", "bot", id)) : go(nav, "/")

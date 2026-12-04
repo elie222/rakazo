@@ -84,6 +84,63 @@ describeWithDatabase("API authorization and resource isolation", () => {
     }
   });
 
+  it("settles a routine run, its task and its attempt when stopped", async () => {
+    const cookie = await signup(app, `routine-stop-${stamp}@rakazo.test`, "Owner");
+    const actor = await rpc<Actor>(app, cookie, "me");
+    const bot = await rpc<Bot>(app, cookie, "bots/create", botInput("Research"), actor.spaceId);
+    const routine = await rpc<{ id: string }>(
+      app,
+      cookie,
+      "routines/create",
+      routineInput(bot.id),
+      actor.spaceId,
+    );
+    const thread = await db.thread.findUniqueOrThrow({ where: { botId: bot.id } });
+    const target = {
+      spaceId: actor.spaceId,
+      botId: bot.id,
+      threadId: thread.id,
+      userId: actor.userId,
+    };
+    const task = await db.task.create({
+      data: { ...target, status: "running", prompt: "Prepare the report." },
+    });
+    const run = await db.run.create({
+      data: {
+        ...target,
+        taskId: task.id,
+        routineId: routine.id,
+        trigger: "routine",
+        status: "running",
+        leaseFence: 1,
+        startedAt: new Date(),
+      },
+    });
+    const attempt = await db.attempt.create({
+      data: { runId: run.id, fence: 1, status: "running" },
+    });
+
+    await rpc(
+      app,
+      cookie,
+      "routines/stopRun",
+      { botId: bot.id, routineId: routine.id, runId: run.id },
+      actor.spaceId,
+    );
+
+    await expect(db.run.findUnique({ where: { id: run.id } })).resolves.toMatchObject({
+      status: "cancelled",
+      completedAt: expect.any(Date),
+    });
+    await expect(db.task.findUnique({ where: { id: task.id } })).resolves.toMatchObject({
+      status: "cancelled",
+    });
+    await expect(db.attempt.findUnique({ where: { id: attempt.id } })).resolves.toMatchObject({
+      status: "cancelled",
+      finishedAt: expect.any(Date),
+    });
+  });
+
   it("keeps another member's routine test run keys apart from a send's", async () => {
     const owner = await signup(app, `routine-keys-owner-${stamp}@rakazo.test`, "Owner");
     const peer = await signup(app, `routine-keys-peer-${stamp}@rakazo.test`, "Peer");
@@ -452,6 +509,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
         "threads/sendWithRoutines",
         { botId: "missing-bot", clientNonce: "nope", routineIds: ["missing-routine"] },
       ],
+      [
+        "threads/skipImage",
+        { botId: "missing-bot", messageId: "missing-message", artifactId: "missing-artifact" },
+      ],
       ["threads/stop", { botId: "missing-bot" }],
       ["threads/stopHelper", { botId: "missing-bot", messageId: "missing-message" }],
       ["threads/retry", { botId: "missing-bot", runId: "missing-run" }],
@@ -477,6 +538,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/react"],
       ["threads/endCall"],
       ["threads/answerCall"],
+      ["threads/confirmCallAnswer"],
+      ["threads/releaseCallAnswer"],
       ["threads/declineCall"],
       ["threads/answer"],
       ["computer/status", { botId: "missing-bot" }],
@@ -521,6 +584,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["memory/setDefaultScope"],
       ["memory/disconnectProvider"],
       ["routines/list", { botId: "missing-bot" }],
+      [
+        "routines/stopRun",
+        { botId: "missing-bot", routineId: "missing-routine", runId: "missing-run" },
+      ],
       ["routines/mcpEventServers", { botId: "missing-bot" }],
       ["routines/mcpEventTypes", { botId: "missing-bot", serverId: "missing-server" }],
       ["routines/listForMentions", { botIds: ["missing-bot"] }],
@@ -609,6 +676,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["usage/limits"],
       ["usage/breakdown", {}],
       ["export/bot", { botId: "missing-bot" }],
+      ["export/accountPage"],
       ["export/accountToken"],
       ["notifications/subscribe"],
       ["notifications/subscribeCalls"],
@@ -693,6 +761,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["mcp/servers/save"],
       ["mcp/servers/remove"],
       ["mcp/servers/test"],
+      ["mcp/servers/tools"],
       ["mcp/servers/agents"],
       ["mcp/assignments/list"],
       ["mcp/assignments/all"],
@@ -929,6 +998,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["computer/preview", { botId: ownerBot.id }],
       ["computer/heartbeat", { botId: ownerBot.id }],
       ["routines/list", { botId: ownerBot.id }],
+      [
+        "routines/stopRun",
+        { botId: ownerBot.id, routineId: "missing-routine", runId: "missing-run" },
+      ],
       ["routines/mcpEventServers", { botId: ownerBot.id }],
       ["routines/mcpEventTypes", { botId: ownerBot.id, serverId: "missing-server" }],
       ["routines/create", routineInput(ownerBot.id)],
@@ -2645,6 +2718,65 @@ describeWithDatabase("API authorization and resource isolation", () => {
     expect(await handles.prisma.user.findUnique({ where: { email } })).not.toBeNull();
   });
 
+  it("refuses an activity log export that another site started with the browser's cookies", async () => {
+    const owner = await signup(app, `audit-origin-${stamp}@rakazo.test`, "Audit Origin Owner");
+    const account = await rpc<Actor>(app, owner, "me");
+    const { organizationId } = await db.space.findUniqueOrThrow({
+      where: { id: account.spaceId },
+    });
+    const exports = () =>
+      db.auditEvent.count({ where: { organizationId, action: "audit_log.exported" } });
+    const exportLog = (headers: Record<string, string>) =>
+      app.request("/api/audit-events/export", { headers });
+    // Names a failing case without printing the session cookie in it.
+    const caseName = (headers: Record<string, string>) =>
+      JSON.stringify({ ...headers, cookie: headers.cookie ? "session" : undefined });
+
+    // A navigation or an embedded element sends cookies with no Origin and no custom Space header
+    // (and browsers omit Fetch Metadata altogether on plain-HTTP LAN installs).
+    const withSpace = { cookie: owner, "x-rakazo-space-id": account.spaceId };
+    const refused: Record<string, string>[] = [
+      { cookie: owner },
+      { cookie: owner, "x-rakazo-space-id": "   " },
+      { ...withSpace, origin: "https://another.example.test" },
+      { ...withSpace, "sec-fetch-site": "Cross-Site" },
+      { ...withSpace, "sec-fetch-site": " same-site " },
+      { ...withSpace, "sec-fetch-site": "same-site", origin: "https://another.example.test" },
+    ];
+    for (const headers of refused) {
+      const response = await exportLog(headers);
+      expect(response.status, caseName(headers)).toBe(403);
+      expect(await response.text()).toBe("Forbidden");
+    }
+    expect(await exports()).toBe(0);
+
+    const appOrigin = "http://127.0.0.1:5173";
+    const allowed: Record<string, string>[] = [
+      withSpace,
+      { ...withSpace, origin: appOrigin },
+      { ...withSpace, "sec-fetch-site": "same-origin" },
+      { ...withSpace, "sec-fetch-site": " NONE " },
+      { ...withSpace, "sec-fetch-site": "same-site", origin: appOrigin },
+      { ...withSpace, "sec-fetch-site": "cross-site", origin: appOrigin },
+    ];
+    for (const headers of allowed) {
+      const response = await exportLog(headers);
+      expect(response.status, caseName(headers)).toBe(200);
+      await response.text();
+    }
+    expect(await exports()).toBe(6);
+
+    // A bearer token is not something a browser attaches on its own, and needs no Space header.
+    const phone = await phoneSession(app, `audit-origin-phone-${stamp}@rakazo.test`);
+    const bearer = await exportLog({
+      authorization: phone.headers.authorization,
+      origin: "https://another.example.test",
+      "sec-fetch-site": "cross-site",
+    });
+    expect(bearer.status).toBe(200);
+    await bearer.text();
+  });
+
   it("shows an organization's whole audit log to its owners and admins, a member only their own, past deleted spaces", async () => {
     const owner = await signup(app, `audit-owner-${stamp}@rakazo.test`, "Audit Owner");
     const outsider = await signup(app, `audit-outsider-${stamp}@rakazo.test`, "Audit Outsider");
@@ -2662,7 +2794,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
     expect(actions(await rpc<Page>(app, outsider, "audit/events", { spaceId: space.id }))).toEqual(
       [],
     );
-    const exported = await app.request("/api/audit-events/export", { headers: { cookie: owner } });
+    const ownerExportHeaders = { cookie: owner, "x-rakazo-space-id": account.spaceId };
+    const exported = await app.request("/api/audit-events/export", {
+      headers: ownerExportHeaders,
+    });
     expect(exported.status).toBe(200);
     expect(await exported.text()).toContain('"action":"space.created"');
 
@@ -2685,7 +2820,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
     const memberLog = await rpc<Page>(app, owner, "audit/events", { spaceId: space.id });
     expect(actions(memberLog)).toEqual(["space.deleted", "space.created"]);
     const memberExport = await app.request("/api/audit-events/export", {
-      headers: { cookie: owner },
+      headers: ownerExportHeaders,
     });
     expect(memberExport.status).toBe(200);
     expect(await memberExport.text()).not.toContain("credential.created");
@@ -2694,7 +2829,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
     await db.member.updateMany({ where: { userId: account.userId }, data: { role: "guest" } });
     await expectForbidden(app, owner, "audit/events", {});
     expect(
-      (await app.request("/api/audit-events/export", { headers: { cookie: owner } })).status,
+      (await app.request("/api/audit-events/export", { headers: ownerExportHeaders })).status,
     ).toBe(403);
   });
 
@@ -2708,7 +2843,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       db.auditEvent.count({ where: { organizationId, action: "audit_log.exported" } });
 
     const refused = await app.request("/api/audit-events/export?action=a%00b", {
-      headers: { cookie: owner },
+      headers: { cookie: owner, "x-rakazo-space-id": account.spaceId },
     });
     expect(refused.status).toBe(400);
     expect(await refused.text()).toBe("Invalid filter");

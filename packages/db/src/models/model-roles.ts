@@ -11,6 +11,7 @@ import {
   modelRoleChoiceKey,
   ThinkingLevelSchema,
 } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { runAsSystemInTransaction } from "../database/row-security.js";
@@ -22,6 +23,10 @@ type Scope = { userId: string; spaceId: string };
 type StoredRole = ModelRole | MediaModelRole;
 /** Which copy of a member's model roles a call acts on: the account's or the Space's override. */
 export type ModelRoleTarget = Scope & { scope: SettingsScope };
+export type ModelRoleWriteTarget = Scope & {
+  scope?: SettingsScope;
+  requireActiveOverride?: boolean;
+};
 type RoleClient = Pick<PrismaClient, "spaceModelRoleChoice" | "userModelRoleChoice">;
 type StoredChoice = {
   role: string;
@@ -141,7 +146,7 @@ export async function listModelRoleChoices(
  */
 export async function updateModelRole(
   prisma: PrismaClient,
-  target: Scope & { scope?: SettingsScope },
+  target: ModelRoleWriteTarget,
   role: StoredRole,
   patch: Partial<ModelRoleSettings>,
 ): Promise<ModelRoleSettings> {
@@ -154,6 +159,15 @@ export async function updateModelRole(
           { userId: target.userId, spaceId: target.spaceId },
           target.scope,
         );
+        if (
+          resolved.scope === "space" &&
+          target.requireActiveOverride &&
+          (await settingsTarget(tx, target, "models")) !== "space"
+        )
+          throw new ClientError(
+            "CONFLICT",
+            "Turn on model customization for this Space before saving.",
+          );
         // The account's list is shared by every Space, so its saves also queue on the user.
         // At ReadCommitted, the rewrite after these locks observes the previous writer's list.
         if (resolved.scope === "account") {

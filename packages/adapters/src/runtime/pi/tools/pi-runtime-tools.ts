@@ -9,7 +9,6 @@ import type {
   ConnectorTool,
   ModelCallObserver,
 } from "@rakazo/adapter-kit";
-import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
 import { batchActions, humanizeToolName, redactSecrets } from "@rakazo/core";
 import { MAX_APPROVAL_DETAIL_LENGTH } from "../../../approvals/approval-ask.js";
@@ -23,6 +22,7 @@ import { liftMcpResultImages } from "../../../mcp/mcp-result-images.js";
 import { isVerbatimMcpResult } from "../../../mcp/verbatim-mcp-result.js";
 import { NO_RESPONSE } from "../../../runs/assembly/silent-reply.js";
 import { providerToolCallId } from "../../../runs/turn/tool-call-ids.js";
+import { toolResultError } from "../../../runs/turn/tool-result-error.js";
 import { settleMsArg, textContentArg } from "../../../runs/turn/tool-text.js";
 import {
   connectionIdArgument,
@@ -35,19 +35,20 @@ import { findTools, partitionTools } from "../../../tools/builtin-tool-bridge.js
 import { CATALOG_EXECUTE } from "../../../tools/lazy-tool-catalog.js";
 import { SCHEDULE_TOOL_NAMES } from "../../../tools/schedule-tools.js";
 import { positiveIntegerArg } from "../../../tools/workspace-file-tools.js";
-import { shortenToolResultText } from "../../context/context-selection.js";
 import { VERBATIM_TOOL_RESULTS } from "../../context/runtime-context.js";
+import { ToolResultRecovery } from "../../context/tool-result-recovery.js";
+import {
+  READ_TOOL_RESULT,
+  readToolResult,
+} from "../../context/tool-result-recovery.tool-definition.js";
 import type { PiAgentRuntimeOptions } from "../pi-runtime.js";
 import { sanitizeSensitiveText } from "../pi-runtime-errors.js";
-import {
-  clipToolResultContent,
-  clipToolResultText,
-  TOOL_RESULT_TEXT_LIMIT,
-} from "../pi-runtime-limits.js";
+import { clipToolResultText } from "../pi-runtime-limits.js";
 import type { RuntimeModelTarget } from "../pi-runtime-models.js";
 import { recordPiTelemetryContent, withPiTelemetrySpan } from "../usage/pi-telemetry.js";
 import { COMPUTER_MODE_TOOLS } from "./pi-runtime-computer-mode.js";
 import { parametersFor, prepareFleetArguments } from "./pi-runtime-tool-parameters.js";
+import { boundAgentToolResult, serializeToolResult } from "./pi-runtime-tool-result.js";
 import { useToolAgentTool } from "./pi-runtime-use-tool.js";
 
 export interface ToolCallBudget {
@@ -78,6 +79,8 @@ export function maxToolCallsPerTurn(env: NodeJS.ProcessEnv = process.env): numbe
 
 export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost): AgentTool[] {
   const { listed, deferred } = partitionTools(toolDefs);
+  if (listed.some((tool) => tool.route))
+    host.toolResultRecovery = new ToolResultRecovery(host.request.secrets);
   const named = namedAgentTools(listed);
   const listedByExposedName = named.map(({ tool, name }) => ({ ...tool, name }));
   const tools = named.map(({ tool, name }) =>
@@ -86,7 +89,7 @@ export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost)
   if (!listed.some((tool) => tool.name === USE_TOOL && !tool.route)) return tools;
   const runnable = new Map(
     [...tools, ...deferred.map((tool) => toAgentTool(tool, host, tool.name, { viaUseTool: true }))]
-      .filter((tool) => tool.name !== FIND_TOOL && tool.name !== USE_TOOL)
+      .filter((tool) => ![FIND_TOOL, USE_TOOL, READ_TOOL_RESULT].includes(tool.name))
       .map((tool) => [tool.name, tool]),
   );
   // A connector's held-back tools run through its catalog, as find_tool found them.
@@ -155,6 +158,8 @@ export function namedAgentTools(toolDefs: readonly ConnectorTool[]) {
               : 0,
     )
     .map(({ tool }) => tool);
+  // The notice must name the local reader even if a connector claims that name.
+  if (toolDefs.some((tool) => tool.route)) ordered.unshift(readToolResult);
   const names = normalizeAgentToolNames(ordered);
   return ordered.map((tool, index) => ({ tool, name: names[index]! }));
 }
@@ -560,6 +565,12 @@ function toAgentTool(
           let failure: unknown;
           try {
             result = await (async () => {
+              if (tool.name === READ_TOOL_RESULT && !tool.route && host.toolResultRecovery) {
+                return {
+                  content: [{ type: "text", text: host.toolResultRecovery.read(args) }],
+                  details: undefined,
+                };
+              }
               if (tool.name === "request_takeover") {
                 host.pausePending = true;
                 host.queue.push({
@@ -682,11 +693,24 @@ function toAgentTool(
                     },
                   },
                 );
-                if (isAgentToolExecutionResult(result)) {
+                const agentResult = isAgentToolExecutionResult(result);
+                const recovery =
+                  tool.route &&
+                  !isInternalTermination(result) &&
+                  toolResultError(agentResult ? result : { details: result }) === undefined
+                    ? host.toolResultRecovery
+                    : undefined;
+                const offerRecovery =
+                  recovery &&
+                  ((text: string, shortening: boolean) => {
+                    recovery.offer(toolCallId, text);
+                    return shortening ? recovery.notice(toolCallId, text) : undefined;
+                  });
+                if (agentResult) {
                   if (isToolPauseResult(result)) host.pausePending = true;
                   return keepToolResultWhole(tool.name, args)
                     ? result
-                    : boundAgentToolResult(result);
+                    : boundAgentToolResult(result, offerRecovery);
                 }
                 const lifted = liftMcpResultImages(result);
                 return {
@@ -699,6 +723,7 @@ function toAgentTool(
                         tool.name,
                         args,
                         host.request.verbatimMcpServers,
+                        offerRecovery,
                       ),
                     },
                     ...lifted.images,
@@ -780,39 +805,6 @@ function isAgentToolExecutionResult(result: unknown): result is AgentToolExecuti
   );
 }
 
-export function serializeToolResult(
-  result: unknown,
-  strategy: AgentRunRequest["contextStrategy"],
-  name: string,
-  args: Record<string, unknown>,
-  verbatimMcpServers?: AgentRunRequest["verbatimMcpServers"],
-) {
-  try {
-    const text = JSON.stringify(result);
-    if (!text) return "ok";
-    // skill-tools.ts already bounds skill content; the context budget selector may still shorten it.
-    if (
-      text.length <= TOOL_RESULT_TEXT_LIMIT ||
-      VERBATIM_TOOL_RESULTS.has(name) ||
-      isVerbatimMcpResult(name, args, verbatimMcpServers)
-    )
-      return text;
-    return (strategy ?? DEFAULT_CONTEXT_STRATEGY) === "current"
-      ? clipToolResultText(text)
-      : shortenToolResultText(text, TOOL_RESULT_TEXT_LIMIT, { name, arguments: args });
-  } catch {
-    return "ok";
-  }
-}
-
-function boundAgentToolResult<T>(result: AgentToolResult<T>): AgentToolResult<T> {
-  if (!result || !Array.isArray(result.content)) return result;
-  return {
-    ...result,
-    content: clipToolResultContent(result.content),
-  };
-}
-
 /** Origin + path only for activity chips; drop userinfo, query, and fragment. */
 function redactActivityUrl(value: unknown): string {
   const raw = String(value ?? "").trim();
@@ -861,6 +853,7 @@ export interface ToolHost {
   captureCheckpoint?: (toolCallId: string, executionId: string) => Promise<void>;
   /** Shell commands that returned output and are still running. */
   pendingShells: Array<Promise<FinishedShellCommand>>;
+  toolResultRecovery?: ToolResultRecovery;
   /** Model responses started by the main agent. Helpers reset it, so each of their calls counts. */
   modelResponses?: number;
   /** Connector tools find_tool found this turn, by id, for use_tool to run. */

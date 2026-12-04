@@ -8,6 +8,7 @@ fail fetch "http://127.0.0.1"
 answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth": true, "passwordReset": false, "resetUrl": null, "demoAccount": null}
 answer fetch "https://rakazo.test/api/auth/sign-in/email" with 200 {"token": "fixture-token.signature"}
 answer fetch "https://rakazo.test/api/auth/sign-out" with 200 {}
+answer fetch "https://rakazo.test/rpc/mcpClients/list" with 200 {"json": []}
 answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1"}}
 answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": [{"id": "b1", "name": "Research", "preview": "The report is ready.", "unread": true, "status": "idle", "color": "#3EC5A8", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}, {"id": "b2", "name": "Standup", "preview": "", "unread": false, "status": "idle", "color": "#F5A03C", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T08:00:00.000Z"}]}, {"id": "s2", "name": "Work", "groups": [], "bots": []}]}}
 answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Is the report done?"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "The report is ready."}]}]}}
@@ -96,6 +97,54 @@ test "the Account section removes a trusted site" on web, macos
   tap "trusted-remove-docs.example"
   clock data
   expect tree missing "trusted-docs.example"
+
+test "the Account section disconnects only the confirmed MCP client"
+  size 402x874
+  answer fetch "https://rakazo.test/rpc/mcpClients/list" with 200 {"json": [{"id": "client-1", "label": "notes.example.test"}, {"id": "client-2", "label": null}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/account"
+  clock data
+  clock settle
+  expect text "mcp-client-name-client-1" == "notes.example.test"
+  expect text "mcp-client-name-client-2" == "MCP client"
+  scroll "mcp-client-disconnect-client-1"
+  tap "mcp-client-disconnect-client-1"
+  clock settle
+  tap "mcp-client-cancel"
+  clock settle
+  expect tree has "mcp-client-client-1"
+  scroll "mcp-client-disconnect-client-1"
+  tap "mcp-client-disconnect-client-1"
+  clock settle
+  answer fetch "https://rakazo.test/rpc/mcpClients/disconnect" with 200 {"json": {"ok": true}}
+  answer fetch "https://rakazo.test/rpc/mcpClients/list" with 200 {"json": [{"id": "client-2", "label": null}]}
+  tap "mcp-client-confirm"
+  clock data
+  expect tree missing "mcp-client-client-1"
+  expect tree has "mcp-client-client-2"
+
+test "the Account section can retry loading MCP clients"
+  size 402x874
+  answer fetch "https://rakazo.test/rpc/mcpClients/list" with 503 {"json": {"code": "SERVICE_UNAVAILABLE"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/account"
+  clock data
+  clock settle
+  expect tree has "mcp-clients-load-error"
+  answer fetch "https://rakazo.test/rpc/mcpClients/list" with 200 {"json": [{"id": "client-1", "label": "notes.example.test"}]}
+  scroll "mcp-clients-retry"
+  tap "mcp-clients-retry"
+  clock data
+  expect tree missing "mcp-clients-load-error"
+  expect text "mcp-client-name-client-1" == "notes.example.test"
 
 test "the Account section deletes a password account once the password is right" on web, macos
   answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword": true, "passwordChangeEnabled": true, "freshOidcAuth": false, "ssoLinked": false, "emailDeletion": false, "sso": null}

@@ -60,7 +60,7 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: MobileA
     // The artifact is immutable; the target only names where it is read from.
   }, [block.artifactId]);
 
-  useTimeout(() => setFailed(true), !html || started ? null : START_TIMEOUT_MS, html);
+  useTimeout(() => setFailed(true), !html || started || failed ? null : START_TIMEOUT_MS, html);
 
   const excludeHosts = useMemo(apiHost, []);
   // A refetched message is a new object with the same values; the app's session must outlive it.
@@ -139,6 +139,7 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: MobileA
             appShell
             background="transparent"
             scrollEnabled={false}
+            onFailure={() => setFailed(true)}
             onMessage={(data, reply) => {
               answer.current = reply;
               const envelope = pageMessage(data) as { type?: unknown; message?: unknown } | null;

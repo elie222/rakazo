@@ -25,7 +25,7 @@ export {
   dismissableAskMessageIds,
   resolveAskChoice,
 } from "../asks/answerable-ask.js";
-export { askOptionLetter, isSecretAskBlock } from "../asks/ask-kind.js";
+export { askOptionLetter, isQuestionAskBlock, isSecretAskBlock } from "../asks/ask-kind.js";
 export { separateAskAnswers } from "../asks/ask-replies.js";
 export {
   buildComposerMentionOptions,
@@ -61,7 +61,7 @@ export {
   replyLineLabel,
 } from "../messages/message-replies.js";
 export { copyableMessageText } from "../messages/message-text.js";
-export { foldPeerReplies } from "../messages/message-visibility.js";
+export { canPinMessage, foldPeerReplies, jumpTargetId } from "../messages/message-visibility.js";
 export { peerExchangeLines } from "../peers/peer-exchanges.js";
 export { loadPeerHistory } from "../peers/peer-history.js";
 export { peerConversations } from "../peers/peer-messages.js";

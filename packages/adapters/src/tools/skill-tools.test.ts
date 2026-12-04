@@ -177,6 +177,56 @@ function makePrisma(
 const owner = { spaceId: "ws-1", userId: "user-1" };
 
 describe("skill tools", () => {
+  it.each(["recipe-한글", "recipe-café"])(
+    "reads and deletes %s when the name uses a different Unicode normalization form",
+    async (name) => {
+      const prisma = makePrisma();
+      const storedName = name.normalize("NFD");
+      const skill = await skillCreateFromTool(prisma as never, owner, {
+        name: storedName,
+        description: "A sample recipe",
+      });
+      expect(skill).toMatchObject({ ok: true, name: storedName });
+      expect(await listAgentSkillRecords(prisma as never, owner)).toContainEqual(
+        expect.objectContaining({ name: storedName }),
+      );
+      expect(await skillReadFromTool(prisma as never, owner, { name: storedName })).toMatchObject({
+        name: storedName,
+      });
+
+      const read = await skillReadFromTool(prisma as never, owner, { name });
+      const deleted = await skillDeleteFromTool(prisma as never, owner, { name });
+      expect({ read, deleted }).toMatchObject({
+        read: { name: storedName },
+        deleted: { ok: true, name: storedName },
+      });
+    },
+  );
+
+  it("keeps exact lookups distinct and refuses a Unicode fallback that matches two skills", async () => {
+    const name = "recipe-가é";
+    const otherName = name.normalize("NFD");
+    const prisma = makePrisma();
+    for (const storedName of [name, otherName]) {
+      expect(
+        await skillCreateFromTool(prisma as never, owner, {
+          name: storedName,
+          description: "A sample recipe",
+        }),
+      ).toMatchObject({ ok: true, name: storedName });
+    }
+
+    const mixedName = "recipe-가e\u0301";
+    expect(await skillDeleteFromTool(prisma as never, owner, { name: mixedName })).toEqual({
+      error: "Skill not found.",
+    });
+    for (const storedName of [name, otherName]) {
+      expect(await skillReadFromTool(prisma as never, owner, { name: storedName })).toMatchObject({
+        name: storedName,
+      });
+    }
+  });
+
   it("describes the skill tools without naming a vendor, runtime or how skills are stored", () => {
     const skillTools = builtinAgentTools.filter((tool) => tool.name.startsWith("skill"));
     expect(skillTools.map((tool) => tool.name).sort()).toEqual([

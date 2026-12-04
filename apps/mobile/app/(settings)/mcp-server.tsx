@@ -15,10 +15,12 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { BotAvatar } from "../../components/bots/bot-avatar";
+import { ToolPermissions } from "../../components/integrations/tool-permissions";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSegmentedControl } from "../../components/native/native-segmented-control";
 import { NativeSymbol } from "../../components/native/native-symbol";
 import {
+  SettingsFooter,
   SettingsGroup,
   SettingsInputRow,
   SettingsRow,
@@ -56,6 +58,8 @@ function McpServerScreen({ id }: { id: string }) {
   const botsQuery = useScreenQuery(botsRead, { onForeground: false });
   const assignments = useScreenQuery(assignmentsRead, { onForeground: false });
   const server = servers.data?.find((item) => item.id === id) ?? null;
+  // An older API leaves `manageable` out, and every server it lists is the member's own.
+  const manageable = server?.manageable !== false;
   const bots = (botsQuery.data ?? []).filter((bot) => !bot.archivedAt);
   const savedAccess: McpServerAccess = {
     allBots: server?.allBots ?? false,
@@ -67,6 +71,14 @@ function McpServerScreen({ id }: { id: string }) {
   };
   const [edits, setEdits] = useState<Partial<Draft>>({});
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const toolCount = manageable && server?.health.status === "ok" ? server.health.toolCount : null;
+  // Listing can start a server. Use the server's probe deadline and fetch only on demand.
+  const toolsRead = rpcQuery("mcp/servers/tools", { id }, undefined, { timeoutMs: null });
+  const tools = useScreenQuery(
+    { ...toolsRead, queryKey: [...toolsRead.queryKey, server?.revision] },
+    { enabled: toolsOpen && Boolean(toolCount), onFocus: false, onForeground: false },
+  );
   const saved = server ? remoteMcpServerEdit(server) : null;
   const draft: Draft = {
     name: "",
@@ -85,8 +97,6 @@ function McpServerScreen({ id }: { id: string }) {
     ...edits,
   };
   const remote = server ? server.transport !== "stdio" : false;
-  // An older API leaves `manageable` out, and every server it lists is the member's own.
-  const manageable = server?.manageable !== false;
   const configChanged = Boolean(server && remote && remoteMcpServerChanged(server, draft));
   const accessChanged = !sameMcpServerAccess(draft.access, savedAccess);
 
@@ -200,6 +210,15 @@ function McpServerScreen({ id }: { id: string }) {
               value={test.pending ? t`Checking…` : mcpServerStatusLabel(state)}
               detail={state === "not_working" ? (server.health.message ?? undefined) : undefined}
             />
+            {toolCount ? (
+              <SettingsRow
+                key="tools"
+                title={t`Tool permissions`}
+                chevron={toolsOpen ? "down" : "right"}
+                accessibilityState={{ expanded: toolsOpen }}
+                onPress={() => setToolsOpen((open) => !open)}
+              />
+            ) : null}
             {manageable ? (
               <SettingsRow
                 key="test"
@@ -211,6 +230,26 @@ function McpServerScreen({ id }: { id: string }) {
               />
             ) : null}
           </SettingsGroup>
+          {toolCount && toolsOpen ? (
+            tools.error ? (
+              <Text accessibilityRole="alert" style={styles.error}>
+                {errorText(tools.error, t`Could not load permissions`)}
+              </Text>
+            ) : tools.data ? (
+              tools.data.length > 0 ? (
+                <ToolPermissions tools={tools.data} slug={server.slug} compact />
+              ) : (
+                <SettingsFooter>{t`No configurable tools.`}</SettingsFooter>
+              )
+            ) : (
+              <ActivityIndicator
+                accessible
+                accessibilityRole="progressbar"
+                accessibilityLabel={t`Loading tool permissions…`}
+                color={native.secondaryLabel}
+              />
+            )
+          ) : null}
           {!manageable ? (
             <SettingsGroup label={t`Server`}>
               <SettingsRow key="address" title={server.endpoint ?? server.command ?? server.slug} />

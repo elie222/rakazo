@@ -1,6 +1,7 @@
 // One connected app: its accounts, who an added one is for, and what its tools may do.
 use Reply from "../shapes.contract"
-use AppDetail, AppAccount, AppTools, AppTool from "./shapes.contract"
+use AppDetail, AppAccount from "./shapes.contract"
+use ToolPermissions from "./tool-permissions.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsButton, SettingsError, SettingsInput, SettingsValue from "../ui/settings.contract"
 
 fn replyError(r: option<Reply>): string = match r { case some(x) => x.error, case none => "" }
@@ -79,7 +80,7 @@ component AppDetailView
           SettingsButton(label=(connecting ? "Connecting…" : detail.adding ? "Connect" : "Add another"), kind="primary",
             enabled=(not busy), press=add, testId="app-add-account")
         if not detail.adding
-          ToolPermissions(spaceId=spaceId, appKey=appKey, revision=revision)
+          ToolPermissions(spaceId=spaceId, sourceId=appKey, serverSlug="", server=false, revision=revision)
       dialog id="remove-account" role="alertdialog"
         aria-label=(confirming == "" ? `Uninstall ${detail.name}?` : "Remove this account?")
         text "Your bots will no longer have access to it."
@@ -129,86 +130,3 @@ component AccountRow
         if account.manageable
           SettingsButton(label="Remove", kind="destructive", enabled=enabled, press=remove,
             testId=`app-account-remove-${account.id}`)
-
-// Allow, Ask or Block for each tool an app gives bots; Default leaves it to the approval mode.
-component ToolPermissions
-  props
-    spaceId: string
-    appKey: string
-    revision: number
-  state openReads = false
-  state openOther = false
-  state saves = 0
-  resource tools = appTools(spaceId, appKey) with revision + saves as shape AppTools else empty()
-  mutation permissionSaved as shape Reply then afterSave
-  derive saveError = replyError(permissionSaved)
-  action toggleReads
-    openReads = not openReads
-  action toggleOther
-    openOther = not openOther
-  action pick(key: string, permission: string)
-    if not pending(permissionSaved)
-      send permissionSaved = setToolPermission(spaceId, key, permission)
-  action afterSave
-    saves = saves + 1
-  view
-    if tools.failed
-      SettingsError(message="Could not load permissions", testId="app-tools-error")
-    else if tools.loaded and tools.reads.length + tools.other.length > 0
-      column gap=8 testId="app-tools"
-        text "Tool permissions" font-size="1rem" font-weight=500 margin="0 16px"
-        if tools.note != ""
-          text tools.note font="-exact-footnote" color="muted-foreground" margin="0 16px"
-        column border="1px solid border" border-radius="radius.card" background-color="dialog" overflow="hidden"
-          if tools.reads.length > 0
-            ToolGroup(title="Reads", open=openReads, first=true, toggle=toggleReads, testId="app-tools-reads")
-            if openReads
-              for t in tools.reads key=t.label
-                ToolRow(tool=t, busy=pending(permissionSaved), pick=pick(t.key))
-          if tools.other.length > 0
-            ToolGroup(title="Other actions", open=openOther, first=(tools.reads.length == 0), toggle=toggleOther,
-              testId="app-tools-other")
-            if openOther
-              for t in tools.other key=t.label
-                ToolRow(tool=t, busy=pending(permissionSaved), pick=pick(t.key))
-        if saveError != ""
-          SettingsError(message=saveError, testId="app-tools-save-error")
-
-component ToolGroup
-  props
-    title: string
-    open: bool
-    first: bool
-    toggle: action
-    testId: string
-  view
-    column
-      if not first
-        box height=1 background-color="border"
-      button press=toggle aria-expanded=open appearance="none" display="flex" align-items="center" gap=8
-        min-height="row.default" padding="8px 16px" box-sizing="border-box" background-color="transparent"
-        color="foreground" testId=testId
-        :hover
-          background-color = "accent"
-        text title flex=1 text-align="start" font-weight=500
-        image "symbol:forward-chevron" rotate=(open ? 90 : 0) color="faint-foreground" font="-exact-footnote"
-          aria-hidden="true"
-
-component ToolRow
-  props
-    tool: AppTool
-    busy: bool
-    pick: action
-  view
-    column
-      box height=1 background-color="border"
-      row min-height="row.default" padding="8px 16px" gap=12 align-items="center" box-sizing="border-box"
-        column flex=1 min-width=0 gap=2
-          text tool.label line-clamp=1
-          if tool.description != ""
-            text tool.description font="-exact-footnote" color="muted-foreground" line-clamp=2
-        if tool.key != ""
-          select value=tool.permission change=pick aria-label=tool.label disabled=busy flex-shrink=0
-            testId=`app-tool-${tool.label}`
-            for c in tool.choices key=c.key
-              option c.title value=c.key disabled=c.off

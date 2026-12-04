@@ -10,7 +10,7 @@ import {
   TemporarilyUnavailableError,
   TooManyRequestsError,
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import type {
   AdapterContext,
@@ -87,13 +87,20 @@ import { withoutDuplicatedStructuredText } from "./mcp-structured-text.js";
 import {
   currentMcpAssignment,
   mcpContinuationApproval,
+  mcpPermissionTools,
   mcpToolAllowed,
+  mcpToolName,
   reportAllowlistDrift,
   sharedMcpAssignment,
 } from "./mcp-tool-permissions.js";
 import { McpSession, mcpStdioRefusal } from "./mcp-transport.js";
 import type { RemoteTransportDependencies } from "./remote-mcp.js";
 import { ConnectorRedirectError, isMcpSessionGoneError } from "./remote-mcp.js";
+
+/** A probe's health plus, when the server answered, the tools it listed under their approval names. */
+export type McpServerProbe = McpServerHealthUpdate & {
+  tools?: ReturnType<typeof mcpPermissionTools>;
+};
 
 type SessionEntry = {
   session: McpSession;
@@ -355,7 +362,7 @@ async function closeEntry(entry: { session: McpSession; credentialDir?: string }
 export class McpConnector implements ConnectorProvider {
   private readonly sessions = new Map<string, SessionEntry>();
   private readonly connecting = new Map<string, PendingSession>();
-  private readonly probes = new Map<string, Promise<McpServerHealthUpdate>>();
+  private readonly probes = new Map<string, Promise<McpServerProbe>>();
   /** Last discovery failure per session key, returned by the unavailable stand-in tool. */
   private readonly unavailable = new Map<string, string>();
   private readonly healthWrites = new Map<
@@ -561,27 +568,29 @@ export class McpConnector implements ConnectorProvider {
           return listed.tools
             .filter((tool) => mcpToolAllowed(assignment, tool.name))
             .map((tool) => ({
-              name: `mcp__${assignment.server.slug}__${tool.name}`,
+              name: mcpToolName(server.slug, tool.name),
               description: tool.description ?? tool.name,
               ...mcpToolFields(tool, server.transport === "stdio" ? undefined : server.endpoint, {
                 peer,
-                connection: {
-                  id: server.id,
-                  name: server.name,
-                  revision: server.organizationId ? server.revision : undefined,
-                },
-                lookup: (name, args, signal) => {
-                  const lookupContext = { ...context, signal };
-                  return lookupMcpApprovalActions(
-                    this.prisma,
-                    server,
-                    tool.name,
-                    lookupContext,
-                    (current) =>
-                      this.invokeMcpTool(current, lookupContext, (session) =>
-                        session.callTool(name, args, { signal }),
-                      ),
-                  );
+                approval: {
+                  connection: {
+                    id: server.id,
+                    name: server.name,
+                    revision: server.organizationId ? server.revision : undefined,
+                  },
+                  lookup: (name, args, signal) => {
+                    const lookupContext = { ...context, signal };
+                    return lookupMcpApprovalActions(
+                      this.prisma,
+                      server,
+                      tool.name,
+                      lookupContext,
+                      (current) =>
+                        this.invokeMcpTool(current, lookupContext, (session) =>
+                          session.callTool(name, args, { signal }),
+                        ),
+                    );
+                  },
                 },
               }),
               ...mcpContinuationApproval(tool.name),
@@ -858,7 +867,7 @@ export class McpConnector implements ConnectorProvider {
   async probe(
     server: McpServer,
     context: { spaceId: string; userId: string; signal?: AbortSignal; recordHealth?: boolean },
-  ): Promise<McpServerHealthUpdate> {
+  ): Promise<McpServerProbe> {
     const timeoutMs =
       (this.options.installTimeoutMs ?? DEFAULT_MCP_INSTALL_TIMEOUT_MS) +
       (this.options.startupTimeoutMs ?? DEFAULT_MCP_STDIO_STARTUP_TIMEOUT_MS) +
@@ -896,45 +905,51 @@ export class McpConnector implements ConnectorProvider {
     context: AdapterContext,
     key: string,
     recordHealth: boolean,
-  ): Promise<McpServerHealthUpdate> {
+  ): Promise<McpServerProbe> {
     let secrets: string[] = [];
-    let update: McpServerHealthUpdate;
+    let update: McpServerProbe;
     // A process this one already runs (or is starting) answers; never launch a second.
     const shared =
       this.sessions.get(key)?.revision === server.revision ||
       this.connecting.get(key)?.revision === server.revision;
     try {
-      let toolCount: number;
+      let tools: Tool[];
+      let peer: string | undefined;
       if (shared) {
-        toolCount = (
-          await this.withSession(
-            server,
-            context,
-            (session) => {
-              const material = this.sessions.get(key)?.material;
-              secrets = [
-                ...(material ? oauthMaterialSecrets(material) : []),
-                ...(this.sessions.get(key)?.launchSecrets ?? []),
-              ];
-              return session.listTools({ signal: context.signal, refresh: true });
-            },
-            { recordHealth },
-          )
-        ).tools.length;
+        ({ tools } = await this.withSession(
+          server,
+          context,
+          (session) => {
+            peer = session.client.getServerVersion()?.name;
+            const material = this.sessions.get(key)?.material;
+            secrets = [
+              ...(material ? oauthMaterialSecrets(material) : []),
+              ...(this.sessions.get(key)?.launchSecrets ?? []),
+            ];
+            return session.listTools({ signal: context.signal, refresh: true });
+          },
+          { recordHealth },
+        ));
       } else {
         const connected = await this.connectSession(server, context, () => undefined, {
           recordHealth,
         });
         secrets = [...oauthMaterialSecrets(connected.material), ...(connected.launchSecrets ?? [])];
         try {
-          toolCount = (await connected.session.listTools({ signal: context.signal })).tools.length;
+          peer = connected.session.client.getServerVersion()?.name;
+          ({ tools } = await connected.session.listTools({ signal: context.signal }));
         } finally {
           await closeEntry(connected).catch(() => undefined);
         }
       }
       this.unavailable.delete(key);
       this.discoveryBackoff.delete(key);
-      update = { status: "ok", message: null, toolCount };
+      update = {
+        status: "ok",
+        message: null,
+        toolCount: tools.length,
+        tools: mcpPermissionTools(server, tools, peer),
+      };
     } catch (error) {
       // Like discovery: a shared session that cannot list its tools is dropped.
       if (shared) await this.evict(key).catch(() => undefined);
