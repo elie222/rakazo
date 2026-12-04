@@ -17,6 +17,7 @@ export const iconRoles = {
   card: { lucide: "credit-card", sf: "creditcard" },
   calendarAdd: { lucide: "calendar-plus", sf: "calendar.badge.plus", exact: "calendar" },
   change: { lucide: "activity", sf: "waveform.path.ecg", exact: "activity" },
+  chatDetails: { lucide: "panel-right", sf: "sidebar.right" },
   check: { lucide: "check", sf: "checkmark", exact: "checkmark" },
   chooser: { lucide: "chevrons-up-down", sf: "chevron.up.chevron.down", exact: "chooser" },
   complete: { lucide: "circle", sf: "circle", exact: "circle" },

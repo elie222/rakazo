@@ -186,3 +186,23 @@ test "the new and focus shortcuts open the create menu and the composer" on web,
   expect focused "composer"
   type "home" key "Meta+n"
   expect tree has "new-bot"
+
+test "Chat Details opens in a smaller window without taking composer focus" on web, macos
+  size 900x760
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  type "composer" "Keep this draft"
+  expect tree missing "right-panel"
+  type "composer" key "Meta+Shift+,"
+  expect text "panel-name" == "Research"
+  expect focused "composer"
+  type "composer" key "Meta+Shift+,"
+  expect tree missing "right-panel"
+  expect text "composer" == "Keep this draft"
+  tap "toggle-chat-details"
+  expect text "panel-name" == "Research"

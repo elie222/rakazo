@@ -433,6 +433,7 @@ members App
     routineBot = id
     routinePicked = ""
   action openSavedRoutinePanel(id: string, routineId: string, schedule: bool)
+    showChatDetails()
     routineBot = id
     routinePicked = routineId
     routineScheduling = schedule

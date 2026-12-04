@@ -56,4 +56,4 @@ component ThreadScreen
             ChatAvatar(chat=chat, size=30)
       ThreadPane(kind=kind, id=id, chat=chat, floatingTitle=false, time=time, modelPicker=modelPicker, revision=revision, holdRead=false,
         pinsRevision=pinsRevision, jump=jump, jumpKey=jumpKey, jumped=jumped, openPage=openPage, setupRevision=setupRevision, invite=false, openInvite=openInvite,
-        openImport=openImport, meetings=false, openMeetings=openMeetings)
+        openImport=openImport, meetings=false, openMeetings=openMeetings, detailsOpen=false, toggleDetails=openBot)
