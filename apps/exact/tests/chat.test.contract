@@ -554,3 +554,17 @@ test "a chat opened before says when it can no longer be read" on web, macos
   expect tree has "retry-chat"
   expect tree missing "message-new"
   expect text "thread-title" == "Research"
+
+test "dropping a file attaches it without changing the draft"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  type "composer" "Read these notes."
+  tap "composer-bar" drop file "../fixtures/note.txt"
+  clock data
+  expect text "attached-name-0" == "note.txt"
+  expect text "composer" == "Read these notes."

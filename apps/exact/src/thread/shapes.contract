@@ -114,6 +114,11 @@ shape Draft
   names: string[]
   types: string[]
 
+shape StagedAttachments
+  visit: number
+  files: Picked[]
+  error: string
+
 // Who and what a reply in the composer answers: "" when it names no message here.
 shape ReplyTarget
   label: string

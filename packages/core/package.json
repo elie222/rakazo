@@ -205,6 +205,11 @@
       "development": "./src/threads/live-thread.ts",
       "default": "./src/threads/live-thread.ts"
     },
+    "./attachment-mime": {
+      "types": "./src/messages/attachments.ts",
+      "development": "./src/messages/attachments.ts",
+      "default": "./src/messages/attachments.ts"
+    },
     "./message-quote": {
       "types": "./src/messages/message-quote.ts",
       "development": "./src/messages/message-quote.ts",

@@ -26,6 +26,7 @@ import { memorySources } from "./knowledge/memory.ts";
 import { openWorkSources } from "./knowledge/open-work.ts";
 import { skillSources } from "./knowledge/skills.ts";
 import { calendarSources } from "./meetings/calendar.ts";
+import { calendarSignInSources } from "./meetings/calendar-sign-in.ts";
 import { meetingSources } from "./meetings/meetings.ts";
 import { connectionSources } from "./models/connection.ts";
 import { modelOptionsSources } from "./models/model-options.ts";
@@ -46,6 +47,7 @@ import { settingsSources } from "./settings/settings.ts";
 import { voiceSources } from "./settings/voice.ts";
 import { spaceSources } from "./spaces/spaces.ts";
 import { templateSources } from "./templates/templates.ts";
+import { attachmentSources } from "./thread/attachments.ts";
 import { dictationSources } from "./thread/dictation.ts";
 import { draftSources } from "./thread/drafts.ts";
 import { mentionSources } from "./thread/mentions.ts";
@@ -72,6 +74,7 @@ export const grants = [
   "fs.read app:/cache/dictation",
   "fs.write app:/cache/dictation",
   "fs.read app:/tmp/picked",
+  "fs.read doc:/",
   "fs.read app:/data/composer-drafts.json",
   "fs.write app:/data/composer-drafts.json",
   "fs.read app:/data/voice-calls",
@@ -85,6 +88,7 @@ export const grants = [
   "secret.keep session.space",
   "secret.keep session.chats",
   "secret.keep session.provider-sign-in",
+  "secret.keep session.calendar-sign-in",
 ].join("\n");
 
 installConsoleLogger("exact");
@@ -106,6 +110,7 @@ const sources: Sources = {
   ...messagePinSources,
   ...mentionSources,
   ...draftSources,
+  ...attachmentSources,
   ...dictationSources,
   ...readAloudSources,
   ...voiceCallSources,
@@ -124,6 +129,7 @@ const sources: Sources = {
   ...voiceSources,
   ...meetingSources,
   ...calendarSources,
+  ...calendarSignInSources,
   ...spaceSources,
   ...organizationSources,
   ...onboardingSources,
