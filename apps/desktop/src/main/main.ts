@@ -140,6 +140,7 @@ import {
   resolveSessionForTarget,
   ServerUnavailable,
   sessionLoading,
+  startAppAppearance,
   startAppIcon,
 } from "./windows/app-window.js";
 import { DEEP_LINK_SCHEME } from "./windows/deep-link.js";
@@ -581,6 +582,7 @@ app.whenReady().then(async () => {
     await readUiLocale(userDataDir),
     app.getPreferredSystemLanguages()[0] ?? app.getLocale(),
   );
+  await startAppAppearance(userDataDir);
   desktop.desktopUpdater = new DesktopUpdateController(
     updaterEnvironment,
     // Loaded only when a packaged build actually checks for updates.
@@ -894,9 +896,7 @@ app.whenReady().then(async () => {
   handleIpc("desktop.passkeys.rpIds", () => passkeyRpIds);
   registerPageApps(userDataDir);
   handleIpc("desktop.monitoring.enabled", () => reportsErrors);
-  handleIpc("desktop.server.change", () => {
-    showSetupWindow();
-  });
+  handleIpc("desktop.server.change", () => void showSetupWindow());
   registerWindowControls();
   const updateState = () => desktop.desktopUpdater.state();
   handleIpc("desktop.update.state", updateState, updateState);

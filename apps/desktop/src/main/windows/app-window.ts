@@ -28,6 +28,7 @@ import {
   currentAppIcon,
   loadAppIcon,
 } from "../system/app-icon.js";
+import { registerDesktopAppearance, systemUsesDarkColors } from "../system/appearance.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import { LAUNCH_CHECK_DELAY_MS } from "../updates/auto-update.js";
 import type { AppDocumentState } from "./app-document-state.js";
@@ -99,6 +100,10 @@ export async function startAppIcon(userDataDir: string) {
       reportDesktopError(error, "desktop.ipc"),
     ),
   );
+}
+/** Before any window opens, sync native frame theme and listen for renderer updates. */
+export async function startAppAppearance(userDataDir: string) {
+  await registerDesktopAppearance(userDataDir, nativeTheme);
 }
 /** The icon the person picked, else the development icon for unpackaged launches. */
 export function windowIcon() {
@@ -320,7 +325,10 @@ export function createWindow(url: string, partition: string | null) {
   const saved = savedWindowBounds();
   const win = new BrowserWindow({
     ...browserWindowOptions(process.platform, screen.getPrimaryDisplay().workAreaSize),
-    backgroundColor: appWindowBackground(lastPaintedBackground(), nativeTheme.shouldUseDarkColors),
+    backgroundColor: appWindowBackground(
+      lastPaintedBackground(),
+      systemUsesDarkColors(nativeTheme),
+    ),
     ...(saved === null
       ? {}
       : {
@@ -351,7 +359,7 @@ export function createWindow(url: string, partition: string | null) {
     const background = paintedBackground(color);
     if (background === null) return;
     win.setBackgroundColor(background);
-    saveBackground({ color: background, systemUsesDarkColors: nativeTheme.shouldUseDarkColors });
+    saveBackground({ color: background, systemUsesDarkColors: systemUsesDarkColors(nativeTheme) });
   });
   win.on("unresponsive", () =>
     reportDesktopError(new Error("Renderer unresponsive"), "desktop.unresponsive"),

@@ -133,6 +133,20 @@ export async function writeUiLocale(userDataDir: string, locale: string): Promis
   await writePrivateFile(path.join(userDataDir, UI_LOCALE_FILE_NAME), `${locale}\n`);
 }
 
+/** The appearance preference the app last reported, so the next launch matches before first paint. */
+const UI_APPEARANCE_FILE_NAME = "ui-appearance.txt";
+
+/** Null before the app window ever reported an appearance preference. */
+export async function readUiAppearance(userDataDir: string): Promise<string | null> {
+  const raw = await readPrivateFile(path.join(userDataDir, UI_APPEARANCE_FILE_NAME), 32);
+  return raw?.trim() || null;
+}
+
+export async function writeUiAppearance(userDataDir: string, preference: string): Promise<void> {
+  await mkdir(userDataDir, { recursive: true });
+  await writePrivateFile(path.join(userDataDir, UI_APPEARANCE_FILE_NAME), `${preference}\n`);
+}
+
 /** Removes saved setup so the next launch runs first-run again. */
 export async function clearSetup(userDataDir: string): Promise<void> {
   await rm(setupFilePath(userDataDir), { force: true });

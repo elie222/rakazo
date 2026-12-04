@@ -118,6 +118,10 @@ export interface RakazoDesktop {
     /** False when the icon could not be applied or saved. */
     set: (icon: AppIcon) => Promise<boolean>;
   };
+  /** Absent on older desktop releases, whose native frame ignores in-app light/dark switches. */
+  appearance?: {
+    set: (preference: "system" | "light" | "dark") => Promise<void>;
+  };
   /** Optional for compatibility with older desktop releases. */
   badge?: {
     set: (count: number) => Promise<boolean>;
