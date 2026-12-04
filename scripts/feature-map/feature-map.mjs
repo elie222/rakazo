@@ -723,7 +723,7 @@ export const areas = [
         mobileGap: "Shown on the account screen.",
         exact: ["pane:usage"],
         status: "partial",
-        gap: "Totals, filters and breakdowns are in Usage. Exact shows history as a list and still needs model subscription allowances.",
+        gap: "Totals, filters, breakdowns and model subscription allowances are in Usage. Exact shows history as a list.",
       },
       {
         id: "billing",

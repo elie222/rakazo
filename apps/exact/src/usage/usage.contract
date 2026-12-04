@@ -1,5 +1,5 @@
 use SpaceRow from "../inbox/shapes.contract"
-use NamedUsage, UsageLine, UsageModelLine, UsageModelRef, UsageReport from "./shapes.contract"
+use ModelAllowance, NamedUsage, UsageLine, UsageModelLine, UsageModelRef, UsageReport from "./shapes.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsError, SettingsButton, ActionRow from "../ui/settings.contract"
 
 component UsagePane
@@ -22,6 +22,7 @@ component UsagePane
   derive selectedModel = spaceAvailable ? modelKey : ""
   derive selection = `${range}:${spaceId}:${selectedBot}:${selectedModel}`
   resource usage = usageReport(selection, range, spaceId, selectedBot, (spaceAvailable ? provider : ""), (spaceAvailable ? model : "")) with revision + modelRevision as shape UsageReport else empty()
+  resource allowances = usageAllowances() with modelRevision as shape ModelAllowance[] else empty()
   derive ready = usage.loaded and usage.selection == selection and not pending(usage)
   state namesRequest = ""
   state namesOptions: UsageModelRef[] = []
@@ -74,6 +75,19 @@ component UsagePane
     refresh usage
   view
     SettingsPage(inset=inset, testId="usage-pane")
+      for plan in allowances key=plan.key
+        SettingsSection(title=plan.title)
+          for limit, i in plan.windows key=limit.period
+            column testId=`allowance-${limit.period}`
+              if i > 0
+                box height=1 background-color="border"
+              column padding="8px 16px" gap=4
+                row gap=12 align-items="baseline"
+                  text limit.label flex=1 min-width=0
+                  text `${limit.percent}% used` testId=`allowance-${limit.period}-percent`
+                progress value=limit.percent max=100 aria-label=limit.label accent-color="foreground"
+                if limit.resets != ""
+                  text `Resets ${limit.resets}` color="muted-foreground" font="-exact-footnote" testId=`allowance-${limit.period}-reset`
       SettingsSection(title="")
         SettingsRow(label="Date range", first=true)
           select value=range change=selectRange aria-label="Date range" testId="usage-range" min-width=0
