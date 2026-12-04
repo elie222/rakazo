@@ -1,8 +1,9 @@
 import type { Actor, UsageBreakdown, UsageBreakdownInput } from "@rakazo/contracts";
 import { MediaModelRoleSchema } from "@rakazo/contracts";
 import { validTimezoneOrUtc, wallClock, zonedDateTime } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import { Prisma, runAsSystem } from "@rakazo/db";
+import type { PrismaClient } from "../database/client.js";
+import { Prisma } from "../database/client.js";
+import { runAsSystem } from "../database/row-security.js";
 
 /**
  * Images and videos made on a member's own key. They count no tokens, and one without a known cost
@@ -24,8 +25,9 @@ type Measures = {
   costComplete: boolean | null;
 };
 type Totals = Measures & { runs: number };
+const RANGE_DAYS = { today: 1, "7d": 7, "30d": 30 } as const;
 type BreakdownRow = {
-  totals: Totals;
+  totals: Totals & { unpricedCalls: number | null };
   models: (Totals & {
     provider: string;
     model: string;
@@ -56,12 +58,14 @@ const totalsOf = (row: Measures, nothing: 0 | null = null) => ({
 /**
  * The member's own usage in every Space they belong to, or in the one `input.spaceId` names.
  * Days are cut in JavaScript and handed to the query as instants, so the database never needs
- * to know the member's timezone, whose name it may not recognise.
+ * to know the member's timezone, whose name it may not recognise. `window.days` replaces the
+ * range's length with the last that many days, today included.
  */
 export function readUsageBreakdown(
   prisma: PrismaClient,
   actor: Pick<Actor, "userId">,
   input: UsageBreakdownInput,
+  window?: { days: number },
 ): Promise<UsageBreakdown> {
   // Every statement below is limited to the member's own rows in Spaces they belong to.
   return runAsSystem("a member's usage across their Spaces", async () => {
@@ -74,6 +78,7 @@ export function readUsageBreakdown(
       actor.userId,
       memberships.map((membership) => membership.spaceId),
       input,
+      window?.days,
     );
   });
 }
@@ -83,6 +88,7 @@ async function breakdown(
   userId: string,
   spaceIds: string[],
   input: UsageBreakdownInput,
+  windowDays?: number,
 ): Promise<UsageBreakdown> {
   const inSpaces = Prisma.sql`ANY(${spaceIds}::text[])`;
   const now = new Date();
@@ -102,14 +108,14 @@ async function breakdown(
   `;
 
   let firstDay = lastDay;
-  if (input.range === "all") {
+  if (input.range === "all" && !windowDays) {
     const [first] = await prisma.$queryRaw<{ at: Date | null }[]>(Prisma.sql`
       SELECT MIN(u."createdAt") AS at FROM usage_records u
       WHERE ${owned} AND u."createdAt" <= ${now}::timestamp(3) ${selection}
     `);
     if (first?.at) firstDay = localDay(first.at);
   } else {
-    const days = input.range === "today" ? 1 : input.range === "7d" ? 7 : 30;
+    const days = windowDays ?? RANGE_DAYS[input.range as keyof typeof RANGE_DAYS];
     firstDay = new Date(Date.parse(`${lastDay}T00:00:00Z`) - (days - 1) * DAY_MS)
       .toISOString()
       .slice(0, 10);
@@ -118,7 +124,7 @@ async function breakdown(
   for (let day = firstDay; day <= lastDay; day = nextDay(day)) days.push(day);
   const dayStarts = days.map((day) => zonedDateTime(day, timezone)!.toISOString());
   const since =
-    input.range === "all"
+    input.range === "all" && !windowDays
       ? Prisma.empty
       : Prisma.sql`AND u."createdAt" >= ${dayStarts[0]}::timestamp(3)`;
 
@@ -152,6 +158,7 @@ async function breakdown(
         BOOL_AND(u."totalTokens" IS NOT NULL OR ${isMedia}) AS "totalComplete",
         SUM(u."costUsd")::double precision AS "costUsd",
         BOOL_AND(u."costUsd" IS NOT NULL OR ${isMedia}) AS "costComplete",
+        COUNT(*) FILTER (WHERE u."costUsd" IS NULL) AS "unpricedCalls",
         SUM(u."cacheReadTokens")::double precision AS "cachedTokens",
         -- Rows from before cache reads were measured hold a zero and no total, so a zero counts
         -- as measured only where the row's total is; any other count was measured.
@@ -174,7 +181,9 @@ async function breakdown(
       WHERE chain."routineId" IS NULL AND chain.depth < 16
     )
     SELECT
-      (SELECT row_to_json(t) FROM (SELECT ${runs}, ${measures} FROM selected u) t) AS totals,
+      (SELECT row_to_json(t) FROM (
+        SELECT ${runs}, ${measures}, SUM(u."unpricedCalls")::int AS "unpricedCalls" FROM selected u
+      ) t) AS totals,
       (SELECT COALESCE(json_agg(t ORDER BY ${largestFirst}), '[]') FROM (
         SELECT u.provider, u.model, ${runs}, ${measures},
           SUM(u."cachedTokens") AS "cachedTokens", BOOL_AND(u."cachedComplete") AS "cachedComplete"
@@ -225,6 +234,7 @@ async function breakdown(
       runs: raw.runs,
       ...totalsOf({ ...raw, totalComplete: raw.totalComplete || tokensPartial }),
       tokensPartial,
+      unpricedCalls: raw.unpricedCalls ?? 0,
     };
   })();
 
