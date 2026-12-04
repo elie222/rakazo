@@ -44,6 +44,7 @@ import {
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { resolveAgentHomePath } from "../storage/home.js";
 import { ObjectAgentHomeStore } from "../storage/home-object-store.js";
+import { announceComputerStatus } from "./computer-status-events.js";
 import {
   checkpointComputerWorkspace,
   ensureComputerWorkspaceLayout,
@@ -630,7 +631,8 @@ export async function provisionComputer(
     }
     // Bots deleted while this computer was not running could not remove their folders then.
     // Skip only plain reconnects; a provider may start or replace the computer during one.
-    if (existing.scope === "team" && (!reconnecting || replacement || ref.started === true)) {
+    const startedComputer = !reconnecting || replacement || ref.started === true;
+    if (existing.scope === "team" && startedComputer) {
       await removeDeletedBotWorkspaces(deps, ref, existing.spaceId, context).catch((error) => {
         // The run's cancellation cut it short; the next boot retries the cleanup.
         if (context.signal.aborted && isCancellation(error, context.signal)) return;
@@ -689,6 +691,12 @@ export async function provisionComputer(
     });
     if (activated.count !== 1) {
       throw busy("activation_lost");
+    }
+    if (context.runId && startedComputer) {
+      await bestEffort(
+        "announce running computer",
+        announceComputerStatus(deps, existing, "running"),
+      );
     }
     // A start clears a lapsed lease it found; the recording made under it ends with it.
     if (!reconnecting && !activeControl) {

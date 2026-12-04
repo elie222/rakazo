@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem } from "../database/row-security.js";
+import { setSpaceSettingOverride } from "../spaces/space-settings.js";
 import { getModelRole, updateModelRole } from "./model-roles.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -155,6 +156,18 @@ describePostgres("model roles (PostgreSQL)", () => {
       primary: { modelId: "llama" },
     });
     expect(await mainRows(otherSpaceId)).toEqual([]);
+  });
+
+  it("rejects an explicit Space save after the override was turned off", async () => {
+    await setSpaceSettingOverride(prisma, scope, "models", true);
+    await setSpaceSettingOverride(prisma, scope, "models", false);
+
+    await expect(
+      updateModelRole(prisma, { ...scope, requireActiveOverride: true }, "main", {
+        primary: { provider: "azure", modelId: "gpt-5" },
+      }),
+    ).rejects.toMatchObject({ kind: "CONFLICT" });
+    expect(await mainRows()).toEqual([]);
   });
 
   it("keeps a model's effort when the list is reordered", async () => {

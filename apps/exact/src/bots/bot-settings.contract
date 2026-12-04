@@ -7,12 +7,17 @@ use IconButton from "../ui/buttons.contract"
 use sheetSide from "../ui/sheet.contract"
 use ModelMenu from "../ui/model-menu.contract"
 use OpenWorkSection from "../knowledge/open-work.contract"
+use DeviceVoiceSettings from "../thread/device-voice.contract"
 use BotMemory from "../knowledge/memory.contract"
 
 fn versionTime(at: number, offset: number): string = `${formatDate(at, offset, "medium")} ${formatTime(at, offset, "short")}`
 
 shape BriefUpdatesLab
   enabled: bool
+
+shape BotVoices
+  voices: Voice[]
+  ready: bool
 
 component BotSettings
   props
@@ -27,6 +32,8 @@ component BotSettings
     changed: action
     // The bot is archived or deleted: its chat closes.
     removed: action
+  inject
+    deviceVoiceSettings: DeviceVoiceSettings
   state nameDraft = ""
   state nameEdited = false
   state instructionsDraft = ""
@@ -44,7 +51,7 @@ component BotSettings
   resource viewport = exactViewport() as shape Viewport
   resource bot = botSettings(botId) as shape BotDetails else empty()
   resource briefUpdatesLab = briefUpdatesLab() with preferencesRevision as shape BriefUpdatesLab else empty()
-  resource voices = botVoices(botId) as shape Voice[] else empty()
+  resource botVoiceChoices = botVoices(botId) as shape BotVoices else empty()
   resource email = botEmail(botId, bot.name) as shape BotEmail else empty()
   mutation saved as shape Reply refreshes bot then afterSave
   // The model and thinking save as soon as one is picked, as on the other clients.
@@ -75,6 +82,7 @@ component BotSettings
   derive exportError = match exported { case some(r) => r.error, case none => "" }
   derive clearError = match cleared { case some(r) => r.error, case none => "" }
   derive goneError = match archived { case some(r) => r.error, case none => "" } + match deleted { case some(r) => r.error, case none => "" }
+  derive autoReadAvailable = deviceVoiceSettings.enabled ? deviceVoiceSettings.voices.length > 0 : botVoiceChoices.ready
   derive shares = page.platform == "ios"
   derive showEmail = email.domain != "" and (email.address != "" or claiming)
   derive shownEmailName = emailEdited ? emailName : email.suggested
@@ -231,17 +239,16 @@ component BotSettings
               SwitchRow(label="Only brief updates while working", first=false,
                 checked=(switching == "briefUpdates" ? switchingTo : bot.briefUpdates),
                 enabled=(not switchBusy), native=shares, toggle=flip("briefUpdates"), testId="bot-brief-updates")
-            if bot.offers.includes("readAloud")
+            if bot.offers.includes("readAloud") or autoReadAvailable
               SwitchRow(label="Read replies aloud", first=false,
                 checked=(switching == "readAloud" ? switchingTo : bot.readAloud),
                 enabled=(not switchBusy), native=shares, toggle=flip("readAloud"), testId="bot-read-aloud")
-              if voices.length > 0
-                SettingsRow(label="Voice", first=false)
-                  select value=bot.voice change=pickVoice disabled=pending(voicePicked) aria-label="Voice"
-                    testId="bot-voice"
-                    option "Account default" value=""
-                    for v in voices key=v.id
-                      option v.label value=v.id
+            if not deviceVoiceSettings.enabled and botVoiceChoices.voices.length > 0 and (not botVoiceChoices.ready or bot.offers.includes("readAloud"))
+              SettingsRow(label="Voice", first=false)
+                select value=bot.voice change=pickVoice disabled=pending(voicePicked) aria-label="Voice" testId="bot-voice"
+                  option "Account default" value=""
+                  for v in botVoiceChoices.voices key=v.id
+                    option v.label value=v.id
             if bot.offers.includes("checkIns")
               SwitchRow(label="Daily check-ins on unfinished work", first=false,
                 checked=(switching == "checkIns" ? switchingTo : bot.checkIns),
