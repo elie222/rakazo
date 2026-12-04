@@ -1,9 +1,11 @@
+import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { lockComputerQuotaUsers, restoreBotUnderComputerQuota } from "../computers/computers.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
+import { IsolationError } from "../database/scope.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
-import { sameAudience } from "./bot-visibility.js";
+import { canSeeBot, sameAudience } from "./bot-visibility.js";
 
 /**
  * Bring an archived bot back, within its computer's quota. A bot in an active group comes back
@@ -12,6 +14,7 @@ import { sameAudience } from "./bot-visibility.js";
  */
 export async function restoreArchivedBot(
   prisma: PrismaClient,
+  actor: Pick<Actor, "userId" | "spaceId">,
   bot: { id: string; name: string; computer: { id: string; userId: string } | null },
 ): Promise<void> {
   await withTransactionRetry(() =>
@@ -28,6 +31,8 @@ export async function restoreArchivedBot(
       await tx.$queryRaw(
         Prisma.sql`SELECT id FROM "bots" WHERE id IN (${Prisma.join([...locked].sort())}) ORDER BY id FOR NO KEY UPDATE`,
       );
+      // The caller's read ran before the lock: sharing may have hidden the bot since.
+      if (!(await canSeeBot(tx, actor, bot.id))) throw new IsolationError();
 
       const groups = await tx.chatGroup.findMany({
         where: inActiveGroups.group,

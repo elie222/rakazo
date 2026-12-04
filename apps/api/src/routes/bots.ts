@@ -606,7 +606,7 @@ export function botsRoutes(ctx: RouterContext) {
           await resumeRoutinesAfterRestore(deps, context.actor.userId, [bot.id]);
           return { ok: true as const };
         }
-        await restoreArchivedBot(deps.prisma, bot);
+        await restoreArchivedBot(deps.prisma, context.actor, bot);
         await resumeRoutinesAfterRestore(deps, context.actor.userId, [bot.id]);
         return { ok: true as const };
       }),

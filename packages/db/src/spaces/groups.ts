@@ -6,6 +6,7 @@ import { findOrCreateBotSectionInTx } from "../bots/bot-sections.js";
 import {
   botVisibleSql,
   botVisibleWhere,
+  canSeeGroup,
   groupVisibleSql,
   groupVisibleWhere,
   sameAudience,
@@ -751,6 +752,8 @@ export function createGroupRepos(prisma: PrismaClient) {
               Prisma.sql`SELECT id FROM "bots" WHERE id IN (${Prisma.join(botIds)}) ORDER BY id FOR NO KEY UPDATE`,
             );
           }
+          // The group lock checked visibility before the bots were held: sharing may have changed.
+          if (!(await canSeeGroup(tx, actor, groupId))) throw new IsolationError();
           const [first, ...rest] = botIds;
           if (first && !(await sameAudience(tx, rest, first))) throw mixedAudienceError();
           const archived = await tx.chatGroupMember.findMany({

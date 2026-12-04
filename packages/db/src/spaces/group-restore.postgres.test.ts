@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { ClientError } from "@rakazo/core";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createRepos } from "../bots/bot-repository.js";
@@ -6,6 +7,7 @@ import { ComputerLimitError } from "../computers/computers.js";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem, runAsSystem, runAsTenant } from "../database/row-security.js";
+import { IsolationError } from "../database/scope.js";
 import { provisionMessagingIdentity } from "../messaging/messaging.js";
 import { createGroupRepos } from "./groups.js";
 
@@ -21,6 +23,7 @@ describePostgres("archived groups and their bots (PostgreSQL)", () => {
   let owner: { userId: string; spaceId: string };
   let actor: { userId: string; spaceId: string; email: string; isDeploymentOwner: boolean };
   let computers = 0;
+  const members: string[] = [];
 
   /** A bot on a computer of its own, so each live one counts toward the computer quota. */
   async function bot(name: string) {
@@ -84,7 +87,7 @@ describePostgres("archived groups and their bots (PostgreSQL)", () => {
         await system.chatGroup.deleteMany({ where: { spaceId: owner.spaceId } });
         await system.bot.deleteMany({ where: { spaceId: owner.spaceId } });
         await system.organization.deleteMany({ where: { id: owner.spaceId } });
-        await system.user.deleteMany({ where: { id: owner.userId } });
+        await system.user.deleteMany({ where: { id: { in: [owner.userId, ...members] } } });
       }
     }
     await close?.();
@@ -185,11 +188,113 @@ describePostgres("archived groups and their bots (PostgreSQL)", () => {
         select: { id: true, name: true, computer: { select: { id: true, userId: true } } },
       });
 
-      expect(await refusal(restoreArchivedBot(prisma, archivedIvy))).toBe("CONFLICT");
+      expect(await refusal(restoreArchivedBot(prisma, actor, archivedIvy))).toBe("CONFLICT");
       expect(await archivedAt([ivy.id])).toEqual([true]);
 
       await shareWith([hal.id], "selected");
-      await restoreArchivedBot(prisma, archivedIvy);
+      await restoreArchivedBot(prisma, actor, archivedIvy);
       expect(await archivedAt([hal.id, ivy.id])).toEqual([false, false]);
+    }));
+
+  /** Another person in the owner's Space, who sees only what is shared with the whole Space. */
+  async function member() {
+    const system = asSystem(prisma);
+    const userId = `group-restore-member-${stamp}-${members.length}`;
+    members.push(userId);
+    const { organizationId } = await system.space.findUniqueOrThrow({
+      where: { id: owner.spaceId },
+      select: { organizationId: true },
+    });
+    await system.user.create({
+      data: { id: userId, name: userId, email: `${userId}@example.test`, emailVerified: false },
+    });
+    await system.member.create({
+      data: { id: randomUUID(), organizationId, userId, role: "member", createdAt: new Date() },
+    });
+    // Joining the organization already adds the person to its Spaces.
+    await system.spaceMember.findFirstOrThrow({ where: { spaceId: owner.spaceId, userId } });
+    return {
+      userId,
+      spaceId: owner.spaceId,
+      email: `${userId}@example.test`,
+      isDeploymentOwner: false,
+    };
+  }
+
+  /**
+   * A client whose transactions let `change` commit from another connection at their first read
+   * of group members, as a sharing save landing after the restore's first check would.
+   */
+  function changingAtFirstMemberRead(change: () => Promise<unknown>): PrismaClient {
+    let pending = true;
+    const bound = (target: object, key: string | symbol) => {
+      const value = Reflect.get(target, key);
+      return typeof value === "function" ? value.bind(target) : value;
+    };
+    return new Proxy(prisma, {
+      get(target, key) {
+        if (key !== "$transaction") return bound(target, key);
+        return (work: (tx: PrismaClient) => Promise<unknown>, options?: object) =>
+          target.$transaction(
+            (tx) =>
+              work(
+                new Proxy(tx, {
+                  get(inner, name) {
+                    if (name !== "chatGroupMember") return bound(inner, name);
+                    return {
+                      findMany: async (
+                        args: Parameters<typeof inner.chatGroupMember.findMany>[0],
+                      ) => {
+                        if (pending) {
+                          pending = false;
+                          await change();
+                        }
+                        return inner.chatGroupMember.findMany(args);
+                      },
+                    };
+                  },
+                }) as unknown as PrismaClient,
+              ),
+            options,
+          );
+      },
+    });
+  }
+
+  it("restores no bot the person stopped being able to see while the restore waited", () =>
+    runAsTenant(owner, async () => {
+      const kim = await member();
+      const lux = await bot("Lux");
+      await archive([lux.id]);
+      const archivedLux = await asSystem(prisma).bot.findUniqueOrThrow({
+        where: { id: lux.id },
+        select: { id: true, name: true, computer: { select: { id: true, userId: true } } },
+      });
+      const raced = changingAtFirstMemberRead(() => shareWith([lux.id], "selected"));
+
+      await expect(restoreArchivedBot(raced, kim, archivedLux)).rejects.toBeInstanceOf(
+        IsolationError,
+      );
+      expect(await archivedAt([lux.id])).toEqual([true]);
+    }));
+
+  it("restores no group the person stopped being able to see while the restore waited", () =>
+    runAsTenant(owner, async () => {
+      const kim = await member();
+      const groups = createGroupRepos(prisma);
+      const [max, ned] = [await bot("Max"), await bot("Ned")];
+      const pair = await groups.createGroup(actor, { name: "Late pair", botIds: [max.id, ned.id] });
+      await groups.archiveGroup(actor, pair.id);
+      await archive([max.id, ned.id]);
+      // Both bots narrow together, so they still match each other but no longer show to Kim.
+      const raced = changingAtFirstMemberRead(() => shareWith([max.id, ned.id], "selected"));
+
+      await expect(createGroupRepos(raced).restoreGroup(kim, pair.id)).rejects.toBeInstanceOf(
+        IsolationError,
+      );
+      expect(await archivedAt([max.id, ned.id])).toEqual([true, true]);
+      expect(
+        (await asSystem(prisma).chatGroup.findUniqueOrThrow({ where: { id: pair.id } })).archivedAt,
+      ).not.toBeNull();
     }));
 });
