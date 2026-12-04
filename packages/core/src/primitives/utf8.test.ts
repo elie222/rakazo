@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byteLength, sliceWellFormed, truncateUtf8 } from "./utf8.js";
+import { byteLength, sliceWellFormed, splitsSurrogatePair, truncateUtf8 } from "./utf8.js";
 
 describe("byteLength", () => {
   it("counts UTF-8 bytes", () => {
@@ -65,5 +65,12 @@ describe("sliceWellFormed", () => {
     ["abc", 0, ""],
   ])("cuts %j at %i without splitting a surrogate pair", (value, end, expected) => {
     expect(sliceWellFormed(value, end)).toBe(expected);
+  });
+
+  it("detects surrogate-pair boundaries only between a high and low surrogate", () => {
+    expect(splitsSurrogatePair("ab😀cd", 3)).toBe(true);
+    expect(splitsSurrogatePair("ab😀cd", 2)).toBe(false);
+    expect(splitsSurrogatePair("😀", 0)).toBe(false);
+    expect(splitsSurrogatePair("😀", 2)).toBe(false);
   });
 });

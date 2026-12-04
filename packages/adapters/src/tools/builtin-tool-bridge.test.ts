@@ -89,6 +89,7 @@ describe("built-in tool bridge", () => {
         "create_space",
         "generate_secret",
         "scratchpad_add",
+        "read_tool_result",
       ]),
     );
   });

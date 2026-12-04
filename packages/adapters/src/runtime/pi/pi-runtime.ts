@@ -114,6 +114,7 @@ import {
   computerTransitionTool,
   restoreComputerModels,
 } from "./tools/pi-runtime-computer-mode.js";
+import { acquireRunSavedToolResultStore } from "./tools/pi-runtime-saved-results.js";
 import type { ToolCallBudget, ToolHost } from "./tools/pi-runtime-tools.js";
 import {
   agentToolDefinitions,
@@ -257,6 +258,7 @@ export class PiAgentRuntime implements AgentRuntime {
           });
         });
       let resumeHost: ToolHost | undefined;
+      const savedStoreLease = acquireRunSavedToolResultStore(request.runId);
       try {
         const saved = request.turnCheckpoint
           ? restoreTurnCheckpoint(request.turnCheckpoint, request.model)
@@ -321,6 +323,7 @@ export class PiAgentRuntime implements AgentRuntime {
           toolCallBudget: trackedBudget,
           toolCallSeq: { value: 0 },
           providerToolCallIds: new Map(),
+          savedToolResults: savedStoreLease.store,
           abortTurn: () => undefined,
           signal,
           pausePending: false,
@@ -1393,12 +1396,14 @@ export class PiAgentRuntime implements AgentRuntime {
         stopThinking();
         signal.removeEventListener("abort", stopThinking);
         queue.close();
+        const paused = Boolean(resumeHost?.pausePending) || yielded;
         if (trackedBudget) {
-          const keepForResume =
-            (signal.aborted || Boolean(resumeHost?.pausePending) || yielded) &&
-            !trackedBudget.exceeded;
-          releaseToolCallBudget(request.runId, keepForResume);
+          releaseToolCallBudget(
+            request.runId,
+            (signal.aborted || paused) && !trackedBudget.exceeded,
+          );
         }
+        savedStoreLease.release(paused && resumeHost?.savedToolResults !== undefined);
       }
     });
     const active = { controller, work };

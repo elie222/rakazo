@@ -1,4 +1,4 @@
-export { sliceWellFormed } from "./slice-well-formed.js";
+export { sliceWellFormed, splitsSurrogatePair } from "./slice-well-formed.js";
 
 export function byteLength(value: string): number {
   return Buffer.byteLength(value, "utf8");

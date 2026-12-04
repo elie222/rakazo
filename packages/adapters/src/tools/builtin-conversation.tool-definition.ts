@@ -378,4 +378,28 @@ export const conversationTools: ConnectorTool[] = [
       required: ["path"],
     },
   },
+  {
+    name: "read_tool_result",
+    description:
+      "Read a chunk of a long tool result shortened by Rakazo, using the saved result id returned in rakazoSavedResult.id or the truncation note, without calling the external tool again.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: {
+          type: "string",
+          minLength: 1,
+          maxLength: 64,
+          description: "Saved result id from the shortened tool output.",
+        },
+        offset: {
+          type: "integer",
+          minimum: 0,
+          description: "0-based character offset to read from.",
+        },
+        limit: { type: "integer", minimum: 1, description: "Maximum characters to return." },
+      },
+      required: ["id"],
+    },
+    readOnly: true,
+  },
 ];

@@ -43,6 +43,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "list_fleet",
   "read_file",
   "read_history",
+  "read_tool_result",
   READ_MEETING_TRANSCRIPT,
   "read_email",
   "list_calendars",

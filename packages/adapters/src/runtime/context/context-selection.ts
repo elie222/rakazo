@@ -14,6 +14,7 @@ import {
   OMITTED_BEFORE_USE,
   OMITTED_TEXT_BEFORE_USE,
 } from "./runtime-context.prompt.js";
+import { COMPACT_SAVED_RESULT_MARKER, shortenAnnotatedSavedResult } from "./saved-result-trim.js";
 
 export type ContextStrategy = AgentContextStrategy;
 export interface ContextMessage {
@@ -519,6 +520,72 @@ function shortenMcpEnvelope(source: string, size: number, marker: string): strin
   return encoded;
 }
 
+const SAVED_RESULT_TRAILER_PREFIX = "\n\n[Tool result truncated by Rakazo (";
+const MAX_SAVED_RESULT_TRAILER_CHARS = 600;
+const FULL_SAVED_RESULT_TRAILER_PATTERN =
+  /^\n\n\[Tool result truncated by Rakazo \(\d+ chars\) to fit context; [^[\]\r\n]{1,200} Read chunks via use_tool with name "read_tool_result" and arguments \{ "id": "([^"\s\\]{1,64})", "offset": 0 \}(?: \(or call find_tool for its schema\))? without re-calling the external tool(?:, narrow the query, or stop if full evidence is required)?\.\]$/;
+const COMPACT_SAVED_RESULT_TRAILER_PATTERN =
+  /^(?:\n\n)?\[Saved id "([^"\s\\]{1,64})"; use read_tool_result\.\]$/;
+
+function shortenToolResultBody(
+  source: string,
+  size: number,
+  tool: { name?: string; arguments?: unknown },
+  afterUse: boolean,
+): string {
+  const marker = afterUse ? OMITTED_AFTER_USE : OMITTED_BEFORE_USE;
+  return (
+    shortenHistoryResult(source, size, tool) ??
+    shortenMcpEnvelope(source, size, marker) ??
+    shortenStructuredResult(source, size, marker) ??
+    shortenPlainText(source, size, afterUse ? OMITTED_AFTER_USE : OMITTED_TEXT_BEFORE_USE)
+  );
+}
+
+function findSavedResultTrailer(source: string): { index: number; id: string } | undefined {
+  const fullIndex = source.lastIndexOf(SAVED_RESULT_TRAILER_PREFIX);
+  if (fullIndex !== -1 && source.length - fullIndex <= MAX_SAVED_RESULT_TRAILER_CHARS) {
+    const match = FULL_SAVED_RESULT_TRAILER_PATTERN.exec(source.slice(fullIndex));
+    if (match?.[1]) return { index: fullIndex, id: match[1] };
+  }
+  const compactIndex = source.lastIndexOf(`\n\n${COMPACT_SAVED_RESULT_MARKER}`);
+  const markerIndex =
+    compactIndex !== -1 ? compactIndex : source.startsWith(COMPACT_SAVED_RESULT_MARKER) ? 0 : -1;
+  if (markerIndex !== -1 && source.length - markerIndex <= MAX_SAVED_RESULT_TRAILER_CHARS) {
+    const match = COMPACT_SAVED_RESULT_TRAILER_PATTERN.exec(source.slice(markerIndex));
+    if (match?.[1]) return { index: markerIndex, id: match[1] };
+  }
+  return undefined;
+}
+
+function shortenTrailerBearingResult(
+  source: string,
+  size: number,
+  tool: { name?: string; arguments?: unknown },
+  afterUse: boolean,
+): string | undefined {
+  const found = findSavedResultTrailer(source);
+  if (!found) return undefined;
+  const trailer = source.slice(found.index);
+  const body = source.slice(0, found.index);
+  const compactRef = `${COMPACT_SAVED_RESULT_MARKER}${found.id}"; use read_tool_result.]`;
+  const compactTrailer = `\n\n${compactRef}`;
+  if (size >= trailer.length + 64) {
+    const bodyBudget = size - trailer.length;
+    const shortenedBody =
+      bodyBudget >= body.length ? body : shortenToolResultBody(body, bodyBudget, tool, afterUse);
+    if (shortenedBody.length + trailer.length <= size) return `${shortenedBody}${trailer}`;
+  }
+  if (body.length > 0 && size >= compactTrailer.length + 16) {
+    const bodyBudget = size - compactTrailer.length;
+    const shortenedBody =
+      bodyBudget >= body.length ? body : shortenToolResultBody(body, bodyBudget, tool, afterUse);
+    if (shortenedBody.length + compactTrailer.length <= size)
+      return `${shortenedBody}${compactTrailer}`;
+  }
+  return compactRef;
+}
+
 /**
  * Shorten evidence cheaply while keeping structured controls and original-history offsets.
  * Pass afterUse when the model already read the result on an earlier step.
@@ -530,12 +597,12 @@ export function shortenToolResultText(
   options: { afterUse?: boolean } = {},
 ): string {
   const afterUse = options.afterUse || source.includes(OMITTED_AFTER_USE);
-  const marker = afterUse ? OMITTED_AFTER_USE : OMITTED_BEFORE_USE;
   return (
-    shortenHistoryResult(source, size, tool) ??
-    shortenMcpEnvelope(source, size, marker) ??
-    shortenStructuredResult(source, size, marker) ??
-    shortenPlainText(source, size, afterUse ? OMITTED_AFTER_USE : OMITTED_TEXT_BEFORE_USE)
+    shortenTrailerBearingResult(source, size, tool, afterUse) ??
+    shortenAnnotatedSavedResult(source, size, (bodyJson, budget) =>
+      shortenToolResultBody(bodyJson, budget, tool, afterUse),
+    ) ??
+    shortenToolResultBody(source, size, tool, afterUse)
   );
 }
 

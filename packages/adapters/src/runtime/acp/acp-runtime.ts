@@ -23,6 +23,7 @@ import { sanitizeSensitiveText } from "../pi/pi-runtime-errors.js";
 import { modelStreamIdleTimeoutMs } from "../pi/pi-runtime-limits.js";
 import { createRuntimeModels } from "../pi/pi-runtime-models.js";
 import { COMPUTER_MODE_TOOLS } from "../pi/tools/pi-runtime-computer-mode.js";
+import { acquireRunSavedToolResultStore } from "../pi/tools/pi-runtime-saved-results.js";
 import type { ToolHost } from "../pi/tools/pi-runtime-tools.js";
 import {
   createQueue,
@@ -92,11 +93,15 @@ export function acpAgentRuntime(
   descriptor: AcpAgentDescriptor,
   options: AcpAgentRuntimeOptions = {},
 ): AgentRuntime {
-  const running = new Map<string, AbortController>();
+  const running = new Map<string, { controller: AbortController; aborted: boolean }>();
   const runtime: AgentRuntime = {
     describe: () => fallback.describe(),
     async abort(runId) {
-      running.get(runId)?.abort();
+      const entry = running.get(runId);
+      if (entry) {
+        entry.aborted = true;
+        entry.controller.abort();
+      }
       await fallback.abort(runId);
     },
     async *run(request, context) {
@@ -105,12 +110,20 @@ export function acpAgentRuntime(
         return;
       }
       const queue = createQueue();
-      const controller = new AbortController();
-      running.set(request.runId, controller);
+      const entry = { controller: new AbortController(), aborted: false };
+      running.set(request.runId, entry);
       const signal = context?.signal
-        ? AbortSignal.any([context.signal, controller.signal])
-        : controller.signal;
-      const turn = runAcpTurn(descriptor, request, context, signal, queue.push, options).then(
+        ? AbortSignal.any([context.signal, entry.controller.signal])
+        : entry.controller.signal;
+      const turn = runAcpTurn(
+        descriptor,
+        request,
+        context,
+        signal,
+        () => entry.aborted || Boolean(context?.signal?.aborted),
+        queue.push,
+        options,
+      ).then(
         () => queue.close(),
         (error: unknown) => queue.fail(error instanceof Error ? error : new Error(String(error))),
       );
@@ -125,9 +138,9 @@ export function acpAgentRuntime(
         failure = error;
       } finally {
         // The consumer stops reading at a pause or a stop; the CLI goes with it.
-        controller.abort();
+        entry.controller.abort();
         await turn;
-        if (running.get(request.runId) === controller) running.delete(request.runId);
+        if (running.get(request.runId) === entry) running.delete(request.runId);
       }
       if (failure === undefined) return;
       // A turn the CLI failed before it produced anything moves to the person's backup model,
@@ -169,6 +182,7 @@ async function runAcpTurn(
   request: AgentRunRequest,
   context: Partial<AdapterContext> | undefined,
   signal: AbortSignal,
+  isCancelled: () => boolean,
   push: (event: AgentRuntimeEvent) => void,
   options: AcpAgentRuntimeOptions,
 ): Promise<void> {
@@ -193,6 +207,9 @@ async function runAcpTurn(
   const files = await mkdtemp(join(tmpdir(), "rakazo-agent-cli-turn-"));
 
   const toolBudget = toolCallBudgetFor(request.runId, 0);
+  const savedStoreLease = acquireRunSavedToolResultStore(request.runId);
+  let pauseHost: ToolHost | undefined;
+  let keepSavedResults = false;
   let connection: AcpConnection | undefined;
   let closeToolServer: (() => Promise<void>) | undefined;
   let sessionId: string | undefined;
@@ -230,7 +247,16 @@ async function runAcpTurn(
   // have, is not one this runtime switches to.
   const seesImages = agentCliModelSeesImages(descriptor, request.model.id);
   try {
-    const host = toolHost(request, context, signal, push, cancelTurn, toolBudget);
+    const host = toolHost(
+      request,
+      context,
+      signal,
+      push,
+      cancelTurn,
+      toolBudget,
+      savedStoreLease.store,
+    );
+    pauseHost = host;
     const agentTools = toAgentTools(
       request.tools.filter(
         (tool) => !(seesImages ? MODE_SWITCH_TOOLS : SCREEN_TOOLS).has(tool.name),
@@ -566,9 +592,11 @@ async function runAcpTurn(
       }
     }
     // Helpers read the answer from here.
+    keepSavedResults = Boolean(pauseHost?.pausePending) && !isCancelled();
     push(replyText.trim() ? { type: "done", text: replyText } : { type: "done" });
   } catch (error) {
     if (error instanceof TurnAborted || (signal.aborted && !violation)) {
+      keepSavedResults = Boolean(pauseHost?.pausePending) && !isCancelled();
       // Stopped before the CLI said anything about the new message: it may never have received
       // it, so the next turn starts over from the chat rather than skip what it was sent.
       if (ownsChatSession && sentPrompt && !promptHeard) {
@@ -599,6 +627,7 @@ async function runAcpTurn(
     throw error;
   } finally {
     releaseToolCallBudget(request.runId, false);
+    savedStoreLease.release(keepSavedResults && pauseHost?.savedToolResults !== undefined);
     // A turn that ended before sending its message leaves the note for the next one.
     if (includeOwnReplies && !sentPrompt) noteReplyElsewhere(key);
     // A turn beside the chat's own wrote a reply its session never saw; the next turn sends it.
@@ -790,6 +819,7 @@ function toolHost(
   push: (event: AgentRuntimeEvent) => void,
   abortTurn: () => void,
   toolCallBudget: ReturnType<typeof toolCallBudgetFor>,
+  savedToolResults: ReturnType<typeof acquireRunSavedToolResultStore>["store"],
 ): ToolHost {
   // Tools never call a model through the host; the CLI is the model.
   toolHostModels ??= createRuntimeModels();
@@ -827,6 +857,7 @@ function toolHost(
     pausePending: false,
     pendingShells: [],
     modelResponses: 0,
+    savedToolResults,
   };
 }
 

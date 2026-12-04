@@ -28,8 +28,15 @@ export const STALE_PAGE_STATE_NOTE =
  * it is not: saying "unavailable" there makes a model retract statements it made from it.
  */
 export const OMITTED_BEFORE_USE =
-  "[Tool result truncated to fit context; omitted evidence is unavailable.]";
+  "[Tool result truncated by Rakazo to fit context; omitted evidence is unavailable.]";
 export const OMITTED_TEXT_BEFORE_USE =
-  "[Tool result truncated to fit context; inspect original evidence before claiming omitted details.]";
+  "[Tool result truncated by Rakazo to fit context; inspect original evidence before claiming omitted details.]";
 export const OMITTED_AFTER_USE =
   "[Earlier result shortened after you read it; statements made from it stand. Re-run the tool only if you need the omitted text.]";
+
+export function truncatedToolResultNote(id: string, totalChars: number, failed = false): string {
+  const outcome = failed
+    ? "the call reported an error and details were trimmed"
+    : "the external call succeeded and omitted evidence is unavailable inline";
+  return `Tool result truncated by Rakazo (${totalChars} chars) to fit context; ${outcome}. Read chunks via use_tool with name "read_tool_result" and arguments { "id": "${id}", "offset": 0 } (or call find_tool for its schema) without re-calling the external tool, narrow the query, or stop if full evidence is required.`;
+}
