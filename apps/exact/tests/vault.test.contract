@@ -282,15 +282,17 @@ test "an SSO account can start a fresh browser sign-in to reveal a Vault item" o
   expect tree missing "vault-confirm-password"
   tap "vault-confirm-sso"
   clock data
+  expect disabled "vault-item-edit"
   tap "@browser" dismissed
   expect tree has "vault-confirm-sso"
+  tap "vault-item-edit"
+  type "vault-title" "New region label"
   type "home" "/vault-confirm?attempt=unrelated&code=fixture-code"
   clock +10
   clock data
   clock settle
   expect tree missing "sign-in"
-  expect tree has "chat-b1"
-  expect tree missing "vault-item"
+  expect tree has "vault-editor"
 
 test "an item whose activity can't be read says so instead of showing no uses" on web, macos
   answer fetch "https://rakazo.test/rpc/vault/list" with 200 {"json": [{"name": "example", "origin": "https://example.test", "auth": {"type": "login"}, "title": "example.test", "note": "", "preview": {"username": "ada"}, "policy": "ask", "allBots": true, "botIds": [], "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}]}

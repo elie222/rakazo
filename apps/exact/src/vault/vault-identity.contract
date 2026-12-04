@@ -13,8 +13,10 @@ members App
   task vaultSignInReturned when top(nav).name == "vaultSignInReturn" key=top(nav).id
     after(1, finishVaultReturn)
   action finishVaultReturn
+    takeVaultReturn(top(nav).url)
+  action takeVaultReturn(url: string)
     if not pending(verifiedVault)
-      send verifiedVault = finishVaultSignIn(top(nav).url)
+      send verifiedVault = finishVaultSignIn(url)
   action afterVaultSignIn
     let result = match verifiedVault { case some(r) => r, case none => noVaultIdentity() }
     if result.proof != ""
@@ -26,5 +28,9 @@ members App
       else
         vaultIdentity = result
         nav = go(nav, result.spaceId == "" ? path("settingsPane", "vault") : path("spaceVault", result.spaceId))
+    else if result.item != ""
+      let entry = top(nav)
+      if (result.spaceId == "" and (entry.name == "settings" or (entry.name == "settingsPane" and entry.params.pane == "vault"))) or (result.spaceId != "" and entry.name == "spaceVault" and entry.params.id == result.spaceId)
+        vaultIdentity = result
   action consumeVaultIdentity
     vaultIdentity = noVaultIdentity()

@@ -53,8 +53,8 @@ component VaultDetail
   derive detailError = answer.error != "" ? answer.error : confirming and sso and signInError != "" ? signInError : identityError
   derive showing = shown and answer.fields.length > 0
   derive rows = showing ? answer.fields : item.fields
-  derive busy = pending(revealed) or pending(removal)
   derive confirmingInBrowser = pending(signIn) or pending(browser)
+  derive busy = pending(revealed) or pending(removal) or confirmingInBrowser
   derive removeError = match removal { case some(r) => r.error, case none => "" }
   derive latest = match first(uses) { case some(u) => u, case none => VaultUseRow(id="", bot="", detail="", when="") }
   task identityResumed when resumed != "" key=resumed
@@ -70,14 +70,14 @@ component VaultDetail
     confirming = true
     send revealed = revealVaultItem(spaceId, item.name, native, proof)
   action signInAgain
-    if not busy and not confirmingInBrowser
+    if not busy
       send signIn = startVaultSignIn(spaceId, item.name, editing, page.platform)
   action openSignIn
     let url = match signIn { case some(r) => r.url, case none => "" }
     if url != ""
       send browser = openBrowser(url=url)
   action emailCode
-    if not busy and not confirmingInBrowser
+    if not busy
       send revealed = requestVaultIdentityCode(spaceId)
   action confirm
     if password != "" and not pending(revealed)
@@ -109,14 +109,15 @@ component VaultDetail
   action copyValue(value: string)
     copyText(value)
   action startEdit
-    if not item.revealToEdit
-      edit(item.draft)
-    else if showing
-      shown = false
-      edit(answer.draft)
-    else if not busy
-      editing = true
-      reveal()
+    if not busy
+      if not item.revealToEdit
+        edit(item.draft)
+      else if showing
+        shown = false
+        edit(answer.draft)
+      else
+        editing = true
+        reveal()
   action askRemove
     shown = false
     showModal("vault-remove")
@@ -165,12 +166,12 @@ component VaultDetail
             FieldLabel(label="Confirm it's you")
             if sso
               row gap=8 align-items="center" flex-wrap="wrap"
-                SettingsButton(label="Sign in again", kind="secondary", enabled=(not busy and not confirmingInBrowser),
+                SettingsButton(label="Sign in again", kind="secondary", enabled=(not busy),
                   press=signInAgain, testId="vault-confirm-sso")
                 if answer.method == "choice"
-                  SettingsButton(label="Email a code", kind="secondary", enabled=(not busy and not confirmingInBrowser),
+                  SettingsButton(label="Email a code", kind="secondary", enabled=(not busy),
                     press=emailCode, testId="vault-confirm-email")
-                SettingsButton(label="Cancel", kind="secondary", enabled=(not busy and not confirmingInBrowser),
+                SettingsButton(label="Cancel", kind="secondary", enabled=(not busy),
                   press=cancelConfirm, testId="vault-confirm-cancel")
             else
               row gap=8 align-items="center"

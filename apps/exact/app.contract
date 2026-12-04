@@ -587,7 +587,9 @@ component App
       refresh inbox
   derive inSettings = ["settings", "settingsPane", "spaceSettings", "spaceApprovals", "spaceVoice", "spaceModels", "spaceVault", "spaceMemory", "modelConnection", "modelConnect", "modelOptions"].includes(top(nav).name)
   action follow(url: string)
-    if isSavedRoutinePath(url)
+    if url == "/vault-confirm" or url.startsWith("/vault-confirm?")
+      takeVaultReturn(url)
+    else if isSavedRoutinePath(url)
       openRoutineLink(url)
     else if inviteLink(url) and not session.signedIn
       heldLink = url

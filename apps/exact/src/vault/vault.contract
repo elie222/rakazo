@@ -56,7 +56,7 @@ component VaultPane
   action restoreItem
     let result = vaultIdentity
     consumeVaultIdentity()
-    if vault.items.filter(i => i.name == result.item).length > 0
+    if not editing and importPath == "" and (opened == "" or opened == result.item) and vault.items.filter(i => i.name == result.item).length > 0
       opened = result.item
       identityError = result.error
       resumed = result.proof != "" ? (result.edit ? "edit" : "reveal") : ""
