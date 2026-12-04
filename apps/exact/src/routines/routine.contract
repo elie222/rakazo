@@ -329,7 +329,7 @@ component RoutineForm
             else if saveError != "" and not pending(saved)
               text saveError color="destructive" role="alert" testId="routine-error"
             if savedId != ""
-              RoutineRunHistory(routineId=savedId, revision=(revision + runs), chatIds=(edited or busy ? [] : chatIds),
+              RoutineRunHistory(routineId=savedId, revision=(revision + runs), chatIds=(edited or pending(saved) or pending(removed) ? [] : chatIds),
                 openMessage=openMessage)
       dialog id=`delete-routine-${place}-form` role="alertdialog" aria-label=`Delete ${d.name}?`
         text "This cannot be undone."
@@ -362,6 +362,6 @@ members App
     routinesChanged = routinesChanged + 1
   derive routineChatIds = inbox.chats.map(chat => chat.id)
   action openRoutineMessage(kind: string, id: string, messageId: string)
-    openHit(kind, id, messageId, "")
     if not nativeBar and top(nav).name != "inbox"
       nav = go(nav, "/")
+    openHit(kind, id, messageId, "")

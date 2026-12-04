@@ -362,6 +362,8 @@ test "A routine run opens its reply in chat"
   type "home" "/bot/b1/routine/routine-1"
   clock data
   clock settle
+  answer fetch "https://rakazo.test/rpc/routines/testRun" with 200 {"json":{"runId":"new-run"}} after 1200
+  tap "routine-run"
   expect tree has "routine-run-chat-run-1"
   tap "routine-run-chat-run-1"
   clock settle
