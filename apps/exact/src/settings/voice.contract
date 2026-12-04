@@ -1,3 +1,4 @@
+use DeviceVoiceSettings from "../thread/device-voice.contract"
 use Reply, LabeledChoice, Page from "../shapes.contract"
 use IconButton from "../ui/buttons.contract"
 use ReadAloudState from "../thread/read-aloud.contract"
@@ -46,6 +47,9 @@ component VoicePane
     deviceDictationEnabled: bool
     deviceDictationAvailable: bool
     setDeviceDictation: action
+    deviceVoiceSettings: DeviceVoiceSettings
+    setDeviceVoice: action
+    setDeviceVoiceChoice: action
   props
     inset: number
     revision: number
@@ -71,6 +75,9 @@ component VoicePane
   derive busy = pending(saved)
   derive changesDefault = provider.id != settings.defaultProvider
   derive sampling = samplePlayback and readAloud.message != ""
+  derive deviceVoiceAvailable = deviceVoiceSettings.voices.length > 0
+  derive showDeviceVoice = spaceId == "" and (deviceVoiceSettings.enabled or deviceVoiceAvailable)
+  derive showDeviceDictation = spaceId == "" and (deviceDictationEnabled or deviceDictationAvailable)
   derive savedDefault = settings.providers.filter(p => p.id == settings.defaultProvider and p.connected and p.available).length > 0
   derive voiceLabel = changesDefault ? (spaceId == "" ? "Choose account default" : "Choose Space default") : "Voice"
   derive canConnect = provider.available and (provider.serverEndpoint ? baseUrl.trim() != "" : apiKey.trim().length >= provider.minKeyLength)
@@ -175,7 +182,7 @@ component VoicePane
         SettingsButton(label="Space settings", kind="secondary", enabled=true,
           press=openSpaceSettings, testId="voice-space-settings")
       else if settings.providers.length == 0
-        if not settings.ready
+        if not settings.ready and not (showDeviceVoice and deviceVoiceAvailable)
           text "No voice providers available." color="muted-foreground"
       else
         SettingsSection(title="")
@@ -265,12 +272,22 @@ component VoicePane
         if readAloud.settings == "ai-data-sharing"
           link href=path("settingsPane", "ai-data-sharing") color="link-ink" testId="sample-data-sharing"
             text "AI data sharing"
-      if spaceId == "" and (deviceDictationEnabled or deviceDictationAvailable)
+      if showDeviceVoice or showDeviceDictation
         SettingsSection(title="")
-          SwitchRow(label="On-device dictation", first=true, checked=deviceDictationEnabled, enabled=true,
-            native=(page.platform == "ios"), toggle=setDeviceDictation, testId="device-dictation")
-          if deviceDictationEnabled and deviceDictationAvailable and ["ios", "macos"].includes(page.platform)
-            DeviceDictationLanguage()
+          if showDeviceVoice
+            SwitchRow(label="On-device voice", first=true, checked=deviceVoiceSettings.enabled, enabled=true,
+              native=(page.platform == "ios"), toggle=setDeviceVoice, testId="device-voice")
+            if deviceVoiceSettings.enabled and deviceVoiceAvailable
+              SettingsRow(label="Device voice", first=false)
+                select value=deviceVoiceSettings.picked change=setDeviceVoiceChoice aria-label="Device voice" testId="device-voice-choice"
+                  option `System default (${deviceVoiceSettings.defaultName})` value=""
+                  for voice in deviceVoiceSettings.voices key=voice.id
+                    option voice.label value=voice.id
+          if showDeviceDictation
+            SwitchRow(label="On-device dictation", first=(not showDeviceVoice), checked=deviceDictationEnabled, enabled=true,
+              native=(page.platform == "ios"), toggle=setDeviceDictation, testId="device-dictation")
+            if deviceDictationEnabled and deviceDictationAvailable and ["ios", "macos"].includes(page.platform)
+              DeviceDictationLanguage()
     dialog id="voice-disconnect-dialog" aria-label="Disconnect voice provider" padding=0 border="1px solid border"
       border-radius="radius.sheet" background-color="popover" color="popover-foreground" width="min(360px, 90vw)" testId="voice-disconnect-dialog"
       column gap=16 padding=16

@@ -35,8 +35,19 @@ function samePlayback(playback: Playback, store: Store): boolean {
 
 export const readAloudSources: Pick<
   Sources,
-  "prepareReadAloud" | "renderReadAloud" | "cancelReadAloud" | "removeReadAloud"
+  | "prepareReadAloud"
+  | "prepareDeviceVoice"
+  | "renderReadAloud"
+  | "cancelReadAloud"
+  | "removeReadAloud"
 > = {
+  prepareDeviceVoice: ([text, version, available]) => ({
+    version,
+    utterances: available ? toUtterances(text) : [],
+    error: available ? "" : "On-device voice is unavailable.",
+    settings: available ? "" : "voice",
+  }),
+
   prepareReadAloud: async ([spaceId, botId, text, version, requestedScope], store) => {
     let utterances: string[] = [];
     let settings = "";
