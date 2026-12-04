@@ -397,7 +397,12 @@ export const modelsSources: Pick<
       await rpc(
         store,
         "models/setRole",
-        { role: role as ModelRole, scope: target.scope, ...patch },
+        {
+          role: role as ModelRole,
+          scope: target.scope,
+          requireActiveOverride: target.scope === "space" ? true : undefined,
+          ...patch,
+        },
         target.request,
       );
     }),
@@ -409,7 +414,13 @@ export const modelsSources: Pick<
       await rpc(
         store,
         "models/setMedia",
-        { role: role as MediaModelRole, credentialId, modelId, scope },
+        {
+          role: role as MediaModelRole,
+          credentialId,
+          modelId,
+          scope,
+          requireActiveOverride: scope === "space" ? true : undefined,
+        },
         request,
       );
     }),
