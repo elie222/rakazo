@@ -14,7 +14,7 @@ import {
 } from "../api/client.ts";
 import { capabilities, forgetSession } from "../auth/session.ts";
 import { removeCallRecord } from "../thread/call-records.ts";
-import { forgetVoiceCall } from "../thread/voice-call.ts";
+import { callRecordIdsForSession } from "../thread/voice-call.ts";
 
 const NO_SECURITY: Result<"accountSecurity"> = {
   loaded: false,
@@ -177,7 +177,7 @@ export const accountSources: Pick<
         throw new Refusal(
           security.hasPassword ? "Enter your password." : "Enter the deletion code.",
         );
-      const calls = await forgetVoiceCall(store, storage, base, token);
+      const calls = await callRecordIdsForSession(store, storage, base, token);
       if (store.get(KEPT.token) !== token || serverBase(store) !== base)
         throw new Refusal("The session changed. Confirm deletion again.");
       await auth(store, "delete-user", { method: "POST", body: proof }, { base, token });
