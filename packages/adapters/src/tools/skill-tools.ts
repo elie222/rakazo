@@ -221,7 +221,23 @@ type SkillLookup = { skillId?: string; name?: string };
 
 function matchSkill<T extends SkillKey>(skills: readonly T[], input: SkillLookup) {
   if (input.skillId) return skills.find((skill) => skill.id === input.skillId);
-  return input.name ? findSkillByName(skills, input.name) : undefined;
+  if (!input.name?.trim()) return undefined;
+  const match = findSkillByName(skills, input.name);
+  if (match) return match;
+
+  // Older rows can have distinct spellings that normalize to the same name.
+  const normalizedName = skillNameInNfc(input.name);
+  let normalizedMatch: T | undefined;
+  for (const skill of skills) {
+    if (skillNameInNfc(skill.name) !== normalizedName) continue;
+    if (normalizedMatch) return undefined;
+    normalizedMatch = skill;
+  }
+  return normalizedMatch;
+}
+
+function skillNameInNfc(name: string): string {
+  return name.trim().normalize("NFC").toLowerCase().normalize("NFC");
 }
 
 async function findOwnedSkill(prisma: PrismaClient, owner: SkillOwner, input: SkillLookup) {
