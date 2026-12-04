@@ -3,6 +3,7 @@ import type { AgentRunRequest, ConnectorTool } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import { selectContext, shortenToolResultText } from "../../context/context-selection.js";
 import { READ_TOOL_RESULT } from "../../context/tool-result-recovery.tool-definition.js";
+import { TOOL_RESULT_TEXT_LIMIT } from "../pi-runtime-limits.js";
 import type { ToolHost } from "./pi-runtime-tools.js";
 import { toAgentTools } from "./pi-runtime-tools.js";
 
@@ -85,14 +86,14 @@ describe("recovering shortened connector results", () => {
   it("keeps routing fields when only the soft display limit is exceeded", async () => {
     const tickets = Array.from({ length: 800 }, (_, index) => ({ id: `fixture-ticket-${index}` }));
     const output = { tickets, nextCursor: "fixture-next-page" };
-    const tools = toAgentTools(
-      [connector],
-      hostFor(async () => output),
-    );
+    const host = hostFor(async () => output);
+    host.request.contextStrategy = "current";
+    const tools = toAgentTools([connector], host);
     const result = await tools
       .find((tool) => tool.name === connector.name)!
       .execute("original", {});
     const preview = firstText(result.content);
+    expect(preview.length).toBeLessThanOrEqual(TOOL_RESULT_TEXT_LIMIT + 1);
     expect(preview).toContain("read_tool_result");
     expect(preview).toContain('"id":"fixture-ticket-200"');
   });

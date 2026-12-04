@@ -8,6 +8,7 @@ import { redactToolArgsForReview } from "../../approvals/auto-review.js";
 import { redactKeptToolText, sanitizeConnectorError } from "../../integrations/connector-safety.js";
 import { PICTURE_READING_TOOLS } from "../../media/tool-result-image.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
+import { expireToolResultNotice } from "../../runtime/context/tool-result-recovery.prompt.js";
 import { READ_TOOL_RESULT } from "../../runtime/context/tool-result-recovery.tool-definition.js";
 import {
   mapTurnTranscript,
@@ -119,7 +120,7 @@ export function keptToolResult(
       .filter(Boolean)
       .join("\n");
   }
-  const whole = text.trim();
+  const whole = expireToolResultNotice(text.trim());
   return whole ? bounded(whole, max, secrets) : undefined;
 }
 
