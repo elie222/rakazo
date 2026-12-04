@@ -102,7 +102,7 @@ component ModelStep
     go: action
     changed: action
     signOut: action
-  resource data = models(true) with revision as shape ModelsData else empty()
+  resource data = models(true, "") with revision as shape ModelsData else empty()
   state provider = ""
   state creditPlan: option<BillingSummary> = none
   derive activePlan = match creditPlan { case some(p) => p.spaceId == spaceId and billingEnabled ? some(p) : none, case none => none }
