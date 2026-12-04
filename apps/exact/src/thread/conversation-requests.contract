@@ -1,6 +1,7 @@
 use Page, Reply from "../shapes.contract"
 use SettingsPage, SettingsButton, SettingsError from "../ui/settings.contract"
 use AskCard from "./cards.contract"
+use DraftCard from "./rich-cards.contract"
 use Row from "./shapes.contract"
 
 shape ConversationRequest
@@ -95,6 +96,8 @@ component ConversationRequestCard
             SettingsButton(label="Apply", kind="primary", enabled=(not busy),
               press=apply, testId="conversation-request-apply")
             SettingsButton(label="Cancel", kind="secondary", enabled=(not busy), press=cancel, testId="conversation-request-cancel-edit")
+      else if request.card.kind == "draft"
+        DraftCard(row=request.card, busy=busy, answer=answer)
       else
         AskCard(row=request.card, busy=busy, nativeSwitch=nativeSwitch, answer=choose)
       if error != ""

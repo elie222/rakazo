@@ -6,6 +6,8 @@ import type { Result, Sources, Store } from "../../app.contract.d.ts";
 import { Refusal, reply, rethrowBake, rpc } from "../api/client.ts";
 import { SUBMIT, secretAnswer, secretRefusal } from "./ask-forms.ts";
 import { askRow } from "./ask-rows.ts";
+import { draftAnswer } from "./card-actions.ts";
+import { DISCARD, draftRow, SEND } from "./card-rows.ts";
 import { blankRow, blockRowId } from "./thread-rows.ts";
 
 type AskBlock = Extract<MessageBlock, { kind: "ask" }>;
@@ -45,6 +47,14 @@ function receiptDetail(receipt: NonNullable<AskBlock["receipt"]>): string {
 }
 
 function requestCard(id: string, block: AskBlock): Request {
+  const draft = draftRow(block, true);
+  if (draft)
+    return {
+      canEdit: false,
+      instructions: "",
+      instructionsLimit: BOT_INSTRUCTIONS_MAX_LENGTH,
+      card: { ...blankRow(id, draft.kind, 0), ...draft },
+    };
   const display = askRow(block, true, true, false);
   const options = display.options
     .filter(({ id }) => id !== AGENT_IMPORT_ASK_ACTION_ID)
@@ -123,6 +133,12 @@ export const conversationRequestSources: Pick<
         if (instructions.length > BOT_INSTRUCTIONS_MAX_LENGTH)
           throw new Refusal("Check the instructions and try again.");
         await send(JSON.stringify({ instructions }));
+        return;
+      }
+      if (block.outgoingDraft) {
+        if (view.card.state !== "open" || (optionId !== SEND && optionId !== DISCARD))
+          throw new Refusal("This draft is no longer waiting for a decision.");
+        await send(draftAnswer(block, optionId, values));
         return;
       }
       if (optionId === EDIT || !view.card.options.some(({ id }) => id === optionId))
