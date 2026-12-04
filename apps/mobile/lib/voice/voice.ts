@@ -872,14 +872,15 @@ async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): 
   const player = createAudioPlayer({ uri: file.uri }, { keepAudioSessionActive: onCall });
   // The playing clip's own watchdog, so a slower speed re-arms it before it can end the clip.
   let rearmPlaybackWatchdog: (() => void) | undefined;
+  let unsubscribe = () => undefined;
   const applySpeechRate = () => {
     player.setPlaybackRate(speechRate(), "high");
     rearmPlaybackWatchdog?.();
   };
-  applySpeechRate();
-  // A speed picked while the clip plays applies to it at once.
-  const unsubscribe = subscribeSpeechRate(applySpeechRate);
   try {
+    applySpeechRate();
+    // A speed picked while the clip plays applies to it at once.
+    unsubscribe = subscribeSpeechRate(applySpeechRate);
     await new Promise<void>((resolve, reject) => {
       let settled = false;
       let timer: ReturnType<typeof setTimeout> | undefined;

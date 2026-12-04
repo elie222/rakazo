@@ -1095,6 +1095,18 @@ describe("call audio", () => {
     }
   });
 
+  it("releases the player when the native speed cannot be set", async () => {
+    vi.stubGlobal("Audio", undefined);
+    const { player } = reportingPlayer(() => undefined);
+    player.setPlaybackRate.mockImplementation(() => {
+      throw new Error("Native module unavailable.");
+    });
+    await expect(playSpeechClip(new Uint8Array([1, 2, 3]))).rejects.toThrow(
+      "Native module unavailable.",
+    );
+    expect(player.release).toHaveBeenCalledOnce();
+  });
+
   it("fails a clip at once when the player reports an error", async () => {
     vi.stubGlobal("Audio", undefined);
     const { player } = reportingPlayer((report) =>
