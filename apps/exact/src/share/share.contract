@@ -12,7 +12,7 @@ shape IncomingShare
   files: ShareFilePreview[]
   incomplete: bool
 
-component SharePicker
+component ShareScreen
   props
     entry: Entry
     share: IncomingShare
@@ -24,38 +24,45 @@ component SharePicker
     choose: action
     cancel: action
   view
-    column navigationKey=`${entry.id}` navigationScroll="share-chats" position="absolute" inset=0
-      background-color="background" testId="share-picker"
-      header display="flex" align-items="center" gap=8 padding="8px 16px"
-        button id="back" press=cancel aria-label="Cancel share" testId="cancel-share"
-          image "symbol:back"
-        text "Share to a chat" role="heading" aria-level=2 flex=1
-      SettingsPage(inset=16, testId="share-chats")
-        if share.text != ""
-          text share.text line-clamp=3 overflow-wrap="anywhere" color="muted-foreground" testId="share-preview"
-        for file, index in share.files key=file.id
-          text file.name line-clamp=1 overflow-wrap="anywhere" color="muted-foreground" testId=`share-file-${index}`
-        if share.incomplete
-          text "Some shared content couldn’t be added." color="muted-foreground" testId="share-incomplete"
-        if error != ""
-          SettingsError(message=error, testId="share-error")
-        if inbox.spaces.length > 1
-          SettingsSection(title="")
-            SettingsRow(first=true, label="Space")
-              select value=inbox.spaceId change=selectSpace aria-label="Space" disabled=(loading or sending) testId="share-space"
-                for space in inbox.spaces key=space.id
-                  option value=space.id
-                    text space.name
-        if loading
-          progress aria-label="Loading chats"
-        else if inbox.chats.length == 0
-          text "No chats in this Space." color="muted-foreground"
-        else if sending
-          progress aria-label="Opening draft"
-        else
-          SettingsSection(title="")
-            for chat, i in inbox.chats key=chat.id
-              NavRow(title=chat.name, detail="", first=(i == 0), press=choose(chat.kind, chat.id), testId=`share-chat-${chat.id}`)
+    if entry.name == "shareArrival"
+      column navigationKey=`${entry.id}` navigationBar="none" position="absolute" inset=0
+        align-items="center" justify-content="center" background-color="background"
+        progress aria-label="Receiving share"
+    else
+      column navigationKey=`${entry.id}` navigationScroll="share-chats" position="absolute" inset=0
+        background-color="background" testId="share-picker"
+        header display="flex" align-items="center" gap=8 padding="8px 16px"
+          button id="back" press=cancel aria-label="Cancel share" testId="cancel-share"
+            image "symbol:back"
+          text "Share to a chat" role="heading" aria-level=2 flex=1
+        SettingsPage(inset=16, testId="share-chats")
+          if share.text != ""
+            text share.text line-clamp=3 overflow-wrap="anywhere" color="muted-foreground" testId="share-preview"
+          for file, index in share.files key=file.id
+            row align-items="center" gap=6 color="muted-foreground"
+              image "symbol:document" aria-hidden="true"
+              text file.name line-clamp=1 overflow-wrap="anywhere" testId=`share-file-${index}`
+          if share.incomplete
+            text "Some shared content couldn’t be added." color="muted-foreground" testId="share-incomplete"
+          if error != ""
+            SettingsError(message=error, testId="share-error")
+          if inbox.spaces.length > 1
+            SettingsSection(title="")
+              SettingsRow(first=true, label="Space")
+                select value=inbox.spaceId change=selectSpace aria-label="Space" disabled=(loading or sending) testId="share-space"
+                  for space in inbox.spaces key=space.id
+                    option value=space.id
+                      text space.name
+          if loading
+            progress aria-label="Loading chats"
+          else if inbox.chats.length == 0
+            text "No chats in this Space." color="muted-foreground"
+          else if sending
+            progress aria-label="Opening draft"
+          else
+            SettingsSection(title="")
+              for chat, i in inbox.chats key=chat.id
+                NavRow(title=chat.name, detail="", first=(i == 0), press=choose(chat.kind, chat.id), testId=`share-chat-${chat.id}`)
 
 members App
   state shareRevision = 0

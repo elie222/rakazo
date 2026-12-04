@@ -49,12 +49,13 @@ export const incomingShareSources: Pick<
         const combined =
           body || url ? [...new Set([body || title.trim(), url].filter(Boolean))].join("\n\n") : "";
         const text = messageTextFits(combined) ? combined : "";
-        const files = await keepSharedAttachments(storage, id, attachments, UPLOAD_MAX_BYTES);
+        const queuedId = id || crypto.randomUUID();
+        const files = await keepSharedAttachments(storage, queuedId, attachments, UPLOAD_MAX_BYTES);
         const incomplete = dropped > 0 || files.length < attachments.length || text !== combined;
-        const share =
-          text || files.length ? { id: id || crypto.randomUUID(), text, files, incomplete } : null;
+        const share = text || files.length ? { id: queuedId, text, files, incomplete } : null;
+        let current: boolean;
         try {
-          await saveIncomingShare(storage, share, id, stillCurrent);
+          current = await saveIncomingShare(storage, share, id, stillCurrent);
         } catch (error) {
           await releaseSharedAttachments(
             storage,
@@ -62,7 +63,13 @@ export const incomingShareSources: Pick<
           );
           throw error;
         }
-        if (!share) {
+        if (!current) {
+          await releaseSharedAttachments(
+            storage,
+            files.map(({ path }) => path),
+          );
+          noContent = "The share was cleared when you signed out.";
+        } else if (!share) {
           noContent = combined
             ? "This share exceeds the message limit."
             : incomplete

@@ -371,24 +371,26 @@ export async function saveIncomingShare(
   share: Incoming | null,
   nativeId: string,
   stillCurrent: () => boolean,
-): Promise<void> {
-  if (!share && !nativeId) return;
+): Promise<boolean> {
   const local = await loaded(storage);
-  if (!stillCurrent()) throw new Refusal("The share was cleared when you signed out.");
+  const current = stillCurrent();
+  const accepted = current ? share : null;
+  if (!accepted && !nativeId) return current;
   const queue = local.incoming;
   const previousId = local.lastNativeShare;
-  if (share) queue.push(share);
+  if (accepted) queue.push(accepted);
   if (nativeId) local.lastNativeShare = nativeId;
   try {
     await writeDrafts(storage, local);
   } catch (error) {
-    if (local.incoming === queue && share) {
-      const at = queue.indexOf(share);
+    if (local.incoming === queue && accepted) {
+      const at = queue.indexOf(accepted);
       if (at >= 0) queue.splice(at, 1);
     }
     if (local.lastNativeShare === nativeId) local.lastNativeShare = previousId;
     throw error;
   }
+  return current;
 }
 
 export async function discardIncomingShare(storage: Storage, id: string): Promise<void> {
