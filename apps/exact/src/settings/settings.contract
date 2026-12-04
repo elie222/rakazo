@@ -163,6 +163,10 @@ component SettingsScreen
       column navigationKey=`${entry.id}` position="absolute" inset=0 width=sheetWidth height=sheetHeight display="flex"
         flex-direction="column" background-color="background" testId="settings-pane"
         VaultPane(inset=16, spaceId=(pane == "space" ? subject : ""), title=title, revision=revision, routed=true, leave=done)
+    else if pane == "messaging"
+      column navigationKey=`${entry.id}` position="absolute" inset=0 width=sheetWidth height=sheetHeight display="flex"
+        flex-direction="column" background-color="background" testId="settings-pane"
+        MessagingPane(inset=16, spaceId=spaceId, revision=revision, routed=true, title=title, leave=done)
     else
       column navigationKey=`${entry.id}` position="absolute" inset=0 width=sheetWidth height=sheetHeight display="flex" flex-direction="column" background-color="background"
         testId="settings-pane"
@@ -265,7 +269,7 @@ component PaneBody
     else if pane == "space" and sub == "approvals"
       ApprovalsPane(inset=inset, spaceId=subject, revision=revision)
     else if pane == "messaging"
-      MessagingPane(inset=inset, spaceId=spaceId, revision=revision)
+      MessagingPane(inset=inset, spaceId=spaceId, revision=revision, routed=false, title="", leave=done)
     else if pane == "skills"
       SkillsPane(inset=inset, spaceId=spaceId)
     else if pane == "memory"
