@@ -205,6 +205,8 @@ function harness(
     sourceMessageId?: string;
     memoryScope?: string | null;
     access?: "space" | "selected";
+    /** Another bot in the group is shared with only chosen people. */
+    restrictedGroupMember?: boolean;
     defaultScope?: "isolated" | "shared";
     /** The thread was deleted. */
     threadGone?: boolean;
@@ -274,6 +276,7 @@ function harness(
         where.id.in.includes("user-2") ? [{ id: "user-2", name: "Sam" }] : [],
       ),
     },
+    chatGroupMember: { count: vi.fn(async () => (options.restrictedGroupMember ? 1 : 0)) },
   };
   const deps = {
     jobs: {
@@ -578,9 +581,12 @@ describe("retainRunConversation", () => {
     );
   });
 
-  it("forces isolated scope for a selected-access bot even when shared scope is configured", async () => {
+  it.each([
+    ["a selected-access bot", { access: "selected" as const }],
+    ["a group with a selected-access bot", { groupId: "group-1", restrictedGroupMember: true }],
+  ])("forces isolated scope for %s even when shared scope is configured", async (_case, change) => {
     const { deps, provider } = harness({
-      access: "selected",
+      ...change,
       memoryScope: "shared",
       defaultScope: "shared",
     });

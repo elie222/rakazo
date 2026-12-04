@@ -277,13 +277,16 @@ export async function setBotSharing(
         },
       });
       const removedRunIds = removedRuns.map((run) => run.id);
-      const { targets: computers } = removedRunIds.length
+      const { targets } = removedRunIds.length
         ? await snapshotRunTeardownTargets(tx, removedRunIds)
         : { targets: [] as RunTeardownTarget[] };
       const cancelled = removedRuns.length
         ? await cancelRunsInTransaction(tx, removedRuns, new Date())
         : [];
       const cancelledRunIds = cancelled.map((run) => run.id);
+      // A run that finished before it could be cancelled keeps its computer work.
+      const cancelledIds = new Set(cancelledRunIds);
+      const computers = targets.filter((target) => cancelledIds.has(target.runId));
 
       await tx.steeringMessage.deleteMany({
         where: {

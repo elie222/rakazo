@@ -5,13 +5,12 @@ import {
   isDeletableMemoryDocument,
   MEMORY_INDEX_PATH,
 } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
-import { BOT_ACCESS_SELECTED, botAudience, readHistory, searchHistory } from "@rakazo/db";
+import { botAudience, readHistory, searchHistory } from "@rakazo/db";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import { stampMemoryEntry, userMemoryDate } from "../../memory/memory-expiry.js";
 import { reportRecallFailure } from "../../memory/memory-failures.js";
 import { editMemory } from "../../memory/memory-tools.js";
-import { chatSpeakers } from "../../messaging/chat-speakers.js";
+import { chatSharedWithChosenPeople, chatSpeakers } from "../../messaging/chat-speakers.js";
 import { MAX_RECALLED_MEMORIES } from "../../runtime/context/history-compaction.prompt.js";
 import { RememberInputSchema } from "../../tools/builtin-conversation.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -119,12 +118,6 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
   return call.finish(redacted);
 }
 
-/** Read now rather than from the run's snapshot, so narrowing a bot mid-run takes effect at once. */
-async function sharedWithChosenPeople(prisma: Pick<PrismaClient, "bot">, botId: string) {
-  const row = await prisma.bot.findUnique({ where: { id: botId }, select: { access: true } });
-  return row?.access === BOT_ACCESS_SELECTED;
-}
-
 /** Memory documents, semantic memory and thread history. */
 export const memoryTools: ToolHandlers = {
   async remember(ctx, call) {
@@ -138,7 +131,11 @@ export const memoryTools: ToolHandlers = {
         ? { ...operation, content: stampMemoryEntry(operation.content, today, operation.until) }
         : operation,
     );
-    if (parsed.data.shared && bot && (await sharedWithChosenPeople(deps.prisma, bot.id))) {
+    if (
+      parsed.data.shared &&
+      bot &&
+      (await chatSharedWithChosenPeople(deps.prisma, bot.id, thread?.groupId))
+    ) {
       return call.finish({
         error:
           "This bot is shared with only chosen people, so it can't write to shared memory. Save to this bot's own memory instead.",
@@ -190,8 +187,8 @@ export const memoryTools: ToolHandlers = {
     }
   },
   async delete_shared_memory(ctx, call) {
-    const { deps, context, bot } = ctx;
-    if (bot && (await sharedWithChosenPeople(deps.prisma, bot.id))) {
+    const { deps, context, bot, thread } = ctx;
+    if (bot && (await chatSharedWithChosenPeople(deps.prisma, bot.id, thread?.groupId))) {
       return call.finish({
         error: "This bot is shared with only chosen people, so it can't change shared memory.",
       });

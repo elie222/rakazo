@@ -236,7 +236,7 @@ describePostgres("per-bot visibility and audience parity (PostgreSQL)", () => {
       system.bot.create({
         data: { spaceId, userId: creator, name, color: "blue", access: "space" },
       });
-    const [ada, ben] = [await spaceBot("Ada"), await spaceBot("Ben")];
+    const [ada, ben, cy] = [await spaceBot("Ada"), await spaceBot("Ben"), await spaceBot("Cy")];
     const restricted = await system.bot.create({
       data: {
         spaceId,
@@ -268,6 +268,9 @@ describePostgres("per-bot visibility and audience parity (PostgreSQL)", () => {
         groupId: crew.id,
         botIds: [ada.id, ben.id, restricted.id],
       }),
+    ).rejects.toThrow(sameAudienceOnly);
+    await expect(
+      groups.updateGroup(actorOf(creator), { groupId: crew.id, botIds: [restricted.id, cy.id] }),
     ).rejects.toThrow(sameAudienceOnly);
 
     const copy = await createRepos(system).createBot(actorOf(alice), {

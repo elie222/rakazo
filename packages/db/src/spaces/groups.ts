@@ -594,8 +594,10 @@ export function createGroupRepos(prisma: PrismaClient) {
             .filter((botId) => !nextBotIds.has(botId));
           const currentBotIds = new Set(current.members.map((member) => member.botId));
           const keptBotIds = [...nextBotIds].filter((botId) => currentBotIds.has(botId));
-          for (const addedBotId of [...nextBotIds].filter((botId) => !currentBotIds.has(botId))) {
-            if (!(await sameAudience(tx, keptBotIds, addedBotId))) throw mixedAudienceError();
+          const addedBotIds = [...nextBotIds].filter((botId) => !currentBotIds.has(botId));
+          const anchorBotIds = keptBotIds.length ? keptBotIds : addedBotIds.slice(0, 1);
+          for (const addedBotId of addedBotIds) {
+            if (!(await sameAudience(tx, anchorBotIds, addedBotId))) throw mixedAudienceError();
           }
           if (
             removedBotIds.length &&

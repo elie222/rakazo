@@ -16,6 +16,7 @@ import {
   storedMessageBlocks,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { chatSharedWithChosenPeople } from "../messaging/chat-speakers.js";
 import { messageBlocksText } from "../runs/assembly/run-replies.prompt.js";
 import {
   isUserProgressClientNonce,
@@ -239,7 +240,7 @@ export async function retainRunConversation(
     }),
     deps.prisma.bot.findUnique({
       where: { id: run.botId },
-      select: { name: true, memoryScope: true, userId: true, access: true },
+      select: { name: true, memoryScope: true, userId: true },
     }),
   ]);
   // A cleared thread no longer has the message the turn answered.
@@ -349,10 +350,9 @@ export async function retainRunConversation(
       botId: run.botId,
       botName: bot.name || "the assistant",
       userName: author?.name || "the user",
-      scope:
-        bot.access === "selected"
-          ? "isolated"
-          : effectiveMemoryScope(bot.memoryScope, configured.defaultScope),
+      scope: (await chatSharedWithChosenPeople(deps.prisma, run.botId, thread.groupId))
+        ? "isolated"
+        : effectiveMemoryScope(bot.memoryScope, configured.defaultScope),
       threadId: run.threadId,
       conversation: thread.groupId ? "group" : "direct",
       generation,
