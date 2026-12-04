@@ -353,8 +353,7 @@ export const areas = [
         web: ["panel:settings"],
         mobile: ["bot-settings"],
         exact: ["route:botSettings", "route:botNote"],
-        status: "partial",
-        gap: "No tools.",
+        status: "done",
       },
       {
         id: "bot-archive",

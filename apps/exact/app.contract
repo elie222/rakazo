@@ -936,7 +936,7 @@ component App
             profileChanged=profileChanged, deleted=afterSignOut)
         if e.name == "botSettings" and session.signedIn
           BotSettings(entry=e, botId=e.params.id, time=time, revision=botsChanged, preferencesRevision=(sessionEpoch + signals.preferences), done=goBack, changed=botDidChange,
-            removed=chatRemoved)
+            removed=chatRemoved, rosterRevision=signals.roster)
         if e.name == "botNote" and session.signedIn
           NoteScreen(entry=e, botId=e.params.id, noteId=e.params.note, back=goBack, done=noteDone)
         if e.name == "groupSettings" and session.signedIn
