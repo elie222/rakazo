@@ -476,6 +476,24 @@ async function save(
 }
 
 /** The vault's provider logins, as saved. */
+/** The vault login that fills from this provider item, if the vault `scope` reads has one. */
+export async function providerLoginForItem(
+  deps: ProviderSyncDeps,
+  scope: { userId: string; spaceId: string; vault?: BotSecretScope["vault"] },
+  item: { connectionId: string; itemId: string },
+): Promise<string | undefined> {
+  const owner: BotSecretScope = {
+    userId: scope.userId,
+    spaceId: scope.spaceId,
+    vault: await settingsTarget(deps.prisma, scope, "credentials", scope.vault),
+  };
+  const logins = await providerLoginsIn(deps, owner);
+  return logins.find(
+    (login) =>
+      login.reference.connection === item.connectionId && login.reference.item === item.itemId,
+  )?.name;
+}
+
 async function providerLoginsIn(
   deps: ProviderSyncDeps,
   scope: BotSecretScope,

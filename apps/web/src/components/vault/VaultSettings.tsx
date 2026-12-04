@@ -7,6 +7,7 @@ import type {
   VaultRevealed,
 } from "@rakazo/contracts";
 import {
+  decodeLoginSecret,
   isIdentityConfirmationRequired,
   parseVaultCsv,
   sendVaultImport,
@@ -41,6 +42,7 @@ import {
   ProviderLoginSource,
   useProviderLoginPages,
 } from "../credential-providers/ProviderLogins";
+import { useProviderSave } from "../credential-providers/ProviderSave";
 import { Notice } from "../Notice";
 import { BotEmailAddresses } from "./BotEmailAddresses";
 import { useVaultKindLabels, useVaultSubtitle, VaultTile } from "./kinds";
@@ -96,6 +98,15 @@ export function VaultSettings({
   const [rereadFailed, setRereadFailed] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const { withIdentityConfirmation, identityDialog } = useIdentityConfirmation();
+  const providerSave = useProviderSave({
+    scope,
+    withIdentityConfirmation,
+    onOpenLogin: (name) =>
+      void refresh().then(() => {
+        setDetailError(null);
+        setOpened(name);
+      }),
+  });
   const revealAttempt = useRef(0);
   const fileInput = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState<{ read: number; csv: VaultCsv } | null>(null);
@@ -119,6 +130,15 @@ export function VaultSettings({
   const activityKey = (name: string) => queries.vault.activity.queryKey({ input: { scope, name } });
 
   async function save(result: VaultEditorResult) {
+    if (result.saveTo && result.value) {
+      const login = decodeLoginSecret(result.value);
+      return providerSave.send(result.saveTo, {
+        site: result.destination.origin,
+        title: result.title,
+        fields: login.fields,
+        otp: login.otp,
+      });
+    }
     setBusy(true);
     let saved: BotSecretMetadata;
     const input = {
@@ -299,6 +319,8 @@ export function VaultSettings({
     onSaved: refresh,
   });
   if (providerPage) return <section data-testid="vault">{providerPage}</section>;
+  if (providerSave.page && !editing)
+    return <section data-testid="vault">{providerSave.page}</section>;
 
   const editingInitial = editing?.initial && { ...editing.initial, everySpace };
   // An item or form takes the list's place in this panel instead of opening a dialog over Settings.
@@ -325,7 +347,9 @@ export function VaultSettings({
           contacts={contacts}
           onSave={save}
           failureText={(err) => errorText(err, t`Could not save the credential`)}
+          providerSaveScope={scope}
         />
+        {identityDialog}
       </section>
     );
   if (importing)
@@ -468,6 +492,7 @@ export function VaultSettings({
           <Trans>Could not load credentials.</Trans>
         </Notice>
       ) : null}
+      {providerSave.rows}
       {shown.length ? (
         <ul data-testid="vault-card" className="overflow-hidden rounded-xl bg-muted/50">
           {shown.map((item) => {

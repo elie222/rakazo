@@ -4,6 +4,7 @@
 
 import {
   createCipheriv,
+  createDecipheriv,
   createHash,
   createHmac,
   hkdfSync,
@@ -24,6 +25,26 @@ type Login = { id: string; title: string; fields: Field[]; totp?: string };
 type Rule = { login: string; sites: string[]; bots: "any" | string[] };
 type LoginsFile = { logins: Login[]; allow: Rule[] };
 type Pairing = { connectionId: string; userId: string; key: string };
+/** A login sent from Rakazo, held until approved here. Plain text, like the logins file. */
+type Save = {
+  requestId: string;
+  saveId: string;
+  /** The request's JSON exactly as sent: the same bytes again are the same request. */
+  plaintext: string;
+  state: "pending" | "saved" | "rejected" | "expired";
+  expiresAt: number;
+  endedAt?: number;
+  itemId?: string;
+};
+type SaveRequest = {
+  bot: string;
+  fields: Field[];
+  origin: string;
+  otp?: string;
+  title: string;
+};
+/** A request that checked out: the pairing key and its own timestamp and nonce. */
+type Auth = { key: Buffer; nonce: string; ts: string };
 type Answer = { status: number; body: Record<string, unknown>; audit: Record<string, unknown> };
 
 const SKEW_MS = 60_000;
@@ -32,6 +53,10 @@ const BODY_MAX_BYTES = 16 * 1024;
 const ANSWER_MAX_BYTES = 64 * 1024;
 const CATALOG_MAX_ITEMS = 500;
 const FILLS_PER_MINUTE = 30;
+const SAVE_TTL_MS = 15 * 60_000;
+const SAVES_PENDING_MAX = 5;
+/** Ended saves are answered for a day, then forgotten. */
+const SAVE_KEPT_MS = 24 * 60 * 60_000;
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const RUN_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
 const ERRORS = {
@@ -49,6 +74,7 @@ const { positionals, values: options } = parseArgs({
   options: {
     logins: { type: "string", default: path.join(import.meta.dirname, "logins.json") },
     pairing: { type: "string", default: path.join(import.meta.dirname, "pairing.json") },
+    saves: { type: "string", default: path.join(import.meta.dirname, "saves.json") },
     host: { type: "string", default: "127.0.0.1" },
     port: { type: "string", default: "8787" },
   },
@@ -79,6 +105,20 @@ function seal(key: Buffer, aad: string[], nonce: Buffer, plaintext: string): str
   cipher.setAAD(Buffer.from(aad.join("\n")));
   const sealed = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
   return Buffer.concat([iv, sealed, cipher.getAuthTag()]).toString("base64url");
+}
+
+function openSaveRequest(key: Buffer, aad: string[], nonce: Buffer, payload: string): string {
+  const bytes = decodeBase64Url(payload);
+  if (!bytes || bytes.length < 12 + 16) throw new Error("bad payload");
+  const decipher = createDecipheriv(
+    "aes-256-gcm",
+    hkdf(key, nonce, "ecp1 save req"),
+    bytes.subarray(0, 12),
+  );
+  decipher.setAAD(Buffer.from(aad.join("\n")));
+  decipher.setAuthTag(bytes.subarray(bytes.length - 16));
+  const opened = decipher.update(bytes.subarray(12, bytes.length - 16));
+  return Buffer.concat([opened, decipher.final()]).toString("utf8");
 }
 
 /** RFC 6238 with SHA-1, 30-second steps and 6 digits, as most sites set up. */
@@ -124,6 +164,83 @@ function readLogins(): LoginsFile {
 }
 
 const siteOrigin = (url: string) => (URL.canParse(url) ? new URL(url).origin : "");
+
+/** Saves sent from Rakazo; pending ones past their time are expired, ended ones forgotten. */
+function readSaves(): Save[] {
+  if (!existsSync(options.saves)) return [];
+  const now = Date.now();
+  const saves = JSON.parse(readFileSync(options.saves, "utf8")) as Save[];
+  return saves
+    .map((save) =>
+      save.state === "pending" && save.expiresAt <= now
+        ? { ...save, state: "expired" as const, plaintext: "", endedAt: now }
+        : save,
+    )
+    .filter((save) => !save.endedAt || save.endedAt > now - SAVE_KEPT_MS);
+}
+
+function writeSaves(saves: Save[]) {
+  writeFileSync(options.saves, JSON.stringify(saves, null, 2), { mode: 0o600 });
+  chmodSync(options.saves, 0o600);
+}
+
+/** The base32 key of a SHA-1, 6-digit, 30-second setup link: the only codes this example makes. */
+function totpSecret(otp: string): string | undefined {
+  if (!URL.canParse(otp)) return undefined;
+  const url = new URL(otp);
+  const param = (name: string, fallback: string) => url.searchParams.get(name) ?? fallback;
+  const secret = url.searchParams.get("secret") ?? "";
+  if (url.protocol !== "otpauth:" || url.host !== "totp" || !/^[A-Za-z2-7]{16,128}=*$/.test(secret))
+    return undefined;
+  if (param("algorithm", "SHA1").toUpperCase() !== "SHA1") return undefined;
+  if (param("digits", "6") !== "6" || param("period", "30") !== "30") return undefined;
+  return secret;
+}
+
+/** A save's JSON in exactly the shape the protocol allows, or undefined. */
+function parseSaveRequest(plaintext: string): SaveRequest | undefined {
+  let value: Record<string, unknown>;
+  try {
+    value = JSON.parse(plaintext);
+  } catch {
+    return undefined;
+  }
+  const { bot, fields, origin, otp, title, note, url, ...rest } = value ?? {};
+  if (Object.keys(rest).length || note !== undefined || url !== undefined) return undefined;
+  if (typeof bot !== "string" || (bot !== "*" && !ID.test(bot))) return undefined;
+  if (typeof title !== "string" || !title.trim() || title.length > 256) return undefined;
+  if (typeof origin !== "string" || siteOrigin(origin) !== origin) return undefined;
+  if (!origin.startsWith("https://")) return undefined;
+  if (otp !== undefined && (typeof otp !== "string" || !totpSecret(otp))) return undefined;
+  if (!Array.isArray(fields) || !fields.length || fields.length > 8) return undefined;
+  const valid = fields.every(
+    (field) =>
+      typeof field?.label === "string" &&
+      /^[^\p{Cc}]{1,64}$/u.test(field.label) &&
+      typeof field.value === "string" &&
+      field.value.length > 0 &&
+      field.value.length <= 4096 &&
+      typeof field.hidden === "boolean",
+  );
+  const labels = new Set(fields.map((field) => String(field?.label).toLowerCase()));
+  if (!valid || labels.size !== fields.length) return undefined;
+  return { bot, fields, origin, ...(typeof otp === "string" && { otp }), title };
+}
+
+/** A save as its status payload, keys in sorted order. */
+function saveStatus(save: Save): string {
+  const saved =
+    save.state === "saved" ? readLogins().logins.find((l) => l.id === save.itemId) : undefined;
+  return JSON.stringify({
+    ...(saved?.totp && { code: true }),
+    ...(save.state === "pending" && { expiresAt: save.expiresAt }),
+    ...(saved && { fields: saved.fields.map(({ hidden, label }) => ({ hidden, label })) }),
+    ...(saved && { itemId: saved.id }),
+    requestId: save.requestId,
+    saveId: save.saveId,
+    state: save.state,
+  });
+}
 
 function allowed(file: LoginsFile, login: Login, origin: string, botId: string): boolean {
   return file.allow.some(
@@ -185,7 +302,7 @@ function authenticate(
   pathname: string,
   body: Buffer,
   pairing: Pairing | undefined,
-): { key: Buffer; nonce: string } | undefined {
+): Auth | undefined {
   const header = (name: string) => {
     const value = request.headers[name];
     return typeof value === "string" ? value : "";
@@ -205,7 +322,7 @@ function authenticate(
   for (const [seen, expires] of seenNonces) if (expires < now) seenNonces.delete(seen);
   if (seenNonces.has(nonce)) return undefined;
   seenNonces.set(nonce, time + SKEW_MS);
-  return { key, nonce };
+  return { key, nonce, ts };
 }
 
 type FillRequest = Record<"requestId" | "userId" | "botId" | "runId" | "itemId" | "origin", string>;
@@ -235,7 +352,7 @@ function answer(
   method: string | undefined,
   body: Buffer,
   pairing: Pairing,
-  auth: { key: Buffer; nonce: string },
+  auth: Auth,
 ): Answer {
   const ok = (payload?: string, audit: Record<string, unknown> = {}): Answer => ({
     status: 200,
@@ -269,6 +386,8 @@ function answer(
     const omitted = all.length - items.length;
     return ok(sealed, { items: items.length, ...(omitted && { omitted }) });
   }
+  if (route === "GET /v1/save" || route === "POST /v1/save" || pathname.startsWith("/v1/save/"))
+    return answerSave(route, pathname, body, pairing, auth, ok, fail);
   if (route !== "POST /v1/fill" && route !== "POST /v1/code") return fail(404);
   const kind = pathname === "/v1/fill" ? "fill" : "code";
   const fill = parseFillRequest(body);
@@ -307,6 +426,79 @@ function answer(
     ),
     audit,
   );
+}
+
+const SAVE_REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+function answerSave(
+  route: string,
+  pathname: string,
+  body: Buffer,
+  pairing: Pairing,
+  auth: Auth,
+  ok: (payload?: string, audit?: Record<string, unknown>) => Answer,
+  fail: (status: keyof typeof ERRORS, audit?: Record<string, unknown>) => Answer,
+): Answer {
+  const nonce = Buffer.from(auth.nonce, "base64url");
+  const sealed = (requestId: string, plaintext: string) =>
+    seal(auth.key, ["save", pairing.connectionId, requestId, "", auth.nonce], nonce, plaintext);
+  if (route === "GET /v1/save")
+    return ok(
+      sealed("", JSON.stringify({ maxPending: SAVES_PENDING_MAX, ttlMs: SAVE_TTL_MS, v: 1 })),
+    );
+  const saves = readSaves();
+  if (route.startsWith("GET /v1/save/")) {
+    const requestId = pathname.slice("/v1/save/".length);
+    const save = saves.find((entry) => entry.requestId === requestId);
+    if (!save) return fail(403, { request: requestId });
+    return ok(sealed(requestId, saveStatus(save)), { request: requestId, state: save.state });
+  }
+  if (route !== "POST /v1/save") return fail(404);
+  let sent: { payload?: unknown; requestId?: unknown; userId?: unknown };
+  try {
+    sent = JSON.parse(body.toString("utf8"));
+  } catch {
+    return fail(400);
+  }
+  const { payload, requestId, userId } = sent ?? {};
+  if (
+    typeof payload !== "string" ||
+    typeof requestId !== "string" ||
+    !SAVE_REQUEST_ID.test(requestId)
+  )
+    return fail(400);
+  if (userId !== pairing.userId) return fail(403, { request: requestId });
+  let plaintext: string;
+  try {
+    plaintext = openSaveRequest(
+      auth.key,
+      ["save-req", pairing.connectionId, "/v1/save", auth.ts, auth.nonce, requestId],
+      nonce,
+      payload,
+    );
+  } catch {
+    return fail(400, { request: requestId });
+  }
+  const request = parseSaveRequest(plaintext);
+  if (!request) return fail(400, { request: requestId });
+  const audit = { request: requestId, origin: request.origin, bot: request.bot };
+  const known = saves.find((entry) => entry.requestId === requestId);
+  // The request is wiped once it ends, so a resend after that is answered with how it ended.
+  if (known?.plaintext && known.plaintext !== plaintext) return fail(409, audit);
+  if (known) return ok(sealed(requestId, saveStatus(known)), { ...audit, state: known.state });
+  if (saves.filter((entry) => entry.state === "pending").length >= SAVES_PENDING_MAX)
+    return fail(429, audit);
+  const alphabet = "abcdefghijklmnopqrstuvwxyz234567";
+  const save: Save = {
+    requestId,
+    saveId: [...randomBytes(8)].map((byte) => alphabet[byte % 32]).join(""),
+    plaintext,
+    state: "pending",
+    expiresAt: Date.now() + SAVE_TTL_MS,
+  };
+  writeSaves([...saves, save]);
+  console.error(`Save ${save.saveId} waits for approval: node gateway.ts approve ${save.saveId}`);
+  return ok(sealed(requestId, saveStatus(save)), { ...audit, save: save.saveId, state: "pending" });
 }
 
 function respond(response: ServerResponse, status: number, body: string, sig?: string) {
@@ -390,6 +582,80 @@ async function pair() {
   console.error(`\nPaired with connection ${connectionId}.`);
 }
 
+/** What the owner checks before approving: never the password. */
+function describeSave(save: Save): string {
+  const request = parseSaveRequest(save.plaintext);
+  if (!request) return `${save.saveId}  (unreadable)`;
+  const username = request.fields.find((field) => !field.hidden)?.value ?? "";
+  const bot = request.bot === "*" ? "any login bot" : `bot ${request.bot}`;
+  const code = request.otp ? ", with an authenticator key" : "";
+  return `${save.saveId}  ${request.title} at ${request.origin} as ${username}, for ${bot}${code}`;
+}
+
+function pending() {
+  const saves = readSaves().filter((save) => save.state === "pending");
+  console.log(saves.length ? saves.map(describeSave).join("\n") : "No saves are waiting.");
+}
+
+/** The pending save with this code, or undefined after saying why. */
+function waitingSave(saves: Save[], saveId: string | undefined): Save | undefined {
+  const save = saves.find((entry) => entry.saveId === saveId && entry.state === "pending");
+  if (!save) {
+    console.error(`No save ${saveId ?? ""} is waiting. See \`node gateway.ts pending\`.`);
+    process.exitCode = 1;
+  }
+  return save;
+}
+
+function end(saves: Save[], save: Save, change: Partial<Save>) {
+  writeSaves(
+    saves.map((entry) =>
+      entry === save ? { ...entry, ...change, plaintext: "", endedAt: Date.now() } : entry,
+    ),
+  );
+}
+
+/** Asks on the terminal, then adds the login and a rule for its bot and site to the logins file. */
+async function approve() {
+  const saves = readSaves();
+  const save = waitingSave(saves, positionals[1]);
+  const request = save && parseSaveRequest(save.plaintext);
+  if (!save || !request) return;
+  process.stderr.write(`${describeSave(save)}\nSave it in ${options.logins}? [y/N] `);
+  const lines = createInterface({ input: process.stdin, terminal: false });
+  const { value: line = "" } = await lines[Symbol.asyncIterator]().next();
+  lines.close();
+  if (line.trim().toLowerCase() !== "y") {
+    console.error("Not saved. It is still waiting.");
+    return;
+  }
+  const file = readLogins();
+  const id = `saved-${save.saveId}`;
+  const secret = request.otp && totpSecret(request.otp);
+  file.logins.push({
+    id,
+    title: request.title,
+    fields: request.fields,
+    ...(secret && { totp: secret }),
+  });
+  file.allow.push({
+    login: id,
+    sites: [request.origin],
+    bots: request.bot === "*" ? "any" : [request.bot],
+  });
+  writeFileSync(options.logins, JSON.stringify(file, null, 2));
+  end(saves, save, { state: "saved", itemId: id });
+  console.error(`Saved as ${id}.`);
+}
+
+function reject() {
+  const saves = readSaves();
+  const save = waitingSave(saves, positionals[1]);
+  if (!save) return;
+  end(saves, save, { state: "rejected" });
+  console.error(`Rejected ${save.saveId}.`);
+}
+
 function serve() {
   if (!existsSync(options.logins)) {
     console.error(`No ${options.logins}. Copy logins.example.json to it first.`);
@@ -416,7 +682,13 @@ const commands: Record<string, () => unknown> = {
   pair,
   serve,
   unpair: () => rmSync(options.pairing, { force: true }),
+  pending,
+  approve,
+  reject,
 };
 const command = commands[positionals[0] ?? ""];
 if (command) await command();
-else console.error("Usage: node gateway.ts pair | serve | unpair [--port 8787] [--logins file]");
+else
+  console.error(
+    "Usage: node gateway.ts pair | serve | unpair | pending | approve <code> | reject <code> [--port 8787] [--logins file]",
+  );

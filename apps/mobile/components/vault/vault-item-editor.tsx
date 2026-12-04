@@ -1,9 +1,16 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { ContactFields, VaultKind, VaultPolicy, VaultRevealed } from "@rakazo/contracts";
+import type {
+  ContactFields,
+  ProviderSaveTargets,
+  VaultKind,
+  VaultPolicy,
+  VaultRevealed,
+} from "@rakazo/contracts";
 import {
   commandVariableName,
   decodeLoginSecret,
+  isIdentityConfirmationRequired,
   VAULT_ALSO_ON_LIMIT,
   VaultItemNote,
   VaultItemTitle,
@@ -44,6 +51,8 @@ import { SettingsRow } from "../settings/settings-group";
 import { MenuPicker } from "../ui/menu-picker";
 import type { LoginFieldRow } from "./login-fields-editor";
 import { LoginFieldsEditor } from "./login-fields-editor";
+import type { ProviderSaveTo } from "./provider-save-target";
+import { ProviderSaveTarget } from "./provider-save-target";
 
 type ContactKey = keyof ContactFields;
 
@@ -71,6 +80,9 @@ export function VaultItemEditor({
   onClose,
   onSave,
   onDismiss,
+  saveTargets,
+  sendToProvider,
+  identityDialog,
 }: {
   kind: VaultKind;
   /** The saved item being edited; without one the sheet adds an item. */
@@ -90,6 +102,11 @@ export function VaultItemEditor({
   onSave: (save: VaultSave, policy?: VaultPolicy, access?: VaultBots) => Promise<void>;
   /** Turns a bot's request down without a value; absent outside a request or when this viewer can't. */
   onDismiss?: () => Promise<void>;
+  /** Providers a new login can be saved in instead of the vault. */
+  saveTargets?: ProviderSaveTargets;
+  sendToProvider?: (to: ProviderSaveTo, save: VaultSave) => Promise<void>;
+  /** The identity prompt, drawn over this sheet: sending to a provider may ask for it. */
+  identityDialog?: ReactNode;
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
@@ -109,6 +126,7 @@ export function VaultItemEditor({
   });
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [saveTo, setSaveTo] = useState<ProviderSaveTo | null>(null);
   const savedPolicy = item?.policy ?? "allow";
   const [policy, setPolicy] = useState<VaultPolicy>(savedPolicy);
   const policyLabels = vaultPolicyLabels();
@@ -117,15 +135,16 @@ export function VaultItemEditor({
   const accessChanged =
     access.allBots !== savedAccess.allBots || access.botIds.join() !== savedAccess.botIds.join();
   // The same rules as the web's editor; a request saves under the bot's name and sets nothing.
-  const controls = ask
-    ? { policies: [], picker: false, note: undefined }
-    : vaultAccessControls({
-        kind,
-        policy,
-        access: bots ? access : undefined,
-        bots: bots ?? [],
-        note: botsNote,
-      });
+  const controls =
+    ask || saveTo
+      ? { policies: [], picker: false, note: undefined }
+      : vaultAccessControls({
+          kind,
+          policy,
+          access: bots ? access : undefined,
+          bots: bots ?? [],
+          note: botsNote,
+        });
   const toggleBot = (id: string) =>
     setAccess((prev) => ({
       ...prev,
@@ -194,10 +213,16 @@ export function VaultItemEditor({
   async function submit() {
     if (submitting || !save) return;
     const typedKey = otp;
+    const typedFields = draft.fields;
     clear();
     setSubmitting(true);
     setError(null);
     try {
+      if (saveTo && sendToProvider) {
+        await sendToProvider(saveTo, { ...save, alsoOn: undefined });
+        close();
+        return;
+      }
       await onSave(
         save,
         policy !== savedPolicy ? policy : undefined,
@@ -207,6 +232,10 @@ export function VaultItemEditor({
     } catch (err) {
       // Kept, so saving again after fixing the password doesn't remove the key.
       setOtp(typedKey);
+      // A login that wasn't sent to its provider keeps what was typed, so it can be sent again.
+      if (saveTo) setDraft((prev) => ({ ...prev, fields: typedFields }));
+      // Closing the identity confirmation is a choice, not a failure.
+      if (saveTo && isIdentityConfirmationRequired(err)) return;
       setError(
         ask
           ? secretAnswerErrorText(err, t`Could not send answer`)
@@ -287,7 +316,7 @@ export function VaultItemEditor({
             <SheetBarConfirm
               disabled={!save}
               busy={submitting}
-              label={t`Save`}
+              label={saveTo ? t`Send to ${ph({ label: saveTo.label })}` : t`Save`}
               onPress={() => void submit()}
             />
           }
@@ -303,6 +332,14 @@ export function VaultItemEditor({
 
           {kind === "login" ? (
             <>
+              {login && !item && saveTargets ? (
+                <ProviderSaveTarget
+                  targets={saveTargets}
+                  value={saveTo}
+                  onChange={setSaveTo}
+                  disabled={!editable}
+                />
+              ) : null}
               {item ? null : (
                 <View style={styles.group}>
                   {field(t`Site`, draft.origin, (origin) => update({ origin }), {
@@ -336,7 +373,7 @@ export function VaultItemEditor({
                       })
                     : null}
                   {otpShown && alsoOnShown ? <View style={styles.separator} /> : null}
-                  {alsoOnShown
+                  {alsoOnShown && !saveTo
                     ? field(t`Also on`, alsoOn, setAlsoOn, {
                         placeholder: "https://login.example.com",
                         keyboardType: "url",
@@ -367,7 +404,7 @@ export function VaultItemEditor({
                   prominence="plain"
                 />
               )}
-              {ask || alsoOnShown ? null : (
+              {ask || alsoOnShown || saveTo ? null : (
                 <NativeActionButton
                   label={t`Add other sites`}
                   onPress={() => setAlsoOnShown(true)}
@@ -627,6 +664,11 @@ export function VaultItemEditor({
               {controls.note ? <Text style={styles.label}>{controls.note}</Text> : null}
             </View>
           ) : null}
+          {saveTo ? (
+            <Text style={styles.label}>
+              {t`${ph({ label: saveTo.label })} asks you to approve it. Rakazo keeps no copy of the password.`}
+            </Text>
+          ) : null}
           {error ? (
             <Text accessibilityRole="alert" style={styles.error}>
               {error}
@@ -643,6 +685,7 @@ export function VaultItemEditor({
           ) : null}
         </ScrollView>
       </View>
+      {identityDialog}
     </Modal>
   );
 

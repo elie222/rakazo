@@ -14,6 +14,7 @@ import {
   providerPairingString,
 } from "./external-credentials.js";
 import { parseProviderCatalog } from "./external-login-use.js";
+import { providerSaveStatus, providerSaves, requestProviderSave } from "./provider-save-client.js";
 
 // The example gateway in examples/credential-provider-gateway, answering Rakazo's own client.
 const example = fileURLToPath(
@@ -23,7 +24,14 @@ const dir = mkdtempSync(path.join(tmpdir(), "example-gateway-"));
 // A copy, which the gateway reads again on every request.
 const logins = path.join(dir, "logins.json");
 copyFileSync(path.join(example, "logins.example.json"), logins);
-const files = ["--logins", logins, "--pairing", path.join(dir, "pairing.json")];
+const files = [
+  "--logins",
+  logins,
+  "--pairing",
+  path.join(dir, "pairing.json"),
+  "--saves",
+  path.join(dir, "saves.json"),
+];
 const pairing: ProviderPairing = {
   connectionId: "conn_example",
   userId: "user_example",
@@ -70,6 +78,23 @@ beforeAll(async () => {
     return origin;
   });
 });
+
+/** Runs one of the gateway's commands, answering its prompt with `answer`. */
+async function command(args: string[], answer = "") {
+  const run = spawn(process.execPath, [path.join(example, "gateway.ts"), ...args, ...files]);
+  run.stdin.end(answer);
+  expect((await once(run, "exit"))[0]).toBe(0);
+}
+
+const saveRequest = {
+  bot: "bot_1",
+  fields: [
+    { label: "username", value: "alex@example.test", hidden: false },
+    { label: "password", value: "CANARY-example-save-0001", hidden: true },
+  ],
+  origin: "https://shop.example.test",
+  title: "Example shop",
+};
 
 afterAll(() => {
   server?.kill();
@@ -139,11 +164,11 @@ describe("example credential provider gateway", () => {
 
   it("refuses a login for a bot or site its rule does not name", async () => {
     await expect(ask("/v1/fill", "example-mail", "https://mail.example.test")).rejects.toEqual(
-      new CredentialProviderError("refused"),
+      new CredentialProviderError("refused", 403),
     );
     await expect(
       ask("/v1/fill", "practice-login", "https://mail.example.test", "some-other-bot"),
-    ).rejects.toEqual(new CredentialProviderError("refused"));
+    ).rejects.toEqual(new CredentialProviderError("refused", 403));
   });
 
   it("refuses everything while a rule names its bots in another shape", async () => {
@@ -171,5 +196,48 @@ describe("example credential provider gateway", () => {
     await expect(ask("/v1/fill", "practice-login", origin, "bot_1")).resolves.toMatchObject({
       itemId: "practice-login",
     });
+  });
+
+  it("holds a saved login until it is approved here, then lists and fills it", async () => {
+    expect(await providerSaves(pairing)).toBe(true);
+    const sent = await requestProviderSave(pairing, "save_example_1", saveRequest);
+    expect(sent.state).toBe("pending");
+    // The same request again is the same save.
+    expect(await requestProviderSave(pairing, "save_example_1", saveRequest)).toEqual(sent);
+    // Declining at the prompt leaves it waiting.
+    await command(["approve", sent.saveId], "n\n");
+    expect((await providerSaveStatus(pairing, "save_example_1")).state).toBe("pending");
+    await command(["approve", sent.saveId], "y\n");
+    const saved = await providerSaveStatus(pairing, "save_example_1");
+    if (saved.state !== "saved") throw new Error(`not saved: ${saved.state}`);
+    expect(saved.fields).toEqual([
+      { hidden: false, label: "username" },
+      { hidden: true, label: "password" },
+    ]);
+    const opened = await callCredentialProvider(pairing, {
+      method: "GET",
+      path: "/v1/catalog",
+      payload: { kind: "catalog", itemId: "", origin: "" },
+    });
+    expect(parseProviderCatalog(opened).find((item) => item.id === saved.itemId)).toMatchObject({
+      title: "Example shop",
+      urls: ["https://shop.example.test"],
+    });
+    await expect(ask("/v1/fill", saved.itemId, "https://shop.example.test")).resolves.toMatchObject(
+      {
+        fields: saveRequest.fields,
+      },
+    );
+    // Only for the bot it was saved for.
+    await expect(
+      ask("/v1/fill", saved.itemId, "https://shop.example.test", "some-other-bot"),
+    ).rejects.toEqual(new CredentialProviderError("refused", 403));
+    copyFileSync(path.join(example, "logins.example.json"), logins);
+  });
+
+  it("ends a save rejected here", async () => {
+    const sent = await requestProviderSave(pairing, "save_example_2", saveRequest);
+    await command(["reject", sent.saveId]);
+    expect((await providerSaveStatus(pairing, "save_example_2")).state).toBe("rejected");
   });
 });

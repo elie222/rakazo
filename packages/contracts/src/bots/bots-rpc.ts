@@ -49,6 +49,7 @@ import {
   CreateBotFromTemplateOutput,
 } from "./bot-template.js";
 import { credentialProvidersContract } from "./external-credentials.js";
+import { providerSaveContract } from "./provider-save.js";
 import {
   CreateScratchpadItemInput,
   ScratchpadItemSchema,
@@ -245,7 +246,7 @@ export const botsRpc = {
       .input(settingsScopeInput.extend({ name: StoredBotSecretName }))
       .output(z.object({ ok: z.literal(true), removed: z.boolean() })),
   },
-  credentialProviders: credentialProvidersContract,
+  credentialProviders: { ...credentialProvidersContract, ...providerSaveContract },
   botAvatars: {
     /** Whether the member's bots can make images. */
     generation: oc.output(z.object({ available: z.boolean() })),

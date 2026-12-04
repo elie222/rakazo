@@ -44,6 +44,7 @@ import { LoadFailure } from "../../components/ui/load-failure";
 import { LongPressMenu } from "../../components/ui/long-press-menu";
 import { useIdentityConfirmation } from "../../components/vault/confirm-identity";
 import { useCredentialProviderVault } from "../../components/vault/credential-provider-vault";
+import { useProviderSave } from "../../components/vault/provider-save";
 import { VaultItemEditor } from "../../components/vault/vault-item-editor";
 import { VaultItemSheet } from "../../components/vault/vault-item-sheet";
 import { VaultTile } from "../../components/vault/vault-tile";
@@ -209,6 +210,11 @@ function VaultItems({ spaceId }: { spaceId: string | undefined }) {
     otherSpaces: (picker?.spaces ?? 1) > 1,
   });
   const ecp = useCredentialProviderVault({ target, onChanged: () => void refetchList() });
+  const providerSave = useProviderSave({
+    target,
+    withIdentityConfirmation,
+    onChanged: () => void refetchList(),
+  });
 
   const startAdding = useCallback((kind: VaultKind) => {
     setOpened(null);
@@ -523,6 +529,7 @@ function VaultItems({ spaceId }: { spaceId: string | undefined }) {
         {items && items.length === 0 ? (
           <Text style={styles.empty}>{t`Nothing saved yet.`}</Text>
         ) : null}
+        {providerSave.view}
         {shown.length ? (
           <SettingsGroup>
             {shown.map((item) => {
@@ -623,9 +630,12 @@ function VaultItems({ spaceId }: { spaceId: string | undefined }) {
           bots={canChooseBots && !picker?.ownVault ? picker?.bots : undefined}
           botsNote={botsNote}
           onSave={save}
+          saveTargets={providerSave.targets}
+          sendToProvider={providerSave.send}
+          identityDialog={identityDialog}
         />
       ) : null}
-      {identityDialog}
+      {editing ? null : identityDialog}
     </SafeAreaView>
   );
 
