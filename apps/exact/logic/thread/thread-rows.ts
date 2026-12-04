@@ -313,6 +313,7 @@ function emptyThread(): Thread {
     hasOlder: false,
     viewingHistory: false,
     lastId: "",
+    latestMessageSeq: -1,
   };
 }
 
@@ -501,6 +502,10 @@ export function threadView(
     hasOlder: snapshot.olderCursor != null,
     viewingHistory: thread.newerCursor !== null,
     lastId: rows.at(-1)?.id ?? "",
+    latestMessageSeq:
+      snapshot.messages.findLast(
+        (message) => !message.id.startsWith("progress:") && !message.id.startsWith("subagent:"),
+      )?.seq ?? -1,
   };
 }
 

@@ -91,6 +91,7 @@ shape Thread
   hasOlder: bool
   viewingHistory: bool
   lastId: string
+  latestMessageSeq: number
 
 // A bot the composer can name: the `@` word being typed spans `start` to `end` of the draft.
 shape MentionOption

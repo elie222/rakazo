@@ -252,7 +252,7 @@ component ThreadPane
   action rememberChat
     lastShownChat = chat
 
-  task seen when showingThread and not holdRead and not thread.viewingHistory and not pending(visitOpened) key=`${id}:${thread.lastId}`
+  task seen when showingThread and not holdRead and not thread.viewingHistory and not pending(visitOpened) key=`${chatKey}:${thread.latestMessageSeq}`
     change(markSeen)
   action markSeen
     send read = markRead(kind, id)
