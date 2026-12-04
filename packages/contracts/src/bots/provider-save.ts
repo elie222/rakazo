@@ -40,13 +40,19 @@ export const ProviderSaveTargets = z.object({
 });
 export type ProviderSaveTargets = z.infer<typeof ProviderSaveTargets>;
 
+/** The provider shows the title and values to its owner, so they carry no control characters. */
+const withoutControl = (text: string) => !/\p{Cc}/u.test(text);
+
 export const ProviderSaveInput = settingsScopeInput
   .extend({
     connectionId: ProviderConnectionId,
     bot: ProviderSaveBot,
     site: z.string().max(2048),
-    title: z.string().trim().max(120).optional(),
-    fields: z.array(LoginField).min(1).max(8),
+    title: z.string().trim().max(120).refine(withoutControl).optional(),
+    fields: z
+      .array(LoginField.refine((field) => withoutControl(field.value)))
+      .min(1)
+      .max(8),
     otp: z.string().max(1024).optional(),
   })
   .strict();

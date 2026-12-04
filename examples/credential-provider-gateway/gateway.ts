@@ -197,6 +197,8 @@ function totpSecret(otp: string): string | undefined {
   return secret;
 }
 
+const CONTROL = /\p{Cc}/u;
+
 /** A save's JSON in exactly the shape the protocol allows, or undefined. */
 function parseSaveRequest(plaintext: string): SaveRequest | undefined {
   let value: Record<string, unknown>;
@@ -208,7 +210,9 @@ function parseSaveRequest(plaintext: string): SaveRequest | undefined {
   const { bot, fields, origin, otp, title, note, url, ...rest } = value ?? {};
   if (Object.keys(rest).length || note !== undefined || url !== undefined) return undefined;
   if (typeof bot !== "string" || (bot !== "*" && !ID.test(bot))) return undefined;
-  if (typeof title !== "string" || !title.trim() || title.length > 256) return undefined;
+  // Shown on the terminal before the owner approves, so no control characters anywhere in it.
+  if (typeof title !== "string" || !title.trim() || title.length > 256 || CONTROL.test(title))
+    return undefined;
   if (typeof origin !== "string" || siteOrigin(origin) !== origin) return undefined;
   if (!origin.startsWith("https://")) return undefined;
   if (otp !== undefined && (typeof otp !== "string" || !totpSecret(otp))) return undefined;
@@ -218,6 +222,7 @@ function parseSaveRequest(plaintext: string): SaveRequest | undefined {
       typeof field?.label === "string" &&
       /^[^\p{Cc}]{1,64}$/u.test(field.label) &&
       typeof field.value === "string" &&
+      !CONTROL.test(field.value) &&
       field.value.length > 0 &&
       field.value.length <= 4096 &&
       typeof field.hidden === "boolean",

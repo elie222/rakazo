@@ -242,8 +242,9 @@ no save in it.
   `{"bot","fields":[{"hidden","label","value"}],"note"?,"origin","otp"?,"title","url"?}`: `bot` is
   a bot id or `*` for any login bot; 1 to 8 fields, where the first visible one is labelled
   `username` and the first hidden one `password`, and the others keep their own labels; `otp` is an
-  `otpauth://totp/` URI. Rakazo sends it with sorted keys and resends the same bytes. A provider
-  may refuse with a `400` what it cannot store, such as a label it keeps for itself.
+  `otpauth://totp/` URI. The title, labels and values hold no control characters. Rakazo sends it
+  with sorted keys and resends the same bytes. A provider may refuse with a `400` what it cannot
+  store, such as a label it keeps for itself.
 - `GET /v1/save/<requestId>`: the save's status, or a `403` for a request it does not know.
 
 Both answers carry the status as a payload of `kind` `save` with the request id in the item slot

@@ -235,6 +235,23 @@ describe("saving a login to a provider", () => {
     expect(gateway.control.saves.size).toBe(0);
   });
 
+  it("sends no title or value with control characters, which the provider shows its owner", async () => {
+    const { client, connectionId, gateway } = await setup();
+    const send = (title: string, username: string) =>
+      client.credentialProviders.requestSave({
+        connectionId,
+        bot: "*",
+        site: SITE,
+        title,
+        fields: [{ ...fields[0]!, value: username }, fields[1]!],
+      });
+    for (const text of ["Shop\rSite", "Shop\nSite", "Shop\u001b[2KSite"]) {
+      await expect(send(text, "alex@example.test")).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      await expect(send("Shop", `alex${text}`)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    }
+    expect(gateway.control.saves.size).toBe(0);
+  });
+
   it("forgets a save the provider refused", async () => {
     const { client, connectionId, gateway } = await setup();
     gateway.control.refuse = 400;

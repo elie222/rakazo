@@ -240,4 +240,20 @@ describe("example credential provider gateway", () => {
     await command(["reject", sent.saveId]);
     expect((await providerSaveStatus(pairing, "save_example_2")).state).toBe("rejected");
   });
+
+  it("refuses a save whose title or values hold control characters", async () => {
+    let id = 0;
+    for (const text of ["Shop\rSite", "Shop\nSite", "Shop\u001b[2KSite"]) {
+      await expect(
+        requestProviderSave(pairing, `save_control_${(id += 1)}`, { ...saveRequest, title: text }),
+      ).rejects.toEqual(new CredentialProviderError("unavailable", 400));
+      const [username, password] = saveRequest.fields;
+      await expect(
+        requestProviderSave(pairing, `save_control_${(id += 1)}`, {
+          ...saveRequest,
+          fields: [{ ...username!, value: text }, password!],
+        }),
+      ).rejects.toEqual(new CredentialProviderError("unavailable", 400));
+    }
+  });
 });
