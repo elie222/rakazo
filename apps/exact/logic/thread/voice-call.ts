@@ -14,11 +14,11 @@ import { ApiError, KEPT, Refusal, reply, rpc, serverBase } from "../api/client.t
 import type { CallRecord } from "./call-records.ts";
 import {
   abandonedCall,
-  clearKeptCall,
-  keepCall,
-  keptCall,
-  keptCalls,
+  listCallRecords,
+  readCallRecord,
   recordCallPresence,
+  removeCallRecord,
+  writeCallRecord,
 } from "./call-records.ts";
 import { openThread } from "./thread-store.ts";
 
@@ -38,7 +38,7 @@ function belongsTo(call: Call, store: Store): boolean {
 
 async function checkedCall(callId: string, store: Store, storage: Storage): Promise<Call> {
   const call = active;
-  if (call?.id !== callId || call.closing || !(await keptCall(storage, callId)))
+  if (call?.id !== callId || call.closing || !(await readCallRecord(storage, callId)))
     throw new Refusal("The call has ended.");
   if (await abandonedCall(storage, call)) throw new Refusal("The call has ended.");
   await tokenForCall(call, store);
@@ -106,7 +106,7 @@ function finishCall(call: Call, store: Store, storage: Storage): Promise<void> {
     })
     .then(async () => {
       if (failure) throw failure;
-      await clearKeptCall(storage, call.id);
+      await removeCallRecord(storage, call.id);
       if (active === call) active = undefined;
     })
     .finally(() => {
@@ -118,7 +118,7 @@ function finishCall(call: Call, store: Store, storage: Storage): Promise<void> {
 async function finishLocalCall(call: Call, store: Store, storage: Storage): Promise<void> {
   const recorded = await bestEffort(
     "check the saved Exact voice call before closing it",
-    keptCall(storage, call.id).then((record) => record ?? null),
+    readCallRecord(storage, call.id).then((record) => record ?? null),
   );
   if (recorded !== null) await finishCall(call, store, storage);
   else if (active === call) active = undefined;
@@ -150,7 +150,8 @@ export async function forgetVoiceCall(
   base: string,
   token: string,
 ): Promise<void> {
-  const pending = (await bestEffort("read pending Exact voice calls", keptCalls(storage))) ?? [];
+  const pending =
+    (await bestEffort("read pending Exact voice calls", listCallRecords(storage))) ?? [];
   const calls = new Map(pending.map((saved) => [saved.id, saved]));
   if (active) calls.set(active.id, active);
   const owned = await bestEffort(
@@ -236,7 +237,7 @@ export const voiceCallSources: Pick<
       };
       const call = { ...record, token, opening };
       try {
-        await keepCall(storage, record);
+        await writeCallRecord(storage, record);
       } catch (error) {
         if (incomingId)
           await bestEffort(
@@ -251,7 +252,7 @@ export const voiceCallSources: Pick<
             "close an incoming Exact call after a session change",
             finishCall(call, store, storage),
           );
-        else await clearKeptCall(storage, call.id);
+        else await removeCallRecord(storage, call.id);
         return;
       }
       active = call;
@@ -281,7 +282,7 @@ export const voiceCallSources: Pick<
     const empty = { canSpeak: false, blocked: false, replyId: "", speech: "", ended: false };
     const call = active;
     if (!call || call.id !== callId || call.closing) return empty;
-    if (!(await keptCall(storage, callId)) || (await abandonedCall(storage, call)))
+    if (!(await readCallRecord(storage, callId)) || (await abandonedCall(storage, call)))
       return { ...empty, ended: true };
     const token = await bestEffort(
       "verify the Exact voice call session",
@@ -352,7 +353,7 @@ export const voiceCallSources: Pick<
   touchVoiceCall: ([callId], _store, storage) =>
     reply(async () => {
       const call = active;
-      if (call?.id !== callId || call.closing || !(await keptCall(storage, callId))) return;
+      if (call?.id !== callId || call.closing || !(await readCallRecord(storage, callId))) return;
       if (active === call && !call.closing) await recordCallPresence(storage, call);
     }),
 
@@ -361,7 +362,7 @@ export const voiceCallSources: Pick<
       const base = serverBase(store);
       const token = store.get(KEPT.token);
       if (!token || !base) return;
-      const calls = await keptCalls(storage);
+      const calls = await listCallRecords(storage);
       const stale = await Promise.all(
         calls
           .filter((call) => call.base === base && call.id !== active?.id)
