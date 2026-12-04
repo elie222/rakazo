@@ -23,6 +23,7 @@
     "../../../packages/i18n/src/routine-event-messages.ts",
     "../../../packages/i18n/src/import-need.ts",
     "../../../packages/core/src/runs/activity-sections.ts",
+    "../../../packages/core/src/runs/activity-filters.ts",
     "../../../packages/core/src/messaging/messaging-requests.ts",
     "../../../packages/core/src/bots/room-settings.ts",
     "../../../packages/core/src/threads/thread-cards.ts",

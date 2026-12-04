@@ -95,6 +95,7 @@ const CODE = {
   "routine-event-messages": "i18n/src/routine-event-messages",
   "import-need": "i18n/src/import-need",
   "activity-sections": "core/src/runs/activity-sections",
+  "activity-filters": "core/src/runs/activity-filters",
   "messaging-requests": "core/src/messaging/messaging-requests",
   "room-settings": "core/src/bots/room-settings",
   "thread-cards": "core/src/threads/thread-cards",

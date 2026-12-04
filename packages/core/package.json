@@ -30,6 +30,11 @@
       "development": "./src/messaging/messaging-providers.ts",
       "default": "./src/messaging/messaging-providers.ts"
     },
+    "./activity-filters": {
+      "types": "./src/runs/activity-filters.ts",
+      "development": "./src/runs/activity-filters.ts",
+      "default": "./src/runs/activity-filters.ts"
+    },
     "./activity-sections": {
       "types": "./src/runs/activity-sections.ts",
       "development": "./src/runs/activity-sections.ts",
