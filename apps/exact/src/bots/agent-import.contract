@@ -1,7 +1,7 @@
 use Page, Viewport from "../shapes.contract"
 use TextField from "../ui/fields.contract"
 use SettingsButton, SettingsError, SettingsPage, SettingsSection from "../ui/settings.contract"
-use PrimaryButton from "../ui/buttons.contract"
+use IconButton, PrimaryButton from "../ui/buttons.contract"
 use Switch from "../ui/switch.contract"
 use sheetSide from "../ui/sheet.contract"
 
@@ -11,6 +11,7 @@ shape ImportPrompt
 shape ImportReply
   error: string
   text: string
+  exportName: string
 
 shape ImportItem
   id: string
@@ -26,6 +27,8 @@ shape ImportChoices
   instructions: string[]
   memory: string[]
   skills: string[]
+  routines: string[]
+  leftovers: string[]
 
 shape ImportReview
   error: string
@@ -50,13 +53,14 @@ component AgentImport
   mutation replyFile as shape ImportReply then didPick
   mutation preview as shape ImportReview then didReview
   state document = ""
+  state exportName = ""
   state name = ""
   state key = ""
   state reviewedSpace = ""
   state expanded = ""
   state selected: string[] = []
   state groups: ImportGroup[] = []
-  state choices = ImportChoices(instructions=[], memory=[], skills=[])
+  state choices = ImportChoices(instructions=[], memory=[], skills=[], routines=[], leftovers=[])
   state error = ""
   derive reviewing = key != "" and reviewedSpace == spaceId
   derive width = sheetSide(page.platform, viewport.width, 560)
@@ -70,23 +74,30 @@ component AgentImport
   action browse
     showPicker("agent-import-file")
   action pick(files: Picked[])
-    match first(files)
-      case some(file)
-        send replyFile = readAgentImportReply(file.path)
-      case none
-        error = ""
+    if not pending(preview)
+      match first(files)
+        case some(file)
+          send replyFile = readAgentImportReply(file.path, file.name)
+        case none
+          error = ""
   action didPick
     match replyFile
       case some(result)
         error = result.error
-        if result.error == ""
+        if result.error == "" or exportName != ""
           document = result.text
+          exportName = result.exportName
       case none
         error = ""
+  action clearExport
+    if not reading
+      document = ""
+      exportName = ""
+      error = ""
   action review
     if document.trim() != "" and not reading
       error = ""
-      send preview = reviewAgentImport(spaceId, document)
+      send preview = reviewAgentImport(spaceId, document, exportName)
   action didReview
     match preview
       case some(result)
@@ -111,7 +122,7 @@ component AgentImport
     expanded = ""
   action submit
     if reviewing and name.trim() != "" and not busy
-      create(`${entry.id}`, reviewedSpace, key, document, name.trim(), selected, choices)
+      create(`${entry.id}`, reviewedSpace, key, document, exportName, name.trim(), selected, choices)
   view
     column navigationKey=`${entry.id}` navigationPresentation="modal" position="absolute" inset=0 width=width height=height
       background-color="background" testId="agent-import"
@@ -122,17 +133,26 @@ component AgentImport
       SettingsPage(inset=16, testId="agent-import-form")
         if not reviewing
           column gap=8
-            row align-items="center" gap=8
-              text "Send this prompt to your other assistant." flex=1
-              SettingsButton(label="Copy prompt", kind="secondary", enabled=(prompt.text != ""), press=copyPrompt,
-                testId="agent-import-prompt")
-            row align-items="center"
-              text "Paste the reply" id="agent-import-reply-label" flex=1
-              SettingsButton(label="Choose file", kind="secondary", enabled=(not reading), press=browse,
-                testId="agent-import-browse")
-            textarea id="agent-import-reply" aria-labelledby="agent-import-reply-label" value=document input=editDocument rows=8
-              disabled=reading border="1px solid input" border-radius="radius.control" padding="10px 14px"
-              background-color="background" color="foreground" testId="agent-import-reply"
+            if exportName != ""
+              row align-items="center" gap=8
+                text exportName flex=1 min-width=0 line-clamp=1 testId="agent-import-export-name"
+                if not reading
+                  IconButton(symbol="symbol:close", label="Remove selected file", fill="transparent", press=clearExport,
+                    testId="agent-import-clear-export")
+                SettingsButton(label="Choose file", kind="secondary", enabled=(not reading), press=browse,
+                  testId="agent-import-browse")
+            else
+              row align-items="center" gap=8
+                text "Send this prompt to your other assistant." flex=1
+                SettingsButton(label="Copy prompt", kind="secondary", enabled=(prompt.text != ""), press=copyPrompt,
+                  testId="agent-import-prompt")
+              row align-items="center"
+                text "Paste the reply" id="agent-import-reply-label" flex=1
+                SettingsButton(label="Choose file", kind="secondary", enabled=(not reading), press=browse,
+                  testId="agent-import-browse")
+              textarea id="agent-import-reply" aria-labelledby="agent-import-reply-label" value=document input=editDocument rows=8
+                disabled=reading border="1px solid input" border-radius="radius.control" padding="10px 14px"
+                background-color="background" color="foreground" testId="agent-import-reply"
             input type="file" id="agent-import-file" display="none" change=pick testId="agent-import-file"
           if error != ""
             SettingsError(message=error, testId="agent-import-error")
@@ -165,5 +185,5 @@ component AgentImport
             SettingsError(message=importError, testId="agent-import-error")
           PrimaryButton(label=(busy ? "Importing…" : "Create bot"), enabled=(name.trim() != "" and not busy),
             press=submit, testId="agent-import-create")
-          SettingsButton(label="Edit reply", kind="secondary", enabled=(not busy), press=editReply,
+          SettingsButton(label=(exportName == "" ? "Edit reply" : "Back"), kind="secondary", enabled=(not busy), press=editReply,
             testId="agent-import-edit")

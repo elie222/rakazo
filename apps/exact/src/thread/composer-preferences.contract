@@ -3,3 +3,6 @@ members App
   derive sendWithEnter = enterToSendChoice == "" ? viewport.pointer != "coarse" : enterToSendChoice == "on"
   action setSendWithEnter(enabled: bool)
     enterToSendChoice = enabled ? "on" : "off"
+  state showToolActivity = true persist
+  action setShowToolActivity(enabled: bool)
+    showToolActivity = enabled

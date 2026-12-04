@@ -209,8 +209,7 @@ function keptChats(store: Store): Record<string, string> {
   }
 }
 
-async function readNavigation(store: Store): Promise<SpaceNavigation> {
-  const space = store.get(KEPT.space);
+async function readNavigation(store: Store, space: string | null): Promise<SpaceNavigation> {
   const token = store.get(KEPT.token);
   try {
     return await rpc(store, "spaces/list", {}, { space, token });
@@ -229,10 +228,12 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
   inbox: async ([signedIn], store) => {
     if (!signedIn)
       return {
+        requestedSpace: "",
         spaceId: "",
         spaceName: "",
         spaces: [],
         chats: [],
+        otherChats: [],
         bots: [],
         incomingCalls: [],
         sections: [],
@@ -242,7 +243,8 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
         firstBotDue: false,
         otherUnread: 0,
       };
-    const navigation = await readNavigation(store);
+    const requestedSpace = store.get(KEPT.space);
+    const navigation = await readNavigation(store, requestedSpace);
     const current = navigation.spaces.find((space) => space.id === navigation.current.id);
     const listed = current ? chats(current, Date.now()) : [];
     const bots = (current?.bots ?? []).map(({ id, name }) => ({ id, name }));
@@ -267,6 +269,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
     const grouped = chatGroups(listed, sections);
     const other = elsewhere(navigation, Date.now());
     return {
+      requestedSpace: requestedSpace ?? "",
       spaceId: navigation.current.id,
       spaceName: navigation.current.name,
       spaces: navigation.spaces.map((space) => ({
@@ -274,6 +277,25 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
         name: space.name,
       })),
       chats: listed,
+      otherChats: navigation.spaces
+        .filter((space) => space.id !== navigation.current.id)
+        .flatMap((space) =>
+          [
+            ...listedBots(space).map(({ id, name }) => ({ id, name, kind: "bot" })),
+            ...space.groups.map(({ id, name }) => ({ id, name, kind: "group" })),
+          ].map((chat) => ({
+            key: `${space.id}:${chat.kind}:${chat.id}`,
+            kind: "conversation",
+            label: space.name,
+            title: chat.name,
+            preview: "",
+            chatKind: chat.kind,
+            chatId: chat.id,
+            spaceId: space.id,
+            messageId: "",
+            routineId: "",
+          })),
+        ),
       bots,
       incomingCalls,
       sections,

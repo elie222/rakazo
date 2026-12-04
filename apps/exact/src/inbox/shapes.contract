@@ -38,10 +38,12 @@ shape IncomingCall
 // account's other Spaces that are not snoozed. `firstBotDue` while a new account's first bot is
 // still to be made.
 shape Inbox
+  requestedSpace: string
   spaceId: string
   spaceName: string
   spaces: SpaceRow[]
   chats: Chat[]
+  otherChats: SearchHit[]
   bots: SpaceBot[]
   incomingCalls: IncomingCall[]
   sections: ChatSection[]
@@ -110,6 +112,7 @@ shape SearchHit
   preview: string
   chatKind: string
   chatId: string
+  spaceId: string
   messageId: string
   routineId: string
 

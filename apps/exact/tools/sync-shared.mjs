@@ -65,6 +65,7 @@ const CODE = {
   "vault-import": "contracts/src/integrations/vault-import",
   "agent-import": "contracts/src/integrations/agent-import",
   "agent-import-document": "core/src/agent-import/document",
+  "agent-import-rakazo-export": "core/src/agent-import/rakazo-export",
   "agent-import-selection": "core/src/agent-import/selection",
   "live-thread": "core/src/threads/live-thread",
   "attachment-mime": "core/src/messages/attachments",

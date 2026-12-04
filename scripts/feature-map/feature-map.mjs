@@ -136,7 +136,7 @@ export const areas = [
         mobile: ["search"],
         exact: ["route:inbox", "src/inbox/chat-list.contract", "src/thread/thread.contract"],
         status: "partial",
-        gap: "Searches the current Space only, without the phone's list of other Spaces' chats. Find in chat is on the window only and marks the whole message rather than the words. Activity shows active and recent runs. Advanced run filters remain.",
+        gap: "Finds chats by name across Spaces and searches messages, files, links and routines in the current Space. Find in chat is on the window only and marks the whole message rather than the words. Activity shows active and recent runs. Advanced run filters remain.",
       },
       {
         id: "command-menu",
@@ -306,7 +306,7 @@ export const areas = [
         mobile: ["new-bot"],
         exact: ["route:newBot", "route:templates"],
         status: "partial",
-        gap: "Can start from another assistant’s Markdown reply. Structured exports, folders and archives are still missing.",
+        gap: "Can start from another assistant’s Markdown reply or a Rakazo bot export. Other structured exports, folders and archives are still missing.",
       },
       {
         id: "bot-profile",
@@ -348,7 +348,7 @@ export const areas = [
         mobile: ["bot-settings"],
         exact: ["route:botSettings", "route:botNote"],
         status: "partial",
-        gap: "No tools, and open work cannot be removed. Memory shows no note of what did not fit the prompt.",
+        gap: "No tools. Memory shows no note of what did not fit the prompt.",
       },
       {
         id: "bot-archive",
@@ -595,7 +595,7 @@ export const areas = [
         mobileGap: "No import screen.",
         exact: ["route:agentImport"],
         status: "partial",
-        gap: "Imports an assistant’s Markdown reply from pasted text or a file. Structured exports, folders and archives, batch imports, and the setup checklist are still missing.",
+        gap: "Imports an assistant’s Markdown reply or a single Rakazo bot export. Other structured exports, folders and archives, batch imports, and the setup checklist are still missing.",
       },
       {
         id: "oauth-returns",
@@ -627,7 +627,7 @@ export const areas = [
         mobile: ["(settings)/general", "(settings)/language", "(settings)/app-icon"],
         exact: ["pane:general"],
         status: "partial",
-        gap: "Appearance, bot style, language, timezone and the account's chat and sound preferences. The language is saved for the account, but Exact itself shows English. No app icon, haptics, sidebar density, tool activity or web image switches, which the other clients keep per device.",
+        gap: "Appearance, bot style, language, timezone and the account's chat and sound preferences. The language is saved for the account, but Exact itself shows English. No app icon, haptics, sidebar density or web image switches, which the other clients keep per device.",
       },
       {
         id: "space-settings",
