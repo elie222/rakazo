@@ -4,6 +4,7 @@ import type { Storage } from "../../app.contract.d.ts";
 import { Refusal } from "../api/client.ts";
 
 const CALLS = "app:/data/voice-calls";
+export const CALL_CLIPS = "app:/cache/voice-calls";
 const CALL_ID = /^[a-f0-9-]{36}$/;
 const MISSED_PRESENCE_MS = 120_000;
 
@@ -14,13 +15,20 @@ const callRecordSchema = z.object({
   base: z.string(),
   space: z.string(),
   startedAt: z.number(),
-  pendingAnswer: z.object({ callId: z.uuid(), expiresAt: z.string() }).optional(),
 });
 
 export type CallRecord = z.infer<typeof callRecordSchema>;
 
 const callFile = (id: string) => `${CALLS}/${id}.json`;
 const presenceFile = (id: string) => `${CALLS}/${id}.seen`;
+
+export function callRecordingPath(id: string): string | undefined {
+  if (CALL_ID.test(id)) return `${CALL_CLIPS}/${id}`;
+}
+
+export function isCallRecordingPath(path: string): boolean {
+  return path.startsWith(`${CALL_CLIPS}/`) && CALL_ID.test(path.slice(CALL_CLIPS.length + 1));
+}
 
 function missingFile(error: unknown): boolean {
   return (error as { code?: string } | null)?.code === "ENOENT";
@@ -88,7 +96,9 @@ export async function writeCallRecord(storage: Storage, record: CallRecord): Pro
 }
 
 export async function removeCallRecord(storage: Storage, id: string): Promise<void> {
-  if (!CALL_ID.test(id)) return;
+  const clip = callRecordingPath(id);
+  if (!clip) return;
+  await removeCallFile(storage, clip);
   await removeCallFile(storage, callFile(id));
   await bestEffort("clear Exact voice call presence", removeCallFile(storage, presenceFile(id)));
 }

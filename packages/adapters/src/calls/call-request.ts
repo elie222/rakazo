@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { JobPublisher, NotificationProvider } from "@rakazo/adapter-kit";
-import { callExpireJob } from "@rakazo/adapter-kit";
+import { callExpireJob, callPickupBackupKey } from "@rakazo/adapter-kit";
 import type { IncomingBotCall, MessageBlock } from "@rakazo/contracts";
 import { resolveBotAvatarSet } from "@rakazo/contracts";
 import type { CallRequestBlock } from "@rakazo/core";
@@ -31,6 +31,7 @@ import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 
 const REASON_MAX = 120;
 const OPENING_MAX = 240;
+const ANSWER_CONFIRMATION_MS = 120_000;
 
 type CallRequestStatus = CallRequestBlock["status"];
 
@@ -108,6 +109,7 @@ export async function settleCallRequest(
     prisma: PrismaClient;
     events: Pick<ThreadEvents, "notify" | "notifyIncomingCalls">;
     notifications?: NotificationProvider;
+    jobs?: Pick<JobPublisher, "enqueueIn" | "cancelIn">;
   },
   input: {
     threadId: string;
@@ -116,6 +118,7 @@ export async function settleCallRequest(
     status?: CallRequestStatus;
     durationSeconds?: number;
     answerKey?: string;
+    confirmAnswerKey?: string;
     releaseAnswerKey?: string;
   },
 ): Promise<CallRequestBlock | null> {
@@ -139,23 +142,21 @@ export async function settleCallRequest(
     if (!message?.botId) return null;
     const block = callRequestBlock(storedMessageBlocks(message));
     if (!block || !input.from.includes(block.status)) return null;
-    if (input.releaseAnswerKey !== undefined) {
-      if (block.answerKey !== input.releaseAnswerKey) return null;
-      const spoken = await tx.message.findFirst({
-        where: {
-          threadId: input.threadId,
-          role: "user",
-          clientNonce: { startsWith: `${CALL_CLIENT_NONCE_PREFIX}${input.callId}:` },
-        },
-        select: { id: true },
-      });
-      if (spoken) return null;
+    if (
+      input.releaseAnswerKey &&
+      (block.answerKey !== input.releaseAnswerKey || block.answerConfirmed)
+    )
+      return null;
+    if (input.confirmAnswerKey) {
+      if (block.answerKey !== input.confirmAnswerKey) return null;
+      if (block.answerConfirmed) return { confirmed: block };
     }
     const expired = block.status === "ringing" && !callIsRinging(block);
     const next: CallRequestBlock = {
       ...block,
       ...(input.status ? { status: expired ? "missed" : input.status } : {}),
       ...(!expired && input.answerKey ? { answerKey: input.answerKey } : {}),
+      ...(input.confirmAnswerKey ? { answerConfirmed: true as const } : {}),
       ...(input.durationSeconds === undefined ? {} : { durationSeconds: input.durationSeconds }),
     };
     const changed = changeMessageBlocks(message, (entry) => (entry === block ? next : entry));
@@ -170,6 +171,21 @@ export async function settleCallRequest(
       data: { blocks: changed.stored },
     });
     if (updated.count !== 1) return null;
+    if (!expired && input.answerKey) {
+      if (!deps.jobs) throw new Error("Call pickup recovery is unavailable.");
+      await deps.jobs.enqueueIn(
+        tx,
+        callExpireJob(
+          input.threadId,
+          input.callId,
+          new Date(Date.now() + ANSWER_CONFIRMATION_MS),
+          input.answerKey,
+        ),
+      );
+    }
+    if (input.confirmAnswerKey) {
+      await deps.jobs?.cancelIn(tx, callPickupBackupKey(input.callId, input.confirmAnswerKey));
+    }
     const event = await appendEventInTransaction(tx, {
       spaceId: message.thread.spaceId,
       threadId: input.threadId,
@@ -188,6 +204,7 @@ export async function settleCallRequest(
     };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if (!result) return null;
+  if ("confirmed" in result) return result.confirmed ?? null;
   await deps.events.notify(input.threadId, result.eventSeq);
   if (result.userId) {
     await deps.events.notifyIncomingCalls?.(result.userId).catch(() => undefined);

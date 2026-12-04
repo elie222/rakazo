@@ -3,6 +3,7 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Sources, Store } from "../../app.contract.d.ts";
 import { Refusal, reply, rpc, serverRequest } from "../api/client.ts";
 import { toBase64, UPLOAD_MAX_BYTES } from "./attachments.ts";
+import { CALL_CLIPS, callRecordingPath, isCallRecordingPath } from "./call-records.ts";
 import { DICTATION_CACHE, prepareDictationCache } from "./dictation-cache.ts";
 import { callRecordingContext } from "./voice-call.ts";
 
@@ -19,7 +20,7 @@ async function transcriptionAllowed(store: Store, spaceId: string): Promise<bool
 }
 
 export const dictationSources: Pick<Sources, "prepareDictation" | "finishDictation"> = {
-  prepareDictation: async ([spaceId], store, storage) => {
+  prepareDictation: async ([spaceId, callId], store, storage) => {
     let path = "";
     let settings = "";
     const { error } = await reply(async () => {
@@ -33,8 +34,16 @@ export const dictationSources: Pick<Sources, "prepareDictation" | "finishDictati
         settings = "ai-data-sharing";
         throw new Refusal(AI_CONSENT_REQUIRED);
       }
-      await prepareDictationCache(storage);
-      path = `${DICTATION_CACHE}/clip-${crypto.randomUUID()}`;
+      if (callId) {
+        const clip = callRecordingPath(callId);
+        if (!clip) throw new Refusal("Could not prepare dictation.");
+        await callRecordingContext(callId, store, storage);
+        await storage.fs.mkdir(CALL_CLIPS);
+        path = clip;
+      } else {
+        await prepareDictationCache(storage);
+        path = `${DICTATION_CACHE}/clip-${crypto.randomUUID()}`;
+      }
     });
     return { path, settings, error };
   },
@@ -42,11 +51,15 @@ export const dictationSources: Pick<Sources, "prepareDictation" | "finishDictati
     let text = "";
     let settings = "";
     const { error } = await reply(async () => {
-      if (
-        !path.startsWith(`${DICTATION_CACHE}/clip-`) ||
-        path.slice(DICTATION_CACHE.length + 1).includes("/")
-      )
-        throw new Refusal("Could not read the recording.");
+      const draftClip =
+        path.startsWith(`${DICTATION_CACHE}/clip-`) &&
+        !path.slice(DICTATION_CACHE.length + 1).includes("/");
+      const validClip = discard
+        ? draftClip || isCallRecordingPath(path)
+        : callId
+          ? callRecordingPath(callId) === path
+          : draftClip;
+      if (!validClip) throw new Refusal("Could not read the recording.");
       try {
         if (discard) return;
         if (!(await transcriptionAllowed(store, spaceId))) {

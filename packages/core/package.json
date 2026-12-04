@@ -30,6 +30,11 @@
       "development": "./src/messaging/messaging-providers.ts",
       "default": "./src/messaging/messaging-providers.ts"
     },
+    "./room-settings": {
+      "types": "./src/bots/room-settings.ts",
+      "development": "./src/bots/room-settings.ts",
+      "default": "./src/bots/room-settings.ts"
+    },
     "./messaging-requests": {
       "types": "./src/messaging/messaging-requests.ts",
       "development": "./src/messaging/messaging-requests.ts",

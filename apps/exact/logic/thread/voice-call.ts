@@ -75,30 +75,8 @@ async function tokenForCall(call: Call, store: Store): Promise<string> {
   return token;
 }
 
-async function releasePendingAnswer(call: Call, store: Store, storage: Storage): Promise<void> {
-  const pending = call.pendingAnswer;
-  if (!pending) return;
-  // A window that persisted its confirmed call will close that record normally.
-  if (!(await readCallRecord(storage, pending.callId))) {
-    const token = await tokenForCall(call, store);
-    await rpc(
-      store,
-      "threads/releaseCallAnswer",
-      { botId: call.botId, callId: pending.callId, answerKey: call.id },
-      { base: call.base, space: call.space, token },
-    ).catch((error) => {
-      if (!(error instanceof ApiError && error.status === 404)) throw error;
-    });
-  }
-  await removeCallRecord(storage, call.id);
-}
-
 function finishCall(call: Call, store: Store, storage: Storage): Promise<void> {
   if (call.closing) return call.closing;
-  if (call.pendingAnswer) {
-    if (callIsRinging(call.pendingAnswer)) return Promise.resolve();
-    return releasePendingAnswer(call, store, storage);
-  }
   if (active === call) call.closedAt ??= Date.now();
   const elapsed =
     call.closedAt === undefined || call.closedAt < call.startedAt
@@ -165,21 +143,40 @@ async function ownedVoiceCalls(
     .map((call) => (active?.id === call.id ? active : { ...call, token }));
 }
 
-export async function forgetVoiceCall(
+async function callRecordsForSession(
+  store: Store,
+  storage: Storage,
+  base: string,
+  token: string,
+): Promise<Call[]> {
+  const pending =
+    (await bestEffort("read pending Exact voice calls", listCallRecords(storage))) ?? [];
+  const calls = new Map(pending.map((saved) => [saved.id, saved]));
+  if (active) calls.set(active.id, active);
+  return (
+    (await bestEffort(
+      "check the Exact voice calls owned by this session",
+      ownedVoiceCalls([...calls.values()], store, base, token),
+    )) ?? []
+  );
+}
+
+export async function callRecordIdsForSession(
   store: Store,
   storage: Storage,
   base: string,
   token: string,
 ): Promise<string[]> {
-  const pending =
-    (await bestEffort("read pending Exact voice calls", listCallRecords(storage))) ?? [];
-  const calls = new Map(pending.map((saved) => [saved.id, saved]));
-  if (active) calls.set(active.id, active);
-  const owned = await bestEffort(
-    "check the Exact voice calls owned by this session",
-    ownedVoiceCalls([...calls.values()], store, base, token),
-  );
-  const ownedCalls = owned ?? [];
+  return (await callRecordsForSession(store, storage, base, token)).map((call) => call.id);
+}
+
+export async function forgetVoiceCall(
+  store: Store,
+  storage: Storage,
+  base: string,
+  token: string,
+): Promise<void> {
+  const ownedCalls = await callRecordsForSession(store, storage, base, token);
   await Promise.all(
     ownedCalls.map((call) =>
       bestEffort(
@@ -188,7 +185,6 @@ export async function forgetVoiceCall(
       ),
     ),
   );
-  return ownedCalls.map((call) => call.id);
 }
 
 export const voiceCallSources: Pick<
@@ -240,60 +236,66 @@ export const voiceCallSources: Pick<
         id: incomingId || newClientId(),
         startedAt: Date.now(),
       };
-      let reservation: Call | undefined;
+      let receivedAnswerKey: string | undefined;
       let opening: string | undefined;
       if (incomingId) {
         if (!callIsRinging({ expiresAt })) {
           settled = true;
           return;
         }
-        const pending = {
-          ...record,
-          id: newClientId(),
-          pendingAnswer: { callId: incomingId, expiresAt },
-        };
-        await writeCallRecord(storage, pending);
-        reservation = { ...pending, token };
-        if (!belongsTo(reservation, store)) return;
+        const answerKey = newClientId();
         try {
           const answered = await respondToIncomingCall({ expiresAt }, () =>
-            rpc(
-              store,
-              "threads/answerCall",
-              { botId, callId: incomingId, answerKey: pending.id },
-              options,
-            ),
+            rpc(store, "threads/answerCall", { botId, callId: incomingId, answerKey }, options),
           );
           settled = true;
           opening = answered.opening;
+          if (answered.answerKey === answerKey) receivedAnswerKey = answerKey;
           record.startedAt = Date.now();
         } catch (error) {
           if (!(error instanceof ApiError && error.status === 409)) throw error;
           settled = true;
-          await bestEffort(
-            "remove an Exact pickup refused by the server",
-            removeCallRecord(storage, pending.id),
-          );
           return;
         }
       }
       const call = { ...record, token, opening };
-      if (!belongsTo(call, store)) return;
+      const pickup = receivedAnswerKey && {
+        botId,
+        callId: incomingId,
+        answerKey: receivedAnswerKey,
+      };
+      if (!belongsTo(call, store)) {
+        if (pickup)
+          await bestEffort(
+            "release an Exact pickup after a session change",
+            rpc(store, "threads/releaseCallAnswer", pickup, options),
+          );
+        return;
+      }
       try {
         await writeCallRecord(storage, record);
       } catch (error) {
-        if (reservation)
+        if (pickup)
           await bestEffort(
             "close an incoming Exact call that could not be saved",
-            releasePendingAnswer(reservation, store, storage),
+            rpc(store, "threads/releaseCallAnswer", pickup, options),
+          );
+        else if (incomingId)
+          await bestEffort(
+            "close an incoming Exact call that could not be saved",
+            finishCall(call, store, storage),
           );
         throw error;
       }
-      if (reservation)
-        await bestEffort(
-          "remove the confirmed Exact call's reservation",
-          removeCallRecord(storage, reservation.id),
-        );
+      if (pickup && belongsTo(call, store)) {
+        try {
+          await rpc(store, "threads/confirmCallAnswer", pickup, options);
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 409)
+            await bestEffort("remove an expired Exact pickup", removeCallRecord(storage, call.id));
+          throw error;
+        }
+      }
       if (!belongsTo(call, store)) {
         if (incomingId)
           await bestEffort(

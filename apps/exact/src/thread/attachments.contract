@@ -23,6 +23,7 @@ component PictureRow
 component FileRow
   props
     row: Row
+    maxWidth: string
     // A phone shares the file, where Open In and Save to Files are; elsewhere it is saved.
     shares: bool
     // A file is on its way to this device, and whether it is this one.
@@ -32,7 +33,7 @@ component FileRow
   view
     button press=openFile(row.artifactId, row.text) disabled=busy appearance="none" align-self=(row.mine ? "flex-end" : "flex-start")
       margin="3px 0" display="flex" gap=12 align-items="center" padding="11px 14px" border-radius="radius.card"
-      max-width="80%" background-color="card" color="card-foreground" text-align="start"
+      max-width=maxWidth background-color="card" color="card-foreground" text-align="start"
       aria-label=`${shares ? "Share" : "Download"} ${row.text}` testId=`file-${row.id}`
       :hover
         background-color = "accent"

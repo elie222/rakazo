@@ -68,8 +68,8 @@ members App
     else if command == "stop"
       stopDictation()
     else if command == "start"
-      startDictation(deviceDictationEnabled)
-  action startDictation(onDevice: bool)
+      startDictation(deviceDictationEnabled, "")
+  action startDictation(onDevice: bool, recordingCall: string)
     if not dictation.busy and activeThreadKey != "" and readAloud.message == "" and inbox.spaceId != "" and page.visibilityState != "hidden"
       dictationChat = activeThreadKey
       dictationSpace = inbox.spaceId
@@ -80,7 +80,7 @@ members App
       dictationText = ""
       dictationOnDevice = onDevice
       if not onDevice
-        send dictationAccess = prepareDictation(inbox.spaceId)
+        send dictationAccess = prepareDictation(inbox.spaceId, recordingCall)
       else if deviceDictationAvailable
         send dictationAccess = prepareDeviceDictation()
       else

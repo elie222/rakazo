@@ -43,6 +43,7 @@ import { accountSources } from "./settings/account.ts";
 import { approvalSources } from "./settings/approvals.ts";
 import { generalSources } from "./settings/general.ts";
 import { messagingSources } from "./settings/messaging.ts";
+import { messagingRoomSources } from "./settings/messaging-rooms.ts";
 import { settingsSources } from "./settings/settings.ts";
 import { voiceSources } from "./settings/voice.ts";
 import { spaceSources } from "./spaces/spaces.ts";
@@ -132,6 +133,7 @@ const sources: Sources = {
   ...voiceSources,
   ...meetingSources,
   ...calendarSources,
+  ...messagingRoomSources,
   ...calendarSignInSources,
   ...spaceSources,
   ...organizationSources,

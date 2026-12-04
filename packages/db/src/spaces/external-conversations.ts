@@ -1,5 +1,6 @@
 import type { Actor, ExternalConversation, ExternalConversationPolicy } from "@rakazo/contracts";
 import { AutomatedSenderPoliciesSchema } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
@@ -125,18 +126,31 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
       actor: Actor,
       externalConversationId: string,
       policy: ExternalConversationPolicy,
+      previousPolicy?: ExternalConversationPolicy,
     ): Promise<ExternalConversationPolicy> {
       // Visible to the whole space, but the policy decides when the bot acts with the
       // linking member's chat connection, so only that member changes it.
+      const owner = { id: externalConversationId, spaceId: actor.spaceId, userId: actor.userId };
       const result = await prisma.externalConversation.updateMany({
         where: {
-          id: externalConversationId,
-          spaceId: actor.spaceId,
-          userId: actor.userId,
+          ...owner,
+          ...(previousPolicy && {
+            teamChatAmbientEnabled: previousPolicy.teamChatAmbientEnabled,
+            teamChatRules: previousPolicy.teamChatRules,
+            automatedSenderPolicies: { equals: previousPolicy.automatedSenderPolicies },
+          }),
         },
         data: policy,
       });
-      if (result.count !== 1) throw new IsolationError();
+      if (result.count !== 1) {
+        if (
+          previousPolicy &&
+          (await prisma.externalConversation.findFirst({ where: owner, select: { id: true } }))
+        ) {
+          throw new ClientError("CONFLICT", "This conversation changed. Reload its settings.");
+        }
+        throw new IsolationError();
+      }
       return policy;
     },
   };
