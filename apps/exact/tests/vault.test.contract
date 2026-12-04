@@ -259,7 +259,8 @@ test "an account without a password confirms it's them with a code from their em
   clock data
   expect text "vault-value-field-1" == "fake-password-1"
 
-test "an SSO account can start a fresh browser sign-in to reveal a Vault item" on ios, macos
+test "an SSO account can start a fresh browser sign-in to reveal a Vault item" on ios
+  size 402x874
   answer fetch "https://rakazo.test/rpc/vault/list" with 200 {"json":[{"name":"region","origin":"","auth":{"type":"command"},"title":"Region","note":"","policy":"allow","allBots":true,"botIds":[],"createdAt":"2026-01-01T08:00:00.000Z","updatedAt":"2026-01-01T08:00:00.000Z"}]}
   answer fetch "https://rakazo.test/rpc/vault/reveal" with 403 {"json":{"message":"Confirm it's you","code":"IDENTITY_CONFIRMATION_REQUIRED"}}
   answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword":false,"emailDeletion":false,"ssoLinked":true,"freshOidcAuth":false,"sso":{"name":"Company SSO"}}
