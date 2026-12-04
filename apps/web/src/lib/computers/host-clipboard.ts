@@ -13,10 +13,15 @@
  * clipboard changed to text this clipboard refused, the last text read no longer describes what the
  * computer holds, so it is forgotten, and a read still out from before is dropped and made again.
  *
- * Reading can be refused, by a permission the person turned down or a window without focus; that is
- * silent. A read is never started while one is still out, so a permission prompt is asked at most
- * once per return, and a refused read is not retried until a moment later, so a prompt's own focus
- * changes cannot ask again.
+ * A read the screen asked for is always answered, even with no text to offer: the screen keeps a
+ * computer copy this clipboard refused until it learns what this clipboard holds. A clipboard with
+ * no text is answered { rakazoClipboardEmpty: true }, and a read that was turned down or refused
+ * { rakazoClipboardUnread: true }, and the screen then writes the copy here itself.
+ *
+ * Reading can be refused, by a permission the person turned down or a window without focus; the
+ * person sees nothing of it. A read is never started while one is still out, so a permission
+ * prompt is asked at most once per return, and a refused read is not retried until a moment later,
+ * so a prompt's own focus changes cannot ask again.
  */
 
 /** How long a refused read keeps the next return from asking again. */
@@ -36,6 +41,9 @@ export type HostClipboardOptions = {
   documentTarget?: Document;
   now?: () => number;
 };
+
+/** What the screen is told when a read it asked for found no text to offer. */
+type NoTextAnswer = { rakazoClipboardEmpty: true } | { rakazoClipboardUnread: true };
 
 /** Whether the screen's message asks for the clipboard to be checked again. */
 function asksForCheck(data: unknown) {
@@ -88,6 +96,8 @@ export function attachHostClipboard({
   // Moves on whenever the computer's clipboard changes, so a read begun before that is not trusted
   // after it.
   let generation = 0;
+  // The screen asked for a read that has not been answered yet.
+  let asked = false;
 
   /** Whether the person turned clipboard reading down for this site, so no read can ask. */
   async function turnedDown() {
@@ -112,16 +122,31 @@ export function attachHostClipboard({
     }
   }
 
+  /** Tells the screen how the read it asked for went, when there is no text to offer it. */
+  function answer(page: Window, message: NoTextAnswer) {
+    if (!asked) return;
+    asked = false;
+    page.postMessage(message, "*");
+  }
+
   async function check() {
     if (stopped || reading || documentTarget.visibilityState === "hidden") return;
-    if (refusedAt !== null && now() - refusedAt < REFUSED_READ_PAUSE_MS) return;
-    if (!frame()?.contentWindow) return;
+    const screen = frame()?.contentWindow;
+    if (!screen) return;
+    if (refusedAt !== null && now() - refusedAt < REFUSED_READ_PAUSE_MS) {
+      answer(screen, { rakazoClipboardUnread: true });
+      return;
+    }
     reading = true;
     const started = generation;
     const text = await readClipboard();
     reading = false;
     const page = frame()?.contentWindow;
-    if (stopped || text === null || !page) return;
+    if (stopped || !page) return;
+    if (text === null) {
+      answer(page, { rakazoClipboardUnread: true });
+      return;
+    }
     refusedAt = null;
     // The computer's clipboard changed while this read was out, so the text may be one a computer
     // copy replaced since, which must not go over that copy. It is read again.
@@ -133,7 +158,13 @@ export function attachHostClipboard({
       lastPage = page;
       last = null;
     }
-    if (!text || text === last) return;
+    if (!text) {
+      answer(page, { rakazoClipboardEmpty: true });
+      return;
+    }
+    // Text equal to the last offer is already the screen's answer.
+    asked = false;
+    if (text === last) return;
     last = text;
     page.postMessage({ rakazoClipboard: text }, "*");
   }
@@ -155,7 +186,10 @@ export function attachHostClipboard({
     if (saysChanged(event.data)) {
       last = null;
       generation += 1;
-    } else if (asksForCheck(event.data)) void check();
+    } else if (asksForCheck(event.data)) {
+      asked = true;
+      void check();
+    }
   };
 
   windowTarget.addEventListener("focus", onFocus);

@@ -236,6 +236,79 @@ describe("carrying the PC clipboard to the screen in control", () => {
     expect(sent()).toEqual([]);
   });
 
+  describe("answering a read the screen asked for", () => {
+    const askFrom = (frame: HTMLIFrameElement) =>
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: { rakazoClipboardCheck: true },
+          source: frame.contentWindow,
+        }),
+      );
+
+    it("says the clipboard holds no text, once, and only when the screen asked", async () => {
+      const { frame, post } = setup({ text: "" });
+      await settle();
+      expect(post).not.toHaveBeenCalled();
+      askFrom(frame);
+      await settle();
+      window.dispatchEvent(new Event("focus"));
+      await settle();
+      expect(post.mock.calls).toEqual([[{ rakazoClipboardEmpty: true }, "*"]]);
+    });
+
+    it("says the clipboard could not be read once the person turned reading down", async () => {
+      const { clipboard, frame, post } = setup({ state: "denied" });
+      await settle();
+      askFrom(frame);
+      await settle();
+      expect(clipboard.readText).not.toHaveBeenCalled();
+      expect(post.mock.calls).toEqual([[{ rakazoClipboardUnread: true }, "*"]]);
+    });
+
+    it("says the clipboard could not be read when the read is refused", async () => {
+      const { clipboard, frame, post } = setup();
+      await settle();
+      post.mockClear();
+      clipboard.readText.mockRejectedValueOnce(new Error("Document is not focused"));
+      askFrom(frame);
+      await settle();
+      expect(post.mock.calls).toEqual([[{ rakazoClipboardUnread: true }, "*"]]);
+    });
+
+    it("says the clipboard could not be read while a refused read keeps it from asking", async () => {
+      const { clipboard, clock, frame, post } = setup();
+      clipboard.readText.mockRejectedValueOnce(new Error("Document is not focused"));
+      await settle();
+      clock.now = REFUSED_READ_PAUSE_MS - 1;
+      askFrom(frame);
+      await settle();
+      expect(clipboard.readText).toHaveBeenCalledOnce();
+      expect(post.mock.calls).toEqual([[{ rakazoClipboardUnread: true }, "*"]]);
+    });
+
+    it("answers with the read still out when the screen asked", async () => {
+      const { clipboard, frame, post } = setup();
+      const pending = deferred<string>();
+      clipboard.readText.mockImplementationOnce(() => pending.promise);
+      await settle();
+      askFrom(frame);
+      await settle();
+      expect(clipboard.readText).toHaveBeenCalledOnce();
+      pending.reject(new Error("Document is not focused"));
+      await settle();
+      expect(post.mock.calls).toEqual([[{ rakazoClipboardUnread: true }, "*"]]);
+    });
+
+    it("still offers text the screen asked for as before", async () => {
+      const { clipboard, frame, post } = setup({ text: "" });
+      await settle();
+      clipboard.text = "copied on the PC";
+      askFrom(frame);
+      await settle();
+      expect(post.mock.calls).toEqual([[{ rakazoClipboard: "copied on the PC" }, "*"]]);
+    });
+  });
+
   it("starts no read while one is still out", async () => {
     const { clipboard, sent } = setup();
     const pending = deferred<string>();

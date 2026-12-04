@@ -921,6 +921,95 @@ describe("desktop clipboard from the app", () => {
     expect(rfb.clipboardPasteFrom.mock.calls).toEqual([["X"], ["Z"]]);
   });
 
+  it.each([
+    ["holds no text", { rakazoClipboardEmpty: true }],
+    ["could not be read", { rakazoClipboardUnread: true }],
+  ])("hands a refused computer copy over on focus when the PC clipboard %s", async (_, answer) => {
+    const { copyOnComputer, frameWindow, fromApp, parent, pc, rfb, writeText } = parentFixture();
+    pc.focused = false;
+    copyOnComputer("Y");
+    await flush();
+    pc.focused = true;
+    parent.postMessage.mockClear();
+    frameWindow.emit("focus");
+    fromApp(answer);
+    await flush();
+    expect(pc.text).toBe("Y");
+    expect(writeText).toHaveBeenLastCalledWith("Y");
+    // Told once, and never asked to read again for it.
+    expect(parent.postMessage.mock.calls).toEqual([
+      [{ rakazoClipboardChanged: true }, "*"],
+      [{ rakazoClipboardCheck: true }, "*"],
+      [{ rakazoClipboardCopied: true }, "*"],
+    ]);
+    expect(rfb.clipboardPasteFrom).not.toHaveBeenCalled();
+    // Handed over, the copy is what the PC holds, and the app's next read of it stays.
+    fromApp({ rakazoClipboard: "Y" });
+    expect(rfb.clipboardPasteFrom).not.toHaveBeenCalled();
+  });
+
+  it("keeps a refused copy while the screen still lacks focus, and hands it over later", async () => {
+    const { copyOnComputer, frameWindow, fromApp, pc, writeText } = parentFixture();
+    pc.focused = false;
+    copyOnComputer("Y");
+    await flush();
+    fromApp({ rakazoClipboardEmpty: true });
+    await flush();
+    expect(pc.text).toBe("");
+    pc.focused = true;
+    frameWindow.emit("focus");
+    fromApp({ rakazoClipboardEmpty: true });
+    await flush();
+    expect(pc.text).toBe("Y");
+    expect(writeText.mock.calls).toEqual([["Y"], ["Y"], ["Y"]]);
+  });
+
+  it("sends what the PC copied since over a refused copy even when a later read is refused", async () => {
+    const { copyOnComputer, frameWindow, fromApp, pc, rfb, writeText } = parentFixture();
+    fromApp({ rakazoClipboard: "X" });
+    pc.text = "X";
+    pc.focused = false;
+    copyOnComputer("Y");
+    await flush();
+    fromApp({ rakazoClipboard: "Z" });
+    pc.text = "Z";
+    pc.focused = true;
+    frameWindow.emit("focus");
+    fromApp({ rakazoClipboardUnread: true });
+    fromApp({ rakazoClipboardEmpty: true });
+    await flush();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith("Y");
+    expect(pc.text).toBe("Z");
+    expect(rfb.clipboardPasteFrom.mock.calls).toEqual([["X"], ["Z"]]);
+  });
+
+  it("writes nothing when the app finds no text and no refused copy waits", async () => {
+    const { copyOnComputer, frameWindow, fromApp, parent, rfb, writeText } = parentFixture();
+    copyOnComputer("Y");
+    await flush();
+    frameWindow.emit("focus");
+    parent.postMessage.mockClear();
+    fromApp({ rakazoClipboardEmpty: true });
+    fromApp({ rakazoClipboardUnread: true });
+    await flush();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith("Y");
+    expect(parent.postMessage).not.toHaveBeenCalled();
+    expect(rfb.clipboardPasteFrom).not.toHaveBeenCalled();
+  });
+
+  it("hears that the PC clipboard holds no text only from its parent page", async () => {
+    const { copyOnComputer, frameWindow, fromApp, pc } = parentFixture();
+    pc.focused = false;
+    copyOnComputer("Y");
+    await flush();
+    pc.focused = true;
+    frameWindow.emit("focus");
+    fromApp({ rakazoClipboardEmpty: true }, {});
+    fromApp({ rakazoClipboardUnread: true }, null);
+    await flush();
+    expect(pc.text).toBe("");
+  });
+
   it("does nothing for someone only watching, or outside a frame", () => {
     const watcher = { ...events(), parent: { postMessage: vi.fn() } };
     attachParentClipboard(

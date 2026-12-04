@@ -72,7 +72,12 @@ export function attachHostClipboardSync(
   },
 ): () => void;
 
-/** Gives the computer the host text the app posts, without pressing anything. */
+/**
+ * Gives the computer the host text the app posts ({ rakazoClipboard: text }), without pressing
+ * anything. On focus it asks the app to read ({ rakazoClipboardCheck: true }); the app offers any
+ * new text, and says { rakazoClipboardEmpty: true } or { rakazoClipboardUnread: true } when it has
+ * none to offer, and a computer copy the PC clipboard refused then goes to the PC.
+ */
 export function attachParentClipboard(
   rfb: ClipboardRfb,
   options?: {

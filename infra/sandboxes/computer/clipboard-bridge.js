@@ -80,7 +80,7 @@ const computerText = new WeakMap();
 // A computer copy the phone could not take because it was in another app.
 const pendingCopies = new WeakMap();
 // A computer copy the PC clipboard refused because the screen did not have focus. It goes to the
-// PC once the app's next read shows the PC copied nothing since, and gives way to anything it did.
+// PC once the app's next read shows the PC copied no text since, and gives way to any it did.
 const refusedCopies = new WeakMap();
 // What the PC clipboard holds, as far as this page knows: the app's last offer, or a computer copy
 // written to it since.
@@ -225,7 +225,7 @@ export function createPasteFlow(rfb, { notice = null } = {}) {
  * can be denied without a gesture. The copy is what the computer holds from then on, so the host's
  * next offer of the same text is not sent back to it. The app around this frame is told either way:
  * a refused copy waits for a phone's return where the phone sync runs, and otherwise for the app's
- * next offer, which says whether the PC copied anything newer.
+ * answer to its next read, which says whether the PC copied any newer text.
  * @param {{ addEventListener?: (type: string, listener: (event: object) => void) => void, removeEventListener?: (type: string, listener: (event: object) => void) => void } | null | undefined} rfb
  * @param {{ accepts?: () => boolean, clipboard?: { writeText?: (text: string) => Promise<void> } | null, windowTarget?: any }} [options]
  * @returns {() => void} detach
@@ -393,7 +393,10 @@ export function attachHostClipboardSync(rfb, options = {}) {
  * parent hears nothing when the person comes back to a screen that kept the focus.
  * A computer copy the PC clipboard refused stays the computer's clipboard while the app offers
  * only the PC text it offered before: that text is older, and the copy goes to the PC instead. A
- * different offer is something the PC copied since, and goes over the computer copy.
+ * different offer is something the PC copied since, and goes over the computer copy. When the app
+ * finds no text on the PC clipboard ({ rakazoClipboardEmpty: true }) or cannot read it
+ * ({ rakazoClipboardUnread: true }), nothing newer can go to the computer, so the copy goes to the
+ * PC as well. These answers are never answered with another request to read.
  * @param {{ viewOnly?: boolean, clipboardPasteFrom?: (text: string) => void, _rfbConnectionState?: string, addEventListener?: Function, removeEventListener?: Function }} rfb
  * @param {{ clipboard?: { writeText?: (text: string) => Promise<void> } | null, windowTarget?: any, notice?: { hidden: boolean, textContent: string | null } | null }} [options]
  * @returns {() => void} detach
@@ -457,10 +460,20 @@ export function attachParentClipboard(rfb, options = {}) {
     }
     sendToComputer(rfb, text);
   };
+  // The app found no text on the PC clipboard to offer, or could not read it.
+  const noTextOffered = (empty) => {
+    if (rfb.viewOnly) return;
+    if (empty) hostText.set(rfb, "");
+    const refusedCopy = refusedCopies.get(rfb);
+    if (refusedCopy !== undefined) handOver(refusedCopy);
+  };
   const onMessage = (event) => {
     if (event?.source !== parent) return;
-    const text = event.data?.rakazoClipboard;
+    const data = event.data;
+    const text = data?.rakazoClipboard;
     if (typeof text === "string" && text) offer(text);
+    else if (data?.rakazoClipboardEmpty === true) noTextOffered(true);
+    else if (data?.rakazoClipboardUnread === true) noTextOffered(false);
   };
   const onConnect = () => {
     computerText.delete(rfb);
