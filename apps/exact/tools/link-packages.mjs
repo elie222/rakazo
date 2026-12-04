@@ -12,6 +12,7 @@ const PACKAGES = [
   "media-capture",
   "notifications",
   "recording",
+  "speech-recognition",
   "window-management",
 ];
 

@@ -515,7 +515,7 @@ export const areas = [
         mobile: ["thread"],
         exact: ["src/thread/dictation.contract"],
         status: "partial",
-        gap: "Exact can record with the microphone and append the server's transcription. On-device dictation and hold-to-talk shortcuts remain.",
+        gap: "Provider transcription and optional on-device dictation append to the draft. Hold-to-talk shortcuts remain.",
       },
       {
         id: "calls",
