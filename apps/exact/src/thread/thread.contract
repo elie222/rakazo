@@ -11,7 +11,7 @@ use Message from "./message.contract"
 use MessagePins, PinnedMessages from "./message-pins.contract"
 use SettingsButton from "../ui/settings.contract"
 use ComposerModel from "./composer-model.contract"
-use NextIcon, PreviousIcon from "../ui/icons.contract"
+use ChatDetailsIcon, NextIcon, PreviousIcon from "../ui/icons.contract"
 use DictationButton, DictationView from "./dictation.contract"
 use ReadAloudState, SpokenMessagePlayer from "./read-aloud.contract"
 use CallProgress, VoiceCallControls, VoiceCallView from "./voice-call.contract"
@@ -26,6 +26,8 @@ component ThreadPane
     chat: Chat
     // The pane names its chat in a pill floating over the transcript, where no bar does.
     floatingTitle: bool
+    detailsOpen: bool
+    toggleDetails: action
     time: Time
     // Whether the person turned on the model picker in chat.
     modelPicker: bool
@@ -802,6 +804,12 @@ component ThreadPane
             :active
               opacity = 0.6
             image "symbol:search" font="-exact-subheadline"
+          if (kind == "bot" or kind == "group") and not holdingPrevious
+            button press=toggleDetails appearance="none" width="control.sm" height="control.sm" border-radius="radius.full"
+              display="flex" align-items="center" justify-content="center" background-color=(detailsOpen ? "accent" : "transparent")
+              aria-label="Chat details" title="Chat details" aria-expanded=detailsOpen aria-controls=(kind == "bot" ? "chat-details" : "")
+              aria-keyshortcuts="Mod+Shift+< Mod+Shift+," testId="toggle-chat-details"
+              ChatDetailsIcon(size=16, ink=(detailsOpen ? "foreground" : "muted-foreground"))
         if finding
           row position="absolute" top="calc(env(titlebar-area-height, 52px) + 4px)" right=12 z-index=2 align-items="center"
             gap=4 padding="4px 4px 4px 12px" border-radius="radius.full" backgroundMaterial="glass"

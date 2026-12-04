@@ -129,6 +129,7 @@ component App
   members "./src/board/board.contract"
   members "./src/inbox/open-space-chat.contract"
   members "./src/inbox/chat-list.contract"
+  members "./src/panel/right-panel.contract"
   members "./src/thread/composer-preferences.contract"
   members "./src/thread/dictation.contract"
   members "./src/thread/device-dictation.contract"
@@ -199,7 +200,6 @@ component App
   resource viewport = exactViewport() as shape Viewport
   derive phone = page.platform == "ios" or page.platform == "android"
   derive nativeBar = phone or viewport.width < 720
-  derive roomForPanel = viewport.width >= 1100
   // The Mac opens settings in a window of their own, named for the route.
   derive settingsWindow = page.name == "settings"
   derive settingsWide = settingsWindow or viewport.width >= 640
@@ -858,13 +858,17 @@ component App
                   ThreadPane(kind=pickedChat.kind, id=pickedChat.id, chat=pickedChat, floatingTitle=true, time=time,
                     modelPicker=session.modelPicker, revision=botsChanged, pinsRevision=signals.messagePins, holdRead=(heldUnread == pickedChat.id),
                     jump=(jumpChat == pickedChat.id ? jumpMessage : ""), jumpKey=jumps, jumped=jumpDone, openPage=openPage, setupRevision=(signals.routines + signals.integrations + signals.preferences + modelsChanged),
-                    invite=(referral.url != ""), openInvite=openReferral, openImport=openAgentImport, meetings=meetingsVisible, openMeetings=openMeetings(pickedChat.id))
-                  // A window too narrow for the routine panel hides it, keeping the routine being written.
-                  if pickedChat.kind == "bot" and (roomForPanel or routineBot == pickedChat.id)
-                    if routineBot == pickedChat.id
-                      column display=(roomForPanel ? "flex" : "none") width="24rem" flex-shrink=0 min-height=0
-                        padding-top="env(titlebar-area-height, 52px)"
-                        background-color="sidebar" border-left="1px solid sidebar-border"
+                    invite=(referral.url != ""), openInvite=openReferral, openImport=openAgentImport, meetings=meetingsVisible, openMeetings=openMeetings(pickedChat.id),
+                    detailsOpen=(pickedChat.kind == "bot" and showBotDetails), toggleDetails=toggleChatDetails)
+                  // A hidden routine form stays mounted, keeping the edit in this chat.
+                  if pickedChat.kind == "bot" and (showBotDetails or routineBot == pickedChat.id)
+                    column id="chat-details" display=(showBotDetails ? "flex" : "none") width=detailsWidth max-width="52vw" flex-shrink=0 min-height=0
+                      position=(detailsInline ? "relative" : "absolute") top=(detailsInline ? "auto" : "env(titlebar-area-height, 52px)")
+                      right=0 bottom=0 z-index=(detailsInline ? 0 : 2) padding-top=(detailsInline ? "env(titlebar-area-height, 52px)" : "12px")
+                      background-color="sidebar" border-left="1px solid sidebar-border"
+                      border-top=(detailsInline ? "none" : "1px solid sidebar-border") role="complementary"
+                      aria-label="Chat details" testId="right-panel"
+                      if routineBot == pickedChat.id
                         // A new routine and a saved one are separate forms, so neither keeps the other's draft.
                         if routinePicked == ""
                           RoutineForm(place="panel", botId=pickedChat.id, routineId="", scheduling=false, deviceZone=time.timeZone,
@@ -872,11 +876,11 @@ component App
                         else
                           RoutineForm(place="panel", botId=pickedChat.id, routineId=routinePicked, scheduling=routineScheduling, deviceZone=time.timeZone,
                             revision=routineRevision, changed=routineDidChange, chatIds=routineChatIds, openMessage=openRoutineMessage, back=backFromRoutinePanel)
-                    else
-                      RightPanel(botId=pickedChat.id, chat=pickedChat, openComputer=openBotComputer(pickedChat.id), revision=signals.seq + signals.computerUpdates, time=time,
-                        routineRevision=(routineRevision + signals.runs), openRoutine=openRoutinePanel(pickedChat.id),
-                        openSaved=openSavedRoutinePanel(pickedChat.id), pagesRevision=signals.pages,
-                        openPage=openPage, sharePage=openPageShare)
+                      else
+                        RightPanel(botId=pickedChat.id, chat=pickedChat, openComputer=openBotComputer(pickedChat.id), revision=signals.seq + signals.computerUpdates, time=time,
+                          routineRevision=(routineRevision + signals.runs), openRoutine=openRoutinePanel(pickedChat.id),
+                          openSaved=openSavedRoutinePanel(pickedChat.id), pagesRevision=signals.pages,
+                          openPage=openPage, sharePage=openPageShare)
                 Commands(inbox=inbox, picked=picked, time=time, scheme=scheme, billing=session.billingEnabled, desktop=(page.platform != "web"), mac=(page.platform == "macos"),
                   modelPicker=session.modelPicker, typing=((searching and not sidebarCollapsed) or focusedId == "composer"), pagesRevision=signals.pages, pick=pick, openNew=openNew, openNewGroup=openNewGroup, openNewSpace=openNewSpace, openApps=openApps,
                   openTemplates=openTemplatesOver, openImport=openAgentImport, openSearch=openSearch, openPage=openPage, openSettings=follow,
@@ -949,7 +953,7 @@ component App
           NoteScreen(entry=e, botId=e.params.id, noteId=e.params.note, back=goBack, done=noteDone)
         if e.name == "groupSettings" and session.signedIn
           GroupSettings(entry=e, groupId=e.params.id, openChatIds=inbox.chats.filter(c => c.kind == "bot").map(c => c.id),
-            done=goBack, changed=groupDidChange, removed=chatRemoved)
+            done=goBack, changed=groupDidChange, removed=chatRemoved, desktop=(not nativeBar))
         if e.name == "botComputer" and session.signedIn
           ComputerScreen(entry=e, chat=chatOf(inbox.chats, e.params.id), spaceId=inbox.spaceId,
             active=(top(nav).id == e.id), revision=signals.seq + signals.computerUpdates, back=goBack,

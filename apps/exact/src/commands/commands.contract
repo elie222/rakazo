@@ -222,6 +222,7 @@ component Commands
           if desktop
             ShortcutRow(label="Search", keys=formatShortcut("Mod+Shift+F"))
           ShortcutRow(label="Toggle sidebar", keys=formatShortcut("Mod+B"))
+          ShortcutRow(label="Chat details", keys=formatShortcut("Mod+Shift+,"))
           ShortcutRow(label="Focus message", keys=formatShortcut("Mod+I"))
           ShortcutRow(label="Send message", keys=formatShortcut("Mod+Enter"))
           if modelPicker
