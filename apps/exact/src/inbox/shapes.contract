@@ -83,6 +83,7 @@ shape Signals
   meetingCalendar: number
   organizations: number
   preferences: number
+  memory: number
   pages: number
   messagePins: number
   artifacts: number

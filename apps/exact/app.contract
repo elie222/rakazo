@@ -57,6 +57,7 @@ routes nav
     spaceVoice "/settings/space/:id/voice"
     spaceModels "/settings/space/:id/models"
     spaceVault "/settings/space/:id/vault"
+    spaceMemory "/settings/space/:id/memory"
     newSpace "/new-space"
     newOrganization "/new-organization"
     modelConnection "/settings/models/connection/:id"
@@ -572,12 +573,11 @@ component App
   action checkWake
     if time.epochAtZero + performanceNow() >= inbox.nextWake
       refresh inbox
-  // A window swaps the settings section shown; a phone pushes it over the list of sections.
-  derive inSettings = ["settings", "settingsPane", "spaceSettings", "spaceApprovals", "spaceVoice", "spaceModels", "spaceVault", "modelConnection", "modelConnect", "modelOptions"].includes(top(nav).name)
+  derive inSettings = ["settings", "settingsPane", "spaceSettings", "spaceApprovals", "spaceVoice", "spaceModels", "spaceVault", "spaceMemory", "modelConnection", "modelConnect", "modelOptions"].includes(top(nav).name)
   action follow(url: string)
     if inviteLink(url) and not session.signedIn
       heldLink = url
-    else if url.startsWith("/settings/space/") and (url.endsWith("/approvals") or url.endsWith("/voice") or url.endsWith("/models") or url.endsWith("/vault"))
+    else if url.startsWith("/settings/space/") and (url.endsWith("/approvals") or url.endsWith("/voice") or url.endsWith("/models") or url.endsWith("/vault") or url.endsWith("/memory"))
       nav = push(nav, url)
     else
       nav = url == "/new-space" or url == "/new-organization" or url == "/shared-pages" or url == "/artifacts" or url == "/board" or url == "/new-ticket" or url.startsWith("/ticket/") or url.startsWith("/pages/") or (url.startsWith("/bot/") and (url.endsWith("/artifacts") or url.endsWith("/computer"))) ? push(nav, url) : (top(nav).name == "chat" and url.startsWith("/chat/")) or (settingsWide and inSettings and url.startsWith("/settings")) ? replace(nav, url) : go(nav, url)
@@ -835,10 +835,6 @@ component App
                       column display=(roomForPanel ? "flex" : "none") width="24rem" flex-shrink=0 min-height=0
                         padding-top="env(titlebar-area-height, 52px)"
                         background-color="sidebar" border-left="1px solid sidebar-border"
-                        row align-items="center" gap=12 padding="8px 16px"
-                          button press=backFromRoutinePanel aria-label="Back" testId="routine-cancel"
-                            image "symbol:back"
-                          text "Routine" role="heading" aria-level=2 testId="routine-title"
                         // A new routine and a saved one are separate forms, so neither keeps the other's draft.
                         if routinePicked == ""
                           RoutineForm(place="panel", botId=pickedChat.id, routineId="", deviceZone=time.timeZone,
@@ -880,13 +876,13 @@ component App
         if e.name == "newGroup" and session.signedIn
           NewGroup(entry=e, busy=pending(groupCreated), error=groupCreateError, sized=(not nativeBar),
             opening=newGroupOpenings, create=createGroup, back=goBack)
-        if ["settings", "settingsPane", "spaceSettings", "spaceApprovals", "spaceVoice", "spaceModels", "spaceVault"].includes(e.name) and session.signedIn
-          SettingsScreen(entry=e, voiceRevision=signals.preferences, usageRevision=(routineRevision + signals.organizations), sub=(e.name == "spaceApprovals" ? "approvals" : e.name == "spaceVoice" ? "voice" : e.name == "spaceModels" ? "models" : e.name == "spaceVault" ? "vault" : ""), subId="", subKey="", modelsRevision=modelsChanged, modelsChanged=modelsDidChange, go=follow,
-            pane=(e.name == "settingsPane" ? e.params.pane : ["spaceSettings", "spaceApprovals", "spaceVoice", "spaceModels", "spaceVault"].includes(e.name) ? "space" : ""),
+        if ["settings", "settingsPane", "spaceSettings", "spaceApprovals", "spaceVoice", "spaceModels", "spaceVault", "spaceMemory"].includes(e.name) and session.signedIn
+          SettingsScreen(entry=e, voiceRevision=signals.preferences, usageRevision=(routineRevision + signals.organizations), sub=(e.name == "spaceApprovals" ? "approvals" : e.name == "spaceVoice" ? "voice" : e.name == "spaceModels" ? "models" : e.name == "spaceVault" ? "vault" : e.name == "spaceMemory" ? "memory" : ""), subId="", subKey="", modelsRevision=modelsChanged, modelsChanged=modelsDidChange, go=follow,
+            pane=(e.name == "settingsPane" ? e.params.pane : ["spaceSettings", "spaceApprovals", "spaceVoice", "spaceModels", "spaceVault", "spaceMemory"].includes(e.name) ? "space" : ""),
             wide=settingsWide, windowed=settingsWindow, session=session, spaceId=inbox.spaceId, spaces=inbox.spaces,
-            subject=(["spaceSettings", "spaceApprovals", "spaceVoice", "spaceModels", "spaceVault"].includes(e.name) ? e.params.id : ""), scheme=scheme, chooseScheme=chooseScheme,
+            subject=(["spaceSettings", "spaceApprovals", "spaceVoice", "spaceModels", "spaceVault", "spaceMemory"].includes(e.name) ? e.params.id : ""), scheme=scheme, chooseScheme=chooseScheme,
             done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload,
-            revision=signals.seq + signals.organizations + ((["spaceModels", "spaceVault", "spaceApprovals", "spaceSettings"].includes(e.name) or (e.name == "settingsPane" and ["approvals", "messaging"].includes(e.params.pane))) ? signals.preferences : 0),
+            revision=signals.seq + signals.organizations + ((["spaceModels", "spaceVault", "spaceApprovals", "spaceSettings"].includes(e.name) or (e.name == "settingsPane" and ["approvals", "messaging"].includes(e.params.pane))) ? signals.preferences : 0) + ((e.name == "spaceMemory" or (e.name == "settingsPane" and e.params.pane == "memory")) ? signals.memory : 0),
             profileChanged=profileChanged, deleted=afterSignOut)
         if e.name == "newSpace" and session.signedIn
           NewSpace(entry=e, sized=(not nativeBar), done=spaceMade, back=goBack)

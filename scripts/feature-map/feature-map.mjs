@@ -454,7 +454,7 @@ export const areas = [
         mobile: ["routine"],
         exact: ["route:newRoutine", "route:routine", "src/routines/routine.contract"],
         status: "partial",
-        gap: "An MCP event change trigger is kept but not set up, the Email trigger needs the bot's address claimed first, a one-time routine is not re-armed with a run time, leaving with unsaved edits does not ask first, and confirming it's you takes a password only.",
+        gap: "An MCP event change trigger is kept but not set up, the Email trigger needs the bot's address claimed first, a one-time routine is not re-armed with a run time, and confirming it's you takes a password only.",
       },
       {
         id: "routine-runs",
@@ -639,10 +639,11 @@ export const areas = [
           "route:spaceSettings",
           "route:spaceModels",
           "route:spaceVault",
+          "route:spaceMemory",
           "src/spaces/spaces.contract",
         ],
         status: "partial",
-        gap: "A Space can customize its models, voice, Vault and cloud computer size. No memory provider for a Space.",
+        gap: "A Space can customize its models, voice, Vault, memory provider and cloud computer size.",
       },
       {
         id: "models",
@@ -665,7 +666,7 @@ export const areas = [
         mobile: ["(settings)/memory", "(settings)/memory-note"],
         exact: ["pane:memory"],
         status: "partial",
-        gap: "No memory provider settings, and no shared notes of other Spaces.",
+        gap: "Account memory provider settings and shared notes for the selected Space. No shared notes of other Spaces.",
       },
       {
         id: "approvals",
