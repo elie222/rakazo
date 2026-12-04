@@ -42,6 +42,7 @@ import { approvalSources } from "./settings/approvals.ts";
 import { generalSources } from "./settings/general.ts";
 import { messagingSources } from "./settings/messaging.ts";
 import { settingsSources } from "./settings/settings.ts";
+import { voiceSources } from "./settings/voice.ts";
 import { spaceSources } from "./spaces/spaces.ts";
 import { templateSources } from "./templates/templates.ts";
 import { draftSources } from "./thread/drafts.ts";
@@ -110,6 +111,7 @@ const sources: Sources = {
   ...pluginSources,
   ...settingsSources,
   ...messagingSources,
+  ...voiceSources,
   ...meetingSources,
   ...spaceSources,
   ...organizationSources,

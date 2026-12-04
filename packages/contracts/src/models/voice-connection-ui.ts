@@ -1,7 +1,7 @@
 import { ConnectionSetupError } from "../integrations/connection-setup-error.js";
-import { OPENAI_COMPATIBLE_PROVIDER_ID } from "./model-connections.js";
 import { normalizeOpenAiCompatibleBaseUrl } from "./openai-compatible-ui.js";
 import type { VoiceCatalogEntry, VoiceCredential } from "./voice.js";
+import { MIN_VOICE_API_KEY_LENGTH } from "./voice.js";
 
 const CONNECTION_FIELDS = [
   "speechModel",
@@ -36,23 +36,33 @@ export function remainingVoiceDraftEdits(
 
 /** Offers a Models connection or sign-in and omits the connection that already serves voice. */
 export function voiceConnectionForm(input: {
-  entry: Pick<VoiceCatalogEntry, "id" | "keyless" | "modelConnections" | "modelSignIn"> | undefined;
-  credential: Pick<VoiceCredential, "hasKey" | "modelCredentialId"> | undefined;
+  entry:
+    | Pick<
+        VoiceCatalogEntry,
+        "id" | "keyless" | "serverEndpoint" | "modelConnections" | "modelSignIn"
+      >
+    | undefined;
+  credential:
+    | (Pick<VoiceCredential, "hasKey" | "modelCredentialId"> &
+        Partial<Pick<VoiceCredential, "endpoint">>)
+    | undefined;
   apiKey: string;
   baseUrl: string;
 }): {
   linked: boolean;
   /** The key form can be sent. */
   canConnect: boolean;
+  serverEndpoint: boolean;
+  minKeyLength: number;
   modelConnections: { id: string; label: string }[];
   modelSignIn: string | undefined;
 } {
   const typedKey = input.apiKey.trim();
+  const serverEndpoint = input.entry?.serverEndpoint ?? Boolean(input.credential?.endpoint);
+  const minKeyLength = input.entry?.keyless || serverEndpoint ? 0 : MIN_VOICE_API_KEY_LENGTH;
   const canConnect =
     Boolean(input.entry?.keyless) ||
-    (input.entry?.id === OPENAI_COMPATIBLE_PROVIDER_ID
-      ? Boolean(input.baseUrl.trim())
-      : typedKey.length >= 8);
+    (serverEndpoint ? Boolean(input.baseUrl.trim()) : typedKey.length >= minKeyLength);
   const choices = input.entry?.modelConnections ?? [];
   const bound = input.credential?.modelCredentialId;
   const linked =
@@ -65,6 +75,8 @@ export function voiceConnectionForm(input: {
   return {
     linked,
     canConnect,
+    serverEndpoint,
+    minKeyLength,
     modelConnections,
     modelSignIn: choices.length ? undefined : input.entry?.modelSignIn,
   };
@@ -89,4 +101,33 @@ export function savedVoiceTranscriptionVocabulary(
     if (error instanceof ConnectionSetupError) return "";
     throw error;
   }
+}
+
+export function selectVoiceProvider(
+  catalog: VoiceCatalogEntry[],
+  ...preferred: (string | null | undefined)[]
+): string {
+  return preferred.find((id) => catalog.some((entry) => entry.id === id)) ?? catalog[0]?.id ?? "";
+}
+
+/** Open Voice settings can be refreshed again before a previous read has settled. */
+export function observeVoiceSettingsRead(
+  read: Promise<void>,
+  options: {
+    isCurrent: () => boolean;
+    isCancelled: (error: unknown) => boolean;
+    bestEffort: (label: string, attempt: Promise<unknown>) => Promise<unknown>;
+    onError: (error: unknown) => void;
+    onSettled: () => void;
+  },
+): void {
+  void read
+    .catch((error: unknown) => {
+      if (options.isCancelled(error)) return;
+      if (options.isCurrent()) options.onError(error);
+      else return options.bestEffort("read superseded voice settings", Promise.reject(error));
+    })
+    .finally(() => {
+      if (options.isCurrent()) options.onSettled();
+    });
 }

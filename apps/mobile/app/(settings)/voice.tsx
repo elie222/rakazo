@@ -418,7 +418,7 @@ export default function VoiceSettings() {
   const keyless = Boolean(selected?.keyless);
   const managesConnection = deviceSettings || !credential;
   const { linked, canConnect, modelConnections, modelSignIn } = voiceConnectionForm({
-    entry: selected,
+    entry: selected && { ...selected, serverEndpoint: selected.serverEndpoint ?? selfHosted },
     credential,
     apiKey,
     baseUrl,
