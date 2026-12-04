@@ -24,7 +24,14 @@ import { ROW_OWNER } from "./content-keys.js";
  * them (`array_contains`, `path`, artifact lookups). Everything else in a block,
  * including these values, is only authoritative inside the sealed copy.
  */
-const MESSAGE_BLOCK_PLAIN_KEYS = new Set(["kind", "status", "channelId", "serverId", "artifactId"]);
+const MESSAGE_BLOCK_PLAIN_KEYS = new Set([
+  "kind",
+  "status",
+  "channelId",
+  "serverId",
+  "artifactId",
+  "peerInline",
+]);
 /** Event payload keys that event queries filter on. */
 const EVENT_PAYLOAD_PLAIN_KEYS = new Set([
   "messageId",
