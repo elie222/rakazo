@@ -24,8 +24,8 @@ test "Activity shows open runs and opens the chat that needs input"
   clock settle
   expect text "thread-title" == "Research"
 
-test "Activity filters older matching runs before picking one run per chat"
-  answer fetch "https://rakazo.test/rpc/runs/list" with 200 {"json":{"runs":[{"runId":"run-latest","botId":"b1","botName":"Research","groupId":null,"groupName":null,"threadId":"t1","status":"running","trigger":"user","notificationsEnabled":true,"promptSnippet":"Draft the new report.","agentMessage":null,"updatedAt":"2026-01-02T09:00:00.000Z"},{"runId":"run-older","botId":"b1","botName":"Research","groupId":null,"groupName":null,"threadId":"t1","status":"completed","trigger":"user","notificationsEnabled":true,"promptSnippet":"Review the archive.","agentMessage":null,"updatedAt":"2026-01-01T09:00:00.000Z"}]}}
+test "Activity filters a completed agent-message run when the active run does not match"
+  answer fetch "https://rakazo.test/rpc/runs/list" with 200 {"json":{"runs":[{"runId":"run-latest","botId":"b1","botName":"Research","groupId":null,"groupName":null,"threadId":"t1","status":"running","trigger":"user","notificationsEnabled":true,"promptSnippet":"Draft the new report.","agentMessage":null,"updatedAt":"2026-01-02T09:00:00.000Z"},{"runId":"run-older","botId":"b1","botName":"Research","groupId":null,"groupName":null,"threadId":"t1","status":"completed","trigger":"bot_message","notificationsEnabled":true,"promptSnippet":"Update from Research helper…","agentMessage":{"kind":"update","fromBotName":"Research helper","text":"Review the archive."},"updatedAt":"2026-01-01T09:00:00.000Z"}]}}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"

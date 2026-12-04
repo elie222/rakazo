@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     "./activity": "./src/activity.ts",
+    "./activity-preview": "./src/activity-preview.ts",
     "./app-icon": "./src/app-icon.ts",
     "./approval-action": "./src/approval-action.ts",
     "./billing": "./src/billing.ts",

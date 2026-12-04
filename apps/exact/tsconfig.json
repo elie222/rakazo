@@ -35,6 +35,7 @@
       "@rakazo/i18n/import-need": ["./shared/import-need"],
       "@rakazo/i18n/routine-event-messages": ["./shared/routine-event-messages"],
       "@rakazo/i18n/run-status": ["./shared/run-status"],
+      "@rakazo/i18n/activity-preview": ["./shared/activity-preview"],
       "@rakazo/core/activity-filters": ["./shared/activity-filters"],
       "@rakazo/core/activity-sections": ["./shared/activity-sections"],
       "@rakazo/core/messaging-requests": ["./shared/messaging-requests"],
