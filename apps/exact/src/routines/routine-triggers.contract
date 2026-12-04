@@ -260,24 +260,18 @@ component TriggerMenu
         column role="group" aria-labelledby=`routine-schedule-heading-${place}`
           text "On a schedule" id=`routine-schedule-heading-${place}`
           for f, i in options.frequencies key=f.value
-            button press=addSchedule(f.value, f.timed, options.defaultCron) popovertarget=`routine-trigger-menu-${place}`
-              popovertargetaction="hide" testId=`routine-add-${i}`
+            button press=addSchedule(f.value, f.timed, options.defaultCron) testId=`routine-add-${i}`
               text (f.value == "Advanced" ? "Advanced..." : f.label)
       column role="group"
         if inbound.slack
-          button press=addMessage("slack") disabled=(draft.message == "slack") popovertarget=`routine-trigger-menu-${place}`
-            popovertargetaction="hide" testId="routine-add-slack"
+          button press=addMessage("slack") disabled=(draft.message == "slack") testId="routine-add-slack"
             text "Slack message"
-        button press=addWatch disabled=(draft.watch.on or draft.schedules.length > 0) popovertarget=`routine-trigger-menu-${place}`
-          popovertargetaction="hide" testId="routine-add-watch"
+        button press=addWatch disabled=(draft.watch.on or draft.schedules.length > 0) testId="routine-add-watch"
           text "When something changes"
         if inbound.emailAddress != ""
-          button press=addEmail disabled=(draft.email != "") popovertarget=`routine-trigger-menu-${place}`
-            popovertargetaction="hide" testId="routine-add-email"
+          button press=addEmail disabled=(draft.email != "") testId="routine-add-email"
             text "Email"
-        button press=addInbound("github") disabled=draft.github popovertarget=`routine-trigger-menu-${place}`
-          popovertargetaction="hide" testId="routine-add-git"
+        button press=addInbound("github") disabled=draft.github testId="routine-add-git"
           text "Git event"
-        button press=addInbound("webhook") disabled=draft.webhook popovertarget=`routine-trigger-menu-${place}`
-          popovertargetaction="hide" testId="routine-add-webhook"
+        button press=addInbound("webhook") disabled=draft.webhook testId="routine-add-webhook"
           text "Webhook"

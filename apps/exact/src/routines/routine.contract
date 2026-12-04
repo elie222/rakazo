@@ -112,6 +112,7 @@ component RoutineForm
       change(RoutineDraft(d, active=checked))
   // A new schedule's id is past every id the draft holds.
   action addSchedule(freq: string, timed: bool, cron: string)
+    hidePopover(`routine-trigger-menu-${place}`)
     change(RoutineDraft(d, schedules=d.schedules.concat([RoutineScheduleDraft(id=sum(d.schedules.map(s => s.id + 1)), freq=freq, timed=timed, time=options.defaultTime,
       amount=options.defaultAmount, unit=options.defaultUnit, cron=(freq == "Advanced" ? cron : ""),
       frequencies=options.frequencies, times=options.times, amounts=intervalFor(options, options.defaultUnit, options.defaultAmount).amounts)])))
@@ -136,6 +137,7 @@ component RoutineForm
     change(RoutineDraft(d, endsOn=""))
   // A bot that outside events start never gets the owner's computer, nor does a watch's run.
   action addInbound(kind: string)
+    hidePopover(`routine-trigger-menu-${place}`)
     change(RoutineDraft(d, webhook=(d.webhook or kind == "webhook"), github=(d.github or kind == "github"), useComputer=false))
     if not inbound.keyConfigured and not pending(key)
       keyShown = true
@@ -145,16 +147,19 @@ component RoutineForm
   action removeGithub
     change(RoutineDraft(d, github=false))
   action addMessage(provider: string)
+    hidePopover(`routine-trigger-menu-${place}`)
     change(RoutineDraft(d, message=provider, useComputer=false))
   action removeMessage
     change(RoutineDraft(d, message=""))
   action addEmail
+    hidePopover(`routine-trigger-menu-${place}`)
     change(RoutineDraft(d, email="owner", useComputer=false))
   action editEmail(value: string)
     change(RoutineDraft(d, email=value))
   action removeEmail
     change(RoutineDraft(d, email=""))
   action addWatch
+    hidePopover(`routine-trigger-menu-${place}`)
     change(RoutineDraft(d, watch=RoutineWatchDraft(emptyWatch(options.watchMinutes), on=true), useComputer=false))
   action editWatch(next: RoutineWatchDraft)
     change(RoutineDraft(d, watch=next))

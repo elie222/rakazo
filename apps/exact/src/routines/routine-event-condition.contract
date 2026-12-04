@@ -32,7 +32,7 @@ component RoutineEventCondition
       if readOnly
         if condition.text != ""
           text `Only when it contains ${condition.text}` color="muted-foreground" font="-exact-footnote" overflow-wrap="anywhere"
-      else if entering or condition.text != ""
+      else if entering or condition.phrases.length > 0 or condition.text != ""
         column gap=4
           FieldLabel(label="Only when it contains")
           FieldFrame()

@@ -552,3 +552,20 @@ test "a saved routine event condition shows and can remove a field set in chat"
   tap "routine-save"
   clock data
   expect tree missing "routine-screen"
+
+test "replacing a saved routine event condition keeps the editor open"
+  size 402x874
+  answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json": [{"id": "routine-mail", "botId": "b1", "name": "Invoice digest", "prompt": "Summarize invoices.", "crons": [], "timezone": "UTC", "active": true, "notify": true, "inChat": false, "webhookEnabled": false, "githubEnabled": false, "messageProvider": null, "emailSenders": "owner", "eventFilters": {"email": {"contains": ["invoice"]}}, "modelProvider": null, "modelId": null, "thinkingLevel": null, "watch": null, "watchState": null, "lastRunAt": null, "nextRunAt": null, "endsAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1/routine/routine-mail"
+  clock data
+  clock settle
+  scroll "routine-condition-words-email"
+  type "routine-condition-words-email" ""
+  expect tree has "routine-condition-words-email"
+  type "routine-condition-words-email" "refund"
+  expect text "routine-condition-words-email" == "refund"
