@@ -2,7 +2,12 @@ import { randomUUID } from "node:crypto";
 import type { BackgroundJob } from "@rakazo/adapter-kit";
 import { createDb, createThreadEvents, runAsSystem, runAsTenant } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { reconcileCallRequests, requestUserCall, settleCallRequest } from "./call-request.js";
+import {
+  loadUserIncomingCalls,
+  reconcileCallRequests,
+  requestUserCall,
+  settleCallRequest,
+} from "./call-request.js";
 
 const postgres =
   process.env.VERIFY_DATABASE === "1" && process.env.DATABASE_URL ? describe : describe.skip;
@@ -153,6 +158,98 @@ postgres("call isolation and cooldown (PostgreSQL)", () => {
     } finally {
       await prisma.organization.deleteMany({ where: { id: organizationId } });
       await prisma.user.deleteMany({ where: { id: userId } });
+      await prisma.$disconnect();
+      await pool.end();
+    }
+  });
+  it("rings only the member whose private chat it is, never the bot's creator", async () => {
+    const { prisma, pool } = createDb(process.env.DATABASE_URL!);
+    const id = `call-private-${randomUUID()}`;
+    const alice = `${id}-alice`;
+    const bob = `${id}-bob`;
+    const spaceId = `${id}-space`;
+    const organizationId = `${id}-org`;
+    const fixture = <T>(fn: () => Promise<T>) => runAsSystem("test fixture", fn);
+    try {
+      const { botId, ownThreadId, threads } = await fixture(async () => {
+        for (const userId of [alice, bob]) {
+          await prisma.user.create({
+            data: { id: userId, name: userId, email: `${userId}@rakazo.test` },
+          });
+          await prisma.userVoiceCredential.create({
+            data: { userId, provider: "scripted", secretId: "fake-secret" },
+          });
+        }
+        await prisma.organization.create({
+          data: { id: organizationId, name: "Call tests", slug: id, createdAt: new Date() },
+        });
+        await prisma.space.create({ data: { id: spaceId, organizationId, name: "Call tests" } });
+        const bot = await prisma.bot.create({
+          data: {
+            spaceId,
+            userId: alice,
+            name: "Private",
+            color: "ink",
+            conversationMode: "private",
+            thread: { create: { spaceId, userId: alice } },
+          },
+          include: { thread: true },
+        });
+        const threads: Record<string, string> = {};
+        for (const userId of [alice, bob]) {
+          const thread = await prisma.thread.create({
+            data: { spaceId, memberBotId: bot.id, memberUserId: userId, userId },
+          });
+          threads[userId] = thread.id;
+        }
+        return { botId: bot.id, ownThreadId: bot.thread!.id, threads };
+      });
+      const run = (threadId: string, userId: string) =>
+        fixture(async () => {
+          const task = await prisma.task.create({
+            data: { spaceId, userId, botId, threadId, prompt: "Call test", status: "running" },
+          });
+          return prisma.run.create({
+            data: {
+              spaceId,
+              userId,
+              botId,
+              threadId,
+              taskId: task.id,
+              status: "running",
+              trigger: "user_message",
+            },
+          });
+        });
+      const jobs = {
+        enqueue: vi.fn(async (_job: BackgroundJob) => undefined),
+        enqueueIn: vi.fn(),
+        enqueueManyIn: vi.fn(),
+        cancelIn: vi.fn(),
+        cancel: vi.fn(),
+        close: vi.fn(),
+      };
+      const deps = { prisma, events: createThreadEvents(prisma), jobs, phoneCallsEnabled: true };
+      const ring = async (threadId: string, userId: string) => {
+        const target = await run(threadId, userId);
+        return runAsSystem("agent run tool call", () =>
+          requestUserCall(deps, target, { reason: "Review", opening: "Ready?" }),
+        );
+      };
+      // Neither the creator's old one-to-one chat nor Bob's chat on Alice's behalf rings Alice.
+      expect(await ring(ownThreadId, alice)).toHaveProperty("error");
+      expect(await ring(threads[bob]!, alice)).toHaveProperty("error");
+      expect(await ring(threads[bob]!, bob)).toEqual({ ok: true, status: "ringing" });
+      const incoming = (userId: string) => loadUserIncomingCalls(prisma, userId);
+      expect((await incoming(bob)).map((call) => call.id)).toEqual([botId]);
+      expect(await incoming(alice)).toEqual([]);
+      await fixture(() =>
+        prisma.bot.update({ where: { id: botId }, data: { conversationMode: "shared" } }),
+      );
+      expect(await ring(threads[alice]!, alice)).toHaveProperty("error");
+    } finally {
+      await prisma.organization.deleteMany({ where: { id: organizationId } });
+      await prisma.user.deleteMany({ where: { id: { in: [alice, bob] } } });
       await prisma.$disconnect();
       await pool.end();
     }

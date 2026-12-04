@@ -137,7 +137,14 @@ export async function settleCallRequest(
         id: true,
         blocks: true,
         botId: true,
-        thread: { select: { spaceId: true, userId: true, bot: { select: { name: true } } } },
+        thread: {
+          select: {
+            spaceId: true,
+            userId: true,
+            bot: { select: { name: true } },
+            memberBot: { select: { name: true } },
+          },
+        },
       },
     });
     if (!message?.botId || (input.userId && message.thread.userId !== input.userId)) return null;
@@ -201,7 +208,7 @@ export async function settleCallRequest(
       // Rung out phones end on their own deadline; anything else must stop their ring.
       stopRinging: block.status === "ringing" && !expired,
       botId: message.botId,
-      botName: message.thread.bot?.name ?? "",
+      botName: (message.thread.bot ?? message.thread.memberBot)?.name ?? "",
     };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if (!result) return null;
@@ -246,19 +253,36 @@ export async function requestUserCall(
   const result = await runAsSystem("check the call cooldown across the user's Spaces", () =>
     deps.prisma.$transaction(async (tx) => {
       await advisoryLock(tx, "call", run.userId, "joined");
+      // A shared bot rings its creator from their chat with it; a private bot rings only the
+      // member whose private chat this is.
       const target = await tx.thread.findFirst({
         where: {
           id: run.threadId,
           spaceId: run.spaceId,
           userId: run.userId,
-          botId: run.botId,
           groupId: null,
           externalConversationId: null,
-          bot: { userId: run.userId, spaceId: run.spaceId, archivedAt: null },
+          OR: [
+            {
+              botId: run.botId,
+              bot: {
+                userId: run.userId,
+                spaceId: run.spaceId,
+                archivedAt: null,
+                conversationMode: "shared",
+              },
+            },
+            {
+              memberBotId: run.botId,
+              memberUserId: run.userId,
+              memberBot: { spaceId: run.spaceId, archivedAt: null, conversationMode: "private" },
+            },
+          ],
         },
-        select: { bot: { select: { name: true } } },
+        select: { bot: { select: { name: true } }, memberBot: { select: { name: true } } },
       });
-      if (!target?.bot) return { error: "Calls require the bot's own one-to-one chat." };
+      const targetBot = target?.bot ?? target?.memberBot;
+      if (!targetBot) return { error: "Calls require the bot's own one-to-one chat." };
       const refusal = await callRequestRefusal(tx, {
         ...run,
         groupChat: false,
@@ -292,7 +316,7 @@ export async function requestUserCall(
       return {
         eventSeq: event.seq,
         firstResponseRunId: event.firstResponse ? run.id : undefined,
-        botName: target.bot.name,
+        botName: targetBot.name,
       };
     }, THREAD_LOCK_TRANSACTION_OPTIONS),
   );
@@ -326,6 +350,8 @@ export async function requestUserCall(
   return { ok: true, status: "ringing" };
 }
 
+const botFields = { id: true, spaceId: true, name: true, color: true, avatarSet: true } as const;
+
 /** Load only the signed-in owner's ringing requests, across their Spaces. */
 export async function loadUserIncomingCalls(
   prisma: PrismaClient,
@@ -341,7 +367,10 @@ export async function loadUserIncomingCalls(
           userId,
           groupId: null,
           externalConversationId: null,
-          bot: { userId, archivedAt: null },
+          OR: [
+            { bot: { userId, archivedAt: null } },
+            { memberUserId: userId, memberBot: { archivedAt: null } },
+          ],
         },
       },
       select: {
@@ -349,7 +378,8 @@ export async function loadUserIncomingCalls(
         blocks: true,
         thread: {
           select: {
-            bot: { select: { id: true, spaceId: true, name: true, color: true, avatarSet: true } },
+            bot: { select: botFields },
+            memberBot: { select: botFields },
           },
         },
       },
@@ -360,7 +390,7 @@ export async function loadUserIncomingCalls(
     const seen = new Set<string>();
     return messages.flatMap((message) => {
       const incomingCall = ringingCall([message]);
-      const bot = message.thread.bot;
+      const bot = message.thread.bot ?? message.thread.memberBot;
       if (!incomingCall || !bot || seen.has(bot.id)) return [];
       seen.add(bot.id);
       return [{ ...bot, avatarSet: resolveBotAvatarSet(bot.avatarSet), incomingCall }];

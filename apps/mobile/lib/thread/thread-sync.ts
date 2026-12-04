@@ -39,6 +39,7 @@ export function useThreadSync({
   history,
   scroll,
   botId,
+  chatThreadId,
   groupId,
   messageId,
   readOnly,
@@ -58,6 +59,8 @@ export function useThreadSync({
   history: ThreadHistory;
   scroll: ThreadListScroll;
   botId?: string;
+  /** The bot's chat for this person, which changes when the bot switches to private chats. */
+  chatThreadId?: string;
   groupId?: string;
   /** A search hit to open the chat around. */
   messageId?: string;
@@ -205,6 +208,7 @@ export function useThreadSync({
 
   const liveSubscribed = useThreadLiveSubscription({
     botId,
+    chatThreadId,
     groupId,
     foreground,
     focused,

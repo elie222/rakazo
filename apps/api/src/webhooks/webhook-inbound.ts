@@ -4,7 +4,10 @@ import type { InboundSource } from "@rakazo/adapters";
 import {
   inboundDeliveryClientNonce,
   inboundRoutineModelPin,
+  isOwnerChat,
   isPermanentDecryptFailure,
+  linkedChatThread,
+  OwnerChatMovedError,
   ownerChatThreadId,
   wakeRun,
 } from "@rakazo/adapters";
@@ -294,7 +297,7 @@ export async function webhookDeliveryResponse(
 }
 
 export async function deliverWebhookEvent(
-  deps: Pick<WebhookDeps, "events" | "jobs">,
+  deps: Pick<WebhookDeps, "events" | "jobs"> & Partial<Pick<WebhookDeps, "prisma">>,
   target: InboundTarget,
   input: {
     prompt: string;
@@ -312,6 +315,8 @@ export async function deliverWebhookEvent(
     allowParallelRun?: boolean;
     /** Claims what the wake answers in the transaction that starts its run. */
     claim?: SendUserMessageInput["claim"];
+    /** The target is the owner's own chat, checked again as the delivery commits. */
+    ownerChat?: boolean;
   },
 ) {
   const promptText =
@@ -335,9 +340,8 @@ export async function deliverWebhookEvent(
     : undefined;
   const pin = inboundRoutineModelPin(input.routines);
 
-  const sent = await deps.events.sendUserMessage({
+  const message: Omit<Parameters<WebhookEvents["sendUserMessage"]>[0], "threadId"> = {
     spaceId: target.bot.spaceId,
-    threadId: target.threadId,
     botId: target.bot.id,
     userId: target.bot.userId,
     blocks: [
@@ -349,7 +353,6 @@ export async function deliverWebhookEvent(
     trigger: "webhook",
     clientNonce,
     ...(input.allowParallelRun ? { allowParallelRun: true } : {}),
-    ...(input.claim ? { claim: input.claim } : {}),
     ...(pin.modelProvider && pin.modelId
       ? {
           modelPin: {
@@ -359,6 +362,24 @@ export async function deliverWebhookEvent(
           },
         }
       : {}),
+  };
+  const owner = { botId: target.bot.id, spaceId: target.bot.spaceId, userId: target.bot.userId };
+  const send = (threadId: string) => {
+    const claim: SendUserMessageInput["claim"] = input.ownerChat
+      ? async (tx, sent) => {
+          if (!(await isOwnerChat(tx, { ...owner, threadId }))) throw new OwnerChatMovedError();
+          return input.claim ? input.claim(tx, sent) : true;
+        }
+      : input.claim;
+    return deps.events.sendUserMessage({ ...message, threadId, ...(claim ? { claim } : {}) });
+  };
+  // A mode switch committed after the target was read moves the owner's chat: deliver once more
+  // to where it is now, and fail if it moved again so the sender retries.
+  const sent = await send(target.threadId).catch(async (error: unknown) => {
+    if (!(error instanceof OwnerChatMovedError) || !deps.prisma) throw error;
+    const moved = await linkedChatThread(deps.prisma, owner);
+    if (!moved || moved.id === target.threadId) throw error;
+    return send(moved.id);
   });
 
   if (sent.runId) {

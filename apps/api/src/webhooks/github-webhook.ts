@@ -316,6 +316,7 @@ export function mountGithubWebhookRoute(
         source: "github",
         // The signature covers only the body, so key on it: a replay with a fresh delivery id still dedupes.
         idempotencyKey: text,
+        ownerChat: true,
       }),
     );
   });

@@ -609,28 +609,31 @@ function BotSettings() {
               {computerMaintenanceRows}
               {computerHomeVersionRows}
             </SettingsGroup>
-            <SettingsGroup
-              footer={
-                conversationMode.value === "private"
-                  ? t`Each member gets a private chat and private memory. The bot's shared computer is off in private chats.`
-                  : undefined
-              }
-            >
-              <MenuPicker
-                choices={[
-                  { key: "shared", label: t`Shared` },
-                  { key: "private", label: t`Private per member` },
-                ]}
-                label={t`Conversations`}
-                disabled={!bot?.canChangeConversationMode || saving.pending}
-                onChange={(mode) => {
-                  if (!botId || (mode !== "shared" && mode !== "private")) return;
-                  setError(null);
-                  conversationMode.set(mode);
-                }}
-                value={conversationMode.value}
-              />
-            </SettingsGroup>
+            {/* Only someone who can switch it sees a shared bot's choice; a private bot always says so. */}
+            {bot?.canChangeConversationMode || conversationMode.value === "private" ? (
+              <SettingsGroup
+                footer={
+                  conversationMode.value === "private"
+                    ? t`Each member gets a private chat and private memory. The bot's shared computer is off in private chats.`
+                    : undefined
+                }
+              >
+                <MenuPicker
+                  choices={[
+                    { key: "shared", label: t`Shared` },
+                    { key: "private", label: t`Private per member` },
+                  ]}
+                  label={t`Conversations`}
+                  disabled={!bot?.canChangeConversationMode || saving.pending}
+                  onChange={(mode) => {
+                    if (!botId || (mode !== "shared" && mode !== "private")) return;
+                    setError(null);
+                    conversationMode.set(mode);
+                  }}
+                  value={conversationMode.value}
+                />
+              </SettingsGroup>
+            ) : null}
             {changed?.readAloud || deviceVoiceEnabled ? (
               <SettingsGroup label={t`Voice`}>
                 {changed?.readAloud ? (

@@ -140,6 +140,7 @@ export function mountWebhookHttpRoutes(app: Hono, deps: WebhookDeps) {
         routines: webhookRoutines,
         source: "webhook",
         idempotencyKey,
+        ownerChat: true,
       }),
     );
   });

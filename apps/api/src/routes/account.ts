@@ -592,7 +592,10 @@ export function accountRoutes(ctx: RouterContext) {
                   thread: {
                     userId: context.actor.userId,
                     groupId: null,
-                    bot: { userId: context.actor.userId },
+                    OR: [
+                      { bot: { userId: context.actor.userId } },
+                      { memberUserId: context.actor.userId },
+                    ],
                   },
                 },
                 select: { threadId: true },

@@ -364,6 +364,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     history,
     scroll,
     botId,
+    chatThreadId: currentBot?.threadId,
     groupId,
     messageId,
     readOnly,

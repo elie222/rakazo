@@ -816,6 +816,9 @@ export function BotSettings({
                 <KnowledgeSection
                   botId={bot.id}
                   privateChats={bot.conversationMode === "private"}
+                  canEditBotMemory={
+                    Boolean(bot.canChangeConversationMode) || bot.conversationMode !== "private"
+                  }
                 />
               </Suspense>
             </ErrorBoundary>

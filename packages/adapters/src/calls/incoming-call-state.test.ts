@@ -37,7 +37,10 @@ describe("incoming-call stream snapshots", () => {
             userId: "user-1",
             groupId: null,
             externalConversationId: null,
-            bot: { userId: "user-1", archivedAt: null },
+            OR: [
+              { bot: { userId: "user-1", archivedAt: null } },
+              { memberUserId: "user-1", memberBot: { archivedAt: null } },
+            ],
           },
         }),
       }),

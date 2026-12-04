@@ -309,6 +309,7 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
       routines: matched,
       source: "email",
       idempotencyKey: email.key,
+      ownerChat: true,
     },
   ).catch((error: unknown) => {
     if (error instanceof SpaceDeletionInProgressError) return ignored("space being deleted");

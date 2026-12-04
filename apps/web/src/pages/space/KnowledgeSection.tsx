@@ -55,9 +55,11 @@ function rowClass(open: boolean): string {
 export function KnowledgeSection({
   botId,
   privateChats = false,
+  canEditBotMemory = true,
 }: {
   botId: string;
   privateChats?: boolean;
+  canEditBotMemory?: boolean;
 }) {
   return (
     <>
@@ -76,6 +78,7 @@ export function KnowledgeSection({
         input={{ botId, scope: "bot" }}
         testId="bot-knowledge-memory"
         label={privateChats ? <Trans>Bot memory</Trans> : undefined}
+        readOnly={!canEditBotMemory}
         compact
       />
     </>
@@ -125,11 +128,13 @@ function MemoryDocumentList({
   label,
   compact = false,
   alwaysShown = false,
+  readOnly = false,
 }: {
   input: { botId?: string; scope: MemoryScope };
   testId: string;
   label?: ReactNode;
   compact?: boolean;
+  readOnly?: boolean;
   /** Shown while still empty, so its first note can be written by hand. */
   alwaysShown?: boolean;
 }) {
@@ -305,6 +310,7 @@ function MemoryDocumentList({
                   <Textarea
                     aria-label={doc.path}
                     disabled={busy}
+                    readOnly={readOnly}
                     value={draft}
                     onChange={(event) => setDraft(event.target.value)}
                     rows={Math.min(16, Math.max(4, draft.split("\n").length + 1))}
@@ -312,15 +318,17 @@ function MemoryDocumentList({
                     dir="auto"
                   />
                   <div className="mt-2 flex gap-2">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      type="button"
-                      disabled={busy || conflicted || draft === doc.content}
-                      onClick={() => change.run({ kind: "save", doc })}
-                    >
-                      <Trans>Save</Trans>
-                    </Button>
+                    {readOnly ? null : (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        type="button"
+                        disabled={busy || conflicted || draft === doc.content}
+                        onClick={() => change.run({ kind: "save", doc })}
+                      >
+                        <Trans>Save</Trans>
+                      </Button>
+                    )}
                     <Button
                       variant="ghost"
                       type="button"
@@ -328,9 +336,9 @@ function MemoryDocumentList({
                       onClick={closeDoc}
                       size="sm"
                     >
-                      <Trans>Cancel</Trans>
+                      {readOnly ? <Trans>Close</Trans> : <Trans>Cancel</Trans>}
                     </Button>
-                    {isDeletableMemoryDocument(doc.path) ? (
+                    {!readOnly && isDeletableMemoryDocument(doc.path) ? (
                       <Button
                         variant="ghost"
                         type="button"
