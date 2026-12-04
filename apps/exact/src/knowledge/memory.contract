@@ -165,6 +165,10 @@ component NoteEditor
   action afterRemove
     if removeError == ""
       done()
+  action download
+    if current(note) and writable
+      let name = match note.path.split("/").at(-1) { case some(part) => part, case none => "" }
+      saveFile("note-download-target", text=known, suggestedName=(name == "" or name == "." or name == ".." ? "memory.md" : name))
   action reload
     refresh note
   view
@@ -172,6 +176,9 @@ component NoteEditor
       row align-items="center" gap=8
         IconButton(symbol="symbol:close", label="Close", fill="transparent", press=leave, testId="note-back")
         text note.path font-weight=600 flex=1 min-width=0 line-clamp=1 testId="note-title"
+        if current(note) and writable
+          IconButton(symbol="symbol:download", label="Download saved note", fill="transparent", press=download, testId="note-download")
+      input id="note-download-target" display="none" testId="note-download-target"
       if failed(note) and not note.read
         row justify-content="center" align-items="center" gap=12 padding="24px 0"
           text "Can’t load memory." color="muted-foreground" testId="note-error"
