@@ -139,6 +139,7 @@ component App
     showToolActivity
     setShowToolActivity
     openGroupMember
+    openSetupRoutine
     callsAvailable
     voiceCall
     dialVoiceCall

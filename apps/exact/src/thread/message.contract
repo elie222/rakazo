@@ -1,6 +1,6 @@
 // One row of a transcript: a day stamp, a bubble, a note, a card, or the bot at work.
 use Time from "../shapes.contract"
-use Row from "./shapes.contract"
+use Row, SetupMarks from "./shapes.contract"
 use AskCard, StepsLine, TableCard, PageCard from "./cards.contract"
 use PictureRow, FileRow from "./attachments.contract"
 use VideoAttachment, VideoPreview from "./video-attachment.contract"
@@ -10,6 +10,8 @@ use Avatar from "../ui/avatar.contract"
 component Message
   props
     row: Row
+    setupMarks: SetupMarks[]
+    settingsTarget: string
     time: Time
     bubble: string
     // Whether this row's list of steps is open, and whether an answer is on its way.
@@ -90,7 +92,7 @@ component Message
               else if row.kind == "undo"
                 UndoCard(row=row, busy=busy, answer=answer)
               else if row.kind == "setup"
-                SetupCard(row=row)
+                SetupCard(row=row, marks=setupMarks, settingsTarget=settingsTarget)
               else
                 ConnectCard(row=row, busy=busy, signing=(signing == row.id), answer=answer, signIn=signIn)
             if pointer and row.messageId != ""

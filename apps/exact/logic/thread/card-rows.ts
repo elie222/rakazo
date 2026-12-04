@@ -1,9 +1,5 @@
-import type { AgentImportSetupState, MessageBlock } from "@rakazo/contracts";
-import {
-  isImportSetupComplete,
-  isImportSetupDone,
-  isImportSetupVerifiable,
-} from "@rakazo/core/import-setup";
+import type { MessageBlock } from "@rakazo/contracts";
+import { isImportSetupVerifiable } from "@rakazo/core/import-setup";
 import type { LiveThreadMessage } from "@rakazo/core/live-thread";
 import {
   cloudAgentHttpsUrl,
@@ -166,20 +162,15 @@ export function serverRow(
   };
 }
 
-/**
- * What an imported agent still needs set up, one field per item: `value` is "done" once it is, and
- * `key` the screen that finishes it ("" for none). A row Rakazo cannot check keeps the list open.
- */
+/** What an imported agent needs to set up, with the destination for each actionable item. */
 export function setupRow(
   block: Extract<MessageBlock, { kind: "import_setup" }>,
-  state: AgentImportSetupState | null,
   botId: string,
 ): CardRow {
-  const complete = isImportSetupComplete(block, state);
   return {
     kind: "setup",
-    text: complete ? "Setup complete" : "Finish setting up",
-    state: complete ? "done" : "open",
+    text: "Finish setting up",
+    body: botId,
     fields: block.items.map((item, index) => {
       const detail =
         item.kind === "model"
@@ -194,11 +185,11 @@ export function setupRow(
             : item.kind === "mcp"
               ? "/apps"
               : item.kind === "routine" && botId
-                ? `/bot/${botId}/routine/${item.routineId}`
+                ? item.routineId
                 : `:${index}`,
           item.kind === "model" ? item.title : item.name,
-          "setup",
-          isImportSetupDone(item, state) ? "done" : "",
+          item.kind,
+          "",
         ),
         description: [detail, isImportSetupVerifiable(item) ? "" : "Check this yourself"]
           .filter(Boolean)

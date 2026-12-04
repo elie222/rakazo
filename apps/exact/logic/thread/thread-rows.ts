@@ -1,5 +1,4 @@
-import type { AgentImportSetupState, MessageBlock } from "@rakazo/contracts";
-import { artifactPreviewKind } from "@rakazo/contracts";
+import { artifactPreviewKind, MessageBlock } from "@rakazo/contracts";
 import type { LiveThreadMessage } from "@rakazo/core/live-thread";
 import { activeThreadRuns, isActive, threadWindowMessages } from "@rakazo/core/live-thread";
 import { newestPageCards, pageCardSuperseded } from "@rakazo/core/page-links";
@@ -110,8 +109,6 @@ type Reading = {
   newestPages: ReadonlyMap<string, string>;
   /** What a card's own press settled, by row. */
   settled: ReadonlyMap<string, string>;
-  /** What each imported agent's checklist has done, by row. */
-  importSetup: ReadonlyMap<string, AgentImportSetupState>;
   showToolActivity: boolean;
   revealedToolMessage: string;
   /** "bot" or "group": a helper is stopped only from its bot's own chat. */
@@ -256,13 +253,16 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
       case "cloud_agent":
         card(index, cloudRow(block));
         break;
-      case "import_setup":
-        if (!isRetiredImportSetup(block))
-          card(
-            index,
-            setupRow(block, reading.importSetup.get(id) ?? null, message.botId ?? reading.chatId),
-          );
+      case "import_setup": {
+        const parsed = MessageBlock.safeParse(block);
+        if (
+          parsed.success &&
+          parsed.data.kind === "import_setup" &&
+          !isRetiredImportSetup(parsed.data)
+        )
+          card(index, setupRow(parsed.data, message.botId ?? reading.chatId));
         break;
+      }
       case "app_connect":
         card(index, connectRow(block, reading.settled.get(id)));
         break;
@@ -437,7 +437,6 @@ export function threadView(
       messages.map(({ id, blocks }) => ({ id, blocks: blocks as MessageBlock[] })),
     ),
     settled: thread.settled,
-    importSetup: thread.importSetup,
     showToolActivity,
     revealedToolMessage,
     chatKind: thread.kind,

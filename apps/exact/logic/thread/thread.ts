@@ -1,11 +1,10 @@
-import type {
-  AgentImportSetupState,
-  MessageBlock,
-  MessageReaction,
-  RpcOutput,
-  ThreadMessage,
-} from "@rakazo/contracts";
-import { importSetupStateInput } from "@rakazo/core/import-setup";
+import type { AgentImportSetupState, MessageReaction, RpcOutput } from "@rakazo/contracts";
+import { AGENT_IMPORT_SETUP_STATE_LIMITS, MessageBlock } from "@rakazo/contracts";
+import {
+  importSetupStateInput,
+  isImportSetupComplete,
+  isImportSetupDone,
+} from "@rakazo/core/import-setup";
 import type { LiveThreadMessage, ThreadSnapshotEvent } from "@rakazo/core/live-thread";
 import {
   appendNewerThreadPage,
@@ -34,7 +33,6 @@ import { messageMentions } from "./mentions.ts";
 import { peerChat } from "./peer-chat.ts";
 import {
   blankRow,
-  blockRowId,
   locateMessageRow,
   missingPictures,
   replyTargetLabel,
@@ -106,59 +104,11 @@ async function readSnapshot(
     rpc(store, "threads/get", threadTarget(kind, id)),
     readViewer(store),
   ]);
-  const setup = await readImportSetup(store, thread, next.messages);
   if (thread.cleared !== cleared) return;
   // Pages the reader already loaded stay; a snapshot older than what the events built is dropped.
   thread.snapshot = mergeThreadSnapshot(thread.snapshot, next, true);
-  applyImportSetup(thread, setup);
   thread.stale = false;
   thread.seq += 1;
-}
-
-type SetupStates = [rowId: string, state: AgentImportSetupState][];
-
-/** The transcript waits at most this long for a checklist's done marks, which then show unchecked. */
-const SETUP_STATE_WAIT = 4_000;
-
-/**
- * What each imported agent's checklist in `messages` has done, read before the snapshot or page
- * that holds them is applied. A check that fails keeps what was read before, as on web.
- */
-async function readImportSetup(
-  store: Store,
-  thread: OpenThread,
-  messages: readonly ThreadMessage[],
-): Promise<SetupStates> {
-  const checklists = messages.flatMap((message) =>
-    (message.blocks as MessageBlock[]).flatMap((block, index) =>
-      block.kind === "import_setup" && !isRetiredImportSetup(block)
-        ? [
-            {
-              rowId: blockRowId(message.id, index),
-              botId: message.botId ?? (thread.kind === "bot" ? thread.id : ""),
-              block,
-            },
-          ]
-        : [],
-    ),
-  );
-  const states = await Promise.all(
-    checklists.map(async ({ rowId, botId, block }): Promise<SetupStates> => {
-      if (!botId) return [];
-      const state = await bestEffort(
-        "import setup state",
-        rpc(store, "bots/importSetupState", importSetupStateInput(botId, block), {
-          timeout: SETUP_STATE_WAIT,
-        }),
-      );
-      return state ? [[rowId, state]] : [];
-    }),
-  );
-  return states.flat();
-}
-
-function applyImportSetup(thread: OpenThread, states: SetupStates): void {
-  for (const [rowId, state] of states) thread.importSetup.set(rowId, state);
 }
 
 const snapshotReads = new Map<OpenThread, { cleared: number; read: Promise<void> }>();
@@ -205,6 +155,59 @@ function rowCard(store: Store, kind: string, id: string, rowId: string) {
     block,
     rowId,
     threadId: message.threadId ?? thread.snapshot?.threadId ?? "",
+  };
+}
+
+async function readSetupMarks(store: Store, kind: string, id: string, rowId: string) {
+  const thread = openThread(kind, id);
+  const { messageId, index } = rowBlock(rowId);
+  const message = thread.snapshot?.messages.find((entry) => entry.id === messageId);
+  const parsed = MessageBlock.safeParse(message?.blocks[index]);
+  const botId = message?.botId ?? (kind === "bot" ? id : "");
+  const empty = { rowId, complete: false, done: [] };
+  if (!parsed.success || parsed.data.kind !== "import_setup" || !botId) return empty;
+  const block = parsed.data;
+  if (isRetiredImportSetup(block)) return empty;
+
+  const input = importSetupStateInput(botId, block);
+  const providers = [...new Set(input.providers)];
+  const serverIds = [...new Set(input.serverIds)];
+  const routineIds = [...new Set(input.routineIds)];
+  const limits = AGENT_IMPORT_SETUP_STATE_LIMITS;
+  const batches = Math.ceil(
+    Math.max(
+      providers.length / limits.providers,
+      serverIds.length / limits.serverIds,
+      routineIds.length / limits.routineIds,
+    ),
+  );
+  if (batches === 0) return empty;
+  const inputs = Array.from({ length: batches }, (_, i) => ({
+    botId,
+    providers: providers.slice(i * limits.providers, (i + 1) * limits.providers),
+    serverIds: serverIds.slice(i * limits.serverIds, (i + 1) * limits.serverIds),
+    routineIds: routineIds.slice(i * limits.routineIds, (i + 1) * limits.routineIds),
+  }));
+  const results = await Promise.all(
+    inputs.map((input) =>
+      bestEffort("import setup state", rpc(store, "bots/importSetupState", input)),
+    ),
+  );
+  const state: AgentImportSetupState = {
+    providers: Object.fromEntries(
+      results.flatMap((result) => Object.entries(result?.providers ?? {})),
+    ),
+    serverIds: Object.fromEntries(
+      results.flatMap((result) => Object.entries(result?.serverIds ?? {})),
+    ),
+    routineIds: Object.fromEntries(
+      results.flatMap((result) => Object.entries(result?.routineIds ?? {})),
+    ),
+  };
+  return {
+    rowId,
+    complete: isImportSetupComplete(block, state),
+    done: block.items.flatMap((item, i) => (isImportSetupDone(item, state) ? [i] : [])),
   };
 }
 
@@ -300,20 +303,8 @@ export const threadSources: Pick<
     return missingPictures(thread);
   },
 
-  // Asked again when what a checklist item waits on may have changed (a model, an app, a routine).
-  importSetupRead: async ([kind, id], store) => {
-    const thread = openThread(kind, id);
-    if (!thread.snapshot) return { count: thread.setupReads };
-    const { cleared } = thread;
-    const asked = ++thread.setupAsked;
-    const setup = await readImportSetup(store, thread, thread.snapshot.messages);
-    // A read asked later already landed, or is still on its way with newer marks.
-    if (thread.cleared !== cleared || asked !== thread.setupAsked)
-      return { count: thread.setupReads };
-    applyImportSetup(thread, setup);
-    thread.setupReads += 1;
-    return { count: thread.setupReads };
-  },
+  importSetupRead: async ([kind, id, rowIds], store) =>
+    Promise.all(rowIds.map((rowId) => readSetupMarks(store, kind, id, rowId))),
 
   keptPictures: ([kind, id, artifactIds], store, storage) =>
     keepPictures(store, storage, kind, id, artifactIds),
@@ -374,10 +365,8 @@ export const threadSources: Pick<
       if (before == null) return;
       const epoch = thread.historyEpoch;
       const page = await rpc(store, "threads/messages", { ...threadTarget(kind, id), before });
-      const setup = await readImportSetup(store, thread, page.messages);
       if (epoch !== thread.historyEpoch || before !== thread.snapshot?.olderCursor) return;
       thread.snapshot = prependThreadHistoryPage(thread.snapshot, page);
-      applyImportSetup(thread, setup);
       thread.seq += 1;
     }),
 
@@ -395,7 +384,6 @@ export const threadSources: Pick<
         ...threadTarget(kind, id),
         around: { messageId },
       });
-      const setup = await readImportSetup(store, thread, page.messages);
       if (epoch !== thread.historyEpoch || !thread.snapshot) return;
       const latest = leaveThreadWindow(thread.snapshot, thread.newerCursor);
       const opened = openThreadWindow(
@@ -407,7 +395,6 @@ export const threadSources: Pick<
       thread.snapshot = opened.snapshot;
       thread.newerCursor = opened.newerCursor;
       thread.newerProbe = undefined;
-      applyImportSetup(thread, setup);
       thread.seq += 1;
     });
     return { ...answer, ...found };
@@ -425,7 +412,6 @@ export const threadSources: Pick<
         ...threadTarget(kind, id),
         around: { seq: probe },
       });
-      const setup = await readImportSetup(store, thread, page.messages);
       if (epoch !== thread.historyEpoch || thread.newerCursor !== cursor || !thread.snapshot)
         return;
       const next = appendNewerThreadPage(
@@ -444,7 +430,6 @@ export const threadSources: Pick<
       thread.snapshot = next.snapshot;
       thread.newerCursor = next.newerCursor;
       thread.newerProbe = progress.probe;
-      applyImportSetup(thread, setup);
       thread.seq += 1;
     }),
 

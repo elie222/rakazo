@@ -32,11 +32,13 @@ export const AgentImportStatusSchema = z.discriminatedUnion("kind", [
 ]);
 export type AgentImportStatus = z.infer<typeof AgentImportStatusSchema>;
 
+export const AGENT_IMPORT_SETUP_STATE_LIMITS = { providers: 50, serverIds: 200, routineIds: 200 };
+
 export const AgentImportSetupStateInput = z.strictObject({
   botId: z.string().min(1).max(100),
-  providers: z.array(z.string().max(100)).max(50),
-  serverIds: z.array(z.string().max(100)).max(200),
-  routineIds: z.array(z.string().max(100)).max(200),
+  providers: z.array(z.string().max(100)).max(AGENT_IMPORT_SETUP_STATE_LIMITS.providers),
+  serverIds: z.array(z.string().max(100)).max(AGENT_IMPORT_SETUP_STATE_LIMITS.serverIds),
+  routineIds: z.array(z.string().max(100)).max(AGENT_IMPORT_SETUP_STATE_LIMITS.routineIds),
 });
 export const AgentImportSetupStateSchema = z.object({
   providers: z.record(z.string(), z.boolean()),

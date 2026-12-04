@@ -381,6 +381,8 @@ members App
   state routineScheduling = false
   action openRoutine(id: string)
     nav = push(nav, path("newRoutine", id))
+  action openSetupRoutine(botId: string, routineId: string)
+    openHit("bot", botId, "", routineId)
   action openSavedRoutine(id: string, routineId: string, schedule: bool)
     nav = push(nav, path("routine", id, routineId) + (schedule ? "?schedule=1" : ""))
   action openRoutinePanel(id: string)

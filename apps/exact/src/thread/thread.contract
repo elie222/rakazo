@@ -2,7 +2,7 @@
 use Reply, Time, Chat, Page, BotModel from "../shapes.contract"
 use AutomaticReply from "./auto-read-aloud.contract"
 use EmptyState from "exact:content"
-use Thread, Live, Kept, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker, Draft, Found, PeerChat, CardSignIn, CardCheck, StagedAttachments from "./shapes.contract"
+use Thread, Live, Kept, SetupMarks, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker, Draft, Found, PeerChat, CardSignIn, CardCheck, StagedAttachments from "./shapes.contract"
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use Avatar, ChatAvatar from "../ui/avatar.contract"
 use RoundAction, SmallButton, IconButton from "../ui/buttons.contract"
@@ -91,8 +91,10 @@ component ThreadPane
   resource live = threadLive(kind, id, attempt) as shape Live else empty()
   resource missing = missingPictures(kind, id) with live.seq as shape string[] else empty()
   resource pictures = keptPictures(kind, id, missing) with live.seq as shape Kept else empty()
-  resource setup = importSetupRead(kind, id) with setupRevision as shape Kept else empty()
-  resource thread = thread(kind, id, time.utcOffset, chat.name, showToolActivity, revealedToolMessage) with live.seq + pictures.count + setup.count + revision as shape Thread else empty()
+  resource thread = thread(kind, id, time.utcOffset, chat.name, showToolActivity, revealedToolMessage) with live.seq + pictures.count + revision as shape Thread else empty()
+  derive setupRows = showingThread ? thread.rows.filter(r => r.kind == "setup").map(r => r.id) : []
+  resource setup = importSetupRead(kind, id, setupRows) with setupRevision as shape SetupMarks[] else empty()
+  derive setupMarks = current(setup) ? setup : []
   resource callProgress = readVoiceCall(ownCall ? voiceCall.id : "") with live.seq as shape CallProgress else empty()
   derive callReplyWaiting = callProgress.replyId != "" and callProgress.replyId != voiceCall.replyId
   task callBotSpoke when ownCall and voiceCall.id != "" and current(callProgress) and not voiceCall.playing and not dictation.busy and callReplyWaiting key=callProgress.replyId
@@ -630,6 +632,7 @@ component ThreadPane
             Refusal(message=olderError, testId="older-error")
         for r in shownRows key=r.id
           Message(row=r, time=time, bubble=shownChat.bubble, open=openSteps.includes(r.id), busy=pending(answered),
+            setupMarks=setupMarks, settingsTarget=(page.platform == "macos" ? "settings" : "_self"),
             answer=answer, toggle=toggleSteps, hovered=(r.messageId != "" and (r.messageId == hoveredId or r.messageId == focusedId)),
             pointer=(page.platform != "ios" and (floatingTitle or page.platform == "macos")),
             marked=(r.id == marked), hoverMessage=hoverMessage, focusMessage=focusMessage, aimMessage=aimMessage, replyTo=replyTo, viewPicture=viewPicture,

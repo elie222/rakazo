@@ -156,3 +156,8 @@ shape Found
   error: string
   rowId: string
   revealedToolMessage: string
+
+shape SetupMarks
+  rowId: string
+  complete: bool
+  done: number[]

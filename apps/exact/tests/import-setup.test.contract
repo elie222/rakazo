@@ -28,6 +28,7 @@ test "an imported agent's chat lists what is left to set up, and what is done" o
   clock data
   clock settle
   expect tree has "routine-screen"
+  expect text "thread-title" == "Research"
 
 test "the checklist says setup is complete once every item is done" on web, macos
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 1, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "bot", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "import_setup", "items": [{"kind": "model", "title": "acme/swift", "provider": "acme", "providerName": "Acme"}, {"kind": "routine", "routineId": "r1", "name": "Morning sort"}]}]}]}}

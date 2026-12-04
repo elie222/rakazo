@@ -1,8 +1,9 @@
 // The richer cards a transcript holds: a draft to send, a helper at work, a cloud agent, a change to
 // undo, an app or MCP server to connect, what an imported agent still needs, and the chip a
 // bot-to-bot exchange leaves.
-use Row from "./shapes.contract"
+use Row, SetupMarks from "./shapes.contract"
 use Avatar from "../ui/avatar.contract"
+use NamedSettingsButton from "../ui/settings.contract"
 
 // A card's button: the one that does what the card asks is filled.
 component CardButton
@@ -226,16 +227,23 @@ component PeerChip
 component SetupCard
   props
     row: Row
+    marks: SetupMarks[]
+    settingsTarget: string
+  inject
+    openSetupRoutine: action
+  derive status = match first(marks.filter(m => m.rowId == row.id)) { case some(m) => m, case none => SetupMarks(rowId="", complete=false, done=[]) }
+  derive complete = status.complete
+  derive title = complete ? "Setup complete" : row.text
   view
     column align-self="flex-start" margin="3px 0" width="100%" max-width="27.5rem" box-sizing="border-box"
       padding="12px 14px" border="1px solid border" border-radius="radius.card" background-color="card"
-      role="group" aria-label=row.text testId=`setup-${row.id}`
-      if row.state == "done"
+      role="group" aria-label=title testId=`setup-${row.id}`
+      if complete
         row align-items="center" gap=6 color="success" testId=`setup-done-${row.id}`
           image "symbol:checkmark" font="-exact-footnote" aria-hidden="true"
-          text row.text font-weight=500
+          text title font-weight=500
       else
-        text row.text font-weight=500 color="card-foreground" margin="0 0 4px"
+        text title font-weight=500 color="card-foreground" margin="0 0 4px"
         for f, i in row.fields key=`${f.key}\n${f.label}`
           column
             if i > 0
@@ -246,10 +254,13 @@ component SetupCard
                 text f.label color="card-foreground" line-clamp=1
                 if f.description != ""
                   text f.description font="-exact-subheadline" color="muted-foreground"
-              if f.value == "done"
+              if status.done.includes(i)
                 image "symbol:checkmark" color="success" aria-label="Done" testId=`setup-check-${row.id}-${i}`
+              else if f.kind == "routine" and row.body != ""
+                NamedSettingsButton(label="Open", accessibleName=`Open ${f.label}`, kind="secondary", enabled=true,
+                  press=openSetupRoutine(row.body, f.key), testId=`setup-open-${row.id}-${i}`)
               else if not f.key.startsWith(":")
-                link href=f.key min-height="control.sm" padding="0 14px" border-radius="radius.inset" display="flex"
+                link href=f.key target=(f.key.startsWith("/settings/") ? settingsTarget : "_self") min-height="control.sm" padding="0 14px" border-radius="radius.inset" display="flex"
                   align-items="center" flex-shrink=0 background-color="secondary" color="foreground"
                   aria-label=`Open ${f.label}` testId=`setup-open-${row.id}-${i}`
                   text "Open" font="-exact-subheadline" font-weight=500
