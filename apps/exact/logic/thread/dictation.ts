@@ -1,12 +1,12 @@
 import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import type { Sources, Storage, Store } from "../../app.contract.d.ts";
+import type { Sources, Store } from "../../app.contract.d.ts";
 import { Refusal, reply, rpc, serverRequest } from "../api/client.ts";
 import { toBase64, UPLOAD_MAX_BYTES } from "./attachments.ts";
 
-const CLIPS = "app:/cache/dictation";
+import { DICTATION_CACHE, prepareDictationCache } from "./dictation-cache.ts";
+
 const TRANSCRIPTION_PATH = "/api/voice/transcribe";
-const CLIP_MAX_AGE_MS = 10 * 60_000;
 
 async function transcriptionAllowed(store: Store, spaceId: string): Promise<boolean> {
   const consent = await rpc(
@@ -16,24 +16,6 @@ async function transcriptionAllowed(store: Store, spaceId: string): Promise<bool
     { space: spaceId },
   );
   return !consent.recipients.some((item) => item.use === "voice" && !item.allowed);
-}
-
-async function removeAbandonedClips(storage: Storage) {
-  const cutoff = Date.now() - CLIP_MAX_AGE_MS;
-  await Promise.all(
-    (await storage.fs.readdir(CLIPS))
-      .filter((name) => name.startsWith("clip-"))
-      .map(async (name) => {
-        const path = `${CLIPS}/${name}`;
-        await bestEffort(
-          "inspect Exact dictation cache",
-          (async () => {
-            const stat = await storage.fs.stat(path);
-            if (stat.isFile && stat.modifiedMs < cutoff) await storage.fs.rm(path);
-          })(),
-        );
-      }),
-  );
 }
 
 export const dictationSources: Pick<Sources, "prepareDictation" | "finishDictation"> = {
@@ -51,9 +33,8 @@ export const dictationSources: Pick<Sources, "prepareDictation" | "finishDictati
         settings = "ai-data-sharing";
         throw new Refusal(AI_CONSENT_REQUIRED);
       }
-      await storage.fs.mkdir(CLIPS);
-      await bestEffort("clean Exact dictation cache", removeAbandonedClips(storage));
-      path = `${CLIPS}/clip-${crypto.randomUUID()}`;
+      await prepareDictationCache(storage);
+      path = `${DICTATION_CACHE}/clip-${crypto.randomUUID()}`;
     });
     return { path, settings, error };
   },
@@ -61,7 +42,10 @@ export const dictationSources: Pick<Sources, "prepareDictation" | "finishDictati
     let text = "";
     let settings = "";
     const { error } = await reply(async () => {
-      if (!path.startsWith(`${CLIPS}/clip-`) || path.slice(CLIPS.length + 1).includes("/"))
+      if (
+        !path.startsWith(`${DICTATION_CACHE}/clip-`) ||
+        path.slice(DICTATION_CACHE.length + 1).includes("/")
+      )
         throw new Refusal("Could not read the recording.");
       try {
         if (discard) return;

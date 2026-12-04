@@ -74,8 +74,6 @@ export const grants = [
   "fs.write app:/cache/files",
   "fs.read app:/cache/dictation",
   "fs.write app:/cache/dictation",
-  "fs.read app:/cache/device-dictation",
-  "fs.write app:/cache/device-dictation",
   "fs.read app:/tmp/picked",
   "fs.read doc:/",
   "fs.read app:/data/composer-drafts.json",
