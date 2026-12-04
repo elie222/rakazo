@@ -28,7 +28,11 @@ import {
   currentAppIcon,
   loadAppIcon,
 } from "../system/app-icon.js";
-import { registerDesktopAppearance, systemUsesDarkColors } from "../system/appearance.js";
+import {
+  appWindowUsesDarkColors,
+  registerDesktopAppearance,
+  systemUsesDarkColors,
+} from "../system/appearance.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import { LAUNCH_CHECK_DELAY_MS } from "../updates/auto-update.js";
 import type { AppDocumentState } from "./app-document-state.js";
@@ -327,7 +331,7 @@ export function createWindow(url: string, partition: string | null) {
     ...browserWindowOptions(process.platform, screen.getPrimaryDisplay().workAreaSize),
     backgroundColor: appWindowBackground(
       lastPaintedBackground(),
-      systemUsesDarkColors(nativeTheme),
+      appWindowUsesDarkColors(nativeTheme),
     ),
     ...(saved === null
       ? {}

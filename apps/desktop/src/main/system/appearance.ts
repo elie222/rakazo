@@ -9,14 +9,12 @@ export type DesktopAppearancePreference = (typeof APPEARANCE_PREFERENCES)[number
 export interface DesktopThemeTarget {
   themeSource: DesktopAppearancePreference;
   readonly shouldUseDarkColors: boolean;
-  readonly shouldUseDarkColorsForSystemIntegratedUI?: boolean;
   on?(event: "updated", listener: () => void): unknown;
   off?(event: "updated", listener: () => void): unknown;
   removeListener?(event: "updated", listener: () => void): unknown;
 }
 
 let activeTheme: DesktopThemeTarget | undefined;
-let activePlatform: NodeJS.Platform = process.platform;
 let preferredAppearance: DesktopAppearancePreference = "system";
 let writtenAppearance: DesktopAppearancePreference | null = null;
 let setupOpen = false;
@@ -28,13 +26,6 @@ export function isDesktopAppearancePreference(
   value: unknown,
 ): value is DesktopAppearancePreference {
   return value === "system" || value === "light" || value === "dark";
-}
-
-function readOsDark(theme: DesktopThemeTarget, platform: NodeJS.Platform): boolean {
-  if (platform === "win32" && typeof theme.shouldUseDarkColorsForSystemIntegratedUI === "boolean") {
-    return theme.shouldUseDarkColorsForSystemIntegratedUI;
-  }
-  return theme.shouldUseDarkColors;
 }
 
 function applyEffectiveTheme(theme: DesktopThemeTarget | undefined): void {
@@ -52,22 +43,20 @@ function applyEffectiveTheme(theme: DesktopThemeTarget | undefined): void {
 export function startDesktopAppearance(
   saved: string | null,
   theme: DesktopThemeTarget,
-  platform: NodeJS.Platform = process.platform,
 ): DesktopAppearancePreference {
   unsubscribeUpdated?.();
   unsubscribeUpdated = undefined;
   activeTheme = theme;
-  activePlatform = platform;
   setupOpen = false;
   preferredAppearance = isDesktopAppearancePreference(saved) ? saved : "system";
   writtenAppearance =
     preferredAppearance === "system" && saved !== "system" ? null : preferredAppearance;
   if (theme.themeSource === "system") {
-    systemDark = readOsDark(theme, platform);
+    systemDark = theme.shouldUseDarkColors;
   }
   const onUpdated = () => {
     if (theme.themeSource === "system") {
-      systemDark = readOsDark(theme, platform);
+      systemDark = theme.shouldUseDarkColors;
     }
   };
   if (theme.on) {
@@ -81,20 +70,26 @@ export function startDesktopAppearance(
   return preferredAppearance;
 }
 
-/** True when the operating system itself uses dark mode, ignoring any app override. */
-export function systemUsesDarkColors(
-  theme: DesktopThemeTarget | undefined = activeTheme,
-  platform: NodeJS.Platform = activePlatform,
-): boolean {
+/**
+ * True when the operating system's app color scheme is dark, ignoring any app or setup override.
+ * While `themeSource` is overridden, this returns the last observed `system` value so Windows
+ * Custom mode differences between taskbar and app mode never skew background heuristics.
+ */
+export function systemUsesDarkColors(theme: DesktopThemeTarget | undefined = activeTheme): boolean {
   if (!theme) return systemDark;
-  if (platform === "win32" && typeof theme.shouldUseDarkColorsForSystemIntegratedUI === "boolean") {
-    systemDark = theme.shouldUseDarkColorsForSystemIntegratedUI;
-    return systemDark;
-  }
   if (theme.themeSource === "system") {
     systemDark = theme.shouldUseDarkColors;
   }
   return systemDark;
+}
+
+/** Whether newly opened app windows expect dark colors under the active preference. */
+export function appWindowUsesDarkColors(
+  theme: DesktopThemeTarget | undefined = activeTheme,
+): boolean {
+  if (preferredAppearance === "dark") return true;
+  if (preferredAppearance === "light") return false;
+  return systemUsesDarkColors(theme);
 }
 
 /** Force dark chrome while the always-dark setup window is visible, then restore app appearance. */
@@ -133,9 +128,8 @@ export function createAppearanceHandler(
 export async function registerDesktopAppearance(
   userDataDir: string,
   theme: DesktopThemeTarget,
-  platform: NodeJS.Platform = process.platform,
 ): Promise<void> {
-  startDesktopAppearance(await readUiAppearance(userDataDir), theme, platform);
+  startDesktopAppearance(await readUiAppearance(userDataDir), theme);
   handleIpc(
     "desktop.appearance.set",
     createAppearanceHandler((preference) => writeUiAppearance(userDataDir, preference), theme),
