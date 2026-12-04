@@ -2917,7 +2917,7 @@ describe("Pi connector tool dispatch", () => {
         prompt: "write it",
         instructions: "Use the destination.",
         history: [],
-        tools: [destinationTool],
+        tools: [{ ...destinationTool, route: undefined }],
         model: { provider: "test", id: "dispatch-test-model" },
         executeTool,
       },

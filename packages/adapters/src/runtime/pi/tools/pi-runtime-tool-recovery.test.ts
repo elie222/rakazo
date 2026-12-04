@@ -58,6 +58,45 @@ function firstText(content: unknown): string {
 }
 
 describe("recovering shortened connector results", () => {
+  it("retains formatted connector text removed by the aggregate display limit", async () => {
+    const first = "Start of the comment. ".repeat(700);
+    const second = "The invoice was already sent.";
+    const executeTool = vi.fn(async () => ({
+      kind: "agent_tool_result",
+      details: { ok: true },
+      content: [
+        { type: "text", text: first },
+        { type: "text", text: second },
+      ],
+    }));
+    const tools = toAgentTools([connector], hostFor(executeTool));
+    const result = await tools
+      .find((tool) => tool.name === connector.name)!
+      .execute("original", {});
+    const id = /read_tool_result, id "([^"]+)"/.exec(firstText(result.content))?.[1];
+    expect(id).toBeDefined();
+    expect(JSON.stringify(result.content)).not.toContain(second);
+
+    const read = tools.find((tool) => tool.name === READ_TOOL_RESULT)!;
+    const page = await read.execute("read", { id, offset: first.length + 1 });
+    expect(JSON.parse(firstText(page.content)).text).toBe(second);
+  });
+
+  it("keeps routing fields when only the soft display limit is exceeded", async () => {
+    const tickets = Array.from({ length: 800 }, (_, index) => ({ id: `fixture-ticket-${index}` }));
+    const output = { tickets, nextCursor: "fixture-next-page" };
+    const tools = toAgentTools(
+      [connector],
+      hostFor(async () => output),
+    );
+    const result = await tools
+      .find((tool) => tool.name === connector.name)!
+      .execute("original", {});
+    const preview = firstText(result.content);
+    expect(preview).toContain("read_tool_result");
+    expect(preview).toContain('"id":"fixture-ticket-200"');
+  });
+
   it.each([
     ["the display limit", 1_300],
     ["the model context budget", 350],

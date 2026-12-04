@@ -531,7 +531,7 @@ export function shortenToolResultText(
   source: string,
   size: number,
   tool: { name?: string; arguments?: unknown } = {},
-  options: { afterUse?: boolean; recoveryNotice?: string } = {},
+  options: { afterUse?: boolean; recoveryNotice?: string; requireFit?: boolean } = {},
 ): string {
   if (tool.name === READ_TOOL_RESULT) {
     const page = shortenToolResultPage(source, size);
@@ -539,8 +539,7 @@ export function shortenToolResultText(
   }
   const { recoveryNotice } = options;
   const lead = recoveryNotice ? `${recoveryNotice}\n` : "";
-  const budget = size - lead.length;
-  if (recoveryNotice && budget < 128) return recoveryNotice;
+  const budget = recoveryNotice ? Math.max(128, size - lead.length) : size;
   const evidence = lead && source.startsWith(lead) ? source.slice(lead.length) : source;
   const afterUse = options.afterUse || source.includes(OMITTED_AFTER_USE);
   const marker = recoveryNotice
@@ -557,7 +556,9 @@ export function shortenToolResultText(
       budget,
       recoveryNotice || afterUse ? marker : OMITTED_TEXT_BEFORE_USE,
     );
-  return recoveryNotice && preview.length > budget ? recoveryNotice : lead + preview;
+  return recoveryNotice && options.requireFit && lead.length + preview.length > size
+    ? recoveryNotice
+    : lead + preview;
 }
 
 /** Keep the head and tail halves of plain text around an omission marker. */
@@ -698,8 +699,13 @@ export function selectContext<T extends ContextMessage>(
   if (used > available) {
     if (options.truncateToolResults !== false) {
       let keptVerbatimWhole = false;
-      // Shorten long results first; only when that leaves the protected step over budget, shorten the short ones too.
-      for (const floor of [256, 0]) {
+      // Shorten long results first. Give up protected fields only when the step still cannot fit
+      // and the bot can read those fields through the recovery reference.
+      for (const { floor, requireFit } of [
+        { floor: 256, requireFit: false },
+        { floor: 0, requireFit: false },
+        ...(options.toolResultRecoveryNotice ? [{ floor: 0, requireFit: true }] : []),
+      ]) {
         let shortenedCount = 0;
         const shortened = messages.map((message, index) => {
           if (!protectedGroupIndexes.has(index) || message.role !== "toolResult") return message;
@@ -741,6 +747,7 @@ export function selectContext<T extends ContextMessage>(
             nativeCall ?? { name: message.toolName },
             {
               afterUse: index < latestAssistant,
+              requireFit,
               recoveryNotice: message.toolCallId
                 ? options.toolResultRecoveryNotice?.(message.toolCallId, serialized)
                 : undefined,

@@ -43,12 +43,12 @@ import {
 } from "../../context/tool-result-recovery.tool-definition.js";
 import type { PiAgentRuntimeOptions } from "../pi-runtime.js";
 import { sanitizeSensitiveText } from "../pi-runtime-errors.js";
-import { clipToolResultContent, clipToolResultText } from "../pi-runtime-limits.js";
+import { clipToolResultText } from "../pi-runtime-limits.js";
 import type { RuntimeModelTarget } from "../pi-runtime-models.js";
 import { recordPiTelemetryContent, withPiTelemetrySpan } from "../usage/pi-telemetry.js";
 import { COMPUTER_MODE_TOOLS } from "./pi-runtime-computer-mode.js";
 import { parametersFor, prepareFleetArguments } from "./pi-runtime-tool-parameters.js";
-import { serializeToolResult } from "./pi-runtime-tool-result.js";
+import { boundAgentToolResult, serializeToolResult } from "./pi-runtime-tool-result.js";
 import { useToolAgentTool } from "./pi-runtime-use-tool.js";
 
 export interface ToolCallBudget {
@@ -671,17 +671,26 @@ function toAgentTool(
                     },
                   },
                 );
-                if (isAgentToolExecutionResult(result)) {
+                const agentResult = isAgentToolExecutionResult(result);
+                const recovery =
+                  tool.route &&
+                  !isInternalTermination(result) &&
+                  toolResultError(agentResult ? result : { details: result }) === undefined
+                    ? host.toolResultRecovery
+                    : undefined;
+                const offerRecovery =
+                  recovery &&
+                  ((text: string, shortening: boolean) => {
+                    recovery.offer(toolCallId, text);
+                    return shortening ? recovery.notice(toolCallId, text) : undefined;
+                  });
+                if (agentResult) {
                   if (isToolPauseResult(result)) host.pausePending = true;
                   return keepToolResultWhole(tool.name, args)
                     ? result
-                    : boundAgentToolResult(result);
+                    : boundAgentToolResult(result, offerRecovery);
                 }
                 const lifted = liftMcpResultImages(result);
-                const recovery =
-                  tool.route && toolResultError({ details: result }) === undefined
-                    ? host.toolResultRecovery
-                    : undefined;
                 return {
                   content: [
                     {
@@ -692,11 +701,7 @@ function toAgentTool(
                         tool.name,
                         args,
                         host.request.verbatimMcpServers,
-                        recovery &&
-                          ((text, shortening) => {
-                            recovery.offer(toolCallId, text);
-                            return shortening ? recovery.notice(toolCallId, text) : undefined;
-                          }),
+                        offerRecovery,
                       ),
                     },
                     ...lifted.images,
@@ -776,14 +781,6 @@ function isAgentToolExecutionResult(result: unknown): result is AgentToolExecuti
           (item as { type?: unknown }).type === "image"),
     )
   );
-}
-
-function boundAgentToolResult<T>(result: AgentToolResult<T>): AgentToolResult<T> {
-  if (!result || !Array.isArray(result.content)) return result;
-  return {
-    ...result,
-    content: clipToolResultContent(result.content),
-  };
 }
 
 /** Origin + path only for activity chips; drop userinfo, query, and fragment. */
