@@ -89,10 +89,11 @@ export function voiceTranscriptionUsageUnit(
   return knownVoiceProvider(provider)?.transcriptionUsageUnit?.(model);
 }
 
-/** A custom transcription recipient, read from the credential about to be used. */
-export function voiceTranscriptionEndpoint(
+/** A custom speech recipient, read from the credential about to be used. */
+export function voiceEndpoint(
   provider: string,
   credential: string,
+  operation: "synthesize" | "transcribe",
 ): string | undefined {
-  return knownVoiceProvider(provider)?.transcriptionEndpoint?.(credential);
+  return knownVoiceProvider(provider)?.endpoint?.(credential, operation);
 }

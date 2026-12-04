@@ -10,6 +10,7 @@ use MessagePins, PinnedMessages from "./message-pins.contract"
 use ModelMenu from "../ui/model-menu.contract"
 use NextIcon, PreviousIcon from "../ui/icons.contract"
 use DictationButton, DictationView from "./dictation.contract"
+use ReadAloudState, SpokenMessagePlayer from "./read-aloud.contract"
 
 // The chat as a route of its own, under the platform's navigation bar (a phone).
 component ThreadScreen
@@ -89,9 +90,13 @@ component ThreadPane
   resource page = exactPage() as shape Page
   inject
     dictation: DictationView
+    readAloud: ReadAloudState
+    readMessage: action
     consumeDictation: action
   state draft = ""
   derive ownDictation = dictation.chat == chatKey
+  derive ownSpeech = readAloud.chat == chatKey
+  derive aimedSpeech = showingThread ? thread.rows.filter(r => r.messageId == aimedId and r.spoken != "") : []
   derive dictationBusy = ownDictation and dictation.busy
   task receiveWords when ownDictation and dictation.text != "" and draftRestored key=dictation.revision
     after(1, addDictation)
@@ -376,6 +381,10 @@ component ThreadPane
       hidePopover("message-menu")
       pinChat = chatKey
       send pinChanged = setMessagePin(kind, id, aimedId, not pinIds.includes(aimedId))
+  action speakAimed(id: string, botId: string, speech: string)
+    hidePopover("message-menu")
+    if showingThread and aimedSpeech.filter(row => row.messageId == id and row.voiceBotId == botId and row.spoken == speech).length > 0
+      readMessage(id, botId, speech)
   action replyTo(messageId: string)
     replyId = messageId
     replyChat = chatKey
@@ -656,6 +665,10 @@ component ThreadPane
           button press=toggleMessagePin popovertarget="message-menu" popovertargetaction="hide"
             disabled=pending(pinChanged) testId="menu-pin-message"
             text (pinIds.includes(aimedId) ? "Unpin message" : "Pin message")
+        for r in aimedSpeech key=r.id
+          button press=speakAimed(r.messageId, r.voiceBotId, r.spoken) popovertarget="message-menu" popovertargetaction="hide"
+            disabled=((readAloud.waiting and readAloud.message != aimedId) or dictation.busy) testId="read-message-aloud"
+            text (ownSpeech and readAloud.message == aimedId ? "Stop reading" : "Read aloud")
       column id="reaction-menu" popover="auto" role="menu"
         for e, i in ["👍", "👎", "❤️", "😂", "🎉", "😮"] key=e
           button press=react(e) popovertarget="reaction-menu" popovertargetaction="hide" aria-label=e
@@ -838,6 +851,14 @@ component ThreadPane
                     background-color = "accent"
                   Avatar(avatar=o.avatar, initial=o.initial, size=22)
                   text o.name line-clamp=1 min-width=0
+          if ownSpeech and readAloud.message != ""
+            SpokenMessagePlayer(speech=readAloud)
+          if ownSpeech and readAloud.error != ""
+            row align-items="center" gap=8 padding="0 12px"
+              Refusal(message=readAloud.error, testId="read-aloud-error")
+              if readAloud.settings != ""
+                link href=path("settingsPane", readAloud.settings) color="link-ink"
+                  text "Open settings"
           if ownDictation and dictation.error != ""
             column align-items="center" gap=4 padding="6px 12px 0"
               Refusal(message=dictation.error, testId="dictation-error")
@@ -861,7 +882,7 @@ component ThreadPane
             if kind == "bot" and modelPicker
               ComposerModel(botId=id, revision=revision, settingsTarget=(page.platform == "macos" ? "settings" : "_self"))
             column padding="6px 0"
-              DictationButton(current=ownDictation, enabled=(composer.id != "" and draftRestored and not pending(sent)))
+              DictationButton(current=ownDictation, enabled=(composer.id != "" and draftRestored and not pending(sent) and readAloud.message == ""))
             column padding="6px 0"
               if showingThread and thread.working and draft.trim() == "" and attachedPaths.length == 0
                 RoundAction(symbol="symbol:stop", label="Stop", enabled=true, tint="", press=stop, testId="stop")
