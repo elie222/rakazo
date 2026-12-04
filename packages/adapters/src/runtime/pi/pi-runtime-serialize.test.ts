@@ -219,28 +219,9 @@ describe("serializeToolResult", () => {
     expect(store.get(parsed.rakazoSavedResult.id)?.text).toBe(JSON.stringify(payload));
   });
 
-  it("lets a run page through the saved full MCP result via use_tool without re-calling the MCP server", async () => {
-    const rows = Array.from({ length: 260 }, (_, index) => ({
-      id: `item-${index}`,
-      summary: `Evidence record ${index} — ${"🚀".repeat(2)} ${"detail ".repeat(8)}`,
-    }));
-    const rawMcpResult = {
-      content: [{ type: "text", text: JSON.stringify({ rows }) }],
-    };
-    const executeTool = vi.fn(async () => rawMcpResult);
-    const builtins = selectBuiltinToolsForRun({
-      graphicalToolsAllowed: false,
-      groupId: null,
-      trigger: "user",
-      semanticMemoryEnabled: false,
-      messagingChannelRun: false,
-    });
-    const mcpTool = {
-      name: "mcp__tracker__list_items",
-      description: "List tracker items",
-      inputSchema: { type: "object", properties: { scope: { type: "string" } } },
-    };
-
+  function createSerializeTestHost(
+    executeTool: NonNullable<Parameters<typeof toAgentTools>[1]["request"]["executeTool"]>,
+  ): Parameters<typeof toAgentTools>[1] {
     const models = createRuntimeModels();
     const model: Model<"openai-completions"> = {
       id: "m",
@@ -254,7 +235,7 @@ describe("serializeToolResult", () => {
       contextWindow: 0,
       maxTokens: 0,
     };
-    const agentTools = toAgentTools([...builtins, mcpTool], {
+    return {
       signal: new AbortController().signal,
       queue: createQueue(),
       activeModel: {
@@ -285,7 +266,32 @@ describe("serializeToolResult", () => {
       abortTurn: () => undefined,
       pausePending: false,
       pendingShells: [],
+    };
+  }
+
+  it("lets a run page through the saved full MCP result via use_tool without re-calling the MCP server", async () => {
+    const rows = Array.from({ length: 260 }, (_, index) => ({
+      id: `item-${index}`,
+      summary: `Evidence record ${index} — ${"🚀".repeat(2)} ${"detail ".repeat(8)}`,
+    }));
+    const rawMcpResult = {
+      content: [{ type: "text", text: JSON.stringify({ rows }) }],
+    };
+    const executeTool = vi.fn(async () => rawMcpResult);
+    const builtins = selectBuiltinToolsForRun({
+      graphicalToolsAllowed: false,
+      groupId: null,
+      trigger: "user",
+      semanticMemoryEnabled: false,
+      messagingChannelRun: false,
     });
+    const mcpTool = {
+      name: "mcp__tracker__list_items",
+      description: "List tracker items",
+      inputSchema: { type: "object", properties: { scope: { type: "string" } } },
+    };
+
+    const agentTools = toAgentTools([...builtins, mcpTool], createSerializeTestHost(executeTool));
 
     const mcpAgentTool = agentTools.find((tool) => tool.name === "mcp__tracker__list_items");
     const useTool = agentTools.find((tool) => tool.name === "use_tool");
@@ -336,7 +342,46 @@ describe("serializeToolResult", () => {
     expect(executeTool).toHaveBeenCalledTimes(1);
   });
 
-  it("evicts oldest saved entries, isolates stores across turns, and keeps UTF-16 chunks well-formed", () => {
+  it("falls back to standard shortening without referencing read_tool_result when the run omits it", async () => {
+    const rawMcpResult = {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({
+            entries: Array.from({ length: 10 }, (_, index) => ({
+              id: `row-${index}`,
+              notes: `Detailed description ${index} `.repeat(120),
+            })),
+          }),
+        },
+      ],
+    };
+    const builtins = selectBuiltinToolsForRun({
+      graphicalToolsAllowed: false,
+      groupId: null,
+      trigger: "user",
+      semanticMemoryEnabled: false,
+      messagingChannelRun: false,
+      disabledBuiltinTools: ["read_tool_result"],
+    });
+    const mcpTool = {
+      name: "mcp__tracker__list_items",
+      description: "List tracker items",
+      inputSchema: { type: "object", properties: {} },
+    };
+    const host = createSerializeTestHost(vi.fn(async () => rawMcpResult));
+    const agentTools = toAgentTools([...builtins, mcpTool], host);
+    const mcpAgentTool = agentTools.find((tool) => tool.name === "mcp__tracker__list_items")!;
+
+    const result = await mcpAgentTool.execute("call-no-reader", {}, new AbortController().signal);
+    const text = (result.content[0] as { type: "text"; text: string }).text;
+    expect(host.savedToolResults).toBeUndefined();
+    expect(text).not.toContain("rakazoSavedResult");
+    expect(text).not.toContain("read_tool_result");
+    expect(text).toContain("Tool result truncated by Rakazo");
+  });
+
+  it("evicts oldest saved entries at the 16-entry cap", () => {
     const store = createSavedToolResultStore();
     const ids: string[] = [];
     for (let i = 0; i < 18; i += 1) {
@@ -346,37 +391,49 @@ describe("serializeToolResult", () => {
     expect(store.get(ids[1]!)).toBeUndefined();
     expect(store.get(ids[2]!)?.text).toBe("entry-2");
     expect(store.get(ids[17]!)?.text).toBe("entry-17");
+  });
 
-    // A separate turn or resumed host generates distinct IDs so stale IDs cannot collide.
-    const nextStore = createSavedToolResultStore();
-    const nextId = nextStore.save("mcp__test__other", "new-run-output")!.id;
-    expect(ids).not.toContain(nextId);
-    expect(nextStore.get(ids[17]!)).toBeUndefined();
+  it("isolates saved-result IDs across separate stores", () => {
+    const firstStore = createSavedToolResultStore();
+    const secondStore = createSavedToolResultStore();
+    const firstId = firstStore.save("mcp__test__op", "first-run-output")!.id;
+    const secondId = secondStore.save("mcp__test__other", "new-run-output")!.id;
 
-    expect(readSavedToolResult(store, { id: ids[0]! })).toMatchObject({
+    expect(firstId).not.toBe(secondId);
+    expect(secondStore.get(firstId)).toBeUndefined();
+  });
+
+  it("reports missing IDs and out-of-range offsets cleanly", () => {
+    const store = createSavedToolResultStore();
+    const savedId = store.save("mcp__test__op", "short")!.id;
+
+    expect(readSavedToolResult(store, { id: "tr-missing-1" })).toMatchObject({
       error: expect.stringContaining("not saved"),
     });
-    expect(readSavedToolResult(store, { id: ids[17]!, offset: 99 })).toMatchObject({
+    expect(readSavedToolResult(store, { id: savedId, offset: 99 })).toMatchObject({
       error: expect.stringContaining("past the end"),
     });
+  });
 
-    const emojiSaved = nextStore.save("mcp__test__emoji", "A🚀B")!;
-    const p1 = readSavedToolResult(nextStore, { id: emojiSaved.id, offset: 0, limit: 2 }) as {
+  it("snaps UTF-16 chunk boundaries cleanly without splitting surrogate pairs", () => {
+    const store = createSavedToolResultStore();
+    const emojiSaved = store.save("mcp__test__emoji", "A🚀B")!;
+
+    const p1 = readSavedToolResult(store, { id: emojiSaved.id, offset: 0, limit: 2 }) as {
       content: string;
       nextOffset: number;
     };
     expect(p1.content).toBe("A");
     expect(p1.nextOffset).toBe(1);
 
-    const p2 = readSavedToolResult(nextStore, { id: emojiSaved.id, offset: 1, limit: 1 }) as {
+    const p2 = readSavedToolResult(store, { id: emojiSaved.id, offset: 1, limit: 1 }) as {
       content: string;
       nextOffset: number;
     };
     expect(p2.content).toBe("🚀");
     expect(p2.nextOffset).toBe(3);
 
-    // An odd offset landing mid-surrogate snaps back cleanly rather than returning an orphan code unit.
-    const mid = readSavedToolResult(nextStore, { id: emojiSaved.id, offset: 2, limit: 2 }) as {
+    const mid = readSavedToolResult(store, { id: emojiSaved.id, offset: 2, limit: 2 }) as {
       content: string;
       startOffset: number;
       nextOffset: number;
@@ -385,7 +442,7 @@ describe("serializeToolResult", () => {
     expect(mid.startOffset).toBe(1);
     expect(mid.nextOffset).toBe(3);
 
-    const p3 = readSavedToolResult(nextStore, { id: emojiSaved.id, offset: 3, limit: 1 }) as {
+    const p3 = readSavedToolResult(store, { id: emojiSaved.id, offset: 3, limit: 1 }) as {
       content: string;
       truncated: boolean;
     };

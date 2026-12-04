@@ -1,7 +1,7 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import { isVerbatimMcpResult } from "../../../mcp/verbatim-mcp-result.js";
-import { positiveIntegerArg } from "../../../tools/workspace-file-tools.js";
+import { integerArg, positiveIntegerArg } from "../../../tools/workspace-file-tools.js";
 import { shortenToolResultText } from "../../context/context-selection.js";
 import { VERBATIM_TOOL_RESULTS } from "../../context/runtime-context.js";
 import { truncatedToolResultNote } from "../../context/runtime-context.prompt.js";
@@ -53,10 +53,6 @@ export function createSavedToolResultStore(): SavedToolResultStore {
   };
 }
 
-export function nonNegativeIntegerArg(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
-}
-
 function splitsSurrogatePair(text: string, index: number): boolean {
   if (index <= 0 || index >= text.length) return false;
   const before = text.charCodeAt(index - 1);
@@ -79,7 +75,7 @@ export function readSavedToolResult(
     };
   }
   const totalChars = saved.text.length;
-  const requestedOffset = nonNegativeIntegerArg(args.offset) ?? 0;
+  const requestedOffset = integerArg(args.offset, 0) ?? 0;
   if (requestedOffset > totalChars || (totalChars > 0 && requestedOffset === totalChars)) {
     return {
       error: `offset ${requestedOffset} is past the end of tool result "${id}", which has ${totalChars} characters.`,

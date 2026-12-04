@@ -57,9 +57,14 @@ function imageTooLarge(computerMode: ComputerMode, botId: string, storedPath: st
   return `image is over ${TOOL_IMAGE_MAX_BYTES / 1024 / 1024} MB; save a smaller copy with shell (convert ${shellQuote(source)} -resize 2000x2000 ${shellQuote(copy)}) and read that`;
 }
 
+/** An optional integer argument at or above `min`; anything else is ignored. */
+export function integerArg(value: unknown, min = 1): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value >= min ? value : undefined;
+}
+
 /** An optional argument the model must send as a positive integer; anything else is ignored. */
 export function positiveIntegerArg(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isInteger(value) && value >= 1 ? value : undefined;
+  return integerArg(value, 1);
 }
 
 type ReadFileRangeResult = {

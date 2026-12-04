@@ -33,7 +33,7 @@ import { FIND_TOOL, USE_TOOL } from "../../../tools/builtin.tool-definition.js";
 import { findTools, partitionTools } from "../../../tools/builtin-tool-bridge.js";
 import { CATALOG_EXECUTE } from "../../../tools/lazy-tool-catalog.js";
 import { SCHEDULE_TOOL_NAMES } from "../../../tools/schedule-tools.js";
-import { positiveIntegerArg } from "../../../tools/workspace-file-tools.js";
+import { integerArg, positiveIntegerArg } from "../../../tools/workspace-file-tools.js";
 import { VERBATIM_TOOL_RESULTS } from "../../context/runtime-context.js";
 import type { PiAgentRuntimeOptions } from "../pi-runtime.js";
 import { sanitizeSensitiveText } from "../pi-runtime-errors.js";
@@ -44,7 +44,6 @@ import { COMPUTER_MODE_TOOLS } from "./pi-runtime-computer-mode.js";
 import type { SavedToolResultStore } from "./pi-runtime-saved-results.js";
 import {
   createSavedToolResultStore,
-  nonNegativeIntegerArg,
   readSavedToolResult,
   serializeToolResult,
 } from "./pi-runtime-saved-results.js";
@@ -79,12 +78,20 @@ export function maxToolCallsPerTurn(env: NodeJS.ProcessEnv = process.env): numbe
 
 export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost): AgentTool[] {
   const { listed, deferred } = partitionTools(toolDefs);
+  const hasUseTool = listed.some((tool) => tool.name === USE_TOOL && !tool.route);
+  const canReadSavedResults =
+    listed.some((tool) => tool.name === "read_tool_result") ||
+    (hasUseTool && deferred.some((tool) => tool.name === "read_tool_result"));
+  // Only retain full outputs when this run can actually invoke read_tool_result.
+  host.savedToolResults = canReadSavedResults
+    ? (host.savedToolResults ?? createSavedToolResultStore())
+    : undefined;
   const named = namedAgentTools(listed);
   const listedByExposedName = named.map(({ tool, name }) => ({ ...tool, name }));
   const tools = named.map(({ tool, name }) =>
     toAgentTool(tool, host, name, { deferred, listed: listedByExposedName }),
   );
-  if (!listed.some((tool) => tool.name === USE_TOOL && !tool.route)) return tools;
+  if (!hasUseTool) return tools;
   const runnable = new Map(
     [...tools, ...deferred.map((tool) => toAgentTool(tool, host, tool.name, { viaUseTool: true }))]
       .filter((tool) => tool.name !== FIND_TOOL && tool.name !== USE_TOOL)
@@ -439,7 +446,7 @@ function toAgentTool(
         };
       }
       if (tool.name === "read_tool_result") {
-        const offset = nonNegativeIntegerArg(raw.offset);
+        const offset = integerArg(raw.offset, 0);
         const limit = positiveIntegerArg(raw.limit);
         return {
           id: String(raw.id ?? "").trim(),
@@ -616,7 +623,6 @@ function toAgentTool(
                     if (isToolPauseResult(result)) host.pausePending = true;
                     return result;
                   }
-                  host.savedToolResults ??= createSavedToolResultStore();
                   return {
                     content: [
                       {
@@ -688,7 +694,6 @@ function toAgentTool(
                     : boundAgentToolResult(result);
                 }
                 const lifted = liftMcpResultImages(result);
-                host.savedToolResults ??= createSavedToolResultStore();
                 return {
                   content: [
                     {
