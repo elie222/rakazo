@@ -72,12 +72,10 @@ export function spacesRoutes(ctx: RouterContext) {
           input.setting,
           input.enabled,
         );
-        if (input.setting === "confirmations") {
-          await deps.events.publishSpaceChange?.(
-            accountPreferencesChangesScope(context.actor.userId),
-            "preferences",
-          );
-        }
+        await deps.events.publishSpaceChange?.(
+          accountPreferencesChangesScope(context.actor.userId),
+          "preferences",
+        );
         return updated;
       }),
     },
