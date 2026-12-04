@@ -190,9 +190,8 @@ function updateInput(
   const name = draft.name.trim() || ROUTINE_DEFAULT_NAME;
   const prompt = draft.prompt.trim() || ROUTINE_DEFAULT_PROMPT;
   const repeats = routineCanEnd(crons, watch !== null, eventTriggered(draft));
-  const armOneShot = routineNeedsOneShotArm(routine, crons);
+  const armOneShot = draft.runAtLocal !== "" && routineNeedsOneShotArm(routine, crons);
   const runAt = armOneShot ? zonedDateTime(draft.runAtLocal, routine.timezone) : null;
-  if (armOneShot && !draft.runAtLocal) throw new Refusal("Choose a run time.");
   if (armOneShot && (!runAt || runAt.getTime() <= Date.now()))
     throw new Refusal("Run time must be in the future.");
   const model = routineModel(draft);

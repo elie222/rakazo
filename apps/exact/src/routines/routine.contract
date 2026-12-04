@@ -1,6 +1,6 @@
 use Page, Reply, BotModel from "../shapes.contract"
 use RoutineTimezone, RoutineTiming, RoutineScheduleOptions, RoutineScheduleDraft, RoutineInterval, RoutineDraft, RoutineWatchDraft, RoutineEdit, RoutineInbound, RoutineKey from "./shapes.contract"
-use FieldLabel, TextField from "../ui/fields.contract"
+use FieldFrame, FieldLabel, TextField from "../ui/fields.contract"
 use PrimaryButton, SmallButton from "../ui/buttons.contract"
 use Switch from "../ui/switch.contract"
 use ModelMenu from "../ui/model-menu.contract"
@@ -297,9 +297,9 @@ component RoutineForm
               if timing.needsRunTime and not readOnly
                 column
                   FieldLabel(label="Run once at")
-                  input type="datetime-local" value=d.runAtLocal change=editRunAt disabled=busy aria-label="Run once at"
-                    testId="routine-run-at" min-height="control.default" border="1px solid input" border-radius="radius.control"
-                    padding="0 8px" background-color="transparent" color="foreground"
+                  FieldFrame()
+                    input type="datetime-local" value=d.runAtLocal change=editRunAt disabled=busy aria-label="Run once at"
+                      testId="routine-run-at" flex=1 min-width=0 border="none" outline="none" background-color="transparent" color="foreground"
               if d.webhook
                 InboundTrigger(kind="webhook", saved=(savedId != ""), configured=inbound.keyConfigured, url=inbound.webhookUrl,
                   secret=secret, busy=(busy or readOnly or pending(key)), remove=removeWebhook, reveal=revealKey, hide=hideKey,

@@ -14,7 +14,6 @@ import {
   routineCopy,
   routineNeedsOneShotArm,
   routineScheduleUsesTime,
-  wallClock,
 } from "@rakazo/core/routine-presets";
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { rpc } from "../api/client.ts";
@@ -136,9 +135,7 @@ function draftOf(routine: Routine): Draft {
       };
     }),
     endsOn: base.endsOn,
-    runAtLocal: routineNeedsOneShotArm(routine, routine.crons)
-      ? wallClock(new Date(Date.now() + 60 * 60 * 1000), routine.timezone).slice(0, 16)
-      : "",
+    runAtLocal: "",
     webhook: routine.webhookEnabled,
     github: routine.githubEnabled,
     message: routine.messageProvider ?? "",
