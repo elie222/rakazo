@@ -11,7 +11,7 @@ export function serializeToolResult(
   name: string,
   args: Record<string, unknown>,
   verbatimMcpServers?: AgentRunRequest["verbatimMcpServers"],
-  retain?: (text: string) => string | undefined,
+  offerRecovery?: (text: string, shortening: boolean) => string | undefined,
 ) {
   try {
     const text = JSON.stringify(result);
@@ -19,8 +19,9 @@ export function serializeToolResult(
     // skill-tools.ts already bounds skill content; the context budget selector may still shorten it.
     if (VERBATIM_TOOL_RESULTS.has(name) || isVerbatimMcpResult(name, args, verbatimMcpServers))
       return text;
-    const recoveryNotice = retain?.(text);
-    if (text.length <= TOOL_RESULT_TEXT_LIMIT) return text;
+    const shortening = text.length > TOOL_RESULT_TEXT_LIMIT;
+    const recoveryNotice = offerRecovery?.(text, shortening);
+    if (!shortening) return text;
     return (strategy ?? DEFAULT_CONTEXT_STRATEGY) === "current" && !recoveryNotice
       ? clipToolResultText(text)
       : shortenToolResultText(

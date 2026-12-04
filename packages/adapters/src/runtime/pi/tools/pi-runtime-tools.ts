@@ -79,7 +79,8 @@ export function maxToolCallsPerTurn(env: NodeJS.ProcessEnv = process.env): numbe
 
 export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost): AgentTool[] {
   const { listed, deferred } = partitionTools(toolDefs);
-  if (listed.some((tool) => tool.route)) host.toolResultRecovery = new ToolResultRecovery();
+  if (listed.some((tool) => tool.route))
+    host.toolResultRecovery = new ToolResultRecovery(host.request.secrets);
   const named = namedAgentTools(listed);
   const listedByExposedName = named.map(({ tool, name }) => ({ ...tool, name }));
   const tools = named.map(({ tool, name }) =>
@@ -692,9 +693,9 @@ function toAgentTool(
                         args,
                         host.request.verbatimMcpServers,
                         recovery &&
-                          ((text) => {
-                            recovery.retain(toolCallId, text, host.request.secrets ?? []);
-                            return recovery.notice(toolCallId);
+                          ((text, shortening) => {
+                            recovery.offer(toolCallId, text);
+                            return shortening ? recovery.notice(toolCallId, text) : undefined;
                           }),
                       ),
                     },

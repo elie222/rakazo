@@ -1,5 +1,20 @@
+import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import { describe, expect, it } from "vitest";
-import { redactConnectorPayload, sanitizeConnectorError } from "./connector-safety.js";
+import {
+  redactConnectorPayload,
+  redactKeptToolText,
+  sanitizeConnectorError,
+} from "./connector-safety.js";
+
+it("scans large quoted values without backtracking while redacting credential fields", () => {
+  const comment = "token".repeat(190_000);
+  const input = JSON.stringify({ comment, api_key: "fake-example" });
+  let redacted = "";
+  expectLinearTime(() => {
+    redacted = redactKeptToolText(input, []);
+  });
+  expect(redacted).toBe(JSON.stringify({ comment, api_key: "[redacted]" }));
+});
 
 describe("redactConnectorPayload", () => {
   it("redacts secrets that JSON escapes in property names and values", () => {

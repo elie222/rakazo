@@ -1,14 +1,14 @@
 import { redactSecrets } from "@rakazo/core";
 import { sanitizeSensitiveText } from "../runtime/pi/pi-runtime-errors.js";
 
-/** A JSON field whose name says it holds a credential, with its string value. */
-const CREDENTIAL_FIELD =
-  /("[\w-]*(?:api[_-]?key|token|password|passwd|secret|authorization|credential)[\w-]*"\s*:\s*)"(?:[^"\\]|\\.)*"/gi;
+const STRING_FIELD = /("([\w-]+)"\s*:\s*)"(?:[^"\\]|\\.)*"/g;
+const CREDENTIAL_NAME = /api[_-]?key|token|password|passwd|secret|authorization|credential/i;
 
 export function redactKeptToolText(text: string, secrets: readonly string[]): string {
   return sanitizeSensitiveText(redactSecrets(text, secrets)).replace(
-    CREDENTIAL_FIELD,
-    '$1"[redacted]"',
+    STRING_FIELD,
+    (field, prefix: string, name: string) =>
+      CREDENTIAL_NAME.test(name) ? `${prefix}"[redacted]"` : field,
   );
 }
 

@@ -43,7 +43,7 @@ export interface ContextSelectionOptions {
   strategy: ContextStrategy;
   /** Never drop current request, steering, approvals or authoritative constraints. */
   protectedIndexes?: readonly number[];
-  toolResultRecoveryNotice?: (toolCallId: string) => string | undefined;
+  toolResultRecoveryNotice?: (toolCallId: string, shortenedFrom?: string) => string | undefined;
   recentExchanges?: number;
   /** A user message that rides along with an exchange (a recalled-memory note) without being one. */
   notAnExchange?: (message: ContextMessage) => boolean;
@@ -742,7 +742,7 @@ export function selectContext<T extends ContextMessage>(
             {
               afterUse: index < latestAssistant,
               recoveryNotice: message.toolCallId
-                ? options.toolResultRecoveryNotice?.(message.toolCallId)
+                ? options.toolResultRecoveryNotice?.(message.toolCallId, serialized)
                 : undefined,
             },
           );

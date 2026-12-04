@@ -590,7 +590,7 @@ export function createRuntimeContextPolicy(
           { name: message.toolName },
           {
             afterUse: true,
-            recoveryNotice: options.toolResultRecoveryNotice?.(message.toolCallId),
+            recoveryNotice: options.toolResultRecoveryNotice?.(message.toolCallId, source),
           },
         );
         if (shortened.length >= source.length) return message;

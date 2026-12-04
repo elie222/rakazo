@@ -49,16 +49,21 @@ export function shortenToolResultPage(source: string, size: number): string | un
 export class ToolResultRecovery {
   private readonly results = new Map<string, string>();
   private readonly ids = new Map<string, string>();
+  private readonly candidates = new Set<string>();
   private bytes = 0;
 
-  retain(callId: string, text: string, secrets: readonly string[]): void {
-    if (!callId || text.length <= 128 || text.length > RESULT_MAX_BYTES || this.ids.has(callId))
-      return;
+  constructor(private readonly secrets: readonly string[] = []) {}
+
+  offer(callId: string, text: string): void {
+    if (callId && text.length > 128 && text.length <= RESULT_MAX_BYTES) this.candidates.add(callId);
+  }
+
+  private retain(callId: string, text: string): void {
     const bytes = Buffer.byteLength(text, "utf8");
     if (bytes > RESULT_MAX_BYTES || this.bytes + bytes > ATTEMPT_MAX_BYTES) return;
     const safe = redactKeptToolText(
       text,
-      secrets.flatMap((secret) => [secret, JSON.stringify(secret).slice(1, -1)]),
+      this.secrets.flatMap((secret) => [secret, JSON.stringify(secret).slice(1, -1)]),
     );
     const safeBytes = Buffer.byteLength(safe, "utf8");
     if (safeBytes > RESULT_MAX_BYTES || this.bytes + safeBytes > ATTEMPT_MAX_BYTES) return;
@@ -68,7 +73,9 @@ export class ToolResultRecovery {
     this.bytes += Math.max(bytes, safeBytes);
   }
 
-  notice = (callId: string): string | undefined => {
+  notice = (callId: string, shortenedFrom?: string): string | undefined => {
+    if (shortenedFrom !== undefined && this.candidates.delete(callId))
+      this.retain(callId, shortenedFrom);
     const id = this.ids.get(callId);
     return id === undefined ? undefined : toolResultRecoveryNotice(id);
   };
