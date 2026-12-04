@@ -8,6 +8,13 @@ type ThreadClient = Pick<PrismaClient, "thread">;
 
 export const PRIVATE_CHAT_COMPUTER_OFF = "The bot's shared computer is off in private chats.";
 
+/** A private bot's chats each belong to one member, so none of them hands the shared computer over. */
+export class PrivateChatComputerOffError extends ClientError {
+  constructor() {
+    super("BAD_REQUEST", PRIVATE_CHAT_COMPUTER_OFF);
+  }
+}
+
 export function conversationModeOf(bot: { conversationMode?: string | null }): ConversationMode {
   return bot.conversationMode === "private" ? "private" : "shared";
 }

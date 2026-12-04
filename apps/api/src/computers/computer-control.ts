@@ -29,7 +29,7 @@ import {
   createRepos,
   IsolationError,
   isPrivateBot,
-  PRIVATE_CHAT_COMPUTER_OFF,
+  PrivateChatComputerOffError,
   recordComputerRunEnd,
   spaceIsShared,
 } from "@rakazo/db";
@@ -140,12 +140,7 @@ export class ComputerControlEndedError extends ClientError {
   }
 }
 
-/** A private bot's chats each belong to one member, so none of them hands the shared computer over. */
-export class PrivateChatComputerOffError extends ClientError {
-  constructor() {
-    super("BAD_REQUEST", PRIVATE_CHAT_COMPUTER_OFF);
-  }
-}
+export { PrivateChatComputerOffError };
 
 class ComputerControlHeldError extends ClientError {
   constructor() {

@@ -3,7 +3,7 @@ import type { Actor } from "@rakazo/contracts";
 import { attachmentComputerPath } from "@rakazo/core";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
-import { IsolationError } from "@rakazo/db";
+import { ChatMovedError, IsolationError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { InboundAttachmentUnavailableError } from "../messaging/inbound-attachments.js";
 import type { DownloadBudget } from "../messaging/intake/download-budget.js";
@@ -1048,5 +1048,40 @@ describe("listSpaceArtifacts cursor validation", () => {
       ),
     ).rejects.toBeInstanceOf(ArtifactListCursorError);
     expect(queryRaw).not.toHaveBeenCalled();
+  });
+});
+
+describe("createOwnedArtifact replay across conversation mode switches", () => {
+  it("refuses a replayed nonce whose stored file belongs to the bot's other chat mode", async () => {
+    const prisma = {
+      bot: {
+        findFirst: vi.fn(async () => ({ conversationMode: "private" })),
+      },
+      artifact: {
+        findFirst: vi.fn(async () => ({
+          id: "art-shared",
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          botId: "bot-1",
+          groupId: null,
+          memberUserId: null,
+          clientNonce: "upload-nonce-1",
+        })),
+      },
+    } as unknown as PrismaClient;
+
+    await expect(
+      createOwnedArtifact(
+        { prisma, artifacts: { put: vi.fn(), remove: vi.fn() } as unknown as ArtifactStore },
+        actor,
+        {
+          botId: "bot-1",
+          name: "notes.txt",
+          mimeType: "text/plain",
+          contentBase64: Buffer.from("hello").toString("base64"),
+          clientNonce: "upload-nonce-1",
+        },
+      ),
+    ).rejects.toBeInstanceOf(ChatMovedError);
   });
 });

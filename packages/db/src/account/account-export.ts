@@ -260,6 +260,8 @@ async function* spaceRecords(
         ...tenant,
         id: { gt: cursor },
         externalConversationId: null,
+        // Member-owned private chats and helpers started from them stay out of Space exports.
+        memberUserId: null,
         OR: [
           { botId: { in: [...botIds] } },
           { groupId: { in: [...groupIds] } },

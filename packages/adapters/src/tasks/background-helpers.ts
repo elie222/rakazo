@@ -173,9 +173,15 @@ export async function startBackgroundHelper(
       payload: { messageId: message.id, role: "bot", blocks: [card] },
     });
     // The helper's own thread: no chat list shows it, nothing sent to the bot waits behind the
-    // helper, and it goes when the bot is deleted.
+    // helper, and it goes when the bot is deleted. A helper started from a private chat keeps that
+    // member on its thread so exports, departures and row security keep its content private too.
     const helperThread = await tx.thread.create({
-      data: { spaceId: run.spaceId, userId: run.userId, helperBotId: bot.id },
+      data: {
+        spaceId: run.spaceId,
+        userId: run.userId,
+        helperBotId: bot.id,
+        ...(ctx.privateMemberUserId ? { memberUserId: ctx.privateMemberUserId } : {}),
+      },
       select: { id: true },
     });
     const task = await tx.task.create({

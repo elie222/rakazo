@@ -193,3 +193,14 @@ it("saves and clears drafts in the cache while every copy skips a folder", () =>
   expect(files.has(groupPath)).toBe(false);
   expect(files.has("document/composer-drafts-legacy-done")).toBe(true);
 });
+
+it("migrates a legacy bot:<id> draft once into the first thread-qualified scope", () => {
+  const legacyScope: ComposerDraftScope = { ...scope, threadKey: "bot:bot-1" };
+  const sharedScope: ComposerDraftScope = { ...scope, threadKey: "bot:bot-1:thread-shared" };
+  const privateScope: ComposerDraftScope = { ...scope, threadKey: "bot:bot-1:thread-private" };
+  expect(writeComposerDraft(legacyScope, "Carry this over", [])).toBe(true);
+
+  expect(readComposerDraft(sharedScope).text).toBe("Carry this over");
+  expect(readComposerDraft(legacyScope).text).toBe("");
+  expect(readComposerDraft(privateScope).text).toBe("");
+});

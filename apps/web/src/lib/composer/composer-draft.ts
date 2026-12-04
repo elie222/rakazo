@@ -1,5 +1,13 @@
 import type { ComposerMentionBinding } from "@rakazo/core";
-import { createKeyedListeners, validateComposerMentionBindings } from "@rakazo/core";
+import {
+  chatThreadKey,
+  composerDraftKey,
+  createKeyedListeners,
+  legacyBotDraftKey,
+  validateComposerMentionBindings,
+} from "@rakazo/core";
+
+export { chatThreadKey, composerDraftKey };
 
 export const COMPOSER_DRAFT_STORAGE_PREFIX = "rakazo.composerDraft.";
 const COMPOSER_BINDINGS_STORAGE_PREFIX = "rakazo.composerBindings.";
@@ -216,12 +224,38 @@ function composerNonceStorageKey(threadKey: string): string {
  * user has not touched, so an unchanged retry is recognized as the same
  * message instead of creating a duplicate.
  */
+/**
+ * Moves a draft saved under the earlier `bot:<id>` key into `bot:<id>:<threadId>` once,
+ * only when the thread-qualified key has nothing yet, so an upgrade keeps unsent words and
+ * a later mode switch into another thread never pulls them over.
+ */
+function migrateLegacyBotDraft(threadKey: string, storage: DraftStorage): void {
+  const legacy = legacyBotDraftKey(threadKey);
+  if (!legacy) return;
+  if (storage.getItem(composerDraftStorageKey(threadKey)) !== null) return;
+  const legacyDraft = storage.getItem(composerDraftStorageKey(legacy));
+  if (legacyDraft === null) return;
+  storage.setItem(composerDraftStorageKey(threadKey), legacyDraft);
+  storage.removeItem(composerDraftStorageKey(legacy));
+  const legacyBindings = storage.getItem(composerDraftBindingsKey(legacy));
+  if (legacyBindings !== null) {
+    storage.setItem(composerDraftBindingsKey(threadKey), legacyBindings);
+    storage.removeItem(composerDraftBindingsKey(legacy));
+  }
+  const legacyNonce = storage.getItem(composerNonceStorageKey(legacy));
+  if (legacyNonce !== null) {
+    storage.setItem(composerNonceStorageKey(threadKey), legacyNonce);
+    storage.removeItem(composerNonceStorageKey(legacy));
+  }
+}
+
 export function readComposerRetryNonce(
   threadKey: string,
   storage: DraftStorage | null = getLocalStorage(),
 ): string | null {
   if (!storage || !threadKey) return null;
   try {
+    migrateLegacyBotDraft(threadKey, storage);
     return storage.getItem(composerNonceStorageKey(threadKey));
   } catch {
     return null;
@@ -259,6 +293,7 @@ export function readComposerDraftBindings(
   if (!storage || !threadKey) return [];
   const key = composerDraftBindingsKey(threadKey);
   try {
+    migrateLegacyBotDraft(threadKey, storage);
     const raw = readBindingRecord(threadKey, storage);
     if (!raw) return [];
     const record = JSON.parse(raw);
@@ -284,6 +319,7 @@ export function readComposerDraft(
 ): string {
   if (!storage || !threadKey) return "";
   try {
+    migrateLegacyBotDraft(threadKey, storage);
     return storage.getItem(composerDraftStorageKey(threadKey)) ?? "";
   } catch {
     return "";
@@ -319,11 +355,6 @@ export function writeComposerDraft(
   }
 }
 
-/** The composer key for a chat: one bot's chat or a group's. */
-export function composerDraftKey(target: { botId: string } | { groupId: string }): string {
-  return "botId" in target ? `bot:${target.botId}` : `group:${target.groupId}`;
-}
-
 /**
  * The thread a bot chat shows the viewer: the open snapshot once it is this bot's, else the
  * bot's own. A bot that switches between shared and private chats changes it.
@@ -335,11 +366,6 @@ export function shownBotThreadId(
 ): string | undefined {
   if (!botId) return undefined;
   return snapshot?.botId === botId ? snapshot.threadId : botThreadId;
-}
-
-/** Where a chat's unsent words and files wait: the chat key narrowed to the thread on screen. */
-export function chatThreadKey(chatKey: string, threadId: string | undefined): string {
-  return threadId ? `${chatKey}:${threadId}` : chatKey;
 }
 
 const composerOffers = createKeyedListeners<string>();

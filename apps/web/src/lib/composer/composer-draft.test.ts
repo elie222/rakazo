@@ -11,6 +11,7 @@ import {
   offerComposerText,
   readComposerDraft,
   readComposerDraftBindings,
+  readComposerRetryNonce,
   settleComposerDraftSubmission,
   shownBotThreadId,
   subscribeComposerOffer,
@@ -215,5 +216,27 @@ describe("legacy send envelope cleanup", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("migrates a legacy bot:<id> draft once into the first thread-qualified key", () => {
+    const storage = browserStorage();
+    const binding = {
+      start: 0,
+      end: 4,
+      mention: { kind: "bot" as const, id: "bot-2", name: "Ada" },
+    };
+    storage.setItem("rakazo.composerDraft.bot:bot-1", "@Ada follow up");
+    storage.setItem(
+      "rakazo.composerBindings.bot:bot-1",
+      JSON.stringify({ version: 1, text: "@Ada follow up", bindings: [binding] }),
+    );
+    storage.setItem("rakazo.composerNonce.bot:bot-1", "nonce-1");
+
+    expect(readComposerDraft("bot:bot-1:thread-shared", storage)).toBe("@Ada follow up");
+    expect(readComposerDraftBindings("bot:bot-1:thread-shared", storage)).toEqual([binding]);
+    expect(readComposerRetryNonce("bot:bot-1:thread-shared", storage)).toBe("nonce-1");
+    expect(storage.getItem("rakazo.composerDraft.bot:bot-1")).toBeNull();
+    // Moving to a private chat thread later starts clean rather than re-reading the legacy entry.
+    expect(readComposerDraft("bot:bot-1:thread-private", storage)).toBe("");
   });
 });

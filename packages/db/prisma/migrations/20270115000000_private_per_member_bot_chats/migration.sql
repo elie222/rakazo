@@ -20,7 +20,8 @@ ALTER TABLE "threads" ADD CONSTRAINT "threads_owner_chk" CHECK (
   num_nonnulls("botId", "groupId", "externalConversationId", "helperBotId", "memberBotId") = 1
 ) NOT VALID;
 ALTER TABLE "threads" ADD CONSTRAINT "threads_member_pair_chk" CHECK (
-  ("memberBotId" IS NULL) = ("memberUserId" IS NULL)
+  ("memberBotId" IS NULL OR "memberUserId" IS NOT NULL)
+  AND ("memberUserId" IS NULL OR "memberBotId" IS NOT NULL OR "helperBotId" IS NOT NULL)
 ) NOT VALID;
 
 -- CreateTable

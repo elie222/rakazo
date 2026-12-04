@@ -12,7 +12,7 @@ import {
   messagingDmSurfaceNote,
   nonOwnerChatPrivacyBlock,
 } from "@rakazo/core";
-import { mayBeChannelMessage, PRIVATE_CHAT_COMPUTER_OFF, parseComputerMode } from "@rakazo/db";
+import { mayBeChannelMessage, PrivateChatComputerOffError, parseComputerMode } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { createApprovedEffectReplayQueue } from "../../approvals/approval-effect.js";
 import { appendOutsideText, taskPromptIsOutside } from "../../approvals/review-target-sources.js";
@@ -269,7 +269,7 @@ export async function prepareRunComputer(
   const runComputer = lazyRunComputer(
     async () => {
       // The computer is the Space's: what one member does there, every other member could see.
-      if (privateMemberUserId) throw new Error(PRIVATE_CHAT_COMPUTER_OFF);
+      if (privateMemberUserId) throw new PrivateChatComputerOffError();
       if (!hold.computerLease) {
         hold.computerLease = await waitForRunComputerLease(
           deps.prisma,

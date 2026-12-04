@@ -1,5 +1,4 @@
 import { t } from "@lingui/core/macro";
-import { CHAT_MOVED_ERROR_CODE } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   abortableDelay,
@@ -36,6 +35,7 @@ import {
   startWaitSound,
   stopWaitSound,
 } from "./call-sounds";
+import { createCallThreadGuard } from "./call-thread-guard";
 
 /** A call that cannot reach the microphone or the server this many turns in a row hangs up. */
 export const MAX_TURN_FAILURES = 3;
@@ -87,17 +87,7 @@ export function productionDeps({
       throw error;
     }
   };
-  // The chat the call began in; a turn is refused once the bot moves this person to another,
-  // and the call ends rather than speak into a chat that is no longer theirs.
-  let callThreadId = threadId;
-  const endOnMoved = async <T>(request: Promise<T>): Promise<T> => {
-    try {
-      return await request;
-    } catch (error) {
-      if ((error as { code?: unknown }).code === CHAT_MOVED_ERROR_CODE) onFeedLost();
-      throw error;
-    }
-  };
+  const threadGuard = createCallThreadGuard({ threadId, onFeedLost });
   const own: CallDeps = {
     dictate: dictateTurn,
     record: async (signal) => {
@@ -109,12 +99,8 @@ export function productionDeps({
     send: (botId, text, clientNonce) =>
       endOnUnauthorized(
         callContext().then(async (requestContext) => {
-          const sent = await endOnMoved(
-            rpc(
-              "threads/send",
-              { botId, clientNonce, text, expectedThreadId: callThreadId },
-              { requestContext },
-            ),
+          const sent = await threadGuard.run((expectedThreadId) =>
+            rpc("threads/send", { botId, clientNonce, text, expectedThreadId }, { requestContext }),
           );
           return sent.runId;
         }),
@@ -128,10 +114,10 @@ export function productionDeps({
     followUp: (botId, text, clientNonce) =>
       endOnUnauthorized(
         callContext().then(async (requestContext) => {
-          await endOnMoved(
+          await threadGuard.run((expectedThreadId) =>
             rpc(
               "threads/followUp",
-              { botId, text, clientNonce, expectedThreadId: callThreadId },
+              { botId, text, clientNonce, expectedThreadId },
               { requestContext },
             ),
           );
@@ -157,7 +143,7 @@ export function productionDeps({
           onReply,
           onEnded,
           onThread: (thread, reply) => {
-            callThreadId ??= thread.threadId;
+            threadGuard.recordThreadId(thread.threadId);
             onThread(thread, reply);
           },
           onFeedLost,

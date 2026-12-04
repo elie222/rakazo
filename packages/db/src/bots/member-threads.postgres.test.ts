@@ -1,11 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { readAccountExport } from "../account/account-export.js";
 import { withResolvedArtifactVersion } from "../artifacts/artifact-versions.js";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem, runAsTenant } from "../database/row-security.js";
 import { appendEventInTransaction } from "../threads/events.js";
 import { createThreadMessageInTransaction } from "../threads/messages.js";
+import { commitBotUpdate } from "./bot-update.js";
 import { ensureMemberThread, isSpaceOwner } from "./member-threads.js";
 
 // Needs DATABASE_URL as the runtime login and DATABASE_MIGRATION_URL as the owner, as
@@ -288,5 +290,98 @@ describePostgres("private member chats (PostgreSQL)", () => {
       events: 0,
       artifacts: 0,
     });
+  });
+
+  it("keeps private helper threads isolated from other members and out of account exports", async () => {
+    await system.member.upsert({
+      where: { organizationId_userId: { organizationId, userId: alice } },
+      create: {
+        id: `org-alice-${suffix}`,
+        organizationId,
+        userId: alice,
+        role: "owner",
+        createdAt: new Date(),
+      },
+      update: {},
+    });
+    await system.spaceMember.upsert({
+      where: { spaceId_userId: { spaceId, userId: alice } },
+      create: {
+        id: `sm-alice-${suffix}`,
+        organizationId,
+        spaceId,
+        userId: alice,
+        role: "owner",
+        createdAt: new Date(),
+      },
+      update: {},
+    });
+    const privateHelper = await system.thread.create({
+      data: { spaceId, userId: bob, helperBotId: botId, memberUserId: bob },
+      select: { id: true },
+    });
+    const sharedHelper = await system.thread.create({
+      data: { spaceId, userId: alice, helperBotId: botId },
+      select: { id: true },
+    });
+    await system.$transaction(async (tx) => {
+      await createThreadMessageInTransaction(tx, {
+        threadId: privateHelper.id,
+        role: "bot",
+        botId,
+        blocks: [{ kind: "text", text: "bob-private-helper-result" }],
+      });
+      await createThreadMessageInTransaction(tx, {
+        threadId: sharedHelper.id,
+        role: "bot",
+        botId,
+        blocks: [{ kind: "text", text: "shared-helper-result" }],
+      });
+    });
+
+    const exported: Array<{ type: string; id?: string }> = [];
+    const source = await readAccountExport(system, alice);
+    for await (const space of source.spaces) {
+      if (space.id !== spaceId) continue;
+      for await (const record of space.records())
+        exported.push(record as { type: string; id?: string });
+    }
+    const exportedThreadIds = exported
+      .filter((record) => record.type === "thread")
+      .map((record) => record.id);
+    expect(exportedThreadIds).toContain(sharedHelper.id);
+    expect(exportedThreadIds).not.toContain(privateHelper.id);
+  });
+
+  it("fans out bot.updated to every member's private thread under tenant row security", async () => {
+    const sharedThread =
+      (await system.thread.findUnique({ where: { botId }, select: { id: true } })) ??
+      (await system.thread.create({
+        data: { spaceId, userId: alice, botId },
+        select: { id: true },
+      }));
+    const aliceThread = await ensureMemberThread(system, { spaceId, userId: alice, botId });
+    const bobThread = await ensureMemberThread(system, { spaceId, userId: bob, botId });
+    const notified: string[] = [];
+
+    await runAsTenant({ spaceId, userId: alice }, () =>
+      commitBotUpdate({
+        prisma: db,
+        notify: async (threadId) => {
+          notified.push(threadId);
+        },
+        spaceId,
+        threadId: aliceThread,
+        botId,
+        data: { name: "Updated Private Bot" },
+        emitBotUpdated: true,
+      }),
+    );
+
+    expect(new Set(notified)).toEqual(new Set([sharedThread.id, aliceThread, bobThread]));
+    const bobEvents = await runAsTenant({ spaceId, userId: bob }, () =>
+      db.event.findMany({ where: { threadId: bobThread, type: "bot.updated" } }),
+    );
+    expect(bobEvents.length).toBeGreaterThan(0);
   });
 });

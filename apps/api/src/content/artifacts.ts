@@ -57,7 +57,9 @@ export async function createOwnedArtifact(
     clientNonce?: string;
   },
 ) {
-  const replayed = await findReplayedArtifact(deps.prisma, actor, input);
+  const replayed = await findReplayedArtifact(deps.prisma, actor, input, () =>
+    input.groupId ? Promise.resolve(null) : privateMemberFor(deps.prisma, actor, input.botId),
+  );
   if (replayed) return createdArtifact(replayed);
   const inferredType = inferAttachmentMimeType(input.name, input.mimeType);
   const mimeType =
@@ -100,7 +102,9 @@ export async function storeInboundAttachment(
     standalone?: boolean;
   },
 ): Promise<StoredInboundAttachment> {
-  const replayed = await findReplayedArtifact(deps.prisma, owner, input);
+  const replayed = await findReplayedArtifact(deps.prisma, owner, input, () =>
+    privateMemberFor(deps.prisma, owner, input.botId),
+  );
   if (replayed) return createdArtifact(replayed);
   const { attachment } = input;
   const name = attachment.name.slice(0, ARTIFACT_NAME_MAX_LENGTH);
@@ -229,7 +233,7 @@ async function storeOwnedArtifact(
       if (!input.groupId && (await lockedPrivateMember(tx, actor, input.botId)) !== memberUserId)
         throw new ChatMovedError();
       // A retry of the same upload has the same name and target, so it waits on the same lock.
-      const raced = await findReplayedArtifact(tx, actor, input);
+      const raced = await findReplayedArtifact(tx, actor, input, memberUserId);
       if (raced) return { row: raced, replay: true };
       const created = await tx.artifact.create({
         data: {
@@ -289,6 +293,7 @@ async function findReplayedArtifact(
   db: Pick<Prisma.TransactionClient, "artifact">,
   actor: ArtifactOwner,
   input: { botId: string; groupId?: string; clientNonce?: string },
+  expectedMemberUserId: string | null | (() => Promise<string | null>),
 ) {
   if (!input.clientNonce) return null;
   const row = await db.artifact.findFirst({
@@ -300,6 +305,15 @@ async function findReplayedArtifact(
     ? row.groupId === input.groupId
     : row.botId === input.botId && row.groupId === null;
   if (!sameTarget) throw new IsolationError();
+  // A bot that switched between shared and private chats moved this upload's audience: refuse the
+  // stale replay rather than returning a file from the other chat.
+  if (!input.groupId) {
+    const memberUserId =
+      typeof expectedMemberUserId === "function"
+        ? await expectedMemberUserId()
+        : expectedMemberUserId;
+    if ((row.memberUserId ?? null) !== memberUserId) throw new ChatMovedError();
+  }
   return row;
 }
 
