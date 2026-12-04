@@ -111,9 +111,11 @@ test("the sender can skip one image and still open it in the thread", async ({
   const skipped = row.getByText("first.png will be skipped in future turns");
   await expect(skipped).toBeVisible();
   await expect(row.getByText("second.png will be skipped in future turns")).toHaveCount(0);
-  await captureScreenshot(page, testInfo, "chat-skipped-image");
   await page.reload();
   await expect(skipped).toBeVisible();
+  await skipped.evaluate((label) => label.scrollIntoView({ block: "center" }));
+  await expect(skipped).toBeInViewport({ ratio: 1 });
+  await captureScreenshot(page, testInfo, "chat-skipped-image");
   await row.getByRole("button", { name: "Show first.png" }).click();
   await expect(page.getByRole("dialog", { name: "first.png" })).toBeVisible();
 });
