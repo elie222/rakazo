@@ -121,6 +121,7 @@ fn settingsLink(section: string, space: string, billing: bool): string = section
 // and the app is the chat list and what it pushes. A wide window shows the list beside the chat.
 component App
   members "./src/auth/session-actions.contract"
+  members "./src/inbox/chat-history.contract"
   members "./src/onboarding/window-onboarding.contract"
   members "./src/meetings/meetings.contract"
   members "./src/meetings/calendar.contract"
@@ -445,12 +446,6 @@ component App
 
   action search(v: string)
     query = v
-  action pick(id: string)
-    picked = id
-    jumpMessage = ""
-    heldUnread = ""
-    routineBot = ""
-    send kept = keepChat(inbox.spaceId, id)
   // The chat a window showed in this Space last time opens again, if it is still listed. It waits
   // for the first picture, so a launch from the kept list shows the list without building the chat first.
   mutation kept as shape Reply
@@ -536,6 +531,7 @@ component App
     else if nativeBar
       nav = push(nav, path("chat", duplicatingKind, copy))
     else
+      rememberChatPick(copy)
       picked = copy
       send kept = keepChat(inbox.spaceId, copy)
   // Sections folded shut, as `<space>:<group key>`, kept across launches.
@@ -757,6 +753,7 @@ component App
     if made.id != "" and top(nav).name == "templates"
       openTemplateBot(made.id)
   action openTemplateBot(id: string)
+    rememberChatPick(id)
     picked = id
     send kept = keepChat(inbox.spaceId, id)
     nav = nativeBar ? replace(nav, path("chat", "bot", id)) : back(nav)
@@ -774,6 +771,7 @@ component App
       send groupCreated = createGroup(name, botIds, botNames)
   action afterGroupCreate
     if groupCreateError == "" and createdGroupId != "" and top(nav).name == "newGroup"
+      rememberChatPick(createdGroupId)
       picked = createdGroupId
       send kept = keepChat(inbox.spaceId, createdGroupId)
       nav = nativeBar ? replace(nav, path("chat", "group", createdGroupId)) : back(nav)
@@ -883,6 +881,7 @@ component App
                           openSaved=openSavedRoutinePanel(pickedChat.id), pagesRevision=signals.pages,
                           openPage=openPage, sharePage=openPageShare)
                 Commands(inbox=inbox, picked=picked, time=time, scheme=scheme, billing=session.billingEnabled, desktop=(page.platform != "web"), mac=(page.platform == "macos"),
+                  canGoBack=canStepBackInChats, canGoForward=canStepForwardInChats, goBack=backInChats, goForward=forwardInChats,
                   modelPicker=session.modelPicker, dictationShortcut=(not phone and canDictateWithKeyboard), typing=((searching and not sidebarCollapsed) or focusedId == "composer"), pagesRevision=signals.pages, pick=pick, openNew=openNew, openNewGroup=openNewGroup, openNewSpace=openNewSpace, openApps=openApps,
                   openTemplates=openTemplatesOver, openImport=openAgentImport, openSearch=openSearch, openPage=openPage, openSettings=follow,
                   chooseSpace=chooseSpace, chooseScheme=chooseScheme)

@@ -31,6 +31,10 @@ component Commands
     billing: bool
     desktop: bool
     mac: bool
+    canGoBack: bool
+    canGoForward: bool
+    goBack: action
+    goForward: action
     modelPicker: bool
     dictationShortcut: bool
     // A field the person is typing in, where Mod+Shift and an arrow selects text.
@@ -172,6 +176,12 @@ component Commands
         testId="shortcut-apps"
       button width=1 height=1 tabindex=-1 press=openSearch aria-label="Search…" aria-keyshortcuts="Mod+Shift+F" -exact-menu="edit"
         testId="shortcut-search"
+      if canGoBack
+        button width=1 height=1 tabindex=-1 press=goBack aria-label="Back" aria-keyshortcuts=(mac ? "Meta+[" : "Meta+[ Alt+ArrowLeft")
+          -exact-menu="go" testId="shortcut-history-back"
+      if canGoForward
+        button width=1 height=1 tabindex=-1 press=goForward aria-label="Forward" aria-keyshortcuts=(mac ? "Meta+]" : "Meta+] Alt+ArrowRight")
+          -exact-menu="go" testId="shortcut-history-forward"
       // A browser has no Control-Tab to give, so its chords skip the fields they would select text in.
       if desktop or not typing
         button width=1 height=1 tabindex=-1 press=step(1) aria-label="Next Chat" aria-keyshortcuts=(desktop ? "Control+Tab" : "Mod+Shift+ArrowDown")
@@ -237,6 +247,7 @@ component Commands
             ShortcutRow(label="Go to chat", keys=formatShortcut("Mod+1").replaceAll("1", "1–9"))
           ShortcutRow(label="Next or previous chat",
             keys=(desktop ? `${formatShortcut("Control+Tab")}  ${formatShortcut("Control+Shift+Tab")}` : `${formatShortcut("Mod+Shift+ArrowDown")}  ${formatShortcut("Mod+Shift+ArrowUp")}`))
+          ShortcutRow(label="Back or forward", keys=(mac ? `${formatShortcut("Meta+[")}  ${formatShortcut("Meta+]")}` : `${formatShortcut("Alt+ArrowLeft")}  ${formatShortcut("Alt+ArrowRight")}`))
           ShortcutRow(label="Settings", keys=formatShortcut("Mod+,"))
           ShortcutRow(label="Keyboard shortcuts", keys=formatShortcut("Mod+/"))
           row justify-content="flex-end" margin="8px 0 0"
