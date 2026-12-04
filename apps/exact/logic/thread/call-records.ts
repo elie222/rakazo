@@ -34,7 +34,10 @@ async function readCallFile(storage: Storage, name: string): Promise<string | un
   }
 }
 
-export async function keptCall(storage: Storage, id: string): Promise<CallRecord | undefined> {
+export async function readCallRecord(
+  storage: Storage,
+  id: string,
+): Promise<CallRecord | undefined> {
   if (!CALL_ID.test(id)) return undefined;
   const stored = await readCallFile(storage, callFile(id));
   if (stored === undefined) return undefined;
@@ -50,12 +53,12 @@ export async function keptCall(storage: Storage, id: string): Promise<CallRecord
   return parsed.data;
 }
 
-export async function keptCalls(storage: Storage): Promise<CallRecord[]> {
+export async function listCallRecords(storage: Storage): Promise<CallRecord[]> {
   await storage.fs.mkdir(CALLS);
   const names = (await storage.fs.readdir(CALLS)).filter((name) => name.endsWith(".json"));
   const records = await Promise.all(
     names.map((name) =>
-      bestEffort("read an Exact voice call", keptCall(storage, name.slice(0, -5))),
+      bestEffort("read an Exact voice call", readCallRecord(storage, name.slice(0, -5))),
     ),
   );
   return records.filter((record) => record !== undefined);
@@ -65,7 +68,7 @@ export async function recordCallPresence(storage: Storage, call: CallRecord): Pr
   if (await abandonedCall(storage, call)) return;
   const name = presenceFile(call.id);
   await storage.fs.atomicWriteFile(name, new TextEncoder().encode(String(Date.now())));
-  if (!(await keptCall(storage, call.id))) await removeCallFile(storage, name);
+  if (!(await readCallRecord(storage, call.id))) await removeCallFile(storage, name);
 }
 
 export async function abandonedCall(storage: Storage, call: CallRecord): Promise<boolean> {
@@ -74,7 +77,7 @@ export async function abandonedCall(storage: Storage, call: CallRecord): Promise
   return Number.isFinite(lastSeen) && Date.now() - lastSeen >= MISSED_PRESENCE_MS;
 }
 
-export async function keepCall(storage: Storage, record: CallRecord): Promise<void> {
+export async function writeCallRecord(storage: Storage, record: CallRecord): Promise<void> {
   await storage.fs.mkdir(CALLS);
   await storage.fs.atomicWriteFile(
     callFile(record.id),
@@ -82,7 +85,7 @@ export async function keepCall(storage: Storage, record: CallRecord): Promise<vo
   );
 }
 
-export async function clearKeptCall(storage: Storage, id: string): Promise<void> {
+export async function removeCallRecord(storage: Storage, id: string): Promise<void> {
   if (!CALL_ID.test(id)) return;
   await removeCallFile(storage, callFile(id));
   await bestEffort("clear Exact voice call presence", removeCallFile(storage, presenceFile(id)));

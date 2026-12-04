@@ -160,7 +160,7 @@ export const accountSources: Pick<
   deleteAccount: ([password, code], store, storage) =>
     reply(async () => {
       const token = store.get(KEPT.token);
-      if (!token) return;
+      if (!token) throw new Refusal("The session changed. Confirm deletion again.");
       const base = serverBase(store);
       const security = await readSecurity(store, { base, token });
       const proof = security.hasPassword
@@ -174,7 +174,8 @@ export const accountSources: Pick<
         throw new Refusal(
           security.hasPassword ? "Enter your password." : "Enter the deletion code.",
         );
-      if (store.get(KEPT.token) !== token || serverBase(store) !== base) return;
+      if (store.get(KEPT.token) !== token || serverBase(store) !== base)
+        throw new Refusal("The session changed. Confirm deletion again.");
       await auth(store, "delete-user", { method: "POST", body: proof }, { base, token });
       if (store.get(KEPT.token) === token && serverBase(store) === base)
         await forgetSession(store, storage);
