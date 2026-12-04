@@ -30,6 +30,7 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   HIDDEN_ARTIFACT_MIME_TYPES,
   IsolationError,
+  isPrivateBot,
   isRecordNotFound,
   Prisma,
   withResolvedArtifactVersion,
@@ -207,12 +208,17 @@ async function storeOwnedArtifact(
   const context = createAdapterContext(actor, input.botId, `artifact-create:${input.botId}`);
   const stored = await deps.artifacts.put({ name: input.name, mimeType, bytes }, context);
   const hash = createHash("sha256").update(bytes).digest("hex");
+  // A file sent to a private bot belongs to the sender's own chat with it.
+  const memberUserId = input.groupId
+    ? null
+    : await privateMemberFor(deps.prisma, actor, input.botId);
   const { row, replay } = await withResolvedArtifactVersion(
     deps.prisma,
     {
       spaceId: actor.spaceId,
       botId: input.botId,
       groupId: input.groupId,
+      memberUserId,
       name: input.name,
     },
     async (tx, { rootArtifactId, version }) => {
@@ -225,6 +231,7 @@ async function storeOwnedArtifact(
           userId: actor.userId,
           botId: input.botId,
           groupId: input.groupId,
+          memberUserId,
           name: input.name,
           description: input.description?.trim() || null,
           mimeType,
@@ -245,6 +252,18 @@ async function storeOwnedArtifact(
   });
   if (replay) await deps.artifacts.remove(stored.id, context).catch(() => undefined);
   return createdArtifact(row);
+}
+
+async function privateMemberFor(
+  prisma: Pick<PrismaClient, "bot">,
+  actor: ArtifactOwner,
+  botId: string,
+): Promise<string | null> {
+  const bot = await prisma.bot.findFirst({
+    where: { id: botId, spaceId: actor.spaceId },
+    select: { conversationMode: true },
+  });
+  return bot && isPrivateBot(bot) ? actor.userId : null;
 }
 
 /** The artifact an earlier upload with this nonce created; a nonce reused for another chat is refused. */

@@ -1,6 +1,7 @@
 import { BotSettingsValuesSchema } from "@rakazo/contracts";
 import {
   appendEventInTransaction,
+  canManageBotConversationMode,
   commitBotUpdate,
   createSpaceForMember,
   InstructionConflictError,
@@ -280,6 +281,20 @@ export const fleetTools: ToolHandlers = {
   async update_bot(ctx, call) {
     const { deps, run, bot, thread, context } = ctx;
     const { args } = call;
+    // A bot's instructions and settings reach every member: from a private chat only its
+    // creator or a Space owner changes them.
+    const member = ctx.privateMemberUserId;
+    if (
+      member &&
+      !(await canManageBotConversationMode(
+        deps.prisma,
+        { spaceId: run.spaceId, userId: member },
+        bot,
+      ))
+    )
+      return call.finish({
+        error: "Only this bot's creator or a Space owner can change it from a private chat.",
+      });
     if (argumentGiven(args.bot_id)) {
       if (
         args.settings !== undefined &&
