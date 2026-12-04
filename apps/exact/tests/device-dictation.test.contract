@@ -230,3 +230,34 @@ test "Dictating into a quote draft leaves the reply for review" on web
   expect text "composer" == "Review this reply."
   expect tree has "draft-quote-0"
   expect tree missing "send-error"
+
+test "Sliding locks dictation until the user sends it" on web, macos
+  prefer permission.microphone granted
+  prefer permission.speech-recognition granted
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock data
+  clock settle
+  tap "device-dictation"
+  type "home" "/"
+  clock data
+  clock settle
+  tap "chat-b1"
+  clock data
+  tap "dictation-start" drag 0 -80 mouse hold 600
+  clock data
+  clock settle
+  expect tree has "dictation-stop"
+  prefer extension speech-recognition.heard="Keep recording."
+  clock +2500
+  answer fetch "https://rakazo.test/rpc/threads/send" with 200 {"json":{"taskId":"k1","runId":"r1","seq":3}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t1","botId":"b1","cursor":3,"olderCursor":null,"run":null,"messages":[{"id":"m3","threadId":"t1","seq":3,"role":"user","createdAt":"2026-01-01T09:01:00.000Z","blocks":[{"kind":"text","text":"Keep recording."}]}]}}
+  tap "dictation-stop"
+  clock data
+  clock settle
+  expect text "message-m3" == "Keep recording."
+  expect text "composer" == ""

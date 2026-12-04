@@ -948,11 +948,11 @@ component ThreadPane
               ComposerModel(botId=id, revision=revision, settingsTarget=(page.platform == "macos" ? "settings" : "_self"), shortcutsActive=(activeThreadKey == chatKey))
             if not ownCall or voiceCall.id == ""
               column padding="6px 0"
-                DictationButton(current=ownDictation, enabled=(composer.id != "" and draftRestored and not pending(sent) and readAloud.message == ""))
+                DictationButton(chat=chatKey, current=ownDictation, start=startComposerDictation, enabled=(composer.id != "" and draftRestored and not pending(sent) and freeToDictate))
             column padding="6px 0"
               if showingThread and thread.working and draft.trim() == "" and attachedPaths.length == 0
                 RoundAction(symbol="symbol:stop", label="Stop", enabled=true, tint="", press=stop, testId="stop")
-              else
+              else if not ownDictation or not dictation.busy
                 RoundAction(symbol="symbol:send", label="Send", tint=shownChat.bubble,
                   enabled=canPost, press=post,
                   testId="send")
