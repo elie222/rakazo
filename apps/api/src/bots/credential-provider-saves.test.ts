@@ -179,6 +179,23 @@ describe("saving a login to a provider", () => {
     for (const row of db.vaultRows()) expect(JSON.stringify(row)).not.toContain(PASSWORD);
   });
 
+  it("takes a provider's answer that it saved at once", async () => {
+    const { client, connectionId, gateway, store, events } = await setup();
+    gateway.control.approveOnArrival = true;
+    const sent = await client.credentialProviders.requestSave({
+      connectionId,
+      bot: "*",
+      site: SITE,
+      title: "Example site",
+      fields,
+    });
+    expect(sent.state).toBe("saved");
+    expect((await findProviderLogin(store, actor, sent.login ?? ""))?.row).toMatchObject({
+      title: "Example site",
+    });
+    expect(events.publishSpaceChange).toHaveBeenCalled();
+  });
+
   it("ends on a rejection or an expiry", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const { client, connectionId, gateway } = await setup();

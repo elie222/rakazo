@@ -38,6 +38,8 @@ export async function fakeSaveGateway(input: {
     saving: true,
     /** Answer every save call with this signed status instead. */
     refuse: undefined as undefined | number,
+    /** New saves are approved as they arrive, as by a provider that asks no one. */
+    approveOnArrival: false,
     requests: [] as string[],
     saves,
     sent: (requestId: string): ProviderSaveRequest | null =>
@@ -171,6 +173,7 @@ export async function fakeSaveGateway(input: {
           state: "pending" as const,
         };
         saves.set(save.requestId, save);
+        if (!known && control.approveOnArrival) control.approve(save.requestId);
         ok(seal(save.requestId, statusOf(save)));
         return;
       }

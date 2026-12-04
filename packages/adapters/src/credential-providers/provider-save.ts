@@ -28,7 +28,7 @@ import {
   mirrorProviderLogins,
   providerLoginForItem,
 } from "./provider-logins-sync.js";
-import type { ProviderSaveField } from "./provider-save-client.js";
+import type { ProviderSaveField, ProviderSaveStatus } from "./provider-save-client.js";
 import { providerSaveStatus, providerSaves, requestProviderSave } from "./provider-save-client.js";
 
 /**
@@ -304,21 +304,20 @@ export async function startProviderSave(
     createdAt: new Date(now).toISOString(),
   };
   await writeSave(deps, owner.userId, save);
+  let status: ProviderSaveStatus;
   try {
-    const status = await requestProviderSave(pairing, save.requestId, request);
-    save = {
-      ...save,
-      code: status.saveId,
-      expiresAt: status.state === "pending" ? new Date(status.expiresAt).toISOString() : null,
-    };
+    status = await requestProviderSave(pairing, save.requestId, request);
   } catch (error) {
     if (!(error instanceof CredentialProviderError)) throw error;
     if (error.status && REFUSALS.has(error.status))
       await deleteProviderRows(deps, owner.userId, [saveKind(save.requestId)]);
     throw refusal(error);
   }
+  // A provider may answer with how it already ended, such as one that approves on arrival.
+  save = await withStatus(deps, owner.userId, save, connection, status);
   await writeSave(deps, owner.userId, save);
   await saveEvent(owner.userId, save, "credential.created", "requested");
+  if (save.state !== "pending") await announceEnd(deps, owner.userId, save);
   return save;
 }
 
@@ -345,6 +344,27 @@ async function loginForSaved(
   return providerLoginForItem(deps, scope, { connectionId: connection.id, itemId });
 }
 
+/** The save as the provider's status says it stands; a saved one gets its vault login. */
+async function withStatus(
+  deps: ProviderSyncDeps,
+  userId: string,
+  save: StoredSave,
+  connection: StoredConnection,
+  status: ProviderSaveStatus,
+): Promise<StoredSave> {
+  const known = { ...save, code: status.saveId };
+  if (status.state === "pending")
+    return { ...known, expiresAt: new Date(status.expiresAt).toISOString() };
+  if (status.state !== "saved") return ended(known, status.state);
+  const login = await loginForSaved(deps, userId, save, connection, status.itemId);
+  return ended(known, "saved", login ? { login } : {});
+}
+
+async function announceEnd(deps: ProviderSyncDeps, userId: string, save: StoredSave) {
+  await saveEvent(userId, save, "credential.changed", save.state);
+  await deps.events?.publishSpaceChange?.(vaultChangesScope(userId), "vault");
+}
+
 async function nextState(
   deps: ProviderSyncDeps,
   userId: string,
@@ -357,15 +377,7 @@ async function nextState(
   const checked = { ...save, checkedAt: new Date().toISOString() };
   try {
     const status = await providerSaveStatus(pairing, save.requestId, { signal });
-    if (status.state === "pending")
-      return {
-        ...checked,
-        code: status.saveId,
-        expiresAt: new Date(status.expiresAt).toISOString(),
-      };
-    if (status.state !== "saved") return ended(checked, status.state);
-    const login = await loginForSaved(deps, userId, save, connection, status.itemId);
-    return ended(checked, "saved", login ? { login } : {});
+    return await withStatus(deps, userId, checked, connection, status);
   } catch (error) {
     if (!(error instanceof CredentialProviderError)) throw error;
     // A provider that no longer knows the request ends it once it would have expired anyway.
@@ -390,10 +402,7 @@ function settle(
       if (save?.state !== "pending") return save;
       const next = await nextState(deps, userId, save, signal);
       await writeSave(deps, userId, next);
-      if (next.state !== "pending") {
-        await saveEvent(userId, next, "credential.changed", next.state);
-        await deps.events?.publishSpaceChange?.(vaultChangesScope(userId), "vault");
-      }
+      if (next.state !== "pending") await announceEnd(deps, userId, next);
       return next;
     },
   ).catch((error: unknown) => {
