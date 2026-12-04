@@ -110,11 +110,17 @@ component App
   members "./src/routines/routine.contract"
   members "./src/board/board.contract"
   members "./src/thread/dictation.contract"
+  members "./src/thread/read-aloud.contract"
   members "./src/bots/bot-creation.contract"
   provide
     openGroupMember
     dictation
     dictate
+    readAloud
+    readMessage
+    readNext
+    stopReading
+    speechPlaybackError
   state server = ""
   state name = ""
   state email = ""

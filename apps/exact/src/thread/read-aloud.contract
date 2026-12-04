@@ -1,0 +1,121 @@
+use Reply from "../shapes.contract"
+use IconButton from "../ui/buttons.contract"
+
+shape ReadAloudPlan
+  utterances: string[]
+  error: string
+  settings: string
+
+shape SpokenClip
+  path: string
+  error: string
+  settings: string
+
+shape ReadAloudState
+  chat: string
+  message: string
+  path: string
+  waiting: bool
+  error: string
+  settings: string
+
+// The window owns the speech and discards a late clip even after the chat that requested it closes.
+members App
+  mutation readPlan as shape ReadAloudPlan then useReadPlan
+  mutation readClip as shape SpokenClip then useReadClip
+  mutation removedClip as shape Reply queue
+  state readingChat = ""
+  state readingSpace = ""
+  state readingBot = ""
+  state readingMessage = ""
+  state readingParts: string[] = []
+  state readingPath = ""
+  state readingError = ""
+  state readingSettings = ""
+  derive readingCurrent = session.signedIn and readingChat == activeThreadKey and readingSpace == inbox.spaceId and page.visibilityState != "hidden"
+  derive readWaiting = pending(readPlan) or pending(readClip)
+  derive readAloud = ReadAloudState(chat=readingChat, message=readingMessage, path=readingPath, waiting=readWaiting, error=readingError, settings=readingSettings)
+  task leaveReading when not readingCurrent key=readingCurrent
+    change(stopReading)
+  action readMessage(messageId: string, botId: string, text: string)
+    if messageId == readingMessage
+      stopReading()
+    else if not readWaiting and activeThreadKey != "" and inbox.spaceId != "" and not dictation.busy
+      stopReading()
+      readingChat = activeThreadKey
+      readingSpace = inbox.spaceId
+      readingBot = botId
+      readingMessage = messageId
+      readingError = ""
+      readingSettings = ""
+      send readPlan = prepareReadAloud(inbox.spaceId, botId, text)
+  action useReadPlan
+    if readingCurrent and readingMessage != ""
+      match readPlan
+        case some(plan)
+          if plan.error != ""
+            readingFailed(plan.error, plan.settings)
+          else
+            readPart(plan.utterances)
+        case none
+          readingFailed("Could not read the message aloud.", "")
+  action readNext
+    if readingCurrent and readingMessage != ""
+      clearReadingClip()
+      readPart(readingParts)
+    else
+      stopReading()
+  action readPart(parts: string[])
+    match first(parts)
+      case some(text)
+        readingParts = parts.slice(1)
+        send readClip = renderReadAloud(readingSpace, readingBot, text)
+      case none
+        readingMessage = ""
+        readingParts = []
+  action useReadClip
+    match readClip
+      case some(clip)
+        if readingCurrent and readingMessage != ""
+          if clip.path != ""
+            readingPath = clip.path
+          else
+            readingFailed(clip.error == "" ? "Could not play the voice recording." : clip.error, clip.settings)
+        else if clip.path != ""
+          send removedClip = removeReadAloud(clip.path)
+      case none
+        if readingCurrent and readingMessage != ""
+          readingFailed("Could not play the voice recording.", "")
+  action stopReading
+    readingMessage = ""
+    readingParts = []
+    clearReadingClip()
+  action clearReadingClip
+    if readingPath != ""
+      send removedClip = removeReadAloud(readingPath)
+      readingPath = ""
+  action readingFailed(message: string, settings: string)
+    stopReading()
+    readingError = message
+    readingSettings = settings
+  action speechPlaybackError
+    if readingCurrent and readingMessage != ""
+      readingFailed("Could not play the voice recording.", "")
+
+component SpokenMessagePlayer
+  props
+    speech: ReadAloudState
+  inject
+    readNext: action
+    stopReading: action
+    speechPlaybackError: action
+  action reportPlaybackError(_code: string)
+    speechPlaybackError()
+  view
+    row gap=8 align-items="center" padding="0 12px"
+      if speech.path != ""
+        audio src=speech.path paused=false controls=true preload="auto" flex=1 min-width=0
+          aria-label="Read aloud" ended=readNext error=reportPlaybackError testId="read-aloud-audio"
+      else
+        progress aria-label="Preparing speech" flex=1
+      IconButton(symbol="symbol:stop", label="Stop reading", fill="transparent", press=stopReading, testId="stop-reading")

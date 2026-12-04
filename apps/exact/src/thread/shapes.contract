@@ -67,6 +67,8 @@ shape Row
   messageId: string
   reactable: bool
   pinnable: bool
+  spoken: string
+  voiceBotId: string
   copy: string
   reply: string
   reactions: string[]

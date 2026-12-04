@@ -42,8 +42,8 @@ members App
   state dictationSettings = ""
   state dictationText = ""
   state dictationRevision = 0
-  derive activeDictationChat = top(nav).name == "chat" ? `${top(nav).params.kind}:${top(nav).params.id}` : (top(nav).name == "inbox" and not nativeBar and pickedChat.id != "" ? `${pickedChat.kind}:${pickedChat.id}` : "")
-  derive currentDictation = session.signedIn and dictationChat != "" and activeDictationChat == dictationChat and inbox.spaceId == dictationSpace and page.visibilityState != "hidden"
+  derive activeThreadKey = top(nav).name == "chat" ? `${top(nav).params.kind}:${top(nav).params.id}` : (top(nav).name == "inbox" and not nativeBar and pickedChat.id != "" ? `${pickedChat.kind}:${pickedChat.id}` : "")
+  derive currentDictation = session.signedIn and dictationChat != "" and activeThreadKey == dictationChat and inbox.spaceId == dictationSpace and page.visibilityState != "hidden"
   derive dictationWaiting = pending(dictationAccess) or pending(dictationMic) or pending(dictationStarted) or pending(dictationFinished) or pending(dictationReleased) or pending(dictationCleaned) or pending(dictationTranscript)
   derive dictation = DictationView(chat=dictationChat, busy=(dictationWaiting or dictationRecorder != ""),
     waiting=dictationWaiting, recording=(dictationRecorder != ""), error=dictationError, settings=dictationSettings, text=dictationText, revision=dictationRevision)
@@ -62,8 +62,8 @@ members App
       cancelDictation()
     else if command == "stop"
       stopDictation()
-    else if command == "start" and not dictation.busy and activeDictationChat != "" and inbox.spaceId != "" and page.visibilityState != "hidden"
-      dictationChat = activeDictationChat
+    else if command == "start" and not dictation.busy and activeThreadKey != "" and readAloud.message == "" and inbox.spaceId != "" and page.visibilityState != "hidden"
+      dictationChat = activeThreadKey
       dictationSpace = inbox.spaceId
       dictationCanceled = false
       dictationPath = ""
