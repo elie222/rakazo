@@ -22,6 +22,16 @@ import {
   updateScheduleFromTool,
 } from "./schedule-tools.js";
 
+// Cleanup of an unheld key is covered against PostgreSQL in webhook-key.postgres.test.ts.
+vi.mock("../secrets/secret-persistence.js", () => ({
+  persistPreparedSecret: (
+    _prisma: unknown,
+    _store: unknown,
+    _written: unknown,
+    commit: () => unknown,
+  ) => commit(),
+}));
+
 const noRoutines = async () => [];
 const impossibleOffsetDates = ["2030-02-30T10:00Z", "2030-04-31T10:00+05:30"];
 
@@ -949,7 +959,7 @@ describe("schedule tool persistence", () => {
             timezone: "UTC",
             active: false,
             nextRunAt: null,
-            failurePausedAt: new Date("2030-01-01T09:00:00.000Z"),
+            failurePaused: true,
           },
         ]),
       },
@@ -1015,6 +1025,7 @@ describe("schedule_create with a watch", () => {
       deps: {
         prisma: accountZonePrisma(
           {
+            space: { findFirst: vi.fn(async () => null) },
             connection: { findMany: vi.fn(async () => []) },
             bot: { findFirst: vi.fn(async () => ({ computer: null })) },
             routine: { create, findMany: noRoutines },
@@ -1341,6 +1352,51 @@ describe("updateScheduleFromTool", () => {
       where: expect.objectContaining({ userId: "user-1", id: "routine-1" }),
       data: { active: false, crons: ["0 10 * * 1"], timezone: "Europe/Berlin", nextRunAt: null },
     });
+  });
+
+  it("changes part of the prompt, saved only over the prompt it read", async () => {
+    const { updateMany, update } = setup();
+    await expect(
+      update({ promptEdits: [{ find: "the usual", replace: "this week's" }] }),
+    ).resolves.toMatchObject({
+      ok: true,
+      changes: {
+        prompt: { before: "Order the usual groceries", after: "Order this week's groceries" },
+      },
+    });
+    expect(updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({ prompt: "Order the usual groceries" }),
+      data: { prompt: "Order this week's groceries" },
+    });
+  });
+
+  it("leaves the prompt's own leading and trailing space as stored", async () => {
+    const { updateMany, update } = setup({ ...weekly, prompt: "  Order the usual groceries " });
+    await update({ promptEdits: [{ find: "usual", replace: "weekly" }] });
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { prompt: "  Order the weekly groceries " } }),
+    );
+  });
+
+  it("saves nothing when a prompt edit's text is not in the prompt", async () => {
+    const { updateMany, update } = setup();
+    await expect(
+      update({
+        promptEdits: [
+          { find: "usual", replace: "weekly" },
+          { find: "cheddar", replace: "gouda" },
+        ],
+      }),
+    ).resolves.toEqual({ error: "Edit 2: find text was not found in the prompt." });
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it("refuses prompt edits that change nothing, so every saved edit shows a change", async () => {
+    const { updateMany, update } = setup();
+    await expect(
+      update({ promptEdits: [{ find: "groceries", replace: "groceries" }], active: false }),
+    ).resolves.toEqual({ error: "promptEdits change nothing." });
+    expect(updateMany).not.toHaveBeenCalled();
   });
 
   it("edits the prompt in place and keeps the timing", async () => {
@@ -1812,6 +1868,7 @@ describe("changeUserTimezone", () => {
         update: userUpdate,
       },
       bot: { findFirst: async () => ({ computer: null }) },
+      space: { findFirst: vi.fn(async () => null) },
       connection: { findMany: async () => [] },
       routine: {
         create: async ({ data }: { data: Record<string, unknown> }) => {

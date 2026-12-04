@@ -145,12 +145,14 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
   if (!Number.isFinite(scheduledAt.getTime())) return;
   const routine = await deps.prisma.routine.findUnique({
     where: { id: routineId },
-    include: { space: { select: { deletingAt: true } } },
+    include: { space: { select: { deletingAt: true, pausedAt: true } } },
   });
-  // A Space being deleted runs nothing; its routines resume if the deletion is called off.
+  // A Space being deleted or paused runs nothing and its routines keep their schedule as it was,
+  // so they carry on if the deletion is called off or the Space resumes.
   if (
     !routine?.active ||
     routine.space?.deletingAt ||
+    routine.space?.pausedAt ||
     routine.nextRunAt?.getTime() !== scheduledAt.getTime()
   )
     return;
@@ -416,11 +418,11 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
       nextRunAt: true,
       userId: true,
       bot: { select: { archivedAt: true } },
-      space: { select: { deletingAt: true } },
+      space: { select: { deletingAt: true, pausedAt: true } },
     },
   });
-  // As in wakeRoutine: a Space being deleted runs nothing.
-  if (routine?.space?.deletingAt) return;
+  // As in wakeRoutine: a Space being deleted or paused runs nothing.
+  if (routine?.space?.deletingAt || routine?.space?.pausedAt) return;
   const laterRun = await deps.prisma.run.findFirst({
     where: { routineId: failed.routineId, createdAt: { gt: failed.createdAt } },
     select: { id: true },

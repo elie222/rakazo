@@ -1,8 +1,15 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { mcpServerConnection } from "@rakazo/contracts";
-import type { McpServerAccess } from "@rakazo/core";
-import { mcpHeaderEditValid, sameMcpServerAccess } from "@rakazo/core";
+import type { McpServerAccess, RemoteMcpServerEdit } from "@rakazo/core";
+import {
+  mcpAdvancedInUse,
+  mcpHeaderEditValid,
+  remoteMcpServerChanged,
+  remoteMcpServerEdit,
+  remoteMcpServerUpdate,
+  sameMcpServerAccess,
+} from "@rakazo/core";
 import { mcpServerStatusLabel } from "@rakazo/i18n/plugin-catalog";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
@@ -19,13 +26,7 @@ import {
 } from "../../components/settings/settings-group";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
-import type { RemoteMcpServerEdit } from "../../lib/integrations/mcp-server-edit";
-import {
-  mcpAdvancedInUse,
-  remoteMcpServerChanged,
-  remoteMcpServerEdit,
-  remoteMcpServerUpdate,
-} from "../../lib/integrations/mcp-server-edit";
+
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { announceToScreenReader } from "../../lib/native/announce";
 import { native, useThemedStyles } from "../../lib/native/native";

@@ -1,5 +1,5 @@
-import type { MessageAuthor, MessageBlock, ReplyPreview } from "@rakazo/contracts";
-import { MessageAuthorSchema, ReplyPreviewSchema } from "@rakazo/contracts";
+import type { MessageAuthor, MessageBlock, ReplyPreview, ReplyQuote } from "@rakazo/contracts";
+import { MessageAuthorSchema, ReplyPreviewSchema, ReplyQuotesSchema } from "@rakazo/contracts";
 import { isQuestionAskBlock } from "../asks/ask-kind.js";
 import { displayName } from "../bots/display-name.js";
 import type { ThreadItem, VoiceChatMessage } from "../calls/voice-chat-groups.js";
@@ -25,6 +25,7 @@ export function compactReplyExcerpt(text: string): string {
 type ReplyMetadata = {
   replyToMessageId?: string;
   replyQuote?: string;
+  replyQuotes?: ReplyQuote[];
   replyPreview?: ReplyPreview | null;
 };
 
@@ -34,14 +35,55 @@ export function replyMetadata(
   previous?: ReplyMetadata,
 ): ReplyMetadata {
   const preview = ReplyPreviewSchema.nullable().safeParse(payload.replyPreview);
+  const quotes = ReplyQuotesSchema.safeParse(payload.replyQuotes);
   return {
     replyToMessageId:
       typeof payload.replyToMessageId === "string"
         ? payload.replyToMessageId
         : previous?.replyToMessageId,
     replyQuote: typeof payload.replyQuote === "string" ? payload.replyQuote : previous?.replyQuote,
+    replyQuotes: quotes.success ? quotes.data : previous?.replyQuotes,
     replyPreview: preview.success ? preview.data : previous?.replyPreview,
   };
+}
+
+const COMMENT_SEPARATOR = "\n\n";
+
+/**
+ * The text a reply saves: its quotes' comments, in order, ahead of its own words. Older clients
+ * and search read the comments there; newer clients show each under its quote instead.
+ */
+export function replyTextWithComments(
+  comments: ReadonlyArray<string | undefined>,
+  text: string | undefined,
+): string {
+  return [...comments, text?.trim()].filter(Boolean).join(COMMENT_SEPARATOR);
+}
+
+/** A reply's text without the quote comments `replyTextWithComments` put ahead of it. */
+export function textWithoutQuoteComments(
+  text: string,
+  quotes: readonly ReplyQuote[] | undefined,
+): string {
+  const comments = quotes?.flatMap((quote) => (quote.comment ? [quote.comment] : [])) ?? [];
+  if (!comments.length) return text;
+  const prefix = comments.join(COMMENT_SEPARATOR);
+  if (text === prefix) return "";
+  return text.startsWith(prefix + COMMENT_SEPARATOR)
+    ? text.slice(prefix.length + COMMENT_SEPARATOR.length)
+    : text;
+}
+
+/** A reply's blocks without the quote comments `replyTextWithComments` put in its first text. */
+export function blocksWithoutQuoteComments<T extends MessageBlock>(
+  blocks: T[],
+  quotes: readonly ReplyQuote[] | undefined,
+): T[] {
+  const first = blocks[0];
+  if (first?.kind !== "text") return blocks;
+  const text = textWithoutQuoteComments(first.text, quotes);
+  if (text === first.text) return blocks;
+  return text ? [{ ...first, text }, ...blocks.slice(1)] : blocks.slice(1);
 }
 
 /** The author a live message event carries; updates omit it, so keep the known one. */
@@ -221,6 +263,39 @@ export function previewMessageText(
   if (attachment)
     return attachment.kind === "image" ? labels.photo : attachment.name || labels.attachment;
   return labels.message;
+}
+
+/**
+ * Who wrote a message, as a reply names them: someone else in the space by name, a relayed channel
+ * message by its sender when its blocks are given, else the viewer; a bot by `botName`.
+ */
+export function messageAuthorName(
+  message: { role?: string; botId?: string; author?: MessageAuthor; blocks?: MessageBlock[] },
+  viewerId: string | undefined,
+  botName: (botId: string | undefined) => string | undefined,
+  labels: { you: string; bot: string },
+): string {
+  if (message.role !== "user") return botName(message.botId) ?? labels.bot;
+  return (
+    otherAuthor(message.author, viewerId)?.name ??
+    (message.blocks ? channelMessageSender(message.blocks) : undefined) ??
+    labels.you
+  );
+}
+
+/** The text of the line over a reply: what it quotes, else what the server or the parent says. */
+export function replyLineLabel(
+  message: { replyQuote?: string | null; replyPreview?: ReplyPreview | null },
+  fallbackText: string | undefined,
+  labels: { photo: string; attachment: string },
+): string {
+  const attachment = message.replyPreview?.attachment;
+  return replyLabel(
+    message.replyQuote,
+    message.replyPreview?.text || (attachment ? undefined : fallbackText),
+    attachment,
+    labels,
+  );
 }
 
 /** A message sent from an open page replies to the page's card but shows no quote of it. */

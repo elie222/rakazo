@@ -493,3 +493,53 @@ describe("an admin's default for everyone", () => {
     });
   });
 });
+
+it("runs an own-key plan's credit on the cheapest offering, and on the deployment's model without offerings", () => {
+  const offering = (id: string, input: number, output: number) => ({
+    id,
+    connectionId: "operator-connection",
+    provider: "approved-provider",
+    modelId: `${id}-model`,
+    price: { input, output, cacheRead: 0, cacheWrite: 0 },
+  });
+  const env = {
+    MODEL_CREDIT_OFFERINGS: JSON.stringify({
+      defaultOfferingId: "frontier",
+      offerings: [offering("frontier", 5, 25), offering("small", 0.5, 2), offering("mid", 1, 4)],
+    }),
+  };
+  expect(deploymentModelRole("main", { ...deploymentDefaults, env }).primary).toEqual({
+    provider: "approved-provider",
+    modelId: "frontier-model",
+  });
+  expect(
+    deploymentModelRole("main", { ...deploymentDefaults, env, unspentCreditGrant: true }).primary,
+  ).toEqual({ provider: "approved-provider", modelId: "small-model" });
+  expect(
+    deploymentModelRole("main", { ...deploymentDefaults, env: {}, unspentCreditGrant: true }),
+  ).toEqual(deploymentModelRole("main", { ...deploymentDefaults, env: {} }));
+});
+
+it("skips a cheaper offering whose provider the deployment does not allow", () => {
+  vi.stubEnv("RAKAZO_MODEL_PROVIDER_ALLOWLIST", "allowed-provider");
+  const offering = (id: string, provider: string, price: number) => ({
+    id,
+    connectionId: "operator-connection",
+    provider,
+    modelId: `${id}-model`,
+    price: { input: price, output: price, cacheRead: 0, cacheWrite: 0 },
+  });
+  const env = {
+    MODEL_CREDIT_OFFERINGS: JSON.stringify({
+      defaultOfferingId: "frontier",
+      offerings: [
+        offering("frontier", "allowed-provider", 5),
+        offering("mid", "allowed-provider", 1),
+        offering("blocked", "blocked-provider", 0.1),
+      ],
+    }),
+  };
+  expect(
+    deploymentModelRole("main", { ...deploymentDefaults, env, unspentCreditGrant: true }).primary,
+  ).toEqual({ provider: "allowed-provider", modelId: "mid-model" });
+});

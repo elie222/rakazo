@@ -35,6 +35,10 @@ export interface TurnCheckpoint {
   foundConnectorTools?: [id: string, connectorId: string][];
   /** The instructions the saved system prompt was built from; own writes resume guarding on it. */
   ownInstructionsBaseline?: string;
+  /** The origins each call's results came from (see RunState.resultOrigins). */
+  resultOrigins?: [executionId: string, origins: string[]][];
+  /** See RunState.markedOutsideContent; absent on checkpoints that predate it. */
+  markedOutsideContent?: boolean;
   /** Executor-assigned occurrences include canonical arguments and the paused call. */
   effectOccurrences?: Array<{ executionId: string; fingerprint: string; occurrence: number }>;
   /** Tool calls the turn made before it was saved; the resumed turn counts on from here. */
@@ -100,6 +104,14 @@ export function restoreTurnCheckpoint(
         ? messages
         : withoutThinkingFrom(messages, 0),
   };
+}
+
+/** The calls a saved turn runs when it resumes: the pending one, or every unresolved one in turn. */
+export function resumingTurnCheckpointCalls(checkpoint: TurnCheckpoint): ToolCall[] {
+  const unresolved = unresolvedTurnCheckpointCalls(checkpoint.messages);
+  return checkpoint.executionMode === "sequential"
+    ? unresolved
+    : unresolved.filter((call) => call.id === checkpoint.pendingToolCallId);
 }
 
 /** Match results in transcript order: wire IDs may repeat in later responses. */

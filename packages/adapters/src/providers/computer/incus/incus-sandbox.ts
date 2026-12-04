@@ -81,6 +81,9 @@ export interface IncusSocket {
   send(data: Buffer | string): Promise<void>;
   /** A normal close, which also ends the command's input. */
   close(): void;
+  /** Stops this socket from reading. Sending still works, so stdin is not stalled. */
+  pause(): void;
+  resume(): void;
 }
 
 export interface IncusSocketHandlers {
@@ -497,8 +500,24 @@ export class IncusSandboxProvider extends ImageComputerSandbox {
     const connecting: Promise<IncusSocket>[] = [];
     let control: Promise<IncusSocket> | undefined;
     const requests = new AbortController();
-    const channel = new RawExecChannel(signal, timeoutMs);
+    let stdoutSocket: IncusSocket | undefined;
+    const channel = new RawExecChannel(
+      signal,
+      timeoutMs,
+      () => {},
+      (paused) => {
+        // Stdout is its own websocket, so pausing it does not hold stderr or the exit status.
+        if (paused) stdoutSocket?.pause();
+        else stdoutSocket?.resume();
+      },
+    );
     const push = (event: RawExecEvent) => channel.push(event);
+    const watchStdout = (pending: Promise<IncusSocket>) =>
+      pending.then((connected) => {
+        stdoutSocket = connected;
+        if (channel.stdoutPaused) connected.pause();
+        return connected;
+      });
     const fail = (error: unknown) => channel.fail(error);
     // A failing input stream (for example a workspace iterator that throws)
     // would otherwise leave the command waiting for input until the timeout.
@@ -560,13 +579,18 @@ export class IncusSandboxProvider extends ImageComputerSandbox {
           else if (!binary) end();
         });
         control = stream("control").socket;
-        const [input] = await Promise.all([terminal.socket, control]);
+        const [input] = await Promise.all([watchStdout(terminal.socket), control]);
         outputs = terminal.ended.then(() => input.close());
       } else {
         const out = stream("1", (data) => data.byteLength && push({ type: "stdout", data }));
         const err = stream("2", (data) => data.byteLength && push({ type: "stderr", data }));
         control = stream("control").socket;
-        const [input] = await Promise.all([stream("0").socket, out.socket, err.socket, control]);
+        const [input] = await Promise.all([
+          stream("0").socket,
+          watchStdout(out.socket),
+          err.socket,
+          control,
+        ]);
         outputs = Promise.all([out.ended, err.ended]);
         if (stdin) {
           for await (const chunk of stdin) {
@@ -689,6 +713,12 @@ class IncusHttpClient implements IncusClient {
           close: () => {
             if (socket.readyState === WebSocket.OPEN) socket.close(1000);
             else if (socket.readyState !== WebSocket.CLOSED) socket.terminate();
+          },
+          pause: () => {
+            socket.pause();
+          },
+          resume: () => {
+            socket.resume();
           },
         });
       });

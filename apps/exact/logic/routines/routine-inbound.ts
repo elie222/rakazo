@@ -1,0 +1,145 @@
+import type { ThinkingLevel } from "@rakazo/contracts";
+import { botModelState } from "@rakazo/core/bot-model";
+import { groupModelChoices } from "@rakazo/core/model-providers";
+import { botInboundUrl } from "@rakazo/core/routine-presets";
+import type { Result, Sources } from "../../app.contract.d.ts";
+import { ApiError, auth, rethrowBake, rpc, serverBase } from "../api/client.ts";
+
+type Key = Result<"revealRoutineKey">;
+
+const THINKING_LABELS: Record<ThinkingLevel, string> = {
+  off: "Off",
+  minimal: "Minimal",
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  xhigh: "Extra high",
+  max: "Max",
+};
+
+/** A key request's outcome: the key to show, a refusal, or that the person must confirm it's them. */
+async function keyReply(work: () => Promise<string>, refusal: string): Promise<Key> {
+  try {
+    return { secret: await work(), error: "", confirm: false };
+  } catch (error) {
+    rethrowBake(error);
+    if (error instanceof ApiError && error.code === "IDENTITY_CONFIRMATION_REQUIRED") {
+      return { secret: "", error: "", confirm: true };
+    }
+    if (error instanceof ApiError && error.code === "FORBIDDEN") {
+      return { secret: "", error: refusal, confirm: false };
+    }
+    const message = error instanceof ApiError ? error.message : "Something went wrong. Try again.";
+    return { secret: "", error: message, confirm: false };
+  }
+}
+
+/** A read whose failure only leaves its trigger out of the menu, as on the web. */
+async function optional<T>(read: Promise<T>): Promise<T | null> {
+  try {
+    return await read;
+  } catch (error) {
+    rethrowBake(error);
+    return null;
+  }
+}
+
+const SEE_REFUSAL = "Only the bot's creator can see its webhook key.";
+const SET_REFUSAL = "Only the bot's creator can set its webhook key.";
+
+export const routineInboundSources: Pick<
+  Sources,
+  | "routineInbound"
+  | "routineModel"
+  | "revealRoutineKey"
+  | "confirmRoutineKey"
+  | "rotateRoutineKey"
+  | "ensureRoutineKey"
+> = {
+  // What can start this bot's routines from outside, read once for the editor.
+  routineInbound: async ([botId], store) => {
+    const [bot, me, email, messaging] = await Promise.all([
+      rpc(store, "bots/get", { botId }),
+      rpc(store, "me", {}),
+      optional(rpc(store, "bots/emailAddress", { botId })),
+      optional(rpc(store, "messaging/status", {})),
+    ]);
+    const origin = me.inboundOrigin ?? serverBase(store);
+    return {
+      emailAddress: email?.address ?? "",
+      ownerDomain: me.email.slice(me.email.lastIndexOf("@") + 1),
+      slack: (messaging?.providers ?? []).includes("slack"),
+      keyConfigured: bot.webhookConfigured,
+      webhookUrl: botInboundUrl(origin, botId, "webhook"),
+      githubUrl: botInboundUrl(origin, botId, "github"),
+    };
+  },
+
+  // A routine's own model, picked from the connected ones, or "" for the bot's. Its thinking
+  // levels are the picked model's, with "" for the model's default.
+  routineModel: async ([modelKey, thinking], store) => {
+    const [catalog, credentials] = await Promise.all([
+      rpc(store, "models/list", {}),
+      rpc(store, "models/credentials", {}),
+    ]);
+    const state = botModelState({ credentials, catalog, me: null, modelKey });
+    const groups = groupModelChoices(state.choices, "").map((group) => ({
+      key: group.key,
+      heading: group.heading ?? "",
+      choices: group.data.map((choice) => ({
+        key: choice.key,
+        title: choice.title ?? choice.label,
+      })),
+    }));
+    const levels = modelKey ? state.thinkingLevels.filter((level) => level !== "off") : [];
+    const defaultTitle = `Default (${THINKING_LABELS[state.defaultThinkingLevel]})`;
+    const level = levels.find((item) => item === thinking);
+    return {
+      name: modelKey ? (state.selectedName ?? modelKey) : "Bot's model",
+      shownKey: modelKey,
+      defaultKey: "",
+      savedKey: modelKey,
+      groups: [
+        { key: "bot", heading: "", choices: [{ key: "", title: "Bot's model" }] },
+        ...groups,
+      ],
+      thinking: level ?? "",
+      thinkingTitle: levels.length ? (level ? THINKING_LABELS[level] : defaultTitle) : "",
+      defaultThinking: "",
+      savedThinking: level ?? "",
+      levels: levels.length
+        ? [
+            { key: "", title: defaultTitle },
+            ...levels.map((item) => ({ key: item, title: THINKING_LABELS[item] })),
+          ]
+        : [],
+      nothingConnected: state.nothingConnected,
+    };
+  },
+
+  revealRoutineKey: ([botId], store) =>
+    keyReply(
+      async () => (await rpc(store, "bots/revealWebhookSecret", { botId })).secret,
+      SEE_REFUSAL,
+    ),
+
+  // Confirms it's the person with their password, then shows the key.
+  confirmRoutineKey: ([botId, password], store) =>
+    keyReply(async () => {
+      await auth(store, "confirm-identity", { method: "POST", body: { password } });
+      return (await rpc(store, "bots/revealWebhookSecret", { botId })).secret;
+    }, SEE_REFUSAL),
+
+  rotateRoutineKey: ([botId], store) =>
+    keyReply(
+      async () => (await rpc(store, "bots/rotateWebhookSecret", { botId })).secret,
+      SET_REFUSAL,
+    ),
+
+  // Makes the bot's key when it has none; only a key made now comes back to show.
+  ensureRoutineKey: ([botId], store) =>
+    keyReply(
+      async () => (await rpc(store, "bots/ensureWebhookSecret", { botId })).secret ?? "",
+      SET_REFUSAL,
+    ),
+};

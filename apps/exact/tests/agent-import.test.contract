@@ -1,0 +1,69 @@
+size 390x844
+answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth":true,"passwordReset":false,"resetUrl":null,"demoAccount":null}
+answer fetch "https://rakazo.test/api/auth/sign-in/email" with 200 {"token":"fixture-token.signature"}
+answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1"}}
+answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{"id":"s1","name":"Personal","bots":[],"groups":[]},"spaces":[{"id":"s1","name":"Personal","bots":[],"groups":[]}]}}
+answer fetch "https://rakazo.test/rpc/bots/importPreview" with 200 {"json":{"source":"document","suggestedName":"Archive helper","instructions":[{"id":"i1","title":"Instructions","content":"Summarize the sample archive.","role":"working","stock":false}],"memory":[],"skills":[],"model":null,"mcpServers":[],"routines":[],"apiKeys":[],"leftovers":[],"skipped":[]}}
+answer fetch "https://rakazo.test/rpc/bots/importCreate" with 200 {"json":{"id":"imported-bot"}}
+
+test "An assistant reply is reviewed before it becomes a new bot"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/new"
+  clock data
+  clock settle
+  tap "new-bot-import"
+  clock data
+  clock settle
+  expect tree has "agent-import-prompt"
+  type "agent-import-reply" "# Name\nArchive helper\n\n# Instructions\nSummarize the sample archive."
+  tap "agent-import-review"
+  clock data
+  clock settle
+  expect tree has "agent-import-item-i1"
+  expect tree has "agent-import-create"
+  tap "agent-import-create"
+  clock data
+  clock settle
+  expect tree missing "agent-import"
+
+test "The import review identifies a skill the parser skipped"
+  answer fetch "https://rakazo.test/rpc/bots/importPreview" with 200 {"json":{"source":"document","suggestedName":"Archive helper","instructions":[{"id":"i1","title":"Instructions","content":"Summarize the sample archive.","role":"working","stock":false}],"memory":[],"skills":[],"model":null,"mcpServers":[],"routines":[],"apiKeys":[],"leftovers":[],"skipped":[{"path":"Skills/Archive search","reason":"invalid_skill"}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/import"
+  clock data
+  clock settle
+  type "agent-import-reply" "# Name\nArchive helper\n\n# Instructions\nSummarize the sample archive.\n\n# Skills\n### Archive search"
+  tap "agent-import-review"
+  clock data
+  clock settle
+  expect text "agent-import-excluded-skipped:0" == "Excluded"
+
+test "A Rakazo bot export reviews the paused routine and the content it leaves behind"
+  answer fetch "https://rakazo.test/rpc/bots/importPreview" with 200 {"json":{"source":"rakazo","suggestedName":"Archive helper","instructions":[{"id":"i1","title":"Instructions","content":"Summarize the sample archive.","role":"working","stock":false}],"memory":[],"skills":[],"model":null,"mcpServers":[],"routines":[{"id":"ru1","title":"Weekly archive","content":"Summarize the week's archive.","status":{"kind":"ready"},"warnings":[]}],"apiKeys":[],"leftovers":[{"id":"lf1","title":"Calendar recap","content":"Set up a new calendar trigger.","containsKey":false}],"skipped":[{"path":"files","reason":"not_copied"},{"path":"history","reason":"not_copied"}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/import"
+  clock data
+  clock settle
+  tap "agent-import-browse"
+  pick "agent-import-file" "../fixtures/bot-export.json"
+  clock data
+  expect text "agent-import-export-name" == "bot-export.json"
+  tap "agent-import-review"
+  clock data
+  clock settle
+  expect tree has "agent-import-item-ru1"
+  expect tree has "agent-import-item-lf1"
+  expect text "agent-import-excluded-skipped:0" == "Excluded"
+  expect text "agent-import-excluded-skipped:1" == "Excluded"

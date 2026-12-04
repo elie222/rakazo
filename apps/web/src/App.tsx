@@ -36,6 +36,7 @@ import {
   showSessionUnavailable,
 } from "./lib/auth/session-gate";
 import {
+  CONVERSATION_ASKS_PREFIX,
   MCP_OAUTH_CALLBACK_PATH,
   newAccountDestination,
   PAGE_APP_SPACE_ID,
@@ -67,6 +68,9 @@ import { AppRailLayout } from "./pages/shell/app-rail";
 const PageAppPage = lazyComponent(() =>
   import("./pages/PageAppPage").then((module) => module.default),
 );
+const ConversationAsksPage = lazyComponent(() =>
+  import("./pages/ConversationAsksPage").then((module) => module.default),
+);
 const PageReviewHost = lazyComponent(() =>
   import("./components/pages/PageReviewHost").then((module) => module.default),
 );
@@ -88,6 +92,9 @@ const ArtifactsPage = lazyComponent(() =>
 );
 const BoardPage = lazyComponent(() =>
   import("./pages/space/Board").then((module) => module.BoardPage),
+);
+const AdminDefaultsPage = lazyComponent(() =>
+  import("./pages/auth/AdminDefaultsPage").then((module) => module.AdminDefaultsPage),
 );
 const AdminPage = lazyComponent(() =>
   import("./pages/auth/AdminPage").then((module) => module.AdminPage),
@@ -424,6 +431,16 @@ function SessionApp() {
                 }
               />
               <Route
+                path="/admin/defaults"
+                element={
+                  user ? (
+                    <AdminDefaultsPage />
+                  ) : (
+                    <Navigate to="/sign-in?next=/admin/defaults" replace />
+                  )
+                }
+              />
+              <Route
                 path="/admin/access"
                 element={
                   user ? <AdminAccessPage /> : <Navigate to="/sign-in?next=/admin/access" replace />
@@ -440,14 +457,19 @@ function SessionApp() {
                       to={
                         pathname === "/app" && searchParams.has("plans")
                           ? `${hasSignedInBefore() ? "/sign-in" : "/sign-up"}?next=${encodeURIComponent(pathname + search)}`
-                          : `/sign-in?next=${encodeURIComponent(pathname)}`
+                          : `/sign-in?next=${encodeURIComponent(
+                              // A team-chat conversation's page keeps the Space it is in.
+                              pathname.startsWith(CONVERSATION_ASKS_PREFIX)
+                                ? pathname + search
+                                : pathname,
+                            )}`
                       }
                       replace
                     />
                   )
                 }
               >
-                <Route element={<AppRailLayout enabled={boardEnabled} />}>
+                <Route element={<AppRailLayout boardEnabled={boardEnabled} />}>
                   <Route path="/app" element={<ShellPage />} />
                   <Route path="/app/g/:groupId" element={<ShellPage />} />
                   <Route path="/app/:botId" element={<ShellPage />} />
@@ -462,6 +484,7 @@ function SessionApp() {
                   <Route path="/app/artifacts" element={<ArtifactsPage />} />
                   <Route path="/app/artifacts/:artifactId" element={<ArtifactsPage />} />
                   <Route path="/app/x/:linkId" element={<NavLinkPage />} />
+                  <Route path="/app/c/:conversationId" element={<ConversationAsksPage />} />
                 </Route>
               </Route>
               <Route path="*" element={<NotFoundPage />} />

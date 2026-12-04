@@ -1,25 +1,49 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { artifactPreviewKind } from "@rakazo/contracts";
 import type { LiveThreadMessage } from "@rakazo/core/live-thread";
-import { activeThreadRuns, isActive } from "@rakazo/core/live-thread";
+import { activeThreadRuns, isActive, threadWindowMessages } from "@rakazo/core/live-thread";
+import { newestPageCards, pageCardSuperseded } from "@rakazo/core/page-links";
+import { speakable, speechFromBlocks } from "@rakazo/core/speech-text";
 import {
   answerableAskMessageIds,
+  canPinMessage,
   canReactToThreadMessage,
   canRetryRun,
-  channelMessageSender,
   copyableMessageText,
+  dismissableAskMessageIds,
+  foldPeerReplies,
   formatFileSize,
   isPageOriginReply,
   isRunWorking,
+  jumpTargetId,
+  messageAuthorName,
   normalizeRunError,
+  peerExchangeLines,
   previewMessageText,
   projectMessageReactions,
+  replyAttachment,
   replyLabel,
+  replyLineLabel,
   separateAskAnswers,
 } from "@rakazo/core/thread-cards";
 import type { Result } from "../../app.contract.d.ts";
 import { botAvatar, NO_AVATAR } from "../bots/avatar.ts";
+import { toolQuestionRow } from "./ask-forms.ts";
 import { askRow, choiceRow } from "./ask-rows.ts";
 import { pictureAt } from "./attachments.ts";
+import type { CardRow } from "./card-rows.ts";
+import {
+  CLOSE_CHOICE,
+  cloudRow,
+  connectRow,
+  draftRow,
+  eventLine,
+  helperRow,
+  helperStoppable,
+  peerRow,
+  serverRow,
+  undoRow,
+} from "./card-rows.ts";
 import { flattenLists } from "./markdown-lists.ts";
 import { splitTables } from "./markdown-tables.ts";
 import { stepsRow } from "./steps-rows.ts";
@@ -42,6 +66,7 @@ export function blankRow(id: string, kind: string, at: number): Row {
     note: "",
     state: "",
     options: [],
+    fields: [],
     steps: [],
     mine: false,
     src: "",
@@ -49,10 +74,16 @@ export function blankRow(id: string, kind: string, at: number): Row {
     table: [],
     messageId: "",
     reactable: false,
+    pinnable: false,
+    spoken: "",
+    voiceBotId: "",
     copy: "",
     reply: "",
     reactions: [],
     artifactId: "",
+    video: false,
+    body: "",
+    link: "",
   };
 }
 
@@ -69,8 +100,24 @@ export function rowBlock(rowId: string): { messageId: string; index: number } {
 
 type Reading = {
   answerable: ReadonlySet<string>;
+  /** Messages whose request for something protected this person may turn down. */
+  dismissable: ReadonlySet<string>;
   /** Asks whose typed answer is already in the transcript as the person's own message. */
   answerShown: ReadonlyMap<string, ReadonlySet<MessageBlock>>;
+  /** Each page's newest card in the chat, so an older one says it was updated below. */
+  newestPages: ReadonlyMap<string, string>;
+  /** What a card's own press settled, by row. */
+  settled: ReadonlyMap<string, string>;
+  showToolActivity: boolean;
+  revealedToolMessage: string;
+  /** "bot" or "group": a helper is stopped only from its bot's own chat. */
+  chatKind: string;
+  memberName: (botId: string) => string;
+  /** The chip each bot-to-bot exchange opens with, by its first message; later ones draw none. */
+  peerLines: ReadonlyMap<
+    string,
+    { peerBotId: string; peerBotName: string; count: number; direction: string }
+  >;
 };
 
 /**
@@ -96,6 +143,10 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
     said = true;
     rows.push({ ...blankRow(id, kind, at), text });
   };
+  const card = (index: number, row: CardRow | null) => {
+    if (row) rows.push({ ...blankRow(blockRowId(message.id, index), row.kind, at), ...row });
+  };
+  let peerShown = false;
   blocks.forEach((block, index) => {
     const id = blockRowId(message.id, index);
     switch (block.kind) {
@@ -125,17 +176,35 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
         if (block.text.trim()) say(index, "note", block.text.trim());
         break;
       case "ask":
+        if (block.outgoingDraft) {
+          card(
+            index,
+            draftRow(block, reading.answerable.has(message.id) && Boolean(message.runId)),
+          );
+          break;
+        }
+        if (block.instructionUpdate?.undoVersionId || block.settingsUpdate) {
+          card(index, undoRow(block, reading.settled.get(id)));
+          break;
+        }
         rows.push({
           ...blankRow(id, "ask", at),
           ...askRow(
             block,
             reading.answerable.has(message.id),
+            reading.dismissable.has(message.id),
             reading.answerShown.get(message.id)?.has(block) ?? false,
           ),
         });
         break;
+      case "tool_question":
+        rows.push({
+          ...blankRow(id, "form", at),
+          ...toolQuestionRow(block, reading.answerable.has(message.id)),
+        });
+        break;
       case "choice": {
-        const choice = choiceRow(block);
+        const choice = reading.settled.get(id) === CLOSE_CHOICE ? null : choiceRow(block);
         if (choice) rows.push({ ...blankRow(id, "ask", at), ...choice });
         break;
       }
@@ -151,16 +220,63 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
       case "file":
         rows.push({
           ...blankRow(id, "file", at),
+          video: artifactPreviewKind(block.mimeType) === "video",
           text: block.name,
           note: formatFileSize(block.size),
           artifactId: block.artifactId,
           mine: message.role === "user",
         });
         break;
+      case "page":
+        rows.push({
+          ...blankRow(id, "page", at),
+          text: block.title,
+          note: pageCardSuperseded(reading.newestPages, message.id, block)
+            ? "Updated below"
+            : "Page",
+          artifactId: block.pageId,
+        });
+        break;
       case "steps":
-        if (block.steps.length > 0)
+        if (
+          (reading.showToolActivity || reading.revealedToolMessage === message.id) &&
+          block.steps.length > 0
+        )
           rows.push({ ...blankRow(id, "steps", at), ...stepsRow(block, live) });
         break;
+      case "subagent":
+        card(index, helperRow(block, helperStoppable(message, reading.chatKind)));
+        break;
+      case "cloud_agent":
+        card(index, cloudRow(block));
+        break;
+      case "app_connect":
+        card(index, connectRow(block, reading.settled.get(id)));
+        break;
+      case "mcp_approval":
+        card(
+          index,
+          serverRow(
+            block,
+            reading.settled.get(id),
+            reading.chatKind === "bot" || Boolean(message.botId),
+          ),
+        );
+        break;
+      case "bot_message_sent":
+      case "bot_message_received": {
+        const line = reading.peerLines.get(message.id);
+        if (line && !peerShown) card(index, peerRow(line));
+        peerShown = true;
+        break;
+      }
+      case "routine_event":
+      case "child_bot":
+      case "handoff": {
+        const line = eventLine(block, reading.memberName);
+        if (line) say(index, "note", line);
+        break;
+      }
       default:
         break;
     }
@@ -195,7 +311,9 @@ function emptyThread(): Thread {
     error: "",
     retryRunId: "",
     hasOlder: false,
+    viewingHistory: false,
     lastId: "",
+    latestMessageSeq: -1,
   };
 }
 
@@ -204,16 +322,11 @@ const LABELS = { photo: "Photo", attachment: "Attachment", message: "Message" };
 
 type Members = ReadonlyMap<string, { name: string }>;
 
-/** Who wrote a message, as a reply to it names them: a relayed channel message names its sender. */
-function authorName(
-  message: Pick<LiveThreadMessage, "role" | "botId" | "author"> & { blocks?: unknown[] },
-  members: Members,
-  botName: string,
-  viewerId: string,
-): string {
-  if (message.role !== "user") return members.get(message.botId ?? "")?.name ?? botName;
-  if (message.author && message.author.id !== viewerId) return message.author.name;
-  return channelMessageSender((message.blocks ?? []) as MessageBlock[]) ?? "You";
+const AUTHORS = { you: "You", bot: "Bot" };
+
+/** A message's text as one line of at most 120 characters. */
+function oneLine(text: string): string {
+  return text.replace(/\s+/gu, " ").slice(0, 120);
 }
 
 /** The line over a reply: who it answers and what they said. */
@@ -226,36 +339,23 @@ function replyLine(
 ): string {
   if (!message.replyToMessageId && message.replyQuote == null) return "";
   if (isPageOriginReply(message)) return "";
-  const preview = message.replyPreview;
-  if (preview === null || !message.replyToMessageId) return "Original message unavailable";
+  if (message.replyPreview === null || !message.replyToMessageId)
+    return "Original message unavailable";
   const parent = messages.find((entry) => entry.id === message.replyToMessageId);
   const fallback = parent
     ? previewMessageText({ role: parent.role, blocks: parent.blocks as MessageBlock[] }, LABELS)
     : undefined;
-  const attachment = preview?.attachment;
-  const text = replyLabel(
-    message.replyQuote,
-    preview?.text || (attachment ? undefined : fallback),
-    attachment,
-    LABELS,
+  const author = messageAuthorName(
+    {
+      role: message.replyPreview?.role ?? parent?.role,
+      botId: message.replyPreview?.botId ?? parent?.botId,
+      author: message.replyPreview?.author ?? parent?.author,
+    },
+    viewerId,
+    (botId) => members.get(botId ?? "")?.name ?? (botName || undefined),
+    AUTHORS,
   );
-  const author = preview
-    ? authorName(
-        {
-          role: preview.role,
-          botId: preview.botId ?? parent?.botId,
-          author: preview.author ?? parent?.author,
-          blocks: parent?.blocks,
-        },
-        members,
-        botName,
-        viewerId,
-      )
-    : parent
-      ? authorName(parent, members, botName, viewerId)
-      : "";
-  const line = text.replace(/\s+/gu, " ").slice(0, 120);
-  return author ? `${author}: ${line}` : line;
+  return `${author}: ${oneLine(replyLineLabel(message, fallback, LABELS))}`;
 }
 
 /** What the composer shows while a reply to `messageId` is being written. */
@@ -269,11 +369,36 @@ export function replyTargetLabel(
   const message = snapshot?.messages.find((entry) => entry.id === messageId);
   if (!snapshot || !message) return "";
   const members = new Map((snapshot.members ?? []).map((member) => [member.botId, member]));
-  const text = previewMessageText(
-    { role: message.role, blocks: message.blocks as MessageBlock[] },
+  const blocks = message.blocks as MessageBlock[];
+  const author = messageAuthorName(
+    { ...message, blocks },
+    viewerId,
+    (botId) => members.get(botId ?? "")?.name ?? (botName || undefined),
+    AUTHORS,
+  );
+  const text = replyLabel(
+    undefined,
+    previewMessageText({ role: message.role, blocks }, LABELS),
+    replyAttachment(blocks),
     LABELS,
   );
-  return `${authorName(message, members, botName, viewerId)}: ${text.replace(/\s+/gu, " ").slice(0, 120)}`;
+  return `${author}: ${oneLine(text)}`;
+}
+
+function presentThread(thread: OpenThread) {
+  const all = thread.snapshot?.messages ?? [];
+  const messages = threadWindowMessages(all, thread.newerCursor);
+  const folded = foldPeerReplies(messages, { includePeerReceipts: true });
+  const displayed = projectMessageReactions(folded.messages);
+  return {
+    messages,
+    folded,
+    // Reactions that arrive live still count under a message in an older window.
+    reactions:
+      thread.newerCursor === null ? displayed.reactions : projectMessageReactions(all).reactions,
+    visibleMessages: displayed.visibleMessages,
+    exchanges: peerExchangeLines({ ...folded, messages: displayed.visibleMessages }),
+  };
 }
 
 export function threadView(
@@ -281,21 +406,34 @@ export function threadView(
   utcOffset: number,
   viewerId: string,
   botName: string,
+  showToolActivity: boolean,
+  revealedToolMessage: string,
+  presented = presentThread(thread),
 ): Thread {
   const snapshot = thread.snapshot;
   if (!snapshot) return emptyThread();
-  const reading: Reading = {
-    answerable: answerableAskMessageIds(snapshot, viewerId || undefined),
-    answerShown: separateAskAnswers(snapshot.messages as Parameters<typeof separateAskAnswers>[0]),
-  };
   // In a group each run of one bot's messages opens with who it is.
   const members = new Map((snapshot.members ?? []).map((member) => [member.botId, member]));
+  const { messages, visibleMessages, reactions, exchanges } = presented;
+  const reading: Reading = {
+    // Until it is known who is signed in, no question is theirs to answer.
+    answerable: viewerId ? answerableAskMessageIds(snapshot, viewerId) : new Set(),
+    dismissable: viewerId ? dismissableAskMessageIds(snapshot, viewerId) : new Set(),
+    answerShown: separateAskAnswers(messages as Parameters<typeof separateAskAnswers>[0]),
+    newestPages: newestPageCards(
+      messages.map(({ id, blocks }) => ({ id, blocks: blocks as MessageBlock[] })),
+    ),
+    settled: thread.settled,
+    showToolActivity,
+    revealedToolMessage,
+    chatKind: thread.kind,
+    memberName: (botId) => members.get(botId)?.name ?? "Bot",
+    peerLines: exchanges.lines,
+  };
   const rows: Row[] = [];
   let day: number | null = null;
   let at = 0;
   let speaker = "";
-  // An emoji-only reply is a reaction, counted under the message it answers.
-  const { visibleMessages, reactions } = projectMessageReactions(snapshot.messages);
   for (const message of visibleMessages) {
     const messageAt = message.createdAt ? Date.parse(message.createdAt) : at || Date.now();
     const next = messageRows(message, messageAt, reading);
@@ -313,7 +451,13 @@ export function threadView(
     if (actionable && !message.id.startsWith("progress:") && !message.id.startsWith("subagent:")) {
       actionable.messageId = message.id;
       actionable.reactable = canReactToThreadMessage(message);
+      actionable.pinnable = canPinMessage(message);
       actionable.copy = copyableMessageText({ blocks: message.blocks as MessageBlock[] });
+      if (message.role === "bot") {
+        const words = speechFromBlocks(message.blocks as MessageBlock[]);
+        actionable.spoken = speakable(words) ? words : "";
+        actionable.voiceBotId = message.botId ?? snapshot.botId ?? "";
+      }
     }
     const counts = reactions.get(message.id);
     if (last && counts)
@@ -343,8 +487,11 @@ export function threadView(
   const last = rows.at(-1);
   const showsWork = last?.kind === "steps" && last.state === "live";
   // A run waiting on the person is not at work: its question is what shows.
-  if (runs.some((run) => isRunWorking(run.status)) && !showsWork)
-    rows.push({ ...blankRow("working", "working", at || Date.now()), text: liveActivity(thread) });
+  if (thread.newerCursor === null && runs.some((run) => isRunWorking(run.status)) && !showsWork)
+    rows.push({
+      ...blankRow("working", "working", at || Date.now()),
+      text: showToolActivity ? liveActivity(thread) : "",
+    });
   const failed = !working && snapshot.run?.status === "failed" ? snapshot.run : null;
   return {
     loaded: true,
@@ -353,6 +500,38 @@ export function threadView(
     error: failed ? normalizeRunError(failed.error ?? "", undefined, "en-US", at).summary : "",
     retryRunId: failed && canRetryRun(failed, viewerId) ? failed.id : "",
     hasOlder: snapshot.olderCursor != null,
+    viewingHistory: thread.newerCursor !== null,
     lastId: rows.at(-1)?.id ?? "",
+    latestMessageSeq:
+      snapshot.messages.findLast(
+        (message) => !message.id.startsWith("progress:") && !message.id.startsWith("subagent:"),
+      )?.seq ?? -1,
   };
+}
+
+/**
+ * The row a jump to `messageId` lands on: the bubble that carries its actions, else its own row (a
+ * note), else its first block's.
+ */
+export function locateMessageRow(
+  thread: OpenThread,
+  messageId: string,
+  viewerId: string,
+): { rowId: string; revealedToolMessage: string } {
+  const presented = presentThread(thread);
+  const rows = threadView(thread, 0, viewerId, "", false, messageId, presented).rows;
+  const rowFor = (id: string) =>
+    rows.find((entry) => entry.messageId === id) ??
+    rows.find((entry) => entry.id === id || entry.id.startsWith(`${id}#`));
+  const direct = rowFor(messageId);
+  const revealedToolMessage = rows.some(
+    (row) => row.kind === "steps" && (row.id === messageId || row.id.startsWith(`${messageId}#`)),
+  )
+    ? messageId
+    : "";
+  if (direct || !thread.snapshot) return { rowId: direct?.id ?? "", revealedToolMessage };
+
+  const { folded, exchanges } = presented;
+  const marker = jumpTargetId(folded, folded.markerOf.get(messageId) ?? messageId);
+  return { rowId: rowFor(exchanges.lineOf.get(marker) ?? marker)?.id ?? "", revealedToolMessage };
 }

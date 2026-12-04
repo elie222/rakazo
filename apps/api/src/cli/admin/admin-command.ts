@@ -1,4 +1,4 @@
-import type { RealtimeFanout, SecretStore } from "@rakazo/adapter-kit";
+import type { JobPublisher, RealtimeFanout, SecretStore } from "@rakazo/adapter-kit";
 import type { Pool, PrismaClient } from "@rakazo/db";
 import type { AppEnv } from "../../env.js";
 
@@ -6,6 +6,8 @@ export type AdminContext = AdminDbContext & {
   env: AppEnv;
   pool: Pool;
   realtime?: RealtimeFanout;
+  /** Gives a remote secret delete that fails a backup job on this queue, once a command builds one. */
+  useJobs?: (jobs: JobPublisher) => void;
 };
 
 export type AdminDbContext = {

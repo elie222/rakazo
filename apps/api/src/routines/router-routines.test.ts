@@ -811,3 +811,182 @@ describe("routine watch creation boundaries", () => {
     expect(update).not.toHaveBeenCalled();
   });
 });
+
+describe("creator-only inbound event triggers", () => {
+  function fixture(botOwner: string, caller: string, routineOwner = caller) {
+    const saved = (data: Record<string, unknown>) => ({
+      id: "routine-1",
+      spaceId: "space-1",
+      botId: "bot-1",
+      userId: routineOwner,
+      name: "Inbound",
+      prompt: "Handle event.",
+      crons: [],
+      timezone: "UTC",
+      active: true,
+      notify: false,
+      webhookEnabled: false,
+      githubEnabled: false,
+      messageProvider: null,
+      emailSenders: null,
+      watch: null,
+      nextRunAt: null,
+      lastRunAt: null,
+      endsAt: null,
+      maxRuns: null,
+      runsCompleted: 0,
+      modelProvider: null,
+      modelId: null,
+      thinkingLevel: null,
+      threadId: null,
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+      updatedAt: new Date("2026-01-01T00:00:00Z"),
+      ...Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined)),
+    });
+    const create = vi.fn(async ({ data }: { data: Record<string, unknown> }) => saved(data));
+    const update = vi.fn(async ({ data }: { data: Record<string, unknown> }) => saved(data));
+    const existing = saved({ crons: ["0 9 * * *"] });
+    const deps = {
+      prisma: {
+        spaceMember: { findMany: vi.fn(async () => []) },
+        bot: {
+          findFirst: vi.fn(async () => ({
+            id: "bot-1",
+            spaceId: "space-1",
+            userId: botOwner,
+            archivedAt: null,
+            thread: { id: "thread-1" },
+          })),
+        },
+        botEmailAddress: {
+          findUnique: vi.fn(async () => ({ name: "scout" })),
+        },
+        routine: {
+          findFirst: vi.fn(async () => existing),
+          create,
+          update,
+          count: vi.fn(async () => 0),
+        },
+        run: { updateManyAndReturn: vi.fn(async () => []) },
+      },
+      env: { sandboxProvider: "fake", inboundEmailDomain: "bots.rakazo.test" },
+      events: { append: vi.fn(async () => undefined) },
+      jobs: { enqueue: vi.fn(), cancel: vi.fn() },
+    } as unknown as RouterDeps;
+    const actor = {
+      spaceId: "space-1",
+      userId: caller,
+      email: `${caller}@rakazo.test`,
+      isDeploymentOwner: false,
+    } satisfies Actor;
+    const client = createRouterClient(createRouter(deps), { context: { actor } as never });
+    return { client, create, update };
+  }
+
+  it.each([
+    ["webhook", { webhookEnabled: true }],
+    ["GitHub", { githubEnabled: true }],
+    ["email", { emailSenders: "owner" as const }],
+  ])(
+    "refuses a non-creator enabling a %s trigger on create and update",
+    async (_label, triggerPatch) => {
+      const member = fixture("user-1", "user-2");
+      await expect(
+        member.client.routines.create({
+          botId: "bot-1",
+          name: "Inbound",
+          prompt: "Handle event.",
+          crons: [],
+          timezone: "UTC",
+          ...triggerPatch,
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(
+        member.client.routines.update({ routineId: "routine-1", ...triggerPatch }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect(member.create).not.toHaveBeenCalled();
+      expect(member.update).not.toHaveBeenCalled();
+
+      const creator = fixture("user-1", "user-1");
+      await creator.client.routines.create({
+        botId: "bot-1",
+        name: "Inbound",
+        prompt: "Handle event.",
+        crons: [],
+        timezone: "UTC",
+        ...triggerPatch,
+      });
+      await creator.client.routines.update({ routineId: "routine-1", ...triggerPatch });
+      expect(creator.create).toHaveBeenCalledOnce();
+      expect(creator.update).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("reports canUseInboundTriggers from bot ownership independently of routine editability", async () => {
+    const legacyMemberRow = {
+      id: "routine-legacy",
+      spaceId: "space-1",
+      botId: "bot-1",
+      userId: "user-2",
+      threadId: null,
+      name: "Legacy GitHub",
+      prompt: "Handle push.",
+      crons: [],
+      timezone: "UTC",
+      active: true,
+      notify: true,
+      inChat: false,
+      webhookEnabled: false,
+      githubEnabled: true,
+      messageProvider: null,
+      emailSenders: null,
+      modelProvider: null,
+      modelId: null,
+      thinkingLevel: null,
+      watch: null,
+      watchState: null,
+      lastRunAt: null,
+      nextRunAt: null,
+      endsAt: null,
+      computerPromptHash: null,
+      createdAt: new Date("2026-11-01T00:00:00.000Z"),
+    };
+    const makeListClient = (caller: string) =>
+      createRouterClient(
+        createRouter({
+          prisma: {
+            spaceMember: { findMany: vi.fn(async () => []) },
+            bot: {
+              findFirst: vi.fn(async () => ({
+                id: "bot-1",
+                spaceId: "space-1",
+                userId: "user-1",
+                archivedAt: null,
+                thread: { id: "thread-1" },
+              })),
+            },
+            routine: {
+              findMany: vi.fn(async () => [legacyMemberRow]),
+            },
+          },
+          env: { sandboxProvider: "fake" },
+        } as unknown as RouterDeps),
+        {
+          context: {
+            actor: {
+              spaceId: "space-1",
+              userId: caller,
+              email: `${caller}@rakazo.test`,
+              isDeploymentOwner: false,
+            } satisfies Actor,
+          } as never,
+        },
+      );
+
+    const [asCreator] = await makeListClient("user-1").routines.list({ botId: "bot-1" });
+    expect(asCreator).toMatchObject({ editable: false, canUseInboundTriggers: true });
+
+    const [asMember] = await makeListClient("user-2").routines.list({ botId: "bot-1" });
+    expect(asMember).toMatchObject({ editable: true, canUseInboundTriggers: false });
+  });
+});

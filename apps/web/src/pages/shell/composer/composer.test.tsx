@@ -915,15 +915,16 @@ describe("Composer", () => {
     blocks: [{ kind: "text", text: "original reply" }],
     createdAt: "2026-01-01T00:00:00.000Z",
   };
+  const quoted = { replyTarget: reply, replyQuotes: [{ message: reply, text: "original" }] };
   const replyChanges = [
-    { name: "cancelled reply", props: { replyTarget: null, replyQuote: null } },
+    { name: "cancelled reply", props: { replyTarget: null, replyQuotes: undefined } },
     { name: "different reply", props: { replyTarget: { ...reply, id: "message-2" } } },
-    { name: "different quote", props: { replyQuote: "different quote" } },
+    { name: "different quote", props: { replyQuotes: [{ message: reply, text: "different" }] } },
   ];
 
   it.each(replyChanges)("renews the retry nonce for a $name", async ({ props }) => {
     const onSend = vi.fn().mockResolvedValue(false);
-    const textarea = renderComposer(onSend, { replyTarget: reply, replyQuote: "original" });
+    const textarea = renderComposer(onSend, quoted);
     type(textarea, "hello");
     pressEnter(textarea);
     await act(async () => {});
@@ -935,13 +936,10 @@ describe("Composer", () => {
 
   it.each(replyChanges)("does not restore after a $name while sending", async ({ props }) => {
     let finishSend: Deferred<boolean> | undefined;
-    const textarea = renderComposer(
-      () => {
-        finishSend = deferred();
-        return finishSend.promise;
-      },
-      { replyTarget: reply, replyQuote: "original" },
-    );
+    const textarea = renderComposer(() => {
+      finishSend = deferred();
+      return finishSend.promise;
+    }, quoted);
     type(textarea, "hello");
     pressEnter(textarea);
     rerenderComposer(props);
@@ -951,7 +949,7 @@ describe("Composer", () => {
 
   it("preserves the retry nonce when the reply object refreshes without changing its ID or quote", async () => {
     const onSend = vi.fn().mockResolvedValue(false);
-    const textarea = renderComposer(onSend, { replyTarget: reply, replyQuote: "original" });
+    const textarea = renderComposer(onSend, quoted);
     type(textarea, "hello");
     pressEnter(textarea);
     await act(async () => {});

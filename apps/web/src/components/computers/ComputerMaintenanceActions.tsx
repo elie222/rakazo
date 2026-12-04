@@ -51,7 +51,7 @@ export function ComputerMaintenanceActions({
   return (
     <>
       <Button
-        variant="outline"
+        variant="secondary"
         size="sm"
         disabled={busy || pending}
         onClick={() => {

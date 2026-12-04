@@ -63,11 +63,22 @@ export function resolveDesktopLocale(
   return matchUiLocale(reported ?? systemLanguage, desktopCatalogTags);
 }
 
+const localeListeners = new Set<() => void>();
+
+/** Subscribes to desktop language changes triggered by `desktop.locale.set`. */
+export function onDesktopLocaleChange(listener: () => void): () => void {
+  localeListeners.add(listener);
+  return () => {
+    localeListeners.delete(listener);
+  };
+}
+
 /** Before any server page loads: the last language the app reported, else the system's. */
 export function startDesktopLocale(
   saved: string | null,
   systemLanguage: string | undefined,
 ): DesktopLocale {
+  localeListeners.clear();
   reportedLocale = isLanguageTag(saved) ? saved : null;
   writtenLocale = reportedLocale;
   activateLocale(resolveDesktopLocale(reportedLocale, systemLanguage));
@@ -84,7 +95,10 @@ export function createLocaleHandler(save: (locale: string) => Promise<void>, onC
     reportedLocale = locale;
     const previous = activeLocale;
     activateLocale(resolveDesktopLocale(locale, undefined));
-    if (activeLocale !== previous) onChange();
+    if (activeLocale !== previous) {
+      onChange();
+      for (const listener of localeListeners) listener();
+    }
     // One write at a time, and only of the latest report not on disk yet: a relaunch reads the
     // last language reported, and the next report retries a failed write.
     saving = saving

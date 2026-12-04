@@ -1,14 +1,5 @@
-import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
-import type { CloudComputers, ComputerSize, UserDeviceSummary } from "@rakazo/contracts";
-import {
-  applySavedCloudComputerSize,
-  ComputerSizeSchema,
-  computerSizeChoice,
-} from "@rakazo/contracts";
-import { writeSaved } from "@rakazo/core/query";
-import { computerName, computerSizeLabel } from "@rakazo/i18n/computer-usage";
-import { useRouter } from "expo-router";
+import type { UserDeviceSummary } from "@rakazo/contracts";
 import { useState } from "react";
 import {
   ActivityIndicator,
@@ -19,6 +10,7 @@ import {
   Text,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { ComputerSizeRow, computerSizeRead } from "../../components/computers/computer-size-row";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
 import { listUserDevices, removeUserDevice } from "../../lib/account/user-devices";
@@ -26,24 +18,19 @@ import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
-import { accountQuery, queryClient, rpcQuery, useSave } from "../../lib/query/query";
+import { accountQuery, queryClient, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
-
-type CloudComputer = CloudComputers["computers"][number];
 
 export default function ComputersSettings() {
   const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
   const { t } = useLingui();
-  const router = useRouter();
   const devicesRead = accountQuery("userDevices", listUserDevices);
   const devicesQuery = useScreenQuery(devicesRead);
-  const cloudRead = rpcQuery("cloudComputers/list");
-  const cloudQuery = useScreenQuery(cloudRead);
+  const cloudQuery = useScreenQuery(computerSizeRead(ACCOUNT_SETTINGS));
   const cloud = cloudQuery.data;
   const [refreshing, setRefreshing] = useState(false);
-  const [resized, setResized] = useState<string | null>(null);
 
   // Paired devices are not an rpc, so this save writes through their own route.
   const removal = useSave({
@@ -57,19 +44,6 @@ export default function ComputersSettings() {
       );
     },
   });
-  const resize = useSave({
-    stale: [cloudRead.queryKey],
-    save: async ({ computerId, size }: { computerId: string; size: ComputerSize }, send) => {
-      const saved = await send("cloudComputers/setSize", { computerId, size });
-      await writeSaved(queryClient, cloudRead.queryKey, (listed) =>
-        applySavedCloudComputerSize(listed, computerId, size),
-      );
-      return saved;
-    },
-    onSaved: (_saved, { computerId }) => setResized(computerId),
-    onFailed: () => Alert.alert(t`Could not change computer size`),
-  });
-
   // A removal in flight already reads as gone.
   const devices = devicesQuery.data?.filter(
     (device) => !(removal.pending && removal.input?.deviceId === device.deviceId),
@@ -77,7 +51,6 @@ export default function ComputersSettings() {
   const loadFailure = devicesQuery.error ?? cloudQuery.error;
   const loadError = loadFailure ? errorText(loadFailure, t`Could not load`) : null;
   const error = removal.error ? errorText(removal.error, t`Could not remove`) : loadError;
-  const cloudComputers = cloud?.computers ?? [];
 
   async function refresh() {
     setRefreshing(true);
@@ -98,55 +71,6 @@ export default function ComputersSettings() {
     );
   }
 
-  function chooseSize(computer: CloudComputer, size: ComputerSize) {
-    if (!cloud) return;
-    const choice = computerSizeChoice(size, computer, cloud.available);
-    if (choice === "unchanged") return;
-    if (choice === "upgrade") {
-      Alert.alert(t`Your plan does not include this size.`, undefined, [
-        { text: t`Cancel`, style: "cancel" },
-        { text: t`Upgrade`, onPress: () => router.push("/billing") },
-      ]);
-      return;
-    }
-    setResized(null);
-    resize.run({ computerId: computer.id, size });
-  }
-
-  function cloudRow(computer: CloudComputer) {
-    const pendingSize =
-      resize.pending && resize.input?.computerId === computer.id ? resize.input.size : null;
-    const size = pendingSize ?? computer.size;
-    const row = (
-      <SettingsRow
-        key={computer.id}
-        title={computerName(computer)}
-        value={computerSizeLabel(size)}
-        detail={resized === computer.id ? t`Applies on its next start.` : undefined}
-        chevron={cloud?.canManage ? "down" : undefined}
-        disabled={resize.pending}
-      />
-    );
-    if (!cloud?.canManage) return row;
-    return (
-      <MenuView
-        key={computer.id}
-        actions={ComputerSizeSchema.options.map((option) => ({
-          id: option,
-          title: computerSizeLabel(option),
-          state: option === size ? ("on" as const) : ("off" as const),
-          attributes: { disabled: resize.pending },
-        }))}
-        onPressAction={({ nativeEvent }) => {
-          const chosen = ComputerSizeSchema.safeParse(nativeEvent.event);
-          if (chosen.success) chooseSize(computer, chosen.data);
-        }}
-      >
-        {row}
-      </MenuView>
-    );
-  }
-
   return (
     <SafeAreaView edges={["bottom"]} style={styles.screen}>
       <ScrollView
@@ -158,14 +82,16 @@ export default function ComputersSettings() {
         {!devices && !error ? (
           <ActivityIndicator color={native.secondaryLabel} accessibilityLabel={t`Loading…`} />
         ) : null}
-        {cloudComputers.length ? (
-          <SettingsGroup label={t`Cloud computers`}>{cloudComputers.map(cloudRow)}</SettingsGroup>
+        {cloud ? (
+          <SettingsGroup>
+            <ComputerSizeRow target={ACCOUNT_SETTINGS} setting={cloud} />
+          </SettingsGroup>
         ) : null}
-        {devices?.length === 0 && cloud !== undefined && cloudComputers.length === 0 ? (
+        {devices?.length === 0 && cloud === null ? (
           <Text style={styles.secondary}>{t`No paired computers`}</Text>
         ) : null}
         {devices?.length ? (
-          <SettingsGroup label={cloudComputers.length ? t`Your devices` : undefined}>
+          <SettingsGroup label={cloud ? t`Your devices` : undefined}>
             {devices.map((device) => {
               const status = device.connected ? t`Connected` : t`Offline`;
               return (

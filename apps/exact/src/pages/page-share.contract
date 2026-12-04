@@ -1,0 +1,147 @@
+// Who can view a page: only its owner, people added by email, or anyone with the link.
+use Page, Viewport, Reply from "../shapes.contract"
+use PageAccess from "./shapes.contract"
+use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsButton, SettingsError, ActionRow from "../ui/settings.contract"
+use IconButton from "../ui/buttons.contract"
+use sheetSide from "../ui/sheet.contract"
+
+component PageShareScreen
+  props
+    entry: Entry
+    pageId: string
+    // Moves when the server says pages changed.
+    revision: number
+    back: action
+  state email = ""
+  state copied = false
+  state revoking = ""
+  state revokingEmail = ""
+  resource page = exactPage() as shape Page
+  resource viewport = exactViewport() as shape Viewport
+  resource access = pageAccess(pageId) with revision as shape PageAccess else empty()
+  mutation changed as shape Reply refreshes access then afterChange
+  derive busy = pending(changed)
+  derive changeError = match changed { case some(r) => r.error, case none => "" }
+  derive shown = busy ? "" : access.visibility
+  derive hasLink = not busy and access.url != "" and (shown == "link" or (shown == "people" and access.people.length > 0))
+  action choose(visibility: string)
+    if visibility != access.visibility and not busy
+      copied = false
+      send changed = setPageVisibility(pageId, visibility)
+  action editEmail(v: string)
+    email = v
+  action add
+    if email.trim() != "" and not busy
+      send changed = grantPage(pageId, email.trim())
+  action afterChange
+    if changeError == ""
+      email = ""
+  action askRevoke(id: string, address: string)
+    revoking = id
+    revokingEmail = address
+    showModal("revoke-page")
+  action revoke
+    send changed = revokePage(pageId, revoking)
+  action copy
+    copyText(access.url)
+    copied = true
+  action shareLink
+    share(url=access.url)
+  action openLink
+    openURL(access.url)
+  action reload
+    refresh access
+  view
+    column navigationKey=`${entry.id}` navigationPresentation="modal" navigationScroll="page-share"
+      position="absolute" inset=0 width=sheetSide(page.platform, viewport.width, 480)
+      height=sheetSide(page.platform, viewport.width, 560) background-color="background" testId="page-share-screen"
+      header display="flex" align-items="center" gap=8 padding="8px 16px"
+        text "Share" role="heading" aria-level=2 flex=1
+        button id="back" press=back aria-label="Done" testId="page-share-done"
+          image "symbol:close"
+      SettingsPage(inset=20, testId="page-share")
+        if access.gone
+          text "This page isn't available" color="muted-foreground" text-align="center" padding="24px 0"
+            testId="page-share-gone"
+        else if failed(access) and not access.read
+          row justify-content="center" align-items="center" gap=12 padding="24px 0"
+            text "Can’t load this page." color="muted-foreground" testId="page-share-error"
+            SettingsButton(label="Try again", kind="secondary", enabled=true, press=reload, testId="page-share-retry")
+        else if not access.read
+          row justify-content="center" padding="24px 0"
+            progress aria-label="Loading"
+        else
+          SettingsSection(title="")
+            SettingsRow(label=access.owner, first=true)
+              SettingsValue(value="Owner", testId="page-share-owner")
+          SettingsSection(title="Who can view")
+            column role="radiogroup" aria-label="Who can view"
+              VisibilityRow(value="private", label="Only you", detail=(shown == "people" ? "Removes everyone you added" : shown == "link" ? "The shared link stops working" : ""),
+                symbol="symbol:lock", shown=shown, first=true, choose=choose)
+              VisibilityRow(value="people", label="Specific people", detail=(shown == "link" ? "The shared link stops working" : ""),
+                symbol="symbol:people", shown=shown, first=false, choose=choose)
+              VisibilityRow(value="link", label="Anyone with the link", detail=(shown == "people" ? "Anyone can view. Removes people you added." : "No sign-in needed"),
+                symbol="symbol:globe", shown=shown, first=false, choose=choose)
+          if shown == "people"
+            SettingsSection(title="")
+              row align-items="center" gap=8 min-height="row.default" padding="8px 8px 8px 16px" box-sizing="border-box"
+                input value=email input=editEmail submit=add type="email" placeholder="Account email"
+                  aria-label="Account email" autocapitalize="none" autocorrect="off" maxlength=254 flex=1 min-width=0
+                  height="control.default" padding="0 10px" box-sizing="border-box" border="1px solid input"
+                  border-radius="radius.control" background-color="background" color="foreground"
+                  testId="page-share-email"
+                SettingsButton(label="Add", kind="secondary", enabled=(email.trim() != "" and not busy), press=add,
+                  testId="page-share-add")
+              for person in access.people key=person.id
+                column
+                  box height=1 background-color="border"
+                  row align-items="center" gap=8 min-height="row.default" padding="4px 8px 4px 16px"
+                    box-sizing="border-box" testId=`page-person-${person.id}`
+                    text person.email flex=1 min-width=0 line-clamp=1
+                    IconButton(symbol="symbol:close", label=`Remove ${person.email}`, fill="transparent",
+                      press=askRevoke(person.id, person.email), testId=`page-person-remove-${person.id}`)
+            if access.peopleError != ""
+              SettingsError(message=access.peopleError, testId="page-share-people-error")
+          if changeError != "" and not busy
+            SettingsError(message=changeError, testId="page-share-change-error")
+          if hasLink
+            SettingsSection(title="")
+              ActionRow(label=(copied ? "Copied" : shown == "people" ? "Copy review link" : "Copy link"), destructive=false,
+                busy=false, first=true, press=copy, testId="page-share-copy")
+              ActionRow(label="Share", destructive=false, busy=false, first=false, press=shareLink,
+                testId="page-share-link")
+              if shown == "link"
+                ActionRow(label="Open in browser", destructive=false, busy=false, first=false, press=openLink,
+                  testId="page-share-open")
+      dialog id="revoke-page" role="alertdialog" aria-label="Remove access?"
+        text revokingEmail
+        button press=revoke destructive=true commandfor="revoke-page" command="close" testId="page-revoke-confirm"
+          text "Remove access"
+        button commandfor="revoke-page" command="close"
+          text "Cancel"
+
+// One choice of who can view, checked when it is the page's.
+component VisibilityRow
+  props
+    value: string
+    label: string
+    detail: string
+    symbol: string
+    shown: string
+    first: bool
+    choose: action
+  view
+    column
+      if not first
+        box height=1 background-color="border"
+      button role="radio" aria-checked=(shown == value) press=choose(value) appearance="none" display="flex"
+        align-items="center" gap=12 min-height="row.default" padding="8px 16px" box-sizing="border-box"
+        background-color="transparent" color="foreground" text-align="start" testId=`page-visibility-${value}`
+        row width=24 flex-shrink=0 justify-content="center"
+          image symbol color="muted-foreground" aria-hidden="true"
+        column flex=1 min-width=0 gap=2
+          text label
+          if detail != ""
+            text detail font="-exact-footnote" color="muted-foreground"
+        if shown == value
+          image "symbol:checkmark" aria-hidden="true"

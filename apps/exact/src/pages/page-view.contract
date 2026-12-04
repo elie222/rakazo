@@ -1,0 +1,50 @@
+// A page full screen, in a sandboxed frame that shares nothing with the app: no session, no
+// storage, and only messages out.
+use PageShown, PageHeard from "./shapes.contract"
+use SettingsButton from "../ui/settings.contract"
+
+component PageScreen
+  props
+    entry: Entry
+    pageId: string
+    // "light" or "dark", the page's own palette.
+    theme: string
+    review: action
+    share: action
+    back: action
+  resource shown = pageShown(pageId, theme) as shape PageShown else empty()
+  mutation heard as shape PageHeard queue
+  derive saveError = match heard { case some(r) => r.error, case none => "" }
+  action hear(text: string)
+    send heard = heardPage(pageId, 0, shown.saves, text)
+  action reload
+    refresh shown
+  view
+    column navigationKey=`${entry.id}` position="absolute" inset=0 background-color="background" testId="page-screen"
+      header display="flex" align-items="center" gap=8 padding="8px 16px"
+        button id="back" press=back aria-label="Close" testId="page-close"
+          image "symbol:close"
+        text shown.title role="heading" aria-level=2 flex=1 min-width=0 line-clamp=1 testId="page-title"
+        if shown.file != ""
+          button press=review(pageId) aria-label="Review page" testId="page-review"
+            image "symbol:messages"
+          button press=share(pageId) aria-label="Share" testId="page-share"
+            image "symbol:share"
+      if saveError != "" and not pending(heard)
+        text saveError color="destructive" font="-exact-footnote" text-align="center" padding="4px 16px" role="alert"
+          testId="page-save-error"
+      if shown.file != ""
+        iframe id="page-frame" src=shown.file sandbox="allow-scripts" message=hear title=shown.title flex=1
+          min-height=0 width="100%" border="none" testId="page-frame"
+      else if shown.gone
+        column flex=1 align-items="center" justify-content="center"
+          text "This page isn't available" color="muted-foreground" testId="page-gone"
+      else if shown.problem != "" or failed(shown)
+        column flex=1 align-items="center" justify-content="center" gap=12
+          text (shown.problem == "" ? "Can’t load this page." : shown.problem) color="muted-foreground"
+            testId="page-problem"
+          SettingsButton(label="Try again", kind="secondary", enabled=(not pending(shown)), press=reload,
+            testId="page-retry")
+      else
+        column flex=1 align-items="center" justify-content="center"
+          progress aria-label="Loading"

@@ -1,0 +1,189 @@
+use Page, Viewport from "../shapes.contract"
+use TextField from "../ui/fields.contract"
+use SettingsButton, SettingsError, SettingsPage, SettingsSection from "../ui/settings.contract"
+use IconButton, PrimaryButton from "../ui/buttons.contract"
+use Switch from "../ui/switch.contract"
+use sheetSide from "../ui/sheet.contract"
+
+shape ImportPrompt
+  text: string
+
+shape ImportReply
+  error: string
+  text: string
+  exportName: string
+
+shape ImportItem
+  id: string
+  title: string
+  content: string
+  canSelect: bool
+
+shape ImportGroup
+  title: string
+  items: ImportItem[]
+
+shape ImportChoices
+  instructions: string[]
+  memory: string[]
+  skills: string[]
+  routines: string[]
+  leftovers: string[]
+
+shape ImportReview
+  error: string
+  spaceId: string
+  key: string
+  name: string
+  groups: ImportGroup[]
+  selected: string[]
+  choices: ImportChoices
+
+component AgentImport
+  props
+    entry: Entry
+    spaceId: string
+    busy: bool
+    importError: string
+    create: action
+    back: action
+  resource page = exactPage() as shape Page
+  resource viewport = exactViewport() as shape Viewport
+  resource prompt = agentImportPrompt() as shape ImportPrompt else empty()
+  mutation replyFile as shape ImportReply then didPick
+  mutation preview as shape ImportReview then didReview
+  state document = ""
+  state exportName = ""
+  state name = ""
+  state key = ""
+  state reviewedSpace = ""
+  state expanded = ""
+  state selected: string[] = []
+  state groups: ImportGroup[] = []
+  state choices = ImportChoices(instructions=[], memory=[], skills=[], routines=[], leftovers=[])
+  state error = ""
+  derive reviewing = key != "" and reviewedSpace == spaceId
+  derive width = sheetSide(page.platform, viewport.width, 560)
+  derive height = sheetSide(page.platform, viewport.width, 620)
+  derive reading = pending(replyFile) or pending(preview)
+  action copyPrompt
+    copyText(prompt.text)
+  action editDocument(value: string)
+    document = value
+    error = ""
+  action browse
+    showPicker("agent-import-file")
+  action pick(files: Picked[])
+    if not pending(preview)
+      match first(files)
+        case some(file)
+          send replyFile = readAgentImportReply(file.path, file.name)
+        case none
+          error = ""
+  action didPick
+    match replyFile
+      case some(result)
+        error = result.error
+        if result.error == "" or exportName != ""
+          document = result.text
+          exportName = result.exportName
+      case none
+        error = ""
+  action clearExport
+    if not reading
+      document = ""
+      exportName = ""
+      error = ""
+  action review
+    if document.trim() != "" and not reading
+      error = ""
+      send preview = reviewAgentImport(spaceId, document, exportName)
+  action didReview
+    match preview
+      case some(result)
+        error = result.error
+        if result.key != "" and result.spaceId == spaceId
+          key = result.key
+          reviewedSpace = result.spaceId
+          name = result.name
+          selected = result.selected
+          groups = result.groups
+          choices = result.choices
+      case none
+        error = ""
+  action editName(value: string)
+    name = value
+  action showItem(id: string)
+    expanded = expanded == id ? "" : id
+  action pickItem(id: string, on: bool)
+    selected = on ? selected.concat([id]) : selected.filter(kept => kept != id)
+  action editReply
+    key = ""
+    expanded = ""
+  action submit
+    if reviewing and name.trim() != "" and not busy
+      create(`${entry.id}`, reviewedSpace, key, document, exportName, name.trim(), selected, choices)
+  view
+    column navigationKey=`${entry.id}` navigationPresentation="modal" position="absolute" inset=0 width=width height=height
+      background-color="background" testId="agent-import"
+      header display="flex" align-items="center" gap=8 padding="8px 16px"
+        button id="back" press=back disabled=busy aria-label="Cancel" testId="agent-import-cancel"
+          image "symbol:back"
+        text "Import an agent" font="-exact-title3" font-weight=600 role="heading"
+      SettingsPage(inset=16, testId="agent-import-form")
+        if not reviewing
+          column gap=8
+            if exportName != ""
+              row align-items="center" gap=8
+                text exportName flex=1 min-width=0 line-clamp=1 testId="agent-import-export-name"
+                if not reading
+                  IconButton(symbol="symbol:close", label="Remove selected file", fill="transparent", press=clearExport,
+                    testId="agent-import-clear-export")
+                SettingsButton(label="Choose file", kind="secondary", enabled=(not reading), press=browse,
+                  testId="agent-import-browse")
+            else
+              row align-items="center" gap=8
+                text "Send this prompt to your other assistant." flex=1
+                SettingsButton(label="Copy prompt", kind="secondary", enabled=(prompt.text != ""), press=copyPrompt,
+                  testId="agent-import-prompt")
+              row align-items="center"
+                text "Paste the reply" id="agent-import-reply-label" flex=1
+                SettingsButton(label="Choose file", kind="secondary", enabled=(not reading), press=browse,
+                  testId="agent-import-browse")
+              textarea id="agent-import-reply" aria-labelledby="agent-import-reply-label" value=document input=editDocument rows=8
+                disabled=reading border="1px solid input" border-radius="radius.control" padding="10px 14px"
+                background-color="background" color="foreground" testId="agent-import-reply"
+            input type="file" id="agent-import-file" display="none" change=pick testId="agent-import-file"
+          if error != ""
+            SettingsError(message=error, testId="agent-import-error")
+          PrimaryButton(label=(pending(preview) ? "Reviewing…" : "Review import"),
+            enabled=(document.trim() != "" and not reading), press=review, testId="agent-import-review")
+        else
+          TextField(value=name, label="Name", placeholder="Name your Bot", kind="text", align="start", limit=80,
+            focus=false, disabled=busy, edit=editName, submit=submit, testId="agent-import-name")
+          for group in groups key=group.title
+            SettingsSection(title=(group.items.length == 1 and group.items.map(item => item.title).includes(group.title) ? "" : group.title))
+              for item, i in group.items key=item.id
+                column gap=6 padding="8px 16px"
+                  if i > 0
+                    box height=1 background-color="border"
+                  row align-items="center" gap=8 min-height="row.default"
+                    if item.content != ""
+                      button press=showItem(item.id) flex=1 text-align="start" appearance="none"
+                        color="foreground" background-color="transparent"
+                        text item.title
+                    else
+                      text item.title flex=1
+                    if item.canSelect
+                      Switch(checked=selected.includes(item.id), label=`Import ${item.title}`, enabled=(not busy),
+                        native=(page.platform == "ios"), toggle=pickItem(item.id), testId=`agent-import-item-${item.id}`)
+                    else
+                      text "Excluded" color="muted-foreground" font="-exact-footnote" testId=`agent-import-excluded-${item.id}`
+                  if expanded == item.id
+                    text item.content font="-exact-footnote" color="muted-foreground" white-space="pre-wrap"
+          if importError != ""
+            SettingsError(message=importError, testId="agent-import-error")
+          PrimaryButton(label=(busy ? "Importing…" : "Create bot"), enabled=(name.trim() != "" and not busy),
+            press=submit, testId="agent-import-create")
+          SettingsButton(label=(exportName == "" ? "Edit reply" : "Back"), kind="secondary", enabled=(not busy), press=editReply,
+            testId="agent-import-edit")
