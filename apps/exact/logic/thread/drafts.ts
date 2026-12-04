@@ -77,7 +77,7 @@ function pickedOf(saved: Partial<Saved>): Pick<Saved, "mentioned" | "mentionedNa
 
 function restoreQuotes(value: unknown): Saved["quotes"] {
   if (!Array.isArray(value)) return [];
-  return value.slice(0, MAX_REPLY_QUOTES).flatMap((quote) => {
+  return value.slice(0, MAX_REPLY_QUOTES).flatMap((quote, index) => {
     if (
       typeof quote?.messageId !== "string" ||
       typeof quote.text !== "string" ||
@@ -88,6 +88,7 @@ function restoreQuotes(value: unknown): Saved["quotes"] {
     return text
       ? [
           {
+            id: typeof quote.id === "string" && quote.id ? quote.id : `stored:${index}`,
             messageId: quote.messageId,
             text,
             comment: quote.comment.slice(0, REPLY_QUOTE_COMMENT_MAX_LENGTH),
@@ -103,7 +104,8 @@ function sameQuotes(left: Saved["quotes"], right: Saved["quotes"]): boolean {
     left.every((quote, index) => {
       const other = right[index];
       return (
-        quote.messageId === other?.messageId &&
+        quote.id === other?.id &&
+        quote.messageId === other.messageId &&
         quote.text === other.text &&
         quote.comment === other.comment
       );
@@ -168,15 +170,24 @@ export async function sentDraft(
   const all = await loaded(storage);
   const key = chatKey(kind, id);
   const draft = all.get(key);
+  if (!draft) return;
   if (
-    !draft ||
-    draft.text.trim() !== sent.text ||
-    draft.pageId !== sent.pageId ||
-    draft.pageTitle !== sent.pageTitle ||
-    !sameQuotes(draft.quotes, sent.quotes)
-  )
-    return;
-  all.delete(key);
+    draft.text.trim() === sent.text &&
+    draft.pageId === sent.pageId &&
+    draft.pageTitle === sent.pageTitle &&
+    sameQuotes(draft.quotes, sent.quotes)
+  ) {
+    all.delete(key);
+  } else {
+    const quotes = draft.quotes.filter(
+      (quote) =>
+        !sent.quotes.some(
+          (sentQuote) => sentQuote.id === quote.id && sentQuote.comment === quote.comment,
+        ),
+    );
+    if (quotes.length === draft.quotes.length) return;
+    all.set(key, { ...draft, quotes });
+  }
   writeSoon(storage, all);
 }
 

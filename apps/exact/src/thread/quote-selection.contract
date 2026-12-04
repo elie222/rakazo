@@ -1,4 +1,4 @@
-use Quote from "./shapes.contract"
+use DraftQuote, Quote from "./shapes.contract"
 use IconButton from "../ui/buttons.contract"
 
 shape SelectedExcerpt
@@ -8,8 +8,8 @@ shape SelectedExcerpt
 
 members ThreadPane
   state selectedExcerpts: SelectedExcerpt[] = []
-  state draftQuotes: Quote[] = []
-  state sentQuotes: Quote[] = []
+  state draftQuotes: DraftQuote[] = []
+  state sentQuotes: DraftQuote[] = []
   state quoteError = ""
   derive quoteChord = page.platform == "macos" ? "Mod+L" : page.platform == "web" ? "Mod+Shift+L" : ""
   derive pickedExcerpt = match selectedExcerpts.at(0) { case some(excerpt) => excerpt, case none => SelectedExcerpt(rowId="", messageId="", text="") }
@@ -34,7 +34,7 @@ members ThreadPane
       let text = excerpt.text.slice(0, composer.maxQuoteText)
       if draftQuotes.filter(q => q.messageId == excerpt.messageId and q.text == text).length == 0
         if draftQuotes.length < composer.maxQuotes
-          draftQuotes = draftQuotes.concat([Quote(messageId=excerpt.messageId, text=text, comment="")])
+          draftQuotes = draftQuotes.concat([DraftQuote(id=`${composer.id}:${draftRevision}`, messageId=excerpt.messageId, text=text, comment="")])
           replyId = ""
           replyPageId = ""
           replyPageTitle = ""
@@ -49,10 +49,10 @@ members ThreadPane
     quoteError = ""
     changeDraft()
   action editQuoteComment(index: number, comment: string)
-    draftQuotes = draftQuotes.map((q, place) => place == index ? Quote(messageId=q.messageId, text=q.text, comment=comment) : q)
+    draftQuotes = draftQuotes.map((q, place) => place == index ? DraftQuote(id=q.id, messageId=q.messageId, text=q.text, comment=comment) : q)
     changeDraft()
   action removeSentQuotes
-    draftQuotes = draftQuotes.filter(q => sentQuotes.filter(s => q.messageId == s.messageId and q.text == s.text and q.comment == s.comment).length == 0)
+    draftQuotes = draftQuotes.filter(q => sentQuotes.filter(s => q.id == s.id and q.comment == s.comment).length == 0)
     quoteError = ""
 
 component QuoteSelectionButton
@@ -79,14 +79,14 @@ component QuoteSelectionButton
 
 component DraftQuotes
   props
-    quotes: Quote[]
+    quotes: DraftQuote[]
     commentLimit: number
     remove: action
     editComment: action
   view
     scroll max-height="40vh" margin="8px 12px 0" aria-label="Quotes" testId="composer-quotes"
       column gap=6
-        for q, i in quotes key=`${q.messageId}:${q.text}`
+        for q, i in quotes key=q.id
           column padding="4px 8px" background-color="muted" border-radius="radius.inset" gap=4
             row align-items="center" gap=6
               image "symbol:reply" font="-exact-caption1" color="muted-foreground" aria-hidden="true"

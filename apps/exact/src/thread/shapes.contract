@@ -19,6 +19,12 @@ shape Quote
   text: string
   comment: string
 
+shape DraftQuote
+  id: string
+  messageId: string
+  text: string
+  comment: string
+
 // One choice of a question or approval. `letter` is "" for an approval's plain buttons.
 shape RowOption
   id: string
@@ -133,7 +139,7 @@ shape Draft
   paths: string[]
   names: string[]
   types: string[]
-  quotes: Quote[]
+  quotes: DraftQuote[]
 
 shape StagedAttachments
   visit: number
