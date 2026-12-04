@@ -53,6 +53,7 @@ members App
   state callClipType = ""
   state callClipFailed = false
   state callClipConfirm = false
+  state callAutoTranscribing = false
   state callReply = ""
   state callSpeechVersion = 0
   derive callsAvailable = session.phoneCallsEnabled
@@ -112,16 +113,18 @@ members App
     callRecording = ""
     if liveCall and recording == callId and text != ""
       send callSent = sendVoiceTurn(recording, text)
-  action sendHeldVoiceTurn
+  action sendHeldVoiceTurn(automatic: bool)
     if liveCall and callId == callRecording and not callClosing and callClipPath != "" and not pending(dictationTranscript)
       callClipFailed = false
       callClipConfirm = false
+      callAutoTranscribing = automatic
       send dictationTranscript = finishDictation(callSpace, callClipPath, callClipType, false, callId)
   action clearHeldVoiceTurn
     callClipPath = ""
     callClipType = ""
     callClipFailed = false
     callClipConfirm = false
+    callAutoTranscribing = false
   action afterCallTurn
     if liveCall and callId != "" and not callClosing
       callError = match callSent { case some(result) => result.error, case none => "Could not send the voice turn." }
@@ -129,8 +132,11 @@ members App
     let shouldPlay = retry ? retryCallReply and messageId == callReply : messageId != callReply
     if liveCall and callId != "" and not callClosing and shouldPlay and not voiceCall.playing and not dictation.busy
       callReply = messageId
-      callSpeechVersion = readingVersion + 1
-      readMessage(messageId, callBot, text)
+      if text == ""
+        callListenReady = callHandsFree
+      else
+        callSpeechVersion = readingVersion + 1
+        readMessage(messageId, callBot, text)
   action cancelCallRecording
     callHandsFree = false
     callListenReady = false
@@ -187,7 +193,7 @@ component VoiceCallControls
         SettingsButton(label="Discard", kind="secondary", enabled=true, press=cancelCallRecording, testId="discard-voice-turn")
       else if call.clipRetry or (call.clipWaiting and call.clipConfirm)
         SettingsButton(label=(call.clipRetry ? "Retry voice turn" : "Send voice turn"), kind="secondary", enabled=canSpeak,
-          press=sendHeldVoiceTurn, testId=(call.clipRetry ? "retry-voice-turn" : "send-voice-turn"))
+          press=sendHeldVoiceTurn(false), testId=(call.clipRetry ? "retry-voice-turn" : "send-voice-turn"))
         SettingsButton(label="Discard", kind="secondary", enabled=true, press=cancelCallRecording, testId="discard-voice-turn")
       else if call.starting or call.ending or call.sending or (call.recording and dictation.waiting)
         progress aria-label=(call.starting ? "Starting call" : call.ending ? "Ending call" : "Sending voice turn")

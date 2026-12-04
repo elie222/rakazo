@@ -17,8 +17,14 @@ members App
   action pauseHandsFreeCall
     callHandsFree = false
     callListenReady = false
-    if callRecording != "" and callClipPath == "" and not pending(dictationTranscript)
-      discardCallTurn()
+    if callRecording != ""
+      if pending(dictationTranscript)
+        if callAutoTranscribing
+          discardCallTurn()
+      else if callClipPath != ""
+        callClipConfirm = true
+      else
+        discardCallTurn()
   action toggleHandsFreeCall
     if callHandsFree
       pauseHandsFreeCall()
