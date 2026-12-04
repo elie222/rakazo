@@ -1,4 +1,10 @@
-import type { MessageBlock, MessageReaction, RpcOutput } from "@rakazo/contracts";
+import type {
+  AgentImportSetupState,
+  MessageBlock,
+  MessageReaction,
+  RpcOutput,
+  ThreadMessage,
+} from "@rakazo/contracts";
 import { importSetupStateInput } from "@rakazo/core/import-setup";
 import type { LiveThreadMessage, ThreadSnapshotEvent } from "@rakazo/core/live-thread";
 import {
@@ -100,17 +106,27 @@ async function readSnapshot(
     rpc(store, "threads/get", threadTarget(kind, id)),
     readViewer(store),
   ]);
+  const setup = await readImportSetup(store, thread, next.messages);
   if (thread.cleared !== cleared) return;
   // Pages the reader already loaded stay; a snapshot older than what the events built is dropped.
   thread.snapshot = mergeThreadSnapshot(thread.snapshot, next, true);
-  await readImportSetup(store, thread);
+  applyImportSetup(thread, setup);
   thread.stale = false;
   thread.seq += 1;
 }
 
-/** What each imported agent's checklist has done, read with the snapshot that holds it. */
-async function readImportSetup(store: Store, thread: OpenThread): Promise<void> {
-  const checklists = (thread.snapshot?.messages ?? []).flatMap((message) =>
+type SetupStates = [rowId: string, state: AgentImportSetupState][];
+
+/**
+ * What each imported agent's checklist in `messages` has done, read before the snapshot or page
+ * that holds them is applied. A check that fails keeps what was read before, as on web.
+ */
+async function readImportSetup(
+  store: Store,
+  thread: OpenThread,
+  messages: readonly ThreadMessage[],
+): Promise<SetupStates> {
+  const checklists = messages.flatMap((message) =>
     (message.blocks as MessageBlock[]).flatMap((block, index) =>
       block.kind === "import_setup" && !isRetiredImportSetup(block)
         ? [
@@ -123,16 +139,21 @@ async function readImportSetup(store: Store, thread: OpenThread): Promise<void> 
         : [],
     ),
   );
-  await Promise.all(
-    checklists.map(async ({ rowId, botId, block }) => {
-      if (!botId) return;
+  const states = await Promise.all(
+    checklists.map(async ({ rowId, botId, block }): Promise<SetupStates> => {
+      if (!botId) return [];
       const state = await bestEffort(
         "import setup state",
         rpc(store, "bots/importSetupState", importSetupStateInput(botId, block)),
       );
-      if (state) thread.importSetup.set(rowId, state);
+      return state ? [[rowId, state]] : [];
     }),
   );
+  return states.flat();
+}
+
+function applyImportSetup(thread: OpenThread, states: SetupStates): void {
+  for (const [rowId, state] of states) thread.importSetup.set(rowId, state);
 }
 
 const snapshotReads = new Map<OpenThread, { cleared: number; read: Promise<void> }>();
@@ -332,8 +353,10 @@ export const threadSources: Pick<
       if (before == null) return;
       const epoch = thread.historyEpoch;
       const page = await rpc(store, "threads/messages", { ...threadTarget(kind, id), before });
+      const setup = await readImportSetup(store, thread, page.messages);
       if (epoch !== thread.historyEpoch || before !== thread.snapshot?.olderCursor) return;
       thread.snapshot = prependThreadHistoryPage(thread.snapshot, page);
+      applyImportSetup(thread, setup);
       thread.seq += 1;
     }),
 
@@ -351,6 +374,7 @@ export const threadSources: Pick<
         ...threadTarget(kind, id),
         around: { messageId },
       });
+      const setup = await readImportSetup(store, thread, page.messages);
       if (epoch !== thread.historyEpoch || !thread.snapshot) return;
       const latest = leaveThreadWindow(thread.snapshot, thread.newerCursor);
       const opened = openThreadWindow(
@@ -362,6 +386,7 @@ export const threadSources: Pick<
       thread.snapshot = opened.snapshot;
       thread.newerCursor = opened.newerCursor;
       thread.newerProbe = undefined;
+      applyImportSetup(thread, setup);
       thread.seq += 1;
     });
     return { ...answer, rowId };

@@ -5,9 +5,11 @@ use Row from "./shapes.contract"
 use Avatar from "../ui/avatar.contract"
 
 // A card's button: the one that does what the card asks is filled.
+// `name` is its accessible name when the label alone does not say what it acts on, "" otherwise.
 component CardButton
   props
     label: string
+    name: string
     primary: bool
     enabled: bool
     press: action
@@ -16,7 +18,7 @@ component CardButton
     button press=press disabled=(not enabled) appearance="none" min-height="control.sm" padding="0 14px"
       border-radius="radius.inset" display="flex" align-items="center" flex-shrink=0 opacity=(enabled ? 1 : 0.45)
       background-color=(primary ? "primary" : "secondary") color=(primary ? "primary-foreground" : "foreground")
-      testId=testId
+      aria-label=(name != "" ? name : label) testId=testId
       text label font="-exact-subheadline" font-weight=500
 
 // An email or message the bot drafted: edited in place, then sent or discarded. Once settled it
@@ -75,8 +77,8 @@ component DraftCard
       row justify-content="flex-end" align-items="center" gap=8 padding="10px 16px" border-top="1px solid border"
         background-color="muted"
         if open
-          CardButton(label="Discard", primary=false, enabled=(not busy), press=discard, testId=`draft-discard-${row.id}`)
-          CardButton(label="Send", primary=true, enabled=(not busy), press=sendDraft, testId=`draft-send-${row.id}`)
+          CardButton(label="Discard", name="", primary=false, enabled=(not busy), press=discard, testId=`draft-discard-${row.id}`)
+          CardButton(label="Send", name="", primary=true, enabled=(not busy), press=sendDraft, testId=`draft-send-${row.id}`)
         else
           text row.note font="-exact-subheadline" color="muted-foreground" testId=`draft-note-${row.id}`
 
@@ -109,7 +111,7 @@ component HelperCard
             line-clamp=(open ? 0 : 1) testId=`helper-task-${row.id}`
       for o in row.options key=o.id
         row
-          CardButton(label=o.label, primary=false, enabled=(not busy), press=act(o.id),
+          CardButton(label=o.label, name="", primary=false, enabled=(not busy), press=act(o.id),
             testId=`helper-${o.id}-${row.id}`)
       if open and row.body != ""
         text row.body markup="markdown" overflow-wrap="break-word" color="foreground" user-select="text"
@@ -193,16 +195,16 @@ component ConnectCard
             text "Connected" font="-exact-subheadline" font-weight=500
         else if row.kind == "connect"
           for o in row.options key=o.id
-            CardButton(label=(signing ? "Waiting…" : o.label), primary=true, enabled=(not busy and not signing),
+            CardButton(label=(signing ? "Waiting…" : o.label), name="", primary=true, enabled=(not busy and not signing),
               press=start, testId=`connect-button-${row.id}`)
       if row.kind == "server" and row.options.length > 0
         row gap=8 flex-wrap="wrap"
           for o in row.options key=o.id
             if o.id == "approve"
-              CardButton(label=(signing ? "Waiting…" : o.label), primary=true, enabled=(not busy and not signing),
+              CardButton(label=(signing ? "Waiting…" : o.label), name="", primary=true, enabled=(not busy and not signing),
                 press=start, testId=`server-${o.id}-${row.id}`)
             else
-              CardButton(label=o.label, primary=false, enabled=(not busy and not signing),
+              CardButton(label=o.label, name="", primary=false, enabled=(not busy and not signing),
                 press=act(o.id), testId=`server-${o.id}-${row.id}`)
       if row.kind == "server" and row.state == "closed" and row.note != ""
         text row.note font="-exact-subheadline" color="muted-foreground" testId=`server-note-${row.id}`
@@ -250,5 +252,5 @@ component SetupCard
               if f.value == "done"
                 image "symbol:checkmark" color="success" aria-label="Done" testId=`setup-check-${row.id}-${i}`
               else if not f.key.startsWith(":")
-                CardButton(label="Open", primary=false, enabled=true, press=openSetup(f.key),
+                CardButton(label="Open", name=`Open ${f.label}`, primary=false, enabled=true, press=openSetup(f.key),
                   testId=`setup-open-${row.id}-${i}`)
