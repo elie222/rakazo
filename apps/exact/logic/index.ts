@@ -43,10 +43,12 @@ import { approvalSources } from "./settings/approvals.ts";
 import { generalSources } from "./settings/general.ts";
 import { messagingSources } from "./settings/messaging.ts";
 import { settingsSources } from "./settings/settings.ts";
+import { voiceSources } from "./settings/voice.ts";
 import { spaceSources } from "./spaces/spaces.ts";
 import { templateSources } from "./templates/templates.ts";
 import { draftSources } from "./thread/drafts.ts";
 import { mentionSources } from "./thread/mentions.ts";
+import { messagePinSources } from "./thread/message-pins.ts";
 import { threadOverlay, threadSources } from "./thread/thread.ts";
 import { usageSources } from "./usage/usage.ts";
 import { vaultSources } from "./vault/vault.ts";
@@ -93,6 +95,7 @@ const sources: Sources = {
   ...agentImportSources,
   ...groupSources,
   ...threadSources,
+  ...messagePinSources,
   ...mentionSources,
   ...draftSources,
   ...panelSources,
@@ -107,6 +110,7 @@ const sources: Sources = {
   ...pluginSources,
   ...settingsSources,
   ...messagingSources,
+  ...voiceSources,
   ...meetingSources,
   ...calendarSources,
   ...spaceSources,
