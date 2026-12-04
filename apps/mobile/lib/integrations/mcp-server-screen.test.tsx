@@ -95,6 +95,7 @@ vi.mock("../../components/native/native-segmented-control", () => ({
   ),
 }));
 vi.mock("../../components/settings/settings-group", () => ({
+  SettingsFooter: ({ children }: { children: string }) => <p>{children}</p>,
   SettingsGroup: ({ children }: { children?: ReactNode }) => <section>{children}</section>,
   SettingsInputRow: ({
     accessibilityLabel,
@@ -325,7 +326,7 @@ it("lists the server's tools for their approvals only once they are opened", asy
       : read(path as never, ...(rest as []))) as never);
   await render();
   expect(writes()).toEqual([]);
-  await tap("3 tools");
+  await tap("Tool permissions");
   await act(flush);
   expect(writes()).toEqual([["mcp/servers/tools", { id: "srv-1" }]]);
   expect(container.textContent).toContain("create_issue");
@@ -333,7 +334,7 @@ it("lists the server's tools for their approvals only once they are opened", asy
 
 it("lets the server's startup deadline govern the tools request", async () => {
   await render();
-  await tap("3 tools");
+  await tap("Tool permissions");
   await act(flush);
   expect(vi.mocked(rpc)).toHaveBeenCalledWith(
     "mcp/servers/tools",

@@ -33,8 +33,7 @@ function Disclosure({
         {summary}
         <ChevronDown
           aria-hidden="true"
-          // Its own trigger turns it, so a fold-out nested in an open one still points down.
-          className="size-4 shrink-0 text-muted-foreground transition-transform in-data-[panel-open]:rotate-180 motion-reduce:transition-none"
+          className="size-4 shrink-0 text-muted-foreground transition-transform group-data-open/disclosure:rotate-180 motion-reduce:transition-none"
         />
       </CollapsibleTrigger>
       <CollapsibleContent hiddenUntilFound className={contentClassName}>

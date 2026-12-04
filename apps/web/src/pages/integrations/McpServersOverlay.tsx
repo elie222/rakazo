@@ -14,19 +14,21 @@ import {
   Dialog,
   DialogClose,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
-  Disclosure,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  Empty,
+  EmptyDescription,
   Spinner,
   toast,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ellipsis, Plus, X } from "lucide-react";
+import { ArrowLeft, Ellipsis, Plus, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { ErrorNotice } from "../../components/ErrorNotice";
@@ -86,6 +88,8 @@ export function McpServersOverlay({
 }) {
   const { t } = useLingui();
   const [editing, setEditing] = useState<McpServer | null>(null);
+  const [toolView, setToolView] = useState<{ serverId: string; open: boolean } | null>(null);
+  const toolViewFocus = useRef<HTMLButtonElement>(null);
   const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState<McpServer | null>(null);
   const [draft, setDraft] = useState(() => emptyMcpServerDraft("streamable_http"));
@@ -381,6 +385,13 @@ export function McpServersOverlay({
   // A save refreshes the list before it resets the form, so the form waits for the reset.
   const formOpen =
     saving || adding || editing !== null || (serversQuery.isSuccess && servers.length === 0);
+  const toolsServer =
+    !formOpen && toolView?.open
+      ? servers.find((server) => server.id === toolView.serverId && manageable(server))
+      : undefined;
+  useEffect(() => {
+    if (toolView) toolViewFocus.current?.focus();
+  }, [toolView]);
 
   function renderServer(server: McpServer) {
     const oauth =
@@ -421,8 +432,16 @@ export function McpServersOverlay({
             {server.endpoint ?? server.command ?? server.slug}
           </p>
           <McpServerHealthLine health={server.health} checking={testing} />
-          {listsTools && toolCount ? (
-            <McpServerTools server={server} toolCount={toolCount} />
+          {listsTools ? (
+            <Button
+              ref={server.id === toolView?.serverId ? toolViewFocus : undefined}
+              type="button"
+              variant="text"
+              size="xs"
+              onClick={() => setToolView({ serverId: server.id, open: true })}
+            >
+              <Trans>Tool permissions</Trans>
+            </Button>
           ) : null}
         </div>
         {canManage ? (
@@ -507,11 +526,32 @@ export function McpServersOverlay({
     >
       <DialogContent showCloseButton={false} size="md">
         <DialogHeader className="flex-row items-center justify-between gap-3 border-b border-border px-6 py-5">
-          <DialogTitle className="text-heading2 text-foreground">
-            <Trans>MCP servers</Trans>
-          </DialogTitle>
+          {toolsServer ? (
+            <div className="flex min-w-0 items-center gap-3">
+              <Button
+                ref={toolViewFocus}
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={t`Back`}
+                onClick={() => setToolView({ serverId: toolsServer.id, open: false })}
+              >
+                <ArrowLeft className="rtl:rotate-180" />
+              </Button>
+              <div className="min-w-0">
+                <DialogTitle>
+                  <Trans>Tool permissions</Trans>
+                </DialogTitle>
+                <DialogDescription className="truncate">{toolsServer.name}</DialogDescription>
+              </div>
+            </div>
+          ) : (
+            <DialogTitle className="text-heading2 text-foreground">
+              <Trans>MCP servers</Trans>
+            </DialogTitle>
+          )}
           <div className="flex items-center gap-1">
-            {formOpen ? null : (
+            {formOpen || toolsServer ? null : (
               <Button type="button" size="sm" onClick={() => setAdding(true)}>
                 <Plus />
                 <Trans>Add server</Trans>
@@ -524,13 +564,15 @@ export function McpServersOverlay({
             </DialogClose>
           </div>
         </DialogHeader>
-        {shownError ? (
+        {shownError && !toolsServer ? (
           <div className="mx-6 mt-5 rounded-xl border border-destructive/40 bg-destructive/10 p-3">
             <ErrorNotice error={shownError} />
           </div>
         ) : null}
         <div className="rk-scroll min-h-0 overflow-y-auto px-6 py-5">
-          {formOpen ? (
+          {toolsServer ? (
+            <McpServerTools key={toolsServer.id} server={toolsServer} />
+          ) : formOpen ? (
             <McpServerForm
               draft={draft}
               setDraft={setDraft}
@@ -568,38 +610,28 @@ export function McpServersOverlay({
   );
 }
 
-/** The server's tool count opens each tool's approval, listed only once someone asks for it. */
-function McpServerTools({ server, toolCount }: { server: McpServer; toolCount: number }) {
+function McpServerTools({ server }: { server: McpServer }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
-  const [opened, setOpened] = useState(false);
   const read = queries.mcp.servers.tools.queryOptions({ input: { id: server.id } });
   const tools = useQuery({
     ...read,
     queryKey: [...read.queryKey, server.revision],
-    enabled: opened,
-    // A remote server can change its tools without a local edit.
     staleTime: 0,
     // A failure is the server's own, and asking again would launch it a second time.
     retry: false,
   });
-  return (
-    <Disclosure
-      data-testid="mcp-server-tools"
-      summary={<Plural value={toolCount} one="# tool" other="# tools" />}
-      summaryClassName="text-label text-muted-foreground"
-      contentClassName="pt-2"
-      onOpenChange={setOpened}
-    >
-      {tools.isError ? (
-        <Notice tone="error">{errorText(tools.error, t`Could not load permissions`)}</Notice>
-      ) : tools.data ? (
-        tools.data.length > 0 ? (
-          <ToolPermissions tools={tools.data} slug={server.slug} />
-        ) : null
-      ) : (
-        <Spinner aria-label={t`Loading tool permissions…`} className="text-muted-foreground" />
-      )}
-    </Disclosure>
-  );
+  if (tools.isError)
+    return <Notice tone="error">{errorText(tools.error, t`Could not load permissions`)}</Notice>;
+  if (!tools.data)
+    return <Spinner aria-label={t`Loading tool permissions…`} className="text-muted-foreground" />;
+  if (!tools.data.length)
+    return (
+      <Empty>
+        <EmptyDescription>
+          <Trans>No configurable tools.</Trans>
+        </EmptyDescription>
+      </Empty>
+    );
+  return <ToolPermissions tools={tools.data} slug={server.slug} compact />;
 }

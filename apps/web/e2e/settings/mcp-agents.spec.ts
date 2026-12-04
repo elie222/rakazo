@@ -231,10 +231,11 @@ test("sets a server tool's approval before any bot uses it", async ({ page }, te
   await page.getByRole("button", { name: "Connect apps", exact: true }).click();
   await openIntegrationsAdd(page, "Manage MCP servers");
   const row = page.getByTestId("mcp-server");
-  await expect(row.getByTestId("connection-tools")).toBeHidden();
-  await row.getByRole("button", { name: "7 tools", exact: true }).click();
-  await row.getByRole("button", { name: "Other actions", exact: true }).click();
-  const permission = row.getByRole("combobox", { name: "Submit sitemap", exact: true });
+  const toolEntry = row.getByRole("button", { name: "Tool permissions", exact: true });
+  await expect(page.getByTestId("connection-tools")).toBeHidden();
+  await toolEntry.click();
+  const toolView = page.getByRole("dialog", { name: "Tool permissions", exact: true });
+  const permission = toolView.getByRole("combobox", { name: "Submit sitemap", exact: true });
   await expect(permission).toHaveText("Default");
   await permission.click();
   await page.getByRole("option", { name: "Block", exact: true }).click();
@@ -249,4 +250,6 @@ test("sets a server tool's approval before any bot uses it", async ({ page }, te
       }),
     );
   await captureScreenshot(page, testInfo, "mcp-tool-permissions");
+  await toolView.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(toolEntry).toBeFocused();
 });

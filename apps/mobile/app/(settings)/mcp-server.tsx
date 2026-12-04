@@ -1,4 +1,4 @@
-import { ph, plural } from "@lingui/core/macro";
+import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { mcpServerConnection } from "@rakazo/contracts";
 import type { McpServerAccess, RemoteMcpServerEdit } from "@rakazo/core";
@@ -20,6 +20,7 @@ import { NativeActionButton } from "../../components/native/native-action-button
 import { NativeSegmentedControl } from "../../components/native/native-segmented-control";
 import { NativeSymbol } from "../../components/native/native-symbol";
 import {
+  SettingsFooter,
   SettingsGroup,
   SettingsInputRow,
   SettingsRow,
@@ -209,6 +210,15 @@ function McpServerScreen({ id }: { id: string }) {
               value={test.pending ? t`Checking…` : mcpServerStatusLabel(state)}
               detail={state === "not_working" ? (server.health.message ?? undefined) : undefined}
             />
+            {toolCount ? (
+              <SettingsRow
+                key="tools"
+                title={t`Tool permissions`}
+                chevron={toolsOpen ? "down" : "right"}
+                accessibilityState={{ expanded: toolsOpen }}
+                onPress={() => setToolsOpen((open) => !open)}
+              />
+            ) : null}
             {manageable ? (
               <SettingsRow
                 key="test"
@@ -220,17 +230,6 @@ function McpServerScreen({ id }: { id: string }) {
               />
             ) : null}
           </SettingsGroup>
-          {toolCount ? (
-            <SettingsGroup>
-              <SettingsRow
-                key="tools"
-                title={t`${plural(toolCount, { one: "# tool", other: "# tools" })}`}
-                chevron={toolsOpen ? "down" : "right"}
-                accessibilityState={{ expanded: toolsOpen }}
-                onPress={() => setToolsOpen((open) => !open)}
-              />
-            </SettingsGroup>
-          ) : null}
           {toolCount && toolsOpen ? (
             tools.error ? (
               <Text accessibilityRole="alert" style={styles.error}>
@@ -238,8 +237,10 @@ function McpServerScreen({ id }: { id: string }) {
               </Text>
             ) : tools.data ? (
               tools.data.length > 0 ? (
-                <ToolPermissions tools={tools.data} slug={server.slug} />
-              ) : null
+                <ToolPermissions tools={tools.data} slug={server.slug} compact />
+              ) : (
+                <SettingsFooter>{t`No configurable tools.`}</SettingsFooter>
+              )
             ) : (
               <ActivityIndicator
                 accessible
