@@ -12,6 +12,7 @@ type Saved = Omit<Draft, "visit">;
 export const DRAFTS_FILE = "app:/data/composer-drafts.json";
 
 const EMPTY: Saved = {
+  sharedRevision: 0,
   text: "",
   mentioned: [],
   mentionedNames: [],
@@ -25,10 +26,10 @@ const NO_INCOMING: Incoming = { id: "", text: "" };
 
 type DraftStore = {
   drafts: Map<string, Saved>;
-  incoming: Incoming;
+  incoming: Incoming[];
 };
 
-const emptyStore = (): DraftStore => ({ drafts: new Map(), incoming: NO_INCOMING });
+const emptyStore = (): DraftStore => ({ drafts: new Map(), incoming: [] });
 let drafts: Promise<DraftStore> | null = null;
 let writing: Promise<void> | null = null;
 let unwritten = false;
@@ -43,17 +44,35 @@ async function readDrafts(storage: Storage): Promise<DraftStore> {
     const drafts = new Map(
       Object.entries(record.drafts as Record<string, Partial<Saved>>).flatMap(([key, saved]) =>
         typeof saved?.text === "string"
-          ? [[key, { ...EMPTY, text: saved.text, ...pickedOf(saved) }]]
+          ? [
+              [
+                key,
+                {
+                  ...EMPTY,
+                  text: saved.text,
+                  sharedRevision:
+                    typeof saved.sharedRevision === "number" &&
+                    Number.isSafeInteger(saved.sharedRevision) &&
+                    saved.sharedRevision >= 0
+                      ? saved.sharedRevision
+                      : 0,
+                  ...pickedOf(saved),
+                },
+              ],
+            ]
           : [],
       ),
     );
-    const incoming = record.incoming;
+    const incoming: unknown[] = Array.isArray(record.incoming)
+      ? record.incoming
+      : [record.incoming];
     return {
       drafts,
-      incoming:
-        typeof incoming?.id === "string" && typeof incoming.text === "string"
-          ? { id: incoming.id, text: incoming.text }
-          : NO_INCOMING,
+      incoming: incoming.flatMap((value) => {
+        if (!value || typeof value !== "object") return [];
+        const { id, text } = value as { id?: unknown; text?: unknown };
+        return typeof id === "string" && id && typeof text === "string" ? [{ id, text }] : [];
+      }),
     };
   } catch (error) {
     rethrowBake(error);
@@ -93,10 +112,10 @@ function writeDrafts(storage: Storage, local: DraftStore): Promise<void> {
       unwritten = false;
       const kept = Object.fromEntries(
         [...local.drafts]
-          .filter(([, saved]) => saved.text !== "")
-          .map(([key, { text, mentioned, mentionedNames }]) => [
+          .filter(([, saved]) => saved.text !== "" || saved.sharedRevision > 0)
+          .map(([key, { text, mentioned, mentionedNames, sharedRevision }]) => [
             key,
-            { text, mentioned, mentionedNames },
+            { text, mentioned, mentionedNames, sharedRevision },
           ]),
       );
       await storage.fs.atomicWriteFile(
@@ -123,8 +142,11 @@ function writeSoon(storage: Storage, local: DraftStore): void {
 export async function sentDraft(storage: Storage, kind: string, id: string, text: string) {
   const local = await loaded(storage);
   const key = chatKey(kind, id);
-  if (local.drafts.get(key)?.text.trim() !== text) return;
-  local.drafts.delete(key);
+  const current = local.drafts.get(key);
+  if (!current || current.text.trim() !== text) return;
+  if (current.sharedRevision > 0)
+    local.drafts.set(key, { ...EMPTY, sharedRevision: current.sharedRevision });
+  else local.drafts.delete(key);
   writeSoon(storage, local);
 }
 
@@ -132,7 +154,7 @@ export async function sentDraft(storage: Storage, kind: string, id: string, text
 export async function forgetDrafts(storage: Storage, keepIncoming = false): Promise<void> {
   const local = await loaded(storage);
   local.drafts.clear();
-  if (!keepIncoming) local.incoming = NO_INCOMING;
+  if (!keepIncoming) local.incoming = [];
   try {
     await writeDrafts(storage, local);
   } catch (error) {
@@ -142,24 +164,25 @@ export async function forgetDrafts(storage: Storage, keepIncoming = false): Prom
 }
 
 export async function incomingShare(storage: Storage): Promise<Incoming> {
-  return (await loaded(storage)).incoming;
+  return (await loaded(storage)).incoming[0] ?? NO_INCOMING;
 }
 
 export async function saveIncomingShare(storage: Storage, share: Incoming): Promise<void> {
   const local = await loaded(storage);
-  local.incoming = share;
+  local.incoming.push(share);
   await writeDrafts(storage, local);
 }
 
 export async function discardIncomingShare(storage: Storage, id: string): Promise<void> {
   const local = await loaded(storage);
-  if (local.incoming.id !== id) return;
-  const incoming = local.incoming;
-  local.incoming = NO_INCOMING;
+  const queue = local.incoming;
+  const incoming = queue[0];
+  if (!incoming || incoming.id !== id) return;
+  queue.shift();
   try {
     await writeDrafts(storage, local);
   } catch (error) {
-    if (local.incoming === NO_INCOMING) local.incoming = incoming;
+    if (local.incoming === queue) queue.unshift(incoming);
     throw error;
   }
 }
@@ -173,8 +196,8 @@ export async function addSharedText(
 ): Promise<void> {
   const local = await loaded(storage);
   if (!stillSignedIn()) throw new Refusal("Sign in again before sharing.");
-  const incoming = local.incoming;
-  if (!incoming.id || incoming.id !== shareId)
+  const incoming = local.incoming[0];
+  if (!incoming || incoming.id !== shareId)
     throw new Refusal("The shared item changed. Choose a chat again.");
   const key = chatKey(kind, id);
   const previous = local.drafts.get(key);
@@ -182,9 +205,9 @@ export async function addSharedText(
   const combined = [saved.text.trimEnd(), incoming.text].filter(Boolean).join("\n\n");
   if (!messageTextFits(combined))
     throw new Refusal("The share and the existing draft exceed the message limit.");
-  const appended = { ...saved, text: combined };
+  const appended = { ...saved, text: combined, sharedRevision: saved.sharedRevision + 1 };
   local.drafts.set(key, appended);
-  local.incoming = NO_INCOMING;
+  local.incoming.shift();
   try {
     await writeDrafts(storage, local);
   } catch (error) {
@@ -192,7 +215,7 @@ export async function addSharedText(
       if (previous) local.drafts.set(key, previous);
       else local.drafts.delete(key);
     }
-    if (local.incoming === NO_INCOMING && stillSignedIn()) local.incoming = incoming;
+    if (stillSignedIn()) local.incoming.unshift(incoming);
     throw error;
   }
 }
@@ -204,14 +227,19 @@ export const draftSources: Pick<Sources, "composerDraft" | "keepDraft"> = {
     ...((await loaded(storage)).drafts.get(chatKey(kind, id)) ?? EMPTY),
   }),
 
-  keepDraft: ([kind, id, text, mentioned, mentionedNames, paths, names, types], _store, storage) =>
+  keepDraft: (
+    [kind, id, text, mentioned, mentionedNames, paths, names, types, sharedRevision],
+    _store,
+    storage,
+  ) =>
     reply(async () => {
       const local = await loaded(storage);
       const all = local.drafts;
       const key = chatKey(kind, id);
       const before = all.get(key) ?? EMPTY;
-      if (text === "" && paths.length === 0) all.delete(key);
-      else all.set(key, { text, mentioned, mentionedNames, paths, names, types });
+      if (before.sharedRevision !== sharedRevision) return;
+      if (text === "" && paths.length === 0 && sharedRevision === 0) all.delete(key);
+      else all.set(key, { text, mentioned, mentionedNames, paths, names, types, sharedRevision });
       // Only the words and the bots picked are written: attachments live in memory.
       if (before.text !== text || before.mentioned.join("\n") !== mentioned.join("\n"))
         writeSoon(storage, local);

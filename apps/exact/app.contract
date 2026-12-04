@@ -113,6 +113,7 @@ component App
   members "./src/share/share.contract"
   provide
     openGroupMember
+    sharedDraftChanged
   state server = ""
   state name = ""
   state email = ""
@@ -269,6 +270,7 @@ component App
     change(returnedToSignIn)
   action returnedToSignIn
     shareOffered = ""
+    activeShare = ""
     picked = ""
     shownAlert = 0
     if settingsWindow

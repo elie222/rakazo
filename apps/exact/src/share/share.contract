@@ -50,15 +50,19 @@ component SharePicker
 members App
   state shareRevision = 0
   state shareOffered = ""
+  state activeShare = ""
+  state sharedDraftChanged = 0
+  state placedShare = ""
   state shareTarget = ""
   state shareKind = ""
   state sharePickerEntry = -1
   state discardedEntry = -1
   resource shareDraft = incomingShare() with shareRevision as shape IncomingShare else empty()
-  mutation shareCaptured as shape Reply then afterShareCapture
+  mutation shareCaptured as shape Reply queue then afterShareCapture
   mutation sharePlaced as shape Reply then afterSharePlacement
   mutation shareDiscarded as shape Reply then afterShareDiscard
-  derive sharePlacementError = match sharePlaced { case some(r) => r.error, case none => "" }
+  derive placementError = match sharePlaced { case some(r) => r.error, case none => "" }
+  derive sharePlacementError = shareDraft.id == placedShare ? placementError : ""
   task acceptingShare when top(nav).name == "shareArrival" key=top(nav).id
     after(1, receiveShare)
   action receiveShare
@@ -70,6 +74,8 @@ members App
     let error = match shareCaptured { case some(r) => r.error, case none => "" }
     if error == ""
       shareRevision = shareRevision + 1
+      shareOffered = ""
+      activeShare = ""
     else
       notice = error
   task openingSharePicker when session.signedIn and current(shareDraft) and shareDraft.text != "" and shareOffered != shareDraft.id and page.presented and not settingsWindow key=shareDraft.id
@@ -77,29 +83,47 @@ members App
   action showSharePicker
     if session.signedIn and current(shareDraft) and shareDraft.text != "" and shareOffered != shareDraft.id
       shareOffered = shareDraft.id
+      activeShare = shareDraft.id
+      placedShare = ""
       nav = push(nav, path("sharePicker"))
   action chooseShareChat(kind: string, id: string)
     if not pending(sharePlaced) and not pending(shareDiscarded) and not pending(spaceChosen) and session.signedIn and inbox.chats.filter(c => c.kind == kind and c.id == id).length > 0
       sharePickerEntry = top(nav).id
       shareKind = kind
       shareTarget = id
+      placedShare = shareDraft.id
       send sharePlaced = placeShare(kind, id, shareDraft.id)
   action afterSharePlacement
-    if sharePlacementError == ""
+    if placementError == ""
       shareRevision = shareRevision + 1
+      sharedDraftChanged = sharedDraftChanged + 1
+      activeShare = ""
       if top(nav).id == sharePickerEntry and session.signedIn
-        if not nativeBar
+        if nativeBar
+          nav = replace(nav, path("chat", shareKind, shareTarget))
+        else
           pick(shareTarget)
-        nav = replace(nav, path("chat", shareKind, shareTarget))
+          nav = go(nav, "/")
   action cancelIncomingShare
     if not pending(sharePlaced) and not pending(shareDiscarded)
       discardedEntry = top(nav).id
-      send shareDiscarded = discardShare(shareDraft.id)
+      send shareDiscarded = discardShare(activeShare)
+  task shareLeft when top(nav).name != "sharePicker" and top(nav).name != "shareArrival" and activeShare != "" and session.signedIn and not pending(shareCaptured) and not pending(sharePlaced) and not pending(shareDiscarded) key=activeShare
+    after(1, discardLeftShare)
+  action discardLeftShare
+    if top(nav).name != "sharePicker" and top(nav).name != "shareArrival" and activeShare != "" and not pending(shareCaptured) and not pending(sharePlaced) and not pending(shareDiscarded)
+      let abandoned = activeShare
+      activeShare = ""
+      discardedEntry = -1
+      send shareDiscarded = discardShare(abandoned)
   action afterShareDiscard
     let error = match shareDiscarded { case some(r) => r.error, case none => "" }
     if error == ""
       shareRevision = shareRevision + 1
       if top(nav).name == "sharePicker" and top(nav).id == discardedEntry
+        activeShare = ""
         nav = back(nav)
     else
+      if discardedEntry == -1
+        shareOffered = ""
       notice = error

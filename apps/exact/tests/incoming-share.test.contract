@@ -103,3 +103,52 @@ test "A shared item can go into another Space"
   tap "share-chat-b3"
   clock data
   expect text "composer" == "Shared with Work."
+
+test "Two arriving shares are offered in order"
+  size 390x844
+  type "home" "/share?text=First%20item."
+  clock data
+  clock settle
+  type "home" "/share?text=Second%20item."
+  clock data
+  clock settle
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  clock settle
+  expect text "share-preview" == "First item."
+  tap "cancel-share"
+  clock data
+  clock settle
+  expect text "share-preview" == "Second item."
+  tap "share-chat-b1"
+  clock data
+  clock settle
+  expect text "composer" == "Second item."
+
+test "A share updates the already open desktop composer" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  type "composer" "A desktop draft."
+  clock data
+  type "home" "/share?text=The%20shared%20item."
+  clock data
+  clock settle
+  tap "share-chat-b1"
+  clock data
+  clock settle
+  expect text "composer" == "A desktop draft.\n\nThe shared item."
+  type "composer" "A desktop draft.\n\nThe shared item. Edited."
+  clock data
+  tap "chat-b2"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "composer" == "A desktop draft.\n\nThe shared item. Edited."

@@ -85,6 +85,8 @@ component ThreadPane
     openImport: action
     meetings: bool
     openMeetings: action
+  inject
+    sharedDraftChanged: number
   resource page = exactPage() as shape Page
   state draft = ""
   state draftRevision = 0
@@ -101,7 +103,8 @@ component ThreadPane
   // reads its chat's draft afresh, and `openedRevision` tells whether it was typed over meanwhile.
   state visit = 0
   state openedRevision = 0
-  resource storedDraft = composerDraft(kind, id, visit) as shape Draft else empty()
+  state draftSharedRevision = 0
+  resource storedDraft = composerDraft(kind, id, visit) with sharedDraftChanged as shape Draft else empty()
   mutation draftKept as shape Reply queue
   state attempt = 0
   // `live` reads the chat, then holds its event stream open; `thread` is what those events made.
@@ -222,11 +225,12 @@ component ThreadPane
   task keeping when draftRevision != openedRevision key=draftRevision
     change(keepDraftNow)
   action keepDraftNow
-    send draftKept = keepDraft(kind, id, draft, mentioned, mentionedNames, attachedPaths, attachedNames, attachedTypes)
-  task restoring when current(storedDraft) and storedDraft.visit == visit key=visit
+    send draftKept = keepDraft(kind, id, draft, mentioned, mentionedNames, attachedPaths, attachedNames, attachedTypes, draftSharedRevision)
+  task restoring when current(storedDraft) and storedDraft.visit == visit key=`${visit}:${storedDraft.sharedRevision}`
     change(restoreDraft)
   action restoreDraft
-    if draftRevision == openedRevision
+    if draftRevision == openedRevision or storedDraft.sharedRevision != draftSharedRevision
+      draftSharedRevision = storedDraft.sharedRevision
       draft = storedDraft.text
       mentioned = storedDraft.mentioned
       mentionedNames = storedDraft.mentionedNames
