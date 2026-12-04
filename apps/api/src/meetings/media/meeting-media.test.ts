@@ -17,6 +17,7 @@ import {
 } from "../../calls/voice.js";
 import type { DeploymentVoice } from "../../voice/deployment-config.js";
 import { hasDeploymentVoiceConsent } from "../../voice/deployment-consent.js";
+import { hasCredentialTranscriptionConsent } from "../../voice/transcription-consent.js";
 import { MEETING_SAMPLE_RATE, meetingAudioWav } from "./meeting-audio.js";
 import { createMeetingMedia, meetingVoiceReady } from "./meeting-media.js";
 import { meetingTone } from "./meeting-media.test-support.js";
@@ -29,6 +30,9 @@ vi.mock("../../calls/voice.js", () => ({
   voiceProviderFor: vi.fn(),
 }));
 vi.mock("../../voice/deployment-consent.js", () => ({ hasDeploymentVoiceConsent: vi.fn() }));
+vi.mock("../../voice/transcription-consent.js", () => ({
+  hasCredentialTranscriptionConsent: vi.fn(),
+}));
 vi.mock("@rakazo/adapters", () => ({
   NoVoiceConfigured: class extends Error {},
   UnavailableModelForAuthError: class extends Error {},
@@ -254,6 +258,7 @@ describe("live meeting voice", () => {
 describe("meeting microphone readiness", () => {
   const personal = {
     cred: { provider: "fixture-speech" },
+    apiKey: "fixture-key",
     deployment: false,
   };
   const deploymentVoice = {} as DeploymentVoice;
@@ -268,6 +273,7 @@ describe("meeting microphone readiness", () => {
     vi.mocked(loadDefaultVoiceCredential).mockResolvedValue(
       personal as Awaited<ReturnType<typeof loadDefaultVoiceCredential>>,
     );
+    vi.mocked(hasCredentialTranscriptionConsent).mockResolvedValue(true);
     vi.mocked(voiceProviderFor).mockResolvedValue({
       transcribe: vi.fn(),
     } as unknown as VoiceProvider);
@@ -284,6 +290,17 @@ describe("meeting microphone readiness", () => {
 
     vi.mocked(resolveVoiceTarget).mockRejectedValue(new NoVoiceConfigured("voice"));
     expect(await meetingVoiceReady(voiceDeps, actor, "emulator-bot")).toBe(false);
+  });
+
+  it("reports the meeting microphone unavailable without personal transcription consent", async () => {
+    vi.mocked(hasCredentialTranscriptionConsent).mockResolvedValue(false);
+    expect(await meetingVoiceReady(voiceDeps, actor, "emulator-bot")).toBe(false);
+    expect(hasCredentialTranscriptionConsent).toHaveBeenCalledExactlyOnceWith(
+      voiceDeps.prisma,
+      actor,
+      personal.cred.provider,
+      personal.apiKey,
+    );
   });
 
   it.each([

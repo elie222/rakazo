@@ -21,6 +21,7 @@ import {
   voiceProviderFor,
 } from "../../calls/voice.js";
 import { hasDeploymentVoiceConsent } from "../../voice/deployment-consent.js";
+import { hasCredentialTranscriptionConsent } from "../../voice/transcription-consent.js";
 import type { MeetingMediaSession } from "./meeting-media-bridge.js";
 import { createMeetingMediaBridge } from "./meeting-media-bridge.js";
 import { meetingReplyPrompt } from "./meeting-reply.prompt.js";
@@ -199,6 +200,17 @@ export function meetingVoiceReady(
         loadDefaultVoiceCredential(deps, actor, undefined, signal, "transcribe"),
       ]);
       if (!listener || !(await voiceProviderFor(deps, listener.cred.provider)).transcribe) {
+        return false;
+      }
+      if (
+        !listener.deployment &&
+        !(await hasCredentialTranscriptionConsent(
+          deps.prisma,
+          actor,
+          listener.cred.provider,
+          listener.apiKey,
+        ))
+      ) {
         return false;
       }
       if (!(speaker.deployment || listener.deployment)) return true;

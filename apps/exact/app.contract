@@ -121,6 +121,7 @@ component App
     readNext
     stopReading
     speechPlaybackError
+    consumeDictation
   state server = ""
   state name = ""
   state email = ""
