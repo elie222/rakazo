@@ -30,6 +30,7 @@ async function fixture() {
   const directory = await mkdtemp(path.join(process.cwd(), ".computer-reuse-"));
   const row = {
     id: "computer",
+    spaceId: "space",
     homeKey: "bot",
     providerRef: "provider",
     kind: "docker",
@@ -74,7 +75,9 @@ async function fixture() {
     yield { type: "exit", code: 0 };
   });
   const sandbox = new HostAwareSandbox(docker, new FakeSandboxProvider(), async () => false);
+  const append = vi.fn(async () => {});
   const prisma = {
+    bot: { findMany: vi.fn(async () => [{ id: "bot", thread: { id: "thread" } }]) },
     computer: { findUniqueOrThrow: vi.fn(async () => ({ ...row })), updateMany },
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
   };
@@ -83,12 +86,13 @@ async function fixture() {
     sandbox,
     home: new LocalAgentHomeStore(directory),
     jobs: new InMemoryJobQueue(),
-    events: {} as ThreadEvents,
+    events: { append } as unknown as ThreadEvents,
     dataDir: directory,
   };
   return {
     row,
     deps,
+    append,
     provision,
     prepare,
     execute,
@@ -146,6 +150,30 @@ describe("running Docker computer reuse", () => {
       }
     },
   );
+
+  it("announces a run's boot once and stays quiet when the computer is reused", async () => {
+    const f = await fixture();
+    f.row.state = "stopped";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ running: true })),
+    );
+    const run = { ...context, runId: "run" };
+    try {
+      await provisionComputer(f.deps, "computer", run, "bot");
+      await provisionComputer(f.deps, "computer", run, "bot");
+      expect(f.provision).toHaveBeenCalledOnce();
+      expect(f.append).toHaveBeenCalledExactlyOnceWith({
+        spaceId: "space",
+        botId: "bot",
+        threadId: "thread",
+        type: "computer.status",
+        payload: { status: "running" },
+      });
+    } finally {
+      await f.cleanup();
+    }
+  });
 
   it.each<[Date | null, string]>([
     [null, "starts"],
