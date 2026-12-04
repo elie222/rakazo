@@ -84,6 +84,7 @@ const CODE = {
   "model-providers": "core/src/models/model-providers",
   "model-connection-form": "core/src/models/model-connection-form",
   "model-settings-form": "core/src/models/model-settings-form",
+  "provider-settings-form": "core/src/models/provider-settings-form",
   "model-role-settings": "core/src/models/model-role-settings",
   "model-probe": "core/src/models/model-probe",
   "model-oauth": "core/src/models/model-oauth",
