@@ -1,5 +1,4 @@
 use Created from "./shapes.contract"
-use ImportChoices from "./agent-import.contract"
 
 members App
   mutation created as shape Created refreshes inbox then afterCreate
@@ -20,12 +19,12 @@ members App
   action openAgentImport
     agentImportError = ""
     nav = top(nav).name == "newBot" ? replace(nav, "/import") : push(nav, "/import")
-  action importAgent(entryId: string, spaceId: string, key: string, document: string, name: string, picked: string[], choices: ImportChoices)
+  action importAgent(entryId: string, spaceId: string, readId: string, botId: string, secrets: bool, name: string, flipped: string[], spaceMemory: string[])
     if not pending(importedAgent) and spaceId != "" and spaceId == inbox.spaceId
       agentImportError = ""
       agentImportSpace = spaceId
       agentImportEntry = entryId
-      send importedAgent = createAgentImport(spaceId, key, document, name, picked, choices)
+      send importedAgent = createAgentImport(readId, spaceId, botId, secrets, name, flipped, spaceMemory)
   action afterAgentImport
     match importedAgent
       case some(result)

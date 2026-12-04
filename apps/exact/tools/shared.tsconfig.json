@@ -46,6 +46,8 @@
     "../../../packages/core/src/billing/subscription.ts",
     "../../../packages/core/src/primitives/search.ts",
     "../../../packages/core/src/bots/bot-templates.ts",
+    "../../../packages/core/src/agent-import/index.ts",
+    "../../../packages/contracts/src/bots/bot.ts",
     "../../../packages/core/src/agent-import/document.ts",
     "../../../packages/core/src/agent-import/selection.ts",
     "../../../packages/core/src/agent-import/setup.ts",

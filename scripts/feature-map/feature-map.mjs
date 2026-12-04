@@ -590,9 +590,9 @@ export const areas = [
         web: ["overlay:import"],
         mobile: [],
         mobileGap: "No import screen.",
-        exact: ["route:agentImport"],
+        exact: ["route:agentImport", "src/bots/agent-import.contract"],
         status: "partial",
-        gap: "Imports an assistant’s Markdown reply from pasted text or a file. The chat's setup checklist opens Connect apps rather than the one MCP server it names. Structured exports, folders and archives, and batch imports are still missing.",
+        gap: "Imports an assistant's backup, its export or a Rakazo bot export (one bot at a time), or a Markdown reply. Choosing an assistant's folder rather than a backup of it, importing several listed bots at once, and opening the one MCP server the chat's setup checklist names are web only.",
       },
       {
         id: "oauth-returns",

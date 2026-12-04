@@ -13,6 +13,8 @@
       "@rakazo/contracts/vault-items": ["./shared/vault-items"],
       "@rakazo/contracts/vault-import": ["./shared/vault-import"],
       "@rakazo/contracts/agent-import": ["./shared/agent-import"],
+      "@rakazo/core/agent-import": ["./shared/agent-import-reader"],
+      "@rakazo/contracts/bot": ["./shared/bot"],
       "@rakazo/core/agent-import-document": ["./shared/agent-import-document"],
       "@rakazo/core/agent-import-selection": ["./shared/agent-import-selection"],
       "@rakazo/core/import-setup": ["./shared/import-setup"],
