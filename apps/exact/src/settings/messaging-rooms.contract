@@ -117,18 +117,21 @@ component MessagingRoomView
         if senders.length > 0
           SettingsSection(title="Automated senders")
             for s, i in senders key=s.id
-              SettingsRow(label=s.name, first=(i == 0))
+              column
+                SettingsRow(label=s.name, first=(i == 0))
+                  select value=s.mode change=pickSender(s.id) disabled=busy aria-label=`${s.name} handling` min-width=0
+                    testId=`messaging-sender-${s.id}`
+                    option "Ignore" value="ignore"
+                    option "Group updates" value="rollup"
+                    option "Always act" value="action"
+                    option "Treat like a person" value="user"
                 if s.mode == "rollup"
-                  input type="number" value=s.hours input=editHours(s.id) disabled=busy aria-label=`${s.name} rollup hours`
-                    min=1 max=720 width="3.5rem" min-height="control.default" padding="0 8px" border="1px solid input"
-                    border-radius="radius.control" testId=`messaging-sender-hours-${s.id}`
-                  text "hours" color="muted-foreground"
-                select value=s.mode change=pickSender(s.id) disabled=busy aria-label=`${s.name} handling` min-width=0
-                  testId=`messaging-sender-${s.id}`
-                  option "Ignore" value="ignore"
-                  option "Group updates" value="rollup"
-                  option "Always act" value="action"
-                  option "Treat like a person" value="user"
+                  row justify-content="flex-end" align-items="center" gap=8 padding="0 16px 10px" box-sizing="border-box"
+                    text "Every" color="muted-foreground"
+                    input type="number" value=s.hours input=editHours(s.id) disabled=busy aria-label=`${s.name} rollup hours`
+                      min=1 max=720 width="3.5rem" min-height="control.default" padding="0 8px" border="1px solid input"
+                      border-radius="radius.control" testId=`messaging-sender-hours-${s.id}`
+                    text "hours" color="muted-foreground"
         if saveError != "" and not busy
           SettingsError(message=saveError, testId="messaging-room-save-error")
         row

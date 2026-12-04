@@ -114,7 +114,6 @@ const sources: Sources = {
   ...voiceSources,
   ...meetingSources,
   ...calendarSources,
-||||||| parent of 91b6e853e8 (Show team-chat rooms and their settings in Exact Messaging)
   ...messagingRoomSources,
   ...spaceSources,
   ...organizationSources,
