@@ -74,6 +74,7 @@ test "A stale Call button respects a server that turned calling off"
 test "An outgoing call starts with a spoken greeting"
   answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"voice-fixture","voiceId":"warm"}}
   answer fetch "https://rakazo.test/rpc/aiConsent/status" with 200 {"json":{"scope":"space","version":"fixture-version","recipients":[]}}
+  answer fetch "https://rakazo.test/rpc/voice/prepare" with 200 {"json":{"ready":true,"utterances":[]}}
   answer fetch "https://rakazo.test/api/voice/speak" with 503 {"error":"Fixture greeting reached speech."}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
@@ -84,13 +85,15 @@ test "An outgoing call starts with a spoken greeting"
   clock data
   tap "start-voice-call"
   clock data
-  expect text "read-aloud-error" == "Fixture greeting reached speech."
+  clock settle
+  expect sent renderReadAloud.2 == "Hello Ada, Research here."
 
 test "Turning off the device greeting keeps the next outgoing call quiet"
   answer fetch "https://rakazo.test/rpc/voice/catalog" with 200 {"json":[]}
   answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[]}
   answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"voice-fixture","voiceId":"warm"}}
   answer fetch "https://rakazo.test/rpc/aiConsent/status" with 200 {"json":{"scope":"space","version":"fixture-version","recipients":[]}}
+  answer fetch "https://rakazo.test/rpc/voice/prepare" with 200 {"json":{"ready":true,"utterances":[]}}
   answer fetch "https://rakazo.test/api/voice/speak" with 503 {"error":"Fixture greeting reached speech."}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
@@ -109,4 +112,5 @@ test "Turning off the device greeting keeps the next outgoing call quiet"
   tap "start-voice-call"
   clock data
   expect tree has "end-voice-call"
-  expect tree missing "read-aloud-error"
+  clock settle
+  expect sent renderReadAloud times == 0
