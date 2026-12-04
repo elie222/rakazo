@@ -968,6 +968,17 @@ html[data-platform="web"] [data-show]:not([data-show~="web"]) {
   gap: 16px;
 }
 
+.site-footer__store-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 0;
+}
+
+.site-footer__store-badges img {
+  display: block;
+}
+
 .site-footer__legal {
   display: flex;
   flex-wrap: wrap;
