@@ -260,7 +260,7 @@ test("board fields group tickets into swimlanes", async ({ page }, testInfo) => 
   await page.getByRole("menuitemcheckbox", { name: "Project", exact: true }).click();
   await page.getByRole("menuitemcheckbox", { name: "Customer", exact: true }).click();
   await page.keyboard.press("Escape");
-  await expect(page).toHaveURL(/lanes=[^&]+,[^&]+$/);
+  await expect(page).toHaveURL(/lanes=[^&]+(?:,|%2C)[^&]+$/);
   const lane = (name: string) => page.getByRole("region", { name: new RegExp(`^${name}`) });
   await expect(lane("Apollo / Acme")).toBeVisible();
   await expect(lane("Apollo / Globex")).toBeVisible();
