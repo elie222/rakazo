@@ -69,6 +69,7 @@ shape Signals
   integrations: number
   routines: number
   runs: number
+  meetings: number
   organizations: number
   preferences: number
   pages: number

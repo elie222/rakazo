@@ -521,8 +521,9 @@ export const areas = [
         name: "Meetings, calendar and transcripts",
         web: ["pages/shell/meetings/meetings-dialog.tsx"],
         mobile: ["meetings", "meeting-calendar", "meeting-transcript"],
-        exact: [],
-        status: "missing",
+        exact: ["route:botMeetings", "route:meetingTranscript"],
+        status: "partial",
+        gap: "Exact can join and leave a meeting by link and read, share, or delete transcripts. Calendar connections and scheduled meetings remain.",
       },
       {
         id: "voice-settings",
