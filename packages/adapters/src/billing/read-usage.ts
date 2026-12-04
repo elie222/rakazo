@@ -1,12 +1,14 @@
 import type { UsageBreakdown } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { readRoutineRunHealth, readUsageBreakdown } from "@rakazo/db";
+import { readRoutineRunHealth, readUsageBreakdown, usageWindowStart } from "@rakazo/db";
+import type { RunSource } from "../runs/assembly/run-context.js";
 import type { FleetRun } from "../tools/fleet-tools.js";
 import { resolveBot } from "../tools/fleet-tools.js";
 import type { readUsageArgs } from "./read-usage.tool-definition.js";
+import { READ_USAGE_OUTSIDE_ERROR } from "./read-usage.tool-definition.js";
 
 const TOP = 5;
-const DAY_MS = 86_400_000;
+const ROUTINES = 20;
 
 type Args = ReturnType<typeof readUsageArgs.parse>;
 type Costed = { costUsd: number | null };
@@ -22,8 +24,21 @@ const byCost = (a: Costed, b: Costed) =>
         : b.costUsd - a.costUsd;
 
 /**
+ * Why this run may not read the owner's spend: only a run the owner started, outside any channel
+ * other people write in, with no outside message taken in since, may.
+ */
+export function readUsageRefusal(
+  source: Pick<RunSource, "ownerStartedRun" | "messagingChannelRun">,
+  receivedOutsideMessage: boolean,
+) {
+  if (!source.ownerStartedRun || source.messagingChannelRun || receivedOutsideMessage) {
+    return READ_USAGE_OUTSIDE_ERROR;
+  }
+}
+
+/**
  * What the member running this bot used, and how their routines ran, read only through the shared
- * usage breakdown and routine history. It writes nothing.
+ * usage breakdown and routine history over one window. It writes nothing.
  */
 export async function readUsage(prisma: PrismaClient, run: FleetRun, args: Args) {
   let bot = { id: run.botId };
@@ -41,9 +56,54 @@ export async function readUsage(prisma: PrismaClient, run: FleetRun, args: Args)
   const health = await readRoutineRunHealth(
     prisma,
     { userId: run.userId, spaceId: run.spaceId, botId: bot.id },
-    new Date(Date.now() - args.days * DAY_MS),
+    await usageWindowStart(prisma, run.userId, args.days),
+    ROUTINES,
   );
   return usageView(args.days, bot.id, usage, health);
+}
+
+type RoutineView = {
+  name: string | null;
+  deleted?: true;
+  runs: number;
+  failures: number;
+  slowest_run_seconds: number | null;
+  cost_usd: number | null;
+};
+
+/** Every routine either source knows: one with spend but no run of its own still shows. */
+function routineViews(
+  usage: UsageBreakdown,
+  health: Awaited<ReturnType<typeof readRoutineRunHealth>>,
+): { routines: RoutineView[]; complete: boolean } {
+  const spend = new Map(
+    usage.routines.flatMap((routine) => (routine.id ? [[routine.id, routine] as const] : [])),
+  );
+  const views: RoutineView[] = health.routines.map((routine) => ({
+    name: routine.name,
+    ...(routine.routineId === null && { deleted: true as const }),
+    runs: routine.runs,
+    failures: routine.failures,
+    slowest_run_seconds: routine.slowestMs === null ? null : Math.round(routine.slowestMs / 1_000),
+    // Spend from deleted routines is not told apart from chats, and a routine whose runs
+    // recorded no model calls spent nothing.
+    cost_usd: routine.routineId === null ? null : (spend.get(routine.routineId)?.costUsd ?? 0),
+  }));
+  const shown = new Set(health.routines.map((routine) => routine.routineId));
+  for (const [id, routine] of spend) {
+    if (shown.has(id)) continue;
+    views.push({
+      name: routine.name,
+      runs: 0,
+      failures: 0,
+      slowest_run_seconds: null,
+      cost_usd: routine.costUsd,
+    });
+  }
+  return {
+    routines: views.slice(0, ROUTINES),
+    complete: health.complete && views.length <= ROUTINES,
+  };
 }
 
 export function usageView(
@@ -60,7 +120,7 @@ export function usageView(
     total_tokens: row.totalTokens,
     cost_usd: row.costUsd,
   });
-  const routineCost = new Map(usage.routines.map((routine) => [routine.id, routine.costUsd]));
+  const routines = routineViews(usage, health);
   return {
     days,
     bot_id: botId,
@@ -94,14 +154,7 @@ export function usageView(
         calls: row.modelCalls,
         cost_usd: row.costUsd,
       })),
-    routines: health.map((routine) => ({
-      name: routine.name,
-      runs: routine.runs,
-      failures: routine.failures,
-      slowest_run_seconds:
-        routine.slowestMs === null ? null : Math.round(routine.slowestMs / 1_000),
-      // A routine whose runs recorded no model calls spent nothing.
-      cost_usd: routineCost.has(routine.routineId) ? routineCost.get(routine.routineId)! : 0,
-    })),
+    routines: routines.routines,
+    routines_complete: routines.complete,
   };
 }

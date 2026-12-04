@@ -9,6 +9,8 @@ import {
 import { describe, expect, it } from "vitest";
 import { readUsage } from "./read-usage.js";
 
+const DAY = 86_400_000;
+
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres = process.env.VERIFY_DATABASE && databaseUrl ? describe : describe.skip;
 
@@ -115,12 +117,136 @@ describePostgres("read_usage (PostgreSQL)", () => {
           cost_usd: 0.01,
         },
       ]);
+      expect(result.routines_complete).toBe(true);
 
       const helperUsage = await read({ days: 7, bot_id: helper.id });
       expect(helperUsage).toMatchObject({ totals: { calls: 1, cost_usd: 2 }, routines: [] });
       await expect(read({ days: 7, bot_id: stranger.botId })).resolves.toEqual({
         error: expect.stringContaining("No bot with id"),
       });
+
+      // Past the cap the list says it is cut rather than passing for every routine.
+      for (let index = 0; index < 20; index += 1) {
+        const busy = await system.routine.create({
+          data: {
+            ...scope,
+            threadId: me.threadId,
+            name: `Busy ${index}`,
+            prompt: "Fixture",
+            crons: ["0 8 * * *"],
+          },
+        });
+        await system.run.create({
+          data: {
+            ...scope,
+            threadId: me.threadId,
+            taskId: task.id,
+            trigger: "routine",
+            routineId: busy.id,
+            status: "completed",
+          },
+        });
+      }
+      const capped = await read({ days: 7 });
+      if ("error" in capped) throw new Error(capped.error);
+      expect(capped.routines).toHaveLength(20);
+      expect(capped.routines_complete).toBe(false);
+    } finally {
+      await db.pool.end();
+    }
+  });
+
+  it("keeps every routine the window saw, deleted or spending only through helpers", async () => {
+    const db = createDb(databaseUrl!);
+    const system = asSystem(db.prisma);
+    try {
+      const me = await runAsSystem("read usage fixture", () =>
+        provisionMessagingIdentity(db.prisma, {
+          provider: "email",
+          address: `usage-routines-${randomUUID()}@example.test`,
+        }),
+      );
+      const scope = { spaceId: me.spaceId, userId: me.userId, botId: me.botId };
+      const task = await system.task.create({
+        data: { ...scope, threadId: me.threadId, prompt: "Fixture", status: "completed" },
+      });
+      const routine = (name: string) =>
+        system.routine.create({
+          data: { ...scope, threadId: me.threadId, name, prompt: "Fixture", crons: ["0 8 * * *"] },
+        });
+      const run = (data: {
+        routineId?: string;
+        status?: string;
+        createdAt?: Date;
+        delegatedFromRunId?: string;
+        trigger?: string;
+      }) =>
+        system.run.create({
+          data: {
+            ...scope,
+            threadId: me.threadId,
+            taskId: task.id,
+            trigger: "routine",
+            status: "completed",
+            ...data,
+          },
+        });
+      const read = (days: number) =>
+        runAsTenant(scope, () =>
+          readUsage(
+            db.prisma,
+            { ...scope, groupId: null, threadId: me.threadId, runId: randomUUID() },
+            { days },
+          ),
+        );
+      // The breakdown starts the 7-day window at the member's midnight six days back (UTC here).
+      const windowStart =
+        Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`) - 6 * DAY;
+
+      const gone = await routine("Gone");
+      await run({ routineId: gone.id, status: "failed" });
+      await system.routine.delete({ where: { id: gone.id } });
+      const delegator = await routine("Delegator");
+      const old = await run({
+        routineId: delegator.id,
+        createdAt: new Date(Date.now() - 10 * DAY),
+      });
+      const helperRun = await run({ trigger: "bot_message", delegatedFromRunId: old.id });
+      await system.usageRecord.create({
+        data: {
+          spaceId: me.spaceId,
+          userId: me.userId,
+          botId: me.botId,
+          runId: helperRun.id,
+          provider: "example",
+          model: "small",
+          inputTokens: 10,
+          outputTokens: 1,
+          totalTokens: 11,
+          costUsd: 0.3,
+        },
+      });
+      const late = await routine("Late night");
+      await run({
+        routineId: late.id,
+        status: "failed",
+        createdAt: new Date(windowStart - 60_000),
+      });
+
+      const first = await read(7);
+      if ("error" in first) throw new Error(first.error);
+      expect(first.routines).toEqual([
+        {
+          name: null,
+          deleted: true,
+          runs: 1,
+          failures: 1,
+          slowest_run_seconds: null,
+          cost_usd: null,
+        },
+        { name: "Delegator", runs: 0, failures: 0, slowest_run_seconds: null, cost_usd: 0.3 },
+      ]);
+      expect(first.routines_complete).toBe(true);
     } finally {
       await db.pool.end();
     }

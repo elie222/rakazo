@@ -55,6 +55,26 @@ const totalsOf = (row: Measures, nothing: 0 | null = null) => ({
   costUsd: complete(row.costUsd, row.costComplete, nothing),
 });
 
+async function memberTimezone(prisma: PrismaClient, userId: string) {
+  const member = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { timezone: true },
+  });
+  return validTimezoneOrUtc(member?.timezone ?? "UTC");
+}
+
+const firstDayOf = (lastDay: string, days: number) =>
+  new Date(Date.parse(`${lastDay}T00:00:00Z`) - (days - 1) * DAY_MS).toISOString().slice(0, 10);
+
+/** Where `readUsageBreakdown` starts a window of `days`: local midnight, that many days back. */
+export function usageWindowStart(prisma: PrismaClient, userId: string, days: number) {
+  return runAsSystem("a member's timezone", async () => {
+    const timezone = await memberTimezone(prisma, userId);
+    const lastDay = wallClock(new Date(), timezone).slice(0, 10);
+    return zonedDateTime(firstDayOf(lastDay, days), timezone)!;
+  });
+}
+
 /**
  * The member's own usage in every Space they belong to, or in the one `input.spaceId` names.
  * Days are cut in JavaScript and handed to the query as instants, so the database never needs
@@ -92,11 +112,7 @@ async function breakdown(
 ): Promise<UsageBreakdown> {
   const inSpaces = Prisma.sql`ANY(${spaceIds}::text[])`;
   const now = new Date();
-  const member = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { timezone: true },
-  });
-  const timezone = validTimezoneOrUtc(member?.timezone ?? "UTC");
+  const timezone = await memberTimezone(prisma, userId);
   const localDay = (at: Date) => wallClock(at, timezone).slice(0, 10);
   const lastDay = localDay(now);
 
@@ -115,10 +131,10 @@ async function breakdown(
     `);
     if (first?.at) firstDay = localDay(first.at);
   } else {
-    const days = windowDays ?? RANGE_DAYS[input.range as keyof typeof RANGE_DAYS];
-    firstDay = new Date(Date.parse(`${lastDay}T00:00:00Z`) - (days - 1) * DAY_MS)
-      .toISOString()
-      .slice(0, 10);
+    firstDay = firstDayOf(
+      lastDay,
+      windowDays ?? RANGE_DAYS[input.range as keyof typeof RANGE_DAYS],
+    );
   }
   const days: string[] = [];
   for (let day = firstDay; day <= lastDay; day = nextDay(day)) days.push(day);

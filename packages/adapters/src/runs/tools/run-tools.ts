@@ -4,8 +4,12 @@ import {
   isInternalTermination,
   isTerminatingReplyResult,
 } from "../../approvals/approval-effect.js";
-import { readUsage } from "../../billing/read-usage.js";
-import { READ_USAGE, readUsageArgs } from "../../billing/read-usage.tool-definition.js";
+import { readUsage, readUsageRefusal } from "../../billing/read-usage.js";
+import {
+  READ_USAGE,
+  READ_USAGE_ARGS_ERROR,
+  readUsageArgs,
+} from "../../billing/read-usage.tool-definition.js";
 import { argumentGiven } from "../../bots/update-bot-patch.js";
 import { phoneAppUsage } from "../../devices/tools/phone-app-usage.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
@@ -101,12 +105,9 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
     READ_USAGE,
     async (ctx, call) => {
       const input = readUsageArgs.safeParse(call.args);
-      if (!input.success)
-        return call.finish({ error: "Pass days from 1 to 30 and an optional bot_id." });
-      // Spend and routine names are the member's own, so text from outside never reads them.
-      if (await ctx.trust.receivedOutsideMessage()) {
-        return call.finish({ error: "Usage is available only in a conversation with the owner." });
-      }
+      if (!input.success) return call.finish({ error: READ_USAGE_ARGS_ERROR });
+      const refused = readUsageRefusal(ctx.source, await ctx.trust.receivedOutsideMessage());
+      if (refused) return call.finish({ error: refused });
       return call.finish(await readUsage(ctx.deps.prisma, ctx.fleetRun, input.data));
     },
   ],
