@@ -18,7 +18,11 @@ import {
   voiceCatalogEntry,
 } from "@rakazo/adapters";
 import type { Actor, SettingsScope, VoiceCredential, VoiceStatus } from "@rakazo/contracts";
-import { ConnectionSetupError, SettingsScopeSchema } from "@rakazo/contracts";
+import {
+  ConnectionSetupError,
+  MIN_VOICE_API_KEY_LENGTH,
+  SettingsScopeSchema,
+} from "@rakazo/contracts";
 import { ClientError, speakable, toUtterances } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -119,15 +123,17 @@ export function toVoiceCredential(row: {
   hasKey?: boolean;
   modelCredentialId?: string;
 }): VoiceCredential {
+  const entry = catalogEntry(row.provider);
   return {
     id: row.id,
     provider: row.provider,
+    ...(entry ? { providerName: entry.name } : {}),
     hasKey: row.hasKey ?? true,
     ...(row.modelCredentialId ? { modelCredentialId: row.modelCredentialId } : {}),
     isDefault: row.isDefault,
     voiceId: row.voiceId,
     speechModel: row.speechModel ?? "",
-    transcribe: Boolean(catalogEntry(row.provider)?.transcribe),
+    transcribe: Boolean(entry?.transcribe),
     endpoint: row.server?.endpoint ?? "",
     sttEndpoint: row.server?.sttEndpoint ?? "",
     ttsModel: row.server?.ttsModel ?? "",
@@ -200,7 +206,7 @@ export function voiceCredentialPlaintext(input: {
     if (!key && voiceCatalogEntry(input.provider)?.modelConnection) {
       return modelConnectionVoiceSecret(input.modelCredentialId);
     }
-    if (key.length < 8) {
+    if (key.length < MIN_VOICE_API_KEY_LENGTH) {
       throw new ORPCError("BAD_REQUEST", { message: "Enter an API key." });
     }
     return input.plaintext;

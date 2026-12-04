@@ -91,11 +91,15 @@ routes nav
 // A link that opens an invite, an invitation or a code, which waits for a sign-in when there is none.
 fn inviteLink(url: string): bool = url.startsWith("/invite/") or url.startsWith("/join/") or url.startsWith("/redeem")
 
-fn chatOf(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", at=0, faces=[], more="", pinned=false, sectionId="", wake=0, woke=false) }
+fn chatWithFallback(chats: Chat[], id: string, name: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name=name, preview="", unread=false, working=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", at=0, faces=[], more="", pinned=false, sectionId="", wake=0, woke=false) }
 
 // The web's address of an alert's chat. A notification opens it as any link does.
 fn alertLink(a: Alert): string = (a.externalConversationId != "" ? path("linkExternal", a.externalConversationId) : a.groupId != "" ? path("linkGroup", a.groupId) : path("linkBot", a.botId)) + `?space=${encodeURIComponent(a.spaceId)}`
 // The settings pane a web `?settings=` section opens, or the chats for none.
+fn chatOf(chats: Chat[], id: string): Chat = chatWithFallback(chats, id, "")
+
+fn routedChat(inbox: Inbox, id: string): Chat = chatWithFallback(inbox.chats, id, match first(inbox.bots.filter(b => b.id == id)) { case some(b) => b.name, case none => "" })
+
 fn settingsLink(section: string, space: string, billing: bool): string = section == "" ? "/" : section == "space" and space != "" ? path("spaceSettings", space) : section == "confirmations" ? path("settingsPane", "approvals") : visiblePanes(billing).map(p => p.id).includes(section) ? path("settingsPane", section) : "/settings"
 
 // The root holds the routes: who is signed in decides between the sign-in screen and the app,
@@ -103,6 +107,7 @@ fn settingsLink(section: string, space: string, billing: bool): string = section
 component App
   members "./src/onboarding/window-onboarding.contract"
   members "./src/meetings/meetings.contract"
+  members "./src/routines/routine.contract"
   members "./src/board/board.contract"
   members "./src/thread/dictation.contract"
   members "./src/bots/bot-creation.contract"
@@ -420,11 +425,13 @@ component App
     else
       if not nativeBar
         pick(id)
-      jumpChat = id
-      jumpMessage = messageId
-      jumps = jumps + 1
+      pointAtMessage(id, messageId)
       if nativeBar
         nav = push(nav, path("chat", kind, id))
+  action pointAtMessage(id: string, messageId: string)
+    jumpChat = id
+    jumpMessage = messageId
+    jumps = jumps + 1
   action jumpDone
     jumpMessage = ""
   action toggleSearch
@@ -656,26 +663,6 @@ component App
     artifactsChanged = artifactsChanged + 1
   action openArtifact(id: string)
     nav = push(nav, path("artifact", id))
-  state routineBot = ""
-  state routinesChanged = 0
-  derive routineRevision = signals.seq + signals.routines + routinesChanged
-  // The routine the panel shows, "" for a new one.
-  state routinePicked = ""
-  action openRoutine(id: string)
-    nav = push(nav, path("newRoutine", id))
-  action openSavedRoutine(id: string, routineId: string)
-    nav = push(nav, path("routine", id, routineId))
-  action openRoutinePanel(id: string)
-    routineBot = id
-    routinePicked = ""
-  action openSavedRoutinePanel(id: string, routineId: string)
-    routineBot = id
-    routinePicked = routineId
-  action backFromRoutinePanel
-    routineBot = ""
-    routinePicked = ""
-  action routineDidChange
-    routinesChanged = routinesChanged + 1
   // Moves when this device changes what is connected, for the chat list's stack of apps.
   state appsChanged = 0
   action openApps
@@ -822,10 +809,10 @@ component App
                         // A new routine and a saved one are separate forms, so neither keeps the other's draft.
                         if routinePicked == ""
                           RoutineForm(place="panel", botId=pickedChat.id, routineId="", deviceZone=time.timeZone,
-                            revision=routineRevision, changed=routineDidChange, back=backFromRoutinePanel)
+                            revision=routineRevision, changed=routineDidChange, chatIds=routineChatIds, openMessage=openRoutineMessage, back=backFromRoutinePanel)
                         else
                           RoutineForm(place="panel", botId=pickedChat.id, routineId=routinePicked, deviceZone=time.timeZone,
-                            revision=routineRevision, changed=routineDidChange, back=backFromRoutinePanel)
+                            revision=routineRevision, changed=routineDidChange, chatIds=routineChatIds, openMessage=openRoutineMessage, back=backFromRoutinePanel)
                     else
                       RightPanel(botId=pickedChat.id, chat=pickedChat, openComputer=openBotComputer(pickedChat.id), revision=signals.seq + signals.computerUpdates, time=time,
                         routineRevision=(routineRevision + signals.runs), openRoutine=openRoutinePanel(pickedChat.id),
@@ -844,7 +831,7 @@ component App
             justify-content="center" background-color="background" testId="billing-return"
             progress aria-label="Returning to Rakazo"
         if e.name == "chat" and session.signedIn
-          ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=chatOf(inbox.chats, e.params.id), time=time,
+          ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=routedChat(inbox, e.params.id), time=time,
             modelPicker=session.modelPicker, revision=botsChanged, pinsRevision=signals.messagePins, openBot=openBotSettings(e.params.id),
             openGroup=openGroupSettings(e.params.id), openPage=openPage, jump=(jumpChat == e.params.id ? jumpMessage : ""), jumpKey=jumps,
             jumped=jumpDone, invite=(referral.url != ""), openInvite=openReferral, openImport=openAgentImport, meetings=meetingsVisible, openMeetings=openMeetings(e.params.id))
@@ -861,7 +848,7 @@ component App
           NewGroup(entry=e, busy=pending(groupCreated), error=groupCreateError, sized=(not nativeBar),
             opening=newGroupOpenings, create=createGroup, back=goBack)
         if (e.name == "settings" or e.name == "settingsPane" or e.name == "spaceSettings" or e.name == "spaceApprovals") and session.signedIn
-          SettingsScreen(entry=e, usageRevision=(routineRevision + signals.organizations), sub=(e.name == "spaceApprovals" ? "approvals" : ""), subId="", subKey="", modelsRevision=modelsChanged, modelsChanged=modelsDidChange, go=follow,
+          SettingsScreen(entry=e, voiceRevision=signals.preferences, usageRevision=(routineRevision + signals.organizations), sub=(e.name == "spaceApprovals" ? "approvals" : ""), subId="", subKey="", modelsRevision=modelsChanged, modelsChanged=modelsDidChange, go=follow,
             pane=(e.name == "settingsPane" ? e.params.pane : (e.name == "spaceSettings" or e.name == "spaceApprovals") ? "space" : ""),
             wide=settingsWide, windowed=settingsWindow, session=session, spaceId=inbox.spaceId, spaces=inbox.spaces,
             subject=((e.name == "spaceSettings" or e.name == "spaceApprovals") ? e.params.id : ""), scheme=scheme, chooseScheme=chooseScheme,
@@ -873,19 +860,19 @@ component App
         if e.name == "newOrganization" and session.signedIn
           NewOrganization(entry=e, sized=(not nativeBar), done=spaceMade, back=goBack)
         if e.name == "modelConnection" and session.signedIn
-          SettingsScreen(entry=e, usageRevision=(routineRevision + signals.organizations), pane="models", sub="connection", subId=e.params.id, subKey="", modelsRevision=modelsChanged,
+          SettingsScreen(entry=e, voiceRevision=signals.preferences, usageRevision=(routineRevision + signals.organizations), pane="models", sub="connection", subId=e.params.id, subKey="", modelsRevision=modelsChanged,
             modelsChanged=modelsDidChange, go=follow, wide=settingsWide, windowed=settingsWindow, session=session,
             spaceId=inbox.spaceId, spaces=inbox.spaces, subject="", scheme=scheme, chooseScheme=chooseScheme,
             done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload, revision=signals.seq + signals.organizations,
             profileChanged=profileChanged, deleted=afterSignOut)
         if e.name == "modelConnect" and session.signedIn
-          SettingsScreen(entry=e, usageRevision=(routineRevision + signals.organizations), pane="models", sub="add", subId=e.params.key, subKey="", modelsRevision=modelsChanged,
+          SettingsScreen(entry=e, voiceRevision=signals.preferences, usageRevision=(routineRevision + signals.organizations), pane="models", sub="add", subId=e.params.key, subKey="", modelsRevision=modelsChanged,
             modelsChanged=modelsDidChange, go=follow, wide=settingsWide, windowed=settingsWindow, session=session,
             spaceId=inbox.spaceId, spaces=inbox.spaces, subject="", scheme=scheme, chooseScheme=chooseScheme,
             done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload, revision=signals.seq + signals.organizations,
             profileChanged=profileChanged, deleted=afterSignOut)
         if e.name == "modelOptions" and session.signedIn
-          SettingsScreen(entry=e, usageRevision=(routineRevision + signals.organizations), pane="models", sub="model", subId=e.params.id, subKey=e.params.model, modelsRevision=modelsChanged,
+          SettingsScreen(entry=e, voiceRevision=signals.preferences, usageRevision=(routineRevision + signals.organizations), pane="models", sub="model", subId=e.params.id, subKey=e.params.model, modelsRevision=modelsChanged,
             modelsChanged=modelsDidChange, go=follow, wide=settingsWide, windowed=settingsWindow, session=session,
             spaceId=inbox.spaceId, spaces=inbox.spaces, subject="", scheme=scheme, chooseScheme=chooseScheme,
             done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload, revision=signals.seq + signals.organizations,
@@ -918,10 +905,10 @@ component App
             open=openSavedRoutine(e.params.id), back=goBack)
         if e.name == "newRoutine" and session.signedIn
           RoutineScreen(entry=e, botId=e.params.id, routineId="", deviceZone=time.timeZone, revision=routineRevision,
-            changed=routineDidChange, back=goBack)
+            changed=routineDidChange, chatIds=routineChatIds, openMessage=openRoutineMessage, back=goBack)
         if e.name == "routine" and session.signedIn
           RoutineScreen(entry=e, botId=e.params.id, routineId=e.params.routine, deviceZone=time.timeZone,
-            revision=routineRevision, changed=routineDidChange, back=goBack)
+            revision=routineRevision, changed=routineDidChange, chatIds=routineChatIds, openMessage=openRoutineMessage, back=goBack)
         if e.name == "pages" and session.signedIn
           PagesScreen(entry=e, kind=e.params.kind, ownerId=e.params.id, revision=signals.pages, time=time, open=openPage,
             share=openPageShare, back=goBack)

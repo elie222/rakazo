@@ -60,6 +60,27 @@ test "Dictation asks for voice data consent before opening the microphone"
   expect tree has "dictation-settings"
   expect tree missing "dictation-stop"
 
+test "Dictation opens Voice settings if a transcription connection is needed"
+  size 390x844
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":false,"ready":false,"transcribe":false,"provider":null,"voiceId":""}}
+  answer fetch "https://rakazo.test/rpc/voice/catalog" with 200 {"json":[{"id":"speech-fixture","name":"Studio Speech","description":"Fixture speech service","transcribe":true}]}
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  clock settle
+  tap "dictation-start"
+  clock data
+  expect text "dictation-error" == "Connect a transcription provider in Voice settings."
+  tap "dictation-settings"
+  clock settle
+  clock data
+  expect tree has "voice-pane"
+
 test "a chat can be retried after its first load fails"
   answer fetch "https://rakazo.test/rpc/threads/get" with 503 {"json": {"message": "Unavailable"}}
   type "server" "rakazo.test"
