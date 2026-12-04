@@ -7,9 +7,9 @@ use ModelMenu from "../ui/model-menu.contract"
 use RoutineSchedule, InboundTrigger, EmailTrigger, MessageTrigger, WatchTrigger, TriggerMenu from "./routine-triggers.contract"
 use RoutineRunHistory from "./routine-runs.contract"
 
-// A routine on a phone or a narrow window: a new one when `routineId` is "", else the one it names.
 fn isSavedRoutinePath(url: string): bool = url.startsWith("/bot/") and (match url.split("/").at(3) { case some(part) => part, case none => "" }) == "routine" and url.split("/").length == 5 and not url.includes("?") and not url.includes("#")
 
+// A routine on a phone or a narrow window: a new one when `routineId` is "", else the one it names.
 component RoutineScreen
   props
     entry: Entry

@@ -2,61 +2,62 @@ import type { AgentImportNeed } from "@rakazo/contracts";
 
 type ImportNeedMessage = { id: string; message: string; values?: Record<string, string> };
 
+// Keep the generated Lingui IDs so existing catalogs continue to translate the same messages.
 export function importNeedMessage(need: AgentImportNeed): ImportNeedMessage {
   switch (need.kind) {
     case "api_key":
       return /* i18n */ {
-        id: "API key for {provider}",
+        id: "1Gc_Hk",
         message: "API key for {provider}",
         values: { provider: need.provider },
       };
     case "credentials":
       return /* i18n */ {
-        id: "Credentials: {names}",
+        id: "R5g2p7",
         message: "Credentials: {names}",
         values: { names: need.names.join(", ") },
       };
     case "env":
       return /* i18n */ {
-        id: "Environment variables: {names}",
+        id: "TT8c_Y",
         message: "Environment variables: {names}",
         values: { names: need.names.join(", ") },
       };
     case "program":
       return /* i18n */ {
-        id: "Program: {name}",
+        id: "CjW4M8",
         message: "Program: {name}",
         values: { name: need.name },
       };
     case "local_paths":
       return /* i18n */ {
-        id: "Uses paths on your computer",
+        id: "JUi7kj",
         message: "Uses paths on your computer",
       };
     case "requires":
       return /* i18n */ {
-        id: "Needs: {names}",
+        id: "lyTF75",
         message: "Needs: {names}",
         values: { names: need.names.join(", ") },
       };
     case "turn_on":
-      return /* i18n */ { id: "Paused", message: "Paused" };
+      return /* i18n */ { id: "URAE3q", message: "Paused" };
     case "webhook":
       return /* i18n */ {
-        id: "Point its source at the new webhook",
+        id: "0V8kDP",
         message: "Point its source at the new webhook",
       };
     case "email_address":
-      return /* i18n */ { id: "Needs an email address", message: "Needs an email address" };
+      return /* i18n */ { id: "UpjSFi", message: "Needs an email address" };
     case "chat_app":
       return /* i18n */ {
-        id: "Connect it to {app}",
+        id: "vHLYdk",
         message: "Connect it to {app}",
         values: { app: need.provider },
       };
     case "bundled_files":
       return /* i18n */ {
-        id: "Uses files that are not imported",
+        id: "C9v5mW",
         message: "Uses files that are not imported",
       };
   }

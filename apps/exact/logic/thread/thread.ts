@@ -1,5 +1,5 @@
-import type { AgentImportSetupState, MessageReaction, RpcOutput } from "@rakazo/contracts";
-import { AGENT_IMPORT_SETUP_STATE_LIMITS, MessageBlock } from "@rakazo/contracts";
+import type { MessageReaction, RpcOutput } from "@rakazo/contracts";
+import { MessageBlock } from "@rakazo/contracts";
 import {
   importSetupStateInput,
   isImportSetupComplete,
@@ -169,41 +169,11 @@ async function readSetupMarks(store: Store, kind: string, id: string, rowId: str
   const block = parsed.data;
   if (isRetiredImportSetup(block)) return empty;
 
-  const input = importSetupStateInput(botId, block);
-  const providers = [...new Set(input.providers)];
-  const serverIds = [...new Set(input.serverIds)];
-  const routineIds = [...new Set(input.routineIds)];
-  const limits = AGENT_IMPORT_SETUP_STATE_LIMITS;
-  const batches = Math.ceil(
-    Math.max(
-      providers.length / limits.providers,
-      serverIds.length / limits.serverIds,
-      routineIds.length / limits.routineIds,
-    ),
+  const state = await bestEffort(
+    "import setup state",
+    rpc(store, "bots/importSetupState", importSetupStateInput(botId, block)),
   );
-  if (batches === 0) return empty;
-  const inputs = Array.from({ length: batches }, (_, i) => ({
-    botId,
-    providers: providers.slice(i * limits.providers, (i + 1) * limits.providers),
-    serverIds: serverIds.slice(i * limits.serverIds, (i + 1) * limits.serverIds),
-    routineIds: routineIds.slice(i * limits.routineIds, (i + 1) * limits.routineIds),
-  }));
-  const results = await Promise.all(
-    inputs.map((input) =>
-      bestEffort("import setup state", rpc(store, "bots/importSetupState", input)),
-    ),
-  );
-  const state: AgentImportSetupState = {
-    providers: Object.fromEntries(
-      results.flatMap((result) => Object.entries(result?.providers ?? {})),
-    ),
-    serverIds: Object.fromEntries(
-      results.flatMap((result) => Object.entries(result?.serverIds ?? {})),
-    ),
-    routineIds: Object.fromEntries(
-      results.flatMap((result) => Object.entries(result?.routineIds ?? {})),
-    ),
-  };
+  if (!state) return empty;
   return {
     rowId,
     complete: isImportSetupComplete(block, state),
