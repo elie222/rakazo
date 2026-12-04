@@ -226,6 +226,7 @@ component PeerChip
 component SetupCard
   props
     row: Row
+    settingsWindow: bool
   view
     column align-self="flex-start" margin="3px 0" width="100%" max-width="27.5rem" box-sizing="border-box"
       padding="12px 14px" border="1px solid border" border-radius="radius.card" background-color="card"
@@ -249,7 +250,7 @@ component SetupCard
               if f.value == "done"
                 image "symbol:checkmark" color="success" aria-label="Done" testId=`setup-check-${row.id}-${i}`
               else if not f.key.startsWith(":")
-                link href=f.key min-height="control.sm" padding="0 14px" border-radius="radius.inset" display="flex"
+                link href=f.key target=(settingsWindow and f.key.startsWith("/settings") ? "settings" : "_self") min-height="control.sm" padding="0 14px" border-radius="radius.inset" display="flex"
                   align-items="center" flex-shrink=0 background-color="secondary" color="foreground"
                   aria-label=`Open ${f.label}` testId=`setup-open-${row.id}-${i}`
                   text "Open" font="-exact-subheadline" font-weight=500

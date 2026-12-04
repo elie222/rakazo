@@ -37,6 +37,8 @@ component Message
     // Whether files are shared rather than saved, whether one is on its way to this device, and which.
     shares: bool
     nativeSwitch: bool
+    // A Mac opens settings in their own window.
+    settingsWindow: bool
     filesBusy: bool
     fetchingFile: string
     // The card whose sign-in is open in the browser; a card's sign-in, and a bot-to-bot exchange opened.
@@ -90,7 +92,7 @@ component Message
               else if row.kind == "undo"
                 UndoCard(row=row, busy=busy, answer=answer)
               else if row.kind == "setup"
-                SetupCard(row=row)
+                SetupCard(row=row, settingsWindow=settingsWindow)
               else
                 ConnectCard(row=row, busy=busy, signing=(signing == row.id), answer=answer, signIn=signIn)
             if pointer and row.messageId != ""
