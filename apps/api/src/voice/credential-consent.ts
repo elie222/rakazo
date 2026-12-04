@@ -1,18 +1,19 @@
-import { aiRecipient, voiceTranscriptionEndpoint } from "@rakazo/adapters";
+import { aiRecipient, voiceEndpoint } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { AI_DISCLOSURE_VERSION } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 
-export async function hasCredentialTranscriptionConsent(
+export async function hasCredentialVoiceConsent(
   prisma: Pick<PrismaClient, "aiDataConsent">,
   actor: Pick<Actor, "userId" | "spaceId">,
   provider: string,
   credential: string,
+  operation: "synthesize" | "transcribe" = "transcribe",
 ): Promise<boolean> {
   const recipient = aiRecipient({
     provider,
     use: "voice",
-    baseUrl: voiceTranscriptionEndpoint(provider, credential),
+    baseUrl: voiceEndpoint(provider, credential, operation),
   });
   if (!recipient) return true;
   const allowed = await prisma.aiDataConsent.findFirst({

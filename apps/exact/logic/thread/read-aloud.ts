@@ -5,8 +5,8 @@ import {
   VOICE_RESPONSE_TIMEOUT_MS,
 } from "@rakazo/core/voice-response";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import type { Sources } from "../../app.contract.d.ts";
-import { ApiError, KEPT, Refusal, reply, rpc, serverRequest } from "../api/client.ts";
+import type { Sources, Store } from "../../app.contract.d.ts";
+import { ApiError, KEPT, Refusal, reply, rpc, serverBase, serverRequest } from "../api/client.ts";
 import { keepMadeBytes } from "./attachments.ts";
 
 const CLIPS = "read-aloud";
@@ -19,8 +19,18 @@ const EXTENSIONS: Record<string, string> = {
 };
 const CONSENT_MESSAGE = "Review AI data sharing in Account settings before continuing.";
 
+type Playback = { version: number; controller: AbortController; token: string; base: string };
+
 let stoppedThrough = 0;
-let active: { version: number; controller: AbortController } | undefined;
+let active: Playback | undefined;
+
+function samePlayback(playback: Playback, store: Store): boolean {
+  return (
+    !playback.controller.signal.aborted &&
+    store.get(KEPT.token) === playback.token &&
+    serverBase(store) === playback.base
+  );
+}
 
 export const readAloudSources: Pick<
   Sources,
@@ -30,17 +40,19 @@ export const readAloudSources: Pick<
     let utterances: string[] = [];
     let settings = "";
     const { error } = await reply(async () => {
-      if (version <= stoppedThrough || (active && version <= active.version)) return;
+      const token = store.get(KEPT.token);
+      if (!token || version <= stoppedThrough || (active && version <= active.version)) return;
       active?.controller.abort();
       const controller = new AbortController();
-      active = { version, controller };
+      const base = serverBase(store);
+      active = { version, controller, token, base };
       const { signal } = controller;
       try {
         const consent = await rpc(
           store,
           "aiConsent/status",
           { uses: ["voice"] },
-          { space: spaceId, signal },
+          { base, token, space: spaceId, signal },
         );
         if (consent.recipients.some((recipient) => !recipient.allowed)) {
           settings = "ai-data-sharing";
@@ -50,7 +62,7 @@ export const readAloudSources: Pick<
           store,
           "voice/prepare",
           { text: "", botId: botId || undefined },
-          { space: spaceId, timeout: VOICE_RESPONSE_TIMEOUT_MS, signal },
+          { base, token, space: spaceId, timeout: VOICE_RESPONSE_TIMEOUT_MS, signal },
         );
         if (!plan.ready) {
           settings = "voice";
@@ -71,14 +83,15 @@ export const readAloudSources: Pick<
     let path = "";
     let settings = "";
     const { error } = await reply(async () => {
-      if (!active || active.version !== version) return;
-      const { signal } = active.controller;
-      const token = store.get(KEPT.token);
+      const playback = active;
+      if (!playback || playback.version !== version || !samePlayback(playback, store)) return;
+      const { base, token, controller } = playback;
+      const { signal } = controller;
       const response = await serverRequest(
         store,
         "/api/voice/speak",
         { method: "POST", body: { text, botId: botId || undefined } },
-        { space: spaceId, timeout: VOICE_RESPONSE_TIMEOUT_MS, signal },
+        { base, token, space: spaceId, timeout: VOICE_RESPONSE_TIMEOUT_MS, signal },
       );
       const deadline = AbortSignal.any([signal, AbortSignal.timeout(VOICE_RESPONSE_TIMEOUT_MS)]);
       if (!response.ok) {
@@ -92,12 +105,12 @@ export const readAloudSources: Pick<
       const mimeType = response.headers.get("content-type")?.split(";")[0]?.trim() ?? "";
       const extension = EXTENSIONS[mimeType];
       if (!extension) throw new Refusal("Could not play the voice recording.");
-      if (signal.aborted || token !== store.get(KEPT.token)) return;
+      if (!samePlayback(playback, store)) return;
       const name = `${crypto.randomUUID()}.${extension}`;
       const file = await keepMadeBytes(storage, CLIPS, name, () =>
         readVoiceAudio(response, deadline),
       );
-      if (file && (signal.aborted || token !== store.get(KEPT.token))) {
+      if (file && !samePlayback(playback, store)) {
         await bestEffort("remove replaced Exact spoken clip", storage.fs.rm(file));
         return;
       }

@@ -96,7 +96,7 @@ component ThreadPane
   state draft = ""
   derive ownDictation = dictation.chat == chatKey
   derive ownSpeech = readAloud.chat == chatKey
-  derive aimedSpeech = shownRows.filter(r => r.messageId == aimedId and r.spoken != "")
+  derive aimedSpeech = showingThread ? thread.rows.filter(r => r.messageId == aimedId and r.spoken != "") : []
   derive dictationBusy = ownDictation and dictation.busy
   task receiveWords when ownDictation and dictation.text != "" and draftRestored key=dictation.revision
     after(1, addDictation)
@@ -351,7 +351,8 @@ component ThreadPane
       send pinChanged = setMessagePin(kind, id, aimedId, not pinIds.includes(aimedId))
   action speakAimed(id: string, botId: string, speech: string)
     hidePopover("message-menu")
-    readMessage(id, botId, speech)
+    if showingThread and aimedSpeech.filter(row => row.messageId == id and row.voiceBotId == botId and row.spoken == speech).length > 0
+      readMessage(id, botId, speech)
   action replyTo(messageId: string)
     replyId = messageId
     replyChat = chatKey
