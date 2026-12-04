@@ -17,7 +17,7 @@ use RoutinesScreen from "./src/routines/routine-list.contract"
 use MeetingCalendarScreen from "./src/meetings/calendar.contract"
 use MeetingsScreen from "./src/meetings/meetings.contract"
 use MeetingTranscriptScreen from "./src/meetings/transcript.contract"
-use RoutineScreen, RoutineForm from "./src/routines/routine.contract"
+use RoutineScreen, RoutineForm, isSavedRoutinePath from "./src/routines/routine.contract"
 use SettingsScreen, visiblePanes from "./src/settings/settings.contract"
 use BotSettings from "./src/bots/bot-settings.contract"
 use NewBot from "./src/bots/new-bot.contract"
@@ -142,7 +142,6 @@ component App
     showToolActivity
     setShowToolActivity
     openGroupMember
-    openSetupRoutine
     callsAvailable
     voiceCall
     dialVoiceCall
@@ -446,7 +445,6 @@ component App
   action restoreKept
     if linkedChat == "" and pickedChat.name == "" and inbox.lastChat != ""
       picked = inbox.lastChat
-  // A search result opens its chat at the message it found, or its routine, and puts the search away.
   state jumpChat = ""
   state jumpMessage = ""
   state jumps = 0
@@ -578,7 +576,9 @@ component App
       refresh inbox
   derive inSettings = ["settings", "settingsPane", "spaceSettings", "spaceApprovals", "spaceVoice", "spaceModels", "spaceVault", "spaceMemory", "modelConnection", "modelConnect", "modelOptions"].includes(top(nav).name)
   action follow(url: string)
-    if inviteLink(url) and not session.signedIn
+    if isSavedRoutinePath(url)
+      openRoutineLink(url)
+    else if inviteLink(url) and not session.signedIn
       heldLink = url
     else if url.startsWith("/settings/space/") and (url.endsWith("/approvals") or url.endsWith("/voice") or url.endsWith("/models") or url.endsWith("/vault") or url.endsWith("/memory"))
       nav = push(nav, url)

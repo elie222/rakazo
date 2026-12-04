@@ -8,6 +8,8 @@ use RoutineSchedule, InboundTrigger, EmailTrigger, MessageTrigger, WatchTrigger,
 use RoutineRunHistory from "./routine-runs.contract"
 
 // A routine on a phone or a narrow window: a new one when `routineId` is "", else the one it names.
+fn isSavedRoutinePath(url: string): bool = url.startsWith("/bot/") and (match url.split("/").at(3) { case some(part) => part, case none => "" }) == "routine" and url.split("/").length == 5 and not url.includes("?") and not url.includes("#")
+
 component RoutineScreen
   props
     entry: Entry
@@ -381,7 +383,10 @@ members App
   state routineScheduling = false
   action openRoutine(id: string)
     nav = push(nav, path("newRoutine", id))
-  action openSetupRoutine(botId: string, routineId: string)
+  action openRoutineLink(url: string)
+    let parts = url.split("/")
+    let botId = match parts.at(2) { case some(id) => id, case none => "" }
+    let routineId = match parts.at(4) { case some(id) => id, case none => "" }
     openHit("bot", botId, "", routineId)
   action openSavedRoutine(id: string, routineId: string, schedule: bool)
     nav = push(nav, path("routine", id, routineId) + (schedule ? "?schedule=1" : ""))

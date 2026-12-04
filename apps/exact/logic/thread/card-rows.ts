@@ -170,7 +170,6 @@ export function setupRow(
   return {
     kind: "setup",
     text: "Finish setting up",
-    body: botId,
     fields: block.items.map((item, index) => {
       const detail =
         item.kind === "model"
@@ -185,7 +184,7 @@ export function setupRow(
             : item.kind === "mcp"
               ? "/apps"
               : item.kind === "routine" && botId
-                ? item.routineId
+                ? `/bot/${botId}/routine/${item.routineId}`
                 : `:${index}`,
           item.kind === "model" ? item.title : item.name,
           item.kind,
