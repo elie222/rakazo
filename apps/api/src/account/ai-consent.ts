@@ -62,6 +62,7 @@ export async function aiConsentStatus(
   }
   const uses = query.uses ?? ["model", "memory", "voice"];
   const transcribeOnly = query.voiceOperation === "transcribe";
+  const synthesizeOnly = query.voiceOperation === "synthesize";
   const modelsEnabled = uses.includes("model") && deps.env.agentRuntime !== "scripted";
   const target =
     query.botId || query.groupId ? await resolveThreadTarget(deps.prisma, actor, query) : null;
@@ -130,7 +131,7 @@ export async function aiConsentStatus(
         })
       : [],
     uses.includes("voice")
-      ? query.uses || transcribeOnly
+      ? query.uses || query.voiceOperation
         ? findDefaultVoiceCredential(deps.prisma, actor, query.settingsScope).then((credential) =>
             credential ? [{ credential, isDefault: true }] : [],
           )
@@ -267,7 +268,7 @@ export async function aiConsentStatus(
     if (included)
       for (const recipient of deploymentVoiceRecipients(included.deployment, {
         synthesize: included.synthesize && !transcribeOnly,
-        transcribe: included.transcribe,
+        transcribe: included.transcribe && !synthesizeOnly,
       }))
         add(recipient);
   }
@@ -282,7 +283,7 @@ export async function aiConsentStatus(
         baseUrl,
       }),
     );
-    if (!transcribeOnly && server?.sttEndpoint) {
+    if (!query.voiceOperation && server?.sttEndpoint) {
       add(
         aiRecipient({
           provider: voice.credential.provider,

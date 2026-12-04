@@ -48,12 +48,17 @@ export const readAloudSources: Pick<
       active = { version, controller, token, base };
       const { signal } = controller;
       try {
+        const options = { base, token, space: spaceId, signal };
         const consent = await rpc(
           store,
           "aiConsent/status",
-          { uses: ["voice"] },
-          { base, token, space: spaceId, signal },
-        );
+          { uses: ["voice"], voiceOperation: "synthesize" },
+          options,
+        ).catch((error) => {
+          // Older servers accept the broader voice query only.
+          if (!(error instanceof ApiError && error.status === 400)) throw error;
+          return rpc(store, "aiConsent/status", { uses: ["voice"] }, options);
+        });
         if (consent.recipients.some((recipient) => !recipient.allowed)) {
           settings = "ai-data-sharing";
           throw new Refusal(CONSENT_MESSAGE);
