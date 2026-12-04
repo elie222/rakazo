@@ -364,7 +364,12 @@ it.each(["user", "routine", "follow_up", "helper"])(
           threadId: "thread",
           botId: "bot",
         },
-        deps: { prisma: { message: { findMany: vi.fn(async () => [card]) } } },
+        deps: {
+          prisma: {
+            message: { findMany: vi.fn(async () => [card]) },
+            thread: { findUniqueOrThrow: async () => parts.records.thread },
+          },
+        },
       } as never,
       parts as never,
     );
