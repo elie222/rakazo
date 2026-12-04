@@ -45,7 +45,7 @@ members App
   state dictationRevision = 0
   derive activeThreadKey = top(nav).name == "chat" ? `${top(nav).params.kind}:${top(nav).params.id}` : (top(nav).name == "inbox" and not nativeBar and pickedChat.id != "" ? `${pickedChat.kind}:${pickedChat.id}` : "")
   derive currentDictation = session.signedIn and dictationChat != "" and activeThreadKey == dictationChat and inbox.spaceId == dictationSpace and page.visibilityState != "hidden"
-  derive dictationWaiting = deviceDictationWaiting or pending(dictationAccess) or pending(dictationMic) or pending(dictationStarted) or pending(dictationFinished) or pending(dictationReleased) or pending(dictationCleaned) or pending(dictationTranscript)
+  derive dictationWaiting = deviceDictationWaiting or pending(dictationAccess) or pending(dictationMic) or pending(dictationStarted) or pending(dictationFinished) or pending(dictationReleased) or pending(dictationCleaned) or pending(dictationTranscript) or callClipPath != ""
   derive recordingDictation = dictationRecorder != "" or recognitionId != ""
   derive dictation = DictationView(chat=dictationChat, busy=(dictationWaiting or recordingDictation),
     waiting=dictationWaiting, recording=recordingDictation, error=dictationError, settings=dictationSettings, text=dictationText, revision=dictationRevision)
@@ -172,7 +172,11 @@ members App
     match dictationFinished
       case some(clip)
         releaseDictationMic(dictationTrack)
-        send dictationTranscript = finishDictation(dictationSpace, clip.path, clip.mimeType, (dictationCanceled or not currentDictation), callRecording)
+        if callRecording != "" and not dictationCanceled and currentDictation
+          callClipPath = clip.path
+          callClipType = clip.mimeType
+        else
+          send dictationTranscript = finishDictation(dictationSpace, clip.path, clip.mimeType, (dictationCanceled or not currentDictation), callRecording)
         dictationPath = ""
       case none
         couldNotRecordDictation()
