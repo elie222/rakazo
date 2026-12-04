@@ -73,6 +73,21 @@ test "A selection across two messages cannot be quoted" on web
   tap "message-m1" drag to "message-m2" at 36 8 from 4 8 mouse
   expect tree missing "quote-selection"
 
+test "An attachment with a quote keeps its own reply action" on web
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": null, "messages": [{"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "Alpha Beta Delta"}]}, {"id": "m3", "threadId": "t1", "seq": 3, "role": "user", "createdAt": "2026-01-01T09:01:00.000Z", "blocks": [{"kind": "text", "text": "Check this"}, {"kind": "file", "artifactId": "a1", "mimeType": "application/pdf", "name": "notes.pdf", "size": 2048}], "replyToMessageId": "m2", "replyQuote": "Beta", "replyQuotes": [{"messageId": "m2", "quote": "Beta", "comment": "Check this"}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "reply-quote-0" == "Beta"
+  tap "file-m3#1" contextmenu
+  tap "menu-reply"
+  clock data
+  expect text "reply-label" == "You: Check this"
+
 test "A phone can quote a word selected in a message" on ios
   size 390x844
   type "server" "rakazo.test"

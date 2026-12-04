@@ -465,7 +465,7 @@ export function threadView(
     const messageAt = message.createdAt ? Date.parse(message.createdAt) : at || Date.now();
     const next = messageRows(message, messageAt, reading);
     const quotes = message.replyQuotes ?? [];
-    if (quotes.length && !next.some((row) => row.kind === "mine" || row.kind === "bot")) {
+    if (quotes.length && next.length === 0) {
       next.unshift({
         ...blankRow(message.id, message.role === "user" ? "mine" : "bot", messageAt),
       });

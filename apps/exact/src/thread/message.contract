@@ -58,6 +58,10 @@ component Message
             max-width="80%" margin="4px 4px 0" color="muted-foreground"
             image "symbol:reply" font="-exact-caption2" aria-hidden="true"
             text row.reply font="-exact-caption1" line-clamp=1 min-width=0 testId=`reply-${row.id}`
+        if row.quotes.length > 0 and row.kind != "mine" and row.kind != "bot"
+          column align-self=(row.mine ? "flex-end" : "flex-start") max-width="80%" margin="3px 0"
+            border-radius="radius.bubble" background-color=(row.mine ? (bubble == "" ? "chat-user" : bubble) : "card")
+            MessageQuotes(quotes=row.quotes, ink=(row.mine ? "chat-user-foreground" : "card-foreground"), jump=jumpToQuote)
         if row.kind == "day"
           text `${formatDay(row.at, time.epochAtZero, time.utcOffset, "section")} ${formatTime(row.at, time.utcOffset, "short")}`
             align-self="center" margin="12px 0 6px" font="-exact-subheadline" color="muted-foreground"
