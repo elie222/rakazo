@@ -12,7 +12,12 @@ import {
 } from "../pi/pi-runtime-limits.js";
 import { withoutThinkingFrom } from "../thinking-signatures.js";
 import { imagePartCount, normalizedImageLimit, pruneForRebuild } from "./context-pruning.js";
-import type { CacheRequest, ContextBudget, ContextMessage } from "./context-selection.js";
+import type {
+  CacheRequest,
+  ContextBudget,
+  ContextMessage,
+  ContextSelectionOptions,
+} from "./context-selection.js";
 import {
   ContextBudgetError,
   ContextCacheTracker,
@@ -186,6 +191,7 @@ export function createRuntimeContextPolicy(
     cacheTracker?: ContextCacheTracker;
     imageTokens?: ContextBudget["imageTokens"];
     credentialScope?: string;
+    toolResultRecoveryNotice?: ContextSelectionOptions["toolResultRecoveryNotice"];
   } = {},
 ) {
   const cache = options.cacheTracker ?? sharedCacheTracker;
@@ -582,7 +588,10 @@ export function createRuntimeContextPolicy(
           source,
           1024,
           { name: message.toolName },
-          { afterUse: true },
+          {
+            afterUse: true,
+            recoveryNotice: options.toolResultRecoveryNotice?.(message.toolCallId),
+          },
         );
         if (shortened.length >= source.length) return message;
         return {
@@ -598,6 +607,7 @@ export function createRuntimeContextPolicy(
       strategy,
       protectedIndexes,
       verbatimMcpServers: request.verbatimMcpServers,
+      toolResultRecoveryNotice: options.toolResultRecoveryNotice,
       cacheWarmth: predictedCache,
       recentExchanges:
         recentRoutineHistory || retainShortHistory || standaloneHistoryFallback
@@ -643,8 +653,11 @@ export function createRuntimeContextPolicy(
     selected ??= selectContext(shortenOlderResults(false), selectionOptions);
     const shortenedStructuredResults = selected.messages.filter((message) => {
       if (message.role !== "toolResult") return false;
+      const content = text(message);
+      const notice = options.toolResultRecoveryNotice?.(message.toolCallId);
+      if (notice && content.startsWith(notice)) return true;
       try {
-        return JSON.parse(text(message))?.contextTruncated === true;
+        return JSON.parse(content)?.contextTruncated === true;
       } catch {
         return false;
       }

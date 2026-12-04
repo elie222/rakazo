@@ -14,6 +14,9 @@ import {
   OMITTED_BEFORE_USE,
   OMITTED_TEXT_BEFORE_USE,
 } from "./runtime-context.prompt.js";
+import { shortenToolResultPage } from "./tool-result-recovery.js";
+import { RECOVERABLE_TEXT_OMITTED } from "./tool-result-recovery.prompt.js";
+import { READ_TOOL_RESULT } from "./tool-result-recovery.tool-definition.js";
 
 export type ContextStrategy = AgentContextStrategy;
 export interface ContextMessage {
@@ -40,6 +43,7 @@ export interface ContextSelectionOptions {
   strategy: ContextStrategy;
   /** Never drop current request, steering, approvals or authoritative constraints. */
   protectedIndexes?: readonly number[];
+  toolResultRecoveryNotice?: (toolCallId: string) => string | undefined;
   recentExchanges?: number;
   /** A user message that rides along with an exchange (a recalled-memory note) without being one. */
   notAnExchange?: (message: ContextMessage) => boolean;
@@ -527,16 +531,33 @@ export function shortenToolResultText(
   source: string,
   size: number,
   tool: { name?: string; arguments?: unknown } = {},
-  options: { afterUse?: boolean } = {},
+  options: { afterUse?: boolean; recoveryNotice?: string } = {},
 ): string {
+  if (tool.name === READ_TOOL_RESULT) {
+    const page = shortenToolResultPage(source, size);
+    if (page) return page;
+  }
+  const { recoveryNotice } = options;
+  const lead = recoveryNotice ? `${recoveryNotice}\n` : "";
+  const budget = size - lead.length;
+  if (recoveryNotice && budget < 128) return recoveryNotice;
+  const evidence = lead && source.startsWith(lead) ? source.slice(lead.length) : source;
   const afterUse = options.afterUse || source.includes(OMITTED_AFTER_USE);
-  const marker = afterUse ? OMITTED_AFTER_USE : OMITTED_BEFORE_USE;
-  return (
-    shortenHistoryResult(source, size, tool) ??
-    shortenMcpEnvelope(source, size, marker) ??
-    shortenStructuredResult(source, size, marker) ??
-    shortenPlainText(source, size, afterUse ? OMITTED_AFTER_USE : OMITTED_TEXT_BEFORE_USE)
-  );
+  const marker = recoveryNotice
+    ? RECOVERABLE_TEXT_OMITTED
+    : afterUse
+      ? OMITTED_AFTER_USE
+      : OMITTED_BEFORE_USE;
+  const preview =
+    shortenHistoryResult(evidence, budget, tool) ??
+    shortenMcpEnvelope(evidence, budget, marker) ??
+    shortenStructuredResult(evidence, budget, marker) ??
+    shortenPlainText(
+      evidence,
+      budget,
+      recoveryNotice || afterUse ? marker : OMITTED_TEXT_BEFORE_USE,
+    );
+  return recoveryNotice && preview.length > budget ? recoveryNotice : lead + preview;
 }
 
 /** Keep the head and tail halves of plain text around an omission marker. */
@@ -718,7 +739,12 @@ export function selectContext<T extends ContextMessage>(
             serialized,
             size,
             nativeCall ?? { name: message.toolName },
-            { afterUse: index < latestAssistant },
+            {
+              afterUse: index < latestAssistant,
+              recoveryNotice: message.toolCallId
+                ? options.toolResultRecoveryNotice?.(message.toolCallId)
+                : undefined,
+            },
           );
           if (text.length >= serialized.length) return message;
           shortenedCount += 1;
