@@ -10,7 +10,7 @@ const PAGE_REVIEW_PATH = /^\/review(?:\/[A-Za-z0-9_-]{1,200})?\/?$/;
 // A page open on its own, as a browser installs it, in the Space it belongs to.
 /** A Space id as a page app's address carries it. */
 export const PAGE_APP_SPACE_ID = /^[A-Za-z0-9_-]{1,200}$/;
-const PAGE_APP_PATH = /^\/page\/[A-Za-z0-9_-]{1,200}(?:\?space=[A-Za-z0-9_-]{1,200})?$/;
+const PAGE_APP_PATH = /^\/page\/[A-Za-z0-9_-]{1,200}(?:\/print)?(?:\?space=[A-Za-z0-9_-]{1,200})?$/;
 
 /** Where a team-chat conversation's waiting requests are answered, with the Space it is in. */
 export const CONVERSATION_ASKS_PREFIX = "/app/c/";

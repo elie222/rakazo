@@ -477,11 +477,17 @@ export const areas = [
       {
         id: "pages",
         name: "A bot's pages",
-        web: ["panel:pages", "/page/:pageId", "/page/:pageId/email"],
+        web: [
+          "panel:pages",
+          "/page/:pageId",
+          "/page/:pageId/email",
+          "/page/:pageId/print",
+          "/page/:pageId/print/email",
+        ],
         mobile: ["pages", "page"],
         exact: ["route:pages", "route:pageView"],
         status: "partial",
-        gap: "A page cannot be emailed, saved as a PDF or installed as an app.",
+        gap: "A page cannot be emailed or installed as an app.",
       },
       {
         id: "page-sharing",

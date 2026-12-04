@@ -90,6 +90,8 @@ export const PageDetailSchema = z.strictObject({
   owner: z.strictObject({ name: z.string(), image: z.string().nullable() }),
   /** Set while anyone with the link can open the page. */
   shareUrl: z.string().nullable(),
+  /** Signed-in print view, returned alongside links when requested. */
+  printUrl: z.url().optional(),
   readerState: PageStateSchema.optional(),
 });
 export type PageDetail = z.infer<typeof PageDetailSchema>;

@@ -12,6 +12,7 @@ import type {
 import {
   knownPageAbilities,
   PageIconColorSchema,
+  pagePrintUrl,
   pageReviewPath,
   pageShareTokenFromSlug,
   pageShareUrl,
@@ -247,6 +248,9 @@ export async function getPage(
           return null;
         })
       : null,
+    ...(input.link
+      ? { printUrl: new URL(pagePrintUrl(row.id, actor.spaceId), deps.webOrigin).href }
+      : {}),
     ...(readerState ? { readerState } : {}),
   };
 }

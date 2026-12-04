@@ -275,7 +275,12 @@ function SessionApp() {
               />
               <Route path="/reset-password" element={<PasswordResetPage />} />
               <Route path="/p/:slugToken" element={<SharedPagePage />} />
-              {["/page/:pageId", "/page/:pageId/email"].map((path) => (
+              {[
+                "/page/:pageId",
+                "/page/:pageId/email",
+                "/page/:pageId/print",
+                "/page/:pageId/print/email",
+              ].map((path) => (
                 <Route
                   key={path}
                   path={path}
@@ -284,7 +289,7 @@ function SessionApp() {
                       pathname.endsWith("/email") ? (
                         <Navigate to={`${pageAppPath(pathname)}${search}`} replace />
                       ) : (
-                        <PageAppPage />
+                        <PageAppPage printOnly={pathname.endsWith("/print")} />
                       )
                     ) : !signInNext(pageAppNext(pathname, search)) ? (
                       // An address sign-in cannot return to is signed in to the ordinary way.
