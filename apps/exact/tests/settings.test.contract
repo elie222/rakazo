@@ -98,14 +98,14 @@ test "the Account section removes a trusted site" on web, macos
   clock data
   expect tree missing "trusted-docs.example"
 
-test "the Account section disconnects only the confirmed MCP client" on web, macos
+test "the Account section disconnects only the confirmed MCP client"
   answer fetch "https://rakazo.test/rpc/mcpClients/list" with 200 {"json": [{"id": "client-1", "label": "notes.example.test"}, {"id": "client-2", "label": null}]}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"
   tap "sign-in-submit"
   clock data
-  type "home" "/settings"
+  type "home" "/settings/account"
   clock data
   clock settle
   expect text "mcp-client-name-client-1" == "notes.example.test"
