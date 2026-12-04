@@ -73,11 +73,12 @@ component AgentImport
   action browse
     showPicker("agent-import-file")
   action pick(files: Picked[])
-    match first(files)
-      case some(file)
-        send replyFile = readAgentImportReply(file.path, file.name)
-      case none
-        error = ""
+    if not pending(preview)
+      match first(files)
+        case some(file)
+          send replyFile = readAgentImportReply(file.path, file.name)
+        case none
+          error = ""
   action didPick
     match replyFile
       case some(result)
@@ -88,9 +89,10 @@ component AgentImport
       case none
         error = ""
   action clearExport
-    document = ""
-    exportName = ""
-    error = ""
+    if not reading
+      document = ""
+      exportName = ""
+      error = ""
   action review
     if document.trim() != "" and not reading
       error = ""
@@ -133,8 +135,9 @@ component AgentImport
             if exportName != ""
               row align-items="center" gap=8
                 text exportName flex=1 min-width=0 line-clamp=1 testId="agent-import-export-name"
-                IconButton(symbol="symbol:close", label="Remove selected file", fill="transparent", press=clearExport,
-                  testId="agent-import-clear-export")
+                if not reading
+                  IconButton(symbol="symbol:close", label="Remove selected file", fill="transparent", press=clearExport,
+                    testId="agent-import-clear-export")
                 SettingsButton(label="Choose file", kind="secondary", enabled=(not reading), press=browse,
                   testId="agent-import-browse")
             else
