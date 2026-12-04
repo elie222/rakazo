@@ -9,7 +9,7 @@ import {
   PageIconColorSchema,
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { Page, PrismaClient } from "@rakazo/db";
 import { IsolationError, requireMembership, runAsSystem } from "@rakazo/db";
 import { actorFromMembership } from "../auth/request-session.js";
 
@@ -35,27 +35,25 @@ export async function installPageApp(
   input: { pageId: string; abilities: PageAbility[] },
   sessionId?: string,
 ): Promise<PageAppInstall> {
-  const page = await prisma.page.findFirst({
-    where: { id: input.pageId, spaceId: actor.spaceId, userId: actor.userId },
-    select: { id: true, title: true, icon: true, iconColor: true, currentVersion: true },
-  });
-  if (!page) throw new IsolationError();
-  // Only what the page uses now is approved; a later version that adds more asks again.
-  const used = await prisma.pageVersion.findUnique({
-    where: { pageId_version: { pageId: page.id, version: page.currentVersion } },
-    select: { abilities: true },
-  });
-  const approved = approvedPageAbilities(
-    knownPageAbilities(input.abilities),
-    used?.abilities ?? [],
-  );
   const token = `${PAGE_APP_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
-  const app = await runAsSystem("install a page app", () =>
+  const { appId, page } = await runAsSystem("install a page app", () =>
     prisma.$transaction(async (tx) => {
-      // Serializes one person's installs so two at once cannot pass the cap together.
-      await tx.$queryRaw`SELECT "id" FROM "user" WHERE "id" = ${actor.userId} FOR UPDATE`;
+      // Serialize installs without blocking foreign-key references to the user during publication.
+      await tx.$queryRaw`SELECT "id" FROM "user" WHERE "id" = ${actor.userId} FOR NO KEY UPDATE`;
+      // Publication and installation must agree on the version at the time of the write.
+      const [page] = await tx.$queryRaw<
+        Pick<Page, "id" | "title" | "icon" | "iconColor" | "currentVersion">[]
+      >`
+        SELECT "id", "title", "icon", "iconColor", "currentVersion" FROM "pages"
+        WHERE "id" = ${input.pageId} AND "spaceId" = ${actor.spaceId} AND "userId" = ${actor.userId}
+        FOR NO KEY UPDATE`;
+      if (!page) throw new IsolationError();
       if ((await tx.pageApp.count({ where: { userId: actor.userId } })) >= MAX_APPS_PER_USER)
         throw new TooManyPageAppsError();
+      const used = await tx.pageVersion.findUnique({
+        where: { pageId_version: { pageId: page.id, version: page.currentVersion } },
+        select: { abilities: true },
+      });
       const created = await tx.pageApp.create({
         data: {
           pageId: page.id,
@@ -63,7 +61,7 @@ export async function installPageApp(
           spaceId: actor.spaceId,
           sessionId,
           tokenHash: hashPageAppToken(token),
-          abilities: approved,
+          abilities: approvedPageAbilities(input.abilities, used?.abilities ?? []),
         },
         select: { id: true },
       });
@@ -74,12 +72,12 @@ export async function installPageApp(
         replaceKey: `page-app-unused:${created.id}`,
         availableAt: new Date(Date.now() + UNUSED_APP_GRACE_MS),
       });
-      return created;
+      return { appId: created.id, page };
     }),
   );
   const color = PageIconColorSchema.safeParse(page.iconColor);
   return {
-    appId: app.id,
+    appId,
     token,
     title: page.title,
     icon: page.icon,
@@ -146,10 +144,6 @@ export async function setPageAppAbilities(
   appId: string,
   abilities: PageAbility[],
 ): Promise<PageAbility[]> {
-  // The app's own token asks for these, so the page's current version decides what it may hold;
-  // otherwise an app could grant itself a paid or visible action the page never declared. The page
-  // row is held for the read and the write together, so a publication cannot land between them and
-  // leave an approval the version that took effect does not declare.
   return runAsSystem("approve page app abilities", () =>
     prisma.$transaction(async (tx) => {
       const app = await tx.pageApp.findUnique({
@@ -157,19 +151,20 @@ export async function setPageAppAbilities(
         select: { pageId: true },
       });
       if (!app) throw new ClientError("NOT_FOUND", "Not Found");
-      await tx.$queryRaw`SELECT "id" FROM "pages" WHERE "id" = ${app.pageId} FOR UPDATE`;
-      const page = await tx.page.findUnique({
-        where: { id: app.pageId },
-        select: { currentVersion: true },
+      // Serialize with publication so the version stays current through the approval write.
+      const [page] = await tx.$queryRaw<Pick<Page, "currentVersion">[]>`
+        SELECT "currentVersion" FROM "pages" WHERE "id" = ${app.pageId} FOR NO KEY UPDATE`;
+      if (!page) throw new ClientError("NOT_FOUND", "Not Found");
+      const used = await tx.pageVersion.findUnique({
+        where: { pageId_version: { pageId: app.pageId, version: page.currentVersion } },
+        select: { abilities: true },
       });
-      const used = page
-        ? await tx.pageVersion.findUnique({
-            where: { pageId_version: { pageId: app.pageId, version: page.currentVersion } },
-            select: { abilities: true },
-          })
-        : null;
-      const approved = approvedPageAbilities(knownPageAbilities(abilities), used?.abilities ?? []);
-      await tx.pageApp.updateMany({ where: { id: appId }, data: { abilities: approved } });
+      const approved = approvedPageAbilities(abilities, used?.abilities ?? []);
+      const { count } = await tx.pageApp.updateMany({
+        where: { id: appId },
+        data: { abilities: approved },
+      });
+      if (count === 0) throw new ClientError("NOT_FOUND", "Not Found");
       return approved;
     }),
   );

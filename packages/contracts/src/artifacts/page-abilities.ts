@@ -19,12 +19,10 @@ export function knownPageAbilities(values: readonly string[]): PageAbility[] {
 }
 
 /**
- * The abilities an app may hold: what it asks for, kept only where the page's own version uses
- * it. A version that adds an ability asks again the next time the page shows, so an app cannot
- * approve itself for more than the page it shows can do.
+ * The requested abilities that this release knows and the page version uses.
  */
 export function approvedPageAbilities(
-  requested: readonly PageAbility[],
+  requested: readonly string[],
   used: readonly string[],
 ): PageAbility[] {
   return knownPageAbilities(requested).filter((ability) => used.includes(ability));
