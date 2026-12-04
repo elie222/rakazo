@@ -66,7 +66,6 @@ members App
   state callReply = ""
   state callSpeechVersion = 0
   state callSoundsEnabled = false
-  state callWaitingForReply = false
   state callTurnCue = false
   state callTurnRevision = 0
   state callOpeningCue = false
@@ -75,7 +74,7 @@ members App
   derive liveCall = session.signedIn and callChat != "" and callChat == activeThreadKey and callSpace == inbox.spaceId and page.visibilityState != "hidden"
   derive retryCallReply = callId != "" and not callClosing and readingError != "" and readingSettings == "" and readingVersion == callSpeechVersion
   derive voiceCall = VoiceCallView(id=callId, chat=callChat, starting=pending(calling), closing=callClosing, ending=pending(callEnded), sending=pending(callSent),
-    turnRevision=callTurnRevision, waitingSound=(callWaitingForReply and liveCall and not callClosing and not callTurnCue and not pending(callSent) and not dictation.busy),
+    turnRevision=callTurnRevision, waitingSound=(liveCall and callRecording == "" and not callClosing and not callTurnCue and not pending(callSent) and not dictation.busy),
     recording=(callRecording == callId and callId != ""), clipWaiting=(callClipPath != "" and not pending(dictationTranscript)), clipRetry=callClipFailed, clipConfirm=callClipConfirm, playing=(callOpeningCue or readWaiting or readingMessage != ""),
     handsFree=callHandsFree, listenReady=callListenReady, replyId=callReply, retryReply=(retryCallReply ? callReply : ""),
     error=callError, settings=callSettings)
@@ -155,7 +154,6 @@ members App
     callTurnCue = false
   action stopCallWaiting
     stopSounds(group="call-waiting")
-    callWaitingForReply = false
     callTurnCue = false
   action recordVoiceTurn
     if liveCall and callId != "" and not callClosing and not pending(callSent) and not dictation.busy and not voiceCall.playing
@@ -167,7 +165,6 @@ members App
   action useVoiceTurn(recording: string, text: string)
     callRecording = ""
     if liveCall and recording == callId and text != ""
-      callWaitingForReply = true
       if callSoundsEnabled
         callTurnCue = true
         playSound("assets/calls/warm-end.wav", group="call-cues")
@@ -188,8 +185,6 @@ members App
     if liveCall and callId != "" and not callClosing
       let error = match callSent { case some(result) => result.error, case none => "Could not send the voice turn." }
       callError = error
-      if error != ""
-        stopCallWaiting()
       callTurnRevision = callTurnRevision + 1
   action speakVoiceReply(messageId: string, text: string, retry: bool)
     let shouldPlay = retry ? retryCallReply and messageId == callReply : messageId != callReply

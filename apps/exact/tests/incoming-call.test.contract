@@ -105,3 +105,58 @@ test "A cancelled spoken follow-up stops waiting when its live message has no se
   clock +3400
   clock data
   expect sent nextCallWaitingClip times == 1
+
+test "A failed spoken follow-up leaves the current turn waiting"
+  prefer permission.microphone granted
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"voice-fixture","voiceId":"warm"}}
+  answer fetch "https://rakazo.test/rpc/aiConsent/status" with 200 {"json":{"scope":"space","version":"fixture-version","recipients":[]}}
+  answer fetch "https://rakazo.test/rpc/threads/answerCall" with 200 {"json":{"reason":"The report is ready.","opening":""}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t1","botId":"b1","cursor":2,"olderCursor":null,"run":{"id":"r1","botId":"b1","threadId":"t1","taskId":"k1","status":"running","trigger":"user","routineId":null,"modelProvider":null,"modelId":null,"error":null,"startedAt":null,"completedAt":null,"createdAt":"2026-01-01T09:00:00.000Z"},"messages":[{"id":"previous-turn","threadId":"t1","seq":2,"role":"user","runId":"r1","callId":"27ef433d-3e45-4ca2-9253-a27176ae35f9","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"text","text":"Read the report."}]}]}}
+  answer stream "https://rakazo.test/rpc/threads/subscribe" method POST with 200
+    event {"json":{"id":"sent","spaceId":"s1","threadId":"t1","botId":"b1","seq":3,"type":"thread.message.created","runId":"r1","createdAt":"2026-01-01T09:01:00.000Z","payload":{"messageId":"new-turn","role":"user","callId":"27ef433d-3e45-4ca2-9253-a27176ae35f9","blocks":[{"kind":"text","text":"Read the summary first."}]}}} after 5000
+    event {"json":{"id":"cancelled","spaceId":"s1","threadId":"t1","botId":"b1","seq":4,"type":"run.cancelled","runId":"r1","createdAt":"2026-01-01T09:01:01.000Z","payload":{}}} after 16000
+  answer fetch "https://rakazo.test/api/voice/transcribe" with 200 {"text":"Read the summary first."}
+  answer fetch "https://rakazo.test/rpc/threads/followUp" with 200 {"json":{"ok":true}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  clock settle
+  tap "chat-b1"
+  clock data
+  clock settle
+  tap "incoming-call-answer"
+  clock data
+  clock settle
+  clock +1230
+  clock data
+  clock settle
+  tap "record-voice-turn"
+  clock data
+  clock settle
+  clock +1500
+  tap "send-voice-turn"
+  clock data
+  clock settle
+  expect tree missing "voice-call-error"
+  clock +1230
+  clock data
+  clock +10
+  clock data
+  expect sent nextCallWaitingClip times == 1
+  answer fetch "https://rakazo.test/rpc/threads/followUp" with 503 {"json":{"message":"Could not send that follow-up."}}
+  tap "record-voice-turn"
+  clock data
+  clock settle
+  clock +1500
+  tap "send-voice-turn"
+  clock data
+  clock settle
+  expect sent sendVoiceTurn times == 2
+  expect tree has "voice-call-error"
+  clock +1230
+  clock data
+  clock +10
+  clock data
+  expect sent nextCallWaitingClip times == 2

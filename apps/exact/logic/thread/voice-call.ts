@@ -499,7 +499,6 @@ export const voiceCallSources: Pick<
       if (active !== call || call.closing || !belongsTo(call, store))
         throw new Refusal("The call has ended.");
       const { botId } = call;
-      call.waiting = undefined;
       const thread = openThread("bot", botId);
       if (!thread.snapshot || thread.stale || !thread.connected)
         throw new Refusal("Wait for the conversation to reconnect.");
