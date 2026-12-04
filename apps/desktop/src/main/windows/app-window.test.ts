@@ -10,6 +10,7 @@ import { sessionPartitionForServerUrl } from "../setup/setup-config.js";
 import {
   bindPendingAppearanceSender,
   commitPendingAppearance,
+  createAppearanceHandler,
   preparePendingAppearance,
   setSetupAppearance,
   startDesktopAppearance,
@@ -20,6 +21,7 @@ import {
   refreshAppWindowBackground,
   resolveSessionForTarget,
 } from "./app-window.js";
+import { systemWindowBackground } from "./window-options.js";
 
 /** A hidden probe window whose navigation never finishes. */
 type ProbeWindow = EventEmitter & {
@@ -411,6 +413,72 @@ describe("app window theme color persistence", () => {
       setSetupAppearance(false, theme);
       refreshAppWindowBackground(theme);
       expect(setBackgroundColor).toHaveBeenCalledWith("#0A0A0A");
+    } finally {
+      desktop.mainWindow = null;
+    }
+  });
+
+  it("keeps and saves a new server's live renderer background when closing setup after switching", async () => {
+    const theme = { themeSource: "system" as const, shouldUseDarkColors: false };
+    startDesktopAppearance({ "https://old.example.com": "light" }, theme);
+    state.writeFileSync.mockClear();
+
+    const setBackgroundColor = vi.fn();
+    const switchedWin = {
+      setBackgroundColor,
+      isDestroyed: () => false,
+    } as never;
+    const sender = {};
+    desktop.mainWindow = switchedWin;
+    desktop.replacedAppWindow = null;
+    appWindowTargets.set(switchedWin, "https://new.example.com/chat");
+    try {
+      setSetupAppearance(true, theme);
+      preparePendingAppearance("https://new.example.com/chat", theme);
+      bindPendingAppearanceSender(sender);
+      await commitPendingAppearance(theme);
+      const setHandler = createAppearanceHandler(undefined, theme);
+      await setHandler({ sender }, "dark");
+
+      // Renderer reports its theme color during switch while setup is still open.
+      applyWindowThemeColor(switchedWin, "#141218", () => false, "https://new.example.com", theme);
+      expect(state.writeFileSync).not.toHaveBeenCalled();
+
+      setBackgroundColor.mockClear();
+      setSetupAppearance(false, theme);
+      refreshAppWindowBackground(theme);
+      expect(setBackgroundColor).toHaveBeenCalledWith("#141218");
+      expect(state.writeFileSync).toHaveBeenCalledOnce();
+      expect(JSON.parse(String(state.writeFileSync.mock.calls[0]?.[1]))).toEqual({
+        color: "#141218",
+        systemUsesDarkColors: false,
+        origin: "https://new.example.com",
+      });
+    } finally {
+      desktop.mainWindow = null;
+    }
+  });
+
+  it("discards a setup-forced dark renderer background when returning to a light system window", () => {
+    const theme = { themeSource: "system" as const, shouldUseDarkColors: false };
+    startDesktopAppearance({}, theme);
+    const setBackgroundColor = vi.fn();
+    const fakeWin = {
+      setBackgroundColor,
+      isDestroyed: () => false,
+    } as never;
+    desktop.mainWindow = fakeWin;
+    desktop.replacedAppWindow = null;
+    appWindowTargets.set(fakeWin, "https://app.example.com/chat");
+    try {
+      setSetupAppearance(true, theme);
+      applyWindowThemeColor(fakeWin, "#0B0D12", () => true, "https://app.example.com", theme);
+
+      setBackgroundColor.mockClear();
+      setSetupAppearance(false, theme);
+      refreshAppWindowBackground(theme);
+      expect(setBackgroundColor).not.toHaveBeenCalledWith("#0B0D12");
+      expect(setBackgroundColor).toHaveBeenCalledWith(systemWindowBackground(false));
     } finally {
       desktop.mainWindow = null;
     }

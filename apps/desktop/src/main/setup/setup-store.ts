@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import type { DesktopSetup } from "@rakazo/contracts";
+import { getLogger } from "@rakazo/logging";
 import {
   parseStoredServers,
   parseStoredSetup,
@@ -149,28 +150,54 @@ export function isDesktopAppearancePreference(
 const UI_APPEARANCE_FILE_NAME = "ui-appearances.json";
 const MAX_UI_APPEARANCE_BYTES = 16 * 1024;
 
+export type UiAppearancesLoad = {
+  appearances: Record<string, DesktopAppearancePreference>;
+  corruptError?: unknown;
+};
+
+/** Load per-server appearance preferences and flag unreadable files so saves do not erase them. */
+export async function loadUiAppearances(userDataDir: string): Promise<UiAppearancesLoad> {
+  const file = path.join(userDataDir, UI_APPEARANCE_FILE_NAME);
+  const raw = await readPrivateFile(file, MAX_UI_APPEARANCE_BYTES);
+  if (raw === null) {
+    try {
+      await lstat(file);
+      const corruptError = new Error("Unreadable or oversized ui-appearances.json");
+      getLogger().warn(corruptError.message);
+      return { appearances: {}, corruptError };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
+        return { appearances: {} };
+      }
+      getLogger().warn("Failed to inspect ui-appearances.json", { error });
+      return { appearances: {}, corruptError: error };
+    }
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      const corruptError = new Error("Invalid ui-appearances.json: expected a JSON object");
+      getLogger().warn(corruptError.message);
+      return { appearances: {}, corruptError };
+    }
+    const appearances: Record<string, DesktopAppearancePreference> = {};
+    for (const [origin, value] of Object.entries(parsed)) {
+      if (isDesktopAppearancePreference(value)) {
+        appearances[origin] = value;
+      }
+    }
+    return { appearances };
+  } catch (error) {
+    getLogger().warn("Ignoring corrupt ui-appearances.json", { error });
+    return { appearances: {}, corruptError: error };
+  }
+}
+
 /** Server-origin map of previously reported appearance preferences; empty before first save. */
 export async function readUiAppearances(
   userDataDir: string,
 ): Promise<Record<string, DesktopAppearancePreference>> {
-  const raw = await readPrivateFile(
-    path.join(userDataDir, UI_APPEARANCE_FILE_NAME),
-    MAX_UI_APPEARANCE_BYTES,
-  );
-  if (raw === null) return {};
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
-    const out: Record<string, DesktopAppearancePreference> = {};
-    for (const [origin, value] of Object.entries(parsed)) {
-      if (isDesktopAppearancePreference(value)) {
-        out[origin] = value;
-      }
-    }
-    return out;
-  } catch {
-    return {};
-  }
+  return (await loadUiAppearances(userDataDir)).appearances;
 }
 
 export async function writeUiAppearances(

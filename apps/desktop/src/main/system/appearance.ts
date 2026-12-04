@@ -4,7 +4,7 @@ import type { DesktopAppearancePreference } from "../setup/setup-store.js";
 import {
   APPEARANCE_PREFERENCES,
   isDesktopAppearancePreference,
-  readUiAppearances,
+  loadUiAppearances,
   writeUiAppearances,
 } from "../setup/setup-store.js";
 
@@ -318,8 +318,13 @@ export function createAppearanceHandler(
 export async function registerDesktopAppearance(
   userDataDir: string,
   theme: DesktopThemeTarget,
+  onCorrupt?: (error: unknown) => void,
 ): Promise<void> {
-  const save: SaveAppearances = (appearances) => writeUiAppearances(userDataDir, appearances);
-  startDesktopAppearance(await readUiAppearances(userDataDir), theme, save);
+  const { appearances, corruptError } = await loadUiAppearances(userDataDir);
+  if (corruptError !== undefined) onCorrupt?.(corruptError);
+  // Refuse to overwrite an unreadable appearance file so other servers' entries are not erased.
+  const save: SaveAppearances | undefined =
+    corruptError === undefined ? (entries) => writeUiAppearances(userDataDir, entries) : undefined;
+  startDesktopAppearance(appearances, theme, save);
   handleIpc("desktop.appearance.set", createAppearanceHandler(save, theme));
 }

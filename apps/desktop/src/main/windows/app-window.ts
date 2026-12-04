@@ -114,6 +114,11 @@ export async function startAppIcon(userDataDir: string) {
     ),
   );
 }
+const windowThemeColors = new WeakMap<
+  Pick<BrowserWindow, "setBackgroundColor">,
+  { color: string; darkMode: boolean; forcedBySetup: boolean }
+>();
+
 /** Recompute the live window's background after setup releases forced dark chrome. */
 export function refreshAppWindowBackground(theme?: DesktopThemeTarget) {
   const win = desktop.mainWindow;
@@ -126,17 +131,27 @@ export function refreshAppWindowBackground(theme?: DesktopThemeTarget) {
   ) {
     return;
   }
+  const targetOrigin = safeOrigin(url);
+  const darkMode = appWindowUsesDarkColors(theme);
+  const live = windowThemeColors.get(win);
+  if (live && (!live.forcedBySetup || live.darkMode === darkMode)) {
+    win.setBackgroundColor(live.color);
+    if (!isSetupAppearanceForced() && desktop.replacedAppWindow === null) {
+      saveWindowBackground(live.color, targetOrigin, theme);
+    }
+    return;
+  }
+  windowThemeColors.delete(win);
   win.setBackgroundColor(
-    appWindowBackground(
-      serverSavedBackground(lastPaintedBackground(), safeOrigin(url)),
-      appWindowUsesDarkColors(theme),
-    ),
+    appWindowBackground(serverSavedBackground(lastPaintedBackground(), targetOrigin), darkMode),
   );
 }
 
 /** Before any window opens, sync native frame theme and listen for renderer updates. */
 export async function startAppAppearance(userDataDir: string) {
-  await registerDesktopAppearance(userDataDir, nativeTheme);
+  await registerDesktopAppearance(userDataDir, nativeTheme, (error) =>
+    reportDesktopError(error, "desktop.startup"),
+  );
 }
 
 /** Promote the active pending window's appearance once an open or server switch commits. */
@@ -315,6 +330,18 @@ function saveBackground(saved: SavedBackground) {
   }
 }
 
+function saveWindowBackground(
+  color: string,
+  targetOrigin: string | null,
+  theme?: DesktopThemeTarget,
+) {
+  saveBackground({
+    color,
+    systemUsesDarkColors: systemUsesDarkColors(theme),
+    ...(targetOrigin === null ? {} : { origin: targetOrigin }),
+  });
+}
+
 /** Update live window background immediately, persisting only when setup is not forcing dark mode. */
 export function applyWindowThemeColor(
   win: Pick<BrowserWindow, "setBackgroundColor">,
@@ -326,12 +353,14 @@ export function applyWindowThemeColor(
   const background = paintedBackground(color);
   if (background === null) return;
   win.setBackgroundColor(background);
-  if (!persist() || isSetupAppearanceForced()) return;
-  saveBackground({
+  const forcedBySetup = isSetupAppearanceForced();
+  windowThemeColors.set(win, {
     color: background,
-    systemUsesDarkColors: systemUsesDarkColors(theme),
-    ...(targetOrigin === null ? {} : { origin: targetOrigin }),
+    darkMode: forcedBySetup || appWindowUsesDarkColors(theme),
+    forcedBySetup,
   });
+  if (!persist() || forcedBySetup) return;
+  saveWindowBackground(background, targetOrigin, theme);
 }
 const SAVE_BOUNDS_DELAY_MS = 500;
 function windowBoundsFile() {
@@ -555,6 +584,7 @@ export function createWindow(url: string, partition: string | null) {
   });
   win.once("closed", () => {
     clearTimeout(desktop.warmWindowTimer);
+    windowThemeColors.delete(win);
     if (desktop.mainWindow === win) desktop.mainWindow = null;
     clearAppearanceForSender(contents, nativeTheme);
   });
