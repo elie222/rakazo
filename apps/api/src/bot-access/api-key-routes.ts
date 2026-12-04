@@ -82,12 +82,16 @@ export function apiKeysRoutes(ctx: RouterContext) {
       create: authed.apiKeys.create.handler(async ({ context, input }) => {
         // A key outlives the session that made it, so the person proves it's them first.
         await requireIdentityConfirmation(deps.auth, context);
-        const count = await deps.prisma.apiKey.count({
-          where: { referenceId: context.actor.userId },
+        const created = await deps.prisma.$transaction(async (tx) => {
+          // Serializes one person's key creations so concurrent requests cannot pass the cap together.
+          await tx.$queryRaw`SELECT "id" FROM "user" WHERE "id" = ${context.actor.userId} FOR UPDATE`;
+          const count = await tx.apiKey.count({
+            where: { referenceId: context.actor.userId },
+          });
+          if (count >= MAX_API_KEYS_PER_ACCOUNT)
+            throw new ClientError("CONFLICT", "Delete a key before adding another");
+          return deps.auth.createApiKey(context.actor.userId, input.name);
         });
-        if (count >= MAX_API_KEYS_PER_ACCOUNT)
-          throw new ClientError("CONFLICT", "Delete a key before adding another");
-        const created = await deps.auth.createApiKey(context.actor.userId, input.name);
         return {
           ...apiKeyDto({ ...created, createdAt: new Date(created.createdAt), lastRequest: null }),
           key: created.key,

@@ -1,6 +1,7 @@
 import { createRouterClient } from "@orpc/server";
 import type { Actor } from "@rakazo/contracts";
 import { IDENTITY_CONFIRMATION_REQUIRED } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
@@ -25,17 +26,40 @@ function setup({ confirmed = true, existing = 0 } = {}) {
     start: "rkz_se",
     createdAt: new Date("2026-11-25T00:00:00Z"),
   }));
+  let stored = existing;
+  const tx = {
+    $queryRaw: vi.fn(async () => [{ id: actor.userId }]),
+    apiKey: {
+      count: vi.fn(async () => stored),
+    },
+  };
+  let lock = Promise.resolve();
   const deps = {
     prisma: {
       apiKey: {
         findMany: vi.fn(async () => []),
-        count: vi.fn(async () => existing),
+        count: vi.fn(async () => stored),
         deleteMany,
       },
+      $transaction: vi.fn(async (work: (client: typeof tx) => Promise<unknown>) => {
+        const previous = lock;
+        const next = deferred<void>();
+        lock = next.promise;
+        await previous;
+        try {
+          return await work(tx);
+        } finally {
+          next.resolve();
+        }
+      }),
     } as unknown as PrismaClient,
     events: { publishSpaceChange: vi.fn(async () => undefined) },
     auth: {
-      createApiKey,
+      createApiKey: vi.fn(async (userId: string, name: string) => {
+        const result = await createApiKey(userId, name);
+        stored += 1;
+        return result;
+      }),
       hasRecentIdentityConfirmation: vi.fn(async () => confirmed),
     },
     env: { defaultProvider: "fake", defaultModel: "fake-model" },
@@ -43,7 +67,7 @@ function setup({ confirmed = true, existing = 0 } = {}) {
   const client = createRouterClient(createRouter(deps), {
     context: { actor, sessionId: "session-1" } as never,
   });
-  return { client, createApiKey, deleteMany };
+  return { client, createApiKey, deleteMany, queryRaw: tx.$queryRaw };
 }
 
 describe("API key procedures", () => {
@@ -72,6 +96,21 @@ describe("API key procedures", () => {
       kind: "CONFLICT",
     });
     expect(createApiKey).not.toHaveBeenCalled();
+  });
+
+  it("serializes concurrent key creations under a user row lock so the cap cannot be exceeded", async () => {
+    const { client, createApiKey, queryRaw } = setup({ existing: MAX_API_KEYS_PER_ACCOUNT - 1 });
+    const [first, second] = await Promise.allSettled([
+      client.apiKeys.create({ name: "key-50" }),
+      client.apiKeys.create({ name: "key-51" }),
+    ]);
+    expect(first.status).toBe("fulfilled");
+    expect(second).toMatchObject({
+      status: "rejected",
+      reason: expect.objectContaining({ kind: "CONFLICT" }),
+    });
+    expect(createApiKey).toHaveBeenCalledTimes(1);
+    expect(queryRaw).toHaveBeenCalledTimes(2);
   });
 
   it("revokes only the caller's own key", async () => {
