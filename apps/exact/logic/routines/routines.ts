@@ -28,6 +28,7 @@ import {
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { Refusal, reply, rpc } from "../api/client.ts";
 import { openedRoutines, routineEdit, routineRow } from "./routine-edit.ts";
+import { mcpWatchInput } from "./routine-mcp-events.ts";
 
 type Draft = Result<"routineEdit">["draft"];
 type ScheduleDraft = Draft["schedules"][number];
@@ -113,6 +114,7 @@ const WATCH_KINDS = [
   { value: "http", label: "An HTTPS endpoint" },
   { value: "command", label: "A command's output" },
   { value: "tool", label: "An integration tool" },
+  { value: "mcp", label: "An MCP event" },
 ] as const;
 
 function lines(text: string, separator: string): string[] {
@@ -146,13 +148,12 @@ function toolArgs(text: string): Record<string, unknown> {
 
 /** The change trigger as the api takes it, or a refusal naming what is missing. */
 function watchInput(watch: Draft["watch"], saved: RoutineWatch | null): RoutineWatch {
-  // An MCP event is set up on the web; it is kept as saved.
-  if (watch.kind === "mcp" && saved) return saved;
   const every = Math.round(Number(watch.every) || ROUTINE_WATCH_DEFAULT_MINUTES);
   const base = {
     everyMinutes: Math.min(1440, Math.max(ROUTINE_WATCH_MIN_MINUTES, every)),
     loud: watch.loud,
   };
+  if (watch.kind === "mcp") return mcpWatchInput(watch, base.everyMinutes, saved);
   const fields = lines(watch.track, ",");
   const track = fields.length ? { track: fields } : {};
   if (watch.kind === "files") {

@@ -84,11 +84,13 @@ function watchDraft(routine: Pick<Routine, "watch"> | null): Draft["watch"] {
     command: watch?.command ?? "",
     url: watch?.url ?? "",
     tool: watch?.tool ?? "",
-    args: JSON.stringify(watch?.args ?? {}),
+    args: JSON.stringify(watch?.mcpEvent?.arguments ?? watch?.args ?? {}),
     track: (watch?.track ?? []).join(", "),
     every: String(watch?.everyMinutes ?? ROUTINE_WATCH_DEFAULT_MINUTES),
     loud: watch?.loud ?? false,
-    label: watch?.mcpEvent?.name ?? "",
+    serverId: watch?.mcpEvent?.serverId ?? "",
+    eventName: watch?.mcpEvent?.name ?? "",
+    filterEdits: [],
   };
 }
 
