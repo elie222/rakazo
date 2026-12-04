@@ -1,6 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ORPCError } from "@orpc/client";
-import type { AgentSkill, AgentSkillCatalogEntry, MemoryDocument } from "@rakazo/contracts";
+import type {
+  AgentSkill,
+  AgentSkillCatalogEntry,
+  MemoryDocument,
+  MemoryScope,
+} from "@rakazo/contracts";
 import {
   isDeletableMemoryDocument,
   isEmptyBotMemory,
@@ -21,6 +26,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@rakazo/ui-web/components/ui/tooltip";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Plus } from "lucide-react";
+import type { ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";
 import {
   AvailabilityControl,
@@ -46,14 +52,33 @@ function rowClass(open: boolean): string {
  * Bot memory. Skills belong to the person in a space, not to one bot, so they live in
  * the Skills dialog; memory shared across bots lives in the Memory settings overlay.
  */
-export function KnowledgeSection({ botId }: { botId: string }) {
+export function KnowledgeSection({
+  botId,
+  privateChats = false,
+}: {
+  botId: string;
+  privateChats?: boolean;
+}) {
   return (
-    <MemoryDocumentList
-      key={botId}
-      input={{ botId, scope: "bot" }}
-      testId="bot-knowledge-memory"
-      compact
-    />
+    <>
+      {privateChats ? (
+        <MemoryDocumentList
+          key={`${botId}-member`}
+          input={{ botId, scope: "member" }}
+          testId="bot-member-memory"
+          label={<Trans>Your private memory</Trans>}
+          compact
+          alwaysShown
+        />
+      ) : null}
+      <MemoryDocumentList
+        key={botId}
+        input={{ botId, scope: "bot" }}
+        testId="bot-knowledge-memory"
+        label={privateChats ? <Trans>Bot memory</Trans> : undefined}
+        compact
+      />
+    </>
   );
 }
 
@@ -97,11 +122,16 @@ function isConflict(error: unknown): boolean {
 function MemoryDocumentList({
   input,
   testId,
+  label,
   compact = false,
+  alwaysShown = false,
 }: {
-  input: { botId?: string; scope: "bot" | "user" };
+  input: { botId?: string; scope: MemoryScope };
   testId: string;
+  label?: ReactNode;
   compact?: boolean;
+  /** Shown while still empty, so its first note can be written by hand. */
+  alwaysShown?: boolean;
 }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
@@ -123,7 +153,7 @@ function MemoryDocumentList({
   const [showAll, setShowAll] = useState(false);
   // Once shown, memory stays visible while the panel is open, even if emptied.
   const [memoryShown, setMemoryShown] = useState(false);
-  const memoryVisible = memoryShown || docs.some((doc) => !isEmptyBotMemory(doc));
+  const memoryVisible = alwaysShown || memoryShown || docs.some((doc) => !isEmptyBotMemory(doc));
   if (memoryVisible && !memoryShown) setMemoryShown(true);
   const [openId, setOpenId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -214,7 +244,7 @@ function MemoryDocumentList({
     <section className={compact ? "mt-6" : undefined}>
       {compact ? (
         <SectionHeading variant="label" className="mb-2">
-          <Trans>Memory</Trans>
+          {label ?? <Trans>Memory</Trans>}
         </SectionHeading>
       ) : null}
       <div

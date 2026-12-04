@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { ComputerMode, ThinkingLevel } from "@rakazo/contracts";
+import type { ComputerMode, ConversationMode, ThinkingLevel } from "@rakazo/contracts";
 import {
   BOT_COMPUTER_MODES,
   BOT_DESCRIPTION_MAX_LENGTH,
@@ -177,6 +177,50 @@ export function VoiceRow({
         ]}
       />
     </label>
+  );
+}
+
+/** Whether the Space shares one chat with the bot, or each member gets a private one. */
+export function ConversationModeRow({
+  ids,
+  mode,
+  disabled,
+  onModeChange,
+}: {
+  ids: string;
+  mode: ConversationMode;
+  disabled: boolean;
+  onModeChange: (mode: ConversationMode) => void;
+}) {
+  const { t } = useLingui();
+  return (
+    <div className="py-2">
+      <label
+        htmlFor={`${ids}-conversations`}
+        className="flex min-h-10 items-center justify-between gap-3 text-body text-foreground"
+      >
+        <Trans>Conversations</Trans>
+        <OptionSelect
+          id={`${ids}-conversations`}
+          className="w-fit max-w-2/3"
+          value={mode}
+          disabled={disabled}
+          onValueChange={onModeChange}
+          options={[
+            { value: "shared", label: t`Shared` },
+            { value: "private", label: t`Private per member` },
+          ]}
+        />
+      </label>
+      {mode === "private" ? (
+        <p className="text-body-sm text-muted-foreground">
+          <Trans>
+            Each member gets a private chat and private memory. The bot's shared computer is off in
+            private chats.
+          </Trans>
+        </p>
+      ) : null}
+    </div>
   );
 }
 

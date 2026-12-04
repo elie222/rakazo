@@ -188,6 +188,7 @@ function bot(description = "Billing", overrides: Partial<Bot> = {}): Bot {
     teamChatRules: "",
     fleetManagement: true,
     replyMode: "chat",
+    conversationMode: "shared",
     disabledBuiltinTools: [],
     webhookConfigured: false,
     spawnKey: null,

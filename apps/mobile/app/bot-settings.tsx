@@ -151,6 +151,12 @@ function BotSettings() {
   const replyMode = useBotSetting(botId, "replyMode", bot?.replyMode ?? "chat", {
     onFailed: saveFailed,
   });
+  const conversationMode = useBotSetting(
+    botId,
+    "conversationMode",
+    bot?.conversationMode ?? "shared",
+    { onFailed: saveFailed },
+  );
   // Save leaves the screen, so it waits for the settings that save at once.
   const settingsSaving =
     nameSetting.pending ||
@@ -158,7 +164,8 @@ function BotSettings() {
     dailyCheckIns.pending ||
     crossSpace.pending ||
     fleet.pending ||
-    replyMode.pending;
+    replyMode.pending ||
+    conversationMode.pending;
 
   // The form starts from the bot as read; a later read moves only the fields not edited since.
   const baseline = useRef<Bot | null>(null);
@@ -601,6 +608,28 @@ function BotSettings() {
               />
               {computerMaintenanceRows}
               {computerHomeVersionRows}
+            </SettingsGroup>
+            <SettingsGroup
+              footer={
+                conversationMode.value === "private"
+                  ? t`Each member gets a private chat and private memory. The bot's shared computer is off in private chats.`
+                  : undefined
+              }
+            >
+              <MenuPicker
+                choices={[
+                  { key: "shared", label: t`Shared` },
+                  { key: "private", label: t`Private per member` },
+                ]}
+                label={t`Conversations`}
+                disabled={!bot?.canChangeConversationMode || saving.pending}
+                onChange={(mode) => {
+                  if (!botId || (mode !== "shared" && mode !== "private")) return;
+                  setError(null);
+                  conversationMode.set(mode);
+                }}
+                value={conversationMode.value}
+              />
             </SettingsGroup>
             {changed?.readAloud || deviceVoiceEnabled ? (
               <SettingsGroup label={t`Voice`}>
