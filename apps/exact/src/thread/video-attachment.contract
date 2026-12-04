@@ -20,17 +20,18 @@ members ThreadPane
   state videoPath = ""
   state videoError = ""
   derive videoVisible = videoChat == chatKey and page.visibilityState != "hidden"
-  derive videoPreview = VideoPreview(rowId=(videoVisible ? videoRow : ""), pending=pending(fetchedVideo), path=videoPath, error=videoError)
+  derive videoPreview = VideoPreview(rowId=(videoVisible ? videoRow : ""), pending=(videoVisible and videoRow != "" and pending(fetchedVideo)), path=videoPath, error=videoError)
   task leaveVideo when not videoVisible key=videoVisible
     change(closeVideo)
   action closeVideo
+    fetchedVideo = none
     videoRow = ""
     videoPath = ""
     videoError = ""
   action showVideo(rowId: string, artifactId: string)
     if videoVisible and videoRow == rowId and videoError == ""
       closeVideo()
-    else if not pending(fetchedVideo)
+    else
       videoChat = chatKey
       videoRow = rowId
       videoPath = ""
@@ -69,9 +70,8 @@ component VideoAttachment
     column min-width=0 max-width="80%" gap=4
       row align-items="center" gap=8
         FileRow(row=file, maxWidth="100%", shares=shares, busy=filesBusy, fetching=fetching, openFile=openFile)
-        if not video.pending or open
-          IconButton(symbol=(canClose ? "symbol:close" : "symbol:play"), label=`${canClose ? "Close" : "Play"} ${file.text}`, fill="transparent",
-            press=play, testId=`play-video-${file.id}`)
+        IconButton(symbol=(canClose ? "symbol:close" : "symbol:play"), label=`${canClose ? "Close" : "Play"} ${file.text}`, fill="transparent",
+          press=play, testId=`play-video-${file.id}`)
       if open and video.pending
         progress aria-label="Loading video"
       else if open and video.error != ""
