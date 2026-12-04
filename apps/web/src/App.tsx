@@ -4,6 +4,7 @@ import type { LinkFavicons } from "@rakazo/chat-ui/web";
 import { LinkFaviconsContext, RemoteImagesContext } from "@rakazo/chat-ui/web";
 import {
   ACCOUNT_EXPORT_PAGE_PATH,
+  ACCOUNT_IMPORT_PAGE_PATH,
   BOT_MCP_CONSENT_PATH,
   COMPUTER_SIGN_IN_CALLBACK_PATH,
   mobileMcpOAuthReturnUrl,
@@ -59,8 +60,8 @@ import { ShellPage } from "./pages/Shell";
 import { ComputerSignInCallbackPage } from "./pages/settings/ComputerSignInCallback";
 import { AppRailLayout } from "./pages/shell/app-rail";
 
-const AccountExportPage = lazyComponent(() =>
-  import("./pages/settings/AccountExportPage").then((module) => module.default),
+const AccountDataPage = lazyComponent(() =>
+  import("./pages/settings/AccountDataPage").then((module) => module.default),
 );
 const PageAppPage = lazyComponent(() =>
   import("./pages/PageAppPage").then((module) => module.default),
@@ -278,19 +279,24 @@ function SessionApp() {
                 }
               />
               <Route path="/reset-password" element={<PasswordResetPage />} />
-              <Route
-                path={ACCOUNT_EXPORT_PAGE_PATH}
-                element={
-                  user ? (
-                    <AccountExportPage email={user.email} />
-                  ) : (
-                    <Navigate
-                      to={`/sign-in?next=${encodeURIComponent(ACCOUNT_EXPORT_PAGE_PATH)}`}
-                      replace
-                    />
-                  )
-                }
-              />
+              {(
+                [
+                  ["export", ACCOUNT_EXPORT_PAGE_PATH],
+                  ["import", ACCOUNT_IMPORT_PAGE_PATH],
+                ] as const
+              ).map(([mode, path]) => (
+                <Route
+                  key={path}
+                  path={path}
+                  element={
+                    user ? (
+                      <AccountDataPage email={user.email} mode={mode} />
+                    ) : (
+                      <Navigate to={`/sign-in?next=${encodeURIComponent(path)}`} replace />
+                    )
+                  }
+                />
+              ))}
               <Route path="/p/:slugToken" element={<SharedPagePage />} />
               {[
                 "/page/:pageId",

@@ -12,11 +12,11 @@ import { SettingsRow } from "./SettingsRows";
 export function AccountDataSettings({
   onImported,
   onImportAgent,
-  exportOnly = false,
+  standalone,
 }: {
   onImported?: () => Promise<void>;
   onImportAgent?: () => void;
-  exportOnly?: boolean;
+  standalone?: "export" | "import";
 }) {
   const { t } = useLingui();
   const { withIdentityConfirmation, identityDialog } = useIdentityConfirmation();
@@ -73,8 +73,8 @@ export function AccountDataSettings({
 
   const exportButton = (
     <Button
-      variant={exportOnly ? "default" : "secondary"}
-      size={exportOnly ? "default" : "sm"}
+      variant={standalone ? "default" : "secondary"}
+      size={standalone ? "default" : "sm"}
       aria-label={t`Export data`}
       data-testid="account-export"
       disabled={pending !== null}
@@ -85,48 +85,47 @@ export function AccountDataSettings({
       <Trans>Export</Trans>
     </Button>
   );
-  if (exportOnly)
+  if (standalone === "export")
     return (
       <>
         {exportButton}
         {identityDialog}
       </>
     );
-
+  const importControl = (
+    <>
+      <Button
+        variant={standalone ? "default" : "secondary"}
+        size={standalone ? "default" : "sm"}
+        aria-label={t`Import data`}
+        disabled={pending !== null}
+        aria-busy={pending === "import"}
+        onClick={() => fileInput.current?.click()}
+      >
+        {pending === "import" ? <Spinner aria-hidden /> : null}
+        <Trans>Import</Trans>
+      </Button>
+      <input
+        ref={fileInput}
+        type="file"
+        accept=".zip,application/zip"
+        hidden
+        data-testid="account-import-file"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) start(file);
+        }}
+      />
+    </>
+  );
+  if (standalone === "import") return importControl;
   return (
     <>
-      <SettingsRow
-        label={<Trans>Your data</Trans>}
-        control={
-          <>
-            {exportButton}
-            <Button
-              variant="secondary"
-              size="sm"
-              aria-label={t`Import data`}
-              data-testid="account-import"
-              disabled={pending !== null}
-              aria-busy={pending === "import"}
-              onClick={() => fileInput.current?.click()}
-            >
-              {pending === "import" ? <Spinner aria-hidden /> : null}
-              <Trans>Import</Trans>
-            </Button>
-            <input
-              ref={fileInput}
-              type="file"
-              accept=".zip,application/zip"
-              hidden
-              data-testid="account-import-file"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = "";
-                if (file) start(file);
-              }}
-            />
-          </>
-        }
-      />
+      <SettingsRow label={<Trans>Data</Trans>}>
+        {exportButton}
+        {importControl}
+      </SettingsRow>
       {onImportAgent ? (
         <SettingsRow
           label={<Trans>Agent from another app</Trans>}

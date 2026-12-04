@@ -67,7 +67,7 @@ shape Spending
   period: string
   payments: Payment[]
 
-shape AccountExportPage
+shape AccountDataPage
   url: string
   error: string
 
