@@ -91,6 +91,7 @@ shape PageAccess
   owner: string
   visibility: string
   url: string
+  printUrl: string
   people: PageGrant[]
   peopleError: string
 

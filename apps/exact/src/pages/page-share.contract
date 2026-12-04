@@ -49,6 +49,9 @@ component PageShareScreen
     share(url=access.url)
   action openLink
     openURL(access.url)
+  action openPrint
+    if access.printUrl != "" and not busy
+      openURL(access.printUrl)
   action reload
     refresh access
   view
@@ -104,15 +107,18 @@ component PageShareScreen
               SettingsError(message=access.peopleError, testId="page-share-people-error")
           if changeError != "" and not busy
             SettingsError(message=changeError, testId="page-share-change-error")
-          if hasLink
+          if hasLink or (access.printUrl != "" and not busy)
             SettingsSection(title="")
-              ActionRow(label=(copied ? "Copied" : shown == "people" ? "Copy review link" : "Copy link"), destructive=false,
-                busy=false, first=true, press=copy, testId="page-share-copy")
-              ActionRow(label="Share", destructive=false, busy=false, first=false, press=shareLink,
-                testId="page-share-link")
-              if shown == "link"
-                ActionRow(label="Open in browser", destructive=false, busy=false, first=false, press=openLink,
-                  testId="page-share-open")
+              if hasLink
+                ActionRow(label=(copied ? "Copied" : shown == "people" ? "Copy review link" : "Copy link"), destructive=false,
+                  busy=false, first=true, press=copy, testId="page-share-copy")
+                ActionRow(label="Share", destructive=false, busy=false, first=false, press=shareLink,
+                  testId="page-share-link")
+                if shown == "link"
+                  ActionRow(label="Open in browser", destructive=false, busy=false, first=false, press=openLink,
+                    testId="page-share-open")
+              if access.printUrl != "" and not busy
+                ActionRow(label="Download PDF", destructive=false, busy=false, first=(not hasLink), press=openPrint, testId="page-share-print")
       dialog id="revoke-page" role="alertdialog" aria-label="Remove access?"
         text revokingEmail
         button press=revoke destructive=true commandfor="revoke-page" command="close" testId="page-revoke-confirm"
