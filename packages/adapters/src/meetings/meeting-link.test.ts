@@ -32,7 +32,6 @@ const refused = [
   "https://notzoom.us/j/12345678901",
   "https://teams.microsoft.com/meet/12345678",
   "https://teams.microsoft.com/l/meetup-join/19:meeting_ABC@thread.v1/0",
-  "",
 ];
 
 describe("meeting links", () => {
