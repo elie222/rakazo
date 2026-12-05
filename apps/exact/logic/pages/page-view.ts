@@ -27,7 +27,7 @@ async function pageImages(
   pageId: string,
   version: number,
   images: PageImages,
-  space?: string | null,
+  options: { space?: string | null; preview?: boolean },
 ) {
   const read = await Promise.all(
     Object.entries(images ?? {}).map(async ([name, imageId]) => {
@@ -36,11 +36,13 @@ async function pageImages(
           store,
           "pageReviews/image",
           { pageId, version, imageId },
-          { space },
+          { space: options.space },
         );
         return [name, image.src] as const;
       } catch (error) {
         rethrowBake(error);
+        // A preview can be reused for this entire revision, so failed images must be retried.
+        if (options.preview) throw error;
         return [name, ""] as const;
       }
     }),
@@ -74,7 +76,7 @@ export async function drawPage(
   return keepMadeFile(storage, `page-${page.pageId}`, `${drawn}.html`, async () => {
     const [kit, images] = await Promise.all([
       pageRuntime(store),
-      pageImages(store, page.pageId, page.version, page.images, options.space),
+      pageImages(store, page.pageId, page.version, page.images, options),
     ]);
     return withSandboxedArtifactCsp(
       pageViewerDocument({
