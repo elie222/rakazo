@@ -20,8 +20,8 @@ component PeerDialog
   resource peer = peerChat(kind, botId, peerId) with visit as shape PeerChat else empty()
   state chartVisit = -1
   state chartRows = []
-  derive chartRequests = current(peer) and peerId != "" and chartVisit == visit ? peer.charts.filter(c => chartRows.includes(c.id)) : []
-  resource frames = peerChartFrames(botId, chartRequests, chartTheme) as shape ChartFrames else empty()
+  derive chartRequests = current(peer) and peerId != "" and chartVisit == visit ? chartRows : []
+  resource frames = peerChartFrames((current(peer) ? peer.chartHistoryId : ""), chartRequests, chartTheme) as shape ChartFrames else empty()
   mutation retried as shape bool refreshes frames
   action chartVisible(id: string, visible: bool)
     let rows = chartVisit == visit ? chartRows : []
@@ -89,7 +89,7 @@ component PeerDialog
                     if activeFetch and pending(fetched) and attachment.id == item.id
                       progress aria-label="Loading…"
                 for chart in line.charts key=chart.id
-                  ChartCard(rowId=chart.id, title=chart.name, frames=(frames.chat == `bot:${botId}` ? frames.items : []),
+                  ChartCard(rowId=chart.id, title=chart.name, frames=(frames.chat == peer.chartHistoryId ? frames.items : []),
                     visible=chartVisible, retry=retryCharts)
 
 component Refusal

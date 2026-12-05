@@ -186,10 +186,6 @@ shape PeerChartAttachment
   id: string
   name: string
 
-shape PeerChartPayload
-  id: string
-  payload: string
-
 shape PeerLine
   id: string
   mine: bool
@@ -201,7 +197,7 @@ shape PeerChat
   error: string
   name: string
   lines: PeerLine[]
-  charts: PeerChartPayload[]
+  chartHistoryId: string
 
 // A sign-in a card opened in the browser: where, and what to ask about once it is back.
 shape CardSignIn

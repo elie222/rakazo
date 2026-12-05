@@ -392,7 +392,7 @@ export const areas = [
         mobile: ["peer-chat"],
         exact: ["src/thread/peer-dialog.contract"],
         status: "partial",
-        gap: "Products in an exchange still need rich previews.",
+        gap: "Exact still needs rich product previews. Expo uses text for charts and products in exchanges.",
       },
     ],
   },

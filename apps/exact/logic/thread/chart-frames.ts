@@ -1,10 +1,11 @@
-import { MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock } from "@rakazo/contracts";
 import { CHART_RUNTIME_PATH, chartViewerDocument } from "@rakazo/core/page-viewer";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
 import { rethrowBake } from "../api/client.ts";
 import { viewerRuntime } from "../api/viewer-runtime.ts";
 import { keepMadeFile } from "./attachments.ts";
+import { peerChartHistory } from "./peer-chat.ts";
 import { rowBlock } from "./thread-rows.ts";
 import type { OpenThread } from "./thread-store.ts";
 import { openThread } from "./thread-store.ts";
@@ -25,10 +26,17 @@ type CachedChart = {
   scope: Map<string, CachedChart>;
   key: string;
 };
-const byThread = new WeakMap<OpenThread, Map<string, CachedChart>>();
-const recent = new Set<CachedChart>();
+function frameCache() {
+  return {
+    byThread: new WeakMap<OpenThread, Map<string, CachedChart>>(),
+    recent: new Set<CachedChart>(),
+  };
+}
 
-function forgetChart(chart: CachedChart) {
+const threadCache = frameCache();
+const peerCache = frameCache();
+
+function forgetChart(recent: Set<CachedChart>, chart: CachedChart) {
   recent.delete(chart);
   if (chart.scope.get(chart.key) === chart) chart.scope.delete(chart.key);
 }
@@ -36,6 +44,7 @@ function forgetChart(chart: CachedChart) {
 async function chartFile(
   store: Store,
   storage: Storage,
+  { byThread, recent }: ReturnType<typeof frameCache>,
   thread: OpenThread,
   rowId: string,
   chart: Chart,
@@ -64,11 +73,11 @@ async function chartFile(
       chartViewerDocument(await chartRuntime.read(store), chart, theme),
     ).then(
       (file) => {
-        if (!file) forgetChart(cached);
+        if (!file) forgetChart(recent, cached);
         return file;
       },
       (error: unknown) => {
-        forgetChart(cached);
+        forgetChart(recent, cached);
         throw error;
       },
     ),
@@ -77,7 +86,7 @@ async function chartFile(
   recent.add(cached);
   const oldest = recent.size > MAX_RECENT_CHART_FILES ? recent.values().next().value : undefined;
   if (!oldest) return cached.file;
-  forgetChart(oldest);
+  forgetChart(recent, oldest);
   const cleanup = bestEffort(
     "remove old Exact chart",
     oldest.file.then(async (file) => {
@@ -88,38 +97,59 @@ async function chartFile(
   return file;
 }
 
+async function frame(
+  store: Store,
+  storage: Storage,
+  cache: ReturnType<typeof frameCache>,
+  thread: OpenThread,
+  rowId: string,
+  chart: MessageBlock | undefined,
+  theme: string,
+): Promise<Frame> {
+  if (chart?.kind === "chart") {
+    try {
+      const file = await chartFile(
+        store,
+        storage,
+        cache,
+        thread,
+        rowId,
+        chart,
+        theme === "dark" ? "dark" : "light",
+      );
+      return { rowId, file, failed: !file };
+    } catch (error) {
+      rethrowBake(error);
+    }
+  }
+  return { rowId, file: "", failed: true };
+}
+
 export const chartSources: Pick<Sources, "chartFrames" | "peerChartFrames" | "retryChartRuntime"> =
   {
     retryChartRuntime: () => {
       chartRuntime.retry();
       return true;
     },
-    peerChartFrames: async ([botId, charts, theme], store, storage) => {
-      const chat = `bot:${botId}`;
-      if (!botId || !charts.length) return { chat, items: [] };
-      const thread = openThread("bot", botId);
+    peerChartFrames: async ([historyId, rowIds, theme], store, storage) => {
+      const history = rowIds.length ? peerChartHistory(store, historyId) : undefined;
+      if (!history) return { chat: historyId, items: [] };
       const items = await Promise.all(
-        charts.map(async ({ id: rowId, payload }): Promise<Frame> => {
-          try {
-            const chart = MessageBlock.safeParse(JSON.parse(payload));
-            if (!chart.success || chart.data.kind !== "chart")
-              return { rowId, file: "", failed: true };
-            const file = await chartFile(
+        rowIds
+          .slice(-16)
+          .map((rowId) =>
+            frame(
               store,
               storage,
-              thread,
+              peerCache,
+              history.thread,
               rowId,
-              chart.data,
-              theme === "dark" ? "dark" : "light",
-            );
-            return { rowId, file, failed: !file };
-          } catch (error) {
-            rethrowBake(error);
-            return { rowId, file: "", failed: true };
-          }
-        }),
+              history.charts.get(rowId),
+              theme,
+            ),
+          ),
       );
-      return { chat, items };
+      return { chat: historyId, items: peerChartHistory(store, historyId) ? items : [] };
     },
     chartFrames: async ([kind, chatId, rowIds, theme], store, storage) => {
       const chat = `${kind}:${chatId}`;
@@ -127,24 +157,10 @@ export const chartSources: Pick<Sources, "chartFrames" | "peerChartFrames" | "re
       const thread = openThread(kind, chatId);
       const messages = new Map(thread.snapshot?.messages.map((message) => [message.id, message]));
       const items = await Promise.all(
-        rowIds.map(async (rowId): Promise<Frame> => {
+        rowIds.map((rowId) => {
           const { messageId, index } = rowBlock(rowId);
           const chart = (messages.get(messageId)?.blocks as MessageBlock[] | undefined)?.[index];
-          if (chart?.kind !== "chart") return { rowId, file: "", failed: true };
-          try {
-            const file = await chartFile(
-              store,
-              storage,
-              thread,
-              rowId,
-              chart,
-              theme === "dark" ? "dark" : "light",
-            );
-            return { rowId, file, failed: !file };
-          } catch (error) {
-            rethrowBake(error);
-            return { rowId, file: "", failed: true };
-          }
+          return frame(store, storage, threadCache, thread, rowId, chart, theme);
         }),
       );
       return { chat, items };
