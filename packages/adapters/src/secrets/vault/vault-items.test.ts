@@ -236,8 +236,11 @@ describe("what the bot sees", () => {
   it("tells the bot a saved card has expired", async () => {
     const db = fakeDatabase();
     await save(db, "old-visa", JSON.stringify({ ...fakeCard, expMonth: 1, expYear: 2020 }), card);
-    const [listed] = await listBotSecrets(db.prisma, secretStore, scope);
-    expect(listed?.card).toMatchObject({ expiry: "01/20", expired: true });
+    expect(await listBotSecrets(db.prisma, secretStore, scope)).toEqual([
+      expect.objectContaining({
+        card: expect.objectContaining({ expiry: "01/20", expired: true }),
+      }),
+    ]);
   });
 
   it("hides every saved card number in every run", async () => {
