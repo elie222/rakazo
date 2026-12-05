@@ -90,6 +90,8 @@ shape ConnectionForm
   acceptsKey: bool
   hasKey: bool
   headerNames: string[]
+  enabledModelIds: string[]
+  enabledModelLimit: number
   signIn: bool
   signInLabel: string
   setupLabel: string
@@ -113,6 +115,7 @@ shape ConnectionForm
 shape ModelEndpointPolicy
   preset: bool
   savedKey: bool
+  savedAddress: bool
 
 shape ModelHeaderInput
   name: string

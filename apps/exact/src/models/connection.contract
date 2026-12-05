@@ -7,6 +7,7 @@ use ConnectionForm, ModelEndpointPolicy, ModelHeaderInput, ModelHeaderValidation
 use ActionRow, SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsButton, SettingsError from "../ui/settings.contract"
 use Switch from "../ui/switch.contract"
 use IconButton from "../ui/buttons.contract"
+use CompatibleModels from "./enabled-models.contract"
 use LinkRow, ChoiceMenu, SettingsChoice from "./models.contract"
 
 shape HeaderDraft
@@ -60,6 +61,8 @@ component ConnectionBody
   state headerRevision = 0
   state baseUrlDraft = ""
   state baseUrlEdited = false
+  state enabledDraft: string[] = []
+  state editedEnabledModels = false
   state modelDraft = ""
   state modelEdited = false
   // The model is typed rather than picked from what the server lists.
@@ -87,6 +90,8 @@ component ConnectionBody
   resource endpoint = modelEndpointPolicy(baseUrl, form.baseUrl, form.hasKey, form.presetUrls) as shape ModelEndpointPolicy else empty()
   derive endpointReady = current(endpoint)
   derive usesPreset = endpoint.preset
+  derive savedEnabledModels = endpoint.savedAddress ? form.enabledModelIds : []
+  derive enabledModelIds = editedEnabledModels ? enabledDraft : savedEnabledModels
   derive offersAdvanced = endpointReady and (not usesPreset or form.credentialId != "" or protocolDraft != "")
   derive suggestedModel = match first(found) { case some(m) => m, case none => previousSuggestion }
   derive modelId = modelEdited ? modelDraft : (form.modelId != "" or typingModel ? form.modelId : suggestedModel)
@@ -130,6 +135,8 @@ component ConnectionBody
       apiKey = ""
       headersFor = ""
       headerDrafts = []
+      enabledDraft = []
+      editedEnabledModels = false
       headerRevision = headerRevision + 1
     previousSuggestion = ""
     baseUrlDraft = v
@@ -176,6 +183,11 @@ component ConnectionBody
     previousSuggestion = ""
     headerRevision = headerRevision + 1
     probeRevision = probeRevision + 1
+  action enableModel(model: string, on: bool)
+    let others = enabledModelIds.filter(id => id != model)
+    editedEnabledModels = true
+    enabledDraft = on ? others.concat([model]) : others
+    notice = ""
   action editModel(v: string)
     modelDraft = v
     modelEdited = true
@@ -204,12 +216,14 @@ component ConnectionBody
     if canSave
       notice = ""
       send connected = connectModel(form.providerKey, form.credentialId, apiKey, modelId, baseUrl,
-        accountShown, gatewayShown, projectShown, regionShown, retention, protocol, editingHeaders, headerRows)
+        accountShown, gatewayShown, projectShown, regionShown, retention, protocol, editingHeaders, headerRows, editedEnabledModels, enabledModelIds)
   action afterConnect
     if connectError == ""
       apiKey = ""
       headersFor = ""
       headerDrafts = []
+      enabledDraft = []
+      editedEnabledModels = false
       changed()
       if form.credentialId == ""
         done()
@@ -316,6 +330,9 @@ component ConnectionBody
                 SettingsRow(label="Protocol", first=false)
                   SettingsChoice(id="connection-protocol", optionTestId="connection-protocol-option", label="Protocol",
                     choices=form.protocols, selected=protocol, selectedTitle=protocolTitle, disabled=busy, pick=editProtocol)
+          if endpointReady and (found.length > 0 or savedEnabledModels.length > 0 or enabledModelIds.length > 0)
+            CompatibleModels(native=native, busy=busy, defaultId=modelId, saved=savedEnabledModels, enabled=enabledModelIds,
+              discovered=found, limit=form.enabledModelLimit, edit=enableModel)
           if showAdvanced and offersAdvanced
             SettingsSection(title="Headers")
               if editingHeaders
