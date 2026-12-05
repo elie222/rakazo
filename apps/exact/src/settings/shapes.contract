@@ -77,6 +77,10 @@ shape Security
   loaded: bool
   password: bool
   deleteWith: string
+  deleteSignIn: bool
+  ssoLinkName: string
+  providerLinksAvailable: bool
+  excludedLinkProviders: string[]
 
 shape Passkey
   id: string

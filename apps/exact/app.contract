@@ -117,7 +117,6 @@ fn chatOf(chats: Chat[], id: string): Chat = chatWithFallback(chats, id, "")
 
 fn routedChat(inbox: Inbox, id: string): Chat = chatWithFallback(inbox.chats, id, match first(inbox.bots.filter(b => b.id == id)) { case some(b) => b.name, case none => "" })
 
-// The web's address of an alert's chat. A notification opens it as any link does.
 fn alertLink(a: Alert): string = (a.externalConversationId != "" ? path("linkExternal", a.externalConversationId) : a.groupId != "" ? path("linkGroup", a.groupId) : path("linkBot", a.botId)) + `?space=${encodeURIComponent(a.spaceId)}`
 component App
   members "./src/apps/mcp-sign-in.contract"
@@ -148,6 +147,7 @@ component App
   members "./src/bots/bot-creation.contract"
   provide
     accountSessionRevision = sessionEpoch
+    accountLinkRevision
     vaultIdentity = identityForVaultVisit
     vaultIdentityCanOpen
     consumeVaultIdentity
@@ -891,8 +891,8 @@ component App
             openGroup=openGroupSettings(e.params.id), openPage=openPage, setupRevision=(signals.routines + signals.integrations + signals.preferences + modelsChanged), jump=(jumpChat == e.params.id ? jumpMessage : ""), jumpKey=jumps,
             jumped=jumpDone, invite=(referral.url != ""), openInvite=openReferral, openImport=openAgentImport, meetings=meetingsVisible, openMeetings=openMeetings(e.params.id))
         if e.name == "newBot" and session.signedIn
-          NewBot(entry=e, busy=pending(created), error=createError, sized=(not nativeBar),
-            opening=newBotOpenings, create=create, openTemplates=openTemplates, openImport=openAgentImport, back=goBack)
+          NewBot(entry=e, busy=(pending(created) or pending(spaceChosen)), error=createError, sized=(not nativeBar),
+            opening=newBotOpenings, spaceId=inbox.spaceId, spaces=inbox.spaces, create=create, openTemplates=openTemplates, openImport=openAgentImport, back=goBack)
         if e.name == "agentImport" and session.signedIn
           AgentImport(entry=e, spaceId=inbox.spaceId, changed=importedBotsChanged, openCreated=openImportedBot, back=goBack)
         if e.name == "linkExternal" and session.signedIn and (not pending(inbox) or current(inbox) or searchParam(e, "space") != "")

@@ -897,6 +897,17 @@ describe("choosing a Rakazo bot's export", () => {
     expect(importPreview).not.toHaveBeenCalled();
   });
 
+  it("lists a single zip too large to read as refused, rather than failing the choice", async () => {
+    await open("Rakazo");
+    const zip = new File(["PK"], "bots.zip", { type: "application/zip", lastModified: 1 });
+    Object.defineProperty(zip, "size", { value: 300 * 1024 * 1024 });
+    await choose(zip);
+    expect(container!.textContent).toContain("bots.zip");
+    expect(container!.textContent).toContain("These files are too large to import.");
+    expect(container!.querySelector('[data-testid="agent-import-error"]')).toBeNull();
+    expect(importPreview).not.toHaveBeenCalled();
+  });
+
   it("asks for fewer files than one import can take, before reading any", async () => {
     await open("Rakazo");
     const many = Array.from({ length: 101 }, (_, index) => exportFile(`bot-${index}.json`));

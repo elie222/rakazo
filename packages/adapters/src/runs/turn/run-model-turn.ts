@@ -2,14 +2,17 @@ import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { isModelImageBlock, modelRoleConnectionId } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER, isAppConnectionFollowUp, redactSecrets } from "@rakazo/core";
 import { isDatabaseUnavailable, recordUsage } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { noteToolLookup } from "../../credential-providers/external-login-use.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { personSpeaker } from "../../runtime/context/history-speakers.js";
 import { backgroundHelpersAllowed } from "../../tasks/background-helpers.js";
 import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
 import { promptVersion } from "../assembly/prompt-version.js";
+import { snapshotReply } from "../assembly/reply-snapshot.js";
 import type { AssembledTurn } from "../assembly/run-assembly.js";
+import type { RunContext } from "../assembly/run-context.js";
+import { saveTurnCheckpoint } from "../assembly/run-context.js";
 import {
   botEmailInstruction,
   currentTurnDataPrompt,
@@ -347,8 +350,13 @@ function modelTurnRequest(
     emptyResponseText,
     executeTool: scripted
       ? undefined
-      : (name, args, executionId, route, observer) =>
-          applyTool(ctx, name, args, executionId, route, observer),
+      : async (name, args, executionId, route, observer) => {
+          try {
+            return await applyTool(ctx, name, args, executionId, route, observer);
+          } finally {
+            await keepTurnForComputerRetry(ctx, executionId);
+          }
+        },
     searchTools: scripted ? undefined : (request) => searchRunTools(ctx, request),
     resolveModel: scripted
       ? undefined
@@ -403,4 +411,21 @@ function modelTurnRequest(
         },
       ),
   };
+}
+
+/**
+ * The computer failed to start, so setup runs the run again. Save the turn as it stood at this
+ * call, so the next attempt resumes here instead of asking the model for the whole turn again,
+ * whose new wording would repeat what earlier calls already did under new effect keys.
+ */
+async function keepTurnForComputerRetry(ctx: RunContext, executionId: string) {
+  const pending = ctx.state.effects.pendingTurnCheckpoints;
+  const capture = pending.get(executionId);
+  if (!capture || !ctx.computer.lazy.failed) return;
+  // Only the first call to see the failure saves the turn.
+  pending.clear();
+  await bestEffort(
+    "run.computer_failure_checkpoint",
+    saveTurnCheckpoint(ctx, capture(), snapshotReply(ctx.state.reply)),
+  );
 }

@@ -189,6 +189,56 @@ test "a refused new bot says why, and creating it then closes the sheet"
   clock settle
   expect tree missing "new-bot-name"
 
+test "creating a bot in another Space opens its chat"
+  answer fetch "https://rakazo.test/rpc/bots/create" with 200 {"json":{"id":"b9"}} after 1000
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/new"
+  clock data
+  clock settle
+  type "new-bot-space" "s2"
+  type "new-bot-name" "Scout"
+  clock settle
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{"id":"s2","name":"Work"},"spaces":[{"id":"s1","name":"Personal","groups":[],"bots":[]},{"id":"s2","name":"Work","groups":[],"bots":[{"id":"b9","name":"Scout","preview":"","unread":false,"status":"idle","color":"#3EC5A8","pinned":false,"parentBotId":null,"runErrorId":null,"updatedAt":"2026-01-01T09:00:00.000Z"}]}]}}
+  tap "new-bot-create"
+  clock +1000
+  clock data
+  clock +10
+  clock data
+  clock +10
+  clock data
+  expect state inbox.spaceId == "s2"
+  expect state inbox.lastChat == "b9"
+  expect tree missing "new-bot-name"
+
+test "refreshing the signed-in profile leaves a new bot creation in progress"
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Avery","email":"ada@rakazo.test","spaceId":"s1"}} after 2000
+  answer fetch "https://rakazo.test/rpc/bots/create" with 200 {"json":{"id":"b9"}} after 6000
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/new"
+  clock data
+  clock +350
+  type "new-bot-name" "Scout"
+  clock +50
+  tap "new-bot-create"
+  clock data
+  expect state session.name == ""
+  clock +2000
+  clock data
+  expect state session.name == "Avery"
+  expect text "new-bot-create" == "Creating…"
+  clock +4400
+  clock data
+  clock settle
+  expect tree missing "new-bot-name"
+
 test "a bot is renamed from its chat, and the chat list follows"
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
