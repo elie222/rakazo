@@ -1,13 +1,9 @@
 use Choice, Session from "../shapes.contract"
+use OrganizationScope, sameOrganizationScope from "./shapes.contract"
 use IconButton from "../ui/buttons.contract"
 use FormInput from "../models/connection.contract"
 use ActionRow, SettingsButton, SettingsError, SettingsPage, SettingsRow, SettingsSection from "../ui/settings.contract"
 use RowText, SettingsChoice from "../models/models.contract"
-
-shape OrgModelScope
-  server: string
-  email: string
-  spaceId: string
 
 shape OrgModelProvider
   key: string
@@ -15,7 +11,7 @@ shape OrgModelProvider
   customEndpoint: bool
 
 shape OrgModels
-  scope: OrgModelScope
+  scope: OrganizationScope
   loaded: bool
   canManage: bool
   connections: Choice[]
@@ -29,11 +25,9 @@ shape OrgModelDraft
   baseUrl: string
 
 shape OrgModelChange
-  scope: OrgModelScope
+  scope: OrganizationScope
   error: string
   created: bool
-
-fn sameOrgModelScope(a: OrgModelScope, b: OrgModelScope): bool = a.server == b.server and a.email == b.email and a.spaceId == b.spaceId
 
 component OrganizationModelsPane
   props
@@ -42,24 +36,24 @@ component OrganizationModelsPane
     spaceId: string
     revision: number
     updated: action
-  derive scope = OrgModelScope(server=account.server, email=account.email, spaceId=spaceId)
+  derive scope = OrganizationScope(server=account.server, email=account.email, spaceId=spaceId)
   resource models = organizationModels(scope) with revision as shape OrgModels else empty()
   mutation changed as shape OrgModelChange refreshes models then afterChange
-  state editingFor = OrgModelScope(server="", email="", spaceId="")
-  state removingFor = OrgModelScope(server="", email="", spaceId="")
+  state editingFor = OrganizationScope(server="", email="", spaceId="")
+  state removingFor = OrganizationScope(server="", email="", spaceId="")
   state removing = Choice(key="", title="")
   state provider = ""
   state label = ""
   state modelId = ""
   state apiKey = ""
   state baseUrl = ""
-  derive current = models.loaded and sameOrgModelScope(models.scope, scope)
+  derive current = models.loaded and sameOrganizationScope(models.scope, scope)
   derive busy = pending(changed) or pending(models)
-  derive editing = sameOrgModelScope(editingFor, scope)
+  derive editing = sameOrganizationScope(editingFor, scope)
   derive selected = match first(models.providers.filter(p => p.key == provider)) { case some(p) => p, case none => OrgModelProvider(key="", title="Choose a provider", customEndpoint=false) }
   derive choices = models.providers.map(p => Choice(key=p.key, title=p.title))
   derive canAdd = current and models.canManage and not busy and selected.key != "" and label.trim() != "" and modelId.trim() != "" and apiKey.trim().length >= 8 and (not selected.customEndpoint or baseUrl.trim() != "")
-  derive error = match changed { case some(r) => sameOrgModelScope(r.scope, scope) ? r.error : "", case none => "" }
+  derive error = match changed { case some(r) => sameOrganizationScope(r.scope, scope) ? r.error : "", case none => "" }
   action reload
     refresh models
   action add
@@ -71,7 +65,7 @@ component OrganizationModelsPane
     apiKey = ""
     baseUrl = ""
   action cancel
-    editingFor = OrgModelScope(server="", email="", spaceId="")
+    editingFor = OrganizationScope(server="", email="", spaceId="")
     changed = none
     apiKey = ""
   action chooseProvider(value: string)
@@ -99,10 +93,10 @@ component OrganizationModelsPane
       removing = item
       showModal("organization-remove-model")
   action remove
-    if current and models.canManage and not busy and sameOrgModelScope(removingFor, scope) and models.connections.filter(c => c.key == removing.key).length > 0
+    if current and models.canManage and not busy and sameOrganizationScope(removingFor, scope) and models.connections.filter(c => c.key == removing.key).length > 0
       send changed = removeOrganizationModel(scope, removing.key)
   action afterChange
-    let succeeded = match changed { case some(r) => sameOrgModelScope(r.scope, scope) and r.error == "", case none => false }
+    let succeeded = match changed { case some(r) => sameOrganizationScope(r.scope, scope) and r.error == "", case none => false }
     if succeeded
       if match changed { case some(r) => r.created, case none => false }
         cancel()

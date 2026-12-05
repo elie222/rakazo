@@ -40,6 +40,7 @@ import { onboardingSources } from "./onboarding/onboarding.ts";
 import { organizationActivitySources } from "./organizations/activity.ts";
 import { organizationModelSources } from "./organizations/model-connections.ts";
 import { organizationSources } from "./organizations/organizations.ts";
+import { organizationVaultSources } from "./organizations/shared-logins.ts";
 import { pageActionSources } from "./pages/page-actions.ts";
 import { pagePreviewSources } from "./pages/page-previews.ts";
 import { pageViewSources } from "./pages/page-view.ts";
@@ -174,6 +175,7 @@ const sources: Sources = {
   ...spaceSources,
   ...organizationSources,
   ...organizationActivitySources,
+  ...organizationVaultSources,
   ...organizationModelSources,
   ...onboardingSources,
   ...approvalSources,

@@ -779,9 +779,9 @@ export const areas = [
           "route:newOrganization",
           "src/organizations/models.contract",
           "src/organizations/activity.contract",
+          "src/organizations/shared-logins.contract",
         ],
-        status: "partial",
-        gap: "Organization model connections can be managed and selected. Members can switch organizations from the Space menu. The activity log supports pagination and export. Shared logins remain.",
+        status: "done",
       },
       {
         id: "admin",
