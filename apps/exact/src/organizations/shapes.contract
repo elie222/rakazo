@@ -31,3 +31,9 @@ shape Organization
 shape OrganizationMade
   error: string
   spaceId: string
+
+shape OrganizationChoice
+  id: string
+  title: string
+  spaceId: string
+  active: bool
