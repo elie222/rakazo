@@ -7,6 +7,7 @@ import { installAuditEventStore } from "@rakazo/db";
 import * as Logging from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ComputerBusyError, provisionComputer } from "../computers/computer-lifecycle.js";
+import { McpEventRequestError } from "../mcp/events/event-protocol.js";
 import { protectedComputerLifecycleRefusal } from "../providers/computer/desktop/desktop-command-guard.js";
 import { accountVault, fakeAuditLog, fakeDatabase } from "../secrets/bot-secrets.test-support.js";
 import type { RoutineWatchTickDeps } from "./routine-watch.js";
@@ -24,6 +25,7 @@ import {
   validateRoutineWatch,
   watchFolder,
 } from "./routine-watch.js";
+import { MAX_TRACKED_ENTRIES } from "./routine-watch-reading.js";
 
 vi.mock("../computers/computer-lifecycle.js", async (original) => ({
   ...(await original()),
@@ -108,6 +110,97 @@ describe("compareReading", () => {
   });
 });
 
+describe("compareReading with a condition", () => {
+  const read = (items: unknown[]) => readItems(items, ["id", "status"]);
+  const previous = compareReading(
+    null,
+    read([
+      { id: 1, status: "open", title: "Refund" },
+      { id: 2, status: "open", title: "Bug" },
+      { id: 3, status: "urgent", title: "Outage" },
+    ]),
+    NOW,
+  ).state;
+  const filter = { where: { status: ["urgent"] } };
+
+  it("does not run across the tracking limit and resumes matching after a new baseline", () => {
+    const large = read(Array.from({ length: MAX_TRACKED_ENTRIES + 1 }, (_, id) => ({ id })));
+    const overflow = compareReading(previous, large, NOW, filter);
+    expect(overflow).toMatchObject({
+      changed: false,
+      state: { outcome: "unchanged", detail: "Too many watched items to check the condition." },
+    });
+    const recovered = compareReading(
+      overflow.state,
+      read([{ id: 1, status: "open" }]),
+      NOW,
+      filter,
+    );
+    expect(recovered).toMatchObject({
+      changed: false,
+      state: { outcome: "baseline", detail: null },
+    });
+    expect(
+      compareReading(recovered.state, read([{ id: 1, status: "urgent" }]), NOW, filter).changed,
+    ).toBe(true);
+    expect(compareReading(previous, large, NOW).changed).toBe(true);
+  });
+
+  it("runs on a new or updated item that matches, naming only those", () => {
+    const after = read([
+      { id: 1, status: "urgent", title: "Refund" },
+      { id: 2, status: "closed", title: "Bug" },
+      { id: 3, status: "urgent", title: "Outage" },
+    ]);
+    expect(compareReading(previous, after, NOW, filter)).toMatchObject({
+      changed: true,
+      state: { outcome: "changed", detail: "Updated: Refund" },
+    });
+  });
+
+  it("judges a new item whose id is also the name of an object's member", () => {
+    const after = read([
+      { id: 1, status: "open", title: "Refund" },
+      { id: 2, status: "open", title: "Bug" },
+      { id: 3, status: "urgent", title: "Outage" },
+      { id: "constructor", status: "urgent", title: "Odd" },
+    ]);
+    expect(compareReading(previous, after, NOW, filter).changed).toBe(true);
+  });
+
+  it("judges only the changed copy of an item whose id repeats, not an unchanged one", () => {
+    const twice = read([
+      { id: 4, status: "open", title: "Order" },
+      { id: 4, status: "urgent", title: "Order" },
+    ]);
+    const before = compareReading(previous, twice, NOW).state;
+    const after = read([
+      { id: 4, status: "closed", title: "Order" },
+      { id: 4, status: "urgent", title: "Order" },
+    ]);
+    expect(compareReading(before, after, NOW, filter)).toMatchObject({
+      changed: false,
+      state: { outcome: "unchanged", detail: "No new or updated item matched the condition." },
+    });
+  });
+
+  it("records a change no new or updated item matches, never counting a removed one", () => {
+    const after = read([
+      { id: 1, status: "open", title: "Refund" },
+      { id: 2, status: "closed", title: "Bug" },
+    ]);
+    expect(after.fingerprint).not.toBe(previous.fingerprint);
+    expect(compareReading(previous, after, NOW, filter)).toMatchObject({
+      changed: false,
+      state: {
+        outcome: "unchanged",
+        fingerprint: after.fingerprint,
+        detail: "No new or updated item matched the condition.",
+      },
+    });
+  });
+});
+
 describe("describeEntryChanges", () => {
   it("names what was added, edited and removed", () => {
     const text = describeEntryChanges(
@@ -148,6 +241,7 @@ describe("tickRoutineWatch", () => {
     const deps = {
       prisma: {
         routine: { updateMany },
+        space: { findFirst: vi.fn(async () => null) },
         connection: { findMany: vi.fn(async () => []) },
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },
         actionApprovalRule: { findMany: vi.fn(async () => []) },
@@ -188,6 +282,91 @@ describe("tickRoutineWatch", () => {
     };
     return { deps, routine, updateMany, messages };
   }
+
+  it("keeps the configured interval between MCP event batches", async () => {
+    const { deps, routine } = setup(
+      {},
+      {
+        kind: "mcp",
+        everyMinutes: 10,
+        mcpEvent: { serverId: "server-1", name: "report.ready" },
+      },
+    );
+    const batch = {
+      revision: 1,
+      cursor: "next",
+      truncated: false,
+      hasMore: true,
+      nextPollMs: 0,
+      events: [{ eventId: "event-1", timestamp: scheduledAt.toISOString(), data: "{}" }],
+    };
+    deps.mcpEvents = { poll: async () => batch, stillAuthorized: async () => true };
+    const tick = await tickRoutineWatch(deps, routine, target, scheduledAt);
+    expect(tick.run && tick.nextRunAt.getTime()).toBeGreaterThanOrEqual(
+      scheduledAt.getTime() + 10 * 60_000,
+    );
+  });
+
+  it("posts one chat notice while an MCP event check keeps failing", async () => {
+    const { deps, routine, messages } = setup(
+      {},
+      { kind: "mcp", mcpEvent: { serverId: "server-1", name: "report.ready" } },
+    );
+    deps.mcpEvents = {
+      poll: async () => {
+        throw new McpEventRequestError("The MCP server is temporarily unavailable.", true);
+      },
+      stillAuthorized: async () => true,
+    };
+    await tickRoutineWatch(deps, routine, target, scheduledAt);
+    await tickRoutineWatch(
+      deps,
+      { ...routine, watchState: { ...routine.watchState, outcome: "failed", retrying: true } },
+      target,
+      scheduledAt,
+    );
+    expect(messages).toEqual([
+      expect.objectContaining({
+        role: "system",
+        blocks: [
+          {
+            kind: "meta",
+            text: "The **Brain check** routine's MCP event check failed: The MCP server is temporarily unavailable. I'll keep checking.",
+          },
+        ],
+      }),
+    ]);
+  });
+
+  it("clears a corrupt MCP cursor when pausing so the routine can resume", async () => {
+    const { deps, routine, updateMany } = setup(
+      {},
+      {
+        kind: "mcp",
+        mcpEvent: { serverId: "server-1", name: "report.ready" },
+      },
+    );
+    const poll = vi.fn();
+    deps.mcpEvents = { poll, stillAuthorized: async () => true };
+    const corrupt = { ...routine, watchState: { ...routine.watchState, mcp: { cursor: 7 } } };
+    await tickRoutineWatch(deps, corrupt, target, scheduledAt);
+
+    expect(poll).not.toHaveBeenCalled();
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          active: false,
+          nextRunAt: null,
+          watchState: {
+            outcome: "failed",
+            checkedAt: expect.any(String),
+            fingerprint: null,
+            detail: "The saved MCP event cursor is invalid.",
+          },
+        },
+      }),
+    );
+  });
 
   it("ends a routine whose quiet check leaves no check before its end", async () => {
     const { deps, routine, updateMany } = setup({ data: { items: [] } });
@@ -665,6 +844,7 @@ describe("tool results", () => {
     async (_case, data, reported) => {
       const deps = {
         prisma: {
+          space: { findFirst: vi.fn(async () => null) },
           connection: { findMany: vi.fn(async () => []) },
           spaceSettingOverride: { findUnique: vi.fn(async () => null) },
           actionApprovalRule: { findMany: vi.fn(async () => []) },
@@ -1826,7 +2006,7 @@ describe("readItems", () => {
 
 describe("watch tool guard", () => {
   function setupTool(
-    tool: { name: string; readOnly?: boolean },
+    tool: { name: string; readOnly?: boolean; explicitApproval?: boolean },
     args: Record<string, unknown>,
     rules: unknown[] = [],
   ) {
@@ -1835,6 +2015,7 @@ describe("watch tool guard", () => {
     });
     const deps = {
       prisma: {
+        space: { findFirst: vi.fn(async () => null) },
         connection: { findMany: vi.fn(async () => []) },
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },
         actionApprovalRule: { findMany: vi.fn(async () => []) },
@@ -1885,6 +2066,25 @@ describe("watch tool guard", () => {
   it("refuses a tool its integration declares as a write", async () => {
     const { deps, routine } = setupTool({ name: "brain_changed", readOnly: false }, {});
     await expect(checkRoutineWatch(deps, routine)).rejects.toThrow(/can change data/);
+  });
+
+  it("refuses a declared read that requires explicit approval", async () => {
+    const { deps, routine, execute } = setupTool(
+      { name: "installed__install-1__resume", readOnly: true, explicitApproval: true },
+      {},
+    );
+    await expect(
+      validateRoutineWatch(deps, RoutineWatchSchema.parse(routine.watch), routine),
+    ).rejects.toThrow("can change data");
+    await expect(checkRoutineWatch(deps, routine)).rejects.toThrow("can change data");
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("watches a read-only operation named resume", async () => {
+    const { deps, routine, execute } = setupTool({ name: "resume", readOnly: true }, {});
+    await validateRoutineWatch(deps, RoutineWatchSchema.parse(routine.watch), routine);
+    await checkRoutineWatch(deps, routine);
+    expect(execute).toHaveBeenCalledOnce();
   });
 
   it("allows reads, including tools whose name does not say", async () => {
@@ -1951,6 +2151,7 @@ it("loads authorized connection context for discovery, creation validation and c
   });
   const deps = {
     prisma: {
+      space: { findFirst: vi.fn(async () => null) },
       connection: {
         findMany: vi.fn(async () => [
           connection,

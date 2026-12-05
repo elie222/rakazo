@@ -3,7 +3,14 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { Artifact, Bot } from "@rakazo/contracts";
 import { artifactPreviewKind } from "@rakazo/contracts";
-import { artifactTypeLabel } from "@rakazo/core";
+import type { ArtifactDateFilter } from "@rakazo/core";
+import {
+  artifactTypeLabel,
+  firstDayOfWeek,
+  localCalendarDay,
+  matchesArtifactDateFilter,
+  matchesArtifactQuery,
+} from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import {
   BotAvatar,
@@ -68,7 +75,6 @@ import { errorText } from "../../lib/query/user-error";
 import { useRedrawAtMidnight } from "../shell/chat/use-redraw-at-midnight";
 
 type ViewMode = "grid" | "list";
-type DateFilter = "all" | "today" | "week" | "month";
 const viewModePreference = createStoredPreference<ViewMode>({
   key: "rakazo:artifacts-view-mode",
   parse: (raw) => (raw === "list" ? "list" : "grid"),
@@ -80,42 +86,6 @@ type ArtifactSummary = Artifact & { versionCount: number };
 
 const NO_BOTS: Bot[] = [];
 
-// Older browsers without locale week data still need the week start of each app language.
-const MONDAY_FIRST_LOCALES = new Set(["de", "es", "fr", "nl", "pl", "ru", "tr", "zh-CN"]);
-
-function firstDayOfWeek(locale: string): number {
-  const regional = new Intl.Locale(locale || "en") as Intl.Locale & {
-    getWeekInfo?: () => { firstDay: number };
-    weekInfo?: { firstDay: number };
-  };
-  const firstDay = (regional.getWeekInfo?.() ?? regional.weekInfo)?.firstDay;
-  // Intl uses 7 for Sunday; Date.getDay() uses 0.
-  return firstDay === undefined
-    ? MONDAY_FIRST_LOCALES.has(regional.baseName)
-      ? 1
-      : 0
-    : firstDay % 7;
-}
-
-function matchesCalendarDateFilter(
-  iso: string,
-  filter: DateFilter,
-  now: Date,
-  weekStartsOn: number,
-): boolean {
-  if (filter === "all") return true;
-  const date = new Date(iso);
-  if (filter === "today") return date.toDateString() === now.toDateString();
-  if (filter === "week") {
-    const startOfWeek = new Date(now);
-    startOfWeek.setHours(0, 0, 0, 0);
-    const daysSinceStart = (startOfWeek.getDay() - weekStartsOn + 7) % 7;
-    startOfWeek.setDate(startOfWeek.getDate() - daysSinceStart);
-    return date >= startOfWeek;
-  }
-  return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth();
-}
-
 export function ArtifactsPage() {
   const { artifactId } = useParams<{ artifactId?: string }>();
   const navigate = useNavigate();
@@ -124,7 +94,7 @@ export function ArtifactsPage() {
   const [activeBotId, setActiveBotId] = useState<string | null>(null);
   const viewMode = viewModePreference.use();
   const [searchQuery, setSearchQuery] = useState("");
-  const [dateFilter, setDateFilter] = useState<DateFilter>("all");
+  const [dateFilter, setDateFilter] = useState<ArtifactDateFilter>("all");
   const [madeByBots, setMadeByBots] = useState(false);
   const [maximized, setMaximized] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<ArtifactSummary | null>(null);
@@ -178,17 +148,17 @@ export function ArtifactsPage() {
   const locale = i18n.locale;
   const filteredItems = useMemo(() => {
     if (!items) return null;
-    const now = new Date();
+    const current = localCalendarDay(new Date());
     const weekStartsOn = dateFilter === "week" ? firstDayOfWeek(locale) : 0;
-    const query = searchQuery.trim().toLowerCase();
-    return items.filter((item) => {
-      if (!matchesCalendarDateFilter(item.createdAt, dateFilter, now, weekStartsOn)) return false;
-      if (!query) return true;
-      return (
-        item.name.toLowerCase().includes(query) ||
-        (item.description?.toLowerCase().includes(query) ?? false)
-      );
-    });
+    return items.filter(
+      (item) =>
+        matchesArtifactDateFilter(
+          localCalendarDay(new Date(item.createdAt)),
+          current,
+          dateFilter,
+          weekStartsOn,
+        ) && matchesArtifactQuery(item, searchQuery),
+    );
     // `today` is listed so the midnight tick invalidates cached date filters.
   }, [items, searchQuery, dateFilter, today, locale]);
 

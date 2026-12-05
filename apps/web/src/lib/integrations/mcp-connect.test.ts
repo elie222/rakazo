@@ -6,7 +6,11 @@ import { connectMcpEndpoint, connectMcpOauth, MCP_OAUTH_CHANNEL } from "./mcp-co
 const rpcMock = vi.hoisted(() => ({
   mcp: { servers: { connect: vi.fn() }, oauth: { begin: vi.fn(), complete: vi.fn() } },
 }));
-vi.mock("../query/rpc", () => ({ rpc: rpcMock, rpcForSpace: () => rpcMock }));
+vi.mock("../query/rpc", () => ({
+  rpc: rpcMock,
+  rpcForSpace: () => rpcMock,
+  selectedSpaceId: () => null,
+}));
 
 const authorizationUrl = "https://provider.example.com/authorize?state=session-1";
 

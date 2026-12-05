@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import type { ModelMark } from "@rakazo/core";
-import { botModelState, modelOptionKey } from "@rakazo/core";
+import { botModelKey, botModelState } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import { useRouter } from "expo-router";
@@ -24,6 +24,7 @@ export type ComposerModel = {
 type BotModel = {
   modelProvider?: string | null;
   modelId?: string | null;
+  modelCredentialId?: string | null;
   thinkingLevel?: string | null;
 };
 
@@ -60,8 +61,7 @@ export function composerModelChip(
   catalog: MobileModel[],
   credentials: MobileModelCredential[],
 ): Omit<ComposerModel, "onPress"> | null {
-  const modelKey =
-    bot.modelProvider && bot.modelId ? modelOptionKey(bot.modelProvider, bot.modelId) : "";
+  const modelKey = botModelKey(bot);
   const state = botModelState({
     credentials,
     catalog: catalog.map(localizeModelEntry),

@@ -27,6 +27,8 @@ export type ComposerMention = {
   authStatus?: "connected" | "needs_auth";
   /** On `everyone`: the words that name it in this group (see everyoneWords). */
   aliases?: readonly string[];
+  /** Catalog position before promoting group members for the empty picker. */
+  searchOrder?: number;
 };
 
 export type MentionPickerBot = {
@@ -168,7 +170,7 @@ function pickerWords(value: string): string[] {
  * answers to its `aliases`. An empty query keeps every target in order.
  */
 export function filterComposerMentionTargets<
-  T extends Pick<ComposerMention, "kind" | "name" | "aliases">,
+  T extends Pick<ComposerMention, "kind" | "name" | "aliases" | "searchOrder">,
 >(targets: readonly T[], query: string): T[] {
   const words = pickerWords(query);
   if (words.length === 0) return [...targets];
@@ -190,7 +192,7 @@ export function filterComposerMentionTargets<
         return [];
       }
     }
-    return [{ target, index, score }];
+    return [{ target, index: target.searchOrder ?? index, score }];
   });
   return scored.sort((a, b) => b.score - a.score || a.index - b.index).map(({ target }) => target);
 }
@@ -403,6 +405,7 @@ export function buildComposerMentionOptions(input: {
    * the message is routed (see everyoneWords); bots outside the group do not.
    */
   groupMemberNames?: readonly string[];
+  groupMemberBotIds?: readonly string[];
   /** Localized schedule words for routine subtitles; English when omitted. */
   cronLabels?: CronLabels;
   /** When omitted, return every match (catalog build). When set, apply after query filter. */
@@ -424,18 +427,24 @@ export function buildComposerMentionOptions(input: {
     });
   }
 
-  for (const bot of input.bots) {
+  const memberIds = new Set(!query && input.currentGroupId ? input.groupMemberBotIds : undefined);
+  const otherBots: ComposerMention[] = [];
+  const botOffset = options.length;
+  for (const [index, bot] of input.bots.entries()) {
     const name = displayName(bot.name, "Bot");
     if (!matches(name)) continue;
-    options.push({
+    const target = !memberIds.size || memberIds.has(bot.id) ? options : otherBots;
+    target.push({
       kind: "bot",
       id: bot.id,
       name,
       subtitle: "Bot",
       color: bot.color,
       avatarSet: bot.avatarSet,
+      ...(memberIds.size ? { searchOrder: botOffset + index } : {}),
     });
   }
+  for (const bot of otherBots) options.push(bot);
 
   for (const group of input.groups) {
     if (input.currentGroupId && group.id === input.currentGroupId) continue;

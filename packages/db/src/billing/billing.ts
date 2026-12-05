@@ -557,6 +557,19 @@ export async function organizationOwnerHadTrial(
   return false;
 }
 
+/** The organization's first owner, who its billing analytics are reported for. */
+export async function organizationOwnerId(
+  prisma: PrismaClient,
+  organizationId: string,
+): Promise<string | undefined> {
+  const members = await prisma.member.findMany({
+    where: { organizationId, role: { contains: "owner" } },
+    orderBy: { createdAt: "asc" },
+    select: { userId: true, role: true },
+  });
+  return members.find((member) => isOwnerRole(member.role))?.userId;
+}
+
 /** Better Auth stores roles as a comma-separated list. */
 export function isOwnerRole(role: string): boolean {
   return role

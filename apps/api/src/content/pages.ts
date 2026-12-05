@@ -12,9 +12,11 @@ import type {
 import {
   knownPageAbilities,
   PageIconColorSchema,
+  pagePrintUrl,
   pageReviewPath,
   pageShareTokenFromSlug,
   pageShareUrl,
+  pageWebAppUrl,
 } from "@rakazo/contracts";
 import { ClientError, escapeSearchWildcards } from "@rakazo/core";
 import type {
@@ -140,6 +142,7 @@ function decodeCursor(value: string): ListCursor {
     const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as ListCursor;
     const valid =
       typeof parsed.id === "string" &&
+      !parsed.id.includes("\u0000") &&
       !Number.isNaN(Date.parse(parsed.updatedAt)) &&
       (parsed.pinnedAt === null || !Number.isNaN(Date.parse(parsed.pinnedAt)));
     if (valid) return parsed;
@@ -166,12 +169,15 @@ export async function listPages(
   input: { botId?: string; groupId?: string; cursor?: string; limit?: number; query?: string },
 ) {
   const limit = input.limit ?? DEFAULT_LIST_LIMIT;
+  const cursor = input.cursor ? decodeCursor(input.cursor) : undefined;
+  // Postgres stores no NUL byte in text, so a title filter containing one matches no page.
+  if (input.query?.includes("\u0000")) return { items: [], nextCursor: null };
   const where: Prisma.PageWhereInput = {
     spaceId: actor.spaceId,
     userId: actor.userId,
     ...(input.groupId ? { groupId: input.groupId } : {}),
     ...(input.botId ? { botId: input.botId, ...(input.groupId ? {} : { groupId: null }) } : {}),
-    ...(input.cursor ? { AND: [afterCursor(decodeCursor(input.cursor))] } : {}),
+    ...(cursor ? { AND: [afterCursor(cursor)] } : {}),
     ...(input.query
       ? { title: { contains: escapeSearchWildcards(input.query), mode: "insensitive" } }
       : {}),
@@ -243,6 +249,12 @@ export async function getPage(
           return null;
         })
       : null,
+    ...(input.link
+      ? {
+          printUrl: new URL(pagePrintUrl(row.id, actor.spaceId), deps.webOrigin).href,
+          appUrl: new URL(pageWebAppUrl(row.id, actor.spaceId), deps.webOrigin).href,
+        }
+      : {}),
     ...(readerState ? { readerState } : {}),
   };
 }
@@ -268,10 +280,16 @@ export async function renamePage(
   return renamed;
 }
 
-export async function pinPage(prisma: PrismaClient, actor: Actor, pageId: string, pinned: boolean) {
+export async function pinPage(
+  prisma: PrismaClient,
+  actor: Actor,
+  pageId: string,
+  pinned: boolean,
+  events?: ThreadEvents,
+) {
   const row = await requirePage(prisma, actor, pageId);
   if ((row.pinnedAt !== null) === pinned) return pageSummary(row);
-  return pageSummary(
+  const updated = pageSummary(
     await stillThere(
       prisma.page.update({
         where: { id: pageId },
@@ -280,6 +298,8 @@ export async function pinPage(prisma: PrismaClient, actor: Actor, pageId: string
       }),
     ),
   );
+  if (events) await signalPage(prisma, events, pageId);
+  return updated;
 }
 
 export class PageShareConflictError extends ClientError {

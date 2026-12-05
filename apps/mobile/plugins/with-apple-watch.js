@@ -11,7 +11,7 @@ const RELAY = path.join(__dirname, "..", "native", "watch");
 const SHARED = "WatchExchange.swift";
 /** Read by both the watch app and its complications. */
 const SHELF = "WatchShelf.swift";
-const WATCH_FILES = ["RakazoWatch.swift", "WatchVoice.swift", SHELF];
+const WATCH_FILES = ["RakazoWatch.swift", "WatchShortcuts.swift", "WatchVoice.swift", SHELF];
 
 function withAppleWatch(config) {
   config = withAppDelegate(config, (config) => {

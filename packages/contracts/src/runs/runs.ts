@@ -115,6 +115,12 @@ export const RoutineHistorySchema = z.object({
 });
 export type RoutineHistory = z.infer<typeof RoutineHistorySchema>;
 
+export const RunActivityChatFilterSchema = z.object({
+  bots: z.array(Id),
+  groups: z.array(Id),
+});
+export type RunActivityChatFilter = z.infer<typeof RunActivityChatFilterSchema>;
+
 export const RunActivityRowSchema = z.object({
   runId: Id,
   botId: Id,

@@ -1,5 +1,9 @@
 import { createCipheriv, createHash } from "node:crypto";
-import { BUILTIN_TOOL_NAMES, FLEET_TOOL_NAMES } from "@rakazo/contracts";
+import {
+  BUILTIN_TOOL_NAMES,
+  DisabledBuiltinToolsSchema,
+  FLEET_TOOL_NAMES,
+} from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   offersAgentConnectionTools,
@@ -255,6 +259,21 @@ describe("builtin tools", () => {
     ).toBe(false);
   });
 
+  it("preserves paid-service opt-outs recorded under the old search tool", () => {
+    const disabledBuiltinTools = ["service_search"];
+    const tools = selectBuiltinToolsForRun({
+      graphicalToolsAllowed: false,
+      groupId: null,
+      trigger: "user",
+      semanticMemoryEnabled: false,
+      messagingChannelRun: false,
+      paidServicesEnabled: true,
+      disabledBuiltinTools,
+    });
+    expect(tools.map((tool) => tool.name)).not.toContain("service_call");
+    expect(DisabledBuiltinToolsSchema.parse(disabledBuiltinTools)).toEqual(["service_call"]);
+  });
+
   it("exposes the tools the executor actually applies", async () => {
     expect([...BUILTIN_TOOL_NAMES].sort()).toEqual(
       [...builtinAgentTools, ...agentConnectionTools].map((tool) => tool.name).sort(),
@@ -298,7 +317,7 @@ describe("builtin tools", () => {
         .map((tool) => tool.name)
         .filter((name) => purchaseNames.includes(name)),
     ).toEqual(purchaseNames);
-    const serviceNames = ["service_search", "service_call"];
+    const serviceNames = ["service_call"];
     const services = (extra: Partial<Parameters<typeof selectBuiltinToolsForRun>[0]>) =>
       selectBuiltinToolsForRun({ ...options, ...extra })
         .map((tool) => tool.name)
