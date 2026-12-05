@@ -1,3 +1,4 @@
+import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import {
   defaultClientSecrets,
@@ -246,6 +247,12 @@ describe("McpOAuthDefaultClientSettings", () => {
     const { settings: defaults, store } = settings({ ciphertext: "v1" });
     store.load.mockRejectedValueOnce(new Error("cannot decrypt"));
     expect(await defaults.load()).toEqual({});
+  });
+
+  it("fails while the store is down rather than reading no saved clients", async () => {
+    const { settings: defaults, store } = settings({ ciphertext: "v1" });
+    store.load.mockRejectedValueOnce(new SecretStoreUnavailableError());
+    await expect(defaults.saved()).rejects.toBeInstanceOf(SecretStoreUnavailableError);
   });
 
   it("prefers the admin's clients over the environment's", async () => {

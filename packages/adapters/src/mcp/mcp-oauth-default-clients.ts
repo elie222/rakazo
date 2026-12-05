@@ -1,4 +1,5 @@
 import type { SecretStore } from "@rakazo/adapter-kit";
+import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import { parseMcpOAuthAuthorizationParams } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -227,7 +228,9 @@ export class McpOAuthDefaultClientSettings implements McpOAuthDefaultClientSourc
         "Saved default clients",
       );
     } catch (error) {
-      // Every user's servers read this, so a copy that cannot be read means no defaults rather
+      // A store that is down may still hold the clients, so an admin save must not build on none.
+      if (error instanceof SecretStoreUnavailableError) throw error;
+      // Every user's servers read this, so a copy that can never be read means no defaults rather
       // than failing them all, and an admin can still save over it. Only the class is logged.
       getLogger().warn("mcp_default_clients.unreadable", {
         "error.name": error instanceof Error ? error.name : typeof error,
