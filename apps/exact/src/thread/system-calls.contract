@@ -27,7 +27,8 @@ members App
   derive systemAddress = match offeredSystemCall { case some(c) => c, case none => SystemCallAddress(id="", botId="", space="", expiresAt="") }
   derive appleCall = systemActiveId != "" and systemActiveId == callId
   derive appleCallConnected = systemCalls.filter(c => c.id == callId and c.audio and c.state == "connected")
-  derive appleCallAudio = not appleCall or appleCallConnected.filter(c => not c.muted).length > 0
+  derive callPlaybackReady = not appleCall or (not systemOpening and appleCallConnected.length > 0)
+  derive appleCallAudio = not appleCall or (not systemOpening and appleCallConnected.filter(c => not c.muted).length > 0)
   task registerCallPush when page.platform == "ios" and session.signedIn and callsAvailable and callSubscription.token != "" key=`${sessionEpoch}:${callSubscription.installationId}:${callSubscription.token}`
     change(registerCallDelivery)
   action registerCallDelivery

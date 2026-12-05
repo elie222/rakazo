@@ -36,6 +36,7 @@ shape VoiceCallView
   clipRetry: bool
   clipConfirm: bool
   playing: bool
+  audioReady: bool
   handsFree: bool
   listenReady: bool
   replyId: string
@@ -74,9 +75,9 @@ members App
   derive liveCall = session.signedIn and callChat != "" and callChat == activeThreadKey and callSpace == inbox.spaceId and (page.visibilityState != "hidden" or appleCall)
   derive retryCallReply = callId != "" and not callClosing and readingError != "" and readingSettings == "" and readingVersion == callSpeechVersion
   derive voiceCall = VoiceCallView(id=callId, chat=callChat, starting=pending(calling), closing=callClosing, ending=pending(callEnded), sending=pending(callSent),
-    turnRevision=callTurnRevision, waitingSound=(liveCall and callRecording == "" and not callClosing and not callTurnCue and not pending(callSent) and not dictation.busy),
+    turnRevision=callTurnRevision, waitingSound=(liveCall and callPlaybackReady and callRecording == "" and not callClosing and not callTurnCue and not pending(callSent) and not dictation.busy),
     recording=(callRecording == callId and callId != ""), clipWaiting=(callClipPath != "" and not pending(dictationTranscript)), clipRetry=callClipFailed, clipConfirm=callClipConfirm, playing=(callOpeningCue or readWaiting or readingMessage != ""),
-    handsFree=callHandsFree, listenReady=callListenReady, replyId=callReply, retryReply=(retryCallReply ? callReply : ""),
+    audioReady=callPlaybackReady, handsFree=callHandsFree, listenReady=(callListenReady and appleCallAudio), replyId=callReply, retryReply=(retryCallReply ? callReply : ""),
     error=callError, settings=callSettings)
   task leaveVoiceCall when callId != "" and not liveCall key=callId
     after(1, leaveCallIfNeeded)

@@ -122,6 +122,9 @@ normal environment/secret manager:
 | `APNS_VOIP_BUNDLE_ID`   | Your iOS bundle identifier; defaults to `com.rakazo.app`                           |
 | `APNS_VOIP_ADDITIONAL_BUNDLE_IDS` | Comma-separated additional bundle identifiers for call pushes. Defaults to `com.rakazo.exact`. An empty value disables additional bundles. |
 
+The APNs key must allow call pushes to each bundle you use. Sign the Exact iPhone build with
+an APNs-enabled provisioning profile. Its call push grant enables the VoIP background mode.
+
 Live Activities use the same APNs credentials for work-card updates. Self-hosters using the
 App Store build do not get Live Activities: sending updates requires APNs credentials authorized
 for the store bundle identifier, which self-hosters do not have. To enable them, build and sign
