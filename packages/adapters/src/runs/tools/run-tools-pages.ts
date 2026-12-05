@@ -37,7 +37,7 @@ import { argumentGiven } from "../../bots/update-bot-patch.js";
 import { TOOL_RESULT_TEXT_LIMIT } from "../../runtime/pi/pi-runtime-limits.js";
 import { editText } from "../../tools/text-edits.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { markReadOutsideContent, neverAsks } from "../assembly/run-context.js";
+import { conversationGroupId, markReadOutsideContent, neverAsks } from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import type { ToolRequest } from "./run-tool-request.js";
@@ -63,11 +63,6 @@ function reachablePages(ctx: RunContext) {
     userId: run.userId,
     OR: groupId ? [{ botId: bot.id }, { groupId }] : [{ botId: bot.id }],
   };
-}
-
-/** The group of the chat the run works for, which a helper's own thread does not carry. */
-function conversationGroupId(ctx: RunContext) {
-  return ctx.fleetRun ? ctx.fleetRun.groupId : ctx.thread.groupId;
 }
 
 function reachablePage(ctx: RunContext, pageId: string) {

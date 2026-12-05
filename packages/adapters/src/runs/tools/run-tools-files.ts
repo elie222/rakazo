@@ -42,6 +42,7 @@ import {
   renderPlotFromTool,
 } from "../../tools/workspace-file-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
+import { conversationGroupId } from "../assembly/run-context.js";
 import {
   persistMessageInTransaction,
   publishMessage,
@@ -65,7 +66,7 @@ function runWorkspace(ctx: RunContext, call: ToolCall): RunWorkspace {
     markDirty: () => ctx.computer.checkpoint.markDirty(),
     context: ctx.context,
     runSecrets: ctx.secrets,
-    groupId: (ctx.fleetRun ? ctx.fleetRun.groupId : ctx.thread.groupId) ?? undefined,
+    groupId: conversationGroupId(ctx) ?? undefined,
   };
 }
 

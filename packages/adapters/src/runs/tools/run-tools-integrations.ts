@@ -15,6 +15,7 @@ import { collectLogIds } from "../../providers/integration/composio/composio-con
 import { storeMcpAppHtml } from "../../storage/thread-artifacts.js";
 import { webFetchFromTool, webSearchFromTool } from "../../web/web-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
+import { conversationGroupId } from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
 import { runScopedToolExecutionId } from "../lifecycle/run-effects.js";
 import {
@@ -107,7 +108,7 @@ async function showConnectorApp(
   app: ConnectorApp,
   result: unknown,
 ): Promise<void> {
-  const { deps, run, bot, thread } = ctx;
+  const { deps, run, bot } = ctx;
   if (!deps.artifacts) return;
   try {
     const artifactId = await storeMcpAppHtml(
@@ -116,8 +117,7 @@ async function showConnectorApp(
         spaceId: run.spaceId,
         userId: run.userId,
         botId: bot.id,
-        // A helper's own thread has no group; the widget belongs to the chat it works for.
-        groupId: (ctx.fleetRun ? ctx.fleetRun.groupId : thread.groupId) ?? undefined,
+        groupId: conversationGroupId(ctx) ?? undefined,
         runId: run.id,
         server: app.server,
         html: redactSecrets(app.html, ctx.secrets),
