@@ -75,15 +75,28 @@ type TeamChatMessage = {
   senderId: string;
   senderName: string;
   content: string;
+  /** The text with its voice note transcripts, when it carried one; see `said`. */
+  promptContent: string | null;
   status: string;
   batchContext: string | null;
   threadMessageId: string | null;
   externalConversation: Conversation;
 };
 
+/** What a message said, for the bot to read: its voice notes' words too, when it had any. */
+const said = (message: { content: string; promptContent: string | null }) =>
+  message.promptContent ?? message.content;
+
 /** Files kept from a message, and the names of the ones that could not be. */
 export interface TranscriptFiles {
-  artifacts: Array<{ id: string; name: string; mimeType: string; size: number }>;
+  artifacts: Array<{
+    id: string;
+    name: string;
+    mimeType: string;
+    size: number;
+    /** Words transcribed from a voice note. */
+    transcript?: string;
+  }>;
   unavailable: string[];
 }
 
@@ -170,7 +183,7 @@ export class TeamChat {
     if (message.threadMessageId) return;
     const conversation = message.externalConversation;
     if (!conversation.thread) throw new Error("Team chat conversation has no Rakazo thread");
-    const stored = files ?? {
+    const stored: TranscriptFiles = files ?? {
       artifacts: await this.deps.prisma.artifact.findMany({
         where: {
           spaceId: conversation.spaceId,
@@ -191,6 +204,7 @@ export class TeamChat {
     const text =
       [message.content.trim(), ...stored.unavailable].filter(Boolean).join("\n") ||
       (stored.artifacts.length ? "" : "[file (unavailable)]");
+    const prompt = promptTextForAttachments(text, stored.artifacts);
     const visible = await this.deps.events.sendUserMessage({
       spaceId: conversation.spaceId,
       threadId: conversation.thread.id,
@@ -200,18 +214,24 @@ export class TeamChat {
         ...(text ? [{ kind: "text" as const, text }] : []),
         ...stored.artifacts.map((artifact) => messageBlockForArtifact(artifact)),
       ],
-      prompt: promptTextForAttachments(text, stored.artifacts),
+      prompt,
       trigger: "messaging",
       clientNonce: `teamchat-transcript:${conversation.provider}:${message.providerEventId}`,
       createRun: false,
     });
     // Its transcript was mirrored once and has since aged out of the chat; there is nothing to link.
     if (visible.pruned) return;
+    // Only the process that transcribed a voice note has its words; the thread copy keeps none,
+    // so they are kept here for the run and the ambient decision that read the message later.
+    const promptContent = stored.artifacts.some((artifact) => artifact.transcript)
+      ? prompt
+      : undefined;
     await this.deps.prisma.externalMessage.update({
       where: { id: message.id },
-      data: { threadMessageId: visible.messageId },
+      data: { threadMessageId: visible.messageId, ...(promptContent ? { promptContent } : {}) },
     });
     message.threadMessageId = visible.messageId;
+    if (promptContent) message.promptContent = promptContent;
   }
 
   /**
@@ -237,7 +257,7 @@ export class TeamChat {
     await this.mirrorTranscript(message);
     const batch = readBatchContext(message.batchContext);
     const prompt =
-      batch?.prompt ?? teamChatPrompt(conversation.provider, message.senderName, message.content);
+      batch?.prompt ?? teamChatPrompt(conversation.provider, message.senderName, said(message));
     const transcripts = await this.deps.prisma.message.findMany({
       where: {
         threadId: thread.id,
@@ -485,7 +505,7 @@ export class TeamChat {
               eventId: message.providerEventId,
               senderId: message.senderId,
               senderName: message.senderName,
-              content: message.content,
+              content: said(message),
             })),
           })
         : { act: false, reason: "Ambient engagement judge is unavailable." };
@@ -513,7 +533,7 @@ export class TeamChat {
               messages: judged.map((message) => ({
                 senderId: message.senderId,
                 senderName: message.senderName,
-                content: message.content,
+                content: said(message),
               })),
             }),
           }),
@@ -610,6 +630,7 @@ export class TeamChat {
         senderId: true,
         senderName: true,
         content: true,
+        promptContent: true,
         status: true,
         batchContext: true,
         threadMessageId: true,

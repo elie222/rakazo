@@ -4,7 +4,7 @@ import type {
   TeamChatInboundMessage,
 } from "@rakazo/adapter-kit";
 import { teamChatEngageJob } from "@rakazo/adapter-kit";
-import type { TeamChat } from "@rakazo/adapters";
+import type { TeamChat, TranscriptFiles } from "@rakazo/adapters";
 import {
   TEAM_CHAT_ENGAGE_BACKUP_MS,
   TEAM_CHAT_ROUTING_MS,
@@ -14,8 +14,8 @@ import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { isUniqueViolation, spacePaused } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import type { InboundAttachmentStore } from "./inbound-attachments.js";
-import { storeInboundAttachments } from "./inbound-attachments.js";
+import type { InboundAttachmentStore, InboundVoiceTranscriber } from "./inbound-attachments.js";
+import { storeInboundAttachments, transcribeStoredAttachments } from "./inbound-attachments.js";
 import type { MessagingReceipts } from "./messaging-receipts.js";
 
 export interface TeamChatBridgeDeps {
@@ -24,6 +24,8 @@ export interface TeamChatBridgeDeps {
   jobs: Pick<JobPublisher, "enqueueIn">;
   fetchThreadHistory?: (message: TeamChatInboundMessage) => Promise<TeamChatInboundMessage[]>;
   storeAttachment?: InboundAttachmentStore;
+  /** Transcribes the voice notes of live messages; thread history is never transcribed. */
+  transcribe?: InboundVoiceTranscriber;
   providerId: string;
   botId: string;
   workspaceId?: string;
@@ -41,6 +43,8 @@ export type TeamChatInboundTarget = {
   externalMessageId: string;
   /** Routine routing owns the message until it settles or its time runs out. */
   deferred: boolean;
+  /** The files this delivery stored for the message, with their transcripts. */
+  files?: TranscriptFiles;
 };
 
 /**
@@ -51,6 +55,12 @@ export type TeamChatInboundTarget = {
  */
 export class TeamChatBridge {
   private readonly threadBackfills = new Map<string, Promise<void>>();
+  /**
+   * Live messages whose files are being stored, transcribed and mirrored, by id. A redelivery
+   * that arrives meanwhile waits for that pass instead of mirroring the message without the
+   * transcript, which only the first pass has.
+   */
+  private readonly mirrors = new Map<string, Promise<TranscriptFiles>>();
   private target: Promise<TargetBot> | undefined;
 
   constructor(private readonly deps: TeamChatBridgeDeps) {}
@@ -91,13 +101,9 @@ export class TeamChatBridge {
         this.handled(externalMessageId),
       );
     }
-    if (!recorded.threadMessageId) {
-      const files = await this.storeFiles(recorded.id, conversation, message.attachments ?? []);
-      await this.deps.teamChat.mirrorTranscript(
-        { ...recorded, externalConversation: conversation },
-        files,
-      );
-    }
+    const files = recorded.threadMessageId
+      ? undefined
+      : await this.mirrorLive({ ...recorded, externalConversation: conversation }, message);
     if (recorded.status === "received")
       await this.deps.teamChat.startAgentRun(recorded.id, ["received"]);
     return {
@@ -107,7 +113,28 @@ export class TeamChatBridge {
       threadId: conversation.thread.id,
       externalMessageId: recorded.id,
       deferred: recorded.status === "deferred",
+      ...(files?.artifacts.length || files?.unavailable.length ? { files } : {}),
     };
+  }
+
+  private mirrorLive(
+    recorded: Parameters<TeamChatBridgeDeps["teamChat"]["mirrorTranscript"]>[0],
+    message: TeamChatInboundMessage,
+  ): Promise<TranscriptFiles> {
+    const pending = this.mirrors.get(recorded.id);
+    if (pending) return pending;
+    const mirror = (async () => {
+      const files = await this.storeFiles(
+        recorded.id,
+        recorded.externalConversation,
+        message.attachments ?? [],
+        { transcribe: true },
+      );
+      await this.deps.teamChat.mirrorTranscript(recorded, files);
+      return files;
+    })();
+    this.mirrors.set(recorded.id, mirror);
+    return mirror.finally(() => this.mirrors.delete(recorded.id));
   }
 
   /**
@@ -201,20 +228,22 @@ export class TeamChatBridge {
     externalMessageId: string,
     conversation: { spaceId: string; userId: string; botId: string },
     attachments: MessagingInboundAttachment[],
-    limit = ATTACHMENT_MAX_COUNT,
-    downloadDeadline?: number,
-  ) {
+    options: { limit?: number; downloadDeadline?: number; transcribe?: boolean } = {},
+  ): Promise<TranscriptFiles> {
     const { stored, unavailable } = await storeInboundAttachments(
       this.deps.storeAttachment,
       conversation,
       attachments,
       {
         clientNonce: (index) => teamChatAttachmentNonce(externalMessageId, index),
-        limit,
-        downloadDeadline,
+        limit: options.limit ?? ATTACHMENT_MAX_COUNT,
+        downloadDeadline: options.downloadDeadline,
       },
     );
-    return { artifacts: stored.map(({ artifact }) => artifact), unavailable };
+    const artifacts = options.transcribe
+      ? await transcribeStoredAttachments(this.deps.transcribe, conversation, stored)
+      : stored.map(({ artifact }) => artifact);
+    return { artifacts, unavailable };
   }
 
   private async backfillThreadHistory(message: TeamChatInboundMessage): Promise<void> {
@@ -298,13 +327,10 @@ export class TeamChatBridge {
         update: {},
       });
       if (recorded.threadMessageId) continue;
-      const files = await this.storeFiles(
-        recorded.id,
-        conversation,
-        message.attachments ?? [],
-        fileLimits[index],
+      const files = await this.storeFiles(recorded.id, conversation, message.attachments ?? [], {
+        limit: fileLimits[index],
         downloadDeadline,
-      );
+      });
       await this.deps.teamChat.mirrorTranscript(
         { ...recorded, externalConversation: conversation },
         files,

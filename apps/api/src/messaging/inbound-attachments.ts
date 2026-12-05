@@ -1,10 +1,28 @@
 import type { MessagingInboundAttachment } from "@rakazo/adapter-kit";
 import { unavailableFileLine } from "@rakazo/adapters";
 import { isAttachmentAudioMimeType } from "@rakazo/contracts";
-import { AttachmentValidationError } from "@rakazo/core";
+import { AttachmentValidationError, normalizeVoiceTranscript } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 
 type InboundArtifact = { id: string; name: string; mimeType: string; size: number };
+
+/** A stored inbound attachment, with spoken words when audio was transcribed. */
+export type StoredInboundAttachment = InboundArtifact & { transcript?: string };
+
+/**
+ * Transcribes inbound audio with the bot owner's voice provider. On null or a throw only the file
+ * reference is delivered. `signal` aborts when the budget runs out.
+ */
+export type InboundVoiceTranscriber = (input: {
+  spaceId: string;
+  userId: string;
+  audio: Uint8Array;
+  mimeType: string;
+  signal: AbortSignal;
+}) => Promise<string | null>;
+
+/** Time for all voice note transcripts of one inbound message; files are delivered without them after it. */
+export const VOICE_TRANSCRIBE_BUDGET_MS = 20_000;
 
 /**
  * Why a file never reached the bot, in plain words: refused for its size or type, tried and
@@ -101,4 +119,65 @@ export async function storeInboundAttachments(
     }
   }
   return { stored, unavailable };
+}
+
+/**
+ * Transcribes the audio among stored attachments, in order, under one budget for them all. Run it
+ * after every download, so a slow transcription cannot use up the download deadline of the files
+ * that follow. Each file keeps its place whether or not it was transcribed.
+ */
+export async function transcribeStoredAttachments(
+  transcribe: InboundVoiceTranscriber | undefined,
+  ids: { spaceId: string; userId: string },
+  stored: ReadonlyArray<{ artifact: InboundArtifact; bytes: Uint8Array | undefined }>,
+): Promise<StoredInboundAttachment[]> {
+  const deadline = Date.now() + VOICE_TRANSCRIBE_BUDGET_MS;
+  const artifacts: StoredInboundAttachment[] = [];
+  for (const { artifact, bytes } of stored)
+    artifacts.push(await withVoiceTranscript(transcribe, ids, artifact, bytes, deadline));
+  return artifacts;
+}
+
+/**
+ * Best-effort transcript for a stored audio attachment. No provider, oversize
+ * audio or a failed call leaves the artifact unchanged, so the message is
+ * still delivered with the file reference.
+ */
+async function withVoiceTranscript(
+  transcribe: InboundVoiceTranscriber | undefined,
+  ids: { spaceId: string; userId: string },
+  artifact: InboundArtifact,
+  bytes: Uint8Array | undefined,
+  deadline: number,
+): Promise<StoredInboundAttachment> {
+  if (!transcribe || !bytes || !isAttachmentAudioMimeType(artifact.mimeType)) return artifact;
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) return artifact;
+  // The timer both stops waiting and cancels the provider call, so a stalled
+  // request does not keep running after the message is delivered without it.
+  const cancel = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<null>((resolve) => {
+    timer = setTimeout(() => {
+      cancel.abort();
+      resolve(null);
+    }, remaining);
+  });
+  const call = transcribe({
+    spaceId: ids.spaceId,
+    userId: ids.userId,
+    audio: bytes,
+    mimeType: artifact.mimeType,
+    signal: cancel.signal,
+  }).catch((error) => {
+    // Reason only: the audio and the transcript never reach the log.
+    getLogger().warn("messaging attachment transcription failed", {
+      reason: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  });
+  const transcript = await Promise.race([call, timedOut]).finally(() => clearTimeout(timer));
+  // Normalized once here, so the direct prompt and the routine payload carry the same bounded text.
+  const normalized = normalizeVoiceTranscript(transcript);
+  return normalized ? { ...artifact, transcript: normalized } : artifact;
 }

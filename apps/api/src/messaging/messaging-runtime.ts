@@ -105,6 +105,7 @@ export async function startMessagingRuntime({
         jobs,
         fetchThreadHistory: createMessagingTeamChatHistory(messaging),
         storeAttachment: stores.teamChat,
+        transcribe: inboundDeps.transcribe,
         providerId: "slack",
         botId,
         workspaceId: installation?.workspaceId,

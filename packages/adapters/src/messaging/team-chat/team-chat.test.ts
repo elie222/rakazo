@@ -7,7 +7,7 @@ import {
   teamChatEngageJobKey,
 } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import { teamChatAmbientPrompt, teamChatPrompt } from "@rakazo/core";
+import { promptTextForAttachments, teamChatAmbientPrompt, teamChatPrompt } from "@rakazo/core";
 import type { Prisma, PrismaClient, SendUserMessageInput, SendUserMessageResult } from "@rakazo/db";
 import { SendClaimLostError, SpaceDeletionInProgressError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
@@ -38,6 +38,7 @@ interface ExternalMessageRow {
   senderName: string;
   senderIsBot: boolean;
   content: string;
+  promptContent: string | null;
   status: string;
   engagementReason: string | null;
   judgedAt: Date | null;
@@ -311,6 +312,7 @@ function setup(
       senderName: "Ada",
       senderIsBot: false,
       content: `Message ${recorded}`,
+      promptContent: null,
       status: "received",
       engagementReason: null,
       judgedAt: null,
@@ -651,6 +653,40 @@ describe("TeamChat.mirrorTranscript", () => {
     expect(chat.row(message.id)?.threadMessageId).toBeNull();
     expect(chat.threadMessages.size).toBe(0);
   });
+
+  it("keeps a voice note's transcript for the run, which reads the message after the mirror", async () => {
+    const chat = setup();
+    const message = chat.record({ content: "Listen" });
+    const voice = { id: "file-1", name: "voice.ogg", mimeType: "audio/ogg", size: 9 };
+
+    await chat.teamChat.mirrorTranscript(chat.view(message.id), {
+      artifacts: [{ ...voice, transcript: "Ship it Friday" }],
+      unavailable: ["[file big.zip (unavailable)]"],
+    });
+    await chat.teamChat.startAgentRun(message.id, ["received"]);
+
+    const said = promptTextForAttachments("Listen\n[file big.zip (unavailable)]", [
+      { ...voice, transcript: "Ship it Friday" },
+    ]);
+    expect(chat.row(message.id)).toMatchObject({ content: "Listen", promptContent: said });
+    // The thread copy shows what was sent; the words stay out of its blocks.
+    expect(JSON.stringify(chat.transcripts()[0]?.blocks)).not.toContain("Ship it Friday");
+    expect(chat.runSends()).toEqual([
+      expect.objectContaining({ prompt: teamChatPrompt("slack", "Ada", said) }),
+    ]);
+  });
+
+  it("keeps no prompt text for a message without a transcript", async () => {
+    const chat = setup();
+    const message = chat.record({ content: "Report" });
+
+    await chat.teamChat.mirrorTranscript(chat.view(message.id), {
+      artifacts: [{ id: "file-1", name: "voice.ogg", mimeType: "audio/ogg", size: 9 }],
+      unavailable: [],
+    });
+
+    expect(chat.row(message.id)?.promptContent).toBeNull();
+  });
 });
 
 describe("TeamChat.routeToAgent and drop", () => {
@@ -865,6 +901,34 @@ describe("TeamChat.ambientJob", () => {
     expect(chat.continued()).toEqual([chat.row(question.id)?.runId]);
     expect(chat.jobs.has(teamChatEngageJobKey(question.id))).toBe(false);
     expect(judged.every(({ id }) => chat.row(id)?.threadMessageId)).toBe(true);
+  });
+
+  it("judges and answers a voice note by its transcript", async () => {
+    const chat = setup({ judge: async () => ({ act: true, reason: "Asked a question." }) });
+    const voice = chat.ambient({ content: "", promptContent: "[voice note transcript: Ready?]" });
+
+    await chat.teamChat.ambientJob(chat.conversation.id);
+
+    const heard = [
+      { senderId: voice.senderId, senderName: voice.senderName, content: voice.promptContent! },
+    ];
+    expect(chat.decide).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messages: [{ eventId: voice.providerEventId, ...heard[0] }],
+      }),
+    );
+    expect(chat.runSends()).toEqual([
+      expect.objectContaining({
+        prompt: teamChatAmbientPrompt({
+          provider: "slack",
+          channelId: "slack:C-1",
+          channelName: "launch",
+          rules: "Help with launches.",
+          reason: "Asked a question.",
+          messages: heard,
+        }),
+      }),
+    ]);
   });
 
   it("answers the latest message when the judge names none it was shown", async () => {

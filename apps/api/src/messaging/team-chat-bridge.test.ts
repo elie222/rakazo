@@ -13,13 +13,14 @@ import {
   teamChatAttachmentNonce,
 } from "@rakazo/adapters";
 import type { MessageBlock } from "@rakazo/contracts";
-import { userTurnMessageForRun } from "@rakazo/core";
+import { promptTextForAttachments, userTurnMessageForRun } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import type { Prisma, PrismaClient, SendUserMessageInput, SendUserMessageResult } from "@rakazo/db";
 import { SendClaimLostError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { materializeCurrentTurnFiles } from "../../../../packages/adapters/src/storage/thread-artifacts.js";
-import type { InboundAttachmentStore } from "./inbound-attachments.js";
+import type { InboundAttachmentStore, InboundVoiceTranscriber } from "./inbound-attachments.js";
+import { VOICE_TRANSCRIBE_BUDGET_MS } from "./inbound-attachments.js";
 import type { MessagingReceipts } from "./messaging-receipts.js";
 import { TeamChatBridge } from "./team-chat-bridge.js";
 
@@ -52,6 +53,7 @@ interface ExternalMessageRow {
   senderName: string;
   senderIsBot: boolean;
   content: string;
+  promptContent: string | null;
   replyThreadId: string | null;
   status: string;
   engagementReason: string | null;
@@ -115,6 +117,7 @@ function setup(
     acknowledge?: Acknowledge;
     workspaceId?: string;
     isAvailable?: () => Promise<boolean>;
+    transcribe?: InboundVoiceTranscriber;
   } = {},
 ) {
   const bot = { id: "bot-1", spaceId: "space-1", userId: "owner-1", archivedAt: null };
@@ -149,6 +152,7 @@ function setup(
       engagementReason: null,
       judgedAt: null,
       batchContext: null,
+      promptContent: null,
       threadMessageId: null,
       runId: null,
       replyThreadId: null,
@@ -344,6 +348,7 @@ function setup(
     jobs: publisher,
     fetchThreadHistory,
     storeAttachment,
+    transcribe: options.transcribe,
     providerId: "slack",
     botId: "bot-1",
     workspaceId: options.workspaceId,
@@ -353,6 +358,7 @@ function setup(
 
   return {
     bridge,
+    teamChat,
     prisma,
     jobs,
     runs,
@@ -670,6 +676,134 @@ describe("TeamChatBridge.receive", () => {
   });
 });
 
+describe("TeamChatBridge voice notes", () => {
+  const voice = {
+    name: "voice.ogg",
+    mimeType: "audio/ogg",
+    fetch: async () => new Uint8Array([1, 2, 3]),
+  };
+  const voiceArtifact = { id: "document-1", name: "voice.ogg", mimeType: "audio/ogg", size: 3 };
+  /** Stores files as a fresh download does, handing back the audio it fetched. */
+  const downloading = (chat: ReturnType<typeof setup>) =>
+    chat.storeAttachment.mockImplementation(async (input) => ({
+      ...(await chat.store(input)),
+      bytes: await input.attachment.fetch(),
+    }));
+  const said = (transcript?: string) =>
+    promptTextForAttachments("", [{ ...voiceArtifact, ...(transcript ? { transcript } : {}) }]);
+
+  it("hands a live voice note's words to the run and to routine routing", async () => {
+    const transcribe = vi.fn<InboundVoiceTranscriber>(async () => "Ship it Friday");
+    const chat = setup({ transcribe });
+    downloading(chat);
+
+    const target = await chat.bridge.receive(inbound({ content: "", attachments: [voice] }));
+
+    expect(transcribe).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ spaceId: "space-1", userId: "owner-1", mimeType: "audio/ogg" }),
+    );
+    expect(chat.row(target.externalMessageId)).toMatchObject({
+      content: "",
+      promptContent: said("Ship it Friday"),
+    });
+    expect(chat.runSends()).toEqual([
+      expect.objectContaining({ prompt: `Slack message from Ada:\n\n${said("Ship it Friday")}` }),
+    ]);
+    expect(target.files).toEqual({
+      artifacts: [{ ...voiceArtifact, transcript: "Ship it Friday" }],
+      unavailable: [],
+    });
+  });
+
+  it("gives the backup run a voice note's words when the run could not start on receipt", async () => {
+    const chat = setup({ transcribe: async () => "Ship it Friday" });
+    downloading(chat);
+    chat.sendUserMessage.mockImplementationOnce(chat.send);
+    chat.sendUserMessage.mockRejectedValueOnce(new Error("database unavailable"));
+
+    await expect(
+      chat.bridge.receive(inbound({ content: "", attachments: [voice] })),
+    ).rejects.toThrow("database unavailable");
+    const row = chat.byEvent("Ev-1")!;
+    await chat.teamChat.startAgentRun(row.id, ["received"]);
+
+    expect(chat.runSends().at(-1)).toMatchObject({
+      prompt: `Slack message from Ada:\n\n${said("Ship it Friday")}`,
+    });
+  });
+
+  it("makes a redelivery wait for the transcript of the delivery still mirroring", async () => {
+    const heard = deferred<string | null>();
+    const transcribe = vi.fn<InboundVoiceTranscriber>(() => heard.promise);
+    const chat = setup({ transcribe });
+    downloading(chat);
+    const message = inbound({ content: "", attachments: [voice] });
+
+    const first = chat.bridge.receive(message);
+    await vi.waitFor(() => expect(transcribe).toHaveBeenCalledOnce());
+    const second = chat.bridge.receive(message);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(chat.sendUserMessage).not.toHaveBeenCalled();
+    heard.resolve("Ship it Friday");
+    const [target, again] = await Promise.all([first, second]);
+
+    expect(again.files).toEqual(target.files);
+    expect(transcribe).toHaveBeenCalledOnce();
+    expect(chat.transcripts()).toEqual([
+      expect.objectContaining({ prompt: said("Ship it Friday") }),
+    ]);
+    expect(chat.row(target.externalMessageId)?.promptContent).toBe(said("Ship it Friday"));
+    expect((chat.bridge as unknown as { mirrors: Map<string, unknown> }).mirrors.size).toBe(0);
+  });
+
+  it.each(["fails", "times out"])(
+    "still delivers a voice note whose transcription %s",
+    async (how) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const chat = setup({
+          transcribe: async ({ signal }) => {
+            if (how === "fails") throw new Error("provider down");
+            return await new Promise((_, reject) => signal.addEventListener("abort", reject));
+          },
+        });
+        downloading(chat);
+
+        const receiving = chat.bridge.receive(inbound({ content: "", attachments: [voice] }));
+        if (how === "times out") {
+          await vi.waitFor(() => expect(chat.storeAttachment).toHaveBeenCalledOnce());
+          await vi.advanceTimersByTimeAsync(VOICE_TRANSCRIBE_BUDGET_MS);
+        }
+        const target = await receiving;
+
+        expect(chat.transcripts()).toEqual([
+          expect.objectContaining({
+            blocks: [
+              {
+                kind: "file",
+                artifactId: "document-1",
+                name: "voice.ogg",
+                mimeType: "audio/ogg",
+                size: 3,
+              },
+            ],
+            prompt: said(),
+          }),
+        ]);
+        expect(chat.row(target.externalMessageId)?.promptContent).toBeNull();
+        // The run gets the file, as it did before transcripts.
+        expect(chat.runSends()).toEqual([
+          expect.objectContaining({
+            blocks: expect.arrayContaining([expect.objectContaining({ artifactId: "document-1" })]),
+          }),
+        ]);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+});
+
 describe("TeamChatBridge thread history", () => {
   const mention = inbound({
     eventId: "100.9",
@@ -732,6 +866,31 @@ describe("TeamChatBridge thread history", () => {
     // History is context only: nothing answers it.
     expect(chat.continued()).toEqual([chat.byEvent("100.9")?.runId]);
     expect([...chat.jobs.keys()]).toEqual([`run:${chat.byEvent("100.9")?.runId}`]);
+  });
+
+  it("never transcribes the voice notes of earlier messages in the thread", async () => {
+    const transcribe = vi.fn<InboundVoiceTranscriber>(async () => "Ship it Friday");
+    const chat = setup({
+      transcribe,
+      history: [
+        {
+          ...earlier("100.1"),
+          attachments: [
+            { name: "voice.ogg", mimeType: "audio/ogg", fetch: async () => new Uint8Array([1]) },
+          ],
+        },
+      ],
+    });
+    chat.storeAttachment.mockImplementation(async (input) => ({
+      ...(await chat.store(input)),
+      bytes: await input.attachment.fetch(),
+    }));
+
+    await chat.bridge.receive(mention);
+
+    expect(chat.storeAttachment).toHaveBeenCalledOnce();
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(chat.byEvent("100.1")?.promptContent).toBeNull();
   });
 
   it("waits for an unfinished backfill before recording later messages in the thread", async () => {

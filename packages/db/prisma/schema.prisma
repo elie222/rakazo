@@ -3074,6 +3074,9 @@ model ExternalMessage {
   senderName             String
   senderIsBot            Boolean               @default(false)
   content                String
+  /// What the bot reads for this message when it carried a voice note: the text with its
+  /// transcripts. Null for every other message, which the bot reads as `content`.
+  promptContent          String?
   replyThreadId          String?
   batchContext           String?
   engagementReason       String?
