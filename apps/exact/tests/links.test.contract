@@ -115,6 +115,21 @@ test "a web Labs link falls back to Settings when the account has no lab" on web
   expect text "settings-title" == "Account"
   expect tree missing "settings-labs"
 
+test "a signed-out Labs link opens when the eligible profile finishes loading" on web, macos
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1","labsAvailable":["board"],"labs":[]}} after 1000
+  at "/app?settings=labs"
+  clock settle
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  clock +2000
+  clock data
+  clock settle
+  expect text "settings-title" == "Labs"
+  expect tree has "lab-board"
+
 test "launching signed out from a chat link opens it after sign-in" on web, macos
   at "/app/b2"
   clock data
