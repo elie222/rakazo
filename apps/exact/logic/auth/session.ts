@@ -376,10 +376,10 @@ function sameSession(store: Store, base: string, token: string): boolean {
   return store.get(KEPT.token) === token && serverBase(store) === base;
 }
 
-export const WEBHOOK_PROVIDER_SIGN_IN_UNAVAILABLE =
+export const IDENTITY_SIGN_IN_UNAVAILABLE =
   "Open Rakazo Exact on iPhone or Mac to confirm your identity.";
 
-export function supportsWebhookSignIn(platform: string): boolean {
+export function supportsIdentitySignIn(platform: string): boolean {
   return platform === "ios" || platform === "macos";
 }
 
@@ -456,6 +456,7 @@ export const sessionSources: Pick<
   | "startProviderSignIn"
   | "finishProviderSignIn"
   | "startVaultSignIn"
+  | "startAccountIdentitySignIn"
   | "startRoutineWebhookSignIn"
   | "cancelRoutineWebhookSignIn"
   | "finishVaultSignIn"
@@ -576,9 +577,13 @@ export const sessionSources: Pick<
   startVaultSignIn: ([spaceId, item, edit, platform], store) =>
     startIdentitySignIn(store, platform, { vault: { spaceId, item, edit } }),
 
+  startAccountIdentitySignIn: ([platform], store) =>
+    supportsIdentitySignIn(platform)
+      ? startIdentitySignIn(store, platform, {})
+      : { url: "", error: IDENTITY_SIGN_IN_UNAVAILABLE },
+
   startRoutineWebhookSignIn: async ([platform, target], store) => {
-    if (!supportsWebhookSignIn(platform))
-      return { url: "", error: WEBHOOK_PROVIDER_SIGN_IN_UNAVAILABLE };
+    if (!supportsIdentitySignIn(platform)) return { url: "", error: IDENTITY_SIGN_IN_UNAVAILABLE };
     const webhook = webhookDestination.safeParse(target);
     if (!webhook.success) return { url: "", error: "Open the chat and try again." };
     const pending = trackWebhookSignIn(webhook.data);
