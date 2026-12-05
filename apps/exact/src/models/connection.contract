@@ -6,7 +6,7 @@ use Reply, Choice from "../shapes.contract"
 use ConnectionForm, Probe, Connected, SignInStart from "./shapes.contract"
 use ActionRow, SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsButton, SettingsError from "../ui/settings.contract"
 use Switch from "../ui/switch.contract"
-use LinkRow, ChoiceMenu from "./models.contract"
+use LinkRow, ChoiceMenu, SettingsChoice from "./models.contract"
 
 // The form as a route of its own, on a phone or a narrow window.
 component ConnectionRoute
@@ -79,6 +79,8 @@ component ConnectionBody
   derive retention = retentionEdited ? retentionDraft : form.retentionOn
   derive probe = match probed { case some(p) => p, case none => Probe(asked="", models=[], error="") }
   derive protocol = protocolDraft != "" ? protocolDraft : (baseUrlEdited ? "auto" : form.apiProtocol)
+  derive protocols = [Choice(key="auto", title="Automatic"), Choice(key="chat-completions", title="Chat Completions"), Choice(key="responses", title="Responses"), Choice(key="anthropic-messages", title="Anthropic Messages")]
+  derive protocolTitle = match first(protocols.filter(p => p.key == protocol)) { case some(p) => p.title, case none => "" }
   derive probeKey = `${providerKey}:${credentialId}:${probeRevision}`
   derive found = probe.asked == probeKey ? probe.models : []
   derive start = match started { case some(r) => r, case none => SignInStart(error="", loginId="", mode="", url="", userCode="", expires=0) }
@@ -251,11 +253,8 @@ component ConnectionBody
                 testId="connection-advanced")
               if showAdvanced
                 SettingsRow(label="Protocol", first=false)
-                  select value=protocol change=editProtocol disabled=busy aria-label="Protocol" testId="connection-protocol"
-                    option "Automatic" value="auto"
-                    option "Chat Completions" value="chat-completions"
-                    option "Responses" value="responses"
-                    option "Anthropic Messages" value="anthropic-messages"
+                  SettingsChoice(id="connection-protocol", optionTestId="connection-protocol-option", label="Protocol",
+                    choices=protocols, selected=protocol, selectedTitle=protocolTitle, disabled=busy, pick=editProtocol)
           ChoiceMenu(menuId="compatible-models", label="Model",
             choices=found.map(m => Choice(key=m, title=m)).concat([Choice(key="\n", title="Other model…")]),
             selected=modelId, pick=pickModel, testId="compatible-model")

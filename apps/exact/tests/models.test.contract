@@ -528,7 +528,7 @@ test "An inherited Space Models link still explains which settings apply"
   expect text "space-models-inherited" == "Uses account model settings."
   expect tree missing "role-main-empty"
 
-test "Changing the compatible protocol refreshes model discovery" on web, macos
+test "Changing the compatible protocol refreshes model discovery"
   answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"openai-compatible","providerName":"Custom server","id":"custom","label":"Custom","placeholder":true}]}
   answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[]}
   answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json":{"models":["first-model"]}}
@@ -546,13 +546,14 @@ test "Changing the compatible protocol refreshes model discovery" on web, macos
   expect text "connection-model" == "first-model"
   tap "connection-advanced"
   answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json":{"models":["another-model"]}}
-  type "connection-protocol" "responses"
+  tap "connection-protocol"
+  tap "connection-protocol-option-2"
   clock +500
   clock data
-  expect text "connection-protocol" == "responses"
+  expect text "connection-protocol" == "Responses"
   expect text "connection-model" == "another-model"
 
-test "A custom address entered from a preset offers protocol selection" on web, macos
+test "A custom address entered from a preset offers protocol selection"
   answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"openai-compatible","providerName":"Custom server","id":"custom","label":"Custom","placeholder":true,"endpointPresets":[{"name":"Hosted preset","baseUrl":"https://preset.example.test/v1","apiProtocol":"chat-completions"}]}]}
   answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[]}
   answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json":{"models":["example-model"]}}
@@ -569,8 +570,9 @@ test "A custom address entered from a preset offers protocol selection" on web, 
   clock +500
   clock data
   tap "connection-advanced"
-  type "connection-protocol" "anthropic-messages"
+  tap "connection-protocol"
+  tap "connection-protocol-option-3"
   clock +500
   clock data
-  expect text "connection-protocol" == "anthropic-messages"
+  expect text "connection-protocol" == "Anthropic Messages"
   expect enabled "connection-save"
