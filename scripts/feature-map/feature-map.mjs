@@ -763,9 +763,8 @@ export const areas = [
         name: "Wallet and spending limit",
         web: ["settings:wallet"],
         mobile: ["(settings)/wallet", "(settings)/spending-limit"],
-        exact: ["pane:approvals"],
-        status: "partial",
-        gap: "The spending limit and recent payments are in Approvals. No wallet to connect or disconnect.",
+        exact: ["pane:approvals", "pane:wallet"],
+        status: "done",
       },
       {
         id: "organization",

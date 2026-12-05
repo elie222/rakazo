@@ -10,6 +10,7 @@ import { toolPermissionSources } from "./apps/tool-permissions.ts";
 import { sessionSources } from "./auth/session.ts";
 import { billingSources } from "./billing/billing.ts";
 import { referralSources } from "./billing/referral.ts";
+import { walletSources } from "./billing/wallet.ts";
 import { boardSources } from "./board/board.ts";
 import { agentImportSources } from "./bots/agent-import.ts";
 import { botModelSources } from "./bots/bot-model.ts";
@@ -120,6 +121,7 @@ installConsoleLogger("exact");
 const sources: Sources = {
   ...sessionSources,
   ...billingSources,
+  ...walletSources,
   ...referralSources,
   ...inboxSources,
   ...inviteSources,

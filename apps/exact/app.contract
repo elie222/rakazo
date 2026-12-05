@@ -854,7 +854,7 @@ component App
                           routineRevision=(routineRevision + signals.runs), openRoutine=openRoutinePanel(pickedChat.id),
                           openSaved=openSavedRoutinePanel(pickedChat.id), pagesRevision=signals.pages,
                           openPage=openPage, sharePage=openPageShare)
-                Commands(inbox=inbox, picked=picked, time=time, scheme=scheme, billing=session.billingEnabled, desktop=(page.platform != "web"), mac=(page.platform == "macos"),
+                Commands(inbox=inbox, picked=picked, time=time, scheme=scheme, billing=session.billingEnabled, wallet=(session.walletProvider != ""), desktop=(page.platform != "web"), mac=(page.platform == "macos"),
                   canGoBack=canStepBackInChats, canGoForward=canStepForwardInChats, goBack=backInChats, goForward=forwardInChats,
                   modelPicker=session.modelPicker, dictationShortcut=(not phone and canDictateWithKeyboard), typing=((searching and not sidebarCollapsed) or focusedId == "composer"), pagesRevision=signals.pages, pick=pick, openNew=openNew, openNewGroup=openNewGroup, openNewSpace=openNewSpace, openApps=openApps,
                   openTemplates=openTemplatesOver, openImport=openAgentImport, openSearch=openSearch, openPage=openPage, openSettings=follow,
