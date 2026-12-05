@@ -468,10 +468,7 @@ export async function reviewPluginSubmission(
   input: PluginSubmissionReview,
   signal?: AbortSignal,
 ): Promise<PluginSubmission> {
-  const row = await deps.prisma.pluginSubmission.findUnique({
-    where: { id: input.id },
-    include: { integrationClaim: submissionRelations.integrationClaim },
-  });
+  const row = await deps.prisma.pluginSubmission.findUnique({ where: { id: input.id } });
   if (!row) throw new ORPCError("NOT_FOUND", { message: "Submission not found" });
   if (row.status !== "pending") throw new ORPCError("CONFLICT", { message: "Already reviewed" });
   let listing = {};
@@ -501,11 +498,6 @@ export async function reviewPluginSubmission(
   }
   const status = input.decision === "approve" ? "approved" : "rejected";
   const reason = input.decision === "reject" ? input.reason : null;
-  const claim = row.integrationClaim;
-  const integrationUrl =
-    claim?.status === "approved" && claim.claim
-      ? integrationPageUrl(claim.claim)
-      : INTEGRATIONS_DIRECTORY_URL;
   // During the preview another admin may decide or the author may resubmit; only the reviewed
   // version is decided, once.
   const decided = await deps.prisma.pluginSubmission.updateMany({
@@ -514,6 +506,15 @@ export async function reviewPluginSubmission(
   });
   if (decided.count === 0)
     throw new ORPCError("CONFLICT", { message: "Changed or already reviewed. Reload to see it." });
+  const reviewed = await deps.prisma.pluginSubmission.findUniqueOrThrow({
+    where: { id: row.id },
+    include: { integrationClaim: submissionRelations.integrationClaim },
+  });
+  const claim = reviewed.integrationClaim;
+  const integrationUrl =
+    claim?.status === "approved" && claim.claim
+      ? integrationPageUrl(claim.claim)
+      : INTEGRATIONS_DIRECTORY_URL;
   // The decision is saved: the author's language (English without an account) only shapes the email.
   sendLater(
     deps,
@@ -534,9 +535,7 @@ export async function reviewPluginSubmission(
         ),
       ),
   );
-  return pluginSubmissionDto(
-    await deps.prisma.pluginSubmission.findUniqueOrThrow({ where: { id: row.id } }),
-  );
+  return pluginSubmissionDto(reviewed);
 }
 
 /** Newest approval per repository and folder. */

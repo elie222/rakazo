@@ -74,25 +74,13 @@ function fakePrisma(users: Array<{ id: string; email: string; emailVerified: boo
       if (!row || !select?.integrationClaim) return row ?? null;
       return { integrationClaim: rows.find((claim) => claim.id === row.pageSubmissionId) ?? null };
     },
-    findUnique: async ({
-      where,
-      include,
-    }: {
-      where: { id?: string; confirmToken?: string };
-      include?: { integrationClaim?: unknown };
-    }) => {
+    findUnique: async ({ where }: { where: { id?: string; confirmToken?: string } }) => {
       const row = rows.find((candidate) =>
         where.confirmToken
           ? candidate.confirmToken === where.confirmToken
           : candidate.id === where.id,
       );
-      if (!row) return null;
-      return include?.integrationClaim
-        ? {
-            ...row,
-            integrationClaim: rows.find((claim) => claim.id === row.pageSubmissionId) ?? null,
-          }
-        : { ...row };
+      return row ? { ...row } : null;
     },
     create: async ({ data }: { data: Record<string, unknown> }) => {
       const row = stamp({
@@ -105,8 +93,10 @@ function fakePrisma(users: Array<{ id: string; email: string; emailVerified: boo
       rows.push(row);
       return row;
     },
-    findUniqueOrThrow: async ({ where }: { where: { id: string } }) =>
-      rows.find((row) => row.id === where.id)!,
+    findUniqueOrThrow: async ({ where }: { where: { id: string } }) => {
+      const row = rows.find((row) => row.id === where.id)!;
+      return { ...row, integrationClaim: rows.find((claim) => claim.id === row.pageSubmissionId) };
+    },
     update: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
       const row = rows.find((candidate) => candidate.id === where.id)!;
       Object.assign(row, data);
@@ -416,13 +406,16 @@ describe("reviewing submissions", () => {
       vi.stubEnv("EMAIL_COPY_DIR", writeEmailCopyDir({ "plugin-approved": true }));
       const { deps, email, prisma, rows } = await submitted();
       await routes(prisma).submit(claim);
-      rows[1]!.status = status;
+      rows[1]!.status = "pending";
       rows[0]!.pageSubmissionId = rows[1]!.id;
-      preview.mockResolvedValue({
-        source: { gitUrl: "https://github.com/acme/plugins", subdir: "tickets" },
-        resolvedSha: SHA,
-        mcpServers: [],
-        skills: [{ name: "a" }],
+      preview.mockImplementation(async () => {
+        rows[1]!.status = status;
+        return {
+          source: { gitUrl: "https://github.com/acme/plugins", subdir: "tickets" },
+          resolvedSha: SHA,
+          mcpServers: [],
+          skills: [{ name: "a" }],
+        };
       });
       await reviewPluginSubmission(deps, { id: "sub-1", decision: "approve" });
       await vi.waitFor(() =>
